@@ -25,13 +25,12 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
+import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
 
-@ExtendWith(MockBukkitHelper.ServerStateExtension.class)
+@ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class})
 class RealFrameworkTestBootTest {
     @Test
     void realFrameworkEnablesOnMockBukkit(@TempDir Path serverRoot) throws Exception {
-        Field singleton = field(UltiTools.class, "ultiTools");
-        Object previousFramework = singleton.get(null);
         var previousLedger = ModuleContentLedgers.current();
         MockBukkitHelper.ensureCleanState();
         try {
@@ -66,7 +65,6 @@ class RealFrameworkTestBootTest {
             }
         } finally {
             MockBukkitHelper.safeUnmock();
-            singleton.set(null, previousFramework);
             ModuleContentLedgers.install(previousLedger);
         }
     }
@@ -85,7 +83,7 @@ class RealFrameworkTestBootTest {
         parent.set(plugins);
     }
 
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Keep the framework singleton and MockBukkit files test-local.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Keep MockBukkit's files under the test server root.
     private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
         Field field = owner.getDeclaredField(name);
         field.setAccessible(true);

@@ -12,6 +12,7 @@ import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -197,6 +198,7 @@ class PowerActionHandlerTest {
     }
 
     @Test
+    @ExtendWith(PanelReceiverStateExtension.class)
     void scheduleStopRunsOneTaskTwentyTicksLater() {
         startServerScheduler();
         AtomicInteger stops = new AtomicInteger();
@@ -215,6 +217,7 @@ class PowerActionHandlerTest {
     }
 
     @Test
+    @ExtendWith(PanelReceiverStateExtension.class)
     void scheduleRestartRunsOneTaskTwentyTicksLater() {
         startServerScheduler();
         AtomicInteger restarts = new AtomicInteger();
@@ -272,11 +275,14 @@ class PowerActionHandlerTest {
     }
 
     private void startServerScheduler() {
+        MockBukkitHelper.ensureCleanState();
         server = MockBukkit.mock();
         Plugin host = MockBukkit.createMockPlugin();
         engine = new PaperSchedulerEngine(host, host.getLogger(), PaperBackend.live(host));
         scheduler = engine.newOwner("UltiTools");
         FrameworkScheduling.install(scheduler);
+        TestHelper.mockUltiToolsInstance();
+        PluginInitiationUtils.startAcceptingPanelMessages();
     }
 
     private List<LogRecord> recordsAtLeast(Level level) {
