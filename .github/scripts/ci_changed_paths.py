@@ -55,9 +55,10 @@ def classify(event_name, event, head):
     # No rename detection: moving product code out of scope is still a product deletion.
     paths = [p for p in git("diff", "--no-renames", "--name-only", "-z", base, head).split(b"\0") if p]
     # The migration data, unlike the other compatibility records, is shipped in the JAR.
-    product = any(p in (b"pom.xml", b"compatibility/migrations.json") or p.startswith(b"src/main/") for p in paths)
+    product = any(p in (b"pom.xml", b"testkit/pom.xml", b"compatibility/migrations.json")
+                  or p.startswith((b"src/main/", b"testkit/src/main/")) for p in paths)
     return {"product": product,
-            "build": any(not plain_documentation(p) for p in paths),
+            "build": product or any(not plain_documentation(p) for p in paths),
             "tooling": any(p == b"pom.xml" or p.startswith((b".github/scripts/", b".github/workflows/")) for p in paths)}
 
 
