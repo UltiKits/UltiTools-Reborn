@@ -10,6 +10,7 @@ import java.io.OutputStream;
 import java.net.JarURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.CodeSource;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
@@ -208,7 +209,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         this.identifyString = null; // Connector plugins don't have identify-string
         this.resourceFolderPath = resourceFolderPath;
         prepareConfigConverters();
-        saveResources();
+        saveResources(false);
         try {
             initConfig();
         } catch (IOException e) {
@@ -422,11 +423,69 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
 
     private InputStream getInputStream() throws IOException {
         CodeSource src = this.getClass().getProtectionDomain().getCodeSource();
-        URL jar = src.getLocation();
-        URL fileUrl = CodeSourceLocations.toFile(jar).toURI().toURL();
+        File source = CodeSourceLocations.toFile(src.getLocation());
+        if (source.isDirectory()) {
+            return Files.newInputStream(resolveDirectoryDescriptor(source.toPath()));
+        }
+        URL fileUrl = source.toURI().toURL();
         URL url = new URL("jar:" + fileUrl.toExternalForm() + "!/plugin.yml");
         JarURLConnection jarConnection = (JarURLConnection) url.openConnection();
         return jarConnection.getInputStream();
+    }
+
+    /**
+     * Resolves this module's directory descriptor and, through its parent, the bundled resource root.
+     * Supports co-located classes and resources (Maven) and separate classpath directories (Gradle).
+     * Only when the co-located descriptor is absent do we require a unique file-based descriptor
+     * whose {@code main:} exactly names this module class. This lookup only reads files, and the
+     * directory extractor copies from the selected root without replacement, so it cannot overwrite
+     * an existing operator file.
+     */
+    private Path resolveDirectoryDescriptor(Path classes) throws IOException {
+        Path descriptor = classes.resolve("plugin.yml");
+        if (!Files.notExists(descriptor)) {
+            return descriptor;
+        }
+
+        Class<?> moduleClass = getClass();
+        String main = moduleClass.getName();
+        Enumeration<URL> resources = moduleClass.getClassLoader().getResources("plugin.yml");
+        Path match = null;
+        while (resources.hasMoreElements()) {
+            URL resource = resources.nextElement();
+            if (!"file".equals(resource.getProtocol())) {
+                continue;
+            }
+            Path candidate = CodeSourceLocations.toFile(resource).toPath();
+            if (!declaresModuleMain(candidate, main)) {
+                continue;
+            }
+            if (match != null) {
+                throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                        "Multiple file-based plugin.yml descriptors declare module class '" + main + "' as 'main:'.");
+            }
+            match = candidate;
+        }
+        if (match == null) {
+            throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                    "No matching file-based plugin.yml for module class '" + main
+                            + "'; cannot read the module name. Declare this class as 'main:' in one descriptor.");
+        }
+        return match;
+    }
+
+    private static boolean declaresModuleMain(Path candidate, String moduleClass) {
+        if (!Files.isRegularFile(candidate)) {
+            return false;
+        }
+        try (var reader = new InputStreamReader(Files.newInputStream(candidate))) {
+            YamlConfiguration configuration = new YamlConfiguration();
+            configuration.load(reader);
+            return moduleClass.equals(configuration.getString("main"));
+        } catch (IOException | InvalidConfigurationException ignored) {
+            // An unreadable or invalid descriptor cannot establish ownership of these resources.
+            return false;
+        }
     }
 
     /**
@@ -503,80 +562,121 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         entity.save();
     }
 
+    private void saveResources() {
+        saveResources(true);
+    }
+
     /**
      * Extracts missing bundled resources and configuration into {@link #resourceFolderPath}.
      * Validates each destination before writing, leaves existing files intact, and records the
      * hashes of extracted files in a single batch for later configuration ownership checks.
+     *
+     * @param hasModuleDescriptor whether metadata comes from a module descriptor; connectors
+     *                            supply metadata directly and extract from their own code source
      */
-    private void saveResources() {
+    private void saveResources(boolean hasModuleDescriptor) {
         CodeSource src = this.getClass().getProtectionDomain().getCodeSource();
-        URL jar = src.getLocation();
-        // Codex round 4, P2: accumulated across the whole pass and persisted ONCE via
-        // ResourceHashSidecar.recordAll after the loop, instead of one record(...) call (one
-        // read-modify-write cycle of the WHOLE sidecar) per extracted file -- see recordAll's own
-        // javadoc for why that was quadratic for a module bundling many resources.
-        //
-        // Codex round 10, P2: recordAll is now called from a `finally` block (below), not as the
-        // last statement inside the try -- if a LATER entry throws before the while loop reaches
-        // it (e.g. File#getCanonicalPath() failing for a malformed name), the exception used to
-        // propagate straight past this call to the outer catch, silently discarding every hash
-        // already accumulated for entries that extracted successfully BEFORE the failure. The
-        // files those entries wrote remain on disk regardless of how the loop ends, so their
-        // provenance must be persisted regardless too -- recordAll is itself a no-op for an empty
-        // map, so this costs nothing on the ordinary all-succeeded path.
+        File source = CodeSourceLocations.toFile(src.getLocation());
+        boolean directory = source.isDirectory();
         Map<String, String> hashesToRecord = new LinkedHashMap<>();
-        // #676 case 26 sibling: the JAR is opened through the shared resolver, which decodes the
-        // URL's percent escapes, so a module installed under a path with a space or a non-ASCII
-        // character still extracts its bundled resources.
-        try (JarFile jarFile = new JarFile(CodeSourceLocations.toFile(jar))) {
+        try {
+            if (directory) {
+                Path resourceRoot = source.toPath();
+                if (hasModuleDescriptor) {
+                    resourceRoot = resolveDirectoryDescriptor(resourceRoot).getParent();
+                }
+                saveDirectoryResources(resourceRoot.toRealPath(), hashesToRecord);
+            } else {
+                saveJarResources(source, hashesToRecord);
+            }
+        } catch (IOException e) {
+            getLogger().error(e, directory ? "Failed to save resources from directory" : "Failed to save resources from jar");
+        } finally {
+            // Record once for the whole pass, even if a later entry fails after earlier copies succeeded.
+            ResourceHashSidecar.recordAll(new File(resourceFolderPath), hashesToRecord);
+        }
+    }
+
+    private void saveJarResources(File source, Map<String, String> hashesToRecord) throws IOException {
+        try (JarFile jarFile = new JarFile(source)) {
             Enumeration<JarEntry> entries = jarFile.entries();
             while (entries.hasMoreElements()) {
                 JarEntry jarEntry = entries.nextElement();
                 String fileName = jarEntry.getName();
-                if ((!fileName.startsWith("res") && !fileName.startsWith("config")) || !fileName.contains(".")) {
+                if (!isBundledResource(fileName)) {
                     continue;
                 }
                 try (InputStream inputStream = jarFile.getInputStream(jarEntry)) {
                     if (inputStream == null) {
                         throw new IllegalArgumentException("The embedded resource '" + fileName + "' cannot be found in " + fileName);
                     }
-                    File outFile = new File(resourceFolderPath, fileName);
-                    // Zip Slip protection: ensure extracted file stays within resource folder
-                    String canonicalDest = outFile.getCanonicalPath();
-                    String canonicalBase = new File(resourceFolderPath).getCanonicalPath() + File.separator;
-                    if (!canonicalDest.startsWith(canonicalBase)) {
-                        getLogger().warn("Skipping jar entry with path traversal: " + fileName);
-                        continue;
-                    }
-                    try {
-                        if (outFile.exists()) {
-                            continue;
-                        }
-                        FileUtils.touch(outFile);
-                        try (OutputStream out = Files.newOutputStream(outFile.toPath())) {
-                            byte[] buf = new byte[1024];
-                            int len;
-                            while ((len = inputStream.read(buf)) > 0) {
-                                out.write(buf, 0, len);
-                            }
-                        }
-                        hashesToRecord.put(fileName, ResourceHashSidecar.sha256(outFile));
-                    } catch (IOException | UncheckedIOException ex) {
-                        // Codex round 5, P1: ResourceHashSidecar.sha256(File) wraps a read
-                        // failure in UncheckedIOException (a RuntimeException), which an
-                        // IOException-only catch here does NOT catch -- so a resource that was
-                        // successfully extracted but could not be reopened for hashing (e.g. a
-                        // write-only default ACL, or a filesystem error on the second open) let
-                        // that exception escape saveResources() entirely and abort this whole
-                        // module's construction, even though the file itself extracted fine.
-                        UltiTools.getInstance().getLogger().log(Level.WARNING, "Could not save " + outFile.getName() + " to " + outFile);
+                    saveResource(fileName, inputStream, false, hashesToRecord);
+                }
+            }
+        }
+    }
+
+    private void saveDirectoryResources(Path source, Map<String, String> hashesToRecord) throws IOException {
+        // Like JAR entries, resource names are relative to the resource root and use '/'.
+        // Files.find does not follow links inside that root.
+        try (var files = Files.find(source, Integer.MAX_VALUE, (path, attributes) -> attributes.isRegularFile())) {
+            var entries = files.iterator();
+            while (entries.hasNext()) {
+                Path entry = entries.next();
+                String fileName = source.relativize(entry).toString().replace(File.separatorChar, '/');
+                if (!isBundledResource(fileName)) {
+                    continue;
+                }
+                try (InputStream inputStream = Files.newInputStream(entry)) {
+                    saveResource(fileName, inputStream, true, hashesToRecord);
+                }
+            }
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static boolean isBundledResource(String name) {
+        return (name.startsWith("res") || name.startsWith("config")) && name.contains(".");
+    }
+
+    /**
+     * Copies a default only to a missing destination inside the module's resource folder. The
+     * directory path uses {@code Files.copy} without replacement, so it cannot overwrite a file
+     * the operator has written, even if the file appears after the existence check.
+     */
+    private void saveResource(String fileName, InputStream inputStream, boolean directory,
+                              Map<String, String> hashesToRecord) throws IOException {
+        File outFile = new File(resourceFolderPath, fileName);
+        String canonicalDest = outFile.getCanonicalPath();
+        String canonicalBase = new File(resourceFolderPath).getCanonicalPath() + File.separator;
+        if (!canonicalDest.startsWith(canonicalBase)) {
+            getLogger().warn((directory ? "Skipping directory resource with path traversal: "
+                    : "Skipping jar entry with path traversal: ") + fileName);
+            return;
+        }
+        try {
+            if (outFile.exists()) {
+                return;
+            }
+            if (directory) {
+                Path destination = outFile.toPath();
+                Files.createDirectories(destination.getParent());
+                Files.copy(inputStream, destination);
+            } else {
+                FileUtils.touch(outFile);
+                try (OutputStream out = Files.newOutputStream(outFile.toPath())) {
+                    byte[] buf = new byte[1024];
+                    int len;
+                    while ((len = inputStream.read(buf)) > 0) {
+                        out.write(buf, 0, len);
                     }
                 }
             }
-        } catch (IOException e) {
-            getLogger().error("Failed to save resources from jar", e);
-        } finally {
-            ResourceHashSidecar.recordAll(new File(resourceFolderPath), hashesToRecord);
+            hashesToRecord.put(fileName, ResourceHashSidecar.sha256(outFile));
+        } catch (IOException | UncheckedIOException ex) {
+            // Hashing can also fail after a successful copy; do not prevent later resources from loading.
+            UltiTools.getInstance().getLogger().log(Level.WARNING, "Could not save " + outFile.getName() + " to " + outFile);
         }
     }
 
