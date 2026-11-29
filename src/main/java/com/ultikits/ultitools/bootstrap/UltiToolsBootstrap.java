@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URL;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.logging.Logger;
 
@@ -39,7 +40,7 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
         Logger logger = null;
         try {
             logger = BootstrapLogger.paper(context.getLogger());
-            result = prepare(context, context.getDataDirectory().toFile(), logger);
+            result = prepare(context, context.getDataDirectory().toFile(), logger, List.of());
         } catch (VirtualMachineError failure) {
             throw failure;
         } catch (Throwable failure) { // NOPMD - a module failure must never abort the framework bootstrap
@@ -70,10 +71,34 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
      */
     @ApiStatus.Internal
     public static BootstrapResult prepareWithoutPaperContext(File dataFolder, Logger logger) {
-        return new UltiToolsBootstrap().prepare(null, dataFolder, logger);
+        return prepareWithoutPaperContext(dataFolder, logger, List.of());
     }
 
-    private BootstrapResult prepare(@Nullable BootstrapContext context, File dataFolder, Logger logger) {
+    /**
+     * Runs {@link #prepareWithoutPaperContext(File, Logger)} with explicit modules already visible
+     * to the framework's class loader. Their hooks run after the admitted JARs, without changing
+     * the JAR admission snapshot or treating a parent-loaded class as belonging to a JAR.
+     *
+     * @param dataFolder the framework data directory of the isolated test server
+     * @param logger where preparation reports go
+     * @param classPathModules module descriptors paired with their compiled classes directories
+     * @return this test start's handover or its explicit content-channel block
+     * @throws IllegalArgumentException if an explicit module root is not a directory
+     */
+    @ApiStatus.Internal
+    public static BootstrapResult prepareWithoutPaperContext(File dataFolder, Logger logger,
+                                                            List<ModuleSource> classPathModules) {
+        List<ModuleSource> sources = List.copyOf(classPathModules);
+        for (ModuleSource source : sources) {
+            if (!Files.isDirectory(source.codeRoot())) {
+                throw new IllegalArgumentException("Class-path module code root is not a directory: " + source.codeRoot());
+            }
+        }
+        return new UltiToolsBootstrap().prepare(null, dataFolder, logger, sources);
+    }
+
+    private BootstrapResult prepare(@Nullable BootstrapContext context, File dataFolder, Logger logger,
+                                    List<ModuleSource> classPathModules) {
         BootstrapFiles.cleanStaleTemporaries(dataFolder.toPath(), logger);
         ModuleFileTransactions transactions = new ModuleFileTransactions(dataFolder);
         ModuleJarAdmission admission = new ModuleJarAdmission();
@@ -90,14 +115,15 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
         ModuleClassLoader loader = ModuleClassLoader.create(urls, getClass().getClassLoader());
         var contributions = new ContributionRegistry(admission, logger);
         try {
-            var run = ModuleBootstraps.runAll(admission, loader, logger, contributions);
+            var run = ModuleBootstraps.runAll(admission, loader, logger, contributions,
+                    classPathFailure == null ? classPathModules : List.of());
             // Early output is English only: neither the language dictionary nor panel capture exists yet.
             int moduleJars = urls.length - (serverJar == null ? 0 : 1);
             logger.info(String.format("[UltiTools] Bootstrap: processed pending module changes; %d module JAR(s) "
                     + "on the module class path; %d module bootstrap(s) ran, %d failed.", moduleJars, run.attempted, run.failures.size()));
             List<String> testBootBlockers = null;
             if (context == null) {
-                // Only sealed declarations from admitted hooks count. Check before staging packs
+                // Only sealed declarations from successful hooks count. Check before staging packs
                 // or recording content that this start's Paper lifecycle will never apply.
                 testBootBlockers = contributions.modules().stream()
                         .filter(module -> !module.ledgerEntries().isEmpty())
@@ -113,13 +139,11 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
                 }
             }
             ContributionLedger ledger = ContributionLedger.EMPTY;
-            if (classPathFailure == null) {
+            if (context != null && classPathFailure == null) {
                 EmbeddedDatapacks.prepare(dataFolder.toPath(), contributions, logger);
                 ledger = ContributionLedger.update(dataFolder.toPath(), admission, contributions, logger);
                 BootstrapContentReport.declared(contributions, logger);
-                if (context != null) {
-                    channelInstaller(context, contributions, logger);
-                }
+                channelInstaller(context, contributions, logger);
                 ModuleContentLedgers.install(ledger.rows().isEmpty() && !ledger.unreadable()
                         ? ModuleContentLedger.NONE : ledger);
             }

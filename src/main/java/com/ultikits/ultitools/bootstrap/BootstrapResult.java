@@ -95,7 +95,8 @@ public final class BootstrapResult {
     /** @return a class-path failure to report during enable, or {@code null} */
     public @Nullable IOException classPathFailure() { return classPathFailure; }
 
-    /** @return an immutable, filename-ordered snapshot of individual early-hook failures */
+    /** @return an immutable snapshot of early-hook failures keyed by JAR in filename order,
+     *          followed by any explicit class-directory failures in input order */
     public Map<Path, Throwable> bootstrapFailures() { return bootstrapFailures; }
 
     /** @return the number of declared hooks attempted, including failed hooks */

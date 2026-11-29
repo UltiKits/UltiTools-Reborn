@@ -5,10 +5,13 @@ import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
+import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
@@ -21,6 +24,11 @@ final class ModuleBootstraps {
     }
 
     static Run runAll(ModuleJarAdmission admission, ClassLoader loader, Logger logger, ContributionRegistry contributions) {
+        return runAll(admission, loader, logger, contributions, List.of());
+    }
+
+    static Run runAll(ModuleJarAdmission admission, ClassLoader loader, Logger logger,
+                      ContributionRegistry contributions, List<ModuleSource> classPathModules) {
         Map<Path, Throwable> failures = new LinkedHashMap<>();
         Set<String> mains = new HashSet<>();
         int attempted = 0;
@@ -36,43 +44,64 @@ final class ModuleBootstraps {
             if (main != null && !main.isBlank() && !mains.add(main)) {
                 continue;
             }
-            String bootstrapper = metadata.getBootstrapper();
-            if (bootstrapper == null || bootstrapper.isBlank()) {
-                contributions.recordWithoutHook(moduleName(module.getKey(), metadata));
-                continue;
-            }
-            attempted++;
-            try {
-                contributions.accept(runOne(module.getKey(), metadata, bootstrapper, loader, logger, contributions));
-            } catch (VirtualMachineError failure) {
-                throw failure;
-            } catch (Throwable cause) { // NOPMD - a module failure must never abort the framework bootstrap
-                admission.markBootstrapFailed(module.getKey(), cause);
-                failures.put(module.getKey(), cause);
-                // Early output stays English; translated discovery diagnostics follow during enable.
-                logFailure(logger, String.format("[UltiTools] Module '%s' failed in its bootstrap phase (%s): "
-                        + "%s -- the module is not loaded at this start. Update rollback is checked during enable; "
-                        + "check the enable log before changing any module JARs.",
-                        module.getKey().getFileName(), bootstrapper, describe(cause)), cause);
-            }
+            attempted += attempt(new ModuleSource(metadata, module.getKey()), loader, logger, contributions, failures, admission);
+        }
+        // Do not deduplicate these against installed JARs: a class loaded from its own directory
+        // can be a legitimate test hook while that same definition is refused for a JAR.
+        for (ModuleSource source : classPathModules) {
+            attempted += attempt(source, loader, logger, contributions, failures, null);
         }
         return new Run(failures, attempted);
     }
 
-    private static ModuleContributions runOne(Path jar, PluginYmlReader.PluginYmlInfo metadata, String className,
-                               ClassLoader loader, Logger logger, ContributionRegistry registry) throws Throwable {
+    private static int attempt(ModuleSource source, ClassLoader loader, Logger logger, ContributionRegistry contributions,
+                               Map<Path, Throwable> failures, @Nullable ModuleJarAdmission jarAdmission) {
+        Path root = source.codeRoot();
+        String bootstrapper = source.descriptor().getBootstrapper();
+        if (bootstrapper == null || bootstrapper.isBlank()) {
+            contributions.recordWithoutHook(moduleName(root, source.descriptor()));
+            return 0;
+        }
+        try {
+            contributions.accept(runOne(source, bootstrapper, loader, logger, contributions, jarAdmission == null));
+        } catch (VirtualMachineError failure) {
+            throw failure;
+        } catch (Throwable cause) { // NOPMD - a module failure must never abort the framework bootstrap
+            if (jarAdmission != null) {
+                jarAdmission.markBootstrapFailed(root, cause);
+            }
+            failures.put(root, cause);
+            if (jarAdmission != null) {
+                // Early output stays English; translated discovery diagnostics follow during enable.
+                logFailure(logger, String.format("[UltiTools] Module '%s' failed in its bootstrap phase (%s): "
+                        + "%s -- the module is not loaded at this start. Update rollback is checked during enable; "
+                        + "check the enable log before changing any module JARs.",
+                        root.getFileName(), bootstrapper, describe(cause)), cause);
+            } else {
+                logFailure(logger, String.format("[UltiTools] Class-path module '%s' failed in its bootstrap phase (%s): %s",
+                        moduleName(root, source.descriptor()), bootstrapper, describe(cause)), cause);
+            }
+        }
+        return 1;
+    }
+
+    private static ModuleContributions runOne(ModuleSource source, String className, ClassLoader loader,
+                                              Logger logger, ContributionRegistry registry, boolean classDirectory)
+            throws Throwable {
         Thread thread = Thread.currentThread();
         ClassLoader previous = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(loader);
             // nosemgrep: java.lang.security.audit.unsafe-reflection.unsafe-reflection -- name comes from the module's own plugin.yml.
             Class<?> type = Class.forName(className, true, loader);
-            requireOwnSource(type, jar);
+            Path root = source.codeRoot();
+            requireOwnSource(type, root, classDirectory);
             if (!ModuleBootstrap.class.isAssignableFrom(type)) {
                 throw new IllegalStateException("bootstrapper does not implement ModuleBootstrap");
             }
             ModuleBootstrap hook = construct(type);
-            ModuleContributions contributions = new ModuleContributions(moduleName(jar, metadata), jar);
+            ModuleContributions contributions = new ModuleContributions(moduleName(root, source.descriptor()), root,
+                    classDirectory);
             try {
                 hook.bootstrap(new Context(contributions, logger));
             } finally {
@@ -92,9 +121,9 @@ final class ModuleBootstraps {
         }
     }
 
-    static String moduleName(Path jar, PluginYmlReader.PluginYmlInfo metadata) {
+    static String moduleName(Path codeRoot, PluginYmlReader.PluginYmlInfo metadata) {
         String declared = metadata.getName();
-        return declared == null ? jar.getFileName().toString() : declared;
+        return declared == null ? codeRoot.getFileName().toString() : declared;
     }
 
     private static ModuleBootstrap construct(Class<?> type) throws Throwable {
@@ -143,12 +172,13 @@ final class ModuleBootstraps {
         }
     }
 
-    private static void requireOwnSource(Class<?> type, Path jar) throws Exception {
+    private static void requireOwnSource(Class<?> type, Path codeRoot, boolean classDirectory) throws Exception {
         CodeSource source = type.getProtectionDomain().getCodeSource();
         if (source == null || source.getLocation() == null
                 || !CodeSourceLocations.toFile(source.getLocation()).getCanonicalFile()
-                        .equals(jar.toFile().getCanonicalFile())) {
-            throw new IllegalStateException("bootstrapper class is not in this module's JAR");
+                        .equals(codeRoot.toFile().getCanonicalFile())) {
+            throw new IllegalStateException("bootstrapper class is not in this module's "
+                    + (classDirectory ? "code root directory" : "JAR"));
         }
     }
 
