@@ -101,7 +101,8 @@ def check(framework, testkit, libraries):
     transitive = {key(dep) for dep in dependencies
                   if (value(dep, "scope") or "compile") in {"compile", "runtime"}
                   and value(dep, "optional").lower() != "true"}
-    extra = transitive - expected.keys() - TESTKIT_SUPPORT
+    # Gson parses Fill metadata and writes results for the standalone real-server layer.
+    extra = transitive - expected.keys() - TESTKIT_SUPPORT - {("com.google.code.gson", "gson")}
     if extra:
         raise ValueError("unexpected testkit runtime dependencies: " + ", ".join(":".join(k) for k in sorted(extra)))
     return version, len(expected)

@@ -1,0 +1,3 @@
+# ULTI-TEST-SERVER-007: Paper did not declare readiness within the timeout
+
+Read `console.log` in the test run directory and check for startup errors or slow resolution of UltiTools runtime libraries from Paper's configured Maven Central mirror (default `maven-central.storage-download.googleapis.com`). A warm Paperclip bundle does not cache these libraries in a fresh run directory. Launcher download and bundle preparation happen before this timeout starts; see [the Paper cache diagnostic](ULTI-TEST-SERVER-004.md). Increase `@UltiToolsServerTest(startupTimeoutSeconds = …)` only if the server is still making progress. The timed-out process is terminated.
