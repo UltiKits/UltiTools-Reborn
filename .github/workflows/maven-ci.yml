@@ -31,6 +31,10 @@ jobs:
       id: changes
       run: python3 -I .github/scripts/ci_changed_paths.py
 
+    - name: Check test kit version and dependencies
+      # Check lockstep on the required job, even when no Maven build is needed.
+      run: .github/scripts/check-testkit-version.sh --self-test
+
     - name: Plain-documentation fast path
       if: steps.changes.outputs.build != 'true'
       run: echo 'Only plain documentation changed; the required test check passes without a Maven build.'

@@ -4,6 +4,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 exec python3 -I - "$root" "$@" <<'PYTHON'
 import argparse
+import re
 from copy import deepcopy
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -33,6 +34,21 @@ def key(dependency):
     return value(dependency, "groupId"), value(dependency, "artifactId")
 
 
+def resolve_version(project, version, label, seen=frozenset()):
+    # Resolve only values from this POM, without invoking Maven or consulting the environment.
+    def expand(match):
+        name = match.group(1)
+        if name in seen:
+            raise ValueError(f"circular POM version property {name!r} for {label}")
+        raw = value(project, "version" if name == "project.version" else f"properties/m:{name}")
+        return resolve_version(project, raw, label, seen | {name})
+
+    resolved = re.sub(r"\$\{([\w.-]+)\}", expand, version)
+    if not resolved or "${" in resolved:
+        raise ValueError(f"cannot resolve POM version {version!r} for {label}")
+    return resolved
+
+
 def check(framework, testkit, libraries):
     version = value(framework, "version")
     kit_version = value(testkit, "version")
@@ -56,7 +72,15 @@ def check(framework, testkit, libraries):
             raise ValueError(f"testkit {label} must be a non-optional {scope} dependency")
 
     require(API, version, "provided")
-    sqlite = [dep for dep in framework.findall("m:dependencies/m:dependency", NS) if key(dep) == SQLITE]
+    framework_dependencies = framework.findall("m:dependencies/m:dependency", NS)
+    for coordinates in sorted(TESTKIT_SUPPORT):
+        label = ":".join(coordinates)
+        matches = [dep for dep in framework_dependencies if key(dep) == coordinates and value(dep, "scope") == "test"]
+        if len(matches) != 1:
+            raise ValueError(f"framework POM must declare test dependency {label} exactly once; found {len(matches)}")
+        require(coordinates, resolve_version(framework, value(matches[0], "version"), label), "compile")
+
+    sqlite = [dep for dep in framework_dependencies if key(dep) == SQLITE]
     if len(sqlite) != 1 or not (sqlite_version := value(sqlite[0], "version")):
         raise ValueError("framework POM must declare a version for org.xerial:sqlite-jdbc exactly once")
     expected = {SQLITE: sqlite_version}
@@ -115,6 +139,18 @@ def self_test(framework, testkit, libraries):
         runtime(fixture, SQLITE).find("m:scope", NS), "text", "provided"))
     reject(f"unexpected testkit runtime dependencies: {label}", lambda fixture: None,
            "\n".join(line for line in libraries.splitlines() if line.strip() != first_library))
+    for support in sorted(TESTKIT_SUPPORT):
+        reject(f"{':'.join(support)} version", lambda fixture: setattr(
+            runtime(fixture, support).find("m:version", NS), "text", "0.0.0"))
+
+    property_fixture = deepcopy(framework)
+    support = sorted(TESTKIT_SUPPORT)[0]
+    framework_version = runtime(property_fixture, support).find("m:version", NS)
+    properties = property_fixture.find("m:properties", NS)
+    ET.SubElement(properties, f"{{{NS['m']}}}testkit-fixture.version").text = framework_version.text
+    framework_version.text = "${testkit-fixture.version}"
+    check(property_fixture, testkit, libraries)
+    print("Matching framework dependency version declared by a POM property accepted.")
 
 
 parser = argparse.ArgumentParser(description="Check framework/test kit versions and runtime dependencies")

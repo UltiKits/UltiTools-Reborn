@@ -33,6 +33,21 @@ updates:
       # Paper is the runtime baseline; upgrade it manually with framework versions.
       - dependency-name: "io.papermc.paper:paper-api"
 
+  - package-ecosystem: "maven"
+    directory: "/testkit"
+    target-branch: "main"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 10
+    groups:
+      maven-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # Match the framework's JUnit major-version policy.
+      - dependency-name: "org.junit.jupiter:*"
+        versions: [">=7"]
+
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "main"

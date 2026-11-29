@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.buildtools.deprecation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -292,14 +293,13 @@ class BuildVerificationConfigurationTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void dependabotRetainsTwoMonthlyGroupedRootEcosystemsAndJdkIgnores() throws IOException {
+    void dependabotRetainsMonthlyGroupsForRootAndTestKitAndJdkIgnores() throws IOException {
         Map<String, Object> config = yaml(Paths.get(".github/dependabot.yml"));
         assertThat(config).containsOnlyKeys("version", "updates").containsEntry("version", 2);
         List<Map<String, Object>> updates = dependabotUpdates();
-        assertThat(updates).extracting(update -> update.get("package-ecosystem"))
-                .containsExactly("maven", "github-actions");
+        assertThat(updates).extracting(update -> update.get("package-ecosystem"), update -> update.get("directory"))
+                .containsExactly(tuple("maven", "/"), tuple("maven", "/testkit"), tuple("github-actions", "/"));
         for (Map<String, Object> update : updates) {
-            assertThat(update).containsEntry("directory", "/");
             assertThat(update.get("schedule")).isEqualTo(java.util.Collections.singletonMap("interval", "monthly"));
             Map<String, Map<String, Object>> groups = (Map<String, Map<String, Object>>) update.get("groups");
             assertThat(groups).hasSize(1);
@@ -310,6 +310,11 @@ class BuildVerificationConfigurationTest {
                 assertThat(groups.get("maven-minor-patch").get("update-types"))
                         .isEqualTo(java.util.Arrays.asList("minor", "patch"));
                 List<Map<String, Object>> ignores = (List<Map<String, Object>>) update.get("ignore");
+                if ("/testkit".equals(update.get("directory"))) {
+                    assertThat(ignores).containsExactly(Map.of(
+                            "dependency-name", "org.junit.jupiter:*", "versions", List.of(">=7")));
+                    continue;
+                }
                 assertThat(ignores).extracting(rule -> rule.get("dependency-name"))
                         .containsExactly("org.junit.jupiter:*", "com.mysql:mysql-connector-j", "org.xerial:sqlite-jdbc",
                                 "net.kyori:*", "org.yaml:snakeyaml", "org.apache.logging.log4j:*",
@@ -344,6 +349,10 @@ class BuildVerificationConfigurationTest {
             assertThat(job).containsKey("timeout-minutes").doesNotContainKeys("if", "needs");
         }
         assertThat(jobs.get("test").get("name")).isEqualTo("🧪 Test & Coverage");
+        List<Map<String, Object>> requiredSteps = (List<Map<String, Object>>) jobs.get("test").get("steps");
+        assertThat(requiredSteps).filteredOn(step ->
+                ".github/scripts/check-testkit-version.sh --self-test".equals(step.get("run")))
+                .singleElement().satisfies(step -> assertThat(step).doesNotContainKeys("if", "continue-on-error"));
         assertThat(jobs.get("release-tooling").get("name")).isEqualTo("Release tooling regression suites");
         assertThat(jobs.get("testkit").get("name")).isEqualTo("Test kit build");
         assertThat(workflowRuns("maven-ci.yml", "testkit").split("\n"))
@@ -462,7 +471,7 @@ class BuildVerificationConfigurationTest {
     private static List<Map<String, Object>> dependabotUpdates() throws IOException {
         List<Map<String, Object>> updates = (List<Map<String, Object>>) yaml(Paths.get(".github/dependabot.yml"))
                 .get("updates");
-        assertThat(updates).hasSize(2);
+        assertThat(updates).hasSize(3);
         return updates;
     }
 
