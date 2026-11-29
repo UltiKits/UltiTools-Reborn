@@ -4,11 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.jetbrains.annotations.ApiStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -62,9 +67,17 @@ class UltiToolsTest {
     class ClassStructureTests {
 
         @Test
-        @DisplayName("Should be a final class")
-        void shouldBeFinalClass() {
-            assertThat(Modifier.isFinal(UltiTools.class.getModifiers())).isTrue();
+        @DisplayName("Should be non-extendable but not final")
+        void shouldBeNonExtendableButNotFinal() throws IOException {
+            assertThat(Modifier.isFinal(UltiTools.class.getModifiers())).isFalse();
+            try (InputStream bytes = UltiTools.class.getResourceAsStream("UltiTools.class")) {
+                assertThat(bytes).isNotNull();
+                var annotations = ClassFile.of().parse(bytes.readAllBytes())
+                        .findAttribute(Attributes.runtimeInvisibleAnnotations());
+                assertThat(annotations.orElseThrow().annotations())
+                        .extracting(annotation -> annotation.classSymbol())
+                        .contains(ApiStatus.NonExtendable.class.describeConstable().orElseThrow());
+            }
         }
 
         @Test
