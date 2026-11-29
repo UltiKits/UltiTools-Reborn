@@ -311,7 +311,7 @@
       "oldQualifiedName": "com.ultikits.ultitools.entities.TokenEntity",
       "oldSimpleName": "TokenEntity",
       "kind": "class",
-      "replacement": "For server linking, use CloudAuthManager.login(DeviceLoginListener) instead of handling v1 user tokens.",
+      "replacement": "Remove dependencies on the retired v1 user token; server linking is the operator's /ulticloud login and has no module-facing replacement.",
       "since": "6.4.0",
       "migrationAnchor": "migration/7.0.md#token-entity",
       "severity": "removed"

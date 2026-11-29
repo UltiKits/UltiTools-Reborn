@@ -162,7 +162,7 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <version>3.11.0</version>
                 <executions>
-                    <!-- Validate the migration table against the actual 7.0 release, before japicmp runs. -->
+                    <!-- Validate migration names against released JARs, before japicmp runs. -->
                     <execution>
                         <id>migration-release-fixture</id>
                         <phase>generate-test-resources</phase>
@@ -176,6 +176,30 @@
                                     <groupId>com.ultikits</groupId>
                                     <artifactId>UltiTools-API</artifactId>
                                     <version>7.0.0</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>6.1.2</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>6.2.5</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>6.3.2</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>6.5.0</version>
                                     <type>jar</type>
                                 </artifactItem>
                             </artifactItems>
