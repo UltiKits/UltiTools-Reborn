@@ -26,9 +26,10 @@ import org.junit.jupiter.api.Test;
  * Checks the gate-3 rows of the UltiCloud protocol v2 client (plan 22-28) in {@code UAT-CHECKLIST.md} and their
  * feature rows in {@code FEATURES.md}, so a row change that breaks the inventory's conventions fails {@code mvn verify}.
  * <p>
- * For every listed checklist ID, not a sample: the checklist row exists once with six cells; its ID, Preconditions,
+ * For every listed checklist ID, not a sample: the checklist row exists once with seven cells; its ID, Preconditions,
  * Steps, Expected and Layer cells are non-empty (Covers stays blank, as the file's conventions require when no
- * GUI-excluded class applies); its Layer is a real-server layer of the conventions list; its Preconditions begin with
+ * GUI-excluded class applies); Owned by is {@code codex} or a fully qualified {@code pkg.Class#method}; its Layer
+ * is a real-server layer of the conventions list; its Preconditions begin with
  * the environment marker {@code Env: `staging`}, {@code Env: `stub`} or {@code Env: `server`}; every checklist ID its
  * Preconditions cite exists and appears earlier in the file (sweep class 8, Phase 10 D-27a). The feature row of its
  * base ID (the ID without a trailing {@code .neg-<slug>} segment) exists once with nine cells, a Kind, Target, Tier and
@@ -44,6 +45,9 @@ class UltiCloudUatRowsTest {
     private static final Path FEATURES = ROOT.resolve("FEATURES.md");
     private static final Path CHECKLIST = ROOT.resolve("UAT-CHECKLIST.md");
     private static final Path MAIN_SOURCES = ROOT.resolve("src/main/java");
+    // Keep in sync with OWNER in .github/scripts/check-uat-checklist.py.
+    private static final Pattern AUTOMATED_OWNER = Pattern.compile(
+            "(?:[A-Za-z_][A-Za-z0-9_]*\\.)+[A-Za-z_][A-Za-z0-9_$]*#[A-Za-z_][A-Za-z0-9_]*");
 
     /** Every checklist row this plan writes or rewrites, in no particular order. */
     static final List<String> CHECKLIST_IDS = Collections.unmodifiableList(Arrays.asList(
@@ -324,14 +328,15 @@ class UltiCloudUatRowsTest {
             return;
         }
         List<String> cells = found.get(0).cells;
-        if (cells.size() != 6) {
-            problems.add(id + ": checklist row has " + cells.size() + " cells, not 6");
+        List<String> names = List.of("ID", "Preconditions", "Steps", "Expected", "Layer", "Covers", "Owned by");
+        if (cells.size() != names.size()) {
+            problems.add(id + ": checklist row has " + cells.size() + " cells, not " + names.size());
             return;
         }
-        String[] names = {"ID", "Preconditions", "Steps", "Expected", "Layer"};
-        for (int i = 0; i < names.length; i++) {
+        int coversIndex = names.indexOf("Covers");
+        for (int i = 0; i < coversIndex; i++) {
             if (cells.get(i).isEmpty()) {
-                problems.add(id + ": empty " + names[i] + " cell");
+                problems.add(id + ": empty " + names.get(i) + " cell");
             }
         }
         if (!LAYERS.contains(cells.get(4))) {
@@ -340,8 +345,13 @@ class UltiCloudUatRowsTest {
         if (!ENV.matcher(cells.get(1)).find()) {
             problems.add(id + ": Preconditions do not begin with Env: `staging`, `stub` or `server`");
         }
-        if (!cells.get(5).isEmpty()) {
-            problems.add(id + ": Covers names '" + cells.get(5) + "', but no GUI-excluded class applies");
+        String covers = cells.get(coversIndex);
+        if (!covers.isEmpty()) {
+            problems.add(id + ": Covers names '" + covers + "', but no GUI-excluded class applies");
+        }
+        String owner = cells.get(names.indexOf("Owned by"));
+        if (!"codex".equals(owner) && !AUTOMATED_OWNER.matcher(owner).matches()) {
+            problems.add(id + ": invalid 'Owned by' value '" + owner + "'");
         }
     }
 
