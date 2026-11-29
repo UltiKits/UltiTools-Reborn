@@ -185,6 +185,7 @@ class UltiToolsServerExtensionTest {
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The outer test asserts this deliberate abort.
         void aborts() {
             assumeTrue(false, "Deliberate fixture assumption");
         }
@@ -196,6 +197,7 @@ class UltiToolsServerExtensionTest {
         }
 
         @TestFactory
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the returned dynamic tests.
         List<DynamicTest> dynamicTests(RealServer running) {
             return List.of(DynamicTest.dynamicTest("dynamic pass", () -> assertThat(running).isSameAs(server)),
                     DynamicTest.dynamicTest("dynamic fail", () -> fail("Deliberate dynamic fixture failure")));

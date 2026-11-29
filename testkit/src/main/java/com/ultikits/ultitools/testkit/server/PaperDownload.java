@@ -134,8 +134,10 @@ final class PaperDownload {
         }
         int seconds = positiveSeconds(BUNDLE_TIMEOUT, 180);
         Path log = launcher.resolveSibling("bundle.log");
-        var builder = new ProcessBuilder(RealServer.javaCommand("-DbundlerRepoDir=" + bundleDirectory(launcher),
-                "-Dpaperclip.patchonly=true", "-jar", launcher.toString()));
+        List<String> command = RealServer.javaCommand("-DbundlerRepoDir=" + bundleDirectory(launcher),
+                "-Dpaperclip.patchonly=true", "-jar", launcher.toString());
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The bundle path is one JVM argument, not shell input.
+        var builder = new ProcessBuilder(command);
         builder.directory(launcher.getParent().toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
         var process = builder.start();
         try {
@@ -172,42 +174,55 @@ final class PaperDownload {
                 .followRedirects(HttpClient.Redirect.NORMAL).build()) {
             URI metadata = fill.resolve("/v3/projects/paper/versions/" + PaperTarget.VERSION + "/builds/" + PaperTarget.BUILD);
             Duration idle = Duration.ofSeconds(positiveSeconds(IDLE_TIMEOUT, 30));
-            var json = new ByteArrayOutputStream();
-            transfer(client, metadata, idle, json);
-            FillBuild build = JSON.fromJson(json.toString(StandardCharsets.UTF_8), FillBuild.class);
-            FillArtifact artifact = build == null || build.id() == null || build.id() != PaperTarget.BUILD
-                    || build.downloads() == null ? null : build.downloads().get("server:default");
-            if (artifact == null || artifact.checksums() == null || artifact.checksums().sha256() == null
-                    || !SHA256.matcher(artifact.checksums().sha256()).matches() || !isWebUrl(artifact.url())) {
-                throw new IOException("Fill metadata lacks the requested server:default URL and SHA-256 for the pinned build");
-            }
-            URI download = URI.create(artifact.url());
-            if ("https".equals(fill.getScheme()) && !"https".equalsIgnoreCase(download.getScheme())) {
-                throw new IOException("Fill returned a non-HTTPS server download URL");
-            }
-            String expected = artifact.checksums().sha256().toLowerCase(Locale.ROOT);
-            Path temporary = Files.createTempFile(entry, "paper-", ".part");
-            try {
-                try (var out = Files.newOutputStream(temporary)) {
-                    transfer(client, download, idle, out);
-                }
-                String actual = sha256(temporary);
-                if (!actual.equals(expected)) {
-                    throw ServerDiagnostic.CHECKSUM.failure("Paper " + PaperTarget.VERSION + " build " + PaperTarget.BUILD
-                            + " expected SHA-256 " + expected + " but downloaded " + actual + ".");
-                }
-                try {
-                    Files.move(temporary, jar, ATOMIC_MOVE, REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException ignored) {
-                    // The cache lock also excludes readers on providers without atomic moves.
-                    Files.move(temporary, jar, REPLACE_EXISTING);
-                }
-                Files.writeString(checksum, expected + "\n");
-                return expected;
-            } finally {
-                Files.deleteIfExists(temporary);
-            }
+            Download download = readDownload(client, metadata, idle);
+            installDownload(client, idle, download, entry, jar, checksum);
+            return download.sha256();
         }
+    }
+
+    private Download readDownload(HttpClient client, URI metadata, Duration idle) throws IOException, InterruptedException {
+        var json = new ByteArrayOutputStream();
+        transfer(client, metadata, idle, json);
+        FillBuild build = JSON.fromJson(json.toString(StandardCharsets.UTF_8), FillBuild.class);
+        FillArtifact artifact = build == null || build.id() == null || build.id() != PaperTarget.BUILD
+                || build.downloads() == null ? null : build.downloads().get("server:default");
+        if (artifact == null || artifact.checksums() == null || artifact.checksums().sha256() == null
+                || !SHA256.matcher(artifact.checksums().sha256()).matches() || !isWebUrl(artifact.url())) {
+            throw new IOException("Fill metadata lacks the requested server:default URL and SHA-256 for the pinned build");
+        }
+        URI download = URI.create(artifact.url());
+        if ("https".equals(fill.getScheme()) && !"https".equalsIgnoreCase(download.getScheme())) {
+            throw new IOException("Fill returned a non-HTTPS server download URL");
+        }
+        return new Download(download, artifact.checksums().sha256().toLowerCase(Locale.ROOT));
+    }
+
+    private void installDownload(HttpClient client, Duration idle, Download download, Path entry, Path jar, Path checksum)
+            throws IOException, InterruptedException {
+        Path temporary = Files.createTempFile(entry, "paper-", ".part");
+        try {
+            try (var out = Files.newOutputStream(temporary)) {
+                transfer(client, download.uri(), idle, out);
+            }
+            String expected = download.sha256();
+            String actual = sha256(temporary);
+            if (!actual.equals(expected)) {
+                throw ServerDiagnostic.CHECKSUM.failure("Paper " + PaperTarget.VERSION + " build " + PaperTarget.BUILD
+                        + " expected SHA-256 " + expected + " but downloaded " + actual + ".");
+            }
+            try {
+                Files.move(temporary, jar, ATOMIC_MOVE, REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                // The cache lock also excludes readers on providers without atomic moves.
+                Files.move(temporary, jar, REPLACE_EXISTING);
+            }
+            Files.writeString(checksum, expected + "\n");
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private record Download(URI uri, String sha256) {
     }
 
     private static boolean isWebUrl(String value) {

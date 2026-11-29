@@ -124,9 +124,11 @@ class ServerProcessTest {
     void jvmShutdownHookReapsPaperWhenJUnitNeverCallsTeardown() throws Exception {
         var fixture = Fixture.create(temporary, "normal");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
-        Process owner = new ProcessBuilder(RealServer.javaCommand("-cp", classpath, AbandonedTestJvm.class.getName(),
+        var command = RealServer.javaCommand("-cp", classpath, AbandonedTestJvm.class.getName(),
                 fixture.work().toString(), fixture.artifacts().framework().toString(), fixture.artifacts().module().toString(),
-                fixture.paper().toString())).redirectErrorStream(true).redirectOutput(temporary.resolve("owner.log").toFile()).start();
+                fixture.paper().toString());
+        Process owner = new ProcessBuilder(command).redirectErrorStream(true)
+                .redirectOutput(temporary.resolve("owner.log").toFile()).start();
         long paperPid = -1;
         try {
             paperPid = ServerFixtures.awaitPid(fixture.work(), NORMAL);

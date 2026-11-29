@@ -40,9 +40,11 @@ public final class RealServer {
             throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
         }
         Path log = directory.resolve("console.log");
-        var builder = new ProcessBuilder(javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
+        List<String> command = javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
                 "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
-                "-jar", paper.toAbsolutePath().toString(), "--nogui"));
+                "-jar", paper.toAbsolutePath().toString(), "--nogui");
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The bundle path is one JVM argument, not shell input.
+        var builder = new ProcessBuilder(command);
         builder.directory(directory.toFile());
         return new RealServer(directory, log, ServerProcess.start(builder, log, timeout));
     }

@@ -16,6 +16,13 @@ public final class FakePaper {
 
     public static void main(String[] args) throws Exception {
         boolean patchOnly = Boolean.getBoolean("paperclip.patchonly");
+        prepareBundle(patchOnly);
+        if (!patchOnly) {
+            runServer(args);
+        }
+    }
+
+    private static void prepareBundle(boolean patchOnly) throws Exception {
         Path bundle = Path.of(System.getProperty("bundlerRepoDir", ""));
         Files.createDirectories(bundle);
         Path bundledJar = bundle.resolve("fixture-bundled.jar");
@@ -26,9 +33,9 @@ public final class FakePaper {
         if (needsBundle) {
             Files.createFile(bundledJar);
         }
-        if (patchOnly) {
-            return;
-        }
+    }
+
+    private static void runServer(String[] args) throws Exception {
         Files.writeString(Path.of("paper.pid"), Long.toString(ProcessHandle.current().pid()));
         if (!Boolean.getBoolean("com.mojang.eula.agree") || !Arrays.equals(args, new String[]{"--nogui"})) {
             throw new IllegalStateException("Unexpected server launch arguments");
@@ -45,6 +52,10 @@ public final class FakePaper {
             Thread.sleep(Long.MAX_VALUE);
         }
         System.err.println("[10:00:01 INFO]: Done (0.1s)! For help, type \"help\"");
+        awaitStop(mode);
+    }
+
+    private static void awaitStop(String mode) throws Exception {
         try (var console = new BufferedReader(new InputStreamReader(System.in))) {
             if (!"stop".equals(console.readLine())) {
                 throw new IllegalStateException("Paper did not receive a stop command");
