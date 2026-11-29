@@ -31,6 +31,10 @@ jobs:
       id: changes
       run: python3 -I .github/scripts/ci_changed_paths.py
 
+    - name: Check test kit version and dependencies
+      # Check lockstep on the required job, even when no Maven build is needed.
+      run: .github/scripts/check-testkit-version.sh --self-test
+
     - name: Plain-documentation fast path
       if: steps.changes.outputs.build != 'true'
       run: echo 'Only plain documentation changed; the required test check passes without a Maven build.'
@@ -194,6 +198,47 @@ jobs:
                 raise SystemExit("Real MySQL lane missing, skipped or failed: " + classname)
             print(classname + ": " + str(len(cases)) + " executed, zero skipped/failures/errors")
         PYTHON
+
+  testkit:
+    name: Test kit build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+
+    - name: Classify changed paths
+      id: changes
+      run: python3 -I .github/scripts/ci_changed_paths.py
+
+    - name: Set up JDK 25
+      if: steps.changes.outputs.build == 'true'
+      uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      with:
+        java-version: '25'
+        distribution: 'temurin'
+        cache: maven
+        cache-dependency-path: |
+          pom.xml
+          testkit/pom.xml
+          .github/scripts/setup-pinned-maven.sh
+
+    - name: Check test kit version and runtime dependencies
+      if: steps.changes.outputs.build == 'true'
+      run: .github/scripts/check-testkit-version.sh --self-test
+
+    - name: Install framework for standalone test kit build
+      if: steps.changes.outputs.build == 'true'
+      run: mvn -B install -DskipTests
+
+    - name: Verify standalone test kit
+      if: steps.changes.outputs.build == 'true'
+      run: mvn -B -f testkit/pom.xml verify
 
   release-tooling:
     name: Release tooling regression suites
