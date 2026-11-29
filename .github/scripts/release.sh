@@ -14,9 +14,9 @@
 #   manual: delete that package version (com.ultikits:ultitools-api) in the repository's Packages
 #   settings, then re-run the failed job; it deploys the retained bytes again.
 # - Maven Central: the job re-checks its local inputs, not what repo1.maven.org serves; Central can
-#   take a while to sync. Read the coordinate back by hand until it reports STATE=identical:
+#   take a while to sync. Read each coordinate back by hand until it reports STATE=identical:
 #     python3 -I .github/scripts/release_artifacts.py repository-state \
-#       --manifest <retained manifest> --base-url https://repo1.maven.org/maven2 --artifact-id UltiTools-API
+#       --manifest <retained manifest> --base-url https://repo1.maven.org/maven2
 #
 # Usage:
 #   .github/scripts/release.sh --prepare <new-retention-dir> [--branch <name>]
@@ -24,19 +24,22 @@
 #       --uat-receipt <file> [--notes <text> | --notes-file <path>] [--prerelease] [--yes] [--dry-run]
 #   .github/scripts/release.sh --dry-run [--branch <name>]
 #
-#   --prepare <dir>           Verify a clean checkout, run `mvn -B clean verify`, and copy the
-#                             primary JAR, flattened POM, sources JAR and javadoc JAR, plus the
-#                             GitHub Packages POM derived from the flattened POM, into <dir> (which
-#                             must not exist yet) together with a public release manifest.
-#                             Creates no tag and no release.
-#   --publish-approved <file> Publish the retained files named by that manifest. Requires the
+#   --prepare <dir>           Build the framework and the standalone test kit once with tests.
+#                             Retain both JARs, publication POMs, sources and javadoc JARs, plus
+#                             the framework's GitHub Packages POM, in a new directory with one
+#                             public manifest per project. Creates no tag and no release.
+#   --publish-approved <file> Pass the framework manifest; the matching test kit manifest must
+#                             sit beside it. Publish only the retained files. Requires the
 #                             receipts below, re-checks source, remote, version, tag and bytes,
 #                             and never runs Maven. Requires codex-review or opus-review (or both).
 #                             Only blocked UAT rows exactly listed in the authority scope's
 #                             accepted_blocked_uat_rows are allowed; all independence checks still apply.
-#   --authority-receipt <f>   The retained human publication decision for this exact manifest.
-#   --uat-receipt <f>         The gates record whose UAT accepted this exact manifest.
-#   --dry-run                 Alone: run every check and the build, create nothing. With
+#   --authority-receipt <f>   The human decision for both exact manifests. The existing scope
+#                             names the framework; scope.testkit holds its manifest_sha256 and
+#                             artifacts (bytes, filename, sha256 in manifest order). The test kit
+#                             goes to Maven Central only, not GitHub Packages.
+#   --uat-receipt <f>         The gates record whose UAT accepted the retained framework JAR.
+#   --dry-run                 Alone: run the checks and builds without retaining or publishing. With
 #                             --publish-approved: run every re-check, create nothing.
 #                             Dry-run output is not acceptance evidence.
 #   Compatibility baseline reset: 7.0.0 alone may use japicmp.skip=true and does not compare
@@ -193,10 +196,8 @@ acquire_lock() {
 if [ "$MODE" != publish ]; then
     command -v mvn >/dev/null 2>&1 || die "mvn not found."
 fi
-if [ -n "$MODE" ]; then
-    command -v python3 >/dev/null 2>&1 || die "python3 not found."
-    [ -f "$HELPER" ] || die "Missing ${HELPER}."
-fi
+command -v python3 >/dev/null 2>&1 || die "python3 not found."
+[ -f "$HELPER" ] || die "Missing ${HELPER}."
 command -v gh  >/dev/null 2>&1 || die "gh (GitHub CLI) not found."
 gh auth status >/dev/null 2>&1 || die "gh is not logged in; run gh auth login first."
 
@@ -289,15 +290,35 @@ check_tag_free() {
 
 # ---------------------------------------------------------------- build
 
-build_candidate() {
-    echo "▶ Verifying and building (mvn -B clean verify, including tests)"
-    mvn -B clean verify
+check_release_projects() {
+    helper plan --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" --version "$VERSION" >/dev/null \
+        || die "The framework and test kit must both be present at the release version."
+}
+
+check_build_checkout() {
     # Refuse tracked changes and non-ignored untracked files; gitignored files are not inspected.
     if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
         die "The build changed the working tree; the bytes no longer match ${LOCAL_SHA:0:12}.
 $(git status --porcelain --untracked-files=normal)"
     fi
     [ "$(git rev-parse HEAD)" = "$LOCAL_SHA" ] || die "HEAD moved during the build."
+}
+
+build_candidate() {
+    echo "▶ Verifying and building the framework (mvn -B clean verify, including tests)"
+    mvn -B clean verify
+    check_build_checkout
+
+    # Install only those already-built bytes into a private local repository. An unpublished formal
+    # version cannot be resolved from Central, and prepare must not pollute the user's Maven cache with it.
+    mvn -B org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file \
+        -Dfile="target/UltiTools-API-${VERSION}.jar" -DpomFile=.flattened-pom.xml -DgeneratePom=false \
+        -DlocalRepositoryPath="$WORK_DIR/maven-repo"
+    echo "▶ Verifying and building the standalone test kit and its attachments"
+    mvn -B -f testkit/pom.xml "-Dmaven.repo.local=$WORK_DIR/maven-repo" clean verify \
+        org.apache.maven.plugins:maven-source-plugin:3.4.0:jar-no-fork \
+        org.apache.maven.plugins:maven-javadoc-plugin:3.12.0:jar
+    check_build_checkout
 }
 
 # ---------------------------------------------------------------- release notes
@@ -340,35 +361,16 @@ if [ -z "$MODE" ]; then
     read_pom_version
     check_formal_version
     check_tag_free
+    check_release_projects
     build_candidate
 
-    # 必须写全文件名。target/ 下 mvn package 会留下四个 jar：
-    #   UltiTools-API-<v>.jar            ← 要的，shade 之后的
-    #   original-UltiTools-API-<v>.jar   ← shade 之前的原始包
-    #   UltiTools-API-<v>-sources.jar
-    #   UltiTools-API-<v>-javadoc.jar
-    # 用 target/*.jar 通配的话，字典序会先命中 original-，那是个没经过 shade 的包，
-    # 看起来正常但缺少被重定位的依赖。
-    JAR="target/UltiTools-API-${VERSION}.jar"
-    [ -f "$JAR" ] || die "The build finished but ${JAR} is missing."
-    # Match complete entry names: paper-plugin.yml must not satisfy a plugin.yml check.
-    JAR_ENTRIES="$(unzip -Z1 "$JAR")"
-    grep -Fxq 'paper-plugin.yml' <<< "$JAR_ENTRIES" \
-        || die "${JAR} has no root paper-plugin.yml; this is not a usable Paper plugin JAR."
-    if grep -Fxq 'plugin.yml' <<< "$JAR_ENTRIES"; then
-        die "${JAR} still contains a legacy root plugin.yml."
-    fi
-    case "$JAR_ENTRIES" in
-        *com/ultikits/ultitools/UltiTools.class*) ;;
-        *) die "${JAR} has no UltiTools.class; a sources JAR may have been picked." ;;
-    esac
-    JAR_SIZE="$(stat -c%s "$JAR" 2>/dev/null || stat -f%z "$JAR")"
-    JAR_SHA="$(sha256sum "$JAR" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$JAR" | cut -d' ' -f1)"
     echo
     echo "  version    ${VERSION}"
     echo "  tag        ${TAG}"
     echo "  branch     ${RELEASE_BRANCH} @ ${LOCAL_SHA:0:12}"
-    echo "  JAR        ${JAR} (${JAR_SIZE} bytes, sha256 ${JAR_SHA})"
+    echo "  retained payloads (role, basename):"
+    helper retain --release-set --dry-run --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" \
+        --version "$VERSION" || die "The build output was refused; nothing is publishable."
     echo
     echo "✅ Dry run: every check passed; no release was created."
     echo "   Dry-run output is not acceptance evidence: these bytes are not retained, and a"
@@ -387,18 +389,20 @@ if [ "$MODE" = prepare ]; then
     check_formal_version
     acquire_lock
     check_tag_free
+    check_release_projects
     build_candidate
 
     echo "▶ Retaining the exact build output"
-    MANIFEST_PATH="$(helper retain --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" \
+    MANIFEST_PATH="$(helper retain --release-set --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" \
         --version "$VERSION" --retain-dir "$RETAIN_DIR")" || die "The build output was refused; nothing is publishable."
-    helper validate --manifest "$MANIFEST_PATH" --source-checkout "$REPO_ROOT" >/dev/null \
+    helper validate --release-set --manifest "$MANIFEST_PATH" --source-checkout "$REPO_ROOT" >/dev/null \
         || die "The retained candidate failed its own re-validation."
 
     echo
     echo "✅ Prepared ${TAG} from ${LOCAL_SHA}. No tag and no release were created."
-    echo "   manifest   ${MANIFEST_PATH}"
-    echo "   Hand the retained files and this manifest to independent acceptance. After the"
+    echo "   framework manifest   ${MANIFEST_PATH}"
+    echo "   test kit manifest    ${RETAIN_DIR}/ultitools-testkit-${VERSION}-release-manifest.json"
+    echo "   Hand the retained files and both manifests to independent acceptance. After the"
     echo "   decision, publish exactly these bytes with:"
     echo "   .github/scripts/release.sh --publish-approved <manifest> --authority-receipt <file> --uat-receipt <file>"
     exit 0
@@ -408,7 +412,7 @@ fi
 
 check_checkout
 
-FIELDS="$(helper validate --manifest "$MANIFEST" --source-checkout "$REPO_ROOT" \
+FIELDS="$(helper validate --release-set --manifest "$MANIFEST" --source-checkout "$REPO_ROOT" \
     --authority-receipt "$AUTHORITY_RECEIPT" --uat-receipt "$UAT_RECEIPT" --shell)" \
     || die "The manifest, the retained bytes or the receipts were refused; nothing was published."
 while IFS='=' read -r key value; do
@@ -496,7 +500,7 @@ inspect_release() {
         gh release download "$TAG" --repo "$GH_REPO" --dir "$dir" >/dev/null 2> "${dir}.error" \
             || die "Could not download release assets for ${TAG} after two attempts; stopped without classifying this inspection or making further release changes. $(<"${dir}.error")"
     fi
-    if out="$(helper compare --manifest "$MANIFEST" --remote-dir "$dir" --release-json "${dir}.json" --shell)"; then
+    if out="$(helper compare --release-set --manifest "$MANIFEST" --remote-dir "$dir" --release-json "${dir}.json" --shell)"; then
         rc=0
     else
         rc=$?
@@ -519,7 +523,7 @@ check_tags_point_at_source
 inspect_release "${WORK_DIR}/existing"
 resolve_notes
 
-STAGED_LIST="$(helper stage --manifest "$MANIFEST")" || die "The retained files could not be staged."
+STAGED_LIST="$(helper stage --release-set --manifest "$MANIFEST")" || die "The retained files could not be staged."
 STAGED=()
 while IFS= read -r line; do
     STAGED+=("$line")
@@ -565,7 +569,7 @@ recheck_before_write() {
     if [ "$before" != "$RELEASE_EXISTS:$COMPARE_STATUS:$RELEASE_DRAFT:${MISSING[*]:-}" ]; then
         die "The release ${TAG} changed while this run was checking it; nothing was published. Run again."
     fi
-    helper validate --manifest "$MANIFEST" --source-checkout "$REPO_ROOT" \
+    helper validate --release-set --manifest "$MANIFEST" --source-checkout "$REPO_ROOT" \
         --authority-receipt "$AUTHORITY_RECEIPT" --uat-receipt "$UAT_RECEIPT" >/dev/null \
         || die "The retained files or receipts changed after the checks; nothing was published."
 }

@@ -48,6 +48,21 @@ JAVADOC = "UltiTools-API-%s-javadoc.jar" % VERSION
 GHP_POM = "UltiTools-API-%s-github-packages.pom" % VERSION
 MANIFEST = "UltiTools-API-%s-release-manifest.json" % VERSION
 PAYLOADS = (JAVADOC, SOURCES, PRIMARY, POM, GHP_POM)
+KIT_ARTIFACT = "ultitools-testkit"
+KIT_BASENAME = "%s-%s" % (KIT_ARTIFACT, VERSION)
+KIT_PRIMARY = KIT_BASENAME + ".jar"
+KIT_POM = KIT_BASENAME + ".pom"
+KIT_SOURCES = KIT_BASENAME + "-sources.jar"
+KIT_JAVADOC = KIT_BASENAME + "-javadoc.jar"
+KIT_MANIFEST = KIT_BASENAME + "-release-manifest.json"
+KIT_PAYLOADS = (KIT_JAVADOC, KIT_SOURCES, KIT_PRIMARY, KIT_POM)
+RELEASE_ASSETS = (*sorted(PAYLOADS), MANIFEST, *sorted(KIT_PAYLOADS), KIT_MANIFEST)
+RELEASE_ROLE_LISTING = (
+    ("github-packages-pom", GHP_POM), ("javadoc", JAVADOC), ("sources", SOURCES),
+    ("primary", PRIMARY), ("pom", POM),
+    ("javadoc", KIT_JAVADOC), ("sources", KIT_SOURCES), ("primary", KIT_PRIMARY), ("pom", KIT_POM),
+)
+APPROVAL_QUOTE = "publish these exact framework and test kit files"
 
 POM_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -77,14 +92,22 @@ if os.environ.get("FAKE_MVN_FORBID") == "1":
     sys.stderr.write("fake mvn: a Maven build is forbidden in this mode\n")
     sys.exit(99)
 root = Path(os.getcwd())
-version = re.search(r"<version>([^<]+)</version>", (root / "pom.xml").read_text()).group(1)
+if any(arg.endswith(":install-file") for arg in argv):
+    sys.exit(0)
+project = root
+if "-f" in argv:
+    if argv[argv.index("-f") + 1] != "testkit/pom.xml":
+        sys.stderr.write("fake mvn: unexpected project %r\n" % argv)
+        sys.exit(96)
+    project = root / "testkit"
+version = re.search(r"<version>([^<]+)</version>", (project / "pom.xml").read_text()).group(1)
 if "help:evaluate" in argv:
     print(version)
     sys.exit(0)
 if "verify" in argv:
     variant = os.environ.get("FAKE_MVN_VARIANT", "normal")
     stamp = os.environ.get("FAKE_MVN_STAMP", "build-1").encode()
-    target = root / "target"
+    target = project / "target"
     shutil.rmtree(str(target), ignore_errors=True)
     target.mkdir()
 
@@ -92,6 +115,17 @@ if "verify" in argv:
         with zipfile.ZipFile(str(target / name), "w", zipfile.ZIP_DEFLATED) as zf:
             for entry, data in entries:
                 zf.writestr(zipfile.ZipInfo(entry, date_time=(2026, 10, 19, 0, 0, 0)), data)
+
+    if project != root:
+        basename = "ultitools-testkit-%s" % version
+        jar(basename + ".jar", [
+            ("com/ultikits/testkit/Fixture.class", b"\xca\xfe\xba\xbe" + stamp),
+            ("META-INF/maven/com.ultikits/ultitools-testkit/pom.properties",
+             ("groupId=com.ultikits\nartifactId=ultitools-testkit\nversion=%s\n" % version).encode()),
+        ])
+        jar(basename + "-sources.jar", [("com/ultikits/testkit/Fixture.java", b"class Fixture {}\n")])
+        jar(basename + "-javadoc.jar", [("index.html", b"<html></html>")])
+        sys.exit(0)
 
     plugin_version = "9.9.9" if variant == "wrong-plugin-version" else version
     main = [("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n"),
@@ -426,8 +460,17 @@ class ReleaseFixture(object):
             raise AssertionError("git %s failed: %s" % (" ".join(args), result.stderr.decode()))
         return result.stdout.decode().strip()
 
-    def commit_pom(self, version, message):
+    def commit_pom(self, version, message, *, kit_version=None):
         (self.work / "pom.xml").write_text(POM_TEMPLATE.format(version=version))
+        (self.work / "testkit").mkdir(exist_ok=True)
+        raw = (REPO_ROOT / "testkit/pom.xml").read_bytes()
+        kit_pom, count = re.subn(
+            rb"(<artifactId>ultitools-testkit</artifactId>\s*<version>)[^<]+(</version>)",
+            lambda match: match[1] + (kit_version or version).encode() + match[2], raw, count=1,
+        )
+        if count != 1:
+            raise AssertionError("testkit/pom.xml has no project version to pin")
+        (self.work / "testkit/pom.xml").write_bytes(kit_pom)
         self.git_raw("add", "-A")
         self.git_raw("commit", "-q", "-m", message)
 
@@ -505,16 +548,19 @@ class ReleaseFixture(object):
     # -------------------------------------------------------------------- receipts
 
     def write_receipts(self, manifest_path, authority_overrides=None, scope_overrides=None, uat_overrides=None,
-                       gate_overrides=None, response_text=None):
-        """Write a framework-publish authority receipt and a gates record bound to the manifest."""
+                       gate_overrides=None, response_text=None, *, framework_only=False):
+        """Bind publication authority to both manifests; bind UAT only to the framework."""
         manifest_path = Path(manifest_path)
         manifest = json.loads(manifest_path.read_text())
         manifest_sha = sha256_file(manifest_path)
         primary_sha = manifest["sha256"]
         head = manifest["source_head"]
-        text = response_text or ("Question: publish UltiTools-API 6.3.0 exactly as prepared?\n"
-                                 "Answer: publish these exact five files.\n"
-                                 "Accepted blocked UAT rows: row-a, row-b, row-c.\n")
+        question = "Publish UltiTools-API and ultitools-testkit %s exactly as prepared?" % VERSION
+        text = response_text or ("Question: %s\nAnswer: %s.\n"
+                                 "Accepted blocked UAT rows: row-a, row-b, row-c.\n" % (question, APPROVAL_QUOTE))
+
+        def artifacts(record):
+            return [{key: item[key] for key in ("bytes", "filename", "sha256")} for item in record["artifacts"]]
         response = self.receipts / "response-framework-publish.txt"
         response.write_text(text)
         evidence = self.receipts / "evidence.txt"
@@ -523,16 +569,19 @@ class ReleaseFixture(object):
         scope = {
             "repo": REPO, "source_head": head, "product_tree": manifest["product_tree"],
             "version": manifest["version"], "manifest_sha256": manifest_sha,
-            "artifacts": [{"filename": a["filename"], "bytes": a["bytes"], "sha256": a["sha256"]}
-                          for a in manifest["artifacts"]],
+            "artifacts": artifacts(manifest),
             "destinations": ["GitHub", "MavenCentral"],
             "allowed_actions": ["central-publish", "release", "tag"],
         }
+        if not framework_only:
+            kit_manifest = manifest_path.with_name(KIT_MANIFEST)
+            scope["testkit"] = {"manifest_sha256": sha256_file(kit_manifest),
+                                "artifacts": artifacts(json.loads(kit_manifest.read_text()))}
         scope.update(scope_overrides or {})
         authority = {
             "schema": "phase21-authority/1", "evidence_state": "observed", "action": "framework-publish",
-            "repo": REPO, "question": "Publish UltiTools-API 6.3.0 exactly as prepared?", "decision": "publish",
-            "response_decision_quote": "publish these exact five files",
+            "repo": REPO, "question": question, "decision": "publish",
+            "response_decision_quote": APPROVAL_QUOTE,
             "human_response": {"path": response.name, "sha256": sha256_file(response),
                                "received_at": "2026-10-19T00:00:00Z"},
             "scope": scope,
@@ -651,8 +700,20 @@ class TracerHandoffTests(HandoffTestCase):
         output = result.stdout.decode()
         self.assertEqual(result.returncode, 0, output)
         verify_calls = [argv for argv in self.fx.calls("mvn") if "verify" in argv]
-        self.assertEqual(verify_calls, [["-B", "clean", "verify"]])
-        self.assertEqual(sorted(p.name for p in self.retain.iterdir()), sorted(PAYLOADS + (MANIFEST,)))
+        self.assertEqual(len(verify_calls), 2)
+        framework_verify, kit_verify = verify_calls
+        self.assertEqual(framework_verify, ["-B", "clean", "verify"])
+        self.assertEqual(kit_verify[:3], ["-B", "-f", "testkit/pom.xml"])
+        self.assertEqual(kit_verify[4:6], ["clean", "verify"])
+        calls = self.fx.calls("mvn")
+        install, = [argv for argv in calls if any(arg.endswith(":install-file") for arg in argv)]
+        self.assertLess(calls.index(framework_verify), calls.index(install))
+        self.assertLess(calls.index(install), calls.index(kit_verify))
+        self.assertIn("-Dfile=target/" + PRIMARY, install)
+        self.assertIn("-DpomFile=.flattened-pom.xml", install)
+        local_repo, = [arg.split("=", 1)[1] for arg in install if arg.startswith("-DlocalRepositoryPath=")]
+        self.assertEqual(kit_verify[3], "-Dmaven.repo.local=" + local_repo)
+        self.assertEqual(sorted(p.name for p in self.retain.iterdir()), sorted(RELEASE_ASSETS))
         target = self.fx.work / "target"
         self.assertEqual((self.retain / PRIMARY).read_bytes(), (target / PRIMARY).read_bytes())
         self.assertEqual((self.retain / SOURCES).read_bytes(), (target / SOURCES).read_bytes())
@@ -666,6 +727,11 @@ class TracerHandoffTests(HandoffTestCase):
                                      b"<artifactId>ultitools-api</artifactId>")
         self.assertNotEqual(lower, retained_pom)
         self.assertEqual((self.retain / GHP_POM).read_bytes(), lower)
+        kit = self.fx.work / "testkit"
+        for name in (KIT_PRIMARY, KIT_SOURCES, KIT_JAVADOC):
+            self.assertEqual((self.retain / name).read_bytes(), (kit / "target" / name).read_bytes())
+        self.assertEqual((self.retain / KIT_POM).read_bytes(), (kit / "pom.xml").read_bytes())
+        self.assertIn(b"<dependencies>", (self.retain / KIT_POM).read_bytes())
         self.assertEqual(self.fx.gh_writes(), [])
         self.assertIsNone(self.fx.release_assets())
         self.assertEqual(self.fx.git_raw("tag", "-l", TAG), "")
@@ -701,7 +767,7 @@ class TracerHandoffTests(HandoffTestCase):
         result = self.publish(manifest, authority, uat)
         self.assertEqual(result.returncode, 0, result.stdout.decode())
         self.assertEqual(self.fx.git_raw("status", "--porcelain"), "")
-        self.assertEqual(sorted(self.fx.release_assets()), sorted(PAYLOADS + (MANIFEST,)))
+        self.assertEqual(sorted(self.fx.release_assets()), sorted(RELEASE_ASSETS))
 
     def test_prepare_refuses_tracked_changes_made_by_build(self):
         result = self.prepare(env={"FAKE_MVN_VARIANT": "dirty-tree"})
@@ -780,7 +846,7 @@ class TracerHandoffTests(HandoffTestCase):
     def test_publish_approved_uploads_retained_bytes_without_building(self):
         manifest_path = self.prepared()
         head = self.fx.head()
-        expected = {name: sha256_file(self.retain / name) for name in PAYLOADS + (MANIFEST,)}
+        expected = {name: sha256_file(self.retain / name) for name in RELEASE_ASSETS}
         authority, uat = self.fx.write_receipts(manifest_path)
         self.fx.log.write_text("")
         result = self.publish(manifest_path, authority, uat)
@@ -793,9 +859,33 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertEqual(create[2], TAG)
         self.assertEqual(create[create.index("--target") + 1], head)
         uploaded = [arg for arg in create if arg.startswith(str(self.retain))]
-        self.assertEqual(sorted(Path(p).name for p in uploaded), sorted(expected))
+        self.assertEqual([Path(p).name for p in uploaded], list(RELEASE_ASSETS))
         self.assertEqual(self.fx.release_assets(), expected)
         self.assertFalse(self.fx.gh_state_data()["releases"][TAG]["draft"])
+
+    def test_paired_manifests_validate_and_share_source_identity(self):
+        manifest_path = self.prepared()
+        result = self.fx.run_helper("validate", "--release-set", "--manifest", str(manifest_path),
+                                    "--source-checkout", str(self.fx.work))
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(json.loads(result.stdout)["status"], "ok")
+        framework = json.loads(manifest_path.read_text())
+        kit = json.loads((self.retain / KIT_MANIFEST).read_text())
+        for key in ("source_head", "product_tree", "version", "repo", "prior_served_version"):
+            self.assertEqual(kit[key], framework[key])
+        self.assertEqual(kit["artifact_id"], KIT_ARTIFACT)
+        self.assertIsNone(kit["plugin_api_version"])
+        self.assertEqual([(item["role"], item["filename"]) for item in kit["artifacts"]],
+                         list(RELEASE_ROLE_LISTING[len(PAYLOADS):]))
+
+    def test_prepare_rejects_mismatched_testkit_source_version_before_build(self):
+        self.fx.commit_pom(VERSION, "diverge test kit version", kit_version=PRIOR)
+        self.fx.git_raw("push", "-q", "origin", "main")
+        result = self.prepare()
+        self.assert_blocked_without_writes(result, "pom_version_mismatch")
+        self.assertIn("testkit/pom.xml", result.stdout.decode())
+        self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
+        self.assertFalse(self.retain.exists())
 
     def test_default_invocation_refuses_to_build_and_publish(self):
         result = self.fx.run_release("--yes")
@@ -809,6 +899,8 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertEqual(result.returncode, 0, output)
         self.assertEqual(self.fx.gh_writes(), [])
         self.assertIn("not acceptance evidence", output)
+        listing = [tuple(line.split("\t")) for line in output.splitlines() if "\t" in line]
+        self.assertEqual(listing, list(RELEASE_ROLE_LISTING))
         self.assertFalse(self.retain.exists())
 
 
@@ -996,9 +1088,26 @@ class EdgeHandoffTests(HandoffTestCase):
         return manifest, authority, uat
 
     def expected_assets(self):
-        return {name: sha256_file(self.retain / name) for name in PAYLOADS + (MANIFEST,)}
+        return {name: sha256_file(self.retain / name) for name in RELEASE_ASSETS}
 
     # ------------------------------------------------------------------- empty
+
+    def test_framework_manifest_without_testkit_manifest_blocks_publication(self):
+        manifest, authority, uat = self.approved()
+        self.retain.chmod(0o755)
+        (self.retain / KIT_MANIFEST).unlink()
+        result = self.publish(manifest, authority, uat)
+        self.assert_blocked_without_writes(result, "file_missing")
+        self.assertIn(KIT_MANIFEST, result.stdout.decode())
+        self.assert_no_build()
+
+    def test_framework_only_authority_blocks_publication(self):
+        manifest, _, _ = self.approved()
+        authority, uat = self.fx.write_receipts(manifest, framework_only=True)
+        result = self.publish(manifest, authority, uat)
+        self.assert_blocked_without_writes(result, "authority_stale")
+        self.assertIn("scope.testkit", result.stdout.decode())
+        self.assert_no_build()
 
     def test_empty_manifest_blocks_publication(self):
         manifest, authority, uat = self.approved()
@@ -1029,6 +1138,12 @@ class EdgeHandoffTests(HandoffTestCase):
         manifest, authority, uat = self.approved()
         flip_last_byte(self.retain / PRIMARY)
         self.assert_blocked_without_writes(self.publish(manifest, authority, uat), "sha256_mismatch")
+
+    def test_one_flipped_byte_in_the_testkit_jar_blocks(self):
+        manifest, authority, uat = self.approved()
+        flip_last_byte(self.retain / KIT_PRIMARY)
+        self.assert_blocked_without_writes(self.publish(manifest, authority, uat), "sha256_mismatch")
+        self.assert_no_build()
 
     def test_pom_byte_mutation_blocks(self):
         manifest, authority, uat = self.approved()
@@ -1103,7 +1218,9 @@ class EdgeHandoffTests(HandoffTestCase):
 
     def test_wrong_source_tree_blocks(self):
         manifest, _, _ = self.approved()
-        rewrite_manifest(manifest, lambda m: m.update(product_tree="0" * 40))
+        # Keep the pair mutually consistent so this checks the actual Git tree, not just pair agreement.
+        for path in (manifest, self.retain / KIT_MANIFEST):
+            rewrite_manifest(path, lambda m: m.update(product_tree="0" * 40))
         authority, uat = self.fx.write_receipts(manifest)
         self.assert_blocked_without_writes(self.publish(manifest, authority, uat), "product_tree_mismatch")
 
@@ -1165,7 +1282,7 @@ class EdgeHandoffTests(HandoffTestCase):
 
     def test_tampered_retained_response_blocks(self):
         manifest, authority, uat = self.approved()
-        (self.fx.receipts / "response-framework-publish.txt").write_text("Answer: publish these exact five files. "
+        (self.fx.receipts / "response-framework-publish.txt").write_text("Answer: " + APPROVAL_QUOTE + ". "
                                                                          "Also anything else.\n")
         self.assert_blocked_without_writes(self.publish(manifest, authority, uat), "evidence_sha256_mismatch")
 
@@ -1185,7 +1302,7 @@ class EdgeHandoffTests(HandoffTestCase):
                 self.assert_blocked_without_writes(self.publish(manifest, authority, uat), code)
 
     def validate_receipts(self, manifest, authority, uat):
-        result = self.fx.run_helper("validate", "--manifest", str(manifest),
+        result = self.fx.run_helper("validate", "--release-set", "--manifest", str(manifest),
                                     "--authority-receipt", str(authority), "--uat-receipt", str(uat))
         result.stdout += result.stderr
         return result
@@ -1314,9 +1431,9 @@ class EdgeHandoffTests(HandoffTestCase):
 
     def test_accepted_rows_must_appear_in_retained_response(self):
         manifest, _, _ = self.approved()
-        for response, error in (("publish these exact five files; row-a; row-b", None),
-                                ("publish these exact five files; row-a", "accepted_row_not_in_response"),
-                                ("publish these exact five files; ROW-A; row-b", "accepted_row_not_in_response")):
+        for response, error in ((APPROVAL_QUOTE + "; row-a; row-b", None),
+                                (APPROVAL_QUOTE + "; row-a", "accepted_row_not_in_response"),
+                                (APPROVAL_QUOTE + "; ROW-A; row-b", "accepted_row_not_in_response")):
             with self.subTest(response=response):
                 authority, uat = self.fx.write_receipts(
                     manifest, response_text=response,
@@ -1406,7 +1523,7 @@ class EdgeHandoffTests(HandoffTestCase):
                                   ("αrow-a; row-b", False)):
             with self.subTest(mention=mention):
                 authority, uat = self.fx.write_receipts(
-                    manifest, response_text="publish these exact five files; " + mention,
+                    manifest, response_text=APPROVAL_QUOTE + "; " + mention,
                     scope_overrides={"accepted_blocked_uat_rows": ["row-a", "row-b"]},
                     gate_overrides={"uat": {"status": "blocked", "blocked_rows": ["row-a", "row-b"]}})
                 result = self.validate_receipts(manifest, authority, uat)
@@ -1426,7 +1543,7 @@ class EdgeHandoffTests(HandoffTestCase):
                                   ("ultitoolsXulXreload", False)):
             with self.subTest(mention=mention):
                 authority, uat = self.fx.write_receipts(
-                    manifest, response_text="publish these exact five files; " + mention,
+                    manifest, response_text=APPROVAL_QUOTE + "; " + mention,
                     scope_overrides={"accepted_blocked_uat_rows": [row]},
                     gate_overrides={"uat": {"status": "blocked", "blocked_rows": [row]}})
                 result = self.validate_receipts(manifest, authority, uat)
@@ -1545,6 +1662,7 @@ class EdgeHandoffTests(HandoffTestCase):
         output = result.stdout.decode()
         self.assertEqual(result.returncode, 0, output)
         self.assertIn("not acceptance evidence", output)
+        self.assertEqual(re.findall(r"^  asset +(.+)$", output, flags=re.M), list(RELEASE_ASSETS))
         self.assertEqual(self.fx.gh_writes(), [])
         self.assertIsNone(self.fx.release_assets())
         self.assert_no_build()
@@ -1645,20 +1763,20 @@ class EdgeHandoffTests(HandoffTestCase):
         manifest = self.prepared()
         remote = self.fx.root / "remote"
         remote.mkdir()
-        result = self.fx.run_helper("compare", "--manifest", str(manifest), "--remote-dir", str(remote))
+        result = self.fx.run_helper("compare", "--release-set", "--manifest", str(manifest), "--remote-dir", str(remote))
         self.assertEqual(result.returncode, 3, result.stderr.decode())
         self.assertEqual(json.loads(result.stdout.decode())["status"], "absent")
         shutil.copyfile(str(self.retain / PRIMARY), str(remote / PRIMARY))
-        result = self.fx.run_helper("compare", "--manifest", str(manifest), "--remote-dir", str(remote))
+        result = self.fx.run_helper("compare", "--release-set", "--manifest", str(manifest), "--remote-dir", str(remote))
         self.assertEqual(result.returncode, 3)
         self.assertEqual(json.loads(result.stdout.decode())["status"], "partial")
-        for name in PAYLOADS + (MANIFEST,):
+        for name in RELEASE_ASSETS:
             shutil.copyfile(str(self.retain / name), str(remote / name))
-        result = self.fx.run_helper("compare", "--manifest", str(manifest), "--remote-dir", str(remote))
+        result = self.fx.run_helper("compare", "--release-set", "--manifest", str(manifest), "--remote-dir", str(remote))
         self.assertEqual(result.returncode, 0)
         self.assertEqual(json.loads(result.stdout.decode())["status"], "identical")
         flip_last_byte(remote / SOURCES)
-        result = self.fx.run_helper("compare", "--manifest", str(manifest), "--remote-dir", str(remote))
+        result = self.fx.run_helper("compare", "--release-set", "--manifest", str(manifest), "--remote-dir", str(remote))
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(result.stdout.decode())["mismatched"], [SOURCES])
 
