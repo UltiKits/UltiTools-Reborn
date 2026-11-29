@@ -453,9 +453,11 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <!-- The packaged bundle needs its index even when exec.skip skips the deprecation registry. -->
+                            <skip>false</skip>
                             <executable>${java.home}/bin/java</executable>
                             <arguments combine.self="override">
-                                <argument>${project.basedir}/src/main/buildtools/GenerateDocsIndex.java</argument>
+                                <argument>${project.basedir}/src/main/buildtools/com/ultikits/ultitools/buildtools/agentdocs/GenerateDocsIndex.java</argument>
                                 <argument>${project.build.outputDirectory}/META-INF/ultitools-docs</argument>
                                 <argument>${project.version}</argument>
                             </arguments>
@@ -674,6 +676,7 @@
                 <excludes>
                     <exclude>index.json</exclude>
                     <exclude>migration/migrations.json</exclude>
+                    <exclude>**/.*</exclude>
                 </excludes>
             </resource>
             <resource>

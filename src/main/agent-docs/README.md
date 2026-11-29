@@ -3,9 +3,9 @@
 This bundle ships inside the `UltiTools-API` JAR under
 `META-INF/ultitools-docs/`. It contains framework-maintained reference material
 for module authors and their coding agents, matched to the resolved dependency
-version. The `ultitools:docs` Maven goal copies it to `target/ultitools-docs/`;
-the bundled files are available offline. Find the full guide for this version
-on the [UltiTools developer docs site](https://dev.ultikits.com).
+version. The bundled files are available offline directly from the JAR. Find
+the full guide for this version on the
+[UltiTools developer docs site](https://dev.ultikits.com).
 
 | Bundle path | Contents |
 | --- | --- |
@@ -16,9 +16,9 @@ on the [UltiTools developer docs site](https://dev.ultikits.com).
 | `migration/` | Upgrade pages and the machine-readable `migration/migrations.json`. |
 | `testing/` | Test kit quick reference. |
 
-Only directories with files are present. Authors do not need the Maven goal to
-read the bundle: the paths below are relative to the same root in either the
-JAR or the extracted directory.
+Only directories with files are present, and dotfiles are not bundled. The paths
+below are relative to the bundle root in either the JAR or the extracted
+directory.
 
 ## `index.json`
 
@@ -54,7 +54,7 @@ Each row contains:
 | `replacement` | Human-readable replacement or migration instruction, not an automatic rewrite. |
 | `since` | Framework version in which the reported removal or deprecation took effect. |
 | `migrationAnchor` | Bundle-relative Markdown path and explicit fragment, for example `migration/7.0.md#old-type`. |
-| `severity` | `removed` or `deprecated`. For class or annotation matches, the migration check fails the build on `removed` and warns on `deprecated`. |
+| `severity` | `removed` or `deprecated`, describing the status of the old name. |
 
 The two `formatVersion` fields version their formats independently. Increase
 one only for an incompatible format change, not for a framework release or
