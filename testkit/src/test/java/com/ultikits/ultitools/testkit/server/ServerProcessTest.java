@@ -30,7 +30,7 @@ class ServerProcessTest {
             assertThat(server.consoleLog()).content().contains("[10:00:01 INFO]: Done (");
             assertThat(server.directory().resolve("plugins/UltiTools-API.jar")).hasSameBinaryContentAs(fixture.artifacts().framework());
             assertThat(server.directory().resolve("plugins/UltiTools/plugins/example-module.jar"))
-                    .hasSameBinaryContentAs(fixture.artifacts().module());
+                    .hasSameBinaryContentAs(fixture.artifacts().project());
             assertThat(server.directory().resolve("server.properties")).hasContent("server-ip=127.0.0.1\nserver-port=0");
             assertThat(server.directory().resolve("eula.txt")).doesNotExist();
         } finally {
@@ -125,7 +125,7 @@ class ServerProcessTest {
         var fixture = Fixture.create(temporary, "normal");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         var command = RealServer.javaCommand("-cp", classpath, AbandonedTestJvm.class.getName(),
-                fixture.work().toString(), fixture.artifacts().framework().toString(), fixture.artifacts().module().toString(),
+                fixture.work().toString(), fixture.artifacts().framework().toString(), fixture.artifacts().project().toString(),
                 fixture.paper().toString());
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The arguments are the test JVM executable, its class path and fixture paths, not shell input.
         Process owner = new ProcessBuilder(command).redirectErrorStream(true)
