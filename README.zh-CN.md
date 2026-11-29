@@ -23,11 +23,11 @@
 ## 为什么选择 UltiTools？
 
 - **不用手写命令树：**用带注解的方法签名定义子命令及其类型化参数，再用注解声明权限、发送者限制、冷却和补全（配置绑定冷却仅适用于模块），由框架生成 [Paper 的 Brigadier 命令树](https://dev.ultikits.com/zh/guide/essentials/cmd-executor)。
-- **数据储存只写一套代码：**服主选择 MySQL、SQLite 或 JSON，模块使用相同的[注解实体和链式查询](https://dev.ultikits.com/zh/guide/essentials/data-storage)；切换后端不会迁移现有数据。
+- **数据储存只写一套代码：**服主选择 MySQL、SQLite 或 JSON，你的代码使用相同的[注解实体和流式查询](https://dev.ultikits.com/zh/guide/essentials/data-storage)；切换后端不会迁移现有数据。
 - **不用手动提交和回滚：**三种后端都支持 [`@Transactional`](https://dev.ultikits.com/zh/guide/advanced/transactions)，同一线程中加入同一插件事务的操作一起提交或回滚，不涵盖其他线程、其他插件的数据，也不涵盖发送玩家消息等副作用。
 - **不用手动解析 YAML 和检查范围（仅限模块）：**用[校验注解](https://dev.ultikits.com/zh/guide/advanced/config-validation)将 YAML 绑定到有类型的字段；值越界时，框架拒绝加载模块，说明哪个字段为何不合法，且不改写服主的文件。
 - **不等玩家触发就能发现声明错误：**重复命令路径、参数名不匹配等[命令声明错误](https://dev.ultikits.com/zh/guide/essentials/cmd-executor#%E8%A2%AB%E6%8B%92%E7%BB%9D%E7%9A%84%E6%A0%BC%E5%BC%8F)会在模块加载或外部插件接入时报告，而不是等到首次执行。
-- **不用手动装配服务、逐个注册命令和监听器：**[包扫描和 `@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container)在模块加载或插件接入时发现带注解的组件，并在模块卸载或插件断开时清理注册项和注解调度任务。
+- **不用手动装配服务、逐个注册命令和监听器：**[组件扫描和 `@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container)在模块加载或插件接入时发现带注解的组件，并在模块卸载或插件断开时清理注册项和注解调度任务。
 
 **[编写模块](#编写-ultitools-模块)** · **[在自己的插件中使用](#已有-paper-插件)**
 
@@ -35,7 +35,7 @@
 
 两段示例都从一个账户扣减余额，并给另一个账户增加相同的余额；假定两个账户已存在且互不相同，输入已经校验，且没有并发写入这些账户。两边都省略初始化和调用代码：Paper 插件提供 JDBC 数据源和现有数据表；UltiTools 模块提供已注册的 `AccountEntity`，并调用注入的服务。这些示例只展示事务边界，不是完整的支付系统。
 
-<table><tr><th>Paper + JDBC：29 行非空 Java 代码</th><th>UltiTools：19 行非空 Java 代码</th></tr>
+<table><tr><th>纯 JDBC：29 行非空 Java 代码</th><th>UltiTools 模块：19 行非空 Java 代码</th></tr>
 <tr><td valign="top">
 
 ```java

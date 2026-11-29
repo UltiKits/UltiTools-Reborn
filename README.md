@@ -39,10 +39,11 @@
 
 <details><summary>Compare: transfer a balance in one transaction</summary>
 
-Both examples assume distinct existing accounts, validated inputs and no concurrent writes.
-Setup is omitted: Paper uses a JDBC data source and table; UltiTools uses a registered `AccountEntity` and an injected service. This is not a complete payment system.
+Both examples debit one account and credit another with the same amount. They assume the two accounts exist and are distinct, the inputs are validated, and nothing else writes to those accounts at the same time.
+Both omit setup and calling code: the Paper plugin provides a JDBC data source and an existing table;
+the UltiTools module provides a registered `AccountEntity` and calls the injected service. The examples show only the transaction boundary; they are not a complete payment system.
 
-<table><tr><th>Paper + JDBC — 29 non-blank Java lines</th><th>UltiTools — 19 non-blank Java lines</th></tr>
+<table><tr><th>Plain JDBC — 29 non-blank Java lines</th><th>UltiTools module — 19 non-blank Java lines</th></tr>
 <tr><td valign="top">
 
 ```java
