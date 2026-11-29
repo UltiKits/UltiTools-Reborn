@@ -1,0 +1,19 @@
+{
+  "frameworkVersion": "${project.version}",
+  "formatVersion": 1,
+  "files": [
+    "errors/ULTI-TEST-SERVER-001.md",
+    "errors/ULTI-TEST-SERVER-002.md",
+    "errors/ULTI-TEST-SERVER-003.md",
+    "errors/ULTI-TEST-SERVER-004.md",
+    "errors/ULTI-TEST-SERVER-005.md",
+    "errors/ULTI-TEST-SERVER-006.md",
+    "errors/ULTI-TEST-SERVER-007.md",
+    "errors/ULTI-TEST-SERVER-008.md",
+    "errors/ULTI-TEST-SERVER-009.md",
+    "errors/ULTI-TEST-SERVER-010.md",
+    "errors/ULTI-TEST-SERVER-011.md",
+    "errors/ULTI-TEST-SERVER-012.md",
+    "index.json"
+  ]
+}
