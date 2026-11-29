@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UltiTools migration table",
+  "type": "object",
+  "required": ["formatVersion", "migrations"],
+  "properties": {
+    "formatVersion": {"type": "integer", "const": 1},
+    "migrations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["oldQualifiedName", "oldSimpleName", "kind", "replacement", "since", "migrationAnchor", "severity"],
+        "properties": {
+          "oldQualifiedName": {"type": "string", "minLength": 1},
+          "oldSimpleName": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["class", "annotation", "method", "config-key"]},
+          "replacement": {"type": "string", "minLength": 1},
+          "since": {"type": "string", "minLength": 1},
+          "migrationAnchor": {
+            "type": "string",
+            "pattern": "^migration/(?:[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*/)*[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\.md#[A-Za-z0-9_-]+$"
+          },
+          "severity": {"enum": ["removed", "deprecated"]}
+        }
+      }
+    }
+  }
+}
