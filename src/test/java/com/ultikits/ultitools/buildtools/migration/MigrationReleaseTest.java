@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MigrationReleaseTest {
     private static final Path REPOSITORY = Path.of(System.getProperty("basedir", "."));
     private static final Path FIXTURES = REPOSITORY.resolve("target/migration-baseline");
-    private static final List<String> LEGACY_VERSIONS = List.of("6.1.2", "6.2.5", "6.3.2", "6.5.0");
+    private static final List<String> LEGACY_VERSIONS = List.of("6.1.1", "6.2.5", "6.3.2", "6.5.0");
     private static final String BASE_EXECUTOR = "com.ultikits.ultitools.abstracts.command.BaseCommandExecutor";
     private static final String INTERNAL = "Lorg/jetbrains/annotations/ApiStatus$Internal;";
     private static final Pattern TYPE_REFERENCE = Pattern.compile("\\b(?:[\\w$]+\\.)*[A-Z][\\w$]*\\b");
