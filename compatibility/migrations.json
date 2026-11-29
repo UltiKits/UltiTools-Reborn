@@ -1,4 +1,644 @@
 {
   "formatVersion": 1,
-  "migrations": []
+  "migrations": [
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.AbstractCommand",
+      "oldSimpleName": "AbstractCommand",
+      "kind": "class",
+      "replacement": "Implement BrigadierCommand or extend the annotated BaseCommandExecutor.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#abstract-command",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.AbstractCommandExecutor",
+      "oldSimpleName": "AbstractCommandExecutor",
+      "kind": "class",
+      "replacement": "Extend BaseCommandExecutor and use annotation-based command mappings.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#abstract-command-executor",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.AbstractCommandExecutor.CoolDownTickResult",
+      "oldSimpleName": "CoolDownTickResult",
+      "kind": "class",
+      "replacement": "Extend BaseCommandExecutor and use @CmdCD for command cooldowns.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#abstract-command-executor-cool-down-tick-result",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.AbstractCommendExecutor",
+      "oldSimpleName": "AbstractCommendExecutor",
+      "kind": "class",
+      "replacement": "Extend BaseCommandExecutor and use annotation-based command mappings.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#abstract-commend-executor",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.AbstractConsoleCommandExecutor",
+      "oldSimpleName": "AbstractConsoleCommandExecutor",
+      "kind": "class",
+      "replacement": "Extend BaseCommandExecutor and restrict the sender with @CmdTarget.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#abstract-console-command-executor",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.AbstractDataEntity",
+      "oldSimpleName": "AbstractDataEntity",
+      "kind": "class",
+      "replacement": "Extend BaseDataEntity with the entity's concrete ID type.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#abstract-data-entity",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.AbstractPlayerCommandExecutor",
+      "oldSimpleName": "AbstractPlayerCommandExecutor",
+      "kind": "class",
+      "replacement": "Extend BaseCommandExecutor and restrict the sender with @CmdTarget.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#abstract-player-command-executor",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.AbstractTabExecutor",
+      "oldSimpleName": "AbstractTabExecutor",
+      "kind": "class",
+      "replacement": "Extend BaseCommandExecutor and use Brigadier argument suggestions or a completion provider.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#abstract-tab-executor",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.command.CommandTabCompletionDispatch",
+      "oldSimpleName": "CommandTabCompletionDispatch",
+      "kind": "class",
+      "replacement": "Use Brigadier argument suggestions or register a completion provider.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#command-tab-completion-dispatch",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.command.parser.EnchantmentParser",
+      "oldSimpleName": "EnchantmentParser",
+      "kind": "class",
+      "replacement": "Use the native Brigadier Enchantment argument mapping.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#enchantment-parser",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.command.parser.GameModeParser",
+      "oldSimpleName": "GameModeParser",
+      "kind": "class",
+      "replacement": "Use the native Brigadier GameMode argument mapping.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#game-mode-parser",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.command.parser.LocationParser",
+      "oldSimpleName": "LocationParser",
+      "kind": "class",
+      "replacement": "Use the native Brigadier Location argument mapping; locations use coordinates in the command source's world.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#location-parser",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.command.parser.WorldParser",
+      "oldSimpleName": "WorldParser",
+      "kind": "class",
+      "replacement": "Use the native Brigadier World argument mapping.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#world-parser",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.BaseConfirmationPage",
+      "oldSimpleName": "BaseConfirmationPage",
+      "kind": "class",
+      "replacement": "Use ui.Confirm with UiService for an inventory confirmation screen.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#base-confirmation-page",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.BaseConfirmationPage.Builder",
+      "oldSimpleName": "Builder",
+      "kind": "class",
+      "replacement": "Use the ui.Confirm request builder and send the request through UiService.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#base-confirmation-page-builder",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.BaseInventoryPage",
+      "oldSimpleName": "BaseInventoryPage",
+      "kind": "class",
+      "replacement": "Implement a DeclarativeGui and express inventory cells with ItemSpec.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#base-inventory-page",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.BasePaginationPage",
+      "oldSimpleName": "BasePaginationPage",
+      "kind": "class",
+      "replacement": "Store the current page in State and render its slice using a declarative GridView.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#base-pagination-page",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.declarative.core.DiffResult",
+      "oldSimpleName": "DiffResult",
+      "kind": "class",
+      "replacement": "Describe the desired grid as declarative widgets and let UiService render its snapshots.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#diff-result",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.declarative.core.DiffResult.Builder",
+      "oldSimpleName": "Builder",
+      "kind": "class",
+      "replacement": "Describe the desired grid as declarative widgets instead of building render diffs.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#diff-result-builder",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.declarative.core.DiffResult.RenderNodeMove",
+      "oldSimpleName": "RenderNodeMove",
+      "kind": "class",
+      "replacement": "Change widget order in the declarative grid instead of recording render-node moves.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#diff-result-render-node-move",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.declarative.core.DiffResult.RenderNodeUpdate",
+      "oldSimpleName": "RenderNodeUpdate",
+      "kind": "class",
+      "replacement": "Update widget state instead of recording render-node updates.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#diff-result-render-node-update",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.declarative.engine.RenderNodeDiffer",
+      "oldSimpleName": "RenderNodeDiffer",
+      "kind": "class",
+      "replacement": "Describe the desired grid as declarative widgets and let UiService render its snapshots.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#render-node-differ",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.declarative.widgets.IconWrapper",
+      "oldSimpleName": "IconWrapper",
+      "kind": "class",
+      "replacement": "Use ItemSpec for inventory icons.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#icon-wrapper",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.gui.declarative.widgets.IconWrapper.Builder",
+      "oldSimpleName": "Builder",
+      "kind": "class",
+      "replacement": "Use ItemSpec.builder(Material) to describe an inventory icon.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#icon-wrapper-builder",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.guis.OkCancelPage",
+      "oldSimpleName": "OkCancelPage",
+      "kind": "class",
+      "replacement": "Use ui.Confirm with UiService for an inventory confirmation screen.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#ok-cancel-page",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.abstracts.guis.PagingPage",
+      "oldSimpleName": "PagingPage",
+      "kind": "class",
+      "replacement": "Store the current page in State and render its slice using a declarative GridView.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#paging-page",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.annotations.I18n",
+      "oldSimpleName": "I18n",
+      "kind": "annotation",
+      "replacement": "Remove @I18n and supported() overrides; ship messages/<locale>.yml and inject Messages.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#i18n",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.annotations.command.OptionalParam",
+      "oldSimpleName": "OptionalParam",
+      "kind": "annotation",
+      "replacement": "Declare a separate @CmdMapping format for each accepted argument shape.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#optional-param",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.aop.AopProxyBeanPostProcessor",
+      "oldSimpleName": "AopProxyBeanPostProcessor",
+      "kind": "class",
+      "replacement": "Register an advisor with AopProxyResolver#addAdvisor instead of installing a proxying bean post-processor.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#aop-proxy-bean-post-processor",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.aop.CglibProxyFactory",
+      "oldSimpleName": "CglibProxyFactory",
+      "kind": "class",
+      "replacement": "Use the container's AOP support rather than creating CGLIB proxies; the framework now uses ByteBuddy.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#cglib-proxy-factory",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.entities.ApiResponse",
+      "oldSimpleName": "ApiResponse",
+      "kind": "class",
+      "replacement": "Remove dependencies on the retired UltiCloud protocol v1 response envelope. There is no drop-in replacement.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#api-response",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.entities.Buttons",
+      "oldSimpleName": "Buttons",
+      "kind": "class",
+      "replacement": "Use a TextButton label or framework label keys; there is no equivalent enum.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#buttons",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.entities.Language",
+      "oldSimpleName": "Language",
+      "kind": "class",
+      "replacement": "Use Messages for module text, or LocaleResolver#fallback() for the server fallback locale.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#language",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.entities.Sounds",
+      "oldSimpleName": "Sounds",
+      "kind": "class",
+      "replacement": "Use native Paper org.bukkit.Sound constants, or Adventure Sound when calling NotificationService.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#sounds",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.entities.TokenEntity",
+      "oldSimpleName": "TokenEntity",
+      "kind": "class",
+      "replacement": "Remove dependencies on the retired v1 user token; server linking is the operator's /ulticloud login and has no module-facing replacement.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#token-entity",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.entities.ViewType",
+      "oldSimpleName": "ViewType",
+      "kind": "class",
+      "replacement": "Describe the controls in the declarative GUI or use ui.Confirm for a confirmation request.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#view-type",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.entities.vo.ServerEntityVO",
+      "oldSimpleName": "ServerEntityVO",
+      "kind": "class",
+      "replacement": "Remove dependencies on the retired UltiCloud protocol v1 server record; link the server with /ulticloud login.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#server-entity-vo",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.entities.vo.ServerEntityVO.ServerEntityVOBuilder",
+      "oldSimpleName": "ServerEntityVOBuilder",
+      "kind": "class",
+      "replacement": "Remove code that constructs v1 server records; link the server with /ulticloud login.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#server-entity-vo-server-entity-vobuilder",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.Localized",
+      "oldSimpleName": "Localized",
+      "kind": "class",
+      "replacement": "Inject Messages and ship messages/<locale>.yml; remove supported() overrides.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#localized",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.ObjectConfigSerializer",
+      "oldSimpleName": "ObjectConfigSerializer",
+      "kind": "class",
+      "replacement": "Implement ConfigConverter and register it with @ConfigConverterFor.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#object-config-serializer",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.Parser",
+      "oldSimpleName": "Parser",
+      "kind": "class",
+      "replacement": "Implement ConfigConverter and register it with @ConfigConverterFor.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#parser",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.TempListener.PlayerTempListenerBuilder",
+      "oldSimpleName": "PlayerTempListenerBuilder",
+      "kind": "class",
+      "replacement": "Start with TempListener.common(EventType.class) and filter by the relevant player.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#temp-listener-player-temp-listener-builder",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.VersionWrapper",
+      "oldSimpleName": "VersionWrapper",
+      "kind": "class",
+      "replacement": "Use native Paper and Adventure APIs for items, sounds and text.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#version-wrapper",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.impl.DefaultVersionWrapper",
+      "oldSimpleName": "DefaultVersionWrapper",
+      "kind": "class",
+      "replacement": "Use native Paper and Adventure APIs for items, sounds and text.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#default-version-wrapper",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.impl.PlayerTempListener",
+      "oldSimpleName": "PlayerTempListener",
+      "kind": "class",
+      "replacement": "Start with TempListener.common(EventType.class) and filter by the relevant player.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#player-temp-listener",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.impl.logger.BukkitLog",
+      "oldSimpleName": "BukkitLog",
+      "kind": "class",
+      "replacement": "Use UltiToolsPlugin#getLogger() for module logs, or a JDK logger for standalone code.",
+      "since": "6.2.0",
+      "migrationAnchor": "migration/7.0.md#bukkit-log",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.impl.logger.BukkitLogFactory",
+      "oldSimpleName": "BukkitLogFactory",
+      "kind": "class",
+      "replacement": "Use UltiToolsPlugin#getLogger() for module logs, or obtain a JDK logger directly.",
+      "since": "6.2.0",
+      "migrationAnchor": "migration/7.0.md#bukkit-log-factory",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.impl.pasers.ConfigParser",
+      "oldSimpleName": "ConfigParser",
+      "kind": "class",
+      "replacement": "Implement ConfigConverter and register it with @ConfigConverterFor.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#config-parser",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.impl.pasers.DefaultConfigParser",
+      "oldSimpleName": "DefaultConfigParser",
+      "kind": "class",
+      "replacement": "Use the built-in config conversion or implement ConfigConverter with @ConfigConverterFor for a custom type.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#default-config-parser",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.interfaces.impl.pasers.StringHashMapParser",
+      "oldSimpleName": "StringHashMapParser",
+      "kind": "class",
+      "replacement": "Use the built-in config conversion or implement ConfigConverter with @ConfigConverterFor for a custom type.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#string-hash-map-parser",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.manager.CommandExecutionManager.CommandResult",
+      "oldSimpleName": "CommandResult",
+      "kind": "class",
+      "replacement": "Remove dependencies on the protocol v1 command result; there is no module-facing replacement for it.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#command-execution-manager-command-result",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.manager.SpigotVersionManager",
+      "oldSimpleName": "SpigotVersionManager",
+      "kind": "class",
+      "replacement": "Compile against the supported Paper API and use native Paper and Adventure APIs rather than matching a version wrapper.",
+      "since": "6.2.0",
+      "migrationAnchor": "migration/7.0.md#spigot-version-manager",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.utils.ItemStackBuilder",
+      "oldSimpleName": "ItemStackBuilder",
+      "kind": "class",
+      "replacement": "Build an ItemSpec and call ItemRenderer#render(ItemSpec, Audience), or use a native Paper ItemStack directly.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#item-stack-builder",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.utils.MessageUtils",
+      "oldSimpleName": "MessageUtils",
+      "kind": "class",
+      "replacement": "Inject Messages and send dotted catalogue keys with typed arguments.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#message-utils",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.utils.SimpleHttpClient",
+      "oldSimpleName": "SimpleHttpClient",
+      "kind": "class",
+      "replacement": "Use a JDK or module-owned HTTP client for general HTTP requests.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#simple-http-client",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.utils.SimpleHttpClient.Response",
+      "oldSimpleName": "Response",
+      "kind": "class",
+      "replacement": "Use the response type of your JDK or module-owned HTTP client.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#simple-http-client-response",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.utils.UltiCloudRequests",
+      "oldSimpleName": "UltiCloudRequests",
+      "kind": "class",
+      "replacement": "For player linking, obtain CloudPlayerLinks via UltiTools#getCloudPlayerLinks(). There is no general v1 REST replacement.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#ulti-cloud-requests",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.utils.UltiCloudRequests.Outcome",
+      "oldSimpleName": "Outcome",
+      "kind": "class",
+      "replacement": "Use the outcome returned by the corresponding CloudPlayerLinks operation; there is no generic v1 REST outcome.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#ulti-cloud-requests-outcome",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.utils.UltiCloudRequests.Result",
+      "oldSimpleName": "Result",
+      "kind": "class",
+      "replacement": "Use the result returned by the corresponding CloudPlayerLinks operation; there is no generic v1 REST result.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#ulti-cloud-requests-result",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.utils.XVersionUtils",
+      "oldSimpleName": "XVersionUtils",
+      "kind": "class",
+      "replacement": "Replace item, sound, enchantment and text helpers with native Paper and Adventure APIs.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#xversion-utils",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.websocket.ExponentialBackoffStrategy",
+      "oldSimpleName": "ExponentialBackoffStrategy",
+      "kind": "class",
+      "replacement": "Leave panel reconnects to the built-in framework session; there is no module-facing replacement strategy.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#exponential-backoff-strategy",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.websocket.ExponentialBackoffStrategy.Builder",
+      "oldSimpleName": "Builder",
+      "kind": "class",
+      "replacement": "Leave panel reconnects to the built-in framework session; there is no module-facing strategy builder.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#exponential-backoff-strategy-builder",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.websocket.ReconnectStrategy",
+      "oldSimpleName": "ReconnectStrategy",
+      "kind": "class",
+      "replacement": "Leave panel reconnects to the built-in framework session; there is no module-facing replacement strategy.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#reconnect-strategy",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.websocket.UltiPanelWebSocketClient",
+      "oldSimpleName": "UltiPanelWebSocketClient",
+      "kind": "class",
+      "replacement": "Use PanelResponderRegistry to respond to module-owned messages on the built-in connection.",
+      "since": "6.4.0",
+      "migrationAnchor": "migration/7.0.md#ulti-panel-web-socket-client",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.websocket.WebsocketClient",
+      "oldSimpleName": "WebsocketClient",
+      "kind": "class",
+      "replacement": "Use PanelResponderRegistry for module-owned panel messages, or use a module-owned client for an unrelated WebSocket connection.",
+      "since": "6.2.0",
+      "migrationAnchor": "migration/7.0.md#legacy-websocket-client",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.widgets.Confirm",
+      "oldSimpleName": "Confirm",
+      "kind": "class",
+      "replacement": "Use ui.Confirm with UiService for an inventory confirmation screen, or implement a module-owned clickable chat prompt.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#widgets-confirm",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.widgets.Hologram",
+      "oldSimpleName": "Hologram",
+      "kind": "class",
+      "replacement": "Spawn and manage a native Paper TextDisplay.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#hologram",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.widgets.Toast",
+      "oldSimpleName": "Toast",
+      "kind": "class",
+      "replacement": "Use a title, action-bar or chat notification; there is no drop-in toast helper.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#toast",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.widgets.Toast.Style",
+      "oldSimpleName": "Style",
+      "kind": "class",
+      "replacement": "Choose a title, action-bar or chat presentation; there is no replacement advancement-toast style.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#toast-style",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.widgets.impl.ChatConfirm",
+      "oldSimpleName": "ChatConfirm",
+      "kind": "class",
+      "replacement": "Implement a module-owned clickable chat prompt.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#chat-confirm",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.widgets.impl.InventoryConfirm",
+      "oldSimpleName": "InventoryConfirm",
+      "kind": "class",
+      "replacement": "Use ui.Confirm with UiService for an inventory confirmation screen.",
+      "since": "7.0.0",
+      "migrationAnchor": "migration/7.0.md#inventory-confirm",
+      "severity": "removed"
+    }
+  ]
 }
