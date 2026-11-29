@@ -112,6 +112,10 @@ class CommandCompilationIsolationTest {
             assertThat(failure.getErrorCode()).isEqualTo(COMMAND_MAPPING_NODE_CONFLICT);
             assertDiagnostic(failure.getMessage(), COMMAND_MAPPING_NODE_CONFLICT, "fixture",
                     Rejected.class.getName() + "#player", "[tp <player>]", "competing", "coordinates");
+            String prefix = "[" + COMMAND_MAPPING_NODE_CONFLICT.getFormattedCode() + "]";
+            assertThat(failure.getMessage()).containsOnlyOnce(prefix);
+            assertThat(failure.getFormattedMessage()).containsOnlyOnce(prefix);
+            assertThat(failure.toString()).containsOnlyOnce(prefix);
             assertThat(failure.getCause()).isInstanceOf(CommandCompilationException.class);
         } finally {
             commands.close();
