@@ -19,29 +19,49 @@
 #       --manifest <retained manifest> --base-url https://repo1.maven.org/maven2
 #
 # Usage:
-#   .github/scripts/release.sh --prepare <new-retention-dir> [--branch <name>]
+#   .github/scripts/release.sh --prepare <new-retention-dir> [--branch <name>] [--framework-only <reason>]
 #   .github/scripts/release.sh --publish-approved <manifest> --authority-receipt <file> \
 #       --uat-receipt <file> [--notes <text> | --notes-file <path>] [--prerelease] [--yes] [--dry-run]
-#   .github/scripts/release.sh --dry-run [--branch <name>]
+#   .github/scripts/release.sh --dry-run [--branch <name>] [--framework-only <reason>]
+#   .github/scripts/release.sh --testkit-backfill <version> --prepare <new-retention-dir>
+#   .github/scripts/release.sh --testkit-backfill <version> --publish-approved <testkit-manifest> \
+#       --authority-receipt <file> [--dry-run] [--yes]
 #
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
 #                             Retain both JARs, publication POMs, sources and javadoc JARs, plus
 #                             the framework's GitHub Packages POM, in a new directory with one
 #                             public manifest per project. Creates no tag and no release.
+#   --framework-only <reason> Explicitly skip building, retaining and publishing the test kit.
+#                             Give a short public reason (1-240 printable characters); it is saved
+#                             in the framework manifest, with test kit backfill marked pending.
 #   --publish-approved <file> Pass the framework manifest; the matching test kit manifest must
-#                             sit beside it. Publish only the retained files. Requires the
+#                             sit beside it unless the framework manifest records an explicit skip. Publish only the retained files. Requires the
 #                             receipts below, re-checks source, remote, version, tag and bytes,
 #                             and never runs Maven. Requires codex-review or opus-review (or both).
 #                             Only blocked UAT rows exactly listed in the authority scope's
 #                             accepted_blocked_uat_rows are allowed; all independence checks still apply.
-#   --authority-receipt <f>   The human decision for both exact manifests. The existing scope
+#   --authority-receipt <f>   The human decision for the exact retained manifest(s). The existing scope
 #                             names the framework; scope.testkit holds its manifest_sha256 and
 #                             artifacts (bytes, filename, sha256 in manifest order). The test kit
-#                             goes to Maven Central only, not GitHub Packages.
+#                             goes to Maven Central only, not GitHub Packages. Omit scope.testkit
+#                             for a framework-only release; the approved manifest binds the skip record.
 #   --uat-receipt <f>         The gates record whose UAT accepted the retained framework JAR.
 #   --dry-run                 Alone: run the checks and builds without retaining or publishing. With
 #                             --publish-approved: run every re-check, create nothing.
 #                             Dry-run output is not acceptance evidence.
+#
+#   Test kit backfill checklist (Maven Central only; no tag, GitHub Release or GitHub Packages writes):
+#   1. In a clean separate checkout at the existing remote tag v<version>, run the backfill prepare
+#      command above. If needed, invoke this script by absolute path from a current tooling checkout.
+#      The tag must contain aligned test kit source and the framework JAR and POM must be on Central.
+#   2. Review the retained kit files and obtain explicit authority for those bytes. Use an observed
+#      phase21-authority/1 receipt with action testkit-backfill, the same manifest/response binding as
+#      normal publication, destinations ["MavenCentral"] and allowed_actions ["central-publish"].
+#      No framework UAT receipt or release notes are used for backfill.
+#   3. Pass the kit manifest and receipt to the backfill publish command with --dry-run. Only with
+#      explicit approval, run again without --dry-run using pinned Maven, the Central credentials
+#      and the configured signing key. Read back the test kit manifest's coordinate as above.
+#
 #   Compatibility baseline reset: 7.0.0 alone may use japicmp.skip=true and does not compare
 #   against 6.x. Every later candidate must enable japicmp with a released baseline >=7.0.0;
 #   the normal clean verify enforces this through tests and the registry generator.
@@ -89,6 +109,17 @@ RETAIN_DIR=""
 MANIFEST=""
 AUTHORITY_RECEIPT=""
 UAT_RECEIPT=""
+FRAMEWORK_ONLY_REASON=""
+TESTKIT_BACKFILL=""
+FRAMEWORK_ONLY=0
+RETAIN_MODE=(--release-set)
+BRANCH_GIVEN=0
+
+framework_only_banner() {
+    if [ "$FRAMEWORK_ONLY" = 1 ]; then
+        echo "FRAMEWORK ONLY: This release does NOT publish the test kit."
+    fi
+}
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="${SCRIPT_DIR}/release_artifacts.py"
@@ -129,12 +160,19 @@ while [ $# -gt 0 ]; do
         --publish-approved)  need_value "$@"; set_mode publish; MANIFEST="$(abspath "$2")"; shift 2 ;;
         --authority-receipt) need_value "$@"; AUTHORITY_RECEIPT="$(abspath "$2")"; shift 2 ;;
         --uat-receipt)       need_value "$@"; UAT_RECEIPT="$(abspath "$2")"; shift 2 ;;
+        --framework-only)
+            if [[ $# -lt 2 || -z "${2//[[:space:]]/}" || "$2" == -* || ${#2} -gt 240 || "$2" == *[![:print:]]* ]]; then
+                die "--framework-only requires a short reason (1-240 printable characters)."
+            fi
+            [ "$FRAMEWORK_ONLY" = 0 ] || die "Pass --framework-only only once."
+            FRAMEWORK_ONLY=1; FRAMEWORK_ONLY_REASON="$2"; shift 2 ;;
+        --testkit-backfill) need_value "$@"; TESTKIT_BACKFILL="$2"; shift 2 ;;
         --dry-run)    DRY_RUN=1; shift ;;
         --prerelease) PRERELEASE=1; shift ;;
         --yes|-y)     ASSUME_YES=1; shift ;;
         --notes)      need_value "$@"; NOTES="$2"; shift 2 ;;
         --notes-file) need_value "$@"; NOTES_FILE="$(abspath "$2")"; shift 2 ;;
-        --branch)     need_value "$@"; RELEASE_BRANCH="$2"; shift 2 ;;
+        --branch)     need_value "$@"; RELEASE_BRANCH="$2"; BRANCH_GIVEN=1; shift 2 ;;
         -h|--help)    usage; exit 0 ;;
         *)            echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -156,9 +194,22 @@ if [ "$MODE" = prepare ]; then
         exit 2
     fi
 fi
-if [ "$MODE" = publish ] && { [ -z "$AUTHORITY_RECEIPT" ] || [ -z "$UAT_RECEIPT" ]; }; then
+if [ -n "$TESTKIT_BACKFILL" ]; then
+    if [[ "$FRAMEWORK_ONLY" != 0 || "$BRANCH_GIVEN" != 0 || "$PRERELEASE" != 0 || -n "$NOTES$NOTES_FILE$UAT_RECEIPT" ]]; then
+        die "Backfill cannot use framework release options."
+    fi
+    if [ "$MODE" = publish ] && [ -z "$AUTHORITY_RECEIPT" ]; then
+        die "Backfill publish needs --authority-receipt."
+    fi
+elif [ "$MODE" = publish ] && { [ -z "$AUTHORITY_RECEIPT" ] || [ -z "$UAT_RECEIPT" ]; }; then
     echo "--publish-approved needs both --authority-receipt and --uat-receipt." >&2
     exit 2
+fi
+
+if [ "$FRAMEWORK_ONLY" = 1 ]; then
+    [ "$MODE" != publish ] || die "Select framework-only during prepare, not publish."
+    RETAIN_MODE+=(--framework-only "$FRAMEWORK_ONLY_REASON")
+    framework_only_banner
 fi
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "Not inside a git repository."
@@ -198,10 +249,16 @@ if [ "$MODE" != publish ]; then
 fi
 command -v python3 >/dev/null 2>&1 || die "python3 not found."
 [ -f "$HELPER" ] || die "Missing ${HELPER}."
-command -v gh  >/dev/null 2>&1 || die "gh (GitHub CLI) not found."
-gh auth status >/dev/null 2>&1 || die "gh is not logged in; run gh auth login first."
-
 helper() { python3 -I "$HELPER" "$@"; }
+
+if [ -z "$TESTKIT_BACKFILL" ]; then
+    if [ "$MODE" = publish ] && [ "$(helper framework-mode --manifest "$MANIFEST" 2>/dev/null)" = framework-only ]; then
+        FRAMEWORK_ONLY=1
+        framework_only_banner
+    fi
+    command -v gh >/dev/null 2>&1 || die "gh (GitHub CLI) not found."
+    gh auth status >/dev/null 2>&1 || die "gh is not logged in; run gh auth login first."
+fi
 
 # Every gh call names origin's GitHub repository explicitly. Without --repo, gh uses its own default
 # repository (gh repo set-default), which may be a fork while every git check here reads origin.
@@ -291,8 +348,14 @@ check_tag_free() {
 # ---------------------------------------------------------------- build
 
 check_release_projects() {
-    helper plan --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" --version "$VERSION" >/dev/null \
-        || die "The framework and test kit must both be present at the release version."
+    local options=()
+    if [ "$FRAMEWORK_ONLY" = 1 ]; then
+        options+=(--framework-only)
+    fi
+    if ! helper plan --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" --version "$VERSION" "${options[@]}" >/dev/null; then
+        [ "$FRAMEWORK_ONLY" != 1 ] || die "The framework must be present at the release version."
+        die "The framework and test kit must both be present at the release version."
+    fi
 }
 
 check_build_checkout() {
@@ -309,6 +372,7 @@ build_candidate() {
     mvn -B clean verify
     check_build_checkout
 
+    [ "$FRAMEWORK_ONLY" = 0 ] || return 0
     # Install only those already-built bytes into a private local repository. An unpublished formal
     # version cannot be resolved from Central, and prepare must not pollute the user's Maven cache with it.
     mvn -B org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file \
@@ -354,6 +418,15 @@ confirm() {
     fi
 }
 
+if [ -n "$TESTKIT_BACKFILL" ]; then
+    VERSION="$TESTKIT_BACKFILL"
+    check_formal_version
+    # shellcheck source=.github/scripts/testkit-backfill.sh
+    source "$SCRIPT_DIR/testkit-backfill.sh"
+    run_testkit_backfill
+    exit
+fi
+
 # ================================================================ --dry-run alone
 
 if [ -z "$MODE" ]; then
@@ -369,12 +442,13 @@ if [ -z "$MODE" ]; then
     echo "  tag        ${TAG}"
     echo "  branch     ${RELEASE_BRANCH} @ ${LOCAL_SHA:0:12}"
     echo "  retained payloads (role, basename):"
-    helper retain --release-set --dry-run --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" \
+    helper retain "${RETAIN_MODE[@]}" --dry-run --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" \
         --version "$VERSION" || die "The build output was refused; nothing is publishable."
     echo
     echo "✅ Dry run: every check passed; no release was created."
     echo "   Dry-run output is not acceptance evidence: these bytes are not retained, and a"
     echo "   rebuild hashes differently. Use --prepare to produce the candidate for UAT."
+    framework_only_banner
     exit 0
 fi
 
@@ -393,17 +467,23 @@ if [ "$MODE" = prepare ]; then
     build_candidate
 
     echo "▶ Retaining the exact build output"
-    MANIFEST_PATH="$(helper retain --release-set --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" \
+    MANIFEST_PATH="$(helper retain "${RETAIN_MODE[@]}" --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" \
         --version "$VERSION" --retain-dir "$RETAIN_DIR")" || die "The build output was refused; nothing is publishable."
     helper validate --release-set --manifest "$MANIFEST_PATH" --source-checkout "$REPO_ROOT" >/dev/null \
         || die "The retained candidate failed its own re-validation."
 
     echo
     echo "✅ Prepared ${TAG} from ${LOCAL_SHA}. No tag and no release were created."
+    framework_only_banner
     echo "   framework manifest   ${MANIFEST_PATH}"
-    echo "   test kit manifest    ${RETAIN_DIR}/ultitools-testkit-${VERSION}-release-manifest.json"
-    echo "   Hand the retained files and both manifests to independent acceptance. After the"
-    echo "   decision, publish exactly these bytes with:"
+    if [ "$FRAMEWORK_ONLY" = 1 ]; then
+        echo "   Hand the retained framework files and manifest to independent acceptance."
+        echo "   The test kit backfill is pending. After the decision, publish exactly these bytes with:"
+    else
+        echo "   test kit manifest    ${RETAIN_DIR}/ultitools-testkit-${VERSION}-release-manifest.json"
+        echo "   Hand the retained files and both manifests to independent acceptance. After the"
+        echo "   decision, publish exactly these bytes with:"
+    fi
     echo "   .github/scripts/release.sh --publish-approved <manifest> --authority-receipt <file> --uat-receipt <file>"
     exit 0
 fi
@@ -550,6 +630,7 @@ fi
 if [ "$DRY_RUN" = 1 ]; then
     echo "✅ Dry run: every re-check passed; no release was created or changed."
     echo "   Dry-run output is not acceptance evidence."
+    framework_only_banner
     exit 0
 fi
 
@@ -586,6 +667,7 @@ read_back() {
 if [ "$RELEASE_EXISTS" = 1 ] && [ "$COMPARE_STATUS" = identical ] && [ "$RELEASE_DRAFT" = false ]; then
     read_back
     echo "✅ ${TAG} is already published from ${SOURCE_HEAD} with exactly the accepted bytes; nothing to do."
+    framework_only_banner
     exit 0
 fi
 
@@ -630,4 +712,5 @@ read_back
 
 echo
 echo "✅ ${TAG} published from ${SOURCE_HEAD} with the accepted bytes (read back and compared)"
+framework_only_banner
 echo "   primary sha256 ${PRIMARY_SHA256}"

@@ -695,6 +695,48 @@ class TracerHandoffTests(HandoffTestCase):
         resolved = result.stdout.decode().split()
         self.assertEqual(resolved, [str(self.fx.bin / "mvn"), str(self.fx.bin / "gh"), str(self.fx.bin / "git")])
 
+    def test_framework_only_prepare_retains_skip_and_never_builds_testkit(self):
+        banner = "FRAMEWORK ONLY: This release does NOT publish the test kit."
+        result = self.fx.run_release("--prepare", str(self.retain), "--framework-only", "Urgent fix")
+        output = result.stdout.decode()
+        self.assertEqual(result.returncode, 0, output)
+        self.assertEqual(output.splitlines()[0], banner)
+        self.assertEqual(output.count(banner), 2)
+        manifest = json.loads((self.retain / MANIFEST).read_text())
+        self.assertEqual(manifest["testkit_skip"], {
+            "coordinate": f"com.ultikits:ultitools-testkit:{VERSION}",
+            "reason": "Urgent fix", "backfill": "pending",
+        })
+        self.assertEqual({p.name for p in self.retain.iterdir()},
+                         {a["filename"] for a in manifest["artifacts"]} | {MANIFEST})
+        self.assertTrue(self.fx.calls("mvn"))
+        self.assertFalse(any("testkit/pom.xml" in argv or "install-file" in " ".join(argv)
+                             for argv in self.fx.calls("mvn")))
+        self.assertEqual(self.fx.gh_writes(), [])
+
+    def test_framework_only_publish_uses_recorded_choice_and_accepts_framework_receipts(self):
+        result = self.fx.run_release("--prepare", str(self.retain), "--framework-only", "Urgent fix")
+        self.assertEqual(result.returncode, 0, result.stdout.decode())
+        manifest = self.retain / MANIFEST
+        authority, uat = self.fx.write_receipts(manifest, framework_only=True)
+        before = self.fx.calls("mvn")
+        published = self.fx.run_release("--publish-approved", str(manifest), "--authority-receipt", str(authority),
+                                        "--uat-receipt", str(uat), "--notes", "Fixture release", "--dry-run")
+        output = published.stdout.decode()
+        self.assertEqual(published.returncode, 0, output)
+        self.assertEqual(output.splitlines()[0], "FRAMEWORK ONLY: This release does NOT publish the test kit.")
+        self.assertEqual(output.count("This release does NOT publish the test kit."), 2)
+        self.assertEqual(before, self.fx.calls("mvn"))
+        self.assertEqual(self.fx.gh_writes(), [])
+
+    def test_framework_only_requires_a_short_nonempty_single_line_reason(self):
+        for reason in ("", "  ", "one\ntwo", "--yes", "x" * 241):
+            with self.subTest(reason=reason):
+                result = self.fx.run_release("--prepare", str(self.retain), "--framework-only", reason)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--framework-only requires a short reason", result.stdout.decode())
+        self.assertFalse(self.fx.calls("mvn"))
+
     def test_prepare_retains_exact_files_and_creates_no_release(self):
         result = self.prepare()
         output = result.stdout.decode()

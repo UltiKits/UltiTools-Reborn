@@ -2920,6 +2920,28 @@ class PublishWorkflowTests(unittest.TestCase):
         self.assertEqual(outage.entries("real-mvn"), [])
         kill_agent(outage.gnupg)
 
+    def test_framework_only_publishes_exactly_one_central_deployment(self):
+        assets = self.fixture.state / "release-assets"
+        path = assets / MANIFEST
+        manifest = json.loads(path.read_text())
+        manifest["testkit_skip"] = {
+            "coordinate": f"com.ultikits:ultitools-testkit:{VERSION}", "reason": "Urgent fix", "backfill": "pending",
+        }
+        path.write_text(json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
+        for name in [KIT_MANIFEST] + list(KIT_PAYLOADS.values()):
+            (assets / name).unlink()
+
+        result = self.fixture.run_release()
+        for key in ("validate", "publish-central", "publish-github"):
+            self.assertEqual(result[key].status, "success", result[key].log)
+        publishes = self.fixture.mvn_goal_calls("org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish")
+        self.assertEqual(len(publishes), 1)
+        self.assertIn("central-helper-UltiTools-API", " ".join(publishes[0]["argv"]))
+        self.assertEqual(len(self.fixture.mvn_goal_calls(DEPLOY_FILE_GOAL)), 1)
+        self.assertTrue((self.fixture.state / "central-published" / PAYLOADS["primary"]).is_file())
+        self.assertFalse((self.fixture.state / "central-published" / KIT_PAYLOADS["primary"]).exists())
+        self.assert_no_lifecycle_build()
+
     def test_central_retries_only_the_missing_testkit_while_repo1_lags(self):
         for replica in ("absent", "partial"):
             with self.subTest(repo1=replica):

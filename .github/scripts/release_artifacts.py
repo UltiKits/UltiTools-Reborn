@@ -85,6 +85,7 @@ def manifest_project(manifest):
 MANIFEST_KEYS = ("artifact_id", "artifacts", "bytes", "filename", "group_id", "identify_string",
                  "plugin_api_version", "prior_served_version", "product_tree", "repo", "schema_version",
                  "sha256", "source_head", "version")
+TESTKIT_SKIP = "testkit_skip"
 ARTIFACT_KEYS = ("bytes", "filename", "role", "sha256")
 READ_ONLY_GIT = ("cat-file", "config", "rev-parse", "tag")
 
@@ -519,11 +520,31 @@ def check_manifest_artifacts(manifest, pom, problems):
     return ok
 
 
+def valid_skip_reason(reason):
+    return (isinstance(reason, str) and 1 <= len(reason) <= 240 and bool(reason.strip())
+            and reason.isprintable() and not reason.startswith("-"))
+
+
+def testkit_skip(version, reason):
+    return {"coordinate": "%s:%s:%s" % (*RELEASE_PROJECTS[TESTKIT_POM], version),
+            "reason": reason, "backfill": "pending"}
+
+
+def check_testkit_skip(manifest, pom, problems):
+    if TESTKIT_SKIP not in manifest:
+        return
+    record = manifest[TESTKIT_SKIP]
+    reason = record.get("reason") if isinstance(record, dict) else None
+    if (pom != FRAMEWORK_POM or not valid_skip_reason(reason)
+            or record != testkit_skip(manifest["version"], reason)):
+        problems.add("testkit_skip_invalid", "expected a framework-only skip record for this test kit coordinate")
+
+
 def validate_manifest_shape(manifest, raw, problems, expected_pom):
     if raw != canonical_manifest_bytes(manifest):
         problems.add("manifest_not_canonical", "the manifest bytes are not its canonical serialization")
     missing = sorted(set(MANIFEST_KEYS) - set(manifest))
-    unknown = sorted(set(manifest) - set(MANIFEST_KEYS))
+    unknown = sorted(set(manifest) - set(MANIFEST_KEYS) - {TESTKIT_SKIP})
     if missing:
         problems.add("manifest_missing_field", ", ".join(missing))
     if unknown:
@@ -535,6 +556,7 @@ def validate_manifest_shape(manifest, raw, problems, expected_pom):
         problems.add("manifest_project", "the manifest coordinates do not match %s" % (expected_pom or "a release project"))
         return False
     check_manifest_identity(manifest, pom, problems)
+    check_testkit_skip(manifest, pom, problems)
     return check_manifest_artifacts(manifest, pom, problems)
 
 
@@ -621,20 +643,46 @@ def checked_project_pom(checkout, head, pom, version, problems):
     return source
 
 
-def cmd_plan(args):
-    """Produce a deterministic inventory from the two POMs, not from whatever assets arrived."""
+def cmd_framework_mode(args):
     problems = Problems()
+    manifest, _ = load_manifest(args.manifest, problems, FRAMEWORK_POM)
+    if problems or manifest is None:
+        problems.emit()
+        return 1
+    print("framework-only" if TESTKIT_SKIP in manifest else "both")
+    return 0
+
+
+def plan_projects(args, problems):
+    if args.framework_only:
+        return (FRAMEWORK_POM,)
+    if args.framework_manifest:
+        manifest, _ = load_manifest(args.framework_manifest, problems, FRAMEWORK_POM)
+        if manifest is None or problems:
+            return ()
+        if (manifest["source_head"], manifest["version"]) != (args.source_head, args.version):
+            problems.add("release_identity", "the framework manifest does not name this release commit and version")
+        if TESTKIT_SKIP in manifest:
+            return (FRAMEWORK_POM,)
+    return RELEASE_PROJECTS
+
+
+def cmd_plan(args):
+    """Plan the default pair unless the caller explicitly selects the framework alone."""
+    problems = Problems()
+    projects = plan_projects(args, problems)
     if not HEX40.fullmatch(args.source_head) or version_tuple(args.version) is None:
         problems.add("release_identity", "the release needs a source commit and a formal MAJOR.MINOR.PATCH version")
     elif git_text(args.source_checkout, "rev-parse", "HEAD") != args.source_head:
         problems.add("source_head_mismatch", "checkout HEAD is not %s" % args.source_head)
     else:
-        for pom in RELEASE_PROJECTS:
+        for pom in projects:
             checked_project_pom(args.source_checkout, args.source_head, pom, args.version, problems)
     if problems:
         problems.emit()
         return 1
-    for pom, (group, artifact) in RELEASE_PROJECTS.items():
+    for pom in projects:
+        group, artifact = RELEASE_PROJECTS[pom]
         github_id = artifact.lower() if pom == FRAMEWORK_POM else "-"
         print("\t".join((pom, group, artifact, manifest_name(artifact, args.version), github_id)))
     return 0
@@ -718,14 +766,16 @@ def valid_row_ids(rows):
             and rows == sorted(set(rows)))
 
 
-def check_authority_scope(receipt, manifest, manifest_sha, problems, testkit=None):
+def check_authority_scope(receipt, manifest, manifest_sha, problems, testkit=None, *, backfill=False):
     """Bind publication scope exactly, allowing only explicit blocked-UAT row acceptance."""
     scope = receipt.get("scope")
     if not isinstance(scope, dict):
         problems.add("authority_scope", "scope must be an object")
         return
     allowed = {"repo", "source_head", "product_tree", "version", "manifest_sha256", "artifacts",
-               "destinations", "allowed_actions", "accepted_blocked_uat_rows"}
+               "destinations", "allowed_actions"}
+    if not backfill:
+        allowed.add("accepted_blocked_uat_rows")
     if testkit is not None:
         allowed.add("testkit")
         kit, kit_sha = testkit
@@ -736,6 +786,14 @@ def check_authority_scope(receipt, manifest, manifest_sha, problems, testkit=Non
         problems.add("authority_scope", "unknown scope keys: %s" % sorted(set(scope) - allowed))
     if "accepted_blocked_uat_rows" in scope and not valid_row_ids(scope["accepted_blocked_uat_rows"]):
         problems.add("authority_scope", "accepted_blocked_uat_rows must be non-empty, sorted, unique row ids")
+    check_authority_binding(receipt, scope, manifest, manifest_sha, problems)
+    for field, expected in publication_scope(backfill).items():
+        if scope.get(field) != expected:
+            code = "authority_actions" if field == "allowed_actions" else "authority_destinations"
+            problems.add(code, "%s must be exactly %s, got %r" % (field, expected, scope.get(field)))
+
+
+def check_authority_binding(receipt, scope, manifest, manifest_sha, problems):
     if receipt.get("repo") != manifest["repo"] or scope.get("repo") != manifest["repo"]:
         problems.add("authority_repo", "receipt repo does not match %s" % manifest["repo"])
     for key in ("source_head", "product_tree", "version"):
@@ -746,18 +804,18 @@ def check_authority_scope(receipt, manifest, manifest_sha, problems, testkit=Non
         problems.add("authority_stale", "scope.manifest_sha256 does not match this manifest's bytes")
     if scope.get("artifacts") != authority_artifacts(manifest):
         problems.add("authority_stale", "scope.artifacts do not equal the manifest's accepted files")
-    if scope.get("destinations") != PUBLISH_DESTINATIONS:
-        problems.add("authority_destinations", "destinations must be exactly %s" % PUBLISH_DESTINATIONS)
-    if scope.get("allowed_actions") != PUBLISH_ACTIONS:
-        problems.add("authority_actions", "allowed_actions must be exactly %s, got %r" % (
-            PUBLISH_ACTIONS, scope.get("allowed_actions")))
+
+def publication_scope(backfill):
+    return {"destinations": ["MavenCentral"], "allowed_actions": ["central-publish"]} if backfill else {
+        "destinations": PUBLISH_DESTINATIONS, "allowed_actions": PUBLISH_ACTIONS,
+    }
 
 
 def authority_artifacts(manifest):
     return [{key: artifact[key] for key in ("bytes", "filename", "sha256")} for artifact in manifest["artifacts"]]
 
 
-def check_authority(manifest, manifest_sha, path, problems, testkit=None):
+def check_authority(manifest, manifest_sha, path, problems, testkit=None, *, backfill=False):
     receipt, _ = load_json_record(path, problems, "authority receipt")
     if receipt is None:
         return
@@ -766,14 +824,15 @@ def check_authority(manifest, manifest_sha, path, problems, testkit=None):
     if receipt.get("schema") != AUTHORITY_SCHEMA or receipt.get("evidence_state") != "observed":
         problems.add("authority_schema", "expected an observed %s receipt" % AUTHORITY_SCHEMA)
         return
-    if receipt.get("action") != "framework-publish":
-        problems.add("authority_action", "receipt action %r is not framework-publish" % receipt.get("action"))
+    action = "testkit-backfill" if backfill else "framework-publish"
+    if receipt.get("action") != action:
+        problems.add("authority_action", "receipt action %r is not %s" % (receipt.get("action"), action))
     if receipt.get("decision") != "publish":
         problems.add("authority_not_publish", "decision %r does not grant publication" % receipt.get("decision"))
     if not isinstance(receipt.get("question"), str) or not receipt["question"].strip():
         problems.add("authority_question_missing", "the question asked must be retained")
     check_authority_response(receipt, path, problems)
-    check_authority_scope(receipt, manifest, manifest_sha, problems, testkit)
+    check_authority_scope(receipt, manifest, manifest_sha, problems, testkit, backfill=backfill)
     return receipt
 
 
@@ -929,37 +988,52 @@ def check_retain_destination(retain_dir, checkout, problems):
     return retain
 
 
-def cmd_retain(args):
-    problems = Problems()
-    checkout = Path(args.source_checkout).resolve()
-    head, version = args.source_head, args.version
-    if not HEX40.fullmatch(head or ""):
-        problems.add("source_head_format", repr(head))
-    if version_tuple(version) is None:
-        problems.add("version_format", "%r is not a formal MAJOR.MINOR.PATCH" % version)
+def check_retain_mode(args, problems):
     if args.release_set and args.pom not in (None, FRAMEWORK_POM):
         problems.add("release_set", "a release set starts with the framework POM")
+    if args.framework_only is not None and (args.pom not in (None, FRAMEWORK_POM)
+                                            or not valid_skip_reason(args.framework_only)):
+        problems.add("testkit_skip_invalid", "--framework-only requires a short reason (1-240 printable characters)")
+    if args.backfill and (args.release_set or args.pom != TESTKIT_POM):
+        problems.add("backfill_project", "backfill requires the test kit POM alone")
+
+
+def check_retain_arguments(args, problems):
+    if not HEX40.fullmatch(args.source_head or ""):
+        problems.add("source_head_format", repr(args.source_head))
+    if version_tuple(args.version) is None:
+        problems.add("version_format", "%r is not a formal MAJOR.MINOR.PATCH" % args.version)
+    check_retain_mode(args, problems)
     if args.dry_run == bool(args.retain_dir):
         problems.add("retain_destination", "choose either --dry-run or --retain-dir")
-    if problems:
-        problems.emit()
-        return 1
+
+
+def retain_identity(args, checkout, problems):
+    head, version = args.source_head, args.version
     if git_text(checkout, "rev-parse", "HEAD") != head:
         problems.add("source_head_moved", "checkout HEAD is not %s" % head)
     tree = git_text(checkout, "rev-parse", "--verify", head + "^{tree}")
     repo = origin_repo(checkout)
     if repo is None:
         problems.add("source_repo_unresolved", "origin is not a GitHub repository URL")
-    prior = prior_served_version(checkout, version, problems)
+    if args.backfill:
+        check_tag({"version": version, "source_head": head}, "v" + version, checkout, problems)
+    prior = prior_served_version(checkout, version, problems, backfill=args.backfill)
+    return {"repo": repo, "source_head": head, "product_tree": tree, "version": version,
+            "prior_served_version": prior, "schema_version": SCHEMA_VERSION}
+
+
+def cmd_retain(args):
+    problems = Problems()
+    check_retain_arguments(args, problems)
+    if problems:
+        problems.emit()
+        return 1
+    checkout = Path(args.source_checkout).resolve()
+    identity = retain_identity(args, checkout, problems)
     retain = check_retain_destination(args.retain_dir, checkout, problems) if not args.dry_run else None
-    projects = RELEASE_PROJECTS if args.release_set else (args.pom or FRAMEWORK_POM,)
-    candidate = []
-    for pom in projects:
-        source = checked_project_pom(checkout, head, pom, version, problems)
-        if source is None:
-            continue
-        contents, plugin, names = read_build_payloads(checkout, pom, source, version, problems)
-        candidate.append((pom, contents, plugin, names))
+    projects = RELEASE_PROJECTS if args.release_set and args.framework_only is None else (args.pom or FRAMEWORK_POM,)
+    candidate = build_payloads(checkout, projects, args.source_head, args.version, problems)
     if problems:
         problems.emit()
         return 1
@@ -968,37 +1042,55 @@ def cmd_retain(args):
             for role, name in sorted(names.items(), key=lambda item: item[1]):
                 print("%s\t%s" % (role, name))
         return 0
-    # Check both builds before creating the destination; a missing kit never leaves a framework-only candidate.
+    # Check all builds before creating the destination; a missing default kit leaves no retained candidate.
     os.mkdir(str(retain), 0o755)
-    manifest_paths = []
-    for pom, contents, plugin, names in candidate:
-        group, artifact_id = RELEASE_PROJECTS[pom]
-        artifacts = [{"bytes": len(contents[role]), "filename": name, "role": role,
-                      "sha256": sha256_bytes(contents[role])} for role, name in names.items()]
-        artifacts.sort(key=lambda item: item["filename"])
-        primary = contents["primary"]
-        manifest = {
-            "schema_version": SCHEMA_VERSION, "repo": repo, "group_id": group, "artifact_id": artifact_id,
-            "version": version, "source_head": head, "product_tree": tree, "filename": names["primary"],
-            "bytes": len(primary), "sha256": sha256_bytes(primary), "identify_string": plugin.get("identify-string"),
-            "prior_served_version": prior, "plugin_api_version": plugin.get("api-version"), "artifacts": artifacts,
-        }
-        for role, name in names.items():
-            write_once(retain / name, contents[role])
-        manifest_path = retain / manifest_name(artifact_id, version)
-        write_once(manifest_path, canonical_manifest_bytes(manifest))
-        manifest_paths.append(manifest_path)
-    check = Problems()
-    for path in manifest_paths:
-        written, _ = load_manifest(path, check)
-        if written is not None:
-            check_retained(written, retain, check)
-    if check:
-        check.emit()
+    paths = [retain_project(retain, identity, project, args.framework_only) for project in candidate]
+    if not check_written_manifests(paths, retain):
         return 1
-    # The framework manifest is the release-set entry point; the test kit manifest sits beside it.
-    print(str(manifest_paths[0]))
+    # The framework manifest is the default release-set entry point.
+    print(str(paths[0]))
     return 0
+
+
+def build_payloads(checkout, projects, head, version, problems):
+    candidate = []
+    for pom in projects:
+        source = checked_project_pom(checkout, head, pom, version, problems)
+        if source is None:
+            continue
+        contents, plugin, names = read_build_payloads(checkout, pom, source, version, problems)
+        candidate.append((pom, contents, plugin, names))
+    return candidate
+
+
+def retain_project(retain, identity, project, skip_reason):
+    pom, contents, plugin, names = project
+    group, artifact_id = RELEASE_PROJECTS[pom]
+    artifacts = [{"bytes": len(contents[role]), "filename": name, "role": role,
+                  "sha256": sha256_bytes(contents[role])} for role, name in names.items()]
+    artifacts.sort(key=lambda item: item["filename"])
+    primary = contents["primary"]
+    manifest = dict(identity, group_id=group, artifact_id=artifact_id, filename=names["primary"],
+                    bytes=len(primary), sha256=sha256_bytes(primary), identify_string=plugin.get("identify-string"),
+                    plugin_api_version=plugin.get("api-version"), artifacts=artifacts)
+    version = identity["version"]
+    if skip_reason is not None:
+        manifest[TESTKIT_SKIP] = testkit_skip(version, skip_reason)
+    for role, name in names.items():
+        write_once(retain / name, contents[role])
+    path = retain / manifest_name(artifact_id, version)
+    write_once(path, canonical_manifest_bytes(manifest))
+    return path
+
+
+def check_written_manifests(paths, retain):
+    problems = Problems()
+    for path in paths:
+        written, _ = load_manifest(path, problems)
+        if written is not None:
+            check_retained(written, retain, problems)
+    problems.emit()
+    return not problems
 
 
 def write_once(path, data):
@@ -1015,7 +1107,7 @@ def write_once(path, data):
     os.chmod(str(path), 0o444)
 
 
-def prior_served_version(checkout, version, problems):
+def prior_served_version(checkout, version, problems, *, backfill=False):
     """The highest formal version tag below the release version is the served version."""
     listing = git_text(checkout, "tag", "--list", "v*")
     target = version_tuple(version)
@@ -1024,7 +1116,7 @@ def prior_served_version(checkout, version, problems):
         parsed = version_tuple(tag.strip()[1:])
         if parsed is None:
             continue
-        if parsed == target:
+        if parsed == target and not backfill:
             problems.add("version_collision", "tag %s already exists" % tag.strip())
         elif parsed < target:
             candidates.append(parsed)
@@ -1048,6 +1140,10 @@ def manifest_set(args, problems):
     result = [(path, manifest, sha256_bytes(raw))]
     if release_set and not problems:
         kit_path = path.with_name(manifest_name(RELEASE_PROJECTS[TESTKIT_POM][1], manifest["version"]))
+        if TESTKIT_SKIP in manifest:
+            if os.path.lexists(kit_path):
+                problems.add("testkit_skip_conflict", "a framework-only release cannot carry a test kit manifest")
+            return result
         kit, kit_raw = load_manifest(kit_path, problems, TESTKIT_POM)
         if kit is not None:
             for key in ("version", "repo", "source_head", "product_tree", "prior_served_version"):
@@ -1073,10 +1169,20 @@ def validated(args, problems):
                 expected_head, manifest["source_head"]))
         if tag is not None:
             check_tag(manifest, tag, checkout, problems)
+    check_publication_receipts(args, manifests, problems)
+    return manifests
+
+
+def check_publication_receipts(args, manifests, problems):
     _, manifest, manifest_sha = manifests[0]
     authority = getattr(args, "authority_receipt", None)
     uat = getattr(args, "uat_receipt", None)
-    if authority or uat:
+    if getattr(args, "testkit_backfill", False):
+        if not authority or uat or manifest_project(manifest) != TESTKIT_POM or not args.tag:
+            problems.add("receipt_missing", "backfill needs the tagged test kit manifest and its Central-only authority receipt")
+        else:
+            check_authority(manifest, manifest_sha, authority, problems, backfill=True)
+    elif authority or uat:
         if not (authority and uat) or manifest_project(manifest) != FRAMEWORK_POM:
             problems.add("receipt_missing", "publication needs the framework manifest and both authority and UAT receipts")
         else:
@@ -1085,7 +1191,6 @@ def validated(args, problems):
             scope = receipt.get("scope") if receipt else None
             accepted_rows = scope.get("accepted_blocked_uat_rows") if isinstance(scope, dict) else None
             check_uat(manifest, manifest_sha, uat, problems, accepted_rows)
-    return manifests
 
 
 def validate_primary_jar(args):
@@ -1094,7 +1199,7 @@ def validate_primary_jar(args):
     if not args.version:
         problems.add("version_required", "--primary-jar requires the expected --version")
     if any((args.source_checkout, args.authority_receipt, args.uat_receipt, args.expected_source_head,
-            args.tag, args.shell, args.pom, args.release_set)):
+            args.tag, args.shell, args.pom, args.release_set, args.testkit_backfill)):
         problems.add("content_only", "--primary-jar cannot validate source, authority or UAT receipts, tags or shell handoffs")
     data = read_regular(Path(args.primary_jar), problems, "primary JAR")
     if data is not None:
@@ -1332,6 +1437,36 @@ def cmd_repository_state(args):
         problems.emit()
         return 1
     print("STATE=%s" % states.pop())
+    return 0
+
+
+def central_backfill_probe(pom, version, suffix):
+    group, artifact = RELEASE_PROJECTS[pom]
+    host = "repo1.maven.org"
+    url = "https://%s/maven2/%s/%s/%s/%s-%s.%s" % (host, group.replace(".", "/"), artifact, version,
+                                                  artifact, version, suffix)
+    status, _ = https_get(url, 0, host, accept="*/*", method="HEAD")
+    if status not in (200, 404):
+        raise FetchError("HTTP %d checking %s:%s:%s (%s)" % (status, group, artifact, version, suffix))
+    return status == 200
+
+
+def cmd_backfill_state(args):
+    problems = Problems()
+    version = args.version
+    if version_tuple(version) is None:
+        problems.add("version_format", "backfill requires a formal MAJOR.MINOR.PATCH version")
+    else:
+        try:
+            if not all(central_backfill_probe(FRAMEWORK_POM, version, suffix) for suffix in ("pom", "jar")):
+                problems.add("framework_not_published", "UltiTools-API:%s is not served on Maven Central" % version)
+            elif any(central_backfill_probe(TESTKIT_POM, version, suffix) for suffix in ("pom", "jar")):
+                problems.add("testkit_already_published", "ultitools-testkit:%s already exists on Maven Central" % version)
+        except FetchError as exc:
+            problems.add("repository_unreadable", exc)
+    if problems:
+        problems.emit()
+        return 1
     return 0
 
 
@@ -1657,14 +1792,14 @@ def check_https_host(url, expected_host):
         raise FetchError("refusing a URL outside the expected HTTPS host")
 
 
-def https_get(url, limit, expected_host, accept="application/json", authorization=None):
+def https_get(url, limit, expected_host, accept="application/json", authorization=None, *, method="GET"):
     """GET over https; return (status, body). 4xx statuses are returned; transport errors raise FetchError.
 
     An authorization value is sent as an unredirected header: urllib does not copy it to a redirect target, so
     a token for one host is never handed to the storage host a repository redirects a download to.
     """
     check_https_host(url, expected_host)
-    request = urllib.request.Request(url, headers={"User-Agent": "ultitools-module-release", "Accept": accept})
+    request = urllib.request.Request(url, headers={"User-Agent": "ultitools-module-release", "Accept": accept}, method=method)
     if authorization:
         request.add_unredirected_header("Authorization", authorization)
     try:
@@ -1673,11 +1808,11 @@ def https_get(url, limit, expected_host, accept="application/json", authorizatio
             final = response.geturl() if hasattr(response, "geturl") else url
             if not str(final).startswith("https://"):
                 raise FetchError("redirected away from https")
-            body = response.read(limit + 1)
+            body = response.read(limit + 1) if method == "GET" else b""
             status = getattr(response, "status", None) or response.getcode()
     except urllib.error.HTTPError as exc:
         try:
-            body = exc.read(limit + 1)
+            body = exc.read(limit + 1) if method == "GET" else b""
         except Exception:  # noqa: BLE001 - the status is what matters for an HTTP error
             body = b""
         status = exc.code
@@ -1696,15 +1831,24 @@ def emit_kv(pairs):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="release_artifacts.py", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command")
-    plan = sub.add_parser("plan", help="list both validated release projects as tab-separated records")
+    plan = sub.add_parser("plan", help="list validated release projects as tab-separated records")
     plan.add_argument("--source-checkout", required=True)
     plan.add_argument("--source-head", required=True)
     plan.add_argument("--version", required=True)
+    plan_mode = plan.add_mutually_exclusive_group()
+    plan_mode.add_argument("--framework-only", action="store_true")
+    plan_mode.add_argument("--framework-manifest", help="validated release manifest selects the published projects")
+    mode = sub.add_parser("framework-mode", help="read the release mode from a framework manifest")
+    mode.add_argument("--manifest", required=True)
+    backfill_state = sub.add_parser("backfill-state", help="check whether Central can accept a test kit backfill")
+    backfill_state.add_argument("--version", required=True)
     retain = sub.add_parser("retain", help="retain clean build payloads and write the manifest(s)")
     retain.add_argument("--source-checkout", required=True)
     retain.add_argument("--source-head", required=True)
     retain.add_argument("--version", required=True)
     retain.add_argument("--retain-dir")
+    retain.add_argument("--framework-only", metavar="REASON")
+    retain.add_argument("--backfill", action="store_true")
     retain.add_argument("--dry-run", action="store_true", help="list the validated payload roles and basenames, without retention")
     validate = sub.add_parser("validate", help="re-check a manifest, its retained bytes, source and receipts")
     validation_input = validate.add_mutually_exclusive_group(required=True)
@@ -1713,6 +1857,7 @@ def main(argv=None):
     validate.add_argument("--version", help="expected descriptor version for --primary-jar only")
     validate.add_argument("--source-checkout")
     validate.add_argument("--authority-receipt")
+    validate.add_argument("--testkit-backfill", action="store_true")
     validate.add_argument("--uat-receipt")
     validate.add_argument("--expected-source-head", help="the commit the run is at (GITHUB_SHA)")
     validate.add_argument("--tag", help="the release tag; must be v<version> naming the accepted source")
@@ -1749,9 +1894,10 @@ def main(argv=None):
     for command in (retain, validate, stage, compare, repo_state, central, recheck):
         command.add_argument("--pom", choices=tuple(RELEASE_PROJECTS), help="checkout-relative POM of this release project")
     for command in (retain, validate, stage, compare):
-        command.add_argument("--release-set", action="store_true", help="require both framework and test kit manifests")
+        command.add_argument("--release-set", action="store_true", help="require both manifests unless the framework manifest explicitly skips the test kit")
     args = parser.parse_args(argv)
-    handlers = {"plan": cmd_plan, "retain": cmd_retain, "validate": cmd_validate, "stage": cmd_stage, "compare": cmd_compare,
+    handlers = {"plan": cmd_plan, "framework-mode": cmd_framework_mode, "backfill-state": cmd_backfill_state,
+                "retain": cmd_retain, "validate": cmd_validate, "stage": cmd_stage, "compare": cmd_compare,
                 "repository-state": cmd_repository_state, "central-inputs": cmd_central_inputs,
                 "central-recheck": cmd_central_recheck}
     if args.command not in handlers:
