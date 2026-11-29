@@ -24,7 +24,8 @@ final class ServerLogErrors {
     static List<String> find(Path log, long beforeLine, List<String> allowed) throws IOException {
         var findings = new ArrayList<String>();
         Event event = null;
-        String headerCandidate = null;
+        Event pendingTrace = null;
+        String previousPrefixedLine = null;
         try (var lines = Files.newBufferedReader(log)) {
             for (long number = 1; number < beforeLine && findings.size() < MAX_REPORTED_EVENTS; number++) {
                 String line = lines.readLine();
@@ -40,22 +41,35 @@ final class ServerLogErrors {
                 boolean throwable = THROWABLE.matcher(message).lookingAt();
                 if (frame) {
                     if (event == null) {
-                        event = new Event(headerCandidate != null ? headerCandidate : line);
-                        if (headerCandidate != null) {
-                            event.append(line);
-                        }
+                        event = pendingTrace;
+                    }
+                    if (event == null) {
+                        event = new Event(line);
                     } else {
                         event.append(line);
                     }
-                    headerCandidate = null;
+                    pendingTrace = null;
                 } else if (event != null && !prefixed && throwable) {
                     event.append(line);
-                    headerCandidate = null;
                 } else {
                     record(findings, event, allowed);
-                    event = severe || message.startsWith("Exception in thread ") ? new Event(line) : null;
-                    headerCandidate = event == null && throwable ? line : null;
+                    event = severe ? new Event(line) : null;
+                    pendingTrace = null;
+                    if (event == null && throwable) {
+                        boolean attached = !prefixed && previousPrefixedLine != null;
+                        var trace = new Event(attached ? previousPrefixedLine : line);
+                        if (attached) {
+                            trace.append(line);
+                        }
+                        if (message.startsWith("Exception in thread ")) {
+                            event = trace;
+                        } else {
+                            pendingTrace = trace;
+                        }
+                    }
                 }
+                // Only an immediately preceding message can open an unprefixed throwable's entry.
+                previousPrefixedLine = prefixed && !frame && event == null ? line : null;
             }
         }
         record(findings, event, allowed);

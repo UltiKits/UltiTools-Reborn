@@ -60,6 +60,8 @@ class RealServerAssertionsTest {
             }
             assertThat(server.console("silent")).isEmpty();
             assertThatThrownBy(() -> server.console("unknown")).hasMessageContaining("ULTI-TEST-SERVER-017");
+            assertThatThrownBy(() -> server.console("throw"))
+                    .hasMessageContaining("ULTI-TEST-SERVER-017", "fixture command threw");
             assertThat(Files.readString(server.consoleLog())).contains("unrelated concurrent log");
             server.assertNoErrors();
         });
@@ -71,20 +73,23 @@ class RealServerAssertionsTest {
             assertThatThrownBy(server::assertNoErrors).isInstanceOf(AssertionError.class)
                     .hasMessageContaining("ULTI-TEST-SERVER-015")
                     .hasMessageContaining("known startup noise", "fixture expected throwable",
-                            "at example.Fixture.run", "fixture standalone throwable", "after readiness");
+                            "at example.Fixture.run", "fixture standalone throwable", "after readiness")
+                    .hasMessageContaining("Could not reach update server\njava.net.UnknownHostException: fixture warning cause",
+                            "Optional lookup failed\njava.io.IOException: fixture info cause");
         });
     }
 
     @Test
     void logAssertionCombinesLiteralAllowListsWithoutHidingOtherEvents() throws Exception {
-        withServer("errors", List.of("known startup noise", "fixture standalone throwable"), server -> {
-            assertThatThrownBy(() -> server.assertNoErrors("after readiness.*"))
-                    .isInstanceOf(AssertionError.class).hasMessageContaining("after readiness")
+        withServer("errors", List.of("known startup noise", "fixture standalone throwable", "Could not reach update server"), server -> {
+            assertThatThrownBy(() -> server.assertNoErrors("after readiness.*", "fixture info cause"))
+                    .isInstanceOf(AssertionError.class).hasMessageContaining("after readiness", "Optional lookup failed")
                     .hasMessageNotContaining("known startup noise")
                     .hasMessageNotContaining("fixture expected throwable")
                     .hasMessageNotContaining("fixture standalone throwable")
-                    .hasMessageNotContaining("at example.Fixture.run");
-            server.assertNoErrors("after readiness");
+                    .hasMessageNotContaining("at example.Fixture.run")
+                    .hasMessageNotContaining("fixture warning cause");
+            server.assertNoErrors("after readiness", "Optional lookup failed");
             assertThatThrownBy(server::assertNoErrors).isInstanceOf(AssertionError.class)
                     .hasMessageContaining("after readiness");
         });

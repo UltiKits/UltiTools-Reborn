@@ -102,7 +102,9 @@ public final class RealServer {
     /**
      * Checks console output observed since launch for ERROR/SEVERE entries and Java exception stack traces.
      * Additional entries apply only to this call. Both lists match non-blank, case-sensitive literal substrings
-     * of an entry's opening line; a match also permits its attached stack trace. The transcript is not modified.
+     * of an entry's opening line. An unprefixed throwable and its stack frames immediately following a
+     * prefixed message (including WARN or INFO) belong to that message's entry. A match permits the whole
+     * entry; a substring found only in the attached throwable or frames does not match. The transcript is not modified.
      */
     public void assertNoErrors(String... additionalAllowedErrors) {
         var rules = new ArrayList<>(allowedErrors);

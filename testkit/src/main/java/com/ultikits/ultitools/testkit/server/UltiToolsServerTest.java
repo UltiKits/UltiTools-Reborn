@@ -52,7 +52,8 @@ public @interface UltiToolsServerTest {
 
     /**
      * Case-sensitive literal substrings allowed by {@link RealServer#assertNoErrors()}.
-     * Each non-blank substring matches the opening line of one log entry, including any attached stack trace.
+     * Matches only the entry's opening line (for example, the WARN or INFO message before an attached
+     * stack trace). The match permits the entire entry; substrings found only in its continuation lines do not match.
      */
     String[] allowedErrors() default {};
 }

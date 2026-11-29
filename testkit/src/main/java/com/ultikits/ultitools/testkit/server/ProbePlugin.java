@@ -34,10 +34,14 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
         String id = args[0];
         try {
             String value = ProbeProtocol.decode(args[2]);
+            if (args[1].equals("console")) {
+                // Paper queues nested Brigadier dispatches. Leave that context before collecting feedback.
+                getServer().getScheduler().runTask(this, () -> replyToConsole(id, value));
+                return;
+            }
             String result = switch (args[1]) {
                 case "module" -> Boolean.toString(isModuleLoaded(value));
                 case "command" -> Boolean.toString(getServer().getCommandMap().getKnownCommands().containsKey(value));
-                case "console" -> executeWithFeedback(value);
                 case "barrier" -> "";
                 default -> throw new IllegalArgumentException("Unknown probe operation " + args[1]);
             };
@@ -52,6 +56,14 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
         return framework instanceof UltiTools ultiTools && ultiTools.isEnabled()
                 && ultiTools.getPluginManager().getPluginList().stream()
                 .anyMatch(module -> name.equals(module.getPluginName()));
+    }
+
+    private void replyToConsole(String id, String command) {
+        try {
+            reply(id, "OK", executeWithFeedback(command));
+        } catch (RuntimeException failure) {
+            reply(id, "FAIL", failure.toString());
+        }
     }
 
     private String executeWithFeedback(String command) {
