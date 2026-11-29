@@ -2,7 +2,9 @@ package com.ultikits.ultitools.bootstrap;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URL;
+import java.util.List;
 import java.util.logging.Logger;
 
 import org.bukkit.plugin.java.JavaPlugin;
@@ -50,7 +52,28 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
         }
     }
 
-    private BootstrapResult prepare(BootstrapContext context, File dataFolder, Logger logger) {
+    /**
+     * Runs the shared preparation for an in-process test server that has no Paper bootstrap context.
+     * Only pass a successful handover to {@link UltiTools#UltiTools(BootstrapResult)}: report a
+     * non-empty {@link BootstrapResult#modulesRequiringRealServer()} as needing a real Paper server,
+     * and treat a {@link BootstrapResult#classPathFailure()} as a preparation failure.
+     *
+     * <p>Test server root integration belongs at this entry: acquire a scope with
+     * {@code ServerRoot.overrideForTestBoot(File)} before preparation opens module file transactions.
+     * Its owner must retain it through plugin disable and release it after cleanup on every failed or
+     * aborted start as well. Without that scope, the data folder must have the isolated test server
+     * root as its grandparent, as it does on Paper.
+     *
+     * @param dataFolder the same framework data directory that the test server will give the plugin
+     * @param logger where preparation reports go
+     * @return this test start's handover or its explicit content-channel block
+     */
+    @ApiStatus.Internal
+    public static BootstrapResult prepareWithoutPaperContext(File dataFolder, Logger logger) {
+        return new UltiToolsBootstrap().prepare(null, dataFolder, logger);
+    }
+
+    private BootstrapResult prepare(@Nullable BootstrapContext context, File dataFolder, Logger logger) {
         BootstrapFiles.cleanStaleTemporaries(dataFolder.toPath(), logger);
         ModuleFileTransactions transactions = new ModuleFileTransactions(dataFolder);
         ModuleJarAdmission admission = new ModuleJarAdmission();
@@ -72,16 +95,36 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
             int moduleJars = urls.length - (serverJar == null ? 0 : 1);
             logger.info(String.format("[UltiTools] Bootstrap: processed pending module changes; %d module JAR(s) "
                     + "on the module class path; %d module bootstrap(s) ran, %d failed.", moduleJars, run.attempted, run.failures.size()));
+            List<String> testBootBlockers = null;
+            if (context == null) {
+                // Only sealed declarations from admitted hooks count. Check before staging packs
+                // or recording content that this start's Paper lifecycle will never apply.
+                testBootBlockers = contributions.modules().stream()
+                        .filter(module -> !module.ledgerEntries().isEmpty())
+                        .map(ModuleContributions::name).distinct().toList();
+                if (!testBootBlockers.isEmpty()) {
+                    try {
+                        loader.close();
+                    } catch (IOException failure) {
+                        throw new UncheckedIOException("Failed to close the aborted test boot's module class loader", failure);
+                    }
+                    return new BootstrapResult(null, admission, loader, null, run.failures, run.attempted,
+                            contributions, ContributionLedger.EMPTY, testBootBlockers);
+                }
+            }
             ContributionLedger ledger = ContributionLedger.EMPTY;
             if (classPathFailure == null) {
                 EmbeddedDatapacks.prepare(dataFolder.toPath(), contributions, logger);
                 ledger = ContributionLedger.update(dataFolder.toPath(), admission, contributions, logger);
                 BootstrapContentReport.declared(contributions, logger);
-                channelInstaller(context, contributions, logger);
+                if (context != null) {
+                    channelInstaller(context, contributions, logger);
+                }
                 ModuleContentLedgers.install(ledger.rows().isEmpty() && !ledger.unreadable()
                         ? ModuleContentLedger.NONE : ledger);
             }
-            return new BootstrapResult(transactions, admission, loader, classPathFailure, run.failures, run.attempted, contributions, ledger);
+            return new BootstrapResult(transactions, admission, loader, classPathFailure, run.failures, run.attempted,
+                    contributions, ledger, testBootBlockers);
         } catch (RuntimeException | Error failure) {
             try {
                 loader.close();

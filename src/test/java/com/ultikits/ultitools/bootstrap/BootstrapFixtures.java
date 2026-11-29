@@ -92,6 +92,22 @@ public final class BootstrapFixtures {
         return hook(name, failureType, false, "declareContent");
     }
 
+    static byte[] tagHook(String name) {
+        return hook(name, null, false, "declareItemTag");
+    }
+
+    static byte[] datapackHook(String name) {
+        return hook(name, null, false, "declareDatapack");
+    }
+
+    public static void declareItemTag(ModuleBootstrapContext context) {
+        context.tags().addToTag(RegistryKey.ITEM, Key.key("minecraft:planks"), List.of(Key.key("minecraft:oak_planks")));
+    }
+
+    public static void declareDatapack(ModuleBootstrapContext context) {
+        context.datapacks().embedded("probe");
+    }
+
     static byte[] caughtWorldgenHook(String name) {
         return hook(name, null, false, "declareCaughtWorldgen");
     }
