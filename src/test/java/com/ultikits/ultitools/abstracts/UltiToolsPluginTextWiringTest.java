@@ -1,8 +1,10 @@
 package com.ultikits.ultitools.abstracts;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -112,6 +114,22 @@ class UltiToolsPluginTextWiringTest {
             doReturn(listeners).when(core).getListenerManager();
             doReturn(mock(DataStore.class, CALLS_REAL_METHODS)).when(core).getDataStore();
         });
+    }
+
+    @Test
+    void moduleLoggerStillLogsAfterTheFrameworkInstanceIsCleared() throws Exception {
+        setUpModuleEnvironment();
+        UltiToolsPlugin module = scaffoldModule();
+        Handler capture = mock(Handler.class);
+        frameworkLogger.addHandler(capture);
+        try (var singleton = mockStatic(UltiTools.class, CALLS_REAL_METHODS)) {
+            singleton.when(UltiTools::getInstance).thenReturn(null);
+            assertDoesNotThrow(() -> module.getLogger().info("async work finished"));
+            verify(capture).publish(argThat(record -> record.getLevel() == Level.INFO
+                    && "[ScaffoldProbe] async work finished".equals(record.getMessage())));
+        } finally {
+            frameworkLogger.removeHandler(capture);
+        }
     }
 
     @ParameterizedTest

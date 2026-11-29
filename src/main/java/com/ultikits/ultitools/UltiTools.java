@@ -276,7 +276,7 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Returns the instance of the UltiTools.
+     * Returns the current UltiTools instance. After a normal disable it is cleared, not retained.
      *
      * @return the current instance, or {@code null} before onLoad publishes it and after disable
      */
@@ -288,6 +288,7 @@ public class UltiTools extends JavaPlugin {
      * Gets the version of UltiTools.
      *
      * @return the version of the UltiTools
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static int getPluginVersion() {
         String versionString = getEnv().getString("version");
@@ -317,6 +318,7 @@ public class UltiTools extends JavaPlugin {
      * Retrieves the YAML configuration object containing environment variables.
      *
      * @return the YAML configuration object
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static YamlConfiguration getEnv() {
         YamlConfiguration config = new YamlConfiguration();
