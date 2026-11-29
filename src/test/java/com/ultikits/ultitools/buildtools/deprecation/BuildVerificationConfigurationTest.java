@@ -266,10 +266,15 @@ class BuildVerificationConfigurationTest {
     @Test
     void retainedSnapshotAndCiCallsHaveExplicitDispositions() throws IOException {
         List<String> snapshot = calls(workflowRuns("snapshot-publish.yml", "snapshot-publish"));
-        // Version classification, the deploy step's own SNAPSHOT re-check, and the snapshot deploy.
-        assertThat(snapshot).hasSize(3);
-        assertThat(snapshot).filteredOn(call -> call.startsWith("-B -q help:evaluate ")).hasSize(2);
-        assertThat(snapshot).contains("-B deploy -DskipTests");
+        // Classify the framework version, then re-check each project's own version before its deploy.
+        assertThat(snapshot).containsExactly(
+                "-B -q help:evaluate -Dexpression=project.version -DforceStdout)\"",
+                "-B -q help:evaluate -Dexpression=project.version -DforceStdout)\"",
+                "-B deploy -DskipTests",
+                "-B -f testkit/pom.xml -q help:evaluate -Dexpression=project.version -DforceStdout)\"",
+                "-B -f testkit/pom.xml deploy -DskipTests");
+        assertThat(calls(workflowRuns("maven-ci.yml", "testkit")))
+                .containsExactly("-B install -DskipTests", "-B -f testkit/pom.xml verify");
         assertThat(calls(workflowRuns("maven-ci.yml", "test")))
                 .containsExactly("-B clean verify",
                         "-B test -Dgroups=isolated -DexcludedGroups=");
@@ -332,7 +337,7 @@ class BuildVerificationConfigurationTest {
                     "branches", java.util.Arrays.asList("main", "release/**")));
         }
         Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>) workflow.get("jobs");
-        assertThat(jobs).containsOnlyKeys("test", "release-tooling", "real-mysql");
+        assertThat(jobs).containsOnlyKeys("test", "release-tooling", "real-mysql", "testkit");
         for (Map<String, Object> job : jobs.values()) {
             assertThat(job.get("permissions")).isEqualTo(java.util.Collections.singletonMap("contents", "read"));
             assertThat(job.get("runs-on")).isEqualTo("ubuntu-latest");
@@ -340,6 +345,9 @@ class BuildVerificationConfigurationTest {
         }
         assertThat(jobs.get("test").get("name")).isEqualTo("🧪 Test & Coverage");
         assertThat(jobs.get("release-tooling").get("name")).isEqualTo("Release tooling regression suites");
+        assertThat(jobs.get("testkit").get("name")).isEqualTo("Test kit build");
+        assertThat(workflowRuns("maven-ci.yml", "testkit").split("\n"))
+                .contains(".github/scripts/check-testkit-version.sh --self-test");
         Map<String, Object> concurrency = (Map<String, Object>) workflow.get("concurrency");
         assertThat(concurrency).containsEntry("group",
                 "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}")

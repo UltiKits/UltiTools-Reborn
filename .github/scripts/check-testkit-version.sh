@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Check the standalone test kit before Maven builds or publishes either project.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+exec python3 -I - "$root" "$@" <<'PYTHON'
+import argparse
+from copy import deepcopy
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+NS = {"m": "http://maven.apache.org/POM/4.0.0"}
+API = ("com.ultikits", "UltiTools-API")
+SQLITE = ("org.xerial", "sqlite-jdbc")
+TESTKIT_SUPPORT = {
+    ("org.mockbukkit.mockbukkit", "mockbukkit-v26.3"),
+    ("org.junit.jupiter", "junit-jupiter-api"),
+    ("org.assertj", "assertj-core"),
+}
+
+
+def pom(path):
+    data = path.read_bytes()
+    if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+        raise ValueError(f"{path.name} must not declare DTDs or entities")
+    return ET.fromstring(data)
+
+
+def value(element, name):
+    return element.findtext(f"m:{name}", "", NS).strip()
+
+
+def key(dependency):
+    return value(dependency, "groupId"), value(dependency, "artifactId")
+
+
+def check(framework, testkit, libraries):
+    version = value(framework, "version")
+    kit_version = value(testkit, "version")
+    if not version or version != kit_version:
+        raise ValueError(f"testkit project version {kit_version!r} does not match framework {version!r}")
+
+    dependencies = testkit.findall("m:dependencies/m:dependency", NS)
+
+    def require(coordinates, version, scope):
+        matches = [dep for dep in dependencies if key(dep) == coordinates]
+        label = ":".join(coordinates)
+        if len(matches) != 1:
+            raise ValueError(f"testkit must declare {label} exactly once; found {len(matches)}")
+        dep = matches[0]
+        actual = value(dep, "version")
+        if actual == "${project.version}":
+            actual = kit_version
+        if actual != version:
+            raise ValueError(f"testkit {label} version {actual!r} does not match framework {version!r}")
+        if (value(dep, "scope") or "compile") != scope or value(dep, "optional").lower() == "true":
+            raise ValueError(f"testkit {label} must be a non-optional {scope} dependency")
+
+    require(API, version, "provided")
+    sqlite = [dep for dep in framework.findall("m:dependencies/m:dependency", NS) if key(dep) == SQLITE]
+    if len(sqlite) != 1 or not (sqlite_version := value(sqlite[0], "version")):
+        raise ValueError("framework POM must declare a version for org.xerial:sqlite-jdbc exactly once")
+    expected = {SQLITE: sqlite_version}
+    for line in libraries.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) != 3 or not all(parts):
+            raise ValueError(f"invalid runtime coordinate in ultitools-libraries.txt: {line!r}")
+        group, artifact, library_version = parts
+        if (group, artifact) in expected:
+            raise ValueError(f"duplicate framework runtime coordinate: {group}:{artifact}")
+        expected[group, artifact] = library_version
+    for coordinates, library_version in expected.items():
+        require(coordinates, library_version, "compile")
+    # Also detect stale dependencies after the framework removes or renames a library.
+    transitive = {key(dep) for dep in dependencies
+                  if (value(dep, "scope") or "compile") in {"compile", "runtime"}
+                  and value(dep, "optional").lower() != "true"}
+    extra = transitive - expected.keys() - TESTKIT_SUPPORT
+    if extra:
+        raise ValueError("unexpected testkit runtime dependencies: " + ", ".join(":".join(k) for k in sorted(extra)))
+    return version, len(expected)
+
+
+def self_test(framework, testkit, libraries):
+    def reject(message, mutate, fixture_libraries=libraries):
+        fixture = deepcopy(testkit)
+        mutate(fixture)
+        try:
+            check(framework, fixture, fixture_libraries)
+        except ValueError as exc:
+            if message not in str(exc):
+                raise AssertionError(f"unexpected fixture diagnostic: {exc}") from exc
+            print(f"Mismatch fixture rejected: {exc}")
+        else:
+            raise AssertionError(f"fixture was accepted: {message}")
+
+    def runtime(fixture, coordinates):
+        return next(dep for dep in fixture.findall("m:dependencies/m:dependency", NS) if key(dep) == coordinates)
+
+    first_library = next(line.strip() for line in libraries.splitlines()
+                         if line.strip() and not line.lstrip().startswith("#"))
+    group, artifact, _ = first_library.split(":")
+    coordinates = (group, artifact)
+    label = ":".join(coordinates)
+    reject("testkit project version", lambda fixture: setattr(fixture.find("m:version", NS), "text", "0.0.0"))
+    reject(f"{label} version", lambda fixture: setattr(
+        runtime(fixture, coordinates).find("m:version", NS), "text", "0.0.0"))
+    reject(f"must declare {label} exactly once", lambda fixture: setattr(
+        runtime(fixture, coordinates).find("m:artifactId", NS), "text", "wrong-artifact"))
+    reject("org.xerial:sqlite-jdbc version", lambda fixture: setattr(
+        runtime(fixture, SQLITE).find("m:version", NS), "text", "0.0.0"))
+    reject("must be a non-optional compile dependency", lambda fixture: setattr(
+        runtime(fixture, SQLITE).find("m:scope", NS), "text", "provided"))
+    reject(f"unexpected testkit runtime dependencies: {label}", lambda fixture: None,
+           "\n".join(line for line in libraries.splitlines() if line.strip() != first_library))
+
+
+parser = argparse.ArgumentParser(description="Check framework/test kit versions and runtime dependencies")
+parser.add_argument("root", type=Path)
+parser.add_argument("--self-test", action="store_true")
+args = parser.parse_args()
+try:
+    framework = pom(args.root / "pom.xml")
+    testkit = pom(args.root / "testkit/pom.xml")
+    libraries = (args.root / "src/main/resources/ultitools-libraries.txt").read_text(encoding="utf-8")
+    version, count = check(framework, testkit, libraries)
+    print(f"Test kit matches framework {version} and {count} runtime dependencies.")
+    if args.self_test:
+        self_test(framework, testkit, libraries)
+except (OSError, ValueError, ET.ParseError) as exc:
+    parser.exit(1, f"check-testkit-version: {exc}\n")
+PYTHON

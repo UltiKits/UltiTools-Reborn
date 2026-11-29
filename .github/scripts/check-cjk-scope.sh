@@ -53,7 +53,7 @@
 # Scope enumeration:
 #   Candidate files come from `git ls-files -- <scope>`, never a bare `find` or a recursive `grep`
 #   over the working tree — this keeps untracked and gitignored paths out of the scan and makes
-#   the file list deterministic. Default scope is three areas: src/main/java, .github/workflows,
+#   the file list deterministic. Default scope is src/main/java, testkit/src/main/java, .github/workflows,
 #   and the buildtools test package (src/test/java/com/ultikits/ultitools/buildtools).
 #
 #   Scope correction (08-17, "08-SAME-LINE-CJK-RESIDUE.md" DECISIVE MEASUREMENT section): the
@@ -100,7 +100,7 @@
 #                       [--report-only] [--max-violations <n>] [--self-test]
 #
 #   --allowlist <path>     Path to the allowlist file (default: .github/cjk-allowlist.txt)
-#   --scope <path>         Repeatable. Overrides the three default scopes entirely when given.
+#   --scope <path>         Repeatable. Overrides the default scopes entirely when given.
 #                           A value flag given without its value exits 2.
 #   --report-only          Print violations, exit 0 after a successful scan (errors still exit 2).
 #   --max-violations <n>   Non-negative decimal integer. Exit 0 while the violation count is at or
@@ -212,6 +212,7 @@ done
 if [ ${#SCOPES[@]} -eq 0 ]; then
     SCOPES=(
         "src/main/java"
+        "testkit/src/main/java"
         ".github/workflows"
         "src/test/java/com/ultikits/ultitools/buildtools"
     )

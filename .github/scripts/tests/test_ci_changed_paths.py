@@ -61,6 +61,14 @@ class ChangedPathsTests(unittest.TestCase):
         self.commit("README.md", "last commit is docs")
         self.assertEqual(self.classify("push"), {"product": "true", "build": "true", "tooling": "false"})
 
+    def test_testkit_source_change_is_product(self):
+        self.commit("testkit/src/main/java/Example.java")
+        self.assertEqual(self.classify("push"), {"product": "true", "build": "true", "tooling": "false"})
+
+    def test_testkit_pom_change_is_product(self):
+        self.commit("testkit/pom.xml")
+        self.assertEqual(self.classify("push"), {"product": "true", "build": "true", "tooling": "false"})
+
     def test_test_only_change_builds_but_does_not_publish(self):
         self.commit("src/test/java/ExampleTest.java")
         self.assertEqual(self.classify("push"), {"product": "false", "build": "true", "tooling": "false"})
@@ -199,7 +207,7 @@ class FixtureGitIsolationTests(unittest.TestCase):
 
 class MainOnlyWorkflowTests(unittest.TestCase):
     def test_build_and_publication_workflows_use_jdk25(self):
-        expected = {"maven-ci.yml": 3, "publish-packages.yml": 2,
+        expected = {"maven-ci.yml": 4, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}
         for name, count in expected.items():
             with self.subTest(workflow=name):

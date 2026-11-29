@@ -37,6 +37,7 @@ jobs:
           # Include the pinned Maven version in setup-java's dependency hash.
           cache-dependency-path: |
             pom.xml
+            testkit/pom.xml
             .github/scripts/setup-pinned-maven.sh
           server-id: ultikits-sonatype
           server-username-env-var: SONATYPE_USERNAME
@@ -68,6 +69,11 @@ jobs:
             exit 1
           fi
 
+      - name: Check test kit version and runtime dependencies
+        # Fail before the first upload if the standalone POM has drifted.
+        if: steps.changes.outputs.product == 'true' && steps.version.outputs.kind == 'snapshot'
+        run: .github/scripts/check-testkit-version.sh
+
       - name: Deploy snapshot to Central
         # Runs only for kind=snapshot. It re-checks the version itself, so removing or mistyping the
         # condition above can never publish a formal version from a routine push.
@@ -86,3 +92,19 @@ jobs:
             exit 1
           fi
           mvn -B deploy -DskipTests
+
+      - name: Deploy test kit snapshot to Central
+        # The framework deploy also installs the matching API into the runner's local Maven repository.
+        # The test kit uses Maven's standard deploy lifecycle and its own snapshot-only repository.
+        if: steps.changes.outputs.product == 'true' && steps.version.outputs.kind == 'snapshot'
+        env:
+          SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
+          SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERSION="$(mvn -B -f testkit/pom.xml -q help:evaluate -Dexpression=project.version -DforceStdout)"
+          if ! [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-SNAPSHOT$ ]]; then
+            echo "::error::testkit project.version [${VERSION}] is not a -SNAPSHOT version -- refusing to publish."
+            exit 1
+          fi
+          mvn -B -f testkit/pom.xml deploy -DskipTests
