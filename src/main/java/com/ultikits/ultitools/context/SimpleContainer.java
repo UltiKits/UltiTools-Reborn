@@ -1111,9 +1111,7 @@ public class SimpleContainer {
             // recordSkippedClass call below now fires exactly once per distinct poisoned bean
             // name rather than once per encounter.
             unresolvableBeans.put(name, e);
-            boolean failedInitializer = e instanceof ExceptionInInitializerError
-                    || (e instanceof NoClassDefFoundError && e.getMessage() != null
-                            && e.getMessage().startsWith("Could not initialize class "));
+            boolean failedInitializer = isFailedStaticInitializer(e);
             if (!failedInitializer) {
                 SkippedBeanDiagnostics.warn(displayName, definition.getBeanClass(), e, LOGGER);
             }
@@ -1631,5 +1629,19 @@ public class SimpleContainer {
         }
         ComponentScanner scanner = new ComponentScanner(this);
         scanner.scanPackages(basePackages.toArray(new String[0]));
+    }
+
+    /**
+     * Whether {@code failure} reports a failed static initializer: the first failure
+     * ({@link ExceptionInInitializerError}) or the JVM's later
+     * {@code NoClassDefFoundError: Could not initialize class ...} for the same class.
+     */
+    private static boolean isFailedStaticInitializer(Throwable failure) {
+        if (failure instanceof ExceptionInInitializerError) {
+            return true;
+        }
+        String message = failure.getMessage();
+        return failure instanceof NoClassDefFoundError && message != null
+                && message.startsWith("Could not initialize class ");
     }
 }
