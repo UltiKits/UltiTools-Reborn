@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UltiTools developer documentation bundle index",
+  "type": "object",
+  "required": ["frameworkVersion", "formatVersion", "files"],
+  "properties": {
+    "frameworkVersion": {"type": "string", "minLength": 1},
+    "formatVersion": {"type": "integer", "const": 1},
+    "files": {
+      "type": "array",
+      "uniqueItems": true,
+      "contains": {"const": "index.json"},
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)*$"
+      }
+    }
+  }
+}
