@@ -7,7 +7,7 @@ import re
 import sys
 
 DEFAULT_CHECKLIST = Path(__file__).resolve().parents[2] / "UAT-CHECKLIST.md"
-OWNER = re.compile(r"[A-Za-z0-9_.$]+#[A-Za-z0-9_]+")
+OWNER = re.compile(r"(?:[A-Za-z_][A-Za-z0-9_]*\.)+[A-Za-z_][A-Za-z0-9_$]*#[A-Za-z_][A-Za-z0-9_]*")
 RULE = re.compile(r":?-+:?")
 
 

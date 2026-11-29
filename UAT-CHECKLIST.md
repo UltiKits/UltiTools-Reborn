@@ -19,7 +19,7 @@ one standing exit to `human-uat-pending`: a row needing the pixel layer while th
   Version-specific historical observations are not evidence that a row passed on this baseline;
   verify each Expected on the handed-over build. The retired diagnostic baseline below is historical only.
 - **Columns:** `ID`, `Preconditions`, `Steps`, `Expected`, `Layer`, `Covers`, `Owned by`.
-- **Owned by:** Use `codex` or the fully qualified automated test name (`Class#method`,
+- **Owned by:** Use `codex` or the fully qualified automated test name (`com.example.FooTest#bar`,
   with the package included). Change `codex` to a test only when that test asserts the same
   Expected as the row. Keep the row when changing its owner. Rows that require the UltiCloud
   staging environment keep `codex` in this cycle.
