@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
 
@@ -15,8 +16,8 @@ import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 
 /**
- * Internal handover from Paper bootstrap to plugin enable; not an API for modules.
- * References and the failure-map snapshot never change. Transactions and admission retain the same
+ * Internal handover from bootstrap to plugin enable; not an API for modules.
+ * References and diagnostic snapshots never change. Transactions and admission retain the same
  * identity across both stages so load observation decides exactly the updates applied before load.
  */
 @ApiStatus.Internal
@@ -29,10 +30,18 @@ public final class BootstrapResult {
     private final int bootstrapsRun;
     private final ContributionRegistry contributions;
     private final ContributionLedger ledger;
+    // Null on Paper; an empty list denotes a test boot not blocked by content channels.
+    private final @Nullable List<String> testBootBlockers;
 
     BootstrapResult(@Nullable ModuleFileTransactions transactions, ModuleJarAdmission admission, ModuleClassLoader classLoader,
                     @Nullable IOException classPathFailure, Map<Path, Throwable> failures, int bootstrapsRun,
                     ContributionRegistry contributions, ContributionLedger ledger) {
+        this(transactions, admission, classLoader, classPathFailure, failures, bootstrapsRun, contributions, ledger, null);
+    }
+
+    BootstrapResult(@Nullable ModuleFileTransactions transactions, ModuleJarAdmission admission, ModuleClassLoader classLoader,
+                    @Nullable IOException classPathFailure, Map<Path, Throwable> failures, int bootstrapsRun,
+                    ContributionRegistry contributions, ContributionLedger ledger, @Nullable List<String> testBootBlockers) {
         this.transactions = transactions;
         this.admission = admission;
         this.classLoader = classLoader;
@@ -41,7 +50,17 @@ public final class BootstrapResult {
         this.bootstrapsRun = bootstrapsRun;
         this.contributions = contributions;
         this.ledger = ledger;
+        this.testBootBlockers = testBootBlockers == null ? null : List.copyOf(testBootBlockers);
     }
+
+    /** @return whether this handover came from the in-process test boot entry */
+    public boolean isTestBoot() { return testBootBlockers != null; }
+
+    /**
+     * @return the immutable list of modules that must be verified on a real Paper server;
+     *         an empty list means no such block, not that preparation otherwise succeeded
+     */
+    public List<String> modulesRequiringRealServer() { return testBootBlockers == null ? List.of() : testBootBlockers; }
 
     // A failed handover must not repeat filesystem work that may itself have caused the failure.
     static BootstrapResult failed(IOException failure) {
@@ -53,10 +72,15 @@ public final class BootstrapResult {
 
     /**
      * @return the original transactions, for post-load observation and delayed translated reports
-     * @throws IllegalStateException if bootstrap failed before transactions could be created
+     * @throws IllegalStateException if preparation failed before transactions could be created or
+     *         test preparation was blocked by content that needs a real Paper server
      */
     public ModuleFileTransactions transactions() {
         if (transactions == null) {
+            if (!modulesRequiringRealServer().isEmpty()) {
+                throw new IllegalStateException("Verify bootstrap content on a real Paper server for: "
+                        + String.join(", ", modulesRequiringRealServer()));
+            }
             throw new IllegalStateException("Module transactions are unavailable after bootstrap failure", classPathFailure);
         }
         return transactions;
@@ -65,7 +89,7 @@ public final class BootstrapResult {
     /** @return this start's admission decisions, shared with discovery */
     public ModuleJarAdmission admission() { return admission; }
 
-    /** @return this start's shared module class loader */
+    /** @return this start's shared module class loader, already closed if a test boot requires real Paper */
     public ModuleClassLoader classLoader() { return classLoader; }
 
     /** @return a class-path failure to report during enable, or {@code null} */
