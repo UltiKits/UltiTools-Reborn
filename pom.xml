@@ -233,10 +233,12 @@
                 <configuration>
                     <includes>
                         <include>**/PackagedRuntimeLibraryIT.java</include>
+                        <include>**/PackagedDocsBundleIT.java</include>
                     </includes>
                     <failIfNoTests>true</failIfNoTests>
                     <systemPropertyVariables>
                         <runtimeGuardArtifact>${project.build.directory}/${project.build.finalName}.jar</runtimeGuardArtifact>
+                        <docsBundleVersion>${project.version}</docsBundleVersion>
                     </systemPropertyVariables>
                 </configuration>
                 <executions>
@@ -443,6 +445,22 @@
                             <goal>java</goal>
                         </goals>
                     </execution>
+                    <execution>
+                        <id>generate-docs-index</id>
+                        <!-- The JAR lifecycle copies resources before this execution. -->
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${java.home}/bin/java</executable>
+                            <arguments combine.self="override">
+                                <argument>${project.basedir}/src/main/buildtools/GenerateDocsIndex.java</argument>
+                                <argument>${project.build.outputDirectory}/META-INF/ultitools-docs</argument>
+                                <argument>${project.version}</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <!--发布源码插件 -->
@@ -536,6 +554,29 @@
             </plugin>
             <!-- 拷贝依赖的jar包到lib目录 (已移除，改为shade打包) -->
 
+            <!-- A normal build must not retain a deleted page from an earlier build. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+                <version>3.4.1</version>
+                <executions>
+                    <execution>
+                        <id>clear-staged-docs-bundle</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>clean</goal>
+                        </goals>
+                        <configuration>
+                            <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                            <filesets>
+                                <fileset>
+                                    <directory>${project.build.outputDirectory}/META-INF/ultitools-docs</directory>
+                                </fileset>
+                            </filesets>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- 解决资源文件的编码问题 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -625,6 +666,23 @@
             <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
+            </resource>
+            <resource>
+                <directory>src/main/agent-docs</directory>
+                <targetPath>META-INF/ultitools-docs</targetPath>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>index.json</exclude>
+                    <exclude>migration/migrations.json</exclude>
+                </excludes>
+            </resource>
+            <resource>
+                <directory>compatibility</directory>
+                <targetPath>META-INF/ultitools-docs/migration</targetPath>
+                <filtering>false</filtering>
+                <includes>
+                    <include>migrations.json</include>
+                </includes>
             </resource>
         </resources>
     </build>
