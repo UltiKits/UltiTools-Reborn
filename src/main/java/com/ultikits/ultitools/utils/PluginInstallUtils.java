@@ -1764,7 +1764,7 @@ public class PluginInstallUtils {
     /**
      * The modules folder install and uninstall act on: the one {@code PluginManager#init} scans and
      * the module class loader reads, from the one method that computes it (#517). Before 6.3.0 the
-     * scan read {@code System.getProperty("user.dir")} + {@code /plugins/UltiTools/plugins} while
+     * scan used {@code plugins/UltiTools/plugins} under the working directory, while
      * this read the data folder, and the two diverged on a server started from another directory.
      *
      * @return the modules folder
