@@ -60,7 +60,7 @@ class ExternalPluginArtifactsTest {
                 "plugin.yml", "name: Decoy\ndepend: [UltiTools]", "paper-plugin.yml", "name: Effective"));
 
         assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN))
-                .hasMessageContaining("ULTI-TEST-SERVER-018", "Effective", "paper-plugin.yml");
+                .hasMessageContainingAll("ULTI-TEST-SERVER-018", "Effective", "paper-plugin.yml");
     }
 
     @Test
@@ -72,7 +72,7 @@ class ExternalPluginArtifactsTest {
                 """));
 
         assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN))
-                .hasMessageContaining("ULTI-TEST-SERVER-018", "MissingDependency", "plugin.yml");
+                .hasMessageContainingAll("ULTI-TEST-SERVER-018", "MissingDependency", "plugin.yml");
     }
 
     @Test
@@ -83,13 +83,54 @@ class ExternalPluginArtifactsTest {
                 """));
         Path optional = jar("target/optional.jar", Map.of("paper-plugin.yml", """
                 name: Optional
-                dependencies: {server: {UltiTools: {required: false}}}
+                dependencies: {server: {UltiTools: {load: BEFORE, required: false, join-classpath: true}}}
                 """));
 
         assertThatThrownBy(() -> resolve(bootstrapOnly, null, ProjectKind.EXTERNAL_PLUGIN))
-                .hasMessageContaining("ULTI-TEST-SERVER-018", "BootstrapOnly", "paper-plugin.yml");
+                .hasMessageContainingAll("ULTI-TEST-SERVER-018", "BootstrapOnly", "paper-plugin.yml");
         assertThatThrownBy(() -> resolve(optional, null, ProjectKind.EXTERNAL_PLUGIN))
-                .hasMessageContaining("ULTI-TEST-SERVER-018", "Optional", "paper-plugin.yml");
+                .hasMessageContainingAll("ULTI-TEST-SERVER-018", "Optional", "paper-plugin.yml", "required: true");
+    }
+
+    @Test
+    void reportsMissingPaperLoadOrder() throws IOException {
+        Path plugin = jar("target/missing-load.jar", Map.of("paper-plugin.yml", """
+                name: MissingLoadOrder
+                dependencies: {server: {UltiTools: {required: true, join-classpath: true}}}
+                """));
+
+        assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN))
+                .hasMessageContainingAll("ULTI-TEST-SERVER-018", "load: BEFORE");
+    }
+
+    @Test
+    void reportsWrongPaperLoadOrder() throws IOException {
+        Path plugin = jar("target/wrong-load.jar", Map.of("paper-plugin.yml", """
+                name: WrongLoadOrder
+                dependencies: {server: {UltiTools: {load: AFTER, required: true, join-classpath: true}}}
+                """));
+
+        assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN))
+                .hasMessageContainingAll("ULTI-TEST-SERVER-018", "load: BEFORE");
+    }
+
+    @Test
+    void reportsDisabledPaperClasspathJoining() throws IOException {
+        Path plugin = jar("target/no-classpath.jar", Map.of("paper-plugin.yml", """
+                name: NoClasspathJoining
+                dependencies: {server: {UltiTools: {load: BEFORE, required: true, join-classpath: false}}}
+                """));
+
+        assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN))
+                .hasMessageContainingAll("ULTI-TEST-SERVER-018", "join-classpath: true");
+    }
+
+    @Test
+    void refusesPackagedFixtureWithoutUltiToolsBeforeStartup() {
+        Path plugin = Path.of(System.getProperty("externalPluginFixtures"), "missing-dependency.jar");
+
+        assertThatThrownBy(() -> resolve(null, plugin.toString(), ProjectKind.EXTERNAL_PLUGIN))
+                .hasMessageContainingAll("ULTI-TEST-SERVER-018", "TestKitExternalFixture", "needs depend: [UltiTools]");
     }
 
     @Test

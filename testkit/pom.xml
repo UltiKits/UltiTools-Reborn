@@ -38,6 +38,7 @@
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <externalPluginFixtures>${project.build.directory}/external-plugin-fixtures</externalPluginFixtures>
     </properties>
 
     <distributionManagement>
@@ -196,10 +197,78 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- Package only the external plugin classes and one root descriptor per test JAR. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.2.0</version>
+                <executions>
+                    <execution>
+                        <id>package-external-plugin-fixtures</id>
+                        <phase>process-test-classes</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <skip>${maven.test.skip}</skip>
+                            <target>
+                                <mkdir dir="${externalPluginFixtures}"/>
+                                <jar destfile="${externalPluginFixtures}/bukkit.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/bukkit" includes="plugin.yml"/>
+                                </jar>
+                                <jar destfile="${externalPluginFixtures}/paper.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/paper" includes="paper-plugin.yml"/>
+                                </jar>
+                                <jar destfile="${externalPluginFixtures}/missing-dependency.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/missing-dependency" includes="plugin.yml"/>
+                                </jar>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <externalPluginFixtures>${externalPluginFixtures}</externalPluginFixtures>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.6.1</version>
+                <configuration>
+                    <includes><include>**/ExternalPluginServerIT.java</include></includes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>bukkit-external-plugin</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/bukkit</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/bukkit/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${externalPluginFixtures}/bukkit.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>paper-external-plugin</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/paper</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/paper/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${externalPluginFixtures}/paper.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

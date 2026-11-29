@@ -20,8 +20,9 @@ import java.lang.annotation.Target;
  * <p>The default stages an UltiTools module in {@code plugins/UltiTools/plugins/}. For a standalone
  * {@code JavaPlugin}, use {@code @UltiToolsServerTest(projectKind = ProjectKind.EXTERNAL_PLUGIN)} to stage
  * it in Paper's {@code plugins/}. Declare a required dependency on UltiTools: {@code depend: [UltiTools]}
- * in {@code plugin.yml}, or {@code dependencies.server.UltiTools} in {@code paper-plugin.yml}. In the latter,
- * use {@code load: BEFORE} and keep classpath access enabled ({@code join-classpath: true}, the default).
+ * in {@code plugin.yml}. In {@code paper-plugin.yml}, use
+ * {@code dependencies.server.UltiTools: {load: BEFORE, required: true, join-classpath: true}} (nested YAML).
+ * The test kit requires {@code load: BEFORE}; {@code required} and {@code join-classpath} default to true.
  * As in Paper, {@code paper-plugin.yml} takes precedence when both are present. Use
  * {@link RealServer#assertExternalPluginConnected()} to check the external plugin's live state.
  *

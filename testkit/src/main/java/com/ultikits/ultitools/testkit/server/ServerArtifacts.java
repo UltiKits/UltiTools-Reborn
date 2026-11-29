@@ -90,21 +90,34 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName) 
             if (!(rawName instanceof String name) || name.isBlank() || name.contains("\n") || name.contains("\r")) {
                 throw ServerDiagnostic.ARTIFACT.failure(descriptor + " in " + project + " needs a non-blank single-line name.");
             }
-            if (!hasRequiredDependency(content, PAPER_DESCRIPTOR.equals(descriptor))) {
-                throw ServerDiagnostic.EXTERNAL_DEPENDENCY.failure("External plugin '" + name + "' does not declare a required"
-                        + " server dependency on UltiTools in " + descriptor + ": " + project);
+            String problem = externalDependencyProblem(content, PAPER_DESCRIPTOR.equals(descriptor));
+            if (problem != null) {
+                throw ServerDiagnostic.EXTERNAL_DEPENDENCY.failure("External plugin '" + name + "' in " + descriptor
+                        + " " + problem + ": " + project);
             }
             return name;
         }
     }
 
-    private static boolean hasRequiredDependency(Object descriptor, boolean paper) {
+    private static String externalDependencyProblem(Object descriptor, boolean paper) {
         if (!paper) {
-            return yamlValue(descriptor, "depend") instanceof List<?> dependencies && dependencies.contains(FRAMEWORK_NAME);
+            return yamlValue(descriptor, "depend") instanceof List<?> dependencies && dependencies.contains(FRAMEWORK_NAME)
+                    ? null : "needs depend: [UltiTools]";
         }
         Object server = yamlValue(yamlValue(descriptor, "dependencies"), "server");
-        return yamlValue(server, FRAMEWORK_NAME) instanceof Map<?, ?> dependency
-                && (!dependency.containsKey("required") || Boolean.TRUE.equals(dependency.get("required")));
+        if (!(yamlValue(server, FRAMEWORK_NAME) instanceof Map<?, ?> dependency)) {
+            return "needs dependencies.server.UltiTools";
+        }
+        if (!Boolean.TRUE.equals(dependency.containsKey("required") ? dependency.get("required") : Boolean.TRUE)) {
+            return "needs required: true under dependencies.server.UltiTools";
+        }
+        if (!"BEFORE".equals(dependency.get("load"))) {
+            return "needs load: BEFORE under dependencies.server.UltiTools";
+        }
+        if (!Boolean.TRUE.equals(dependency.containsKey("join-classpath") ? dependency.get("join-classpath") : Boolean.TRUE)) {
+            return "needs join-classpath: true under dependencies.server.UltiTools";
+        }
+        return null;
     }
 
     private static Object yamlValue(Object node, String key) {
