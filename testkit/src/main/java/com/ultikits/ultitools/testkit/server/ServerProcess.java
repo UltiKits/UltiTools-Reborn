@@ -7,7 +7,9 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -22,6 +24,9 @@ final class ServerProcess {
     private final Path log;
     private final Thread shutdownHook;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
+    private final ConcurrentHashMap<String, CompletableFuture<ProbeReply>> pending = new ConcurrentHashMap<>();
+    private final Object consoleLock = new Object();
+    private volatile boolean outputEnded;
     private final AtomicBoolean stopped = new AtomicBoolean();
     private Process process;
     private boolean shutdownRequested;
@@ -80,10 +85,21 @@ final class ServerProcess {
     private void copyOutput() {
         try (var input = process.inputReader(); var file = Files.newBufferedWriter(log)) {
             String line;
+            long lineNumber = 0;
             while ((line = input.readLine()) != null) {
                 file.write(line);
                 file.newLine();
                 file.flush();
+                lineNumber++;
+                if (!pending.isEmpty()) {
+                    var marker = ProbeProtocol.REPLY.matcher(line);
+                    if (marker.matches()) {
+                        var result = pending.get(marker.group(1));
+                        if (result != null) {
+                            result.complete(new ProbeReply("OK".equals(marker.group(2)), marker.group(3), lineNumber));
+                        }
+                    }
+                }
                 if (!ready.isDone() && READY.matcher(line).find()) {
                     ready.complete(null);
                 }
@@ -99,6 +115,50 @@ final class ServerProcess {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             ready.completeExceptionally(interrupted);
+        } finally {
+            outputEnded = true;
+            var failure = new IOException("Paper console output closed before the probe replied", logFailure);
+            pending.values().forEach(result -> result.completeExceptionally(failure));
+        }
+    }
+
+    ProbeReply query(String operation, String value) {
+        String id = UUID.randomUUID().toString();
+        var result = new CompletableFuture<ProbeReply>();
+        pending.put(id, result);
+        String context = "Probe operation " + operation + "; log: " + log;
+        try {
+            if (outputEnded || stopped.get()) {
+                throw new IOException("Paper's console is closed");
+            }
+            send(ProbeProtocol.COMMAND + " " + id + " " + operation + " " + ProbeProtocol.encode(value));
+            return result.get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw ServerDiagnostic.INTERRUPTED.failure("Interrupted waiting for " + context, interrupted);
+        } catch (TimeoutException timeout) {
+            throw ServerDiagnostic.PROBE.failure(context + " (no reply within 10 seconds).", timeout);
+        } catch (ExecutionException failure) {
+            throw ServerDiagnostic.PROBE.failure(context, failure.getCause());
+        } catch (IOException failure) {
+            throw ServerDiagnostic.PROBE.failure(context, failure);
+        } finally {
+            pending.remove(id);
+        }
+    }
+
+    private void send(String command) throws IOException {
+        synchronized (consoleLock) {
+            var console = process.outputWriter();
+            console.write(command);
+            console.write('\n');
+            console.flush();
+        }
+    }
+
+    record ProbeReply(boolean ok, String payload, long lineNumber) {
+        String decoded() {
+            return ProbeProtocol.decode(payload);
         }
     }
 
@@ -116,9 +176,7 @@ final class ServerProcess {
             if (!process.isAlive()) {
                 throw exited("before stop was requested");
             }
-            var console = process.outputWriter();
-            console.write("stop\n");
-            console.flush();
+            send("stop");
             if (!process.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
                 throw ServerDiagnostic.STOP_TIMEOUT.failure("Paper did not exit within " + timeout + " of stop; log: " + log);
             }

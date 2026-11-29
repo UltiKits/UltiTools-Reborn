@@ -125,6 +125,7 @@ class PaperDownloadTest {
             // Only undo the staging step; leave any Paperclip output in place.
             Files.delete(first.resolve("server.properties"));
             Files.delete(first.resolve("plugins/UltiTools-API.jar"));
+            Files.delete(first.resolve("plugins").resolve(ProbeJar.FILE_NAME));
             Files.delete(first.resolve("plugins/UltiTools/plugins").resolve(artifacts.module().getFileName()));
         }
         startAndStop(second, artifacts, downloader.resolve());

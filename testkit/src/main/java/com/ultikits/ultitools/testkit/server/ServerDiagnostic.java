@@ -4,7 +4,7 @@ package com.ultikits.ultitools.testkit.server;
 enum ServerDiagnostic {
     EULA("001", "Read https://aka.ms/MinecraftEULA. If you agree, set ultitools.test.acceptMojangEula=true"
             + " or ULTITOOLS_ACCEPT_MOJANG_EULA=true."),
-    CONFIGURATION("002", "Use positive integer timeouts and set ultitools.test.paperContact to a public HTTP(S) contact URL."),
+    CONFIGURATION("002", "Use positive integer timeouts, non-blank single-line assertion inputs, and a public HTTP(S) paperContact URL."),
     ARTIFACT("003", "Run mvn verify with Failsafe and a provided UltiTools-API dependency. If needed,"
             + " pass the exact built module JAR via ultitools.test.moduleJar."),
     DOWNLOAD("004", "Check the named cache lock, cache permissions, or access to Paper Fill and Mojang. Read bundle.log if named, then retry."),
@@ -15,7 +15,12 @@ enum ServerDiagnostic {
     STOP_TIMEOUT("009", "Inspect console.log for blocked shutdown work. Increase shutdownTimeoutSeconds only if the server is still progressing."),
     INTERRUPTED("010", "Rerun the test if the interruption was unintended."),
     PROCESS_LEAK("011", "Check the reported process IDs and terminate any still-running test processes before retrying."),
-    REPORT("012", "Make the test run directory writable and rerun the tests.");
+    REPORT("012", "Make the test run directory writable and rerun the tests."),
+    MODULE_NOT_LOADED("013", "Use the descriptor's exact module name. Check console.log for why the staged module was not loaded."),
+    COMMAND_NOT_REGISTERED("014", "Use the exact registered root label. Check module startup and the command registration settings."),
+    LOG_ERRORS("015", "Fix the reported errors. If an entry is expected, allow a narrow literal substring of its opening line."),
+    PROBE("016", "Check console.log for probe loading or protocol errors, and ensure Paper is still running and responsive."),
+    CONSOLE_COMMAND("017", "Check the command label, arguments and sender requirements; inspect console.log for details.");
 
     private final String code;
     private final String fix;

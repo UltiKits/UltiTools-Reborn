@@ -49,4 +49,10 @@ public @interface UltiToolsServerTest {
 
     /** Maximum time to wait after sending Paper its {@code stop} command. */
     int shutdownTimeoutSeconds() default 30;
+
+    /**
+     * Case-sensitive literal substrings allowed by {@link RealServer#assertNoErrors()}.
+     * Each non-blank substring matches the opening line of one log entry, including any attached stack trace.
+     */
+    String[] allowedErrors() default {};
 }
