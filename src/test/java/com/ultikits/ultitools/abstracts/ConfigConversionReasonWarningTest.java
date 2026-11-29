@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.convert.ConfigConverter;
 import com.ultikits.ultitools.config.convert.ConfigConverterFor;
@@ -147,6 +148,13 @@ class ConfigConversionReasonWarningTest {
                 .allSatisfy(line -> assertThat(line).contains("<redacted>").doesNotContain("secret-specimen"));
     }
 
+    private static String whatHappened(String diagnostic) {
+        String suffix = "\nHow to fix: " + ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED.getFixText()
+                + "\nWhere to read: META-INF/ultitools-docs/errors/ULTI-5024.md in the UltiTools-API JAR";
+        assertThat(diagnostic).endsWith(suffix);
+        return diagnostic.substring(0, diagnostic.length() - suffix.length());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"\\r", "\\n", "\\r\\n", "\\t", "\\0", "\\x7f", "\\N", "\\L", "\\P"})
     @DisplayName("raw field and entry specimens use the reason's single-line policy (#593)")
@@ -158,7 +166,7 @@ class ConfigConversionReasonWarningTest {
                 .hasSize(2).allSatisfy(line -> {
                     assertThat(line).contains(PATH, "first second", "(reason: ",
                             "skipped or using the declared default");
-                    assertThat(line).doesNotContainPattern("[\\p{Cntrl}\\u0085\\u2028\\u2029]");
+                    assertThat(whatHappened(line)).doesNotContainPattern("[\\p{Cntrl}\\u0085\\u2028\\u2029]");
                 });
         assertThat(loaded.title.text).isEqualTo("default");
         assertThat(loaded.limits).containsEntry("good", 1).doesNotContainKey("bad");
@@ -172,7 +180,7 @@ class ConfigConversionReasonWarningTest {
         assertThat(warnings).filteredOn(line -> line.contains("limits.first"))
                 .singleElement().satisfies(line -> {
                     assertThat(line).contains(PATH, "limits.first second", "skipped or using the declared default");
-                    assertThat(line).doesNotContainPattern("[\\p{Cntrl}\\u0085\\u2028\\u2029]");
+                    assertThat(whatHappened(line)).doesNotContainPattern("[\\p{Cntrl}\\u0085\\u2028\\u2029]");
                 });
         assertThat(loaded.limits).containsEntry("good", 1).hasSize(1);
     }
@@ -184,7 +192,7 @@ class ConfigConversionReasonWarningTest {
                 + "limits:\n  bad: |-\n    first\n    second\n");
         assertThat(loaded.title.text).isEqualTo("first\nsecond");
         assertThat(warnings).filteredOn(line -> line.contains("limits.bad")).hasSize(1)
-                .allSatisfy(line -> assertThat(line).contains("first second")
+                .allSatisfy(line -> assertThat(whatHappened(line)).contains("first second")
                         .doesNotContainPattern("[\\p{Cntrl}\\u0085\\u2028\\u2029]"));
     }
 
@@ -194,7 +202,7 @@ class ConfigConversionReasonWarningTest {
         List<String> warnings = loadWarnings("auth-label: {leak: \"secret-first\\nsecret-second\"}\n"
                 + "title: {password: \"nested-first\\n nested-second\"}\n");
         assertThat(warnings).filteredOn(line -> line.contains("auth-label") || line.contains("'title'"))
-                .hasSize(2).allSatisfy(line -> assertThat(line).contains("<redacted>")
+                .hasSize(2).allSatisfy(line -> assertThat(whatHappened(line)).contains("<redacted>")
                         .doesNotContain("secret-first", "secret-second", "nested-first", "nested-second")
                         .doesNotContainPattern("[\\p{Cntrl}\\u0085\\u2028\\u2029]"));
         assertThat(loaded.authLabel.text).isEqualTo("hidden");
@@ -205,7 +213,7 @@ class ConfigConversionReasonWarningTest {
     void reasonStaysOnOneLine() throws IOException {
         List<String> warnings = loadWarnings("title:\n  kind: multi\n");
         assertThat(warnings).filteredOn(line -> line.contains("'title'")).hasSize(1)
-                .allSatisfy(line -> assertThat(line).contains("first line", "FORGED-SEVERE second line")
+                .allSatisfy(line -> assertThat(whatHappened(line)).contains("first line", "FORGED-SEVERE second line")
                         .doesNotContain("\n").doesNotContain("\r"));
     }
 }

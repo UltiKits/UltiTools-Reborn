@@ -134,7 +134,8 @@ public enum ErrorCode {
                     + "reload."),
     CONFIG_VALIDATION_FAILED(5004, "Configuration validation failed",
             "Correct the named value or invalid constraint declaration; if a key is written in two forms, "
-                    + "keep only one representation."),
+                    + "keep only one representation. If the framework cannot read the field, make it reflectively "
+                    + "accessible."),
 
     // ===== Plugin Errors (6000-6999) =====
     PLUGIN_ERROR(6000, "Plugin error",
