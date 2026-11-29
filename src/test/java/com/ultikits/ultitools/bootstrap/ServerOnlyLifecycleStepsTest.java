@@ -1,0 +1,135 @@
+package com.ultikits.ultitools.bootstrap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.when;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
+
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.handler.ConsoleMirror;
+import com.ultikits.ultitools.utils.Metrics;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.ModuleContentLedgers;
+import com.ultikits.ultitools.utils.ServerRoot;
+import io.papermc.paper.plugin.bootstrap.BootstrapContext;
+import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
+import org.bukkit.craftbukkit.util.ForwardLogHandler;
+import org.bukkit.plugin.PluginDescriptionFile;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
+
+@ExtendWith(MockBukkitHelper.ServerStateExtension.class)
+class ServerOnlyLifecycleStepsTest {
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The assertions run inside withFramework while enabled.
+    void testBootSkipsMetricsAndConsoleMirror(@TempDir Path root) throws Exception {
+        try (var metrics = mockConstruction(Metrics.class)) {
+            withFramework(root, true, framework -> assertAll(
+                    () -> assertThat(metrics.constructed()).isEmpty(),
+                    () -> assertThat(ConsoleMirror.isInstalled()).as("mirror installed at load").isFalse(),
+                    () -> assertThat(ConsoleMirror.install()).as("later install attempt, as on panel reconnect").isFalse()));
+        }
+    }
+
+    @Test
+    void paperModeStartsMetricsAndStopsItsThreadOnEveryDisable(@TempDir Path root) throws Exception {
+        // Two enable/disable cycles in one JVM: each cycle's bStats thread must be gone after its disable,
+        // so repeated enables (tests, reloads) never accumulate scheduler threads.
+        for (int cycle = 1; cycle <= 2; cycle++) {
+            List<Thread> before = metricsThreads();
+            var started = new AtomicReference<Thread>();
+            withFramework(Files.createDirectory(root.resolve("cycle-" + cycle)), false, framework -> {
+                List<Thread> created = metricsThreads().stream().filter(thread -> !before.contains(thread)).toList();
+                assertThat(created).as("bStats must really start before disable").hasSize(1);
+                started.set(created.getFirst());
+            });
+            Thread thread = started.get();
+            assertThat(thread.join(Duration.ofSeconds(3)))
+                    .as("the bStats-Metrics thread created by enable %d must exit after its disable", cycle).isTrue();
+            assertThat(metricsThreads()).as("no bStats-Metrics thread survives disable %d", cycle).doesNotContain(thread);
+        }
+        assertThat(metricsThreads().stream().filter(Thread::isAlive).count())
+                .as("no bStats-Metrics thread from either cycle is still alive").isZero();
+    }
+
+    private static List<Thread> metricsThreads() {
+        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals("bStats-Metrics")).toList();
+    }
+
+    private static void withFramework(Path root, boolean testBoot, java.util.function.Consumer<UltiTools> whileEnabled)
+            throws Exception {
+        var singleton = UltiTools.class.getDeclaredField("ultiTools");
+        singleton.setAccessible(true); // NOPMD - restore the entry singleton for other tests.
+        Object previousFramework = singleton.get(null);
+        var previousLedger = ModuleContentLedgers.current();
+        Logger julRoot = Logger.getLogger("");
+        // Emulate Paper's forwarder so a stray mirror install cannot be masked by MockBukkit lacking it.
+        var forwarder = new ForwardLogHandler();
+        MockBukkitHelper.ensureCleanState();
+        try (var ignored = ServerRoot.overrideForTestBoot(root.toFile())) {
+            var server = assertDoesNotThrow(() -> MockBukkit.mock());
+            julRoot.addHandler(forwarder);
+            try {
+                Path plugins = Files.createDirectory(root.resolve("plugins"));
+                setMockPluginParent(server.getPluginManager(), plugins.toFile());
+                PluginDescriptionFile description;
+                try (var input = Objects.requireNonNull(UltiTools.class.getResourceAsStream("/paper-plugin.yml"))) {
+                    description = new PluginDescriptionFile(input);
+                }
+                Path data = Files.createDirectory(plugins.resolve(description.getName() + "-" + description.getVersion()));
+                Files.writeString(data.resolve("config.yml"), "ultipanel:\n  capabilities:\n    logs: true\n");
+                Path metrics = Files.createDirectory(plugins.resolve("bStats"));
+                // The scheduler starts immediately, but its first network submission is minutes away.
+                Files.writeString(metrics.resolve("config.yml"), "enabled: true\nserverUuid: 00000000-0000-4000-8000-000000000001\n");
+                BootstrapResult prepared = prepare(data, testBoot);
+                assertThat(prepared.classPathFailure()).isNull();
+                assertThat(prepared.isTestBoot()).isEqualTo(testBoot);
+                UltiTools framework = assertDoesNotThrow(() -> MockBukkit.loadWith(UltiTools.class, description, prepared));
+                assertThat(framework.isEnabled()).isTrue();
+                whileEnabled.accept(framework);
+            } finally {
+                assertDoesNotThrow(MockBukkit::unmock);
+            }
+        } finally {
+            MockBukkitHelper.safeUnmock();
+            ConsoleMirror.uninstall();
+            julRoot.removeHandler(forwarder);
+            forwarder.close();
+            singleton.set(null, previousFramework);
+            ModuleContentLedgers.install(previousLedger);
+        }
+    }
+
+    private static BootstrapResult prepare(Path data, boolean testBoot) {
+        if (testBoot) {
+            return UltiToolsBootstrap.prepareWithoutPaperContext(data.toFile(), Logger.getAnonymousLogger());
+        }
+        BootstrapContext context = mock(BootstrapContext.class);
+        when(context.getDataDirectory()).thenReturn(data);
+        when(context.getLogger()).thenReturn(mock(ComponentLogger.class));
+        UltiToolsBootstrap bootstrapper = new UltiToolsBootstrap();
+        bootstrapper.bootstrap(context);
+        return bootstrapper.result();
+    }
+
+    @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"}) // Keep MockBukkit files test-local.
+    private static void setMockPluginParent(PluginManagerMock manager, File plugins) throws ReflectiveOperationException {
+        var parent = PluginManagerMock.class.getDeclaredField("parentTemporaryDirectory");
+        parent.setAccessible(true);
+        ((AtomicReference<File>) parent.get(manager)).set(plugins);
+    }
+}
