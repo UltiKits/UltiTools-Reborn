@@ -123,7 +123,7 @@ final class RemoteConfigHandler {
      * @param configThread the executor that must run the server thread
      */
     RemoteConfigHandler(Supplier<List<UltiToolsPlugin>> modules, ConfigManager configs, Executor configThread) {
-        this(modules, configs, configThread, new File(System.getProperty("user.dir")));
+        this(modules, configs, configThread, ServerRoot.workingDirectory());
     }
 
     /**

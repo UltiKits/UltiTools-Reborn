@@ -70,11 +70,10 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
  * with {@link CloudStateStore}'s {@code cloud-outbox.json} (plan 22-03); there is no second copy.
  * <p>
  * Both the current (new) and the pre-6.3.0 (old) target paths require a live
- * {@link UltiTools#getInstance()} to resolve in production -- the new one climbs two directories
- * above {@link UltiTools#getDataFolder()} to find the server root, the old one reads that data
- * folder directly. Neither falls back to a bare {@code System.getProperty("user.dir")} guess:
- * see {@link #resolveTargetPath()} for why a silent CWD fallback is exactly the kind of stray
- * credential file this guard prevents. Tests override both locations independently
+ * {@link UltiTools#getInstance()} to resolve in production. The current path uses the data-folder
+ * rule in {@link ServerRoot}; the old path reads {@link UltiTools#getDataFolder()} directly. Neither
+ * falls back to the working-directory property: see {@link #resolveTargetPath()} for why a silent
+ * fallback could create a stray credential file. Unit tests may override both locations independently
  * via {@link #setTargetPathForTesting(Path)} and {@link #setOldLocationForTesting(Path)} so
  * neither requires a running Bukkit server.
  * <p>
@@ -224,7 +223,7 @@ public final class CredentialStore {
      * Resolves the current (&gt;= 6.3.0) target path. Deliberately requires a live
      * {@link UltiTools#getInstance()} in production -- exactly as the pre-6.3.0 resolution
      * against {@link UltiTools#getDataFolder()} always did -- rather than falling back to a bare
-     * {@code System.getProperty("user.dir")}. A silent CWD fallback would let any test that
+     * working-directory guess. A silent fallback would let any test that
      * reaches {@link #read()}/{@link #write(Map)}/{@link #update(UnaryOperator)} without mocking
      * {@link UltiTools} write a real {@code .ultikits/credentials.json} at whatever the test
      * runner's working directory happens to be -- for {@code mvn test} run from the repository
@@ -248,7 +247,7 @@ public final class CredentialStore {
                             + "to a bare working-directory guess, which would risk writing a real "
                             + "credential file wherever the current process happens to be running.");
         }
-        File serverRoot = instance.getDataFolder().getParentFile().getParentFile();
+        File serverRoot = ServerRoot.forDataFolder(instance.getDataFolder());
         return new File(new File(serverRoot, NEW_DIR_NAME), CREDENTIAL_FILE_NAME).toPath().toAbsolutePath();
     }
 
