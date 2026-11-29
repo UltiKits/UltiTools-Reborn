@@ -4,7 +4,6 @@ import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 
-import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
@@ -488,7 +487,7 @@ public final class CloudFeatures {
         ConfigManager configs = bindings.configs.get();
         if (configs != null) {
             new RemoteConfigHandler(bindings.modules, configs, bindings.mainThread,
-                    new File(System.getProperty("user.dir")), this::recordAction).register(router);
+                    ServerRoot.workingDirectory(), this::recordAction).register(router);
         }
     }
 
@@ -737,7 +736,7 @@ public final class CloudFeatures {
             };
             bindings.files = () -> plugin.getFileOperationManager() == null ? null
                     : RemoteRequestHandlers.files(plugin.getFileOperationManager(),
-                    new File(System.getProperty("user.dir")), bindings.actionLog);
+                    ServerRoot.workingDirectory(), bindings.actionLog);
             bindings.properties = () -> plugin.getServerPropertiesManager() == null ? null
                     : RemoteRequestHandlers.properties(plugin.getServerPropertiesManager(), bindings.actionLog);
             bindings.pendingChanges = shutdown -> new PendingChangesHandler(PluginInstallUtils::pendingChanges,

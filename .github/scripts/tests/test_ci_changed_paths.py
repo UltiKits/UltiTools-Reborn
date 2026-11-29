@@ -61,9 +61,29 @@ class ChangedPathsTests(unittest.TestCase):
         self.commit("README.md", "last commit is docs")
         self.assertEqual(self.classify("push"), {"product": "true", "build": "true", "tooling": "false"})
 
+    def test_testkit_source_change_is_product(self):
+        self.commit("testkit/src/main/java/Example.java")
+        self.assertEqual(self.classify("push"), {"product": "true", "build": "true", "tooling": "false"})
+
+    def test_testkit_pom_change_is_product(self):
+        self.commit("testkit/pom.xml")
+        self.assertEqual(self.classify("push"), {"product": "true", "build": "true", "tooling": "false"})
+
     def test_test_only_change_builds_but_does_not_publish(self):
         self.commit("src/test/java/ExampleTest.java")
         self.assertEqual(self.classify("push"), {"product": "false", "build": "true", "tooling": "false"})
+
+    def test_packaged_docs_and_migration_data_trigger_snapshot_build(self):
+        cases = {"src/main/agent-docs/README.md": True,
+                 "compatibility/migrations.json": True,
+                 "compatibility/migrations.schema.json": False,
+                 "compatibility/deprecations.json": False}
+        for path, product in cases.items():
+            with self.subTest(path=path):
+                before = self.git("rev-parse", "HEAD")
+                self.commit(path)
+                self.assertEqual(self.classify("push", before=before),
+                                 {"product": str(product).lower(), "build": "true", "tooling": "false"})
 
     def test_tooling_changes_run_both_lanes(self):
         for path in (".github/scripts/new.py", ".github/workflows/new.yml", "pom.xml"):
@@ -199,7 +219,7 @@ class FixtureGitIsolationTests(unittest.TestCase):
 
 class MainOnlyWorkflowTests(unittest.TestCase):
     def test_build_and_publication_workflows_use_jdk25(self):
-        expected = {"maven-ci.yml": 3, "publish-packages.yml": 2,
+        expected = {"maven-ci.yml": 4, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}
         for name, count in expected.items():
             with self.subTest(workflow=name):
