@@ -28,9 +28,12 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
     public static Diagnostic fromCause(ErrorCode fallback, String whatHappened, Throwable cause) {
         var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         for (Throwable current = cause; current != null && seen.add(current); current = current.getCause()) {
-            if (current instanceof UltiToolsException coded && coded.getErrorCode() != null
-                    && coded.getErrorCode() != ErrorCode.BEAN_CREATION_FAILED) {
-                return new Diagnostic(coded.getErrorCode(), whatHappened);
+            if (current instanceof UltiToolsException coded) {
+                ErrorCode code = coded.getErrorCode();
+                // Each area's x000 code is its generic fallback, not a more specific diagnosis.
+                if (code != null && code.getCode() % 1000 != 0) {
+                    return new Diagnostic(code, whatHappened);
+                }
             }
         }
         return new Diagnostic(fallback, whatHappened);

@@ -10,6 +10,7 @@ import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ContainerException;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +35,7 @@ import java.util.logging.Logger;
 
 import static com.ultikits.ultitools.exceptions.ErrorCode.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
@@ -42,24 +44,29 @@ import static org.mockito.Mockito.when;
 class ContainerAssemblyDiagnosticTest {
     private static final String PACKAGE = "fixture.diagnostics";
     private static final String CLASS = PACKAGE + ".Unavailable";
-    private static final List<Class<?>> LOG_SOURCES = List.of(
-            SimpleContainer.class, ComponentScanner.class, ConditionalRegistrationEvaluator.class);
+    // JUL can reclaim loggers that are not held strongly while the test is running.
+    private final List<Logger> loggers = List.of(SimpleContainer.class, ComponentScanner.class,
+            ConditionalRegistrationEvaluator.class).stream().map(type -> Logger.getLogger(type.getName())).toList();
     private final SimpleContainer container = new SimpleContainer();
     private final List<LogRecord> records = new ArrayList<>();
     private final Handler capture = new Handler() {
         @Override public void publish(LogRecord record) { records.add(record); }
-        @Override public void flush() { }
-        @Override public void close() { }
+        @Override public void flush() {
+            // Each record is captured immediately; nothing is buffered.
+        }
+        @Override public void close() {
+            // This handler owns no resources.
+        }
     };
 
     @BeforeEach
     void attachCapture() {
-        LOG_SOURCES.forEach(type -> Logger.getLogger(type.getName()).addHandler(capture));
+        loggers.forEach(logger -> logger.addHandler(capture));
     }
 
     @AfterEach
     void detachCapture() {
-        LOG_SOURCES.forEach(type -> Logger.getLogger(type.getName()).removeHandler(capture));
+        loggers.forEach(logger -> logger.removeHandler(capture));
     }
 
     @Test
@@ -139,6 +146,38 @@ class ContainerAssemblyDiagnosticTest {
         assertDiagnostic(failure.getMessage(), BEAN_POST_CONSTRUCT_FAILED, BrokenCallback.class.getName() + "#start");
         assertThat(assertLog(SimpleContainer.class, Level.SEVERE, BEAN_POST_CONSTRUCT_FAILED, "brokenCallback")
                 .getThrown()).isSameAs(failure);
+    }
+
+    @Test
+    void firstAndRepeatedStaticInitializerFailuresKeepTheirCauseAndFix() {
+        String beanName = "brokenStaticInitializer";
+        container.registerBean(BrokenStaticInitializer.class);
+        var first = assertThrows(ExceptionInInitializerError.class, () -> container.getBean(beanName));
+        assertThat(first).hasCauseInstanceOf(IllegalStateException.class);
+
+        // A fresh container reaches the JVM again instead of hitting the first container's memo.
+        var secondContainer = new SimpleContainer();
+        secondContainer.registerBean(BrokenStaticInitializer.class);
+        var repeated = assertThrows(NoClassDefFoundError.class, () -> secondContainer.getBean(beanName));
+        assertThat(repeated).hasMessageStartingWith("Could not initialize class");
+
+        var warnings = records.stream().filter(record -> record.getLevel() == Level.WARNING
+                && record.getMessage().contains(beanName)).toList();
+        assertThat(warnings).extracting(LogRecord::getThrown).containsExactly(first, repeated);
+        assertAll(warnings.stream().map(warning -> () -> {
+            assertDiagnostic(warning.getMessage(), BEAN_CREATION_FAILED, beanName, "static initializer failed");
+            assertThat(warning.getMessage()).contains("fix the initializer").doesNotContain("ULTI-6017");
+        }));
+    }
+
+    @Test
+    void postConstructUsesSiteCodeWhenDataAccessCauseHasOnlyAnAreaFallback() {
+        var cause = new DataAccessException("Failed to read cache");
+        var bean = new DataAccessCallback(cause);
+        var failure = assertThrows(ContainerException.class, () -> container.registerSingleton("dataAccess", bean));
+        assertThat(failure.getCause()).isInstanceOf(InvocationTargetException.class).hasCause(cause);
+        assertThat(failure.getErrorCode()).isEqualTo(BEAN_POST_CONSTRUCT_FAILED);
+        assertDiagnostic(failure.getMessage(), BEAN_POST_CONSTRUCT_FAILED, DataAccessCallback.class.getName() + "#start");
     }
 
     @Test
@@ -342,6 +381,24 @@ class ContainerAssemblyDiagnosticTest {
     public static class PlainBean { }
     public static class EarlyBean { @Autowired EarlyConsumer consumer; }
     public static class EarlyConsumer { @Autowired EarlyBean early; }
+    public static class BrokenStaticInitializer {
+        static {
+            failInitialization();
+        }
+
+        private static void failInitialization() {
+            throw new IllegalStateException("static initialization failed");
+        }
+    }
+    static class DataAccessCallback {
+        private final DataAccessException cause;
+
+        DataAccessCallback(DataAccessException cause) {
+            this.cause = cause;
+        }
+
+        @PostConstruct void start() { throw cause; }
+    }
     public static class BrokenCallback {
         @PostConstruct void start() { throw new IllegalStateException("callback failed"); }
     }
@@ -355,12 +412,12 @@ class ContainerAssemblyDiagnosticTest {
         PlainFailureConstructor() { throw new IllegalStateException("constructor failed"); }
     }
     public static class BrokenInjectingConstructor {
-        BrokenInjectingConstructor(String dependency) { throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid constructor config"); }
+        BrokenInjectingConstructor(String dependency) {
+            throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid constructor config: " + dependency);
+        }
     }
     @interface Probe { String value(); }
-    @Configuration public static class NoDefaultConfiguration {
-        public NoDefaultConfiguration(String dependency) { }
-    }
+    @Configuration public record NoDefaultConfiguration(String dependency) { }
     @Configuration public static class CodedConfiguration {
         public CodedConfiguration() { throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid configuration"); }
     }

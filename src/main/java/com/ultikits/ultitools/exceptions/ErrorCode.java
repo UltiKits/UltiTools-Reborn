@@ -26,8 +26,9 @@ public enum ErrorCode {
 
     // ===== Container/IoC Errors (2000-2999) =====
     BEAN_CREATION_FAILED(2000, "Bean creation failed",
-            "Fix the constructor, lifecycle, scan, or proxy failure named in the cause; for AOP, use a "
-                    + "supported annotation on an overridable bean and method."),
+            "If a static initializer failed, fix the initializer. Otherwise, fix the constructor, lifecycle, "
+                    + "scan, or proxy failure named in the cause; for AOP, use a supported annotation on an "
+                    + "overridable bean and method."),
     BEAN_NOT_FOUND(2001, "Bean not found",
             "Register the requested bean in the visible container and make the lookup name or type match the "
                     + "registered definition."),

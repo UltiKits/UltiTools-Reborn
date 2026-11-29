@@ -1094,14 +1094,8 @@ public class SimpleContainer {
                     "Failed to create bean: " + beanSubject(name, definition)).render(), e);
             throw e;
         } catch (LinkageError | TypeNotPresentException e) {
-            // A symbol this bean's own method signatures reference is absent from the classpath
-            // (e.g. a module JAR compiled against an older UltiTools-API, referencing a removed
-            // symbol) -- AopProxyResolver.resolve (called above) triggers
-            // ReflectionUtil.getAllMethods -> Class.getDeclaredMethods, which the JVM resolves
-            // eagerly, throwing NoClassDefFoundError/TypeNotPresentException right there rather
-            // than at bean-construction time. Mirrors FinalContractValidator's own, already-
-            // reviewed catch (NoClassDefFoundError | TypeNotPresentException e) for the identical
-            // hazard, one call away from this one (07-21).
+            // Reflection can resolve a signature's types eagerly, or fail when the JVM
+            // initializes the bean class. Neither case can recover by retrying this bean.
             //
             // Deliberately does NOT widen to Error or Throwable: OutOfMemoryError and
             // StackOverflowError are VirtualMachineError, a sibling branch of Error and not a
@@ -1117,11 +1111,18 @@ public class SimpleContainer {
             // recordSkippedClass call below now fires exactly once per distinct poisoned bean
             // name rather than once per encounter.
             unresolvableBeans.put(name, e);
-            SkippedBeanDiagnostics.warn(displayName, definition.getBeanClass(), e, LOGGER);
+            boolean failedInitializer = e instanceof ExceptionInInitializerError
+                    || (e instanceof NoClassDefFoundError && e.getMessage() != null
+                            && e.getMessage().startsWith("Could not initialize class "));
+            if (!failedInitializer) {
+                SkippedBeanDiagnostics.warn(displayName, definition.getBeanClass(), e, LOGGER);
+            }
             ModuleScanDiagnostics.recordSkippedClass(displayName, definition.getBeanClass().getName(), e);
-            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
-                    "Skipping bean " + beanSubject(name, definition)
-                            + ": its class references a symbol absent from the classpath.").render(), e);
+            ErrorCode code = failedInitializer ? ErrorCode.BEAN_CREATION_FAILED : ErrorCode.MODULE_CLASSES_SKIPPED;
+            String reason = failedInitializer ? "its class's static initializer failed."
+                    : "its class references a symbol absent from the classpath.";
+            LOGGER.log(Level.WARNING, new Diagnostic(code,
+                    "Skipping bean " + beanSubject(name, definition) + ": " + reason).render(), e);
             throw e;
         } catch (Exception e) {
             // Clean up caches on failure
