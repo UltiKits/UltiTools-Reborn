@@ -53,8 +53,9 @@
 # Scope enumeration:
 #   Candidate files come from `git ls-files -- <scope>`, never a bare `find` or a recursive `grep`
 #   over the working tree — this keeps untracked and gitignored paths out of the scan and makes
-#   the file list deterministic. Default scope is src/main/java, testkit/src/main/java, .github/workflows,
-#   and the buildtools test package (src/test/java/com/ultikits/ultitools/buildtools).
+#   the file list deterministic. Default scope covers src/main/java, src/main/agent-docs,
+#   src/main/buildtools, testkit/src/main/java, .github/workflows, and the buildtools test
+#   package (src/test/java/com/ultikits/ultitools/buildtools).
 #
 #   Scope correction (08-17, "08-SAME-LINE-CJK-RESIDUE.md" DECISIVE MEASUREMENT section): the
 #   default scope used to be src/main (which also pulls in src/main/resources). GATE-02 and
@@ -209,13 +210,16 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+DEFAULT_SCOPES=(
+    "src/main/java"
+    "src/main/agent-docs"
+    "src/main/buildtools"
+    "testkit/src/main/java"
+    ".github/workflows"
+    "src/test/java/com/ultikits/ultitools/buildtools"
+)
 if [ ${#SCOPES[@]} -eq 0 ]; then
-    SCOPES=(
-        "src/main/java"
-        "testkit/src/main/java"
-        ".github/workflows"
-        "src/test/java/com/ultikits/ultitools/buildtools"
-    )
+    SCOPES=("${DEFAULT_SCOPES[@]}")
 fi
 
 cd "$REPO_ROOT"
@@ -466,6 +470,22 @@ run_self_test() {
         failures=1
     else
         echo "FAIL: assertion 3 — empty scope yields zero violations with an explicit message."
+        failures=1
+    fi
+
+    # The default enumeration must visit both new source trees. Record paths instead of scanning
+    # their contents so this assertion tests the scope independently of the matcher fixtures.
+    local default_paths
+    default_paths="$(
+        SCOPES=("${DEFAULT_SCOPES[@]}")
+        scan_file() { printf '%s\n' "$1"; }
+        run_scan
+    )" || return 2
+    if grep -Fxq 'src/main/agent-docs/README.md' <<< "$default_paths" &&
+       grep -Fxq 'src/main/buildtools/com/ultikits/ultitools/buildtools/agentdocs/GenerateDocsIndex.java' <<< "$default_paths"; then
+        echo "PASS: default scope scans the bundled docs and the index generator."
+    else
+        echo "FAIL: default scope must scan the bundled docs and the index generator."
         failures=1
     fi
 

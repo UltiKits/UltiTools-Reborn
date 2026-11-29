@@ -73,6 +73,18 @@ class ChangedPathsTests(unittest.TestCase):
         self.commit("src/test/java/ExampleTest.java")
         self.assertEqual(self.classify("push"), {"product": "false", "build": "true", "tooling": "false"})
 
+    def test_packaged_docs_and_migration_data_trigger_snapshot_build(self):
+        cases = {"src/main/agent-docs/README.md": True,
+                 "compatibility/migrations.json": True,
+                 "compatibility/migrations.schema.json": False,
+                 "compatibility/deprecations.json": False}
+        for path, product in cases.items():
+            with self.subTest(path=path):
+                before = self.git("rev-parse", "HEAD")
+                self.commit(path)
+                self.assertEqual(self.classify("push", before=before),
+                                 {"product": str(product).lower(), "build": "true", "tooling": "false"})
+
     def test_tooling_changes_run_both_lanes(self):
         for path in (".github/scripts/new.py", ".github/workflows/new.yml", "pom.xml"):
             with self.subTest(path=path):

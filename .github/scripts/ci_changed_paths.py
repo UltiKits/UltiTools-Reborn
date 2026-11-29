@@ -54,7 +54,8 @@ def classify(event_name, event, head):
         raise ValueError("unsupported event: " + event_name)
     # No rename detection: moving product code out of scope is still a product deletion.
     paths = [p for p in git("diff", "--no-renames", "--name-only", "-z", base, head).split(b"\0") if p]
-    product = any(p in (b"pom.xml", b"testkit/pom.xml")
+    # The migration data, unlike the other compatibility records, is shipped in the JAR.
+    product = any(p in (b"pom.xml", b"testkit/pom.xml", b"compatibility/migrations.json")
                   or p.startswith((b"src/main/", b"testkit/src/main/")) for p in paths)
     return {"product": product,
             "build": product or any(not plain_documentation(p) for p in paths),
