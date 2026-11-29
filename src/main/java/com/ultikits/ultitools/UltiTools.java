@@ -96,11 +96,13 @@ import lombok.Setter;
 
 /**
  * UltiTools plugin main class.
+ * Module authors should not subclass this class, which is non-final only so test tooling can generate a subclass.
  *
  * @author wisdommen, qianmo
  * @version 6.0.7
  */
-public final class UltiTools extends JavaPlugin {
+@ApiStatus.NonExtendable
+public class UltiTools extends JavaPlugin {
     private static final Pattern VERSION_PATTERN = Pattern.compile("^([0-9]+\\.[0-9]+\\.[0-9]+)(?:-[0-9A-Za-z]+)*$");
 
     /** D-03: the operator-editable blocklist's shipped default commands. */
