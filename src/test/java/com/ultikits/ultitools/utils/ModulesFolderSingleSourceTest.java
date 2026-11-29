@@ -118,12 +118,13 @@ class ModulesFolderSingleSourceTest {
         assertThat(body(transactions, "public ModuleFileTransactions")).contains("modulesFolder(dataFolder)");
         assertThat(body(transactions, "StageResult stageChange"))
                 .contains("Files.createTempDirectory(transactionsFolder.toPath()", "fetch(downloader, url, target, incoming, stagedFolder)");
-        // The records live under the server root (follow-up 18), found from the same data folder --
-        // its grandparent, as the credential store finds it -- never from the working directory.
-        assertThat(body(transactions, "File transactionsFolder")).contains("serverRoot(dataFolder)")
-                .doesNotContain("user.dir");
-        assertThat(body(transactions, "File serverRoot")).contains("getParentFile().getParentFile()")
-                .doesNotContain("user.dir");
+        // The records and credentials share the data-folder root rule, not the working-directory rule.
+        assertThat(body(transactions, "File transactionsFolder"))
+                .contains("ServerRoot.forDataFolder(dataFolder.getAbsoluteFile())")
+                .doesNotContain("user.dir", "ServerRoot.workingDirectory(");
+        assertThat(body(read("utils/ServerRoot.java"), "File forDataFolder"))
+                .contains("getParentFile().getParentFile()")
+                .doesNotContain("user.dir", "workingDirectory(");
         assertThat(body(read("commands/PluginInstallCommands.java"), "void uninstallPlugin"))
                 .doesNotContain("\"/plugins\"");
     }

@@ -275,27 +275,15 @@ public final class ModuleFileTransactions {
      *
      * @param dataFolder the framework's data folder
      * @return the transactions folder
+     * @throws IllegalStateException when the absolute data folder has no grandparent and no test root is set
      */
     public static File transactionsFolder(File dataFolder) {
-        return new File(new File(serverRoot(dataFolder), ULTIKITS_FOLDER_NAME), TRANSACTIONS_FOLDER_NAME);
-    }
-
-    /**
-     * The server root, found the way {@code CredentialStore} finds it: the data folder's
-     * grandparent ({@code <server root>/plugins/UltiTools}). Resolved from the absolute data folder,
-     * so a relative one gives the same root; never from the JVM's working directory.
-     *
-     * @param dataFolder the framework's data folder
-     * @return the server root
-     * @throws IllegalStateException when the data folder has no grandparent
-     */
-    private static File serverRoot(File dataFolder) {
-        File root = dataFolder.getAbsoluteFile().getParentFile().getParentFile();
+        File root = ServerRoot.forDataFolder(dataFolder.getAbsoluteFile());
         if (root == null) {
             throw new IllegalStateException("the data folder " + dataFolder.getAbsolutePath()
                     + " is not inside <server root>/plugins/");
         }
-        return root;
+        return new File(new File(root, ULTIKITS_FOLDER_NAME), TRANSACTIONS_FOLDER_NAME);
     }
 
     /**

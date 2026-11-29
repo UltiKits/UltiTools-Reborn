@@ -87,6 +87,7 @@ import com.ultikits.ultitools.utils.LegacyLangFolderNotice;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.PluginInitiationUtils;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
+import com.ultikits.ultitools.utils.ServerRoot;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
@@ -851,7 +852,7 @@ public class UltiTools extends JavaPlugin {
         fileOperationManager = new FileOperationManager();
         logStreamManager = LogStreamManager.getInstance();
         playerEventManager = new PlayerEventManager();
-        serverPropertiesManager = new ServerPropertiesManager(new File(System.getProperty("user.dir")));
+        serverPropertiesManager = new ServerPropertiesManager(ServerRoot.workingDirectory());
         errorReportCollector = new ErrorReportCollector();
         errorReportCollector.init();
         // Constructed unconditionally, gated by no Capability — D-32.

@@ -162,6 +162,49 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <version>3.11.0</version>
                 <executions>
+                    <!-- Validate migration names against released JARs, before japicmp runs. -->
+                    <execution>
+                        <id>migration-release-fixture</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/migration-baseline</outputDirectory>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>7.0.0</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>6.1.1</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>6.2.5</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>6.3.2</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.ultikits</groupId>
+                                    <artifactId>UltiTools-API</artifactId>
+                                    <version>6.5.0</version>
+                                    <type>jar</type>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
                     <!-- Old SnakeYAML versions are isolated test fixtures, never runtime dependencies. -->
                     <execution>
                         <id>snakeyaml-floor-fixtures</id>
@@ -444,6 +487,17 @@
                         <goals>
                             <goal>java</goal>
                         </goals>
+                    </execution>
+                    <!-- Manual only: regenerate the source page after changing the migration table. -->
+                    <execution>
+                        <id>generate-migration-page</id>
+                        <configuration>
+                            <mainClass>com.ultikits.ultitools.buildtools.migration.MigrationPageGenerator</mainClass>
+                            <classpathScope>test</classpathScope>
+                            <arguments combine.self="override">
+                                <argument>${project.basedir}</argument>
+                            </arguments>
+                        </configuration>
                     </execution>
                     <execution>
                         <id>generate-docs-index</id>
