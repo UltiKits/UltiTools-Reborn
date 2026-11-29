@@ -15,11 +15,11 @@ Every external command a step can reach is a fake placed first on PATH in a temp
   GitHub Packages store, and hands the Central publisher goal to the REAL Maven in offline mode with an empty
   settings file: real Maven loads the registrar as a core extension, the registrar validates the retained
   files, and Maven then refuses the online-only goal before the mojo runs. Only after that refusal does the
-  fake record a simulated successful publication. Any lifecycle build (clean, package, verify, install,
-  deploy) or versions:set exits 97.
+  fake record a simulated upload. Any lifecycle build (clean, package, verify, install, deploy) or
+  versions:set exits 97.
 - ``gh`` serves release assets from a local state directory; anything it does not model exits 96.
-- ``python3`` runs the real interpreter with ``urllib.request.urlopen`` replaced by a fake internet that
-  serves Maven Central and GitHub Packages paths from the state directory.
+- ``python3`` runs with a stand-in for ``urllib.request.urlopen`` that tracks Portal deployments independently
+  of the Maven Central replica and GitHub Packages files in the state directory.
 - ``gpg``, ``git`` and ``javac`` are real, with a throwaway key in a temporary GNUPGHOME.
 
 The actual-plugin suite compiles a small Java probe against the installed central-publishing-maven-plugin
@@ -76,6 +76,10 @@ SIGNED = (PAYLOADS["pom"], PAYLOADS["primary"], PAYLOADS["sources"], PAYLOADS["j
 # sent to Central. PAYLOADS stays the four files Central publishes.
 GHP_POM = BASE + "-github-packages.pom"
 RETAINED = list(PAYLOADS.values()) + [GHP_POM]
+KIT = "ultitools-testkit"
+KIT_BASE = KIT + "-" + VERSION
+KIT_PAYLOADS = {role: name.replace(BASE, KIT_BASE, 1) for role, name in PAYLOADS.items()}
+KIT_MANIFEST = KIT_BASE + "-release-manifest.json"
 
 
 class ReleaseValidationTests(unittest.TestCase):
@@ -1089,8 +1093,9 @@ def zip_bytes(entries):
 PLUGIN_YML = ("name: UltiTools\nversion: '%s'\nmain: com.ultikits.ultitools.UltiTools\napi-version: '26.3'\n"
               % VERSION).encode()
 
-PRODUCT_FILES = (".github/scripts/release_artifacts.py", ".github/scripts/check-gpg-expiry.sh",
-                 ".github/scripts/setup-pinned-maven.sh",
+PRODUCT_FILES = (".github/scripts/release_artifacts.py", ".github/scripts/central_portal.py",
+                 ".github/scripts/check-gpg-expiry.sh",
+                 ".github/scripts/setup-pinned-maven.sh", ".github/scripts/download-release-artifacts.sh",
                  ".github/scripts/maven/RetainedArtifactsParticipant.java", ".github/scripts/maven/components.xml")
 
 
@@ -1155,7 +1160,7 @@ def flip_pom_comment(path):
 
 
 class ReleaseFixture(object):
-    """A framework checkout at an accepted head, one retained candidate written by the real helper's
+    """A framework checkout at an accepted head, two retained manifests written by the real helper's
     ``retain`` and a throwaway signing key in a temporary GNUPGHOME."""
 
     SIGNER = "UltiTools Fixture Signing <signing@example.invalid>"
@@ -1178,6 +1183,11 @@ class ReleaseFixture(object):
         self.base_head = self.git("rev-parse", "HEAD")
         (self.checkout / ".gitignore").write_text("target/\n.flattened-pom.xml\n", encoding="utf-8")
         (self.checkout / "pom.xml").write_bytes(fixture_pom_bytes())
+        kit = self.checkout / "testkit"
+        kit.mkdir()
+        kit_pom = (REPO_ROOT / "testkit/pom.xml").read_bytes()
+        (kit / "pom.xml").write_bytes(re.sub(rb"<version>[^<]+</version>",
+                                                   ("<version>%s</version>" % VERSION).encode(), kit_pom, count=1))
         # The workflow runs scripts from its checkout. A product file that does not exist yet is copied as
         # missing, so the run itself fails instead of the fixture.
         for relative in PRODUCT_FILES:
@@ -1198,7 +1208,17 @@ class ReleaseFixture(object):
         (target / PAYLOADS["sources"]).write_bytes(zip_bytes([
             ("com/ultikits/ultitools/UltiTools.java", b"package com.ultikits.ultitools;\nclass UltiTools {}\n")]))
         (target / PAYLOADS["javadoc"]).write_bytes(zip_bytes([("index.html", b"<html></html>")]))
-        proc = subprocess.run([sys.executable, "-I", str(HELPER), "retain", "--source-checkout", str(self.checkout),
+        target = kit / "target"
+        target.mkdir()
+        metadata = ("groupId=com.ultikits\nartifactId=%s\nversion=%s\n" % (KIT, VERSION)).encode("ascii")
+        kit_class = "com/ultikits/ultitools/testkit/Fixture"
+        (target / KIT_PAYLOADS["primary"]).write_bytes(zip_bytes([
+            ("META-INF/maven/com.ultikits/%s/pom.properties" % KIT, metadata),
+            (kit_class + ".class", b"fixture bytecode")]))
+        (target / KIT_PAYLOADS["sources"]).write_bytes(zip_bytes([(kit_class + ".java", b"class Fixture {}\n")]))
+        (target / KIT_PAYLOADS["javadoc"]).write_bytes(zip_bytes([("index.html", b"<html></html>")]))
+        proc = subprocess.run([sys.executable, "-I", str(HELPER), "retain", "--release-set",
+                               "--source-checkout", str(self.checkout),
                                "--source-head", self.head, "--version", VERSION, "--retain-dir", str(self.retained)],
                               env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if proc.returncode != 0:
@@ -2140,7 +2160,7 @@ sys.exit(96)
 '''
 
 FAKE_MVN_PUBLISH = r'''#!{python} -I
-import json, os, shutil, subprocess, sys, time
+import json, os, shutil, subprocess, sys, time, uuid
 from pathlib import Path
 argv = sys.argv[1:]
 state = Path(os.environ["FAKE_STATE"])
@@ -2200,12 +2220,33 @@ if goals == ["org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish
     log({"tool": "real-mvn", "assigned": assigned, "offline_stop": offline, "returncode": proc.returncode})
     if not (assigned and offline):
         sys.exit(1)
-    published = state / "central-published"
-    published.mkdir(exist_ok=True)
+    registrar = Path(props["retainedArtifacts.properties"]).read_text(encoding="ascii").splitlines()
+    artifact, = (line.split("=", 1)[1] for line in registrar if line.startswith("artifact_id="))
+    live = state / "portal-published" / artifact
+    user_managed = props.get("autoPublish") == "false"
+    log({"tool": "portal", "operation": "upload", "artifact": artifact,
+         "publishingType": "USER_MANAGED" if user_managed else "AUTOMATIC"})
+    if live.exists() or (not user_managed and artifact in (
+            os.environ.get("FAKE_CENTRAL_VALIDATION_FAIL"), os.environ.get("FAKE_CENTRAL_PUBLISH_REFUSED"))):
+        sys.exit("simulated Central refusal for " + artifact)
+    if user_managed:
+        assert props.get("waitUntil") == "uploaded", args
+        deployment_id = str(uuid.uuid4())
+        deployment = state / "central-deployments" / deployment_id
+        payloads = deployment / "payloads"
+        payloads.mkdir(parents=True)
+        (deployment / "artifact").write_text(artifact)
+        (deployment / "state").write_text("PENDING")
+        print("[INFO] Deployment %s has been uploaded. To finish publishing visit "
+              "https://central.sonatype.com/publishing/deployments" % deployment_id)
+    else:
+        payloads = state / "central-published"
+        payloads.mkdir(exist_ok=True)
+        live.touch()
     for line in Path(props["retainedArtifacts.properties"]).read_text(encoding="ascii").splitlines():
         key, _, value = line.partition("=")
         if key.startswith("artifact.") and key.endswith(".file"):
-            shutil.copyfile(value, str(published / Path(value).name))
+            shutil.copyfile(value, str(payloads / Path(value).name))
     sys.exit(0)
 log({"tool": "mvn-forbidden", "argv": argv})
 sys.stderr.write("fake mvn: a lifecycle build or unmodelled goal is forbidden in publication: %r\n" % argv)
@@ -2225,11 +2266,12 @@ os.execv(sys.executable, [sys.executable, "-I", os.environ["FAKE_PY_SHIM"]] + ar
 '''
 
 PYTHON_SHIM = r'''
-import email.message, io, json, os, runpy, sys, urllib.error, urllib.request
+import base64, email.message, io, json, os, runpy, shutil, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 args = sys.argv[1:]
 state = Path(os.environ["FAKE_STATE"])
-CENTRAL = "https://repo1.maven.org/maven2/com/ultikits/UltiTools-API/%s/" % os.environ["FAKE_VERSION"]
+CENTRAL = tuple("https://repo1.maven.org/maven2/com/ultikits/%s/%s/" % (artifact, os.environ["FAKE_VERSION"])
+                for artifact in ("UltiTools-API", "ultitools-testkit"))
 GHP = "https://maven.pkg.github.com/UltiKits/UltiTools-Reborn/com/ultikits/ultitools-api/%s/" % os.environ["FAKE_VERSION"]
 
 
@@ -2238,12 +2280,71 @@ def log(entry):
         fh.write(json.dumps(entry) + "\n")
 
 
+def route_portal(request):
+    assert request.get_header("Authorization") == "Bearer " + base64.b64encode(
+        b"fixture-user:fixture-password").decode("ascii")
+    assert "Authorization" not in request.headers, "authorization must not follow redirects"
+    url = urllib.parse.urlsplit(request.full_url)
+    method = request.get_method()
+    params = urllib.parse.parse_qs(url.query)
+    endpoint = url.path.removeprefix("/api/v1/publisher/")
+    published = state / "portal-published"
+    if method == "GET" and endpoint == "published":
+        artifact, = params["name"]
+        assert params == {"namespace": ["com.ultikits"], "name": [artifact], "version": [os.environ["FAKE_VERSION"]]}
+        assert artifact in ("UltiTools-API", "ultitools-testkit")
+        live = (published / artifact).exists()
+        log({"tool": "portal", "operation": "published", "artifact": artifact, "published": live})
+        if os.environ.get("FAKE_PORTAL_BAD_PUBLISHED") == artifact:
+            return 200, b'{"published":"false"}'
+        return 200, json.dumps({"published": live}).encode("ascii")
+    if method == "POST" and endpoint == "status":
+        deployment_id, = params["id"]
+        assert params == {"id": [deployment_id]}
+    elif method in ("POST", "DELETE") and endpoint.startswith("deployment/"):
+        deployment_id = endpoint.split("/", 1)[1]
+        assert not params
+    else:
+        raise AssertionError("unexpected Portal request: %s %s" % (method, request.full_url))
+    deployment = state / "central-deployments" / deployment_id
+    artifact = (deployment / "artifact").read_text()
+    status_path = deployment / "state"
+    status = status_path.read_text()
+    if endpoint == "status":
+        if status in ("PENDING", "VALIDATING") and os.environ.get("FAKE_CENTRAL_VALIDATION_FAIL") == artifact:
+            status = "FAILED"
+        log({"tool": "portal", "operation": "status", "artifact": artifact, "state": status})
+        if status == "PUBLISHING":
+            destination = state / "central-published"
+            destination.mkdir(exist_ok=True)
+            for payload in (deployment / "payloads").iterdir():
+                shutil.copyfile(payload, destination / payload.name)
+            (published / artifact).touch()
+        status_path.write_text({"PENDING": "VALIDATING", "VALIDATING": "VALIDATED",
+                                "PUBLISHING": "PUBLISHED"}.get(status, status))
+        return 200, json.dumps({"deploymentId": deployment_id, "deploymentState": status}).encode("ascii")
+    if method == "POST":
+        log({"tool": "portal", "operation": "publish", "artifact": artifact})
+        if status != "VALIDATED" or os.environ.get("FAKE_CENTRAL_PUBLISH_REFUSED") == artifact:
+            return 409, b"Deployment cannot be published"
+        status_path.write_text("PUBLISHING")
+    else:
+        log({"tool": "portal", "operation": "drop", "artifact": artifact})
+        if status not in ("VALIDATED", "FAILED"):
+            return 409, b"Deployment cannot be dropped"
+        shutil.rmtree(deployment)
+    return 204, b""
+
+
 def route(request):
     url = request.full_url
-    if url.startswith(CENTRAL):
+    if url.startswith("https://central.sonatype.com/"):
+        return route_portal(request)
+    central_coordinate = next((prefix for prefix in CENTRAL if url.startswith(prefix)), None)
+    if central_coordinate:
         if os.environ.get("FAKE_CENTRAL_STATUS"):
             return int(os.environ["FAKE_CENTRAL_STATUS"]), b"error"
-        path = state / "central" / url[len(CENTRAL):]
+        path = state / "central" / url[len(central_coordinate):]
         return (200, path.read_bytes()) if path.is_file() else (404, b"Not Found")
     if url.startswith(GHP):
         if request.get_header("Authorization") != "Bearer " + os.environ["FAKE_GHP_TOKEN"]:
@@ -2285,6 +2386,8 @@ def fake_urlopen(request, timeout=None, **kwargs):
 
 
 urllib.request.urlopen = fake_urlopen
+# Every modeled deployment reaches a terminal state after a fixed number of polls.
+time.sleep = lambda seconds: None
 sys.argv = [args[0]] + args[1:]
 runpy.run_path(args[0], run_name="__main__")
 '''
@@ -2364,9 +2467,10 @@ class PublishWorkflowFixture(object):
         self.log = self.root / "fake-log.jsonl"
         assets = self.state / "release-assets"
         assets.mkdir()
-        for name in RETAINED + [MANIFEST]:
+        for name in RETAINED + [MANIFEST, KIT_MANIFEST] + list(KIT_PAYLOADS.values()):
             shutil.copyfile(str(release.retained / name), str(assets / name))
         (self.state / "central").mkdir()
+        (self.state / "portal-published").mkdir()
         shim = self.root / "python_shim.py"
         shim.write_text(PYTHON_SHIM, encoding="utf-8")
         self.shim = shim
@@ -2545,9 +2649,9 @@ class PublishWorkflowTests(unittest.TestCase):
         calls = self.fixture.entries("mvn")
         central = self.fixture.mvn_goal_calls("org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish")
         github = self.fixture.mvn_goal_calls(DEPLOY_FILE_GOAL)
-        self.assertEqual(len(central), 1)
+        self.assertEqual(len(central), 2)
         self.assertEqual(len(github), 1)
-        self.assertLess(calls.index(central[0]), calls.index(github[0]))
+        self.assertLess(calls.index(central[-1]), calls.index(github[0]))
         self.assertTrue((self.fixture.state / "central-published").is_dir())
         self.assertTrue((self.fixture.state / "ghp").is_dir())
         self.assert_no_lifecycle_build()
@@ -2597,16 +2701,15 @@ class PublishWorkflowTests(unittest.TestCase):
                 kill_agent(fixture.gnupg)
 
     def test_central_job_outlasts_the_publishers_own_wait(self):
-        # The 6.3.1 run was cancelled by the job timeout (20 minutes) while the publisher was still
-        # waiting for Central to report "published"; the re-check step never ran (issue #813). The
-        # publisher's wait bound is explicit and the job timeout leaves room for it and the other steps.
+        # The 6.3.1 run was cancelled by the job timeout while waiting for Central (issue #813).
+        # The job needs room for two bounded Portal waits and the other steps.
         job = load_workflow(PUBLISH_WORKFLOW)["jobs"]["publish-central"]
         publish = step_named(job, "📤 Publish the retained files to Maven Central")
-        match = re.search(r"-DwaitMaxTime=(\d+)(?:\s|$)", publish["run"])
-        self.assertIsNotNone(match, "the publisher's wait bound is not explicit")
+        match = re.search(r"--wait-seconds (\d+)(?:\s|$)", publish["run"])
+        self.assertIsNotNone(match, "the Portal wait bound is not explicit")
         wait_minutes = int(match.group(1)) / 60.0
         self.assertGreaterEqual(wait_minutes, 45)
-        self.assertGreaterEqual(int(job["timeout-minutes"]), wait_minutes + 20)
+        self.assertGreaterEqual(int(job["timeout-minutes"]), 2 * wait_minutes + 20)
         recheck = step_named(job, "🔁 Re-check the retained files after publication")
         self.assertNotIn("timeout-minutes", recheck)
 
@@ -2659,7 +2762,7 @@ class PublishWorkflowTests(unittest.TestCase):
 
         deploys = self.fixture.mvn_goal_calls(DEPLOY_FILE_GOAL)
         self.assertEqual(len(deploys), 1, github.log)
-        gh_inputs = github.runner / "retained-inputs"
+        gh_inputs = github.runner / "retained-inputs" / "UltiTools-API"
         argv = deploys[0]["argv"]
         for expected in ("-DgroupId=com.ultikits", "-DartifactId=ultitools-api", "-Dversion=" + VERSION,
                          "-Dpackaging=jar", "-Dfile=%s" % (gh_inputs / PAYLOADS["primary"]),
@@ -2680,29 +2783,39 @@ class PublishWorkflowTests(unittest.TestCase):
         self.assertTrue(any(e["status"] == 200 for e in ghp_reads), "GitHub Packages was not read back")
 
         publishes = self.fixture.mvn_goal_calls("org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish")
-        self.assertEqual(len(publishes), 1, central.log)
-        central_inputs = central.runner / "retained-inputs"
+        self.assertEqual(len(publishes), 2, central.log)
+        central_inputs = central.runner / "retained-inputs" / "UltiTools-API"
+        kit_inputs = central.runner / "retained-inputs" / KIT
         argv = publishes[0]["argv"]
         self.assertEqual(argv[argv.index("-f") + 1],
-                         str(central.runner / "central-helper" / "project-model" / "pom.xml"))
+                         str(central.runner / "central-helper-UltiTools-API" / "project-model" / "pom.xml"))
         joined = "\n".join(argv)
         self.assertRegex(joined, r"(?m)^-Dmaven\.ext\.class\.path=%s/.+\.jar$" % re.escape(str(central.runner)))
         self.assertRegex(joined, r"(?m)^-DretainedArtifacts\.properties=%s/.+$" % re.escape(str(central.runner)))
         for name in ("staging", "deferred", "output"):
             self.assertRegex(joined, r"(?m)^-D%sDirectory=%s/.+/%s$" % (name, re.escape(str(central.runner)), name))
-        for expected in ("-DpublishingServerId=ultikits-sonatype", "-DautoPublish=true", "-DwaitUntil=published",
+        for expected in ("-DpublishingServerId=ultikits-sonatype", "-DautoPublish=false", "-DwaitUntil=uploaded",
                          "-Dchecksums=all"):
             self.assertIn(expected, argv)
         self.assertEqual(publishes[0]["credentials"]["SONATYPE_USERNAME"], True)
         real = self.fixture.entries("real-mvn")
-        self.assertEqual(len(real), 1)
-        self.assertTrue(real[0]["assigned"] and real[0]["offline_stop"], central.log)
+        self.assertEqual(len(real), 2)
+        self.assertTrue(all(run["assigned"] and run["offline_stop"] for run in real), central.log)
+        kit_argv = publishes[1]["argv"]
+        self.assertEqual(kit_argv[kit_argv.index("-f") + 1],
+                         str(central.runner / ("central-helper-" + KIT) / "project-model" / "pom.xml"))
         published = self.fixture.state / "central-published"
-        expected = dict((name, sha256_file(central_inputs / name)) for name in
-                        list(PAYLOADS.values()) + [n + ".asc" for n in SIGNED])
+        expected = {}
+        for folder, payloads in ((central_inputs, PAYLOADS), (kit_inputs, KIT_PAYLOADS)):
+            for name in payloads.values():
+                expected[name] = sha256_file(folder / name)
+                expected[name + ".asc"] = sha256_file(folder / (name + ".asc"))
+                self.assertEqual(expected[name], self.retained_digest(name))
         self.assertEqual(digests(published), expected)
-        for name in PAYLOADS.values():
-            self.assertEqual(expected[name], self.retained_digest(name))
+        self.assertEqual((published / KIT_PAYLOADS["pom"]).read_bytes(),
+                         (self.release.checkout / "testkit/pom.xml").read_bytes())
+        self.assertEqual(set(p.name for p in ghp.iterdir()), {uploaded_pom.name, "ultitools-api-%s.jar" % VERSION})
+        self.assertTrue(all(KIT not in entry["url"] for entry in ghp_reads))
         for name in RETAINED:
             self.assertEqual(sha256_file(gh_inputs / name), self.retained_digest(name))
         verify = subprocess.run([REAL_GPG, "--homedir", str(self.fixture.gnupg), "--batch",
@@ -2710,7 +2823,7 @@ class PublishWorkflowTests(unittest.TestCase):
                                  str(central_inputs / PAYLOADS["primary"])], stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)
         self.assertEqual(verify.returncode, 0)
-        self.assertIn("RECHECK=ok", central.log)
+        self.assertEqual(central.log.count("RECHECK=ok"), 2, central.log)
         self.assert_no_lifecycle_build()
 
     def test_missing_or_mutated_asset_blocks_both_jobs_before_any_write(self):
@@ -2731,9 +2844,18 @@ class PublishWorkflowTests(unittest.TestCase):
             os.chmod(str(path), 0o644)
             path.write_bytes(path.read_bytes().replace(b'"schema_version": 1', b'"schema_version": 1 '))
 
+        def remove_kit_manifest(assets):
+            (assets / KIT_MANIFEST).unlink()
+
+        def mutate_kit_version(assets):
+            path = assets / KIT_MANIFEST
+            path.write_bytes(path.read_bytes().replace(('"version": "%s"' % VERSION).encode(),
+                                                       b'"version": "9.9.9"'))
+
         for label, mutate in (("remove_sources", remove_sources), ("mutate_primary", mutate_primary),
                               ("mutate_pom", mutate_pom), ("mutate_github_packages_pom", mutate_github_packages_pom),
-                              ("mutate_manifest", mutate_manifest)):
+                              ("mutate_manifest", mutate_manifest), ("missing_testkit_manifest", remove_kit_manifest),
+                              ("mismatched_testkit_version", mutate_kit_version)):
             with self.subTest(case=label):
                 fixture = PublishWorkflowFixture(self.release, tempfile.mkdtemp(prefix="wf-" + label, dir=self.tmp))
                 self.fixture = fixture
@@ -2767,14 +2889,18 @@ class PublishWorkflowTests(unittest.TestCase):
         github = self.fixture.run("publish-github")
         self.assertEqual(github.status, "success", github.log)
         self.assertEqual(self.fixture.mvn_goal_calls(DEPLOY_FILE_GOAL), [])
-        for name in (PAYLOADS["primary"], PAYLOADS["pom"]):
-            shutil.copyfile(str(self.release.retained / name), str(self.fixture.state / "central" / name))
+        for artifact, payloads in (("UltiTools-API", PAYLOADS), (KIT, KIT_PAYLOADS)):
+            (self.fixture.state / "portal-published" / artifact).touch()
+            for role in ("primary", "pom"):
+                name = payloads[role]
+                shutil.copyfile(str(self.release.retained / name), str(self.fixture.state / "central" / name))
         central = self.fixture.run("publish-central")
         self.assertEqual(central.status, "success", central.log)
         self.assertEqual(self.fixture.entries("real-mvn"), [])
-        self.assertFalse(list((central.runner / "retained-inputs").glob("*.asc")), "signed although published")
+        self.assertFalse(list((central.runner / "retained-inputs").rglob("*.asc")), "signed although published")
 
         different = PublishWorkflowFixture(self.release, tempfile.mkdtemp(prefix="wf-diff", dir=self.tmp))
+        (different.state / "portal-published" / "UltiTools-API").touch()
         (different.state / "central" / PAYLOADS["primary"]).write_bytes(b"other bytes")
         (different.state / "central" / PAYLOADS["pom"]).write_bytes(b"<project/>")
         (different.state / "ghp").mkdir()
@@ -2793,6 +2919,104 @@ class PublishWorkflowTests(unittest.TestCase):
         self.assertEqual(result.status, "failure", result.log)
         self.assertEqual(outage.entries("real-mvn"), [])
         kill_agent(outage.gnupg)
+
+    def test_framework_only_publishes_exactly_one_central_deployment(self):
+        assets = self.fixture.state / "release-assets"
+        path = assets / MANIFEST
+        manifest = json.loads(path.read_text())
+        manifest["testkit_skip"] = {
+            "coordinate": f"com.ultikits:ultitools-testkit:{VERSION}", "reason": "Urgent fix", "backfill": "pending",
+        }
+        path.write_text(json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
+        for name in [KIT_MANIFEST] + list(KIT_PAYLOADS.values()):
+            (assets / name).unlink()
+
+        result = self.fixture.run_release()
+        for key in ("validate", "publish-central", "publish-github"):
+            self.assertEqual(result[key].status, "success", result[key].log)
+        publishes = self.fixture.mvn_goal_calls("org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish")
+        self.assertEqual(len(publishes), 1)
+        self.assertIn("central-helper-UltiTools-API", " ".join(publishes[0]["argv"]))
+        self.assertEqual(len(self.fixture.mvn_goal_calls(DEPLOY_FILE_GOAL)), 1)
+        self.assertTrue((self.fixture.state / "central-published" / PAYLOADS["primary"]).is_file())
+        self.assertFalse((self.fixture.state / "central-published" / KIT_PAYLOADS["primary"]).exists())
+        self.assert_no_lifecycle_build()
+
+    def test_central_retries_only_the_missing_testkit_while_repo1_lags(self):
+        for replica in ("absent", "partial"):
+            with self.subTest(repo1=replica):
+                self.fixture = PublishWorkflowFixture(self.release, tempfile.mkdtemp(prefix="wf-lag", dir=self.tmp))
+                state = self.fixture.state
+                (state / "portal-published" / "UltiTools-API").touch()
+                if replica == "partial":
+                    name = PAYLOADS["primary"]
+                    shutil.copyfile(self.release.retained / name, state / "central" / name)
+                result = self.fixture.run("publish-central")
+                self.assertEqual(result.status, "success", result.log)
+                events = self.fixture.entries("portal")
+                self.assertEqual([(e["artifact"], e["published"]) for e in events if e["operation"] == "published"],
+                                 [("UltiTools-API", True), (KIT, False)])
+                for operation in ("upload", "publish"):
+                    self.assertEqual([e["artifact"] for e in events if e["operation"] == operation], [KIT])
+                self.assertEqual(set(digests(state / "central-published")), set(KIT_PAYLOADS.values()) |
+                                 {name + ".asc" for name in KIT_PAYLOADS.values()})
+                self.assertEqual(len(self.fixture.entries("real-mvn")), 1)
+                self.assert_no_lifecycle_build()
+
+    def test_central_validates_both_deployments_before_publishing_either(self):
+        result = self.fixture.run("publish-central")
+        self.assertEqual(result.status, "success", result.log)
+        events = self.fixture.entries("portal")
+        uploads = [(i, e) for i, e in enumerate(events) if e["operation"] == "upload"]
+        self.assertEqual([(e["artifact"], e["publishingType"]) for _, e in uploads],
+                         [("UltiTools-API", "USER_MANAGED"), (KIT, "USER_MANAGED")])
+        status = [i for i, e in enumerate(events) if e["operation"] == "status"]
+        self.assertLess(uploads[-1][0], status[0], events)
+        publish = [i for i, e in enumerate(events) if e["operation"] == "publish"]
+        self.assertEqual([events[i]["artifact"] for i in publish], ["UltiTools-API", KIT])
+        for expected in ("VALIDATED", "PUBLISHED"):
+            self.assertEqual([e["artifact"] for e in events if e.get("state") == expected], ["UltiTools-API", KIT])
+        self.assertTrue(all(i < publish[0] for i, e in enumerate(events) if e.get("state") == "VALIDATED"))
+
+    def test_kit_validation_failure_drops_both_deployments_without_publishing(self):
+        self.fixture.extra_env["FAKE_CENTRAL_VALIDATION_FAIL"] = KIT
+        result = self.fixture.run("publish-central")
+        self.assertEqual(result.status, "failure", result.log)
+        self.assertFalse((self.fixture.state / "central-published").exists(), result.log)
+        events = self.fixture.entries("portal")
+        self.assertIn((KIT, "FAILED"), [(e["artifact"], e.get("state")) for e in events])
+        self.assertEqual([e for e in events if e["operation"] == "publish"], [])
+        self.assertEqual({e["artifact"] for e in events if e["operation"] == "drop"}, {"UltiTools-API", KIT})
+        self.assertEqual(list((self.fixture.state / "central-deployments").iterdir()), [])
+        self.assertIn("validation", result.log.lower())
+        self.assertIn("FAILED", result.log)
+
+    def test_publish_refusal_does_not_prevent_the_other_validated_deployment(self):
+        self.fixture.extra_env["FAKE_CENTRAL_PUBLISH_REFUSED"] = "UltiTools-API"
+        results = self.fixture.run_release()
+        self.assertEqual(results["publish-central"].status, "failure", results["publish-central"].log)
+        self.assertEqual(results["publish-github"].status, "skipped")
+        events = self.fixture.entries("portal")
+        self.assertEqual([e["artifact"] for e in events if e["operation"] == "publish"], ["UltiTools-API", KIT])
+        self.assertTrue((self.fixture.state / "portal-published" / KIT).is_file())
+        self.assertFalse((self.fixture.state / "portal-published" / "UltiTools-API").exists())
+
+    def test_unknown_portal_publication_state_blocks_upload(self):
+        self.fixture.extra_env["FAKE_PORTAL_BAD_PUBLISHED"] = KIT
+        result = self.fixture.run("publish-central")
+        self.assertEqual(result.status, "failure", result.log)
+        self.assertFalse(self.fixture.entries("real-mvn"))
+        self.assertIn("published", result.log)
+
+    def test_partial_testkit_coordinate_stops_central_before_writing_the_framework(self):
+        name = KIT_PAYLOADS["primary"]
+        shutil.copyfile(self.release.retained / name, self.fixture.state / "central" / name)
+        result = self.fixture.run("publish-central")
+        self.assertEqual(result.status, "failure", result.log)
+        self.assertIn("remote_partial", result.log)
+        self.assertEqual(self.fixture.entries("mvn"), [])
+        self.assertEqual(self.fixture.entries("real-mvn"), [])
+        self.assertFalse((self.fixture.state / "central-published").exists())
 
     def test_central_variable_and_key_expiry_guards_are_kept(self):
         self.fixture.vars = {}

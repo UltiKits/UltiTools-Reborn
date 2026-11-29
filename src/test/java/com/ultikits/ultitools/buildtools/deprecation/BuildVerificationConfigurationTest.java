@@ -261,7 +261,12 @@ class BuildVerificationConfigurationTest {
     @Test
     void releaseHelperVerifiesWithTests() throws IOException {
         assertThat(calls(read(Paths.get(".github/scripts/release.sh"))))
-                .hasSize(2).anySatisfy(call -> assertThat(call).isEqualTo("-B clean verify"));
+                .hasSize(4)
+                .anySatisfy(call -> assertThat(call).isEqualTo("-B clean verify"))
+                .anySatisfy(call -> assertThat(call).startsWith(
+                        "-B org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file"))
+                .anySatisfy(call -> assertThat(call).startsWith("-B -f testkit/pom.xml ")
+                        .contains(" clean verify"));
     }
 
     @Test
