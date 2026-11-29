@@ -209,7 +209,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         this.identifyString = null; // Connector plugins don't have identify-string
         this.resourceFolderPath = resourceFolderPath;
         prepareConfigConverters();
-        saveResources();
+        saveResources(false);
         try {
             initConfig();
         } catch (IOException e) {
@@ -425,12 +425,67 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         CodeSource src = this.getClass().getProtectionDomain().getCodeSource();
         File source = CodeSourceLocations.toFile(src.getLocation());
         if (source.isDirectory()) {
-            return Files.newInputStream(source.toPath().resolve("plugin.yml"));
+            return Files.newInputStream(resolveDirectoryDescriptor(source.toPath()));
         }
         URL fileUrl = source.toURI().toURL();
         URL url = new URL("jar:" + fileUrl.toExternalForm() + "!/plugin.yml");
         JarURLConnection jarConnection = (JarURLConnection) url.openConnection();
         return jarConnection.getInputStream();
+    }
+
+    /**
+     * Resolves this module's directory descriptor and, through its parent, the bundled resource root.
+     * Supports co-located classes and resources (Maven) and separate classpath directories (Gradle).
+     * Only when the co-located descriptor is absent do we require a unique file-based descriptor
+     * whose {@code main:} exactly names this module class. This lookup only reads files, and the
+     * directory extractor copies from the selected root without replacement, so it cannot overwrite
+     * an existing operator file.
+     */
+    private Path resolveDirectoryDescriptor(Path classes) throws IOException {
+        Path descriptor = classes.resolve("plugin.yml");
+        if (!Files.notExists(descriptor)) {
+            return descriptor;
+        }
+
+        Class<?> moduleClass = getClass();
+        String main = moduleClass.getName();
+        Enumeration<URL> resources = moduleClass.getClassLoader().getResources("plugin.yml");
+        Path match = null;
+        while (resources.hasMoreElements()) {
+            URL resource = resources.nextElement();
+            if (!"file".equals(resource.getProtocol())) {
+                continue;
+            }
+            Path candidate = CodeSourceLocations.toFile(resource).toPath();
+            if (!declaresModuleMain(candidate, main)) {
+                continue;
+            }
+            if (match != null) {
+                throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                        "Multiple file-based plugin.yml descriptors declare module class '" + main + "' as 'main:'.");
+            }
+            match = candidate;
+        }
+        if (match == null) {
+            throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                    "No matching file-based plugin.yml for module class '" + main
+                            + "'; cannot read the module name. Declare this class as 'main:' in one descriptor.");
+        }
+        return match;
+    }
+
+    private static boolean declaresModuleMain(Path candidate, String moduleClass) {
+        if (!Files.isRegularFile(candidate)) {
+            return false;
+        }
+        try (var reader = new InputStreamReader(Files.newInputStream(candidate))) {
+            YamlConfiguration configuration = new YamlConfiguration();
+            configuration.load(reader);
+            return moduleClass.equals(configuration.getString("main"));
+        } catch (IOException | InvalidConfigurationException ignored) {
+            // An unreadable or invalid descriptor cannot establish ownership of these resources.
+            return false;
+        }
     }
 
     /**
@@ -507,24 +562,35 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         entity.save();
     }
 
+    private void saveResources() {
+        saveResources(true);
+    }
+
     /**
      * Extracts missing bundled resources and configuration into {@link #resourceFolderPath}.
      * Validates each destination before writing, leaves existing files intact, and records the
      * hashes of extracted files in a single batch for later configuration ownership checks.
+     *
+     * @param hasModuleDescriptor whether metadata comes from a module descriptor; connectors
+     *                            supply metadata directly and extract from their own code source
      */
-    private void saveResources() {
+    private void saveResources(boolean hasModuleDescriptor) {
         CodeSource src = this.getClass().getProtectionDomain().getCodeSource();
         File source = CodeSourceLocations.toFile(src.getLocation());
         boolean directory = source.isDirectory();
         Map<String, String> hashesToRecord = new LinkedHashMap<>();
         try {
             if (directory) {
-                saveDirectoryResources(source.toPath().toRealPath(), hashesToRecord);
+                Path resourceRoot = source.toPath();
+                if (hasModuleDescriptor) {
+                    resourceRoot = resolveDirectoryDescriptor(resourceRoot).getParent();
+                }
+                saveDirectoryResources(resourceRoot.toRealPath(), hashesToRecord);
             } else {
                 saveJarResources(source, hashesToRecord);
             }
         } catch (IOException e) {
-            getLogger().error(directory ? "Failed to save resources from directory" : "Failed to save resources from jar", e);
+            getLogger().error(e, directory ? "Failed to save resources from directory" : "Failed to save resources from jar");
         } finally {
             // Record once for the whole pass, even if a later entry fails after earlier copies succeeded.
             ResourceHashSidecar.recordAll(new File(resourceFolderPath), hashesToRecord);
@@ -551,8 +617,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     }
 
     private void saveDirectoryResources(Path source, Map<String, String> hashesToRecord) throws IOException {
-        // Like JAR entries, resource names are relative to this module's code source and use '/'.
-        // Files.find does not follow links inside the code source.
+        // Like JAR entries, resource names are relative to the resource root and use '/'.
+        // Files.find does not follow links inside that root.
         try (var files = Files.find(source, Integer.MAX_VALUE, (path, attributes) -> attributes.isRegularFile())) {
             var entries = files.iterator();
             while (entries.hasNext()) {

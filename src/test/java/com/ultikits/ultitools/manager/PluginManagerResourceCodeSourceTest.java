@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
@@ -11,11 +12,13 @@ import com.ultikits.testfixtures.resourcesource.ResourceSourceModule;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
 import org.bukkit.Bukkit;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -24,6 +27,7 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -41,15 +45,18 @@ class PluginManagerResourceCodeSourceTest {
     private static final String DEFAULT_RESOURCE = "res-extra/data.bin";
     private static final String NO_EXTENSION = "config/README";
     private static final String OTHER_RESOURCE = "assets/outside.yml";
+    private static final String OTHER_MODULE_CONFIG = "config/other-module.yml";
     private static final byte[] DEFAULT = "enabled: true\n".getBytes(StandardCharsets.UTF_8);
     private static final byte[] EDITED = "# Operator's comment\r\nenabled: false\r\n".getBytes(StandardCharsets.UTF_8);
     private static final byte[] DATA = {0, 1, -1};
 
-    @ParameterizedTest(name = "directory code source: {0}")
-    @ValueSource(booleans = {true, false})
-    void registersWithDefaultsWithoutOverwritingOperatorFiles(boolean directory, @TempDir Path temp)
+    private enum Layout { JAR, DIRECTORY, GRADLE, GRADLE_WITH_OTHER_MODULE }
+
+    @ParameterizedTest(name = "resource layout: {0}")
+    @EnumSource(Layout.class)
+    void registersWithDefaultsWithoutOverwritingOperatorFiles(Layout layout, @TempDir Path temp)
             throws Exception {
-        Path source = fixtureSource(temp, directory);
+        URL[] sources = fixtureSources(temp, layout);
         Path dataFolder = temp.resolve("UltiTools");
         Path moduleFolder = dataFolder.resolve("pluginConfig").resolve(NAME);
         Path edited = moduleFolder.resolve(EDITED_CONFIG);
@@ -71,7 +78,7 @@ class PluginManagerResourceCodeSourceTest {
         when(framework.getLogger()).thenReturn(logger);
 
         PluginManager manager = new PluginManager();
-        try (var loader = new FixtureLoader(source.toUri().toURL());
+        try (var loader = new FixtureLoader(sources);
              var tools = mockStatic(UltiTools.class);
              var bukkit = mockStatic(Bukkit.class)) {
             tools.when(UltiTools::getInstance).thenReturn(framework);
@@ -79,7 +86,7 @@ class PluginManagerResourceCodeSourceTest {
             bukkit.when(Bukkit::getLogger).thenReturn(logger);
             Class<? extends UltiToolsPlugin> moduleClass = loader.loadFixture();
             assertThat(moduleClass.getProtectionDomain().getCodeSource().getLocation().toURI())
-                    .isEqualTo(source.toUri());
+                    .isEqualTo(sources[0].toURI());
 
             try {
                 boolean registered = manager.register(moduleClass);
@@ -97,6 +104,7 @@ class PluginManagerResourceCodeSourceTest {
                     check.assertThat(edited).hasBinaryContent(EDITED);
                     check.assertThat(moduleFolder.resolve(NO_EXTENSION)).doesNotExist();
                     check.assertThat(moduleFolder.resolve(OTHER_RESOURCE)).doesNotExist();
+                    check.assertThat(moduleFolder.resolve(OTHER_MODULE_CONFIG)).doesNotExist();
                     check.assertThat(ResourceHashSidecar.readRecordedHash(moduleFolder.toFile(), DEFAULT_CONFIG))
                             .contains(ResourceHashSidecar.sha256(DEFAULT));
                     check.assertThat(ResourceHashSidecar.readRecordedHash(moduleFolder.toFile(), DEFAULT_RESOURCE))
@@ -112,7 +120,31 @@ class PluginManagerResourceCodeSourceTest {
         }
     }
 
-    private static Path fixtureSource(Path temp, boolean directory) throws IOException {
+    @ParameterizedTest(name = "multiple matching descriptors: {0}")
+    @ValueSource(booleans = {false, true})
+    void refusesGradleModulesWithoutAUniqueMatchingDescriptor(boolean multiple, @TempDir Path temp)
+            throws Exception {
+        URL[] sources = fixtureSources(temp, Layout.GRADLE_WITH_OTHER_MODULE);
+        Path descriptor = Path.of(sources[2].toURI()).resolve("plugin.yml");
+        if (multiple) {
+            Path otherDescriptor = Path.of(sources[1].toURI()).resolve("plugin.yml");
+            Files.copy(descriptor, otherDescriptor, StandardCopyOption.REPLACE_EXISTING);
+        } else {
+            Files.delete(descriptor);
+        }
+        UltiTools framework = mock(UltiTools.class);
+        when(framework.getLogger()).thenReturn(capturingLogger(new ArrayList<>()));
+        try (var loader = new FixtureLoader(sources); var tools = mockStatic(UltiTools.class)) {
+            tools.when(UltiTools::getInstance).thenReturn(framework);
+            Class<? extends UltiToolsPlugin> moduleClass = loader.loadFixture();
+            assertThatThrownBy(() -> moduleClass.getConstructor().newInstance())
+                    .cause().isInstanceOf(PluginModuleException.class)
+                    .hasMessageContaining(moduleClass.getName())
+                    .hasMessageContaining(multiple ? "Multiple" : "No matching");
+        }
+    }
+
+    private static URL[] fixtureSources(Path temp, Layout layout) throws IOException {
         String className = ResourceSourceModule.class.getName();
         String classEntry = className.replace('.', '/') + ".class";
         byte[] classBytes;
@@ -123,14 +155,26 @@ class PluginManagerResourceCodeSourceTest {
                 .getBytes(StandardCharsets.UTF_8);
         var entries = Map.of(classEntry, classBytes, "plugin.yml", descriptor, DEFAULT_CONFIG, DEFAULT,
                 EDITED_CONFIG, DEFAULT, DEFAULT_RESOURCE, DATA, NO_EXTENSION, DATA, OTHER_RESOURCE, DEFAULT);
-        if (directory) {
+        if (layout != Layout.JAR) {
             Path source = temp.resolve("module classes é");
+            Path resources = layout == Layout.DIRECTORY ? source : temp.resolve("module resources é");
             for (var entry : entries.entrySet()) {
-                Path file = source.resolve(entry.getKey());
+                Path root = entry.getKey().equals(classEntry) ? source : resources;
+                Path file = root.resolve(entry.getKey());
                 Files.createDirectories(file.getParent());
                 Files.write(file, entry.getValue());
             }
-            return source;
+            if (layout == Layout.GRADLE_WITH_OTHER_MODULE) {
+                Path other = temp.resolve("other module resources");
+                Files.createDirectories(other.resolve("config"));
+                Files.write(other.resolve(OTHER_MODULE_CONFIG), DEFAULT);
+                Files.writeString(other.resolve("plugin.yml"),
+                        "name: OtherModule\nmain: example.OtherModule\nversion: 1.0.0\napi-version: 700\n");
+                // Deliberately put the unrelated descriptor ahead of the matching one.
+                return new URL[]{source.toUri().toURL(), other.toUri().toURL(), resources.toUri().toURL()};
+            }
+            return layout == Layout.DIRECTORY ? new URL[]{source.toUri().toURL()}
+                    : new URL[]{source.toUri().toURL(), resources.toUri().toURL()};
         }
         Path jar = temp.resolve("module é.jar");
         try (var output = new JarOutputStream(Files.newOutputStream(jar))) {
@@ -140,7 +184,7 @@ class PluginManagerResourceCodeSourceTest {
                 output.closeEntry();
             }
         }
-        return jar;
+        return new URL[]{jar.toUri().toURL()};
     }
 
     private static Logger capturingLogger(List<LogRecord> logs) {
@@ -149,15 +193,15 @@ class PluginManagerResourceCodeSourceTest {
         logger.setLevel(Level.ALL);
         logger.addHandler(new Handler() {
             @Override public void publish(LogRecord record) { logs.add(record); }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() { /* Records are kept in memory. */ }
+            @Override public void close() { /* No resources to release. */ }
         });
         return logger;
     }
 
     private static final class FixtureLoader extends URLClassLoader {
-        FixtureLoader(URL source) {
-            super(new URL[]{source}, ResourceSourceModule.class.getClassLoader());
+        FixtureLoader(URL[] sources) {
+            super(sources, ResourceSourceModule.class.getClassLoader());
         }
 
         Class<? extends UltiToolsPlugin> loadFixture() throws ClassNotFoundException {
