@@ -1,0 +1,44 @@
+package com.ultikits.ultitools.exceptions;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ErrorCodeDocumentationTest {
+    private static final Path BUNDLE = Path.of(System.getProperty("basedir", "."), "src/main/agent-docs");
+    private static final String FIX_HEADING = "## How to fix";
+
+    @Test
+    void errorPagesAndEnumCodesMatchOneToOne() throws IOException {
+        Path errors = BUNDLE.resolve("errors");
+        List<Path> expected = Arrays.stream(ErrorCode.values())
+                .map(code -> errors.resolve(code.getFormattedCode() + ".md"))
+                .toList();
+        try (Stream<Path> pages = Files.walk(errors)) {
+            assertThat(pages.filter(Files::isRegularFile).toList())
+                    .containsExactlyInAnyOrderElementsOf(expected);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ErrorCode.class)
+    void errorPageIdentifiesTheCodeAndUsesItsExactFixText(ErrorCode code) throws IOException {
+        assertThat(code.getFixText()).isNotBlank();
+        assertThat(code.getDocumentationPath()).isEqualTo("errors/" + code.getFormattedCode() + ".md");
+        String page = Files.readString(BUNDLE.resolve(code.getDocumentationPath()));
+        String[] sections = page.split("\\R" + FIX_HEADING + "\\R", -1);
+        assertThat(sections).hasSize(2);
+        assertThat(sections[0]).startsWith("# " + code.getFormattedCode() + ": ")
+                .contains("## What it means", "## Typical causes");
+        assertThat(sections[1].strip()).isEqualTo(code.getFixText());
+    }
+}
