@@ -23,6 +23,7 @@ class RealServerAssertionsTest {
     Path temp;
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void checksLiveModuleStateRatherThanStartupText() throws Exception {
         withServer("normal", List.of(), server -> {
             server.assertModuleLoaded("Fixture Module");
@@ -34,12 +35,14 @@ class RealServerAssertionsTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void rejectsMalformedStateReplyRatherThanTreatingItAsAbsence() throws Exception {
         withServer("normal", List.of(), server -> assertThatThrownBy(() -> server.assertModuleLoaded("Invalid Reply"))
                 .hasMessageContaining("ULTI-TEST-SERVER-016", "Invalid module reply"));
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void checksRootCommandLabelsIncludingNamespaces() throws Exception {
         withServer("normal", List.of(), server -> {
             server.assertCommandRegistered("fixture");
@@ -50,6 +53,7 @@ class RealServerAssertionsTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void consoleReturnsOnlyTheMatchingCommandFeedback() throws Exception {
         withServer("normal", List.of(), server -> {
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -68,6 +72,7 @@ class RealServerAssertionsTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void logAssertionFindsErrorsAndStackTracesSinceLaunch() throws Exception {
         withServer("errors", List.of(), server -> {
             assertThatThrownBy(server::assertNoErrors).isInstanceOf(AssertionError.class)
@@ -80,6 +85,7 @@ class RealServerAssertionsTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void logAssertionCombinesLiteralAllowListsWithoutHidingOtherEvents() throws Exception {
         withServer("errors", List.of("known startup noise", "fixture standalone throwable", "Could not reach update server"), server -> {
             assertThatThrownBy(() -> server.assertNoErrors("after readiness.*", "fixture info cause"))
@@ -96,6 +102,7 @@ class RealServerAssertionsTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
     void stagesASeparateProbeJarWithPaperRuntimeDependency() throws Exception {
         withServer("normal", List.of(), server -> {
             try (var jar = new JarFile(server.directory().resolve("plugins/UltiTools-TestProbe.jar").toFile());

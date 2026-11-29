@@ -22,7 +22,9 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
     }
 
     @Override
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public boolean canUse(CommandSender sender) {
+        // Only the server's actual console sender may invoke the probe.
         return sender == getServer().getConsoleSender();
     }
 
@@ -66,11 +68,13 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private String executeWithFeedback(String command) {
         List<String> feedback = new ArrayList<>();
         Thread commandThread = Thread.currentThread();
         var plainText = PlainTextComponentSerializer.plainText();
         var sender = getServer().createCommandSender(message -> {
+            // Only collect feedback on the same thread that dispatched the command.
             if (Thread.currentThread() == commandThread) {
                 feedback.add(plainText.serialize(message));
             }

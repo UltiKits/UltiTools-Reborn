@@ -22,64 +22,102 @@ final class ServerLogErrors {
     }
 
     static List<String> find(Path log, long beforeLine, List<String> allowed) throws IOException {
-        var findings = new ArrayList<String>();
-        Event event = null;
-        Event pendingTrace = null;
-        String previousPrefixedLine = null;
+        var scan = new Scan(allowed);
         try (var lines = Files.newBufferedReader(log)) {
-            for (long number = 1; number < beforeLine && findings.size() < MAX_REPORTED_EVENTS; number++) {
+            for (long number = 1; number < beforeLine && !scan.isFull(); number++) {
                 String line = lines.readLine();
                 if (line == null) {
                     throw new IOException("Paper's probe barrier is missing from the console transcript");
                 }
-                var prefix = PREFIX.matcher(line);
-                boolean prefixed = prefix.find();
-                String level = prefixed ? (prefix.group(1) != null ? prefix.group(1) : prefix.group(2)) : "";
-                String message = (prefixed ? line.substring(prefix.end()) : line).strip();
-                boolean severe = level.equals("ERROR") || level.equals("SEVERE");
-                boolean frame = FRAME.matcher(message).lookingAt();
-                boolean throwable = THROWABLE.matcher(message).lookingAt();
-                if (frame) {
-                    if (event == null) {
-                        event = pendingTrace;
-                    }
-                    if (event == null) {
-                        event = new Event(line);
-                    } else {
-                        event.append(line);
-                    }
-                    pendingTrace = null;
-                } else if (event != null && !prefixed && throwable) {
-                    event.append(line);
-                } else {
-                    record(findings, event, allowed);
-                    event = severe ? new Event(line) : null;
-                    pendingTrace = null;
-                    if (event == null && throwable) {
-                        boolean attached = !prefixed && previousPrefixedLine != null;
-                        var trace = new Event(attached ? previousPrefixedLine : line);
-                        if (attached) {
-                            trace.append(line);
-                        }
-                        if (message.startsWith("Exception in thread ")) {
-                            event = trace;
-                        } else {
-                            pendingTrace = trace;
-                        }
-                    }
-                }
-                // Only an immediately preceding message can open an unprefixed throwable's entry.
-                previousPrefixedLine = prefixed && !frame && event == null ? line : null;
+                scan.accept(LogLine.parse(line));
             }
         }
-        record(findings, event, allowed);
-        return findings;
+        scan.recordEvent();
+        return scan.findings;
     }
 
-    private static void record(List<String> findings, Event event, List<String> allowed) {
-        if (event != null && findings.size() < MAX_REPORTED_EVENTS
-                && allowed.stream().noneMatch(event.opening::contains)) {
-            findings.add(String.join("\n", event.lines));
+    private record LogLine(String raw, String message, boolean prefixed, boolean severe) {
+        private static LogLine parse(String raw) {
+            var prefix = PREFIX.matcher(raw);
+            if (!prefix.find()) {
+                return new LogLine(raw, raw.strip(), false, false);
+            }
+            String level = prefix.group(1) != null ? prefix.group(1) : prefix.group(2);
+            return new LogLine(raw, raw.substring(prefix.end()).strip(), true,
+                    level.equals("ERROR") || level.equals("SEVERE"));
+        }
+    }
+
+    private static final class Scan {
+        private final List<String> allowed;
+        private final List<String> findings = new ArrayList<>();
+        private Event event;
+        private Event pendingTrace;
+        private String previousPrefixedLine;
+
+        private Scan(List<String> allowed) {
+            this.allowed = allowed;
+        }
+
+        private void accept(LogLine line) {
+            boolean frame = FRAME.matcher(line.message()).lookingAt();
+            boolean throwable = THROWABLE.matcher(line.message()).lookingAt();
+            if (frame) {
+                appendFrame(line.raw());
+            } else if (event != null && !line.prefixed() && throwable) {
+                event.append(line.raw());
+            } else {
+                recordEvent();
+                openEvent(line, throwable);
+            }
+            // Only an immediately preceding message can open an unprefixed throwable's entry.
+            previousPrefixedLine = line.prefixed() && !frame && event == null ? line.raw() : null;
+        }
+
+        private void appendFrame(String line) {
+            if (event == null) {
+                event = pendingTrace;
+            }
+            if (event == null) {
+                event = new Event(line);
+            } else {
+                event.append(line);
+            }
+            pendingTrace = null;
+        }
+
+        private void openEvent(LogLine line, boolean throwable) {
+            event = null;
+            pendingTrace = null;
+            if (line.severe()) {
+                event = new Event(line.raw());
+            } else if (throwable) {
+                Event trace = openTrace(line);
+                if (line.message().startsWith("Exception in thread ")) {
+                    event = trace;
+                } else {
+                    pendingTrace = trace;
+                }
+            }
+        }
+
+        private Event openTrace(LogLine line) {
+            if (line.prefixed() || previousPrefixedLine == null) {
+                return new Event(line.raw());
+            }
+            var trace = new Event(previousPrefixedLine);
+            trace.append(line.raw());
+            return trace;
+        }
+
+        private boolean isFull() {
+            return findings.size() >= MAX_REPORTED_EVENTS;
+        }
+
+        private void recordEvent() {
+            if (event != null && !isFull() && allowed.stream().noneMatch(event.opening::contains)) {
+                findings.add(String.join("\n", event.lines));
+            }
         }
     }
 
