@@ -124,7 +124,7 @@ jobs:
 
   publish-central:
     name: 📤 Maven Central
-    # Both deployments can wait up to 60 minutes, sequentially, plus setup, signing and re-check.
+    # Allow 60 minutes per phase (validation, then publication), plus setup, signing and re-check.
     # The old 20-minute limit killed a publisher that was still waiting for Central (issue #813).
     timeout-minutes: 150
     runs-on: ubuntu-latest
@@ -166,25 +166,35 @@ jobs:
       run: bash .github/scripts/download-release-artifacts.sh
 
     - name: 🔍 Check Maven Central for this coordinate
-      # Preflight every coordinate before writing either. Re-runs publish only those still absent.
+      # The Portal can already have published a coordinate before repo1 serves its files.
       id: central-state
       env:
+        VERSION: ${{ needs.validate.outputs.version }}
         INPUTS: ${{ steps.retained.outputs.inputs }}
+        SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
+        SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
       run: |
         set -euo pipefail
         : > "$INPUTS/pending.tsv"
         while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          PUBLISHED="$(python3 -I .github/scripts/central_portal.py published "$GROUP_ID" "$ARTIFACT_ID" "$VERSION")"
+          REPLICA_OPTIONS=()
+          if [ "$PUBLISHED" = true ]; then
+            REPLICA_OPTIONS=(--allow-replica-lag)
+          fi
           STATE="$(python3 -I .github/scripts/release_artifacts.py repository-state --pom "$POM" \
-            --manifest "$INPUTS/$ARTIFACT_ID/$MANIFEST_NAME" --base-url https://repo1.maven.org/maven2)"
-          case "$STATE" in
-            STATE=absent)
-              printf '%s\t%s\t%s\t%s\t%s\n' "$POM" "$GROUP_ID" "$ARTIFACT_ID" "$MANIFEST_NAME" "$GITHUB_ID" >> "$INPUTS/pending.tsv" ;;
-            STATE=identical)
-              echo "::notice::Maven Central already serves these exact bytes for $ARTIFACT_ID; nothing is published." ;;
-            *)
-              echo "::error::unexpected Maven Central state for $ARTIFACT_ID [$STATE]"
-              exit 1 ;;
-          esac
+            --manifest "$INPUTS/$ARTIFACT_ID/$MANIFEST_NAME" --base-url https://repo1.maven.org/maven2 \
+            "${REPLICA_OPTIONS[@]}")"
+          if [ "$STATE" = STATE=identical ]; then
+            echo "::notice::Maven Central already serves these exact bytes for $ARTIFACT_ID; nothing is published."
+          elif [ "$PUBLISHED" = true ] && [[ "$STATE" = STATE=absent || "$STATE" = STATE=partial ]]; then
+            echo "::notice::Central Portal reports $ARTIFACT_ID published; repo1 has not synced all files yet. Skipping upload."
+          elif [ "$PUBLISHED" = false ] && [ "$STATE" = STATE=absent ]; then
+            printf '%s\t%s\t%s\t%s\t%s\n' "$POM" "$GROUP_ID" "$ARTIFACT_ID" "$MANIFEST_NAME" "$GITHUB_ID" >> "$INPUTS/pending.tsv"
+          else
+            echo "::error::unexpected Maven Central state for $ARTIFACT_ID [published=$PUBLISHED, $STATE]"
+            exit 1
+          fi
         done < "$INPUTS/plan.tsv"
         if [ -s "$INPUTS/pending.tsv" ]; then
           echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -230,8 +240,8 @@ jobs:
         done < "$INPUTS/pending.tsv"
 
     - name: 📤 Publish the retained files to Maven Central
-      # Invoke only the publisher's goal. The registrar binds the retained POM, JARs and signatures
-      # to Maven's private project model; no product lifecycle phase runs in the publishing job.
+      # The pinned Maven goal uploads USER_MANAGED bundles (publishingType); it never auto-publishes.
+      # The registrar still supplies the exact retained bytes and their signatures, without building.
       if: steps.central-state.outputs.publish == 'true'
       env:
         INPUTS: ${{ steps.retained.outputs.inputs }}
@@ -240,20 +250,31 @@ jobs:
       run: |
         set -euo pipefail
         cd "$RUNNER_TEMP"
+        ARTIFACTS=()
+        PORTAL_ARGS=()
         while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          ARTIFACTS+=("$ARTIFACT_ID")
           unset PROJECT_POM HELPER_JAR PROPERTIES STAGING_DIR DEFERRED_DIR OUTPUT_DIR
           while IFS='=' read -r KEY VALUE; do
             case "$KEY" in
               PROJECT_POM|HELPER_JAR|PROPERTIES|STAGING_DIR|DEFERRED_DIR|OUTPUT_DIR) printf -v "$KEY" '%s' "$VALUE" ;;
             esac
           done < "$RUNNER_TEMP/central-$ARTIFACT_ID.env"
-          mvn -B -f "$PROJECT_POM" \
-            -Dmaven.ext.class.path="$HELPER_JAR" -DretainedArtifacts.properties="$PROPERTIES" \
-            -DstagingDirectory="$STAGING_DIR" -DdeferredDirectory="$DEFERRED_DIR" -DoutputDirectory="$OUTPUT_DIR" \
-            org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish \
-            -DpublishingServerId=ultikits-sonatype -DautoPublish=true -DwaitUntil=published -DwaitMaxTime=3600 \
-            -Dchecksums=all </dev/null
+          if ! {
+            mvn -B -f "$PROJECT_POM" \
+              -Dmaven.ext.class.path="$HELPER_JAR" -DretainedArtifacts.properties="$PROPERTIES" \
+              -DstagingDirectory="$STAGING_DIR" -DdeferredDirectory="$DEFERRED_DIR" -DoutputDirectory="$OUTPUT_DIR" \
+              org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish \
+              -DpublishingServerId=ultikits-sonatype -DautoPublish=false -DwaitUntil=uploaded -Dstyle.color=never \
+              -Dchecksums=all </dev/null
+          } 2>&1 | tee "$RUNNER_TEMP/central-$ARTIFACT_ID.log"; then
+            echo "::error::Central upload failed for $ARTIFACT_ID."
+            PORTAL_ARGS=(--upload-failed)
+          fi
         done < "$INPUTS/pending.tsv"
+        # No publish request is sent until every new deployment is VALIDATED.
+        python3 -I "$GITHUB_WORKSPACE/.github/scripts/central_portal.py" finish --logs "$RUNNER_TEMP" \
+          --wait-seconds 3600 "${PORTAL_ARGS[@]}" "${ARTIFACTS[@]}"
 
     - name: 🔁 Re-check the retained files after publication
       if: steps.central-state.outputs.publish == 'true'

@@ -808,6 +808,27 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertNotIn(str(self.fx.root), raw, "the public manifest must never carry a private path")
         self.assertEqual(raw, json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
 
+    @staticmethod
+    def framework_manifest_golden_bytes(raw, fixture, retained):
+        # Normalize only values supplied by the moving checkout or its real flattened POM.
+        # Use expected bytes, not values parsed out of the manifest; all structure, spacing,
+        # line endings and the deterministic fixture JARs' sizes and digests remain pinned.
+        for field, value in (("source_head", fixture.head()), ("product_tree", fixture.git_raw("rev-parse", "HEAD^{tree}"))):
+            raw = raw.replace(f'  "{field}": "{value}",\n'.encode(), f'  "{field}": "<fixture>",\n'.encode())
+        for name in (POM, GHP_POM):
+            data = (retained / name).read_bytes()
+            field = f'      "filename": "{name}",\n'
+            raw = raw.replace(f'      "bytes": {len(data)},\n{field}'.encode(),
+                              f'      "bytes": <fixture>,\n{field}'.encode())
+            raw = raw.replace(sha256_bytes(data).encode(), b"<fixture-pom-digest>")
+        return raw
+
+    def test_framework_manifest_matches_the_main_golden(self):
+        raw = self.prepared().read_bytes()
+        golden = self.framework_manifest_golden_bytes(raw, self.fx, self.retain)
+        # Generated using main at 02e5c9a69 on the very same fixture as paired retention.
+        self.assertEqual(sha256_bytes(golden), "69bccc520b98b82bf5fd187f3639746dcb0f8aab8929673f84f0d9be94457af3")
+
     def test_prepare_never_selects_a_wildcard_neighbour(self):
         manifest = json.loads(self.prepared().read_text())
         original = self.fx.work / "target" / ("original-" + PRIMARY)
@@ -886,6 +907,28 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertIn("testkit/pom.xml", result.stdout.decode())
         self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
         self.assertFalse(self.retain.exists())
+
+    def test_prepare_rejects_missing_testkit_central_metadata_before_build(self):
+        pom = self.fx.work / "testkit/pom.xml"
+        original = pom.read_bytes()
+        for field in ("name", "description", "url", "licenses", "developers", "scm"):
+            with self.subTest(field=field):
+                changed = re.sub(rb"(?ms)^    <" + field.encode() + rb">.*?</" + field.encode() + rb">\r?\n",
+                                 b"", original, count=1)
+                self.assertNotEqual(original, changed)
+                pom.write_bytes(changed)
+                self.fx.git_raw("add", "testkit/pom.xml")
+                self.fx.git_raw("commit", "-q", "-m", "remove " + field)
+                self.fx.git_raw("push", "-q", "origin", "main")
+                self.retain = self.fx.root / ("retained-missing-" + field)
+                self.fx.log.write_text("")
+                result = self.prepare()
+                self.assert_blocked_without_writes(result, "pom_central_metadata")
+                output = result.stdout.decode()
+                self.assertIn("testkit/pom.xml", output)
+                self.assertIn("<" + field + ">", output)
+                self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
+                self.assertFalse(self.retain.exists())
 
     def test_default_invocation_refuses_to_build_and_publish(self):
         result = self.fx.run_release("--yes")

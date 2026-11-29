@@ -331,8 +331,18 @@ def check_publication_shape(root, problems):
     check_publication_build([child for child in root if local_name(child) == "build"][0], problems)
 
 
-def inspect_pom(data, version, problems, publication=False):
-    """Return directly declared coordinates; publication POMs must have the 6.2.5 published shape."""
+def check_testkit_publication_metadata(root, problems):
+    """The raw test kit POM needs Central metadata, not the framework's flattened shape."""
+    required = ("name", "description", "url", "licenses/license/name", "developers/developer/name",
+                "scm/connection", "scm/developerConnection", "scm/url")
+    for field in required:
+        parts = field.split("/")
+        if not any((node.text or "").strip() for node in root.findall("/".join("{*}" + part for part in parts))):
+            problems.add("pom_central_metadata", "test kit POM needs nonblank " + "/".join(f"<{part}>" for part in parts))
+
+
+def inspect_pom(data, version, problems, publication=False, *, testkit_metadata=False):
+    """Return directly declared coordinates and apply the requested publication checks."""
     if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
         problems.add("pom_doctype_refused", "a POM with a DOCTYPE or ENTITY declaration is refused")
         return None, None
@@ -343,6 +353,8 @@ def inspect_pom(data, version, problems, publication=False):
         return None, None
     if publication:
         check_publication_shape(root, problems)
+    if testkit_metadata:
+        check_testkit_publication_metadata(root, problems)
     fields = {}
     for child in root:
         tag = local_name(child)
@@ -419,7 +431,8 @@ def inspect_payloads(contents, version, pom, problems):
         main_entry, plugin = None, {}
     inspect_sources(contents["sources"], main_entry, problems)
     inspect_javadoc(contents["javadoc"], problems)
-    group, artifact = inspect_pom(contents["pom"], version, problems, publication=pom == FRAMEWORK_POM)
+    group, artifact = inspect_pom(contents["pom"], version, problems, publication=pom == FRAMEWORK_POM,
+                                  testkit_metadata=pom == TESTKIT_POM)
     if pom == FRAMEWORK_POM and group and artifact:
         check_github_packages_pom(contents, group, artifact, version, problems)
     return group, artifact, plugin
@@ -596,7 +609,7 @@ def checked_project_pom(checkout, head, pom, version, problems):
     source = checked_source_pom(checkout, head, problems, pom)
     if source is not None:
         local = Problems()
-        declared = inspect_pom(source, version, local)
+        declared = inspect_pom(source, version, local, testkit_metadata=pom == TESTKIT_POM)
         if declared != RELEASE_PROJECTS[pom]:
             local.add("pom_coordinates", "expected %s:%s" % RELEASE_PROJECTS[pom])
         for code, detail in local.items:
@@ -1304,6 +1317,11 @@ def cmd_repository_state(args):
         problems.add("remote_mismatch", "%s holds bytes that differ from the accepted files; a published coordinate"
                      " is never replaced" % coordinate)
     elif len(states) > 1:
+        if args.allow_replica_lag:
+            # The Portal has already confirmed this coordinate. Verify every visible byte,
+            # but do not mistake its still-missing counterpart for an incomplete publication.
+            print("STATE=partial")
+            return 0
         problems.add("remote_partial", "%s holds only part of the coordinate (%s)" % (
             coordinate, ", ".join("%s %s" % item for item in sorted(observed.items()))))
     if problems:
@@ -1708,6 +1726,8 @@ def main(argv=None):
     repo_state.add_argument("--artifact-id", help="override the artifactId with the validated GitHub Packages alias")
     repo_state.add_argument("--github-packages", action="store_true", help="read the framework's GitHub Packages coordinate")
     repo_state.add_argument("--token-env", help="name of the environment variable holding a bearer token")
+    repo_state.add_argument("--allow-replica-lag", action="store_true",
+                            help="accept matching partial reads for a coordinate Central Portal confirms is published")
     central = sub.add_parser("central-inputs", help="validate retained files and signatures; prepare the registrar")
     central.add_argument("--manifest", required=True)
     central.add_argument("--source-checkout", required=True)
