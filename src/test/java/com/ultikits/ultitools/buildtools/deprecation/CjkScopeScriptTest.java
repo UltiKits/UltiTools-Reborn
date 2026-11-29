@@ -23,6 +23,9 @@ import org.junit.jupiter.api.io.TempDir;
 class CjkScopeScriptTest {
     private static final String SCRIPT = ".github/scripts/check-cjk-scope.sh";
     private static final String SAMPLE = "src/main/java/Sample.java";
+    private static final String BUNDLED_README = "src/main/agent-docs/README.md";
+    private static final String DOCS_INDEX_GENERATOR =
+            "src/main/buildtools/com/ultikits/ultitools/buildtools/agentdocs/GenerateDocsIndex.java";
     private static final Path FIXTURE = Paths.get(".github/scripts/testdata/cjk-java-comments.java.txt");
     private static final String FAULT_BIN = "fault-bin";
     private static final String GATE_TMP = "gate-tmp";
@@ -107,7 +110,7 @@ class CjkScopeScriptTest {
 
     @Test
     void expandedFixtureSelfTestPasses() throws Exception {
-        prepare("class Sample {}\n");
+        prepareBundleScope();
         Result result = gate("--self-test");
         assertThat(result.exit).as(result.output).isZero();
         assertThat(result.output).doesNotContain("FAIL:");
@@ -115,12 +118,25 @@ class CjkScopeScriptTest {
 
     @Test
     void selfTestPinsHalfwidthPunctuationAndKatakanaBoundaries() throws Exception {
-        prepare("class Sample {}\n");
+        prepareBundleScope();
         Result result = gate("--self-test");
         assertThat(result.exit).as(result.output).isZero();
         for (String codePoint : Arrays.asList("FF61", "FF64", "FF65", "FF9F")) {
             assertThat(result.output).contains("PASS: assertion 4c — halfwidth U+" + codePoint + " matches.");
         }
+    }
+
+    @Test
+    void defaultScopeRejectsCjkInBundledDocsAndIndexGenerator() throws Exception {
+        prepareBundleScope();
+        write(BUNDLED_README, "<!-- 中文 -->\n");
+        write(DOCS_INDEX_GENERATOR, "// 中文\n");
+
+        Result result = gate();
+        assertThat(result.exit).as(result.output).isEqualTo(1);
+        assertThat(result.output).contains(BUNDLED_README + ":1:<!-- 中文 -->",
+                DOCS_INDEX_GENERATOR + ":1:// 中文",
+                "SUMMARY: 2 CJK violation(s) across 2 file(s).");
     }
 
     @Test
@@ -383,7 +399,7 @@ class CjkScopeScriptTest {
 
     @Test
     void selfTestEmptyScopeAssertionRejectsEnumerationFailure() throws Exception {
-        prepare("class Sample {}\n");
+        prepareBundleScope();
         Result control = isolatedGate(false, "--self-test");
         assertThat(control.exit).as("control: " + control.output).isZero();
         assertThat(control.output).contains("PASS: assertion 3").doesNotContain("FAIL:");
@@ -404,6 +420,15 @@ class CjkScopeScriptTest {
         return Files.readAllLines(FIXTURE, StandardCharsets.UTF_8).stream()
                 .filter(line -> line.contains(marker)).findFirst()
                 .orElseThrow(() -> new AssertionError("Missing fixture marker: " + marker));
+    }
+
+    private void prepareBundleScope() throws Exception {
+        prepare("class Sample {}\n");
+        // The shell self-test pins these paths, and git ls-files only sees indexed files.
+        write(BUNDLED_README, "# Bundled docs fixture\n");
+        write(DOCS_INDEX_GENERATOR, "class GenerateDocsIndex {}\n");
+        Result add = command("git", "add", "--", BUNDLED_README, DOCS_INDEX_GENERATOR);
+        assertThat(add.exit).as(add.output).isZero();
     }
 
     private void prepare(String java) throws Exception {
