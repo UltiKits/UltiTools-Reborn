@@ -127,6 +127,7 @@ class ServerProcessTest {
         var command = RealServer.javaCommand("-cp", classpath, AbandonedTestJvm.class.getName(),
                 fixture.work().toString(), fixture.artifacts().framework().toString(), fixture.artifacts().module().toString(),
                 fixture.paper().toString());
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The arguments are the test JVM executable, its class path and fixture paths, not shell input.
         Process owner = new ProcessBuilder(command).redirectErrorStream(true)
                 .redirectOutput(temporary.resolve("owner.log").toFile()).start();
         long paperPid = -1;
