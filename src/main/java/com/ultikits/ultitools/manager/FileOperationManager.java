@@ -23,6 +23,7 @@ import java.util.logging.Level;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.AccessDecision;
 import com.ultikits.ultitools.utils.CredentialStore;
+import com.ultikits.ultitools.utils.ServerRoot;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -157,7 +158,7 @@ public class FileOperationManager {
     }
 
     public FileOperationManager() {
-        this.serverRoot = new File(System.getProperty("user.dir"));
+        this.serverRoot = ServerRoot.workingDirectory();
         reloadRootsFromConfig();
     }
 
