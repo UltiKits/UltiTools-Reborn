@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -68,17 +69,19 @@ class ConfigDiagnosticSitesTest {
         config.init(plugin);
     }
 
-    private static void diagnostic(ErrorCode code, String message, String... subject) {
-        String[] parts = message.split("\n", -1);
-        assertThat(parts).hasSize(3);
-        assertThat(parts[0]).startsWith("[" + code.getFormattedCode() + "] What happened: ").contains(subject);
-        assertThat(parts[1]).isEqualTo("How to fix: " + code.getFixText());
-        assertThat(parts[2]).isEqualTo("Where to read: META-INF/ultitools-docs/errors/"
-                + code.getFormattedCode() + ".md in the UltiTools-API JAR");
+    private static Consumer<String> matchesDiagnostic(ErrorCode code, String... subject) {
+        return message -> {
+            String[] parts = message.split("\n", -1);
+            assertThat(parts).hasSize(3);
+            assertThat(parts[0]).startsWith("[" + code.getFormattedCode() + "] What happened: ").contains(subject);
+            assertThat(parts[1]).isEqualTo("How to fix: " + code.getFixText());
+            assertThat(parts[2]).isEqualTo("Where to read: META-INF/ultitools-docs/errors/"
+                    + code.getFormattedCode() + ".md in the UltiTools-API JAR");
+        };
     }
 
     private static void diagnostic(ErrorCode code, ConfigurationException failure, String... subject) {
-        diagnostic(code, failure.getMessage(), subject);
+        assertThat(failure.getMessage()).satisfies(matchesDiagnostic(code, subject));
         assertThat(failure.getErrorCode()).isSameAs(code);
     }
 
@@ -87,65 +90,75 @@ class ConfigDiagnosticSitesTest {
         config.limit = 2;
         Files.writeString(file, BROKEN);
         var failure = assertThrowsExactly(IOException.class, config::save);
-        diagnostic(CONFIG_EDIT_REQUIRES_RELOAD, failure.getMessage(), FILE, "UNPARSEABLE");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_EDIT_REQUIRES_RELOAD, FILE, "UNPARSEABLE"));
         assertThat(Files.readString(file)).isEqualTo(BROKEN);
     }
 
     @Test void explicitSaveNeedsEntries() throws IOException {
         init();
         var failure = assertThrowsExactly(IllegalArgumentException.class, config::saveOperatorChange);
-        diagnostic(CONFIG_WRITE_ENTRIES_MISSING, failure.getMessage(), FILE, "at least one");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_WRITE_ENTRIES_MISSING, FILE, "at least one"));
     }
 
     @Test void mapEditRequiresPresencePrecondition() {
         var failure = assertThrowsExactly(IllegalArgumentException.class,
                 () -> config.saveOperatorMapEntry((EntryPresence) null, "entries", "first"));
-        diagnostic(CONFIG_MAP_ENTRY_INVALID, failure.getMessage(), FILE, "'entries'", "EntryPresence.MUST_BE_ABSENT");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_MAP_ENTRY_INVALID, FILE, "'entries'", "EntryPresence.MUST_BE_ABSENT"));
     }
 
     @Test void mapEditRequiresMapField() throws IOException {
         init();
         var failure = assertThrowsExactly(IllegalArgumentException.class, () -> config.saveOperatorMapEntry("limit", "first"));
-        diagnostic(CONFIG_MAP_ENTRY_INVALID, failure.getMessage(), FILE, KEY, "not a map");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_MAP_ENTRY_INVALID, FILE, KEY, "not a map"));
     }
 
     @Test void mapEditRequiresKeyPath() throws IOException {
         init();
         var failure = assertThrowsExactly(IllegalArgumentException.class, () -> config.saveOperatorMapEntry("entries"));
-        diagnostic(CONFIG_MAP_ENTRY_INVALID, failure.getMessage(), FILE, "'entries'", "entry");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_MAP_ENTRY_INVALID, FILE, "'entries'", "entry"));
     }
 
     @Test void mapEditRejectsNullKey() throws IOException {
         init();
         var failure = assertThrowsExactly(IllegalArgumentException.class,
                 () -> config.saveOperatorMapEntry("entries", (String) null));
-        diagnostic(CONFIG_MAP_ENTRY_INVALID, failure.getMessage(), FILE, "'entries'", "null");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_MAP_ENTRY_INVALID, FILE, "'entries'", "null"));
     }
 
     @Test void mapEditCannotSplitScalarEntry() throws IOException {
         init();
         var failure = assertThrowsExactly(IllegalArgumentException.class,
                 () -> config.saveOperatorMapEntry("entries", "first", "nested"));
-        diagnostic(CONFIG_MAP_ENTRY_INVALID, failure.getMessage(), FILE, "'entries'", "first", "nested", "not a map");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_MAP_ENTRY_INVALID, FILE, "'entries'", "first", "nested", "not a map"));
     }
 
     @Test void operatorWriteRequiresInitializedEntity() {
         var failure = assertThrowsExactly(IllegalStateException.class, () -> config.saveOperatorChange("limit"));
-        diagnostic(CONFIG_ENTITY_NOT_INITIALIZED, failure.getMessage(), FILE, Values.class.getName(), "not initialized");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_ENTITY_NOT_INITIALIZED, FILE, Values.class.getName(), "not initialized"));
     }
 
     @Test void operatorWriteThrowsOnWrongThread() throws IOException {
         init();
         try (var bukkit = offThread(mock(Logger.class))) {
             var failure = assertThrowsExactly(IllegalStateException.class, () -> config.saveOperatorChange("limit"));
-            diagnostic(CONFIG_OPERATION_WRONG_THREAD, failure.getMessage(), FILE, "server thread");
+            assertThat(failure.getMessage()).satisfies(
+                    matchesDiagnostic(CONFIG_OPERATION_WRONG_THREAD, FILE, "server thread"));
         }
     }
 
     @Test void operatorWriteRejectsUndeclaredEntry() throws IOException {
         init();
         var failure = assertThrowsExactly(IllegalArgumentException.class, () -> config.saveOperatorChange("unknown"));
-        diagnostic(CONFIG_ENTRY_UNDECLARED, failure.getMessage(), FILE, "'unknown'", "not a declared");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_ENTRY_UNDECLARED, FILE, "'unknown'", "not a declared"));
     }
 
     @Test void serializationFailureRetainsConverterCause() throws IOException, ConversionException {
@@ -186,6 +199,7 @@ class ConfigDiagnosticSitesTest {
         try (var ignored = registry(registry)) {
             var failure = assertThrowsExactly(ConfigurationException.class, config::reload);
             diagnostic(CONFIG_DEFAULT_CONVERSION_FAILED, failure, FILE, KEY, "deleted key default");
+            assertThat(failure.toString()).isEqualTo("ConfigurationException: " + failure.getMessage());
             assertThat(failure).hasCause(cause);
             assertThat(Files.readString(file)).isEqualTo(edited);
         }
@@ -241,7 +255,8 @@ class ConfigDiagnosticSitesTest {
 
     @Test void reloadRequiresInitializedEntity() {
         var failure = assertThrowsExactly(IllegalStateException.class, config::reload);
-        diagnostic(CONFIG_ENTITY_NOT_INITIALIZED, failure.getMessage(), FILE, Values.class.getName(), "not initialized");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_ENTITY_NOT_INITIALIZED, FILE, Values.class.getName(), "not initialized"));
     }
 
     @Test void saveWarnsWhenOperatorChangedSameKey() throws IOException {
@@ -249,12 +264,19 @@ class ConfigDiagnosticSitesTest {
         config.limit = 2;
         String edited = INITIAL.replace("limit: 1", "limit: 3");
         Files.writeString(file, edited);
-        try (var capture = new Warnings()) {
+        UltiTools framework = mock(UltiTools.class);
+        Logger logger = mock(Logger.class);
+        when(framework.getLogger()).thenReturn(logger);
+        try (var core = mockStatic(UltiTools.class, CALLS_REAL_METHODS)) {
+            core.when(UltiTools::getInstance).thenReturn(framework);
             config.save();
-            diagnostic(CONFIG_MODULE_CHANGE_CONFLICT, capture.message("were not written"), FILE, KEY);
-            assertThat(Files.readString(file)).isEqualTo(edited);
-            assertThat(config.limit).isEqualTo(2);
+            var warning = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(logger).log(eq(Level.WARNING), warning.capture());
+            assertThat(warning.getValue()).satisfies(
+                    matchesDiagnostic(CONFIG_MODULE_CHANGE_CONFLICT, FILE, KEY, "were not written"));
         }
+        assertThat(Files.readString(file)).isEqualTo(edited);
+        assertThat(config.limit).isEqualTo(2);
     }
 
     @Test void savesCollectionWithoutNullElements() throws IOException {
@@ -262,15 +284,16 @@ class ConfigDiagnosticSitesTest {
         config.items = Arrays.asList(4, null, 5);
         try (var capture = new Warnings()) {
             config.save();
-            diagnostic(CONFIG_NULL_ELEMENTS_OMITTED, capture.message("omitted null"), FILE, "'items'", "[1]");
+            assertThat(capture.message("omitted null")).satisfies(
+                    matchesDiagnostic(CONFIG_NULL_ELEMENTS_OMITTED, FILE, "'items'", "[1]"));
         }
     }
 
     @Test void missingCommentKeyWarnsDuringInitialization() throws IOException {
         try (var capture = new Warnings()) {
             config.init(plugin);
-            diagnostic(CONFIG_COMMENT_KEY_MISSING, capture.message("missing comment catalogue key"),
-                    FILE, KEY, "'settings.limit'", "Fixture");
+            assertThat(capture.message("missing comment catalogue key")).satisfies(
+                    matchesDiagnostic(CONFIG_COMMENT_KEY_MISSING, FILE, KEY, "'settings.limit'", "Fixture"));
         }
     }
 
@@ -280,7 +303,8 @@ class ConfigDiagnosticSitesTest {
         Files.writeString(file, INITIAL.replace("limit: 1", "limit: 3"));
         try (var capture = new Warnings()) {
             config.reload();
-            diagnostic(CONFIG_MODULE_CHANGE_CONFLICT, capture.message("file wins"), FILE, KEY);
+            assertThat(capture.message("file wins")).satisfies(
+                    matchesDiagnostic(CONFIG_MODULE_CHANGE_CONFLICT, FILE, KEY));
             assertThat(config.limit).isEqualTo(3);
         }
     }
@@ -290,8 +314,8 @@ class ConfigDiagnosticSitesTest {
         Files.writeString(file, edited);
         try (var capture = new Warnings()) {
             config.init(plugin);
-            diagnostic(CONFIG_STORED_VALUE_CONVERSION_FAILED, capture.message("skipped or using the declared default"),
-                    FILE, KEY, "invalid");
+            assertThat(capture.message("skipped or using the declared default")).satisfies(
+                    matchesDiagnostic(CONFIG_STORED_VALUE_CONVERSION_FAILED, FILE, KEY, "invalid"));
             assertThat(Files.readString(file)).isEqualTo(edited);
             assertThat(config.limit).isEqualTo(7);
         }
@@ -312,7 +336,8 @@ class ConfigDiagnosticSitesTest {
             util.when(() -> ReflectionUtil.getFields(Values.class)).thenReturn(new Field[]{field});
             config.validateFields();
             LogRecord record = capture.record("validate field");
-            diagnostic(CONFIG_VALIDATION_FAILED, record.getMessage(), FILE, KEY, "limit");
+            assertThat(record.getMessage()).satisfies(
+                    matchesDiagnostic(CONFIG_VALIDATION_FAILED, FILE, KEY, "limit"));
             assertThat(record.getThrown()).isSameAs(cause);
         }
     }
@@ -322,7 +347,8 @@ class ConfigDiagnosticSitesTest {
         Files.writeString(file, edited);
         try (var capture = new Warnings()) {
             config.init(plugin);
-            diagnostic(CONFIG_VALIDATION_FAILED, capture.message("declared @NotEmpty"), FILE, "'items'", "in memory");
+            assertThat(capture.message("declared @NotEmpty")).satisfies(
+                    matchesDiagnostic(CONFIG_VALIDATION_FAILED, FILE, "'items'", "in memory"));
             assertThat(config.items).containsExactly(9);
             assertThat(Files.readString(file)).isEqualTo(edited);
         }
@@ -331,7 +357,8 @@ class ConfigDiagnosticSitesTest {
     @Test void registryOperationThrowsOnWrongThread() {
         try (var ignored = offThread(mock(Logger.class))) {
             var failure = assertThrowsExactly(IllegalStateException.class, () -> new ConfigManager().loadFromJson(FILE, "{}"));
-            diagnostic(CONFIG_OPERATION_WRONG_THREAD, failure.getMessage(), "loadFromJson", "'" + FILE + "'", "server thread");
+            assertThat(failure.getMessage()).satisfies(
+                    matchesDiagnostic(CONFIG_OPERATION_WRONG_THREAD, "loadFromJson", "'" + FILE + "'", "server thread"));
         }
     }
 
@@ -342,13 +369,15 @@ class ConfigDiagnosticSitesTest {
             config.reload();
             var warning = org.mockito.ArgumentCaptor.forClass(String.class);
             verify(logger).log(eq(Level.WARNING), warning.capture());
-            diagnostic(CONFIG_OPERATION_WRONG_THREAD, warning.getValue(), "reload", FILE, "Fixture", "operation refused");
+            assertThat(warning.getValue()).satisfies(
+                    matchesDiagnostic(CONFIG_OPERATION_WRONG_THREAD, "reload", FILE, "Fixture", "operation refused"));
         }
     }
 
     @Test void registryUpdateRejectsUnregisteredPath() {
         var failure = assertThrowsExactly(IOException.class, () -> new ConfigManager().loadFromJson(FILE, "{}"));
-        diagnostic(CONFIG_ENTITY_PATH_UNREGISTERED, failure.getMessage(), "'" + FILE + "'", "No registered config");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_ENTITY_PATH_UNREGISTERED, "'" + FILE + "'", "No registered config"));
     }
 
     @Test void registryUpdateRejectsAmbiguousPath() throws IOException {
@@ -356,7 +385,8 @@ class ConfigDiagnosticSitesTest {
         manager.register(plugin, config);
         manager.register(module(Files.createDirectory(directory.resolve("other"))), new Values(FILE));
         var failure = assertThrowsExactly(IOException.class, () -> manager.loadFromJson(FILE, "{}"));
-        diagnostic(CONFIG_ENTITY_PATH_AMBIGUOUS, failure.getMessage(), "'" + FILE + "'", "ambiguous across plugins");
+        assertThat(failure.getMessage()).satisfies(
+                matchesDiagnostic(CONFIG_ENTITY_PATH_AMBIGUOUS, "'" + FILE + "'", "ambiguous across plugins"));
     }
 
     @Test void shutdownWarnsAndDoesNotSaveUnsavedKey() throws IOException {
@@ -372,7 +402,8 @@ class ConfigDiagnosticSitesTest {
             manager.saveAll();
             var warning = org.mockito.ArgumentCaptor.forClass(String.class);
             verify(logger).log(eq(Level.WARNING), warning.capture());
-            diagnostic(CONFIG_UNSAVED_CHANGES_DROPPED, warning.getValue(), FILE, KEY, "never saved", "Fixture");
+            assertThat(warning.getValue()).satisfies(
+                    matchesDiagnostic(CONFIG_UNSAVED_CHANGES_DROPPED, FILE, KEY, "never saved", "Fixture"));
         }
         assertThat(Files.readString(file)).isEqualTo(INITIAL);
     }
@@ -381,7 +412,8 @@ class ConfigDiagnosticSitesTest {
         try (var core = mockStatic(UltiTools.class)) {
             UltiToolsPlugin owner = spyOwner(new ConfigManager(), core);
             var failure = assertThrowsExactly(IllegalStateException.class, () -> owner.saveConfig(FILE, Values.class));
-            diagnostic(CONFIG_ENTITY_PATH_UNREGISTERED, failure.getMessage(), "'" + FILE + "'", "Fixture");
+            assertThat(failure.getMessage()).satisfies(
+                    matchesDiagnostic(CONFIG_ENTITY_PATH_UNREGISTERED, "'" + FILE + "'", "Fixture"));
         }
     }
 
@@ -391,8 +423,9 @@ class ConfigDiagnosticSitesTest {
             UltiToolsPlugin owner = spyOwner(manager, core);
             manager.register(owner, config);
             var failure = assertThrowsExactly(ClassCastException.class, () -> owner.saveConfig(FILE, OtherValues.class));
-            diagnostic(CONFIG_ENTITY_TYPE_MISMATCH, failure.getMessage(), "'" + FILE + "'", "Fixture",
-                    "expected " + OtherValues.class.getName(), "found " + Values.class.getName());
+            assertThat(failure.getMessage()).satisfies(
+                    matchesDiagnostic(CONFIG_ENTITY_TYPE_MISMATCH, "'" + FILE + "'", "Fixture",
+                    "expected " + OtherValues.class.getName(), "found " + Values.class.getName()));
         }
     }
 
