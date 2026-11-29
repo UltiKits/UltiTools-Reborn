@@ -124,35 +124,14 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
             int moduleJars = urls.length - (serverJar == null ? 0 : 1);
             logger.info(String.format("[UltiTools] Bootstrap: processed pending module changes; %d module JAR(s) "
                     + "on the module class path; %d module bootstrap(s) ran, %d failed.", moduleJars, run.attempted, run.failures.size()));
-            List<String> testBootBlockers = null;
             if (context == null) {
-                IOException directoryFailure = run.classDirectoryFailure;
-                // A rejected module needs fixing, not a run on real Paper. Otherwise only
-                // sealed declarations from successful hooks count as content blockers.
-                testBootBlockers = directoryFailure != null ? List.of() : contributions.modules().stream()
-                        .filter(module -> !module.ledgerEntries().isEmpty())
-                        .map(ModuleContributions::name).distinct().toList();
-                if (directoryFailure != null || !testBootBlockers.isEmpty()) {
-                    try {
-                        loader.close();
-                    } catch (IOException failure) {
-                        throw new UncheckedIOException("Failed to close the aborted test boot's module class loader", failure);
-                    }
-                    return new BootstrapResult(null, admission, loader, directoryFailure, run.failures, run.attempted,
-                            contributions, ContributionLedger.EMPTY, testBootBlockers);
-                }
+                return finishTestBoot(transactions, admission, loader, classPathFailure, run, contributions);
             }
-            ContributionLedger ledger = ContributionLedger.EMPTY;
-            if (context != null && classPathFailure == null) {
-                EmbeddedDatapacks.prepare(dataFolder.toPath(), contributions, logger);
-                ledger = ContributionLedger.update(dataFolder.toPath(), admission, contributions, logger);
-                BootstrapContentReport.declared(contributions, logger);
-                channelInstaller(context, contributions, logger);
-                ModuleContentLedgers.install(ledger.rows().isEmpty() && !ledger.unreadable()
-                        ? ModuleContentLedger.NONE : ledger);
-            }
+            ContributionLedger ledger = classPathFailure == null
+                    ? installPaperContent(context, dataFolder, admission, contributions, logger)
+                    : ContributionLedger.EMPTY;
             return new BootstrapResult(transactions, admission, loader, classPathFailure, run.failures, run.attempted,
-                    contributions, ledger, testBootBlockers);
+                    contributions, ledger, null);
         } catch (RuntimeException | Error failure) {
             try {
                 loader.close();
@@ -161,6 +140,40 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
             }
             throw failure;
         }
+    }
+
+    private static BootstrapResult finishTestBoot(ModuleFileTransactions transactions, ModuleJarAdmission admission,
+                                                  ModuleClassLoader loader, @Nullable IOException classPathFailure,
+                                                  ModuleBootstraps.Run run, ContributionRegistry contributions) {
+        IOException directoryFailure = run.classDirectoryFailure;
+        // A rejected module needs fixing, not a run on real Paper. Otherwise only
+        // sealed declarations from successful hooks count as content blockers.
+        List<String> testBootBlockers = directoryFailure != null ? List.of() : contributions.modules().stream()
+                .filter(module -> !module.ledgerEntries().isEmpty())
+                .map(ModuleContributions::name).distinct().toList();
+        if (directoryFailure != null || !testBootBlockers.isEmpty()) {
+            try {
+                loader.close();
+            } catch (IOException failure) {
+                throw new UncheckedIOException("Failed to close the aborted test boot's module class loader", failure);
+            }
+            return new BootstrapResult(null, admission, loader, directoryFailure, run.failures, run.attempted,
+                    contributions, ContributionLedger.EMPTY, testBootBlockers);
+        }
+        return new BootstrapResult(transactions, admission, loader, classPathFailure, run.failures, run.attempted,
+                contributions, ContributionLedger.EMPTY, testBootBlockers);
+    }
+
+    private ContributionLedger installPaperContent(BootstrapContext context, File dataFolder,
+                                                   ModuleJarAdmission admission, ContributionRegistry contributions,
+                                                   Logger logger) {
+        EmbeddedDatapacks.prepare(dataFolder.toPath(), contributions, logger);
+        ContributionLedger ledger = ContributionLedger.update(dataFolder.toPath(), admission, contributions, logger);
+        BootstrapContentReport.declared(contributions, logger);
+        channelInstaller(context, contributions, logger);
+        ModuleContentLedgers.install(ledger.rows().isEmpty() && !ledger.unreadable()
+                ? ModuleContentLedger.NONE : ledger);
+        return ledger;
     }
 
     // Tests can exercise preparation without depending on Paper's event type providers.
