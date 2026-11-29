@@ -14,6 +14,7 @@ import org.opentest4j.TestAbortedException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -82,7 +83,9 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
     private static RealServer startServer(Path projectDirectory, Path runDirectory, Class<?> testClass, Duration startup) {
         var artifacts = ServerArtifacts.resolve(testClass.getClassLoader(), projectDirectory,
                 System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY));
-        return RealServer.start(runDirectory, artifacts, PaperDownload.defaults().resolve(), startup);
+        var allowedErrors = AnnotationSupport.findAnnotation(testClass, UltiToolsServerTest.class)
+                .map(options -> List.of(options.allowedErrors())).orElseGet(List::of);
+        return RealServer.start(runDirectory, artifacts, PaperDownload.defaults().resolve(), startup, allowedErrors);
     }
 
     @Override

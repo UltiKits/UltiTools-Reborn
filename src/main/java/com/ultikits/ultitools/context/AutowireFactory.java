@@ -2,6 +2,8 @@ package com.ultikits.ultitools.context;
 
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.exceptions.ContainerException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 import java.lang.reflect.Field;
 import org.jetbrains.annotations.ApiStatus;
@@ -52,7 +54,9 @@ public class AutowireFactory {
                             throw ContainerException.requiredDependencyUnresolved(field);
                         }
                     } catch (IllegalAccessException e) {
-                        throw new IllegalStateException("Failed to autowire field: " + field.getName(), e);
+                        throw new IllegalStateException(new Diagnostic(ErrorCode.BEAN_AUTOWIRE_FIELD_INACCESSIBLE,
+                                "Failed to autowire field " + field.getDeclaringClass().getName() + "."
+                                        + field.getName() + ".").render(), e);
                     }
                 }
             }

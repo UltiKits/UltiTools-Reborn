@@ -415,6 +415,9 @@ class FinalContractValidatorTest {
                 }
                 assertTrue(warnings.size() >= 1, "Expected a WARNING log when the method contract "
                         + "cannot be fully checked");
+                ContainerAssemblyDiagnosticTest.assertDiagnostic(warnings.getFirst().getMessage(),
+                        com.ultikits.ultitools.exceptions.ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE,
+                        isolatedClass.getName());
                 assertTrue(warnings.stream().anyMatch(r ->
                                 r.getMessage().contains(HasMethodReferencingMissingType.class.getName())),
                         "Expected the warning to name the class whose contract could not be fully "

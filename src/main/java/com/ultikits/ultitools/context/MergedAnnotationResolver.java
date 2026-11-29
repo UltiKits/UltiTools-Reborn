@@ -2,6 +2,8 @@ package com.ultikits.ultitools.context;
 
 import com.ultikits.ultitools.annotations.AliasFor;
 import com.ultikits.ultitools.exceptions.ContainerException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -490,8 +492,9 @@ public final class MergedAnnotationResolver {
             method.setAccessible(true);
             return method.invoke(instance);
         } catch (ReflectiveOperationException e) {
-            throw new ContainerException("Failed to read annotation attribute " + method.getName()
-                    + " on " + instance.annotationType().getName(), e);
+            throw Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
+                    "Failed to read annotation attribute " + method.getName() + " on "
+                            + instance.annotationType().getName(), e).asContainerException(e);
         }
     }
 

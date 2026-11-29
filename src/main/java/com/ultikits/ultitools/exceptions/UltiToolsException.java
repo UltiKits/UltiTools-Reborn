@@ -72,7 +72,11 @@ public abstract class UltiToolsException extends RuntimeException {
      * @return the formatted message
      */
     public String getFormattedMessage() {
-        return "[" + errorCode.getFormattedCode() + "] " + getMessage();
+        String message = getMessage();
+        if (message != null && message.startsWith(Diagnostic.prefix(errorCode))) {
+            return message;
+        }
+        return "[" + errorCode.getFormattedCode() + "] " + message;
     }
 
     @Override
