@@ -1,0 +1,57 @@
+package com.ultikits.ultitools.testkit.server;
+
+/** Keeps the required remediation and the packaged page together for every server diagnostic. */
+enum ServerDiagnostic {
+    EULA("001", "Read https://aka.ms/MinecraftEULA. If you agree, set ultitools.test.acceptMojangEula=true"
+            + " or ULTITOOLS_ACCEPT_MOJANG_EULA=true."),
+    CONFIGURATION("002", "Use positive integer timeouts and set ultitools.test.paperContact to a public HTTP(S) contact URL."),
+    ARTIFACT("003", "Run mvn verify with Failsafe and a provided UltiTools-API dependency. If needed,"
+            + " pass the exact built module JAR via ultitools.test.moduleJar."),
+    DOWNLOAD("004", "Check the named cache lock, cache permissions, or access to Paper Fill and Mojang. Read bundle.log if named, then retry."),
+    CHECKSUM("005", "Retry the Paper download. Do not run an unverified JAR; if it persists, check the Paper download service."),
+    SERVER_IO("006", "Check Java and write access to the test run directory. Inspect console.log if the server was launched."),
+    START_TIMEOUT("007", "Inspect console.log for startup errors or slow library resolution; increase startupTimeoutSeconds if needed."),
+    EXIT("008", "Inspect console.log, verify that the deployed JARs target this Paper build and fix the reported server error."),
+    STOP_TIMEOUT("009", "Inspect console.log for blocked shutdown work. Increase shutdownTimeoutSeconds only if the server is still progressing."),
+    INTERRUPTED("010", "Rerun the test if the interruption was unintended."),
+    PROCESS_LEAK("011", "Check the reported process IDs and terminate any still-running test processes before retrying."),
+    REPORT("012", "Make the test run directory writable and rerun the tests.");
+
+    private final String code;
+    private final String fix;
+
+    ServerDiagnostic(String number, String fix) {
+        this.code = "ULTI-TEST-SERVER-" + number;
+        this.fix = fix;
+    }
+
+    String page() {
+        return "errors/" + code + ".md";
+    }
+
+    String message(String happened) {
+        return "[%s] What happened: %s%nHow to fix: %s%nWhere to read: META-INF/ultitools-docs/%s in the test kit JAR."
+                .formatted(code, happened, fix, page());
+    }
+
+    Failure failure(String happened) {
+        return failure(happened, null);
+    }
+
+    Failure failure(String happened, Throwable cause) {
+        return new Failure(this, happened, cause);
+    }
+
+    static final class Failure extends IllegalStateException {
+        private final ServerDiagnostic diagnostic;
+
+        private Failure(ServerDiagnostic diagnostic, String happened, Throwable cause) {
+            super(diagnostic.message(happened), cause);
+            this.diagnostic = diagnostic;
+        }
+
+        ServerDiagnostic diagnostic() {
+            return diagnostic;
+        }
+    }
+}

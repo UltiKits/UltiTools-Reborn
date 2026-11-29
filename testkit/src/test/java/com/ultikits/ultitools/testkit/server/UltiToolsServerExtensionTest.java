@@ -1,0 +1,214 @@
+package com.ultikits.ultitools.testkit.server;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
+import org.junit.platform.launcher.core.LauncherFactory;
+import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
+import org.junit.platform.launcher.listeners.TestExecutionSummary;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+@Isolated
+@Timeout(30)
+class UltiToolsServerExtensionTest {
+    @TempDir
+    Path project;
+
+    @Test
+    void noExplicitConsentAbortsTheWholeClassBeforeTheStarterOrUserLifecycle() throws Exception {
+        var starts = new AtomicInteger();
+        WithoutConsent.extension = new UltiToolsServerExtension(() -> project,
+                () -> UltiToolsServerExtension.skipReason(null, "false", null), (base, run, test, timeout) -> {
+                    starts.incrementAndGet();
+                    throw new AssertionError("No server work is allowed without opt-in");
+                });
+        var summary = execute(WithoutConsent.class);
+        assertThat(summary.getContainersAbortedCount()).isEqualTo(1);
+        assertThat(summary.getTestsStartedCount()).isZero();
+        assertThat(summary.getFailures()).isEmpty();
+        assertThat(starts.get()).isZero();
+        Path run = onlyRun(WithoutConsent.class);
+        assertThat(run.resolve("plugins")).doesNotExist();
+        assertThat(run.resolve("eula.txt")).doesNotExist();
+        assertThat(results(run)).singleElement().satisfies(event -> {
+            assertThat(event.get("status").getAsString()).isEqualTo("skipped");
+            assertThat(event.get("message").getAsString()).contains("ultitools.test.acceptMojangEula=true",
+                    "ULTITOOLS_ACCEPT_MOJANG_EULA=true", "https://aka.ms/MinecraftEULA");
+        });
+    }
+
+    @Test
+    void unrelatedValuesNeverCountAsConsentAndEitherExplicitSwitchWorks() {
+        assertThat(UltiToolsServerExtension.skipReason(null, "yes", "1")).isNotNull();
+        assertThat(UltiToolsServerExtension.skipReason(null, "true", null)).isNull();
+        assertThat(UltiToolsServerExtension.skipReason(null, "false", "true")).isNull();
+        assertThat(UltiToolsServerExtension.skipReason("true", "true", "true")).contains("ultitools.test.skipServerTests");
+    }
+
+    @Test
+    void publicAnnotationRegistersTheExtensionAndHonorsExplicitSkip() throws Exception {
+        String beforeSkip = System.setProperty("ultitools.test.skipServerTests", "true");
+        String beforeBase = System.setProperty("basedir", project.toString());
+        try {
+            var summary = execute(AnnotatedFixture.class);
+            assertThat(summary.getContainersAbortedCount()).isEqualTo(1);
+            assertThat(summary.getTestsStartedCount()).isZero();
+            assertThat(results(onlyRun(AnnotatedFixture.class))).singleElement().satisfies(event ->
+                    assertThat(event.get("message").getAsString()).contains("ultitools.test.skipServerTests=true"));
+        } finally {
+            restore("ultitools.test.skipServerTests", beforeSkip);
+            restore("basedir", beforeBase);
+        }
+    }
+
+    @Test
+    void oneProcessIsInjectedIntoMethodsAndStoppedAfterPassFailAndSkip() throws Exception {
+        Path paper = ServerFixtures.paperJar(project.resolve("fake-paper.jar"));
+        var artifacts = ServerFixtures.artifacts(project);
+        var starts = new AtomicInteger();
+        ExerciseTests.extension = new UltiToolsServerExtension(() -> project,
+                () -> UltiToolsServerExtension.skipReason(null, null, "true"), (base, run, type, timeout) -> {
+                    starts.incrementAndGet();
+                    return RealServer.start(run, artifacts, paper, timeout);
+                });
+        var summary = execute(ExerciseTests.class);
+        assertThat(starts.get()).isEqualTo(1);
+        assertThat(summary.getTestsSucceededCount()).isEqualTo(3);
+        assertThat(summary.getTestsFailedCount()).isEqualTo(2);
+        assertThat(summary.getTestsAbortedCount()).isEqualTo(1);
+        assertThat(summary.getTestsSkippedCount()).isEqualTo(1);
+        assertThat(summary.getContainersFailedCount()).isZero();
+        Path run = onlyRun(ExerciseTests.class);
+        assertThat(run.resolve("stop-received.txt")).hasContent("stop");
+        ServerFixtures.assertStopped(ExerciseTests.server.pid());
+        var events = results(run);
+        assertThat(events.stream().filter(event -> "test".equals(event.get("type").getAsString()))
+                .map(event -> event.get("status").getAsString()).toList())
+                .containsExactlyInAnyOrder("passed", "passed", "passed", "failed", "failed", "skipped", "skipped");
+        assertThat(events.stream().map(event -> event.get("id").getAsString()).toList()).doesNotHaveDuplicates();
+        assertThat(events.getLast().get("status").getAsString()).isEqualTo("stopped");
+        assertThat(events.getLast().get("startupMillis").getAsLong()).isPositive();
+        assertThat(events.getLast().get("shutdownMillis").getAsLong()).isNotNegative();
+    }
+
+    private TestExecutionSummary execute(Class<?> fixture) {
+        var listener = new SummaryGeneratingListener();
+        try (var session = LauncherFactory.openSession()) {
+            session.getLauncher().execute(LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(fixture)).build(), listener);
+        }
+        return listener.getSummary();
+    }
+
+    private Path onlyRun(Class<?> fixture) throws IOException {
+        try (var runs = Files.list(project.resolve("target/ultitools-server").resolve(fixture.getName()))) {
+            var paths = runs.toList();
+            assertThat(paths).hasSize(1);
+            return paths.getFirst();
+        }
+    }
+
+    private static List<JsonObject> results(Path run) throws IOException {
+        return Files.readAllLines(run.resolve("results.jsonl")).stream().map(JsonParser::parseString)
+                .map(element -> element.getAsJsonObject()).toList();
+    }
+
+    private static void restore(String name, String value) {
+        if (value == null) {
+            System.clearProperty(name);
+        } else {
+            System.setProperty(name, value);
+        }
+    }
+
+    static class WithoutConsent {
+        @RegisterExtension
+        static UltiToolsServerExtension extension;
+
+        @BeforeAll
+        static void cannotRun() {
+            fail("User lifecycle must not run when EULA is not accepted");
+        }
+
+        @Test
+        void cannotStart() {
+            fail("Test must not run when EULA is not accepted");
+        }
+    }
+
+    @UltiToolsServerTest
+    static class AnnotatedFixture {
+        @Test
+        void mustBeSkipped() {
+            fail("Test must not run with an explicit opt-out");
+        }
+    }
+
+    static class ExerciseTests {
+        @RegisterExtension
+        static UltiToolsServerExtension extension;
+
+        private static RealServer server;
+
+        @BeforeAll
+        static void remember(RealServer running) {
+            server = running;
+        }
+
+        @Test
+        void passes(RealServer running) {
+            assertThat(running).isSameAs(server);
+        }
+
+        @Test
+        void fails() {
+            fail("Deliberate fixture failure\nwith a \"quote\"");
+        }
+
+        @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The outer test asserts this deliberate abort.
+        void aborts() {
+            assumeTrue(false, "Deliberate fixture assumption");
+        }
+
+        @Test
+        @Disabled("Deliberately disabled fixture method")
+        void disabled() {
+            fail("Disabled method ran");
+        }
+
+        @TestFactory
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the returned dynamic tests.
+        List<DynamicTest> dynamicTests(RealServer running) {
+            return List.of(DynamicTest.dynamicTest("dynamic pass", () -> assertThat(running).isSameAs(server)),
+                    DynamicTest.dynamicTest("dynamic fail", () -> fail("Deliberate dynamic fixture failure")));
+        }
+
+        @Nested
+        class NestedFixture {
+            @Test
+            void sameServer(RealServer running) {
+                assertThat(running).isSameAs(server);
+            }
+        }
+    }
+}
