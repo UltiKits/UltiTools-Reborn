@@ -3,8 +3,8 @@
 <!-- markdownlint-disable-next-line MD041 -->
 <p align="center"><img src="https://github.com/UltiKits/UltiTools-Reborn/assets/62180110/f5e8e7d3-e97d-4d37-a9ab-ba3722dc6faa" width="120" height="120" alt="UltiTools 标志"></p>
 <h1 align="center">UltiTools-API</h1>
-<p align="center"><strong>面向模块和现有 Paper 插件的注解驱动框架</strong><br>
-<a href="#编写-ultitools-模块">编写 UltiTools 模块</a> · <a href="#接入现有-paper-插件">接入现有 Paper 插件</a></p>
+<p align="center">UltiTools-API 是一个 Paper 插件框架：可以把功能写成由 UltiTools 加载的模块，也可以让现有的 Paper 插件接入，使用它的命令、依赖注入、数据存储和消息。<br>
+<a href="#编写-ultitools-模块">编写模块</a> · <a href="#已有-paper-插件">在自己的插件中使用</a></p>
 <p align="center">
   <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.0.0"><img src="https://img.shields.io/badge/Maven_Central-7.0.0-blue?style=flat-square" alt="Maven Central: 7.0.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT 许可证"></a>
@@ -18,6 +18,7 @@
   <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0">下载</a>
 </p>
 <!-- markdownlint-enable MD033 -->
+<!-- TODO: Discord invite pending maintainer -->
 
 ## 为什么选择 UltiTools？
 
@@ -27,6 +28,8 @@
 - **不用手动解析 YAML 和检查范围（仅限模块）：**用[校验注解](https://dev.ultikits.com/zh/guide/advanced/config-validation)将 YAML 绑定到有类型的字段；值越界时，框架拒绝加载模块，说明哪个字段为何不合法，且不改写服主的文件。
 - **不等玩家触发就能发现声明错误：**重复命令路径、参数名不匹配等[命令声明错误](https://dev.ultikits.com/zh/guide/essentials/cmd-executor#%E8%A2%AB%E6%8B%92%E7%BB%9D%E7%9A%84%E6%A0%BC%E5%BC%8F)会在模块加载或外部插件接入时报告，而不是等到首次执行。
 - **不用手动装配服务、逐个注册命令和监听器：**[包扫描和 `@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container)在模块加载或插件接入时发现带注解的组件，并在模块卸载或插件断开时清理注册项和注解调度任务。
+
+**[编写模块](#编写-ultitools-模块)** · **[在自己的插件中使用](#已有-paper-插件)**
 
 <details><summary>对照：在一次事务中转账</summary>
 
@@ -176,10 +179,15 @@ api-version: 700
 
 此示例改编自[开发文档的快速开始](https://dev.ultikits.com/zh/guide/quick-start)，其中也有完整的项目搭建步骤。
 
-### 接入现有 Paper 插件
+### 已有 Paper 插件？
 
-保留 `JavaPlugin`，在 `plugin.yml` 中声明 `api-version: '26.3'` 和 `depend: [UltiTools]`；在 `onEnable()` 调用 `UltiToolsAPI.connect(this)`，在 `onDisable()` 调用 `UltiToolsAPI.disconnect(this)`。
-将插件 JAR 放入 `plugins/`，不要放进模块目录；接入示例和模块专属功能见[外部插件 API 指南](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api)。
+保留 `JavaPlugin`，将插件 JAR 放在 `plugins/`，而非模块目录。添加以下三处：
+
+1. 在 `plugin.yml` 中声明 `depend: [UltiTools]`，或在 `paper-plugin.yml` 的 `dependencies.server` 下添加 `UltiTools: {load: BEFORE, required: true, join-classpath: true}`。
+2. 在 `onEnable()` 中调用 `UltiToolsAPI.connect(this);`。
+3. 在 `onDisable()` 中调用 `UltiToolsAPI.disconnect(this);`。
+
+完整示例及模块专属功能见[外部插件 API 指南](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api)。
 
 ## 服务器运维
 

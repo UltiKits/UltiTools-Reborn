@@ -3,8 +3,8 @@
 <!-- markdownlint-disable-next-line MD041 -->
 <p align="center"><img src="https://github.com/UltiKits/UltiTools-Reborn/assets/62180110/f5e8e7d3-e97d-4d37-a9ab-ba3722dc6faa" width="120" height="120" alt="UltiTools logo"></p>
 <h1 align="center">UltiTools-API</h1>
-<p align="center"><strong>An annotation-driven framework for modules and existing Paper plugins</strong><br>
-<a href="#write-an-ultitools-module">Write an UltiTools module</a> · <a href="#connect-an-existing-paper-plugin">Connect an existing Paper plugin</a></p>
+<p align="center">UltiTools-API is a Paper plugin framework: write your feature as a module that UltiTools loads, or connect an existing Paper plugin to use its commands, dependency injection, data storage and messages.<br>
+<a href="#write-an-ultitools-module">Write a module</a> · <a href="#already-have-a-paper-plugin">Use it from your own plugin</a></p>
 <p align="center">
   <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.0.0"><img src="https://img.shields.io/badge/Maven_Central-7.0.0-blue?style=flat-square" alt="Maven Central: 7.0.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license"></a>
@@ -18,6 +18,7 @@
   <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0">Download</a>
 </p>
 <!-- markdownlint-enable MD033 -->
+<!-- TODO: Discord invite pending maintainer -->
 
 ## Why UltiTools?
 
@@ -33,6 +34,8 @@
   or mismatched parameter names, when a module loads or a plugin connects, instead of on first use.
 - **Skip wiring services and registering commands and listeners by hand:** [package scanning and `@Autowired`](https://dev.ultikits.com/guide/advanced/ioc-container) wire annotated components when a module loads or a plugin connects,
   with cleanup of registrations and annotated tasks on unload or disconnect.
+
+**[Write a module](#write-an-ultitools-module)** · **[Use it from your own plugin](#already-have-a-paper-plugin)**
 
 <details><summary>Compare: transfer a balance in one transaction</summary>
 
@@ -183,11 +186,15 @@ api-version: 700
 
 This example is adapted from the [developer quick start](https://dev.ultikits.com/guide/quick-start), which also walks through project setup.
 
-### Connect an existing Paper plugin
+### Already have a Paper plugin?
 
-Keep your `JavaPlugin` and declare `api-version: '26.3'` and `depend: [UltiTools]` in `plugin.yml`;
-call `UltiToolsAPI.connect(this)` in `onEnable()` and `UltiToolsAPI.disconnect(this)` in `onDisable()`.
-Put the JAR in `plugins/`, not the modules directory; see the [External Plugin API guide](https://dev.ultikits.com/guide/advanced/external-plugin-api) for the example and module-only features.
+Keep your `JavaPlugin` and install its JAR in `plugins/`, not the modules directory. Make these three changes:
+
+1. Add `depend: [UltiTools]` to `plugin.yml`, or add `UltiTools: {load: BEFORE, required: true, join-classpath: true}` under `dependencies.server` in `paper-plugin.yml`.
+2. Call `UltiToolsAPI.connect(this);` in `onEnable()`.
+3. Call `UltiToolsAPI.disconnect(this);` in `onDisable()`.
+
+See the [External Plugin API guide](https://dev.ultikits.com/guide/advanced/external-plugin-api) for the full example and features available only to modules.
 
 ## For server operators
 
