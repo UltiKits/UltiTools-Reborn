@@ -26,8 +26,9 @@ public enum ErrorCode {
 
     // ===== Container/IoC Errors (2000-2999) =====
     BEAN_CREATION_FAILED(2000, "Bean creation failed",
-            "Fix the constructor, lifecycle, scan, or proxy failure named in the cause; for AOP, use a "
-                    + "supported annotation on an overridable bean and method."),
+            "If a static initializer failed, fix the initializer. Otherwise, fix the constructor, lifecycle, "
+                    + "scan, or proxy failure named in the cause; for AOP, use a supported annotation on an "
+                    + "overridable bean and method."),
     BEAN_NOT_FOUND(2001, "Bean not found",
             "Register the requested bean in the visible container and make the lookup name or type match the "
                     + "registered definition."),
@@ -35,8 +36,11 @@ public enum ErrorCode {
             "Break the reported bean dependency cycle by extracting the shared operation into a separate bean "
                     + "or removing one dependency edge."),
     DEPENDENCY_INJECTION_FAILED(2003, "Dependency injection failed",
-            "Register the missing dependency in the module's container; for automatic registration, check the "
-                    + "scan packages and put @UltiToolsModule or @EnableAutoRegister on the module main class."),
+            "Register the missing dependency in the module's container. For scanned components, use "
+                    + "@Service/@Component and check scanBasePackages. For configuration classes declared with @ConfigEntity "
+                    + "and other auto-registration, put @UltiToolsModule or @EnableAutoRegister on the module main class "
+                    + "and include the class in the scan. Let the container assemble the owning object, and use "
+                    + "@Autowired(required = false) only for optional fields."),
     DUPLICATE_BEAN(2004, "Duplicate bean definition",
             "Give the bean definitions distinct names or remove the duplicate registration, then update any "
                     + "named lookups."),

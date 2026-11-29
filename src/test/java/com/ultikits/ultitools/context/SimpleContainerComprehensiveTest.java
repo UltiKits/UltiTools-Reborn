@@ -119,7 +119,7 @@ class SimpleContainerComprehensiveTest {
                     () -> container.getBean(ThrowingPostConstructService.class));
 
             // Then
-            assertEquals(ErrorCode.BEAN_CREATION_FAILED, exception.getErrorCode());
+            assertEquals(ErrorCode.BEAN_POST_CONSTRUCT_FAILED, exception.getErrorCode());
             assertNotNull(exception.getCause(),
                     "the cause is the only pointer to what actually failed inside the @PostConstruct method");
             assertTrue(exception.getMessage().contains("init"));
@@ -661,7 +661,7 @@ class SimpleContainerComprehensiveTest {
                     () -> container.registerBean(anonymousClass));
 
             // Then
-            assertEquals(ErrorCode.BEAN_CREATION_FAILED, exception.getErrorCode());
+            assertEquals(ErrorCode.BEAN_NAME_UNDETERMINED, exception.getErrorCode());
             assertNotNull(exception.getCause());
             assertTrue(exception.getMessage().contains("Failed to register bean"));
         }
