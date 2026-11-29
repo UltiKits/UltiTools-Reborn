@@ -34,6 +34,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -41,9 +44,13 @@ import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.ContextEntry;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.exceptions.ContainerException;
+import com.ultikits.ultitools.exceptions.CommandException;
 import com.ultikits.ultitools.interfaces.DataStore;
 
 import org.bukkit.Bukkit;
@@ -62,6 +69,20 @@ class PluginManagerTest {
 
     private PluginManager pluginManager;
     private Logger mockLogger;
+
+    // Assert independently of Diagnostic.render(), including the exact fix and documentation lines.
+    static void assertDiagnostic(String message, ErrorCode code, String... subjects) {
+        String id = code.getFormattedCode();
+        String prefix = "[" + id + "] What happened: ";
+        String fix = "How to fix: " + code.getFixText();
+        String docs = "Where to read: META-INF/ultitools-docs/errors/" + id + ".md in the UltiTools-API JAR";
+        assertThat(message).contains(prefix, "\n" + fix + "\n" + docs);
+        int start = message.indexOf(prefix) + prefix.length();
+        int end = message.indexOf("\n" + fix, start);
+        assertThat(end).as("the fix follows the description").isGreaterThan(start);
+        assertThat(message.substring(start, end)).contains(subjects);
+        assertThat(message.lines()).contains(docs);
+    }
 
     @BeforeEach
     void setUp() {
@@ -461,10 +482,8 @@ class PluginManagerTest {
 
             LogRecord record = lastWarning();
             assertThat(record).isNotNull();
-            assertThat(record.getMessage())
-                    .contains("interval")
-                    .contains("9999")
-                    .contains("1200");
+            assertDiagnostic(record.getMessage(), ErrorCode.CONFIG_VALIDATION_FAILED,
+                    "com.example.MyPlugin", "interval", "9999", "1200");
             assertThat(record.getThrown()).isSameAs(outer);
         }
 
@@ -477,8 +496,26 @@ class PluginManagerTest {
 
             LogRecord record = lastWarning();
             assertThat(record).isNotNull();
-            assertThat(record.getMessage()).contains("plain failure");
+            assertDiagnostic(record.getMessage(), ErrorCode.PLUGIN_LOAD_FAILED,
+                    "com.example.MyPlugin", "plain failure");
             assertThat(record.getThrown()).isSameAs(outer);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = ErrorCode.class, names = {"BEAN_CREATION_FAILED", "COMMAND_VALIDATION_FAILED"})
+        void shouldSurfaceNestedIocOrCommandFailure(ErrorCode code) {
+            RuntimeException cause = code == ErrorCode.BEAN_CREATION_FAILED
+                    ? new ContainerException(code, "FixtureBean")
+                    : new CommandException(code, "FixtureCommand");
+            var outer = new IllegalStateException("initialization failed", new InvocationTargetException(cause));
+
+            PluginManager.logPluginInitializationFailure("FixtureModule", outer);
+
+            LogRecord record = lastWarning();
+            assertThat(record).isNotNull();
+            assertThat(record.getThrown()).isSameAs(outer);
+            assertDiagnostic(record.getMessage(), code, "FixtureModule",
+                    code == ErrorCode.BEAN_CREATION_FAILED ? "FixtureBean" : "FixtureCommand");
         }
 
         @Test
@@ -624,11 +661,61 @@ class PluginManagerTest {
      * 这里用 {@code register(UltiToolsPlugin)} 这条路径：实例由调用方给，容器由 PluginManager
      * 现建，所以「有没有发生 bean 构造」可以直接用 {@code setContext} 有没有被调过来观测。
      */
+    // This constructor fails before the base constructor can touch module files.
+    public static class ConstructorRefusalModule extends UltiToolsPlugin {
+        private static final IllegalArgumentException FAILURE = new IllegalArgumentException("fixture constructor failure");
+
+        public ConstructorRefusalModule() {
+            super(refuseConstruction(), "1.0.0", List.of(), List.of(), 700, "FixtureModule", "");
+        }
+
+        private static String refuseConstruction() {
+            throw FAILURE;
+        }
+
+        @Override public boolean registerSelf() { return true; }
+        @Override protected void onUnregister() { }
+    }
+
+    public static class TypedConstructorRefusalModule extends UltiToolsPlugin {
+        private static final CommandException FAILURE = new CommandException(
+                ErrorCode.COMMAND_VALIDATION_FAILED, "FixtureCommand");
+
+        public TypedConstructorRefusalModule() {
+            super(refuseConstruction(), "1.0.0", List.of(), List.of(), 700, "FixtureModule", "");
+        }
+
+        private static String refuseConstruction() {
+            throw FAILURE;
+        }
+
+        @Override public boolean registerSelf() { return true; }
+        @Override protected void onUnregister() { }
+    }
+
+    @com.ultikits.ultitools.annotations.UltiToolsModule(scanBasePackages = "fixture.contextentry")
+    @ContextEntry(NoDefaultContextBean.class)
+    abstract static class MissingContextConstructorModule extends UltiToolsPlugin { }
+
+    public static class NoDefaultContextBean {
+        public NoDefaultContextBean(String ignored) { }
+    }
+
+    @com.ultikits.ultitools.annotations.UltiToolsModule(scanBasePackages = "fixture.contextentry")
+    @ContextEntry(TypedRefusalContextBean.class)
+    abstract static class TypedContextRefusalModule extends UltiToolsPlugin { }
+
+    public static class TypedRefusalContextBean {
+        public TypedRefusalContextBean() {
+            throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED, "fixture entry initialization failed");
+        }
+    }
+
     @Nested
     @DisplayName("兼容性门禁时序测试")
     class CompatibilityGateOrderingTests {
 
-        private static final int CURRENT_API_VERSION = 625;
+        private static final int CURRENT_API_VERSION = 710;
 
         private MockedStatic<UltiTools> ultiToolsStatic;
         private final List<LogRecord> bukkitLogs = new ArrayList<>();
@@ -713,6 +800,66 @@ class PluginManagerTest {
             return joined.toString();
         }
 
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // public registration catches this private wrapper
+        void constructorFailureKeepsReflectionCauseAndReportsDiagnostic(boolean typed) throws Exception {
+            Class<? extends UltiToolsPlugin> moduleClass = typed
+                    ? TypedConstructorRefusalModule.class : ConstructorRefusalModule.class;
+            Throwable cause = typed ? TypedConstructorRefusalModule.FAILURE : ConstructorRefusalModule.FAILURE;
+            Method initialize = PluginManager.class.getDeclaredMethod("initializePlugin", ClassLoader.class, Class.class);
+            initialize.setAccessible(true);
+
+            Throwable failure = assertThrows(InvocationTargetException.class,
+                    () -> initialize.invoke(pluginManager, moduleClass.getClassLoader(), moduleClass)).getCause();
+
+            assertThat(failure).isExactlyInstanceOf(IllegalStateException.class);
+            assertThat(failure.getCause()).isExactlyInstanceOf(InvocationTargetException.class);
+            assertThat(failure.getCause().getCause()).isSameAs(cause);
+            assertDiagnostic(failure.getMessage(), typed ? ErrorCode.COMMAND_VALIDATION_FAILED : ErrorCode.PLUGIN_LOAD_FAILED,
+                    moduleClass.getName());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // public registration catches this private wrapper
+        void assemblyFailureKeepsDirectCauseAndReportsDiagnostic(boolean typed) throws Exception {
+            Class<UltiToolsPlugin> moduleClass = UltiToolsPlugin.class;
+            UltiToolsPlugin plugin = modules("FixtureModule", moduleClass.getName(), "1.0.0", CURRENT_API_VERSION);
+            RuntimeException cause = typed
+                    ? new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, "fixture.yml")
+                    : new IllegalArgumentException("fixture assembly failure");
+            doThrow(cause).when(plugin).publishMessageCatalogue();
+            Method finish = PluginManager.class.getDeclaredMethod("finishInitializingPlugin",
+                    ClassLoader.class, Class.class, UltiToolsPlugin.class);
+            finish.setAccessible(true);
+
+            Throwable failure = assertThrows(InvocationTargetException.class,
+                    () -> finish.invoke(pluginManager, moduleClass.getClassLoader(), moduleClass, plugin)).getCause();
+
+            assertThat(failure).isExactlyInstanceOf(IllegalStateException.class);
+            assertThat(failure.getCause()).isSameAs(cause);
+            assertDiagnostic(failure.getMessage(), typed ? ErrorCode.CONFIG_VALIDATION_FAILED : ErrorCode.PLUGIN_LOAD_FAILED,
+                    moduleClass.getName());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // pass fixture class explicitly, without constructing its base
+        void contextEntryFailureWarnsAndAssemblyContinues(boolean typed) throws Exception {
+            Class<? extends UltiToolsPlugin> moduleClass = typed
+                    ? TypedContextRefusalModule.class : MissingContextConstructorModule.class;
+            Class<?> beanClass = typed ? TypedRefusalContextBean.class : NoDefaultContextBean.class;
+            UltiToolsPlugin plugin = modules("FixtureModule", moduleClass.getName(), "1.0.0", CURRENT_API_VERSION);
+            Method finish = PluginManager.class.getDeclaredMethod("finishInitializingPlugin",
+                    ClassLoader.class, Class.class, UltiToolsPlugin.class);
+            finish.setAccessible(true);
+
+            assertThat(finish.invoke(pluginManager, moduleClass.getClassLoader(), moduleClass, plugin)).isSameAs(plugin);
+            assertDiagnostic(warnings(), typed ? ErrorCode.BEAN_CREATION_FAILED
+                    : ErrorCode.BEAN_CONTEXT_ENTRY_CREATION_FAILED, beanClass.getName());
+        }
+
         @Test
         @DisplayName("声明了更高 API 版本的模块应该在任何 bean 被构造之前就被拒绝")
         void incompatibleModuleShouldBeRejectedBeforeAnyBeanIsBuilt() throws Exception {
@@ -725,7 +872,7 @@ class PluginManagerTest {
 
             // Assert
             assertThat(result).isFalse();
-            assertThat(warnings()).contains("UltiTools version is outdated");
+            assertDiagnostic(warnings(), ErrorCode.MODULE_API_LEVEL_TOO_HIGH, "FutureModule");
             verify(plugin, never()).setContext(any());
             verify(plugin, never()).registerSelf();
         }
@@ -781,7 +928,8 @@ class PluginManagerTest {
 
             // Assert
             assertThat(result).isFalse();
-            assertThat(warnings()).contains("There is already a new version");
+            assertDiagnostic(warnings(), ErrorCode.MODULE_DUPLICATE_COPY, "Dup");
+            assertThat(pluginManager.getPluginList()).containsExactly(loaded);
             verify(older, never()).setContext(any());
         }
 
@@ -793,6 +941,8 @@ class PluginManagerTest {
             UltiToolsPlugin newer = modules("Dup", "com.example.Dup", "2.0.0", CURRENT_API_VERSION);
             when(newer.isNewerVersionThan(older)).thenReturn(true);
             when(newer.registerSelf()).thenReturn(true);
+            ConfigManager configs = UltiTools.getInstance().getConfigManager();
+            when(configs.unsavedPaths(older)).thenReturn(List.of("config/timing.yml:cooldown.wild"));
             PluginListSeeding.add(pluginManager, older);
 
             // Act
@@ -803,6 +953,8 @@ class PluginManagerTest {
             InOrder order = inOrder(newer, older);
             order.verify(newer).setContext(any());
             order.verify(older).unregisterSelf();
+            assertThat(pluginManager.getPluginList()).containsExactly(newer);
+            assertDiagnostic(warnings(), ErrorCode.CONFIG_UNSAVED_CHANGES_DROPPED, "Dup", "config/timing.yml:cooldown.wild");
         }
 
         @Test
@@ -815,27 +967,47 @@ class PluginManagerTest {
             UltiToolsPlugin newer = modules("Dup", "com.example.Dup", "2.0.0", CURRENT_API_VERSION);
             when(newer.isNewerVersionThan(older)).thenReturn(true);
             when(newer.registerSelf()).thenReturn(false);
+            SimpleContainer refusedContext = mock(SimpleContainer.class);
+            when(newer.getContext()).thenReturn(refusedContext);
             PluginListSeeding.add(pluginManager, older);
 
             boolean result = pluginManager.register(newer);
 
             assertThat(result).isFalse();
             verify(older, never()).unregisterSelf();
+            assertThat(pluginManager.getPluginList()).containsExactly(older);
+            verify(refusedContext).close();
+            assertDiagnostic(warnings(), ErrorCode.PLUGIN_LOAD_FAILED, "Dup", "2.0.0");
         }
 
-        @Test
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
         @DisplayName("新模块 registerSelf 抛异常时同样不得卸掉旧版本")
-        void throwingRegisterSelfShouldNotUnregisterTheOlderVersion() throws Exception {
+        void throwingRegisterSelfShouldNotUnregisterTheOlderVersion(boolean typed) throws Exception {
             UltiToolsPlugin older = modules("Dup", "com.example.Dup", "1.0.0", CURRENT_API_VERSION);
             UltiToolsPlugin newer = modules("Dup", "com.example.Dup", "2.0.0", CURRENT_API_VERSION);
             when(newer.isNewerVersionThan(older)).thenReturn(true);
-            when(newer.registerSelf()).thenThrow(new java.io.IOException("激活失败"));
+            Throwable cause = typed
+                    ? new IllegalStateException("activation failed", new CommandException(
+                            ErrorCode.COMMAND_VALIDATION_FAILED, "FixtureCommand"))
+                    : new java.io.IOException("activation failed");
+            when(newer.registerSelf()).thenThrow(cause);
             PluginListSeeding.add(pluginManager, older);
 
             boolean result = pluginManager.register(newer);
 
             assertThat(result).isFalse();
             verify(older, never()).unregisterSelf();
+            assertThat(pluginManager.getPluginList()).containsExactly(older);
+            ErrorCode expected = typed ? ErrorCode.COMMAND_VALIDATION_FAILED : ErrorCode.PLUGIN_LOAD_FAILED;
+            assertThat(bukkitLogs).filteredOn(record -> Level.WARNING.equals(record.getLevel())
+                    && record.getThrown() == cause).singleElement().satisfies(record ->
+                    assertDiagnostic(record.getMessage(), expected, "Dup"));
+            // If the summary has a code of its own, it must be the same selected diagnostic.
+            assertThat(bukkitLogs).filteredOn(record -> Level.WARNING.equals(record.getLevel())
+                    && record.getMessage() != null && record.getMessage().contains("Dup")
+                    && record.getMessage().contains("[ULTI-")).allSatisfy(record ->
+                    assertDiagnostic(record.getMessage(), expected, "Dup"));
         }
 
         @Test

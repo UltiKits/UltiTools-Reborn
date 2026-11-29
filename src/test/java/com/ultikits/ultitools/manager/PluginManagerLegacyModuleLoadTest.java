@@ -60,7 +60,6 @@ class PluginManagerLegacyModuleLoadTest {
     private static final String OLDER_API = "built against an older UltiTools-API version";
     private static final String GENERIC = "but it could not be loaded";
     private static final String NEWER_API = "requires a newer UltiTools-API";
-    private static final String UPGRADE_FRAMEWORK = "Upgrade UltiTools-API";
     private static final int INSTALLED_API_LEVEL = 710;
 
     @TempDir
@@ -125,7 +124,7 @@ class PluginManagerLegacyModuleLoadTest {
                 .contains(OLDER_API)
                 .contains("version 1.2.0")
                 .contains("api-version 700")
-                .contains("https://github.com/UltiKits/UltiTools-Reborn/blob/main/COMPATIBILITY.md")
+                .contains("Where to read: META-INF/ultitools-docs/errors/ULTI-6011.md")
                 .contains("refusing to load")
                 .contains("overrides final method")
                 .contains("unregisterSelf");
@@ -197,7 +196,7 @@ class PluginManagerLegacyModuleLoadTest {
                 .contains(NEWER_API)
                 .contains("api-version 9999")
                 .contains("installed UltiTools-API is at api-version 710")
-                .contains(UPGRADE_FRAMEWORK)
+                .contains("upgrade UltiTools-API if the module declares a higher api-version")
                 .contains("refusing to load")
                 .contains("FutureHook")
                 .doesNotContain(OLDER_API)
@@ -218,7 +217,7 @@ class PluginManagerLegacyModuleLoadTest {
 
         for (File jar : new File[] {equal, lower}) {
             assertThat(onlySevereNaming(jar.getName()).getMessage())
-                    .contains(OLDER_API).doesNotContain(NEWER_API).doesNotContain(UPGRADE_FRAMEWORK);
+                    .contains(OLDER_API).doesNotContain(NEWER_API);
         }
     }
 

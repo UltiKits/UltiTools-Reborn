@@ -3,7 +3,9 @@ package com.ultikits.ultitools.bootstrap;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.descriptor;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.hook;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.jar;
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.net.URL;
 import java.nio.file.Path;
@@ -11,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
@@ -18,11 +21,32 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.ultikits.ultitools.ModuleClassLoader;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 
 class ModuleBootstrapsTest {
     @TempDir Path temporary;
-    private final Logger logger = Logger.getAnonymousLogger();
+    private final List<LogRecord> logs = new ArrayList<>();
+    private final Logger logger = capturingLogger(logs);
+
+    private static Logger capturingLogger(List<LogRecord> records) {
+        Logger capture = Logger.getAnonymousLogger();
+        capture.setUseParentHandlers(false);
+        capture.addHandler(new Handler() {
+            @Override public void publish(LogRecord record) { records.add(record); }
+            @Override public void flush() { /* No buffer. */ }
+            @Override public void close() { /* No owned resource. */ }
+        });
+        return capture;
+    }
+
+    private void assertBootstrapLog(Throwable cause, ErrorCode code, String jar, String bootstrapper) {
+        assertThat(logs).filteredOn(record -> record.getThrown() == cause).singleElement().satisfies(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.SEVERE);
+            assertDiagnostic(record.getMessage(), code, jar, bootstrapper);
+        });
+    }
 
     @Test
     void successfulBootstrapper_receivesItsIdentityAndModuleContextLoader() throws Exception {
@@ -56,11 +80,13 @@ class ModuleBootstrapsTest {
             ModuleBootstraps.Run run = runAll(admission, loader, logger);
             assertThat(run.attempted).isEqualTo(2);
             assertThat(run.failures).containsOnlyKeys(bad);
-            assertThat(run.failures.get(bad)).isInstanceOf(NoClassDefFoundError.class);
-            assertThat(admission.inspect(bad.toFile()).getBootstrapFailure()).isSameAs(run.failures.get(bad));
+            Throwable cause = run.failures.get(bad);
+            assertThat(cause).isExactlyInstanceOf(NoClassDefFoundError.class).hasMessage("fixture failure");
+            assertThat(admission.inspect(bad.toFile()).getBootstrapFailure()).isSameAs(cause);
             assertThat(admission.inspect(good.toFile()).getBootstrapFailure()).isNull();
             assertThat(loader.loadClass("fixture.Good").getField("context").get(null)).isNotNull();
             assertThat(Thread.currentThread().getContextClassLoader()).isSameAs(previous);
+            assertBootstrapLog(cause, ErrorCode.MODULE_BOOTSTRAP_FAILED, "a-bad.jar", "fixture.Bad");
         }
     }
 
@@ -73,8 +99,14 @@ class ModuleBootstrapsTest {
         try (ModuleClassLoader loader = loader(owner, borrower)) {
             ModuleBootstraps.Run run = runAll(admission, loader, logger);
             assertThat(run.failures).containsOnlyKeys(borrower);
-            assertThat(run.failures.get(borrower)).isInstanceOf(IllegalStateException.class)
-                    .hasMessage("bootstrapper class is not in this module's JAR");
+            Throwable cause = run.failures.get(borrower);
+            assertThat(cause).isExactlyInstanceOf(IllegalStateException.class);
+            assertThat(admission.inspect(borrower.toFile()).getBootstrapFailure()).isSameAs(cause);
+            assertAll(
+                    () -> assertDiagnostic(cause.getMessage(), ErrorCode.MODULE_BOOTSTRAPPER_CLASS_FOREIGN,
+                            "b-borrower.jar", "fixture.Shared"),
+                    () -> assertBootstrapLog(cause, ErrorCode.MODULE_BOOTSTRAPPER_CLASS_FOREIGN,
+                            "b-borrower.jar", "fixture.Shared"));
             ModuleBootstrapContext context = (ModuleBootstrapContext) loader.loadClass("fixture.Shared").getField("context").get(null);
             assertThat(context.moduleName()).isEqualTo("Owner");
         }
@@ -85,13 +117,20 @@ class ModuleBootstrapsTest {
         Path missing = jar(temporary.resolve("z-missing.jar"), descriptor("Missing", "fixture.Missing"), Collections.emptyMap());
         Path wrong = jar(temporary.resolve("a-wrong.jar"), descriptor("Wrong", "fixture.Wrong"),
                 Collections.singletonMap("fixture.Wrong", BootstrapFixtures.plainClass("fixture.Wrong")));
+        ModuleJarAdmission admission = admission(missing, wrong);
         try (ModuleClassLoader loader = loader(missing, wrong)) {
-            ModuleBootstraps.Run run = runAll(admission(missing, wrong), loader, logger);
+            ModuleBootstraps.Run run = runAll(admission, loader, logger);
             assertThat(run.attempted).isEqualTo(2);
             assertThat(run.failures.keySet()).containsExactly(wrong, missing);
-            assertThat(run.failures.get(wrong)).isInstanceOf(IllegalStateException.class)
-                    .hasMessage("bootstrapper does not implement ModuleBootstrap");
             assertThat(run.failures.get(missing)).isInstanceOf(ClassNotFoundException.class);
+            Throwable cause = run.failures.get(wrong);
+            assertThat(cause).isExactlyInstanceOf(IllegalStateException.class);
+            assertThat(admission.inspect(wrong.toFile()).getBootstrapFailure()).isSameAs(cause);
+            assertAll(
+                    () -> assertDiagnostic(cause.getMessage(), ErrorCode.MODULE_BOOTSTRAPPER_TYPE_INVALID,
+                            "a-wrong.jar", "fixture.Wrong"),
+                    () -> assertBootstrapLog(cause, ErrorCode.MODULE_BOOTSTRAPPER_TYPE_INVALID,
+                            "a-wrong.jar", "fixture.Wrong"));
         }
     }
 
@@ -140,7 +179,7 @@ class ModuleBootstrapsTest {
         try (ModuleClassLoader loader = loader(module)) {
             ModuleBootstraps.Run run = runAll(admission(module), loader, logger);
             assertThat(run.failures.get(module)).isInstanceOf(IllegalStateException.class)
-                    .hasMessage("bootstrapper class is not in this module's JAR");
+                    .hasMessageContaining("java.lang.String");
         }
     }
 
@@ -163,21 +202,12 @@ class ModuleBootstrapsTest {
     void initializerError_reportsItsClassAndCauseWithoutNullOrRemovalAdvice() throws Exception {
         Path module = jar(temporary.resolve("initializer.jar"), descriptor("Initializer", "fixture.InitializerFailure"),
                 Collections.singletonMap("fixture.InitializerFailure", BootstrapFixtures.initializerFailureHook("fixture.InitializerFailure")));
-        List<LogRecord> logs = new ArrayList<>();
-        Logger capture = Logger.getAnonymousLogger();
-        capture.setUseParentHandlers(false);
-        capture.addHandler(new Handler() {
-            @Override public void publish(LogRecord record) { logs.add(record); }
-            @Override public void flush() { /* No buffer. */ }
-            @Override public void close() { /* No owned resource. */ }
-        });
         try (ModuleClassLoader loader = loader(module)) {
-            ModuleBootstraps.Run run = runAll(admission(module), loader, capture);
+            ModuleBootstraps.Run run = runAll(admission(module), loader, logger);
             assertThat(run.failures.get(module)).isInstanceOf(ExceptionInInitializerError.class);
             assertThat(logs).singleElement().satisfies(record -> assertThat(record.getMessage())
                     .contains("java.lang.ExceptionInInitializerError", "java.lang.IllegalStateException", "initialization cause")
-                    .doesNotContain(": null", "Fix or remove")
-                    .contains("Update rollback is checked during enable"));
+                    .doesNotContain(": null", "Fix or remove"));
         }
     }
 
@@ -191,6 +221,34 @@ class ModuleBootstrapsTest {
                     () -> runAll(admission(module), loader, logger))
                     .isInstanceOf(InternalError.class).hasMessage("fixture failure");
             assertThat(Thread.currentThread().getContextClassLoader()).isSameAs(previous);
+        }
+    }
+
+    @Test
+    void nestedTypedBootstrapFailure_keepsItsSpecificCodeAndOriginalThrowable() throws Exception {
+        String hookClass = "fixture.NestedFailure";
+        Path module = jar(temporary.resolve("nested-failure.jar"), descriptor("Nested", hookClass),
+                Collections.singletonMap(hookClass, hook(hookClass,
+                        NestedBootstrapFailure.class.getName().replace('.', '/'))));
+        ModuleJarAdmission admission = admission(module);
+        try (ModuleClassLoader loader = loader(module)) {
+            ModuleBootstraps.Run run = runAll(admission, loader, logger);
+            assertThat(run.failures).containsOnlyKeys(module);
+            Throwable original = run.failures.get(module);
+            assertThat(original).isExactlyInstanceOf(NestedBootstrapFailure.class).hasMessage("fixture failure");
+            assertThat(original.getCause()).isExactlyInstanceOf(PluginModuleException.class)
+                    .hasMessage("nested descriptor failure");
+            assertThat(((PluginModuleException) original.getCause()).getErrorCode())
+                    .isEqualTo(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING);
+            assertThat(admission.inspect(module.toFile()).getBootstrapFailure()).isSameAs(original);
+            assertBootstrapLog(original, ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING, "nested-failure.jar", hookClass);
+        }
+    }
+
+    public static final class NestedBootstrapFailure extends IllegalStateException {
+        public NestedBootstrapFailure(String message) {
+            super(message, new PluginModuleException(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                    "nested descriptor failure"));
         }
     }
 

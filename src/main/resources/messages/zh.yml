@@ -34,12 +34,12 @@ startup:
   legacy_lang_folders: "7.0 不再读取 lang/ 文件夹：<folders>。改过的翻译请按新格式写到 messages/\\<语言>.yml。"
   legacy_lang_folders_more: "另有 <count:'0'> 个"
 module:
-  duplicate_main_class: "以下 JAR 文件都声明了同一个模块主类 <main_class>：<jars>。该模块的类只从 <loaded_from> 加载，其余副本不会加载；请只保留其中一个。"
+  duplicate_main_class: "以下 JAR 文件都声明了同一个模块主类 <main_class>：<jars>。该模块的类只从 <loaded_from> 加载，其余副本不会加载。"
   missing_required_plugin: "模块 '<module>' 需要 <plugins>，但它没有安装或没有启用；该模块未加载。"
   api_version:
     unreadable: "\\<缺失>"
-    invalid: "模块 '<module>' 未声明有效的 api-version（读到的值：<read>）；UltiTools-API <framework_version> 要求模块声明 <min_level:'0'> 或更高的整数；拒绝加载。请安装针对当前 UltiTools-API 重新构建的模块。"
-    too_low: "模块 '<module>' 声明的 api-version 为 <level:'0'>，低于 UltiTools-API <framework_version> 要求的最低级别 <min_level:'0'>；拒绝加载。请安装针对当前 UltiTools-API 重新构建的模块；仅修改 api-version 无法使旧模块兼容。"
+    invalid: "模块 '<module>' 未声明有效的 api-version（读到的值：<read>）；UltiTools-API <framework_version> 要求模块声明 <min_level:'0'> 或更高的整数；拒绝加载。"
+    too_low: "模块 '<module>' 声明的 api-version 为 <level:'0'>，低于 UltiTools-API <framework_version> 要求的最低级别 <min_level:'0'>；拒绝加载。"
   bootstrap:
     failed: "模块 '<module>' 在本次启动的引导阶段失败，未加载；原因见前面的引导错误。"
 reload:

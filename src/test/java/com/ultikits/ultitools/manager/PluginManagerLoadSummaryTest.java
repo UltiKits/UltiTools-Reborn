@@ -255,7 +255,8 @@ class PluginManagerLoadSummaryTest {
 
         assertThat(severeNaming("library-1.0.jar")).isTrue();
         assertThat(logs).anyMatch(record -> Level.SEVERE.equals(record.getLevel())
-                && String.valueOf(record.getMessage()).contains("Security validation failed for jar: broken.jar"));
+                && String.valueOf(record.getMessage()).startsWith("[ULTI-6005] What happened: ")
+                && String.valueOf(record.getMessage()).contains("broken.jar"));
         assertThat(lines(SUMMARY_PREFIX)).containsExactly("[UltiTools-API] Succeeded loaded 1, Failed 2.");
     }
 

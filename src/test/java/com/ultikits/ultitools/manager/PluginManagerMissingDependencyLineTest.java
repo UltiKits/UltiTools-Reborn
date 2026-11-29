@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,13 +33,14 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import com.ultikits.testfixtures.dependmissing.AbsentEconomyApi;
 import com.ultikits.testfixtures.dependmissing.EconomyDependentModule;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * #554: a module that cannot load because a plugin in its {@code depend:} list is not installed or
- * not enabled gets one line naming the module and the missing plugin, without a raw class-not-found
- * trace. With every {@code depend:} plugin present, the existing message and trace are unchanged.
+ * not enabled gets one record naming the module and the missing plugin, without a raw class-not-found
+ * trace. With every {@code depend:} plugin present, the initialization diagnostic retains the trace.
  * <p>
  * Drives the real {@code PluginManager#register(Class)} path with a module jar whose main class
  * cannot be resolved because a type from its required plugin is absent -- the shape UltiEconomy
@@ -166,7 +168,7 @@ class PluginManagerMissingDependencyLineTest {
         List<LogRecord> warnings = warningsAndAbove();
         assertThat(warnings).hasSize(1);
         LogRecord line = warnings.get(0);
-        assertThat(line.getMessage()).contains(MODULE_NAME).contains(REQUIRED_PLUGIN);
+        assertDiagnostic(line.getMessage(), ErrorCode.PLUGIN_DEPENDENCY_ERROR, MODULE_NAME, REQUIRED_PLUGIN);
         assertThat(line.getThrown()).isNull();
         assertThat(line.getMessage()).doesNotContain("Cannot initialize plugin");
     }
@@ -186,8 +188,8 @@ class PluginManagerMissingDependencyLineTest {
     }
 
     @Test
-    @DisplayName("every required plugin present and enabled: the existing message and trace, unchanged")
-    void presentRequiredPluginKeepsTheExistingMessageAndTrace() throws Exception {
+    @DisplayName("every required plugin present and enabled: initialization diagnostic and original trace")
+    void presentRequiredPluginReportsTheInitializationFailureWithTrace() throws Exception {
         MockBukkit.createMockPlugin(REQUIRED_PLUGIN);
         Class<? extends UltiToolsPlugin> moduleClass = moduleClassRequiring(REQUIRED_PLUGIN);
 
@@ -195,8 +197,9 @@ class PluginManagerMissingDependencyLineTest {
 
         List<LogRecord> warnings = warningsAndAbove();
         assertThat(warnings).hasSize(1);
-        assertThat(warnings.get(0).getMessage())
-                .startsWith("[UltiTools-API] Cannot initialize plugin for " + EconomyDependentModule.class.getName());
+        assertDiagnostic(warnings.get(0).getMessage(), ErrorCode.PLUGIN_LOAD_FAILED,
+                "Cannot initialize plugin for " + EconomyDependentModule.class.getName(),
+                AbsentEconomyApi.class.getName().replace('.', '/'));
         assertThat(warnings.get(0).getThrown()).isInstanceOf(NoClassDefFoundError.class);
     }
 }

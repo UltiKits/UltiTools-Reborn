@@ -10,6 +10,8 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.PluginYmlReader;
@@ -50,10 +52,13 @@ final class ModuleBootstraps {
                 admission.markBootstrapFailed(module.getKey(), cause);
                 failures.put(module.getKey(), cause);
                 // Early output stays English; translated discovery diagnostics follow during enable.
-                logFailure(logger, String.format("[UltiTools] Module '%s' failed in its bootstrap phase (%s): "
-                        + "%s -- the module is not loaded at this start. Update rollback is checked during enable; "
-                        + "check the enable log before changing any module JARs.",
-                        module.getKey().getFileName(), bootstrapper, describe(cause)), cause);
+                Diagnostic specific = Diagnostic.findIn(cause).orElse(null);
+                String details = specific == null ? describe(cause) : specific.whatHappened();
+                ErrorCode code = specific == null ? ErrorCode.MODULE_BOOTSTRAP_FAILED : specific.code();
+                logFailure(logger, new Diagnostic(code, "Module '" + module.getKey().getFileName()
+                        + "' failed in its bootstrap phase (" + bootstrapper + "): " + details
+                        + " -- the module is not loaded at this start. Update rollback is checked during enable.")
+                        .render(), cause);
             }
         }
         return new Run(failures, attempted);
@@ -69,7 +74,9 @@ final class ModuleBootstraps {
             Class<?> type = Class.forName(className, true, loader);
             requireOwnSource(type, jar);
             if (!ModuleBootstrap.class.isAssignableFrom(type)) {
-                throw new IllegalStateException("bootstrapper does not implement ModuleBootstrap");
+                throw new IllegalStateException(new Diagnostic(ErrorCode.MODULE_BOOTSTRAPPER_TYPE_INVALID,
+                        "JAR '" + jar.getFileName() + "' declares bootstrapper: '" + className
+                                + "', which does not implement ModuleBootstrap.").render());
             }
             ModuleBootstrap hook = construct(type);
             ModuleContributions contributions = new ModuleContributions(moduleName(jar, metadata), jar);
@@ -148,7 +155,9 @@ final class ModuleBootstraps {
         if (source == null || source.getLocation() == null
                 || !CodeSourceLocations.toFile(source.getLocation()).getCanonicalFile()
                         .equals(jar.toFile().getCanonicalFile())) {
-            throw new IllegalStateException("bootstrapper class is not in this module's JAR");
+            throw new IllegalStateException(new Diagnostic(ErrorCode.MODULE_BOOTSTRAPPER_CLASS_FOREIGN,
+                    "JAR '" + jar.getFileName() + "' declares bootstrapper: '" + type.getName()
+                            + "', but the class is not in this module's JAR.").render());
         }
     }
 
