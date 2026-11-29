@@ -35,6 +35,7 @@ import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
 @ExtendWith(MockBukkitHelper.ServerStateExtension.class)
 class ServerOnlyLifecycleStepsTest {
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The assertions run inside withFramework while enabled.
     void testBootSkipsMetricsAndConsoleMirror(@TempDir Path root) throws Exception {
         try (var metrics = mockConstruction(Metrics.class)) {
             withFramework(root, true, framework -> assertAll(
@@ -45,17 +46,24 @@ class ServerOnlyLifecycleStepsTest {
     }
 
     @Test
-    void paperModeStartsMetricsAndStopsItsThreadOnDisable(@TempDir Path root) throws Exception {
-        List<Thread> before = metricsThreads();
-        var started = new AtomicReference<Thread>();
-        withFramework(root, false, framework -> {
-            List<Thread> created = metricsThreads().stream().filter(thread -> !before.contains(thread)).toList();
-            assertThat(created).as("bStats must really start before disable").hasSize(1);
-            started.set(created.getFirst());
-        });
-        Thread thread = started.get();
-        assertThat(thread.join(Duration.ofSeconds(3)))
-                .as("the bStats-Metrics thread created by this enable must exit after disable").isTrue();
+    void paperModeStartsMetricsAndStopsItsThreadOnEveryDisable(@TempDir Path root) throws Exception {
+        // Two enable/disable cycles in one JVM: each cycle's bStats thread must be gone after its disable,
+        // so repeated enables (tests, reloads) never accumulate scheduler threads.
+        for (int cycle = 1; cycle <= 2; cycle++) {
+            List<Thread> before = metricsThreads();
+            var started = new AtomicReference<Thread>();
+            withFramework(Files.createDirectory(root.resolve("cycle-" + cycle)), false, framework -> {
+                List<Thread> created = metricsThreads().stream().filter(thread -> !before.contains(thread)).toList();
+                assertThat(created).as("bStats must really start before disable").hasSize(1);
+                started.set(created.getFirst());
+            });
+            Thread thread = started.get();
+            assertThat(thread.join(Duration.ofSeconds(3)))
+                    .as("the bStats-Metrics thread created by enable %d must exit after its disable", cycle).isTrue();
+            assertThat(metricsThreads()).as("no bStats-Metrics thread survives disable %d", cycle).doesNotContain(thread);
+        }
+        assertThat(metricsThreads().stream().filter(Thread::isAlive).count())
+                .as("no bStats-Metrics thread from either cycle is still alive").isZero();
     }
 
     private static List<Thread> metricsThreads() {

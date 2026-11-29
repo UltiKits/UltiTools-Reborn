@@ -145,6 +145,8 @@ public class UltiTools extends JavaPlugin {
     private DependenceManagers dependenceManagers;
     private URLClassLoader ultiToolsClassLoader;
     private final BootstrapResult bootstrap;
+    /** The bStats instance started by this enable; shut down on disable so its scheduler thread ends. */
+    private @Nullable Metrics metrics;
     /**
      * The module update and removal transactions of this start (#505): applied before the module
      * class loader is built, decided after the modules load.
@@ -179,7 +181,6 @@ public class UltiTools extends JavaPlugin {
     private ServerPropertiesManager serverPropertiesManager;
     @Getter
     private UpdateManager updateManager;
-    private @Nullable Metrics metrics;
     @Getter
     private EventBus eventBus;
     @Getter
