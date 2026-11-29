@@ -171,7 +171,155 @@ public enum ErrorCode {
                     + "existing owner to use its established responder."),
     WEBSOCKET_RESPONDER_TIMEOUT(7005, "Panel responder did not complete within its timeout",
             "Make the responder's completion stage settle on every path and move or bound slow work so it can "
-                    + "complete within the request deadline.");
+                    + "complete within the request deadline."),
+
+    // Added in 7.1; appended so existing enum ordinals do not change.
+
+    // IoC and bean assembly (2xxx)
+    BEAN_NAME_UNDETERMINED(2008, "Bean name could not be determined",
+            "Register a named concrete class, or give the class a nonblank component or service "
+                    + "name before registering it."),
+    BEAN_POST_CONSTRUCT_FAILED(2009, "Bean initialization callback failed",
+            "Use a no-argument @PostConstruct method and fix the underlying exception in the named "
+                    + "callback."),
+    BEAN_FACTORY_METHOD_FAILED(2010, "Bean factory method failed",
+            "Use a no-argument @Bean method that returns a non-null instance, and fix the exception "
+                    + "in that factory method or its returned bean."),
+    BEAN_CONFIGURATION_CREATION_FAILED(2011, "Bean configuration class could not be assembled",
+            "Give the @Configuration class an accessible no-argument constructor if the scanner "
+                    + "constructs it directly, and fix the cause shown for that class."),
+    BEAN_AUTOWIRE_FIELD_INACCESSIBLE(2012, "Autowired field could not be assigned",
+            "Declare the named @Autowired field as a writable instance field on the managed class "
+                    + "instead of relying on reflective writes to a non-writable field."),
+
+    // Command declaration (4xxx)
+    COMMAND_EXECUTOR_ANNOTATION_MISSING(4009, "Command executor declaration is missing",
+            "Pass a non-null command executor whose class declares @CmdExecutor with at least one "
+                    + "usable label."),
+    COMMAND_LABELS_MISSING(4010, "Command has no usable labels",
+            "Declare at least one nonblank root label or alias in the command declaration."),
+    COMMAND_MAPPING_DUPLICATE_PATH(4011, "Multiple command mappings claim one executable path",
+            "Give the conflicting @CmdMapping methods distinct executable paths, including when a "
+                    + "trailing greedy parameter receives no input."),
+    COMMAND_PARAMETER_BINDING_MISMATCH(4012, "Command format and method parameters disagree",
+            "Match every format placeholder to a method parameter with the same @CmdParam name, and "
+                    + "remove parameter bindings absent from the format."),
+    COMMAND_GREEDY_POSITION_INVALID(4013, "Greedy command parameter is not last",
+            "Move the <name...> placeholder to the end of the @CmdMapping format, or use a "
+                    + "non-greedy argument before later nodes."),
+    COMMAND_GREEDY_TYPE_INVALID(4014, "Greedy command parameter has an unsupported type",
+            "Bind the greedy placeholder to String or an array with a supported element type, or "
+                    + "remove the ellipsis for a single value."),
+    COMMAND_ARGUMENT_TYPE_UNMAPPED(4015, "Command parameter has no argument mapping",
+            "Use a supported command parameter type, or register a type parser for the custom type "
+                    + "before compiling the command."),
+    COMMAND_MAPPING_NODE_CONFLICT(4016, "Command mappings define conflicting sibling nodes",
+            "Give the competing paths different literal prefixes, or use one consistent parameter "
+                    + "name and type at their shared position."),
+    COMMAND_LABEL_ALREADY_OWNED(4017, "Command label is already owned",
+            "Rename the conflicting command label or alias to a name not used by another UltiTools "
+                    + "owner."),
+    COMMAND_TARGET_COMPOSITION_INVALID(4018, "Command sender declarations conflict",
+            "Remove the conflicting method-level @CmdTarget, or make the executor's sender scope "
+                    + "broad enough for every mapping and narrow individual methods as needed."),
+
+    // Configuration binding (5xxx)
+    CONFIG_CONVERTER_DUPLICATE(5005, "More than one config converter is registered for a type",
+            "Keep one converter registration per declared type in the module, removing the "
+                    + "duplicate class or explicit registration."),
+    CONFIG_CONVERTER_DECLARATION_INVALID(5006, "Discovered config converter could not be constructed",
+            "Make the annotated class implement ConfigConverter and supply a public no-argument "
+                    + "constructor that succeeds."),
+    CONFIG_CONVERTER_MISSING(5007, "No converter covers a declared config field type",
+            "Register a converter for the missing type with @ConfigConverterFor in the module's "
+                    + "scan packages, or use a supported plain-data field type."),
+    CONFIG_DEFAULT_CONVERSION_FAILED(5008, "Declared config default cannot be converted",
+            "Correct the named field's declared default and make its converter read the same "
+                    + "plain-data shape that it writes."),
+    CONFIG_VALUE_SERIALIZATION_FAILED(5009, "Configuration field could not be converted to plain data",
+            "Correct the named field value or its converter so toPlain produces YAML-compatible "
+                    + "data for that field type."),
+    CONFIG_MERGED_VALUE_CONVERSION_FAILED(5010, "Merged configuration value could not be bound",
+            "Check the named file and key, then align the stored value and declared defaults with "
+                    + "the shape expected by the field's converter."),
+    CONFIG_UPDATE_VALUES_REFUSED(5011, "Proposed values could not be bound to configuration fields",
+            "Correct the reported keys and values to match the entity's declared paths and types, "
+                    + "then retry the edit."),
+    CONFIG_EDIT_REQUIRES_RELOAD(5012, "Configuration cannot be edited until it loads successfully",
+            "Restore a readable and valid copy of the named file, reload it successfully, and only "
+                    + "then retry the edit."),
+    CONFIG_ENTITY_NOT_INITIALIZED(5013, "Configuration entity is not initialized",
+            "Obtain the registered configuration entity from the owning module after initialization "
+                    + "instead of calling save or reload on an uninitialized instance."),
+    CONFIG_OPERATION_WRONG_THREAD(5014, "Configuration operation requires the server thread",
+            "Move the configuration operation to the server thread; keep unrelated background work "
+                    + "off that thread."),
+    CONFIG_ENTRY_UNDECLARED(5015, "Configuration entry is not declared",
+            "Use the exact @ConfigEntry path, or the field name if there is no explicit path, on "
+                    + "the registered entity."),
+    CONFIG_MAP_ENTRY_INVALID(5016, "Configuration map edit has an invalid target or key",
+            "Target a declared Map configuration entry and pass the intended presence and a "
+                    + "non-null, representable map key."),
+    CONFIG_WRITE_ENTRIES_MISSING(5017, "Configuration write names no entries",
+            "Pass at least one declared @ConfigEntry path when requesting an explicit entry write."),
+    CONFIG_ENTITY_PATH_UNREGISTERED(5018, "No configuration entity matches the requested path",
+            "Use the registered module-relative @ConfigEntity path and ensure its entity is "
+                    + "registered before requesting an update or save."),
+    CONFIG_ENTITY_TYPE_MISMATCH(5019, "Registered configuration entity has a different type",
+            "Pass the configuration entity class registered for the requested path, or correct the "
+                    + "path to match the requested class."),
+    CONFIG_ENTITY_PATH_AMBIGUOUS(5020, "Configuration path matches several modules",
+            "Address the configuration through its owning module instead of using a path-only "
+                    + "update when several modules declare the same path."),
+
+    // Module loading (6xxx)
+    MODULE_JAR_INVALID(6005, "Module JAR failed validation",
+            "Rebuild a valid module JAR within the documented archive limits and replace the "
+                    + "invalid copy before restarting."),
+    MODULE_DESCRIPTOR_MAIN_MISSING(6006, "Module descriptor has no readable main declaration",
+            "Package a readable plugin.yml at the JAR root with main set to the fully qualified "
+                    + "name of the module's own entry class."),
+    MODULE_API_LEVEL_INVALID(6007, "Module descriptor has no valid API level",
+            "Set api-version in the packaged module plugin.yml to the integer UltiTools API level "
+                    + "the module targets, then rebuild the JAR."),
+    MODULE_API_LEVEL_TOO_LOW(6008, "Module API level is below the loading minimum",
+            "Install a compatible module build or migrate and rebuild the module against a "
+                    + "supported API; changing only api-version does not repair binary compatibility."),
+    MODULE_MAIN_TYPE_INVALID(6009, "Module main class is not a concrete UltiToolsPlugin",
+            "Point main in the module plugin.yml to a concrete subclass of UltiToolsPlugin packaged "
+                    + "in that module's JAR."),
+    MODULE_MAIN_CLASS_FOREIGN(6010, "Module main class resolves from another JAR",
+            "Package the module's own uniquely named entry class and point main to it; remove any "
+                    + "conflicting obsolete JAR before restarting."),
+    MODULE_API_LINKAGE_MISMATCH(6011, "Module main class does not link to the running UltiTools API",
+            "Install a build compatible with the running UltiTools API or migrate and recompile the "
+                    + "module against that API; do not only edit the descriptor."),
+    MODULE_MAIN_CLASS_UNLOADABLE(6012, "Declared module main class could not be loaded",
+            "Check that main matches the class packaged in the JAR and make every required runtime "
+                    + "dependency available; use the reported cause to identify the missing or incompatible "
+                    + "class."),
+    MODULE_BOOTSTRAP_FAILED(6013, "Module bootstrap failed",
+            "Read the first bootstrap failure for the named module, correct the bootstrapper "
+                    + "declaration or its failing code, and restart with the compatible rebuilt JAR."),
+    MODULE_BOOTSTRAPPER_TYPE_INVALID(6014, "Declared bootstrapper does not implement ModuleBootstrap",
+            "Point bootstrapper to a concrete module class that implements ModuleBootstrap, or omit "
+                    + "the entry if the module has no early bootstrap hook."),
+    MODULE_BOOTSTRAPPER_CLASS_FOREIGN(6015, "Bootstrapper class is not from its declaring module JAR",
+            "Package the bootstrapper in its own module JAR under a unique class name and set "
+                    + "bootstrapper to that class in plugin.yml."),
+    MODULE_JAR_ENTITY_SCAN_FAILED(6016, "Module archive could not be scanned for entities",
+            "Check the named JAR and the first scan cause, then replace an unreadable archive or "
+                    + "supply the dependency required by the entity classes."),
+    MODULE_CLASSES_SKIPPED(6017, "Module classes were skipped during scanning",
+            "Read the named skipped classes and their first causes, supply the missing dependencies "
+                    + "or rebuild against the running API, and restart to scan the corrected JAR."),
+    MODULE_LEGACY_LOAD_ORDER_ACTIVE(6018, "Legacy module order bypasses dependency resolution",
+            "Remove -Dultitools.useLegacyPluginLoading=true from the server launch options and "
+                    + "correct any dependency errors reported on the next start."),
+    MODULE_DEPENDENCY_CLASS_UNAVAILABLE(6019, "Class is not available to modules",
+            "Make the required class available at runtime; if a server plugin provides it, install "
+                    + "the plugin and declare it in the module plugin.yml under depend or softdepend as "
+                    + "appropriate.");
 
     private final int code;
     private final String defaultMessage;
