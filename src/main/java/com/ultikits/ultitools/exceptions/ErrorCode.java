@@ -15,8 +15,8 @@ public enum ErrorCode {
             "Read the exception's cause and the first failing operation, then correct that operation rather "
                     + "than handling this catch-all code as a diagnosis."),
     INVALID_ARGUMENT(1001, "Invalid argument",
-            "Use a supported UUID collection for @PlayerCache and implement PlayerCacheSaver if "
-                    + "saveBeforeRemove is true."),
+            "Correct the argument or declaration named in the message to meet the operation's "
+                    + "requirements."),
     NULL_POINTER(1002, "Null pointer",
             "Find the named null value, supply it before calling the operation, or handle its absence at the "
                     + "lookup boundary."),
@@ -82,8 +82,9 @@ public enum ErrorCode {
             "Fix or propagate the nested failure; if the work should commit independently, put it in an "
                     + "intentional REQUIRES_NEW transaction boundary."),
     ENTITY_NOT_OWNED(3010, "Entity is not owned by the requesting plugin",
-            "Register and request the entity through its owning module's data scope, or connect the owning "
-                    + "external plugin with UltiToolsAPI.connect before requesting its operator."),
+            "Use the owning module's exposed service or the EventBus for cross-module access. "
+                    + "Request data operators only for entities registered to your own module or external "
+                    + "plugin; an external plugin must connect through UltiToolsAPI.connect first."),
 
     // ===== Command Errors (4000-4999) =====
     COMMAND_ERROR(4000, "Command error",
@@ -102,11 +103,14 @@ public enum ErrorCode {
             "Supply an argument in the expected format, or fix the parameter type or parser if the command's "
                     + "declared syntax is incorrect."),
     COMMAND_EXECUTION_FAILED(4005, "Command execution failed",
-            "Find the reload failure in the cause, correct the identified module or configuration problem, "
-                    + "and run the reload command again."),
+            "Use the message and any underlying cause to identify what failed in the command's own "
+                    + "handler, then correct the reported problem before retrying the command."),
     COMMAND_ANNOTATION_UNENFORCEABLE(4006, "Command annotation cannot be enforced by the validator chain",
-            "Keep CooldownValidator for @CmdCD and UsageLockValidator for @UsageLimit in the effective "
-                    + "validator chain, or remove the unsupported annotation."),
+            "For an @CmdMapping compilation error, use distinct literal prefixes to separate "
+                    + "conflicting formats, use one parameter name and type per shared position, place "
+                    + "<name...> arrays last, and register custom type parsers. For a missing validator, "
+                    + "restore CooldownValidator for @CmdCD or UsageLockValidator for an active @UsageLimit "
+                    + "in the effective validator chain, or remove the unsupported annotation."),
     COMMAND_SUGGEST_KEY_UNKNOWN(4007, "@CmdParam.suggest() references an unknown completer key",
             "Correct the @CmdParam suggestion key or register its completer with TabCompletionManager before "
                     + "command validation."),
@@ -183,6 +187,7 @@ public enum ErrorCode {
      * Gets the recommended corrective action for this error.
      *
      * @return the short repair instruction
+     * @since 7.1.0
      */
     public String getFixText() {
         return fixText;
@@ -192,6 +197,7 @@ public enum ErrorCode {
      * Gets the documentation page path relative to the bundled documentation root.
      *
      * @return the path in the bundle (e.g., "errors/ULTI-3001.md")
+     * @since 7.1.0
      */
     public String getDocumentationPath() {
         return "errors/" + getFormattedCode() + ".md";

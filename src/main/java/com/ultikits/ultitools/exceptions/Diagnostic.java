@@ -23,13 +23,14 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
     }
 
     /**
-     * Renders this occurrence with a path relative to the UltiTools documentation bundle.
+     * Renders this occurrence with the documentation page's location inside the UltiTools-API JAR.
      *
      * @return the three-part diagnostic
      */
     public String render() {
         return "[" + code.getFormattedCode() + "] What happened: " + whatHappened
                 + "\nHow to fix: " + code.getFixText()
-                + "\nWhere to read: " + code.getDocumentationPath();
+                + "\nWhere to read: META-INF/ultitools-docs/" + code.getDocumentationPath()
+                + " in the UltiTools-API JAR";
     }
 }
