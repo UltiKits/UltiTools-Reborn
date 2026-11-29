@@ -4,10 +4,10 @@ package com.ultikits.ultitools.testkit.server;
 enum ServerDiagnostic {
     EULA("001", "Read https://aka.ms/MinecraftEULA. If you agree, set ultitools.test.acceptMojangEula=true"
             + " or ULTITOOLS_ACCEPT_MOJANG_EULA=true."),
-    CONFIGURATION("002", "Use positive startup and shutdown timeouts and set ultitools.test.paperContact to a public HTTP(S) contact URL."),
+    CONFIGURATION("002", "Use positive integer timeouts and set ultitools.test.paperContact to a public HTTP(S) contact URL."),
     ARTIFACT("003", "Run mvn verify with Failsafe and a provided UltiTools-API dependency. If needed,"
             + " pass the exact built module JAR via ultitools.test.moduleJar."),
-    DOWNLOAD("004", "Check access to Paper Fill and write access to the Paper cache, then retry."),
+    DOWNLOAD("004", "Check the named cache lock, cache permissions, or access to Paper Fill and Mojang. Read bundle.log if named, then retry."),
     CHECKSUM("005", "Retry the Paper download. Do not run an unverified JAR; if it persists, check the Paper download service."),
     SERVER_IO("006", "Check Java and write access to the test run directory. Inspect console.log if the server was launched."),
     START_TIMEOUT("007", "Inspect console.log for startup errors or slow library resolution; increase startupTimeoutSeconds if needed."),

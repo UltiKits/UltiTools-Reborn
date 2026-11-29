@@ -3,13 +3,20 @@ package com.ultikits.ultitools.testkit.server;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,8 +25,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Flow;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
@@ -27,11 +36,17 @@ import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.WRITE;
+import static java.util.concurrent.TimeUnit.NANOSECONDS;
+import static java.util.concurrent.TimeUnit.SECONDS;
 
 /** Resolves the exact framework target and only publishes a cache entry after verifying its bytes. */
 final class PaperDownload {
     static final String CONTACT_PROPERTY = "ultitools.test.paperContact";
     static final String DEFAULT_CONTACT = "https://dev.ultikits.com/";
+    private static final String IDLE_TIMEOUT = "ultitools.test.paperDownloadIdleTimeoutSeconds";
+    private static final String LOCK_TIMEOUT = "ultitools.test.paperCacheLockTimeoutSeconds";
+    private static final String BUNDLE_TIMEOUT = "ultitools.test.paperBundleTimeoutSeconds";
+    private static final long LOCK_POLL_NANOS = Duration.ofMillis(50).toNanos();
     private static final URI FILL = URI.create("https://fill.papermc.io");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-fA-F]{64}");
     private static final ReentrantLock JVM_CACHE_LOCK = new ReentrantLock();
@@ -56,21 +71,25 @@ final class PaperDownload {
     }
 
     Path resolve() {
-        Path entry = cacheDirectory.resolve(PaperTarget.VERSION).resolve(Integer.toString(PaperTarget.BUILD));
+        Path entry = cacheDirectory.resolve(PaperTarget.VERSION).resolve(Integer.toString(PaperTarget.BUILD)).toAbsolutePath();
         Path jar = entry.resolve("paper.jar");
         Path checksum = entry.resolve("paper.sha256");
+        Path lockPath = entry.resolve("download.lock");
+        int lockSeconds = positiveSeconds(LOCK_TIMEOUT, 600);
         try {
             Files.createDirectories(entry);
-            JVM_CACHE_LOCK.lockInterruptibly();
-            try (var channel = FileChannel.open(entry.resolve("download.lock"), CREATE, WRITE);
-                 var lock = channel.lock()) {
-                if (Files.isRegularFile(jar) && Files.isRegularFile(checksum)) {
-                    String expected = Files.readString(checksum).strip();
-                    if (SHA256.matcher(expected).matches() && sha256(jar).equalsIgnoreCase(expected)) {
-                        return jar;
-                    }
+            long deadline = System.nanoTime() + SECONDS.toNanos(lockSeconds);
+            if (!JVM_CACHE_LOCK.tryLock(lockSeconds, SECONDS)) {
+                throw lockTimeout(lockPath);
+            }
+            try (var channel = FileChannel.open(lockPath, CREATE, WRITE);
+                 var lock = awaitFileLock(channel, lockPath, deadline)) {
+                String expected = Files.isRegularFile(checksum) ? Files.readString(checksum).strip() : "";
+                if (!SHA256.matcher(expected).matches() || !Files.isRegularFile(jar)
+                        || !sha256(jar).equalsIgnoreCase(expected)) {
+                    expected = fetch(entry, jar, checksum);
                 }
-                fetch(entry, jar, checksum);
+                prepareBundle(jar, expected);
                 return jar;
             } finally {
                 JVM_CACHE_LOCK.unlock();
@@ -84,13 +103,78 @@ final class PaperDownload {
         }
     }
 
-    private void fetch(Path entry, Path jar, Path checksum) throws IOException, InterruptedException {
+    private static FileLock awaitFileLock(FileChannel channel, Path lockPath, long deadline)
+            throws IOException, InterruptedException {
+        for (long remaining; (remaining = deadline - System.nanoTime()) > 0;) {
+            try {
+                FileLock lock = channel.tryLock();
+                if (lock != null) {
+                    return lock;
+                }
+            } catch (OverlappingFileLockException busy) {
+                // Another channel in this JVM holds the same lock.
+            }
+            NANOSECONDS.sleep(Math.min(remaining, LOCK_POLL_NANOS));
+        }
+        throw lockTimeout(lockPath);
+    }
+
+    private static IOException lockTimeout(Path lockPath) {
+        return new IOException("Timed out waiting for Paper cache lock " + lockPath + " (" + LOCK_TIMEOUT + ").");
+    }
+
+    static Path bundleDirectory(Path launcher) {
+        return launcher.toAbsolutePath().resolveSibling("bundle");
+    }
+
+    private static void prepareBundle(Path launcher, String expected) throws IOException, InterruptedException {
+        Path marker = launcher.resolveSibling("bundle.ready");
+        if (Files.isRegularFile(marker) && Files.readString(marker).equals(expected)) {
+            return;
+        }
+        int seconds = positiveSeconds(BUNDLE_TIMEOUT, 180);
+        Path log = launcher.resolveSibling("bundle.log");
+        var builder = new ProcessBuilder(RealServer.javaCommand("-DbundlerRepoDir=" + bundleDirectory(launcher),
+                "-Dpaperclip.patchonly=true", "-jar", launcher.toString()));
+        builder.directory(launcher.getParent().toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
+        var process = builder.start();
+        try {
+            if (!process.waitFor(seconds, SECONDS)) {
+                throw new IOException("Paperclip bundle preparation timed out after " + seconds + " s ("
+                        + BUNDLE_TIMEOUT + "). See " + log + ".");
+            }
+            if (process.exitValue() != 0) {
+                throw new IOException("Paperclip bundle preparation exited with code " + process.exitValue()
+                        + ". See " + log + ".");
+            }
+            Files.writeString(marker, expected);
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly().waitFor(5, SECONDS);
+            }
+        }
+    }
+
+    private static int positiveSeconds(String property, int fallback) {
+        try {
+            int value = Integer.parseInt(System.getProperty(property, Integer.toString(fallback)));
+            if (value > 0) {
+                return value;
+            }
+        } catch (NumberFormatException invalid) {
+            // Use the kit's configuration diagnostic for malformed or nonpositive values.
+        }
+        throw ServerDiagnostic.CONFIGURATION.failure(property + " must be a positive integer number of seconds.");
+    }
+
+    private String fetch(Path entry, Path jar, Path checksum) throws IOException, InterruptedException {
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
                 .followRedirects(HttpClient.Redirect.NORMAL).build()) {
             URI metadata = fill.resolve("/v3/projects/paper/versions/" + PaperTarget.VERSION + "/builds/" + PaperTarget.BUILD);
-            var response = client.send(request(metadata, Duration.ofSeconds(30)), HttpResponse.BodyHandlers.ofString());
-            requireSuccess(response);
-            FillBuild build = JSON.fromJson(response.body(), FillBuild.class);
+            Duration idle = Duration.ofSeconds(positiveSeconds(IDLE_TIMEOUT, 30));
+            var json = new ByteArrayOutputStream();
+            transfer(client, metadata, idle, json);
+            FillBuild build = JSON.fromJson(json.toString(StandardCharsets.UTF_8), FillBuild.class);
             FillArtifact artifact = build == null || build.id() == null || build.id() != PaperTarget.BUILD
                     || build.downloads() == null ? null : build.downloads().get("server:default");
             if (artifact == null || artifact.checksums() == null || artifact.checksums().sha256() == null
@@ -104,10 +188,9 @@ final class PaperDownload {
             String expected = artifact.checksums().sha256().toLowerCase(Locale.ROOT);
             Path temporary = Files.createTempFile(entry, "paper-", ".part");
             try {
-                // Discard error bodies rather than treating an HTTP error page as a JAR.
-                var jarResponse = client.send(request(download, Duration.ofMinutes(3)), info -> info.statusCode() == 200
-                        ? HttpResponse.BodySubscribers.ofFile(temporary) : HttpResponse.BodySubscribers.replacing(temporary));
-                requireSuccess(jarResponse);
+                try (var out = Files.newOutputStream(temporary)) {
+                    transfer(client, download, idle, out);
+                }
                 String actual = sha256(temporary);
                 if (!actual.equals(expected)) {
                     throw ServerDiagnostic.CHECKSUM.failure("Paper " + PaperTarget.VERSION + " build " + PaperTarget.BUILD
@@ -120,6 +203,7 @@ final class PaperDownload {
                     Files.move(temporary, jar, REPLACE_EXISTING);
                 }
                 Files.writeString(checksum, expected + "\n");
+                return expected;
             } finally {
                 Files.deleteIfExists(temporary);
             }
@@ -140,13 +224,22 @@ final class PaperDownload {
         }
     }
 
-    private HttpRequest request(URI uri, Duration timeout) {
-        return HttpRequest.newBuilder(uri).header("User-Agent", userAgent).timeout(timeout).GET().build();
-    }
-
-    private static void requireSuccess(HttpResponse<?> response) throws IOException {
-        if (response.statusCode() != 200) {
-            throw new IOException("HTTP " + response.statusCode() + " for " + response.uri());
+    private void transfer(HttpClient client, URI uri, Duration idle, OutputStream output)
+            throws IOException, InterruptedException {
+        // With ofPublisher the request timer ends at the headers; the body has its own idle budget.
+        HttpRequest request = HttpRequest.newBuilder(uri).header("User-Agent", userAgent).timeout(idle).GET().build();
+        HttpResponse<Flow.Publisher<List<ByteBuffer>>> response;
+        try {
+            response = client.send(request, HttpResponse.BodyHandlers.ofPublisher());
+        } catch (HttpTimeoutException timeout) {
+            throw PaperBody.idleTimeout(uri, idle, timeout);
+        }
+        try (var body = new PaperBody()) {
+            response.body().subscribe(body);
+            if (response.statusCode() != 200) {
+                throw new IOException("HTTP " + response.statusCode() + " for " + response.uri());
+            }
+            body.copyTo(Channels.newChannel(output), response.uri(), idle);
         }
     }
 

@@ -11,7 +11,11 @@ import java.util.List;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static java.nio.file.StandardOpenOption.WRITE;
 
-/** A handle to the headless Paper instance owned by {@link UltiToolsServerTest}. */
+/**
+ * A handle to the headless Paper instance owned by {@link UltiToolsServerTest}.
+ * The Paperclip bundle is shared across runs, but the server directory and framework runtime libraries
+ * are not. Even with a warm bundle, the server must reach Paper's configured Maven Central mirror.
+ */
 @ApiStatus.Experimental
 public final class RealServer {
     private final Path directory;
@@ -37,7 +41,8 @@ public final class RealServer {
         }
         Path log = directory.resolve("console.log");
         var builder = new ProcessBuilder(javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
-                "-Dterminal.ansi=false", "-jar", paper.toAbsolutePath().toString(), "--nogui"));
+                "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
+                "-jar", paper.toAbsolutePath().toString(), "--nogui"));
         builder.directory(directory.toFile());
         return new RealServer(directory, log, ServerProcess.start(builder, log, timeout));
     }

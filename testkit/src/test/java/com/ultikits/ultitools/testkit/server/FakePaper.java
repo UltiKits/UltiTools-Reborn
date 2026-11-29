@@ -6,12 +6,29 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
+import static java.nio.file.StandardOpenOption.APPEND;
+import static java.nio.file.StandardOpenOption.CREATE;
+
 /** A standalone Java executable jar; no server, Bukkit, or network dependencies. */
 public final class FakePaper {
     private FakePaper() {
     }
 
     public static void main(String[] args) throws Exception {
+        boolean patchOnly = Boolean.getBoolean("paperclip.patchonly");
+        Path bundle = Path.of(System.getProperty("bundlerRepoDir", ""));
+        Files.createDirectories(bundle);
+        Path bundledJar = bundle.resolve("fixture-bundled.jar");
+        boolean needsBundle = Files.notExists(bundledJar);
+        if (patchOnly || needsBundle) {
+            Files.writeString(bundle.resolve("bundle-steps.txt"), patchOnly ? "patch-only\n" : "server\n", CREATE, APPEND);
+        }
+        if (needsBundle) {
+            Files.createFile(bundledJar);
+        }
+        if (patchOnly) {
+            return;
+        }
         Files.writeString(Path.of("paper.pid"), Long.toString(ProcessHandle.current().pid()));
         if (!Boolean.getBoolean("com.mojang.eula.agree") || !Arrays.equals(args, new String[]{"--nogui"})) {
             throw new IllegalStateException("Unexpected server launch arguments");
