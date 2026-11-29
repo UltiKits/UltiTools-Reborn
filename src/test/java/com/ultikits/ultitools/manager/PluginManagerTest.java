@@ -674,7 +674,7 @@ class PluginManagerTest {
         }
 
         @Override public boolean registerSelf() { return true; }
-        @Override protected void onUnregister() { }
+        @Override protected void onUnregister() { /* This fixture never registers resources. */ }
     }
 
     public static class TypedConstructorRefusalModule extends UltiToolsPlugin {
@@ -690,7 +690,7 @@ class PluginManagerTest {
         }
 
         @Override public boolean registerSelf() { return true; }
-        @Override protected void onUnregister() { }
+        @Override protected void onUnregister() { /* This fixture never registers resources. */ }
     }
 
     @com.ultikits.ultitools.annotations.UltiToolsModule(scanBasePackages = "fixture.contextentry")

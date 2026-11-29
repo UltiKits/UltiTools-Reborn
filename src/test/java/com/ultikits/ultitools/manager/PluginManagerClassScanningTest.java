@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
+import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -180,13 +181,22 @@ class PluginManagerClassScanningTest {
     @DisplayName("plan 17-30: 声明的 main: 类加载失败时应明确拒绝加载，而不是静默跳过")
     void shouldRefuseWhenDeclaredMainClassFailsToLoad() throws Exception {
         String brokenMainClassName = "fixture.discovery.BrokenMainClass";
-        File pluginJar = createModuleJar("broken-main-plugin.jar", brokenMainClassName, brokenMainClassName);
+        File pluginJar = createModuleJar("broken-main-plugin.jar", brokenMainClassName);
 
-        assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
-        assertThat(logsNaming(Level.SEVERE, pluginJar.getName())).singleElement().satisfies(record -> {
-            assertThat(record.getThrown()).isInstanceOf(ClassNotFoundException.class);
-            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE, pluginJar.getName(), brokenMainClassName);
-        });
+        try (ModuleClassLoader loader = ModuleClassLoader.create(
+                new URL[]{pluginJar.toURI().toURL()}, getClass().getClassLoader())) {
+            injectUltiToolsClassLoader(loader);
+            assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
+            assertThat(logsNaming(Level.SEVERE, pluginJar.getName())).singleElement().satisfies(record -> {
+                assertThat(record.getThrown()).isExactlyInstanceOf(ClassNotFoundException.class)
+                        .hasCauseInstanceOf(ClassNotFoundException.class);
+                assertDiagnostic(record.getMessage(), ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
+                        pluginJar.getName(), brokenMainClassName);
+                assertThat(record.getMessage()).doesNotContain("ULTI-6019");
+            });
+        } finally {
+            injectUltiToolsClassLoader(null);
+        }
     }
 
     @Test
@@ -427,7 +437,7 @@ class PluginManagerClassScanningTest {
         String main = ConcretePlugin.class.getName();
         String missingType = "fixture.runtime.MissingDependency";
         File jar = createModuleJar("missing-dependency.jar", main);
-        try (var loader = com.ultikits.ultitools.ModuleClassLoader.create(new URL[0], getClass().getClassLoader());
+        try (var loader = ModuleClassLoader.create(new URL[0], getClass().getClassLoader());
                 var classes = mockStatic(ClassLoaderUtils.class)) {
             ClassNotFoundException missing = assertThrows(ClassNotFoundException.class, () -> loader.loadClass(missingType));
             NoClassDefFoundError failure = new NoClassDefFoundError(missingType.replace('.', '/'));

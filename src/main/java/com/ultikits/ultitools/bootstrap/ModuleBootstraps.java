@@ -52,7 +52,7 @@ final class ModuleBootstraps {
                 admission.markBootstrapFailed(module.getKey(), cause);
                 failures.put(module.getKey(), cause);
                 // Early output stays English; translated discovery diagnostics follow during enable.
-                Diagnostic specific = Diagnostic.findIn(cause).orElse(null);
+                Diagnostic specific = Diagnostic.findIn(cause, ErrorCode.MODULE_BOOTSTRAP_FAILED).orElse(null);
                 String details = specific == null ? describe(cause) : specific.whatHappened();
                 ErrorCode code = specific == null ? ErrorCode.MODULE_BOOTSTRAP_FAILED : specific.code();
                 logFailure(logger, new Diagnostic(code, "Module '" + module.getKey().getFileName()

@@ -117,16 +117,16 @@ class FrameworkManagerMessagesTest {
             when(module.getPluginName()).thenReturn("Probe");
             var method = PluginManager.class.getDeclaredMethod("keepRunning", UltiToolsPlugin.class, ReloadReport.class,
                     String.class, Integer.class, Map.class, Set.class, String.class,
-                    com.ultikits.ultitools.exceptions.ErrorCode.class);
+                    ErrorCode.class);
             method.setAccessible(true);
             var report = new ReloadReport();
-            var error = com.ultikits.ultitools.exceptions.ErrorCode.CONFIG_VALIDATION_FAILED;
+            var error = ErrorCode.CONFIG_VALIDATION_FAILED;
             method.invoke(null, module, report, "fixture.Config#cooldown", null, new HashMap<>(), new HashSet<>(), "detail", error);
             assertThat(report.getPartialReasons()).containsExactly(code.equals("en")
                     ? "config-bound @CmdCD Config key 'cooldown' was not updated: detail; the running 0s is kept"
                     : "绑定配置的 @CmdCD Config key 'cooldown' 未更新：detail；继续使用运行中的 0 秒");
             assertThat(logs).singleElement().satisfies(message ->
-                    com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic(message, error, code.equals("en")
+                    assertDiagnostic(message, error, code.equals("en")
                             ? "Probe: @CmdCD bound to Config key 'cooldown' is not updated: detail; keeping 0s"
                             : "Probe：绑定到 Config key 'cooldown' 的 @CmdCD 未更新：detail；继续使用 0 秒"));
         }

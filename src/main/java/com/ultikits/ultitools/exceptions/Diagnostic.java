@@ -20,6 +20,8 @@ import java.util.Optional;
 @ApiStatus.Internal
 public record Diagnostic(ErrorCode code, String whatHappened) {
 
+    private static final int MAX_CAUSE_DEPTH = 32;
+
     public Diagnostic {
         Objects.requireNonNull(code, "code");
         if (Objects.requireNonNull(whatHappened, "whatHappened").isBlank()) {
@@ -60,13 +62,25 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         return prefix(code) + whatHappened + guidance(code);
     }
 
-    private static final int MAX_CAUSE_DEPTH = 32;
-
     /** Adds context to a failure without repeating the cause's fix and documentation lines. */
     public static Diagnostic fromFailure(ErrorCode fallback, String context, Throwable failure) {
-        return findIn(failure)
+        return findIn(failure, fallback)
                 .map(cause -> new Diagnostic(cause.code(), context + ": " + cause.whatHappened()))
                 .orElseGet(() -> new Diagnostic(fallback, context + ": " + describe(unwrapInvocation(failure))));
+    }
+
+    /**
+     * Recognises a coded cause, but gives a failed direct class lookup the caller's code.
+     * A linkage failure for a referenced class keeps its dependency code instead.
+     */
+    public static Optional<Diagnostic> findIn(Throwable failure, ErrorCode directClassMissCode) {
+        return findIn(failure).map(cause -> {
+            if (failure instanceof ClassNotFoundException
+                    && cause.code() == ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE) {
+                return new Diagnostic(directClassMissCode, cause.whatHappened());
+            }
+            return cause;
+        });
     }
 
     /**

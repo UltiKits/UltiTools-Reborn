@@ -122,7 +122,10 @@ class ModuleBootstrapsTest {
             ModuleBootstraps.Run run = runAll(admission, loader, logger);
             assertThat(run.attempted).isEqualTo(2);
             assertThat(run.failures.keySet()).containsExactly(wrong, missing);
-            assertThat(run.failures.get(missing)).isInstanceOf(ClassNotFoundException.class);
+            Throwable missingFailure = run.failures.get(missing);
+            assertThat(missingFailure).isExactlyInstanceOf(ClassNotFoundException.class);
+            assertThat(admission.inspect(missing.toFile()).getBootstrapFailure()).isSameAs(missingFailure);
+            assertBootstrapLog(missingFailure, ErrorCode.MODULE_BOOTSTRAP_FAILED, "z-missing.jar", "fixture.Missing");
             Throwable cause = run.failures.get(wrong);
             assertThat(cause).isExactlyInstanceOf(IllegalStateException.class);
             assertThat(admission.inspect(wrong.toFile()).getBootstrapFailure()).isSameAs(cause);
