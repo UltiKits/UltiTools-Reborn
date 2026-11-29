@@ -157,13 +157,14 @@ class ReleaseValidationTests(unittest.TestCase):
                         self.assertIn(".github/scripts/setup-pinned-maven.sh", inputs,
                                       "setup-java hashes this script, including MAVEN_VERSION, into the key")
                         self.assertIn("pom.xml", inputs)
-        self.assertEqual(checked, 5)
+        self.assertEqual(checked, 6)
 
     def test_staging_jobs_pin_maven_before_every_maven_run(self):
         required = {("maven-ci.yml", "release-tooling"), ("publish-packages.yml", "publish-central")}
         exempt = {
             ("maven-ci.yml", "test"),  # Verification, no staging or release probes.
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
+            ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.
             ("snapshot-publish.yml", "snapshot-publish"),  # Indexed deferral, not a staging ZIP.
             ("random-order-tests.yml", "random-order"),  # Unit-test replay, no staging or release probe.
@@ -287,7 +288,7 @@ class ReleaseValidationTests(unittest.TestCase):
                     if str(step.get("uses", "")).startswith("actions/checkout@"):
                         checkouts += 1
                         self.assertEqual((step.get("with") or {}).get("persist-credentials"), "false", path.name)
-        self.assertEqual(checkouts, 8)
+        self.assertEqual(checkouts, 9)
 
     def test_setup_java_uses_canonical_credential_inputs(self):
         expected = {"server-username-env-var": "SONATYPE_USERNAME",
@@ -686,7 +687,8 @@ if "help:evaluate" in argv:
     if os.environ.get("FAKE_EVAL_FAIL") == "1":
         sys.stderr.write("fake mvn: could not evaluate the project version\n")
         sys.exit(1)
-    sys.stdout.write(os.environ.get("FAKE_PROJECT_VERSION", ""))
+    variable = "FAKE_TESTKIT_VERSION" if "-f" in argv else "FAKE_PROJECT_VERSION"
+    sys.stdout.write(os.environ.get(variable, ""))
     sys.exit(0)
 if "deploy" in argv:
     sys.exit(0)
@@ -713,6 +715,12 @@ def fixture_git(checkout, home, *args):
     return process.stdout.strip()
 
 
+SNAPSHOT_DEPLOYS = {
+    "Deploy snapshot to Central": ["-B", "deploy", "-DskipTests"],
+    "Deploy test kit snapshot to Central": ["-B", "-f", "testkit/pom.xml", "deploy", "-DskipTests"],
+}
+
+
 class SnapshotFixture(object):
     def __init__(self, root):
         self.root = Path(root)
@@ -723,7 +731,11 @@ class SnapshotFixture(object):
         workspace = self.root / "workspace"
         scripts = workspace / ".github" / "scripts"
         scripts.mkdir(parents=True)
-        shutil.copy2(SCRIPTS / "ci_changed_paths.py", scripts / "ci_changed_paths.py")
+        for name in ("ci_changed_paths.py", "check-testkit-version.sh"):
+            shutil.copy2(SCRIPTS / name, scripts / name)
+        for path in ("testkit/pom.xml", "src/main/resources/ultitools-libraries.txt"):
+            (workspace / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / path, workspace / path)
         self.git("init", "-q")
         self.git("commit", "--allow-empty", "-qm", "base")
         before = self.git("rev-parse", "HEAD")
@@ -737,11 +749,17 @@ class SnapshotFixture(object):
     def git(self, *args):
         return fixture_git(self.root / "workspace", self.root / "home", *args)
 
-    def env(self, version, eval_fail=False):
+    def env(self, version, eval_fail=False, testkit_version=None):
+        testkit_version = version if testkit_version is None else testkit_version
+        # The preflight reads the real POM shape, while Maven is stubbed independently.
+        for path, fixture_version in (("pom.xml", version), ("testkit/pom.xml", testkit_version)):
+            model = parse_local_pom((REPO_ROOT / path).read_bytes())
+            model.find("m:version", POM_NS).text = fixture_version
+            (self.root / "workspace" / path).write_bytes(element_tree.tostring(model, encoding="utf-8"))
         env = fixture_git_env(self.root / "home")
         env.update({"PATH": "%s:%s" % (self.root / "bin", os.environ.get("PATH", "/usr/bin:/bin")),
                "HOME": str(self.root / "home"), "FAKE_LOG": str(self.log), "FAKE_PROJECT_VERSION": version,
-               "RUNNER_TEMP": str(self.root / "runner"), "GITHUB_WORKSPACE": str(self.root / "workspace"),
+               "FAKE_TESTKIT_VERSION": testkit_version, "RUNNER_TEMP": str(self.root / "runner"), "GITHUB_WORKSPACE": str(self.root / "workspace"),
                "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main", "LANG": "C.UTF-8",
                "GITHUB_EVENT_PATH": str(self.event), "GITHUB_SHA": self.head})
         if eval_fail:
@@ -752,10 +770,10 @@ class SnapshotFixture(object):
         return {"secrets": {"SONATYPE_USERNAME": "fixture-user", "SONATYPE_PASSWORD": "fixture-password"},
                 "github": {"ref": "refs/heads/main", "event_name": "push"}, "vars": {}}
 
-    def run(self, version, eval_fail=False):
+    def run(self, version, eval_fail=False, testkit_version=None):
         workflow = load_workflow(SNAPSHOT_WORKFLOW)
         job = workflow["jobs"]["snapshot-publish"]
-        return run_job(job, self.root / "workspace", self.env(version, eval_fail), self.context(),
+        return run_job(job, self.root / "workspace", self.env(version, eval_fail, testkit_version), self.context(),
                        self.root / "runner")
 
     def deploy_calls(self):
@@ -776,10 +794,10 @@ class SnapshotPublishTests(unittest.TestCase):
         workflow = load_workflow(SNAPSHOT_WORKFLOW)
         job = workflow["jobs"]["snapshot-publish"]
         self.assertGreaterEqual(len(job["steps"]), 3)
-        deploy = step_named(job, "Deploy snapshot to Central")
         raw = SNAPSHOT_WORKFLOW.read_bytes().decode("utf-8").replace("\r\n", "\n")
-        for line in deploy["run"].strip().splitlines():
-            self.assertIn(line.strip(), raw)
+        for name in SNAPSHOT_DEPLOYS:
+            for line in step_named(job, name)["run"].strip().splitlines():
+                self.assertIn(line.strip(), raw)
         resolved = subprocess.run([BASH, "-c", "command -v mvn"], env=self.fixture.env("1.0.0-SNAPSHOT"),
                                   stdout=subprocess.PIPE).stdout.decode().strip()
         self.assertEqual(resolved, str(Path(self.tmp) / "bin" / "mvn"))
@@ -788,15 +806,19 @@ class SnapshotPublishTests(unittest.TestCase):
         result = self.fixture.run("6.3.1-SNAPSHOT")
         self.assertEqual(result.status, "success", result.log)
         calls = self.fixture.deploy_calls()
-        self.assertEqual(len(calls), 1, result.log)
-        self.assertEqual(calls[0]["argv"], ["-B", "deploy", "-DskipTests"])
-        self.assertEqual(calls[0]["credentials"], {"SONATYPE_USERNAME": True, "SONATYPE_PASSWORD": True})
+        self.assertEqual([call["argv"] for call in calls], list(SNAPSHOT_DEPLOYS.values()), result.log)
+        for deploy, call in zip(SNAPSHOT_DEPLOYS, calls):
+            self.assertEqual(result.outcome(deploy), "success", result.log)
+            self.assertEqual(call["credentials"], {"SONATYPE_USERNAME": True, "SONATYPE_PASSWORD": True})
+        self.assertEqual(read_log(self.fixture.log)[0]["credentials"],
+                         {"SONATYPE_USERNAME": False, "SONATYPE_PASSWORD": False})
 
     def test_formal_version_is_a_successful_nonpublication(self):
         result = self.fixture.run("6.3.0")
         self.assertEqual(result.status, "success", result.log)
         self.assertEqual(self.fixture.deploy_calls(), [], result.log)
-        self.assertEqual(result.outcome("Deploy snapshot to Central"), "skipped", result.log)
+        for deploy in SNAPSHOT_DEPLOYS:
+            self.assertEqual(result.outcome(deploy), "skipped", result.log)
         self.assertRegex(result.log, r"::notice::.*6\.3\.0.*no(thing)? .*publish", result.log)
 
     def test_docs_only_push_does_not_even_evaluate_the_version(self):
@@ -814,15 +836,28 @@ class SnapshotPublishTests(unittest.TestCase):
 
     def test_manual_dispatch_publishes_only_from_main(self):
         job = load_workflow(SNAPSHOT_WORKFLOW)["jobs"]["snapshot-publish"]
-        for ref, expected in (("refs/heads/feature", "skipped"), ("refs/heads/main", "success")):
-            with self.subTest(ref=ref):
+        cases = (("refs/heads/feature", "6.3.1-SNAPSHOT", "skipped", []),
+                 ("refs/heads/main", "6.3.0", "success", []),
+                 ("refs/heads/main", "6.3.1-SNAPSHOT", "success", list(SNAPSHOT_DEPLOYS.values())))
+        for ref, version, status, deploys in cases:
+            with self.subTest(ref=ref, version=version):
+                self.fixture.log.unlink(missing_ok=True)
                 context = self.fixture.context()
                 context["github"].update(ref=ref, event_name="workflow_dispatch")
-                env = self.fixture.env("6.3.1-SNAPSHOT")
+                env = self.fixture.env(version)
                 env.update(GITHUB_REF=ref, GITHUB_EVENT_NAME="workflow_dispatch")
                 result = run_job(job, self.fixture.root / "workspace", env, context, self.fixture.root / "runner")
-                self.assertEqual(result.status, expected, result.log)
-                self.assertEqual(len(self.fixture.deploy_calls()), 0 if expected == "skipped" else 1)
+                self.assertEqual(result.status, status, result.log)
+                self.assertEqual([call["argv"] for call in self.fixture.deploy_calls()], deploys, result.log)
+
+    def test_testkit_version_drift_blocks_both_deploys(self):
+        for testkit_version in ("6.3.1", "6.3.2-SNAPSHOT"):
+            with self.subTest(testkit_version=testkit_version):
+                self.fixture.log.unlink(missing_ok=True)
+                result = self.fixture.run("6.3.1-SNAPSHOT", testkit_version=testkit_version)
+                self.assertEqual(result.status, "failure", result.log)
+                self.assertIn("testkit project version", result.log)
+                self.assertEqual(self.fixture.deploy_calls(), [], result.log)
 
     def test_malformed_or_empty_version_fails_without_deploy(self):
         for version in ("", "6.3", "6.3.0-RC1", "v6.3.0", "06.3.0", " 6.3.0", "6.3.0\n6.3.1",
@@ -839,29 +874,37 @@ class SnapshotPublishTests(unittest.TestCase):
         self.assertEqual(result.status, "failure", result.log)
         self.assertEqual(self.fixture.deploy_calls(), [], result.log)
 
-    def test_deploy_step_keeps_its_own_snapshot_guard(self):
-        # Even if the step condition were removed, the deploy step itself refuses a formal version.
+    def test_deploy_steps_keep_their_own_snapshot_guards(self):
+        # With the step conditions removed, each deploy must reject its own bad version even
+        # when the other project's version is a valid SNAPSHOT.
         job = load_workflow(SNAPSHOT_WORKFLOW)["jobs"]["snapshot-publish"]
-        deploy = dict(step_named(job, "Deploy snapshot to Central"))
-        deploy.pop("if", None)
-        for version in ("6.3.0", "", "x-SNAPSHOT"):
-            with self.subTest(version=version):
-                if self.fixture.log.exists():
-                    self.fixture.log.unlink()
-                result = run_job({"steps": [deploy]}, Path(self.tmp) / "workspace", self.fixture.env(version),
-                                 self.fixture.context(), Path(self.tmp) / "runner")
-                self.assertEqual(result.status, "failure", result.log)
-                self.assertEqual(self.fixture.deploy_calls(), [], result.log)
+        valid = "6.3.1-SNAPSHOT"
+        for name, argv in SNAPSHOT_DEPLOYS.items():
+            deploy = dict(step_named(job, name))
+            deploy.pop("if", None)
+            for version in ("6.3.0", "", "x-SNAPSHOT"):
+                with self.subTest(deploy=name, version=version):
+                    self.fixture.log.unlink(missing_ok=True)
+                    env = (self.fixture.env(valid, testkit_version=version) if "-f" in argv
+                           else self.fixture.env(version, testkit_version=valid))
+                    result = run_job({"steps": [deploy]}, Path(self.tmp) / "workspace", env,
+                                     self.fixture.context(), Path(self.tmp) / "runner")
+                    self.assertEqual(result.status, "failure", result.log)
+                    self.assertEqual(self.fixture.deploy_calls(), [], result.log)
 
-    def test_credentials_reach_only_the_conditioned_deploy_step(self):
+    def test_credentials_reach_only_the_conditioned_deploy_steps(self):
         job = load_workflow(SNAPSHOT_WORKFLOW)["jobs"]["snapshot-publish"]
         holders = [s.get("name") for s in job["steps"]
                    if any("secrets." in str(v) for v in (s.get("env") or {}).values())
                    or "secrets." in str(s.get("with") or "")]
-        self.assertEqual(holders, ["Deploy snapshot to Central"])
-        deploy = step_named(job, "Deploy snapshot to Central")
-        self.assertEqual(str(deploy.get("if", "")).replace(" ", ""),
-                         "steps.changes.outputs.product=='true'&&steps.version.outputs.kind=='snapshot'")
+        self.assertEqual(holders, list(SNAPSHOT_DEPLOYS))
+        self.assertNotIn("secrets.", json.dumps({k: v for k, v in job.items() if k != "steps"}))
+        for name in SNAPSHOT_DEPLOYS:
+            deploy = step_named(job, name)
+            self.assertEqual(str(deploy.get("if", "")).replace(" ", ""),
+                             "steps.changes.outputs.product=='true'&&steps.version.outputs.kind=='snapshot'")
+            self.assertEqual(deploy["env"], {"SONATYPE_USERNAME": "${{ secrets.SONATYPE_USERNAME }}",
+                                             "SONATYPE_PASSWORD": "${{ secrets.SONATYPE_PASSWORD }}"})
         classify = [s for s in job["steps"] if s.get("id") == "version"]
         self.assertEqual(len(classify), 1)
         self.assertNotIn("secrets.", json.dumps(classify[0]))
