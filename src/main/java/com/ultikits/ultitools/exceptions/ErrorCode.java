@@ -177,8 +177,7 @@ public enum ErrorCode {
 
     // IoC and bean assembly (2xxx)
     BEAN_NAME_UNDETERMINED(2008, "Bean name could not be determined",
-            "Register a named concrete class, or give the class a nonblank component or service "
-                    + "name before registering it."),
+            "Register a named concrete class instead of passing an anonymous class."),
     BEAN_POST_CONSTRUCT_FAILED(2009, "Bean initialization callback failed",
             "Use a no-argument @PostConstruct method and fix the underlying exception in the named "
                     + "callback."),
@@ -186,8 +185,8 @@ public enum ErrorCode {
             "Use a no-argument @Bean method that returns a non-null instance, and fix the exception "
                     + "in that factory method or its returned bean."),
     BEAN_CONFIGURATION_CREATION_FAILED(2011, "Bean configuration class could not be assembled",
-            "Give the @Configuration class an accessible no-argument constructor if the scanner "
-                    + "constructs it directly, and fix the cause shown for that class."),
+            "Give the @Configuration class an accessible no-argument constructor, and fix the cause shown "
+                    + "for that class."),
     BEAN_AUTOWIRE_FIELD_INACCESSIBLE(2012, "Autowired field could not be assigned",
             "Declare the named @Autowired field as a writable instance field on the managed class "
                     + "instead of relying on reflective writes to a non-writable field."),
@@ -214,8 +213,8 @@ public enum ErrorCode {
             "Use a supported command parameter type, or register a type parser for the custom type "
                     + "before compiling the command."),
     COMMAND_MAPPING_NODE_CONFLICT(4016, "Command mappings define conflicting sibling nodes",
-            "Give the competing paths different literal prefixes, or use one consistent parameter "
-                    + "name and type at their shared position."),
+            "Use distinct literal prefixes or one consistent parameter name and type for competing "
+                    + "parameters. If a placeholder and a sibling literal share a name, rename one of them."),
     COMMAND_LABEL_ALREADY_OWNED(4017, "Command label is already owned",
             "Rename the conflicting command label or alias to a name not used by another UltiTools "
                     + "owner."),
@@ -225,8 +224,8 @@ public enum ErrorCode {
 
     // Configuration binding (5xxx)
     CONFIG_CONVERTER_DUPLICATE(5005, "More than one config converter is registered for a type",
-            "Keep one converter registration per declared type in the module, removing the "
-                    + "duplicate class or explicit registration."),
+            "Keep only one class annotated with @ConfigConverterFor for the named type in the module scan "
+                    + "packages."),
     CONFIG_CONVERTER_DECLARATION_INVALID(5006, "Discovered config converter could not be constructed",
             "Make the annotated class implement ConfigConverter and supply a public no-argument "
                     + "constructor that succeeds."),
@@ -240,14 +239,14 @@ public enum ErrorCode {
             "Correct the named field value or its converter so toPlain produces YAML-compatible "
                     + "data for that field type."),
     CONFIG_MERGED_VALUE_CONVERSION_FAILED(5010, "Merged configuration value could not be bound",
-            "Check the named file and key, then align the stored value and declared defaults with "
-                    + "the shape expected by the field's converter."),
+            "Make the field's converter accept the combinations that a merge of valid values can produce, "
+                    + "or save or discard the module's in-memory changes before reloading the file."),
     CONFIG_UPDATE_VALUES_REFUSED(5011, "Proposed values could not be bound to configuration fields",
             "Correct the reported keys and values to match the entity's declared paths and types, "
                     + "then retry the edit."),
     CONFIG_EDIT_REQUIRES_RELOAD(5012, "Configuration cannot be edited until it loads successfully",
-            "Restore a readable and valid copy of the named file, reload it successfully, and only "
-                    + "then retry the edit."),
+            "Restore a readable and valid copy of the named file, reload it successfully, and only then "
+                    + "retry the edit or save."),
     CONFIG_ENTITY_NOT_INITIALIZED(5013, "Configuration entity is not initialized",
             "Obtain the registered configuration entity from the owning module after initialization "
                     + "instead of calling save or reload on an uninitialized instance."),
@@ -269,13 +268,13 @@ public enum ErrorCode {
             "Pass the configuration entity class registered for the requested path, or correct the "
                     + "path to match the requested class."),
     CONFIG_ENTITY_PATH_AMBIGUOUS(5020, "Configuration path matches several modules",
-            "Address the configuration through its owning module instead of using a path-only "
-                    + "update when several modules declare the same path."),
+            "Instead of a path-only update, use the owning module's getConfig(path, type) to obtain the "
+                    + "entity and call updateProperties(jsonObject) on it."),
 
     // Module loading (6xxx)
     MODULE_JAR_INVALID(6005, "Module JAR failed validation",
-            "Rebuild a valid module JAR within the documented archive limits and replace the "
-                    + "invalid copy before restarting."),
+            "Replace the rejected file with a readable, valid .jar no larger than 100 MB (104,857,600 "
+                    + "bytes) and containing no more than 10,000 entries, then restart."),
     MODULE_DESCRIPTOR_MAIN_MISSING(6006, "Module descriptor has no readable main declaration",
             "Package a readable plugin.yml at the JAR root with main set to the fully qualified "
                     + "name of the module's own entry class."),
@@ -292,8 +291,9 @@ public enum ErrorCode {
             "Package the module's own uniquely named entry class and point main to it; remove any "
                     + "conflicting obsolete JAR before restarting."),
     MODULE_API_LINKAGE_MISMATCH(6011, "Module main class does not link to the running UltiTools API",
-            "Install a build compatible with the running UltiTools API or migrate and recompile the "
-                    + "module against that API; do not only edit the descriptor."),
+            "Install or rebuild a module compatible with the running UltiTools API, or upgrade "
+                    + "UltiTools-API if the module declares a higher api-version. Changing only api-version does not "
+                    + "repair binary compatibility."),
     MODULE_MAIN_CLASS_UNLOADABLE(6012, "Declared module main class could not be loaded",
             "Check that main matches the class packaged in the JAR and make every required runtime "
                     + "dependency available; use the reported cause to identify the missing or incompatible "
@@ -319,7 +319,48 @@ public enum ErrorCode {
     MODULE_DEPENDENCY_CLASS_UNAVAILABLE(6019, "Class is not available to modules",
             "Make the required class available at runtime; if a server plugin provides it, install "
                     + "the plugin and declare it in the module plugin.yml under depend or softdepend as "
-                    + "appropriate.");
+                    + "appropriate."),
+
+    // Additional WARNING-level diagnostics reserved after the initial inventory.
+    BEAN_CONTEXT_ENTRY_CREATION_FAILED(2013, "Module context entry could not be registered",
+            "Point @ContextEntry at a concrete class with an accessible no-argument constructor and correct "
+                    + "any failure in its construction or bean initialization."),
+    BEAN_PACKAGE_SCAN_FAILED(2014, "Component package could not be scanned",
+            "Check the named scan package and cause, and replace an unreadable module JAR with a correctly "
+                    + "packaged copy before restarting."),
+    COMMAND_LABEL_OCCUPIED_IN_PAPER(4019, "Paper did not register an occupied command label",
+            "Choose a command label or alias that is not occupied on the server, then restart to register "
+                    + "it."),
+    COMMAND_REGISTRATION_DEFERRED(4020, "Command registration deferred until the next Paper command lifecycle",
+            "Register the command during module startup where possible, or restart the server so Paper "
+                    + "builds the command tree with the new binding."),
+    COMMAND_PROCESSING_MESSAGE_KEY_INVALID(4021, "Command processing message key is invalid",
+            "Use a valid message key for processingMessageKey, or leave it empty to use the framework default."),
+    CONFIG_MODULE_CHANGE_CONFLICT(5021, "Module configuration change conflicts with the file",
+            "Reload the named file, reconcile the reported keys with the operator changes, and retry only "
+                    + "the intended module edits."),
+    CONFIG_NULL_ELEMENTS_OMITTED(5022, "Null configuration elements were omitted",
+            "Remove or replace the null elements before saving the named field; do not rely on null "
+                    + "elements being preserved."),
+    CONFIG_COMMENT_KEY_MISSING(5023, "Configuration comment translation is missing",
+            "Add the named comment key to the module message catalogue or correct the key in the "
+                    + "@ConfigEntry comment."),
+    CONFIG_STORED_VALUE_CONVERSION_FAILED(5024, "Stored configuration value was not bound",
+            "Correct the stored value for the reported key, or fix the field converter if it rejects a "
+                    + "supported value, then reload the file."),
+    CONFIG_UNSAVED_CHANGES_DROPPED(5025, "Unsaved module configuration changes were dropped",
+            "If the module intends to persist these changes, save them explicitly on the server thread "
+                    + "while the configuration entity is still registered."),
+    MODULE_API_LEVEL_TOO_HIGH(6020, "Module requires a newer UltiTools API level",
+            "Upgrade UltiTools-API or install a module build targeting the running API. If the declaration "
+                    + "is wrong, correct it to match the API actually used and rebuild."),
+    MODULE_DUPLICATE_COPY(6021, "Another copy of the module takes precedence",
+            "Stop the server, keep only the intended compatible module JAR, and restart."),
+    MODULE_DEPENDENCY_NAME_AMBIGUOUS(6022, "Several modules match a dependency name",
+            "Give modules distinct plugin.yml names and refer to the intended module by that name rather "
+                    + "than by its ambiguous main class simple name."),
+    MODULE_JAR_CLASSPATH_FAILED(6023, "Module JAR could not be added to the classpath",
+            "Check the named JAR and its read access, replace it if needed, and restart.");
 
     private final int code;
     private final String defaultMessage;
