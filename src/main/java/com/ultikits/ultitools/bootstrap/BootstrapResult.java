@@ -73,7 +73,7 @@ public final class BootstrapResult {
     /**
      * @return the original transactions, for post-load observation and delayed translated reports
      * @throws IllegalStateException if preparation failed before transactions could be created or
-     *         test preparation was blocked by content that needs a real Paper server
+     *         test preparation was blocked by an explicit module refusal or content that needs a real Paper server
      */
     public ModuleFileTransactions transactions() {
         if (transactions == null) {
@@ -89,10 +89,12 @@ public final class BootstrapResult {
     /** @return this start's admission decisions, shared with discovery */
     public ModuleJarAdmission admission() { return admission; }
 
-    /** @return this start's shared module class loader, already closed if a test boot requires real Paper */
+    /** @return this start's shared module class loader, already closed if a test boot is blocked by
+     *          an explicit module refusal or by content that requires real Paper */
     public ModuleClassLoader classLoader() { return classLoader; }
 
-    /** @return a class-path failure to report during enable, or {@code null} */
+    /** @return a preparation failure (including an explicit class-directory module refusal in test boot),
+     *          or {@code null} */
     public @Nullable IOException classPathFailure() { return classPathFailure; }
 
     /** @return an immutable snapshot of early-hook failures keyed by JAR in filename order,

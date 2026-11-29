@@ -1,18 +1,22 @@
 package com.ultikits.ultitools.bootstrap;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
 import java.security.CodeSource;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.PluginYmlReader;
@@ -44,18 +48,47 @@ final class ModuleBootstraps {
             if (main != null && !main.isBlank() && !mains.add(main)) {
                 continue;
             }
-            attempted += attempt(new ModuleSource(metadata, module.getKey()), loader, logger, contributions, failures, admission);
+            attempted += attempt(new ModuleSource(metadata, module.getKey()), loader, logger, contributions,
+                    failures::put, admission);
         }
         // Do not deduplicate these against installed JARs: a class loaded from its own directory
         // can be a legitimate test hook while that same definition is refused for a JAR.
+        List<IOException> classDirectoryFailures = new ArrayList<>();
         for (ModuleSource source : classPathModules) {
-            attempted += attempt(source, loader, logger, contributions, failures, null);
+            Integer apiLevel = ModuleApiLevels.parse(source.descriptor().getApiVersion());
+            if (!ModuleApiLevels.isLoadable(apiLevel)) {
+                String reason = apiLevel == null ? "missing or invalid api-version"
+                        : "api-version " + apiLevel + " is below the minimum";
+                classDirectoryFailures.add(new IOException("Class-path module '"
+                        + moduleName(source.codeRoot(), source.descriptor()) + "' refused: " + reason
+                        + "; expected an integer at or above " + ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL));
+                continue;
+            }
+            attempted += attempt(source, loader, logger, contributions, (root, cause) -> {
+                failures.put(root, cause);
+                // Capture the actual source now: different test modules can share a code root.
+                classDirectoryFailures.add(new IOException("Class-path module '" + moduleName(root, source.descriptor())
+                        + "': bootstrap hook failed", cause));
+            }, null);
         }
-        return new Run(failures, attempted);
+        return new Run(failures, attempted, combineDirectoryFailures(classDirectoryFailures));
+    }
+
+    private static @Nullable IOException combineDirectoryFailures(List<IOException> failures) {
+        if (failures.isEmpty()) {
+            return null;
+        }
+        if (failures.size() == 1) {
+            return failures.getFirst();
+        }
+        var combined = new IOException("Class-path module preparation failed: "
+                + String.join("; ", failures.stream().map(IOException::getMessage).toList()));
+        failures.forEach(combined::addSuppressed);
+        return combined;
     }
 
     private static int attempt(ModuleSource source, ClassLoader loader, Logger logger, ContributionRegistry contributions,
-                               Map<Path, Throwable> failures, @Nullable ModuleJarAdmission jarAdmission) {
+                               BiConsumer<Path, Throwable> recordFailure, @Nullable ModuleJarAdmission jarAdmission) {
         Path root = source.codeRoot();
         String bootstrapper = source.descriptor().getBootstrapper();
         if (bootstrapper == null || bootstrapper.isBlank()) {
@@ -70,7 +103,7 @@ final class ModuleBootstraps {
             if (jarAdmission != null) {
                 jarAdmission.markBootstrapFailed(root, cause);
             }
-            failures.put(root, cause);
+            recordFailure.accept(root, cause);
             if (jarAdmission != null) {
                 // Early output stays English; translated discovery diagnostics follow during enable.
                 logFailure(logger, String.format("[UltiTools] Module '%s' failed in its bootstrap phase (%s): "
@@ -185,10 +218,12 @@ final class ModuleBootstraps {
     static final class Run {
         final Map<Path, Throwable> failures;
         final int attempted;
+        final @Nullable IOException classDirectoryFailure;
 
-        Run(Map<Path, Throwable> failures, int attempted) {
+        Run(Map<Path, Throwable> failures, int attempted, @Nullable IOException classDirectoryFailure) {
             this.failures = failures;
             this.attempted = attempted;
+            this.classDirectoryFailure = classDirectoryFailure;
         }
     }
 

@@ -12,6 +12,7 @@ import com.ultikits.ultitools.utils.PluginYmlReader.PluginYmlInfo;
 public record ModuleSource(PluginYmlInfo descriptor, Path codeRoot) {
     public ModuleSource {
         Objects.requireNonNull(descriptor, "descriptor");
-        codeRoot = codeRoot.toAbsolutePath().normalize();
+        codeRoot = Objects.requireNonNull(codeRoot, () -> "Module '" + descriptor.getName() + "' must have a code root")
+                .toAbsolutePath().normalize();
     }
 }

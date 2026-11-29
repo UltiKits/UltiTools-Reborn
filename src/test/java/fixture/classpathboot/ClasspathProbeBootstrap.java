@@ -13,7 +13,11 @@ public final class ClasspathProbeBootstrap implements ModuleBootstrap {
     @Override
     public void bootstrap(ModuleBootstrapContext context) {
         context.logger().info("Bootstrap source: " + context.moduleJar());
-        if ("ClasspathPack".equals(context.moduleName())) {
+        if ("ThrowingHook".equals(context.moduleName())) {
+            throw new IllegalStateException("Fixture hook failed");
+        } else if ("ClasspathWorldgen".equals(context.moduleName())) {
+            context.datapacks().embedded("classpath-worldgen");
+        } else if ("ClasspathPack".equals(context.moduleName())) {
             context.datapacks().embedded("classpath-probe");
         } else if (!"WithoutContent".equals(context.moduleName())) {
             context.tags().addToTag(RegistryKey.ITEM, Key.key("minecraft:planks"),

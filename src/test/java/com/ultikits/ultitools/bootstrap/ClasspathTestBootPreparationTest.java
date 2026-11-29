@@ -19,7 +19,11 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.utils.ModuleContentLedger;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
@@ -136,9 +140,86 @@ class ClasspathTestBootPreparationTest {
             assertThat(result.bootstrapFailures().get(root)).isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("code root directory");
             assertThat(result.admission().entries()).isEmpty();
-            assertThat(result.modulesRequiringRealServer()).isEmpty();
+            assertThat(hookMessages).isEmpty();
+            assertTestBootBlocked(result, PROBE, "bootstrap hook failed");
+        }
+    }
+
+    @Test
+    void classDirectoryHookThrows_blocksTestBoot() throws Exception {
+        String module = "ThrowingHook";
+        Path root = probeRoot();
+        var result = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder().toFile(), logger,
+                List.of(source(module, root)));
+        try (var ignored = result.classLoader()) {
+            assertThat(result.bootstrapFailures().get(root)).hasMessage("Fixture hook failed");
+            assertTestBootBlocked(result, module, "bootstrap hook failed");
+            assertThat(result.classPathFailure()).hasCause(result.bootstrapFailures().get(root));
+        }
+    }
+
+    @Test
+    void classDirectoryHookMissingFromClassPath_blocksTestBoot() throws Exception {
+        Path root = probeRoot();
+        var descriptor = descriptor(PROBE, "fixture.classpathboot.AbsentBootstrap", minimumApiVersion());
+        var result = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder().toFile(), logger,
+                List.of(new ModuleSource(descriptor, root)));
+        try (var ignored = result.classLoader()) {
+            assertThat(result.bootstrapFailures().get(root)).isInstanceOf(ClassNotFoundException.class);
+            assertTestBootBlocked(result, PROBE, "bootstrap hook failed");
+        }
+    }
+
+    @Test
+    void classDirectoryHookDeclaresWorldgen_blocksTestBoot() throws Exception {
+        String module = "ClasspathWorldgen";
+        Path root = probeRoot();
+        var result = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder().toFile(), logger,
+                List.of(source(module, root)));
+        try (var ignored = result.classLoader()) {
+            assertThat(result.bootstrapFailures().get(root)).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("contains world-generation data (data/example/worldgen/)");
+            assertTestBootBlocked(result, module, "bootstrap hook failed");
+            assertThat(result.classPathFailure()).hasCause(result.bootstrapFailures().get(root));
+        }
+    }
+
+    @Test
+    void classDirectoryRefusalsTakePrecedenceOverRealServerContent() throws Exception {
+        Path root = probeRoot();
+        var stale = new ModuleSource(descriptor("StaleApi", null, "699"), root);
+        var result = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder().toFile(), logger,
+                List.of(source(PROBE, root), source("ThrowingHook", root), stale));
+        try (var ignored = result.classLoader()) {
+            assertTestBootBlocked(result, "ThrowingHook", "bootstrap hook failed");
+            assertThat(result.classPathFailure()).hasMessageContainingAll("StaleApi", "api-version")
+                    .hasMessageNotContaining(PROBE);
+            assertThat(result.classPathFailure().getSuppressed()).hasSize(2);
+            assertThat(result.bootstrapsRun()).isEqualTo(2);
+        }
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"699", "26.3"})
+    void classDirectoryWithUnsupportedApi_refusesBeforeRunningHook(String apiVersion) throws Exception {
+        var result = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder().toFile(), logger,
+                List.of(new ModuleSource(descriptor(PROBE, HOOK, apiVersion), probeRoot())));
+        try (var ignored = result.classLoader()) {
+            assertTestBootBlocked(result, PROBE, "api-version");
+            assertThat(result.classPathFailure()).hasMessageContaining(minimumApiVersion());
+            assertThat(result.bootstrapsRun()).isZero();
+            assertThat(result.admission().entries()).isEmpty();
             assertThat(hookMessages).isEmpty();
         }
+    }
+
+    @Test
+    void nullCodeRoot_reportsTheModuleName() {
+        var descriptor = descriptor(PROBE, HOOK, minimumApiVersion());
+        assertThatThrownBy(() -> new ModuleSource(descriptor, null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContainingAll(PROBE, "code root");
     }
 
     @Test
@@ -178,10 +259,27 @@ class ClasspathTestBootPreparationTest {
         return Path.of(ClasspathProbeBootstrap.class.getProtectionDomain().getCodeSource().getLocation().toURI());
     }
 
+    private static void assertTestBootBlocked(BootstrapResult result, String module, String reason) {
+        assertThat(result.isTestBoot()).isTrue();
+        assertThat(result.classPathFailure()).hasMessageContainingAll(module, reason);
+        assertThat(result.modulesRequiringRealServer()).isEmpty();
+        assertThatThrownBy(result::transactions).isInstanceOf(IllegalStateException.class)
+                .hasCause(result.classPathFailure());
+    }
+
+    private static String minimumApiVersion() {
+        return Integer.toString(ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL);
+    }
+
     private static ModuleSource source(String name, Path root) {
+        return new ModuleSource(descriptor(name, HOOK, minimumApiVersion()), root);
+    }
+
+    private static PluginYmlReader.PluginYmlInfo descriptor(String name, String hook, String apiVersion) {
         var descriptor = mock(PluginYmlReader.PluginYmlInfo.class);
         when(descriptor.getName()).thenReturn(name);
-        when(descriptor.getBootstrapper()).thenReturn(HOOK);
-        return new ModuleSource(descriptor, root);
+        when(descriptor.getBootstrapper()).thenReturn(hook);
+        when(descriptor.getApiVersion()).thenReturn(apiVersion);
+        return descriptor;
     }
 }

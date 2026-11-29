@@ -55,9 +55,9 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
 
     /**
      * Runs the shared preparation for an in-process test server that has no Paper bootstrap context.
-     * Only pass a successful handover to {@link UltiTools#UltiTools(BootstrapResult)}: report a
-     * non-empty {@link BootstrapResult#modulesRequiringRealServer()} as needing a real Paper server,
-     * and treat a {@link BootstrapResult#classPathFailure()} as a preparation failure.
+     * Only pass a successful handover to {@link UltiTools#UltiTools(BootstrapResult)}: treat a
+     * non-null {@link BootstrapResult#classPathFailure()} as a preparation failure, and report a
+     * non-empty {@link BootstrapResult#modulesRequiringRealServer()} as needing a real Paper server.
      *
      * <p>Test server root integration belongs at this entry: acquire a scope with
      * {@code ServerRoot.overrideForTestBoot(File)} before preparation opens module file transactions.
@@ -78,11 +78,14 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
      * Runs {@link #prepareWithoutPaperContext(File, Logger)} with explicit modules already visible
      * to the framework's class loader. Their hooks run after the admitted JARs, without changing
      * the JAR admission snapshot or treating a parent-loaded class as belonging to a JAR.
+     * An explicit module whose API level fails the same minimum check as a JAR, or whose hook
+     * fails, blocks the test boot through {@link BootstrapResult#classPathFailure()}. Such a
+     * refusal takes precedence over a request to verify valid content on a real Paper server.
      *
      * @param dataFolder the framework data directory of the isolated test server
      * @param logger where preparation reports go
      * @param classPathModules module descriptors paired with their compiled classes directories
-     * @return this test start's handover or its explicit content-channel block
+     * @return this test start's handover or its explicit preparation or content-channel block
      * @throws IllegalArgumentException if an explicit module root is not a directory
      */
     @ApiStatus.Internal
@@ -123,18 +126,19 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
                     + "on the module class path; %d module bootstrap(s) ran, %d failed.", moduleJars, run.attempted, run.failures.size()));
             List<String> testBootBlockers = null;
             if (context == null) {
-                // Only sealed declarations from successful hooks count. Check before staging packs
-                // or recording content that this start's Paper lifecycle will never apply.
-                testBootBlockers = contributions.modules().stream()
+                IOException directoryFailure = run.classDirectoryFailure;
+                // A rejected module needs fixing, not a run on real Paper. Otherwise only
+                // sealed declarations from successful hooks count as content blockers.
+                testBootBlockers = directoryFailure != null ? List.of() : contributions.modules().stream()
                         .filter(module -> !module.ledgerEntries().isEmpty())
                         .map(ModuleContributions::name).distinct().toList();
-                if (!testBootBlockers.isEmpty()) {
+                if (directoryFailure != null || !testBootBlockers.isEmpty()) {
                     try {
                         loader.close();
                     } catch (IOException failure) {
                         throw new UncheckedIOException("Failed to close the aborted test boot's module class loader", failure);
                     }
-                    return new BootstrapResult(null, admission, loader, null, run.failures, run.attempted,
+                    return new BootstrapResult(null, admission, loader, directoryFailure, run.failures, run.attempted,
                             contributions, ContributionLedger.EMPTY, testBootBlockers);
                 }
             }
