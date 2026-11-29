@@ -54,8 +54,8 @@
 #   Candidate files come from `git ls-files -- <scope>`, never a bare `find` or a recursive `grep`
 #   over the working tree — this keeps untracked and gitignored paths out of the scan and makes
 #   the file list deterministic. Default scope covers src/main/java, src/main/agent-docs,
-#   src/main/buildtools, .github/workflows, and the buildtools test package
-#   (src/test/java/com/ultikits/ultitools/buildtools).
+#   src/main/buildtools, testkit/src/main/java, .github/workflows, and the buildtools test
+#   package (src/test/java/com/ultikits/ultitools/buildtools).
 #
 #   Scope correction (08-17, "08-SAME-LINE-CJK-RESIDUE.md" DECISIVE MEASUREMENT section): the
 #   default scope used to be src/main (which also pulls in src/main/resources). GATE-02 and
@@ -214,6 +214,7 @@ DEFAULT_SCOPES=(
     "src/main/java"
     "src/main/agent-docs"
     "src/main/buildtools"
+    "testkit/src/main/java"
     ".github/workflows"
     "src/test/java/com/ultikits/ultitools/buildtools"
 )
