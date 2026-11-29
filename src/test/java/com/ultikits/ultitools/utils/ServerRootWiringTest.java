@@ -129,6 +129,7 @@ class ServerRootWiringTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // asserts through Mockito's static verify
     void cloudFileBindingPassesTheWorkingDirectoryToTheHandler() {
         UltiTools plugin = mock(UltiTools.class);
         FileOperationManager files = mock(FileOperationManager.class);
