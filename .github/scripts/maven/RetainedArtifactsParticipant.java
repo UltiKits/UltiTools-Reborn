@@ -31,12 +31,11 @@ import org.apache.maven.project.MavenProject;
  * publisher collects exactly those bytes instead of anything a build would produce.
  *
  * <p>Release publication runs no lifecycle phase. The publisher goal is invoked directly on a private copy of
- * the verified source {@code pom.xml}, the project model, and this participant, loaded as a core extension
+ * the verified framework POM or a minimal test kit publisher model. This participant, loaded as a core extension
  * through {@code -Dmaven.ext.class.path}, runs in {@code afterProjectsRead}. The publisher cleans its staging,
- * deferred and output directories only for the first project whose build declares the publisher plugin, so
- * the model is the source POM, whose build always does, rather than whatever the flattened POM keeps; this
- * participant refuses a model that does not declare it.
- * The participant then makes the retained flattened POM the project file with
+ * deferred and output directories only for the first project whose build declares the publisher plugin. This
+ * participant refuses an invocation whose model does not declare it.
+ * The participant then makes the retained publication POM the project file with
  * {@link MavenProject#setPomFile(File)}, the way flatten-maven-plugin does, so the publisher stages exactly
  * that POM as the primary artifact's POM metadata; no POM is generated. Finally it sets the project's primary
  * artifact file and attaches the sources JAR, the javadoc JAR and the four detached signatures through public
@@ -45,7 +44,7 @@ import org.apache.maven.project.MavenProject;
  * <p>Every file comes from a properties file written by {@code release_artifacts.py central-inputs} after it
  * validated the release manifest and the detached signatures. This class re-checks every file's size and
  * SHA-256 digest immediately before assigning it and refuses the build on any difference, an unexpected
- * project, a project model other than the listed source POM, a model that does not declare the publisher, a
+ * project, a project model other than the listed POM, a model that does not declare the publisher, a
  * pre-assigned primary file, an existing attachment or a link.</p>
  */
 public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticipant {
@@ -55,7 +54,8 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
 
     static final String FORMAT = "ultitools-retained-artifacts/2";
     static final String GROUP_ID = "com.ultikits";
-    static final String ARTIFACT_ID = "UltiTools-API";
+    private static final Set<String> ARTIFACT_IDS =
+            new HashSet<String>(Arrays.asList("UltiTools-API", "ultitools-testkit"));
     static final int ENTRY_COUNT = 8;
 
     /** Properties prefix of the project-model POM Maven reads; it is never uploaded. */
@@ -95,11 +95,12 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
         }
         Properties properties = load(new File(location));
         String version = checkProperties(properties);
-        MavenProject project = checkedProject(session, version);
-        File[] files = checkedFiles(properties, version);
+        String artifactId = properties.getProperty("artifact_id");
+        MavenProject project = checkedProject(session, artifactId, version);
+        File[] files = checkedFiles(properties, artifactId, version);
         checkProjectModel(project, properties);
         bindPublicationPom(project, files[0]);
-        assignArtifacts(project, files, version);
+        assignArtifacts(project, files, artifactId, version);
     }
 
     private static String checkProperties(Properties properties) throws MavenExecutionException {
@@ -107,18 +108,18 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
         checkKeys(properties);
         if (!FORMAT.equals(properties.getProperty("format"))
                 || !GROUP_ID.equals(properties.getProperty("group_id"))
-                || !ARTIFACT_ID.equals(properties.getProperty("artifact_id"))
+                || !ARTIFACT_IDS.contains(properties.getProperty("artifact_id"))
                 || version == null || !FORMAL_VERSION.matcher(version).matches()
                 || !"jar".equals(properties.getProperty("packaging"))
                 || !String.valueOf(ENTRY_COUNT).equals(properties.getProperty("count"))) {
-            throw refuse("properties_identity", "the retained-file list does not name exactly "
-                    + GROUP_ID + ":" + ARTIFACT_ID + " at a formal version with packaging jar and "
+            throw refuse("properties_identity", "the retained-file list must name a framework release project in "
+                    + GROUP_ID + " at a formal version with packaging jar and "
                     + ENTRY_COUNT + " files", null);
         }
         return version;
     }
 
-    private static MavenProject checkedProject(MavenSession session, String version) throws MavenExecutionException {
+    private static MavenProject checkedProject(MavenSession session, String artifactId, String version) throws MavenExecutionException {
         List<MavenProject> projects = session.getProjects();
         if (projects == null || projects.size() != 1) {
             throw refuse("project_count", "expected exactly one project read from the project model (the private copy of the source POM), got "
@@ -126,13 +127,13 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
         }
         MavenProject project = projects.get(0);
         Artifact primary = project.getArtifact();
-        if (!GROUP_ID.equals(project.getGroupId()) || !ARTIFACT_ID.equals(project.getArtifactId())
+        if (!GROUP_ID.equals(project.getGroupId()) || !artifactId.equals(project.getArtifactId())
                 || !version.equals(project.getVersion()) || !"jar".equals(project.getPackaging())
                 || primary == null || primary.isSnapshot()
-                || !GROUP_ID.equals(primary.getGroupId()) || !ARTIFACT_ID.equals(primary.getArtifactId())
+                || !GROUP_ID.equals(primary.getGroupId()) || !artifactId.equals(primary.getArtifactId())
                 || !version.equals(primary.getVersion()) || primary.getClassifier() != null) {
             throw refuse("project_identity", "the project read from the POM is not the non-SNAPSHOT jar "
-                    + GROUP_ID + ":" + ARTIFACT_ID + ":" + version, null);
+                    + GROUP_ID + ":" + artifactId + ":" + version, null);
         }
         if (primary.getFile() != null) {
             throw refuse("primary_preassigned", "the project already carries a primary artifact file; only the "
@@ -144,8 +145,8 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
         return project;
     }
 
-    private static File[] checkedFiles(Properties properties, String version) throws MavenExecutionException {
-        String base = ARTIFACT_ID + "-" + version;
+    private static File[] checkedFiles(Properties properties, String artifactId, String version) throws MavenExecutionException {
+        String base = artifactId + "-" + version;
         File[] files = new File[LAYOUT.length];
         File folder = null;
         for (int i = 0; i < LAYOUT.length; i++) {
@@ -172,7 +173,7 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
         return files;
     }
 
-    /** The project model must be the listed, unchanged source POM, and it must declare the publisher. */
+    /** The project model must be the listed, unchanged POM, and it must declare the publisher. */
     private static void checkProjectModel(MavenProject project, Properties properties)
             throws MavenExecutionException {
         File model = new File(properties.getProperty(PROJECT_POM + "file", ""));
@@ -182,7 +183,7 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
         verify(model, properties.getProperty(PROJECT_POM + "bytes"), properties.getProperty(PROJECT_POM + "sha256"));
         File pom = project.getFile();
         if (pom == null || !canonical(pom).equals(canonical(model))) {
-            throw refuse("pom_not_project_file", "Maven must read the project model from the listed source POM",
+            throw refuse("pom_not_project_file", "Maven must read the project model from the listed model POM",
                     null);
         }
         if (!declaresPublisher(project)) {
@@ -202,7 +203,7 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
         return false;
     }
 
-    /** The publisher stages the project file as the POM; make that the retained flattened POM. */
+    /** The publisher stages the project file as the POM; make that the retained publication POM. */
     private static void bindPublicationPom(MavenProject project, File retainedPom) throws MavenExecutionException {
         File basedir = project.getBasedir();
         project.setPomFile(retainedPom);
@@ -214,9 +215,9 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
 
     /** Uses the public Maven API to preserve exact artifact types without handler lookups. */
     @SuppressWarnings("deprecation")
-    private static void assignArtifacts(MavenProject project, File[] files, String version)
+    private static void assignArtifacts(MavenProject project, File[] files, String artifactId, String version)
             throws MavenExecutionException {
-        String base = ARTIFACT_ID + "-" + version;
+        String base = artifactId + "-" + version;
         project.getArtifact().setFile(files[1]);
         try {
             for (int i = 2; i < LAYOUT.length; i++) {
@@ -225,7 +226,7 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
                 handler.setExtension(row[1]);
                 handler.setLanguage("none");
                 handler.setAddedToClasspath(false);
-                DefaultArtifact attached = new DefaultArtifact(GROUP_ID, ARTIFACT_ID, version, null, row[1],
+                DefaultArtifact attached = new DefaultArtifact(GROUP_ID, artifactId, version, null, row[1],
                         row[2].isEmpty() ? null : row[2], handler);
                 attached.setFile(files[i]);
                 project.addAttachedArtifact(attached);
