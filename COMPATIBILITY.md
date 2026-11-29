@@ -1022,6 +1022,10 @@ publish a catalogue cannot replace an external catalogue either.
 `/ul reload` 不刷新外部覆盖；插件须调用 `UltiToolsAPI.reloadMessages(this)`。拒绝不落盘，断开不删文件。
 消息命名空间已被框架、模块或另一个外部目录占用时，连接被拒绝；外部目录先发布时，后加载的标准模块也不能占用它。
 
+## 7.1
+
+The `UltiTools` main plugin class is no longer `final` but is marked `@ApiStatus.NonExtendable`; subclassing it is unsupported.
+
 ## 7.0
 
 - `UltiToolsPlugin#saveConfig(path, type)` threw `NullPointerException` in 6.x if the path was
