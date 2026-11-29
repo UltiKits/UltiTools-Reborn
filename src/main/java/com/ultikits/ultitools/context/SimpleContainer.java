@@ -27,6 +27,7 @@ import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.aop.AopEligibility;
 import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.exceptions.ContainerException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -798,7 +799,8 @@ public class SimpleContainer {
             // today via getBeanName(type) throwing StringIndexOutOfBoundsException for a type
             // with no derivable simple name (e.g. an anonymous class), when no @Component/
             // @Service value covers it.
-            throw new ContainerException("Failed to register bean: " + type.getName(), e);
+            throw Diagnostic.fromCause(ErrorCode.BEAN_NAME_UNDETERMINED,
+                    "Failed to register bean: " + type.getName(), e).asContainerException(e);
         }
     }
 
@@ -1067,8 +1069,9 @@ public class SimpleContainer {
                 if (earlySingletonRef != null && earlySingletonRef != bean) {
                     // Bean was modified during post-processing, but early ref was already exposed
                     // This is a circular dependency issue - log warning
-                    LOGGER.warning("Bean '" + name + "' was modified after early exposure. " +
-                        "Circular dependency may cause issues with proxied beans.");
+                    LOGGER.warning(new Diagnostic(ErrorCode.CIRCULAR_DEPENDENCY,
+                            "Bean " + beanSubject(name, definition)
+                                    + " was modified after a circular dependency exposed its early reference.").render());
                 }
                 addSingleton(name, bean);
                 typeMappings.put(definition.getBeanClass(), bean);
@@ -1086,7 +1089,9 @@ public class SimpleContainer {
             // indistinguishable from the silent no-op it replaces (D-08, D-09).
             singletonFactories.remove(name);
             earlySingletonObjects.remove(name);
-            LOGGER.log(Level.SEVERE, "Failed to create bean: " + name, e);
+            ErrorCode code = e.getErrorCode() == null ? ErrorCode.BEAN_CREATION_FAILED : e.getErrorCode();
+            LOGGER.log(Level.SEVERE, new Diagnostic(code,
+                    "Failed to create bean: " + beanSubject(name, definition)).render(), e);
             throw e;
         } catch (LinkageError | TypeNotPresentException e) {
             // A symbol this bean's own method signatures reference is absent from the classpath
@@ -1114,23 +1119,31 @@ public class SimpleContainer {
             unresolvableBeans.put(name, e);
             SkippedBeanDiagnostics.warn(displayName, definition.getBeanClass(), e, LOGGER);
             ModuleScanDiagnostics.recordSkippedClass(displayName, definition.getBeanClass().getName(), e);
-            LOGGER.log(Level.WARNING, "Skipping bean '" + name + "' -- its class references a "
-                    + "symbol absent from the classpath", e);
+            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
+                    "Skipping bean " + beanSubject(name, definition)
+                            + ": its class references a symbol absent from the classpath.").render(), e);
             throw e;
         } catch (Exception e) {
             // Clean up caches on failure
             singletonFactories.remove(name);
             earlySingletonObjects.remove(name);
-            LOGGER.log(Level.SEVERE, "Failed to create bean: " + name, e);
+            Diagnostic diagnostic = Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
+                    "Failed to create bean: " + beanSubject(name, definition), e);
+            LOGGER.log(Level.SEVERE, diagnostic.render(), e);
             // GATE-05 group two (08-21): routed to the typed container hierarchy. A
             // ContainerException raised deeper in this method is already caught and rethrown
             // unchanged by the catch (ContainerException e) clause above, so this branch only
             // ever wraps a genuinely different failure -- e.g. a no-arg constructor whose body
             // itself throws.
-            throw new ContainerException("Failed to create bean: " + name, e);
+            throw diagnostic.asContainerException(e);
         } finally {
             currentlyCreating.remove(name);
         }
+    }
+
+    private static String beanSubject(String name, BeanDefinition definition) {
+        Class<?> type = definition.getBeanClass();
+        return "'" + name + "'" + (type == null ? "" : " (" + type.getName() + ")");
     }
 
     /**
@@ -1167,8 +1180,9 @@ public class SimpleContainer {
         try {
             return bestConstructor.newInstance(args);
         } catch (Exception e) {
-            throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED,
-                    "Failed to instantiate via constructor injection: " + beanClass.getName(), e);
+            throw Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
+                    "Failed to instantiate via constructor injection: " + beanClass.getName(), e)
+                    .asContainerException(e);
         }
     }
 
@@ -1279,7 +1293,9 @@ public class SimpleContainer {
                     // BEAN_CREATION_FAILED code createBean's own catch-all uses -- and, once
                     // typed, this propagates through createBean's catch (ContainerException e)
                     // rethrow-unchanged clause instead of being wrapped a second time.
-                    throw new ContainerException("Failed to invoke @PostConstruct method: " + method.getName(), e);
+                    throw Diagnostic.fromCause(ErrorCode.BEAN_POST_CONSTRUCT_FAILED,
+                            "Failed to invoke @PostConstruct method " + method.getDeclaringClass().getName()
+                                    + "#" + method.getName() + "()", e).asContainerException(e);
                 }
             }
         }

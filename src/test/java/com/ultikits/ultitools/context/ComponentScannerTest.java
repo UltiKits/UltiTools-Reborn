@@ -533,9 +533,11 @@ class ComponentScannerTest {
                         "the command class with the unresolvable inherited signature must be skipped");
                 LogRecord skip = captured.stream()
                         .filter(r -> Level.WARNING.equals(r.getLevel()) && r.getMessage() != null
-                                && r.getMessage().equals("Failed to load scanned class: " + commandClassName))
+                                && r.getMessage().contains("Failed to load scanned class " + commandClassName))
                         .findFirst().orElse(null);
                 assertNotNull(skip, "expected the per-class skip WARNING naming the command class");
+                ContainerAssemblyDiagnosticTest.assertDiagnostic(skip.getMessage(),
+                        com.ultikits.ultitools.exceptions.ErrorCode.MODULE_CLASSES_SKIPPED, commandClassName);
                 assertTrue(skip.getThrown() instanceof NoClassDefFoundError, String.valueOf(skip.getThrown()));
                 assertTrue(Arrays.stream(skip.getThrown().getStackTrace()).anyMatch(frame ->
                                 frame.getClassName().endsWith(".CmdTargetComposition")),

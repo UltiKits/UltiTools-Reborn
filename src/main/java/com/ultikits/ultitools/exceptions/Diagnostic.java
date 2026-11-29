@@ -2,6 +2,8 @@ package com.ultikits.ultitools.exceptions;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 
 /**
@@ -22,13 +24,34 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         }
     }
 
+    /** Selects a specific framework code through exception wrappers, including reflective invocation. */
+    public static Diagnostic fromCause(ErrorCode fallback, String whatHappened, Throwable cause) {
+        var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+        for (Throwable current = cause; current != null && seen.add(current); current = current.getCause()) {
+            if (current instanceof UltiToolsException coded && coded.getErrorCode() != null
+                    && coded.getErrorCode() != ErrorCode.BEAN_CREATION_FAILED) {
+                return new Diagnostic(coded.getErrorCode(), whatHappened);
+            }
+        }
+        return new Diagnostic(fallback, whatHappened);
+    }
+
+    /** Creates the existing typed exception without changing its cause chain. */
+    public ContainerException asContainerException(Throwable cause) {
+        return new ContainerException(code, render(), cause);
+    }
+
+    static String prefix(ErrorCode code) {
+        return "[" + code.getFormattedCode() + "] What happened: ";
+    }
+
     /**
      * Renders this occurrence with the documentation page's location inside the UltiTools-API JAR.
      *
      * @return the three-part diagnostic
      */
     public String render() {
-        return "[" + code.getFormattedCode() + "] What happened: " + whatHappened
+        return prefix(code) + whatHappened
                 + "\nHow to fix: " + code.getFixText()
                 + "\nWhere to read: META-INF/ultitools-docs/" + code.getDocumentationPath()
                 + " in the UltiTools-API JAR";

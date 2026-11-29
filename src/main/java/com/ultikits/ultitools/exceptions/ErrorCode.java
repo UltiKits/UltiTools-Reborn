@@ -35,8 +35,11 @@ public enum ErrorCode {
             "Break the reported bean dependency cycle by extracting the shared operation into a separate bean "
                     + "or removing one dependency edge."),
     DEPENDENCY_INJECTION_FAILED(2003, "Dependency injection failed",
-            "Register the missing dependency in the module's container; for automatic registration, check the "
-                    + "scan packages and put @UltiToolsModule or @EnableAutoRegister on the module main class."),
+            "Register the missing dependency in the module's container. For scanned components, use "
+                    + "@Service/@Component and check scanBasePackages. For configuration classes declared with @ConfigEntity "
+                    + "and other auto-registration, put @UltiToolsModule or @EnableAutoRegister on the module main class "
+                    + "and include the class in the scan. Let the container assemble the owning object, and use "
+                    + "@Autowired(required = false) only for optional fields."),
     DUPLICATE_BEAN(2004, "Duplicate bean definition",
             "Give the bean definitions distinct names or remove the duplicate registration, then update any "
                     + "named lookups."),
