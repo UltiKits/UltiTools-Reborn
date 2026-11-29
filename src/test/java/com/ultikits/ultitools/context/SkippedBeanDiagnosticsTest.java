@@ -76,6 +76,8 @@ class SkippedBeanDiagnosticsTest implements Opcodes {
             List<LogRecord> consequences = consequences();
             assertEquals(1, consequences.size());
             String message = consequences.get(0).getMessage();
+            ContainerAssemblyDiagnosticTest.assertDiagnostic(message,
+                    com.ultikits.ultitools.exceptions.ErrorCode.MODULE_CLASSES_SKIPPED, BEAN, MISSING);
             for (String required : Arrays.asList("skip-test-module", BEAN, MISSING,
                     "onMissing", "onJoin", "onMove", "onClick", "inheritedHandler")) {
                 assertTrue(message.contains(required), "missing consequence detail: " + required + " in " + message);

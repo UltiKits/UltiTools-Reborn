@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.context;
 
 import net.bytebuddy.jar.asm.AnnotationVisitor;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import net.bytebuddy.jar.asm.ClassReader;
 import net.bytebuddy.jar.asm.ClassVisitor;
 import net.bytebuddy.jar.asm.MethodVisitor;
@@ -42,9 +44,10 @@ final class SkippedBeanDiagnostics {
             handlers = "could not read handler class bytes (" + unreadable.getClass().getSimpleName() + ")";
             lostHandlers = true;
         }
-        logger.warning("Module '" + module + "': bean class '" + beanClass.getName()
-                + "' was skipped because server class '" + missing
-                + "' is absent; unregistered @EventHandler methods: " + handlers + ".");
+        logger.warning(new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
+                "Module '" + module + "': bean class '" + beanClass.getName()
+                        + "' was skipped because server class '" + missing
+                        + "' is absent; unregistered @EventHandler methods: " + handlers + ".").render());
         if (!lostHandlers) {
             return;
         }
