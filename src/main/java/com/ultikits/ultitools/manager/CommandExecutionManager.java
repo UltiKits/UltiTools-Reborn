@@ -770,10 +770,13 @@ public class CommandExecutionManager {
                 }
             }
             if (reportExpiry) {
-                UltiTools.getInstance().getLogger().log(Level.WARNING,
-                        "[Remote command] Output of the panel command '" + commandName + "' arrived more than "
-                                + TimeUnit.NANOSECONDS.toMinutes(windowNanos) + " minutes after it returned and "
-                                + "was not written to the console.");
+                UltiTools instance = UltiTools.getInstance();
+                if (instance != null) {
+                    instance.getLogger().log(Level.WARNING,
+                            "[Remote command] Output of the panel command '" + commandName + "' arrived more than "
+                                    + TimeUnit.NANOSECONDS.toMinutes(windowNanos) + " minutes after it returned and "
+                                    + "was not written to the console.");
+                }
                 return;
             }
             for (String line : lines) {

@@ -1091,7 +1091,7 @@ final class CloudSession {
      */
     synchronized boolean commitCredential(ServerCredential newCredential) {
         if (invalidated || this != current()) {
-            UltiTools.getInstance().getLogger().log(Level.FINE,
+            PanelConnectionLog.log(Level.FINE,
                 "Discarding a credential result that arrived after this session was invalidated");
             return false;
         }
@@ -1295,10 +1295,11 @@ final class CloudSession {
     private void finishDeviceLogin(DevicePoll poll, DeviceAuthorizationClient.PollResult.Kind kind,
             String code, String message) {
         stopPolling();
-        if (!isCurrent()) {
+        UltiTools instance = UltiTools.getInstance();
+        if (instance == null || !isCurrent()) {
             return;
         }
-        Logger logger = UltiTools.getInstance().getLogger();
+        Logger logger = instance.getLogger();
         if (poll.supplied) {
             finishCodeLogin(poll, kind, code, message, logger);
             return;
@@ -1347,14 +1348,17 @@ final class CloudSession {
     }
 
     private void completeDeviceLogin(DevicePoll poll, ServerCredential granted) {
+        UltiTools instance = UltiTools.getInstance();
         boolean committed;
         try {
             committed = commitCredential(granted);
         } catch (DataAccessException e) {
             stopPolling();
-            UltiTools.getInstance().getLogger().log(Level.WARNING,
-                "UltiCloud: the server was linked, but its credential could not be saved ("
-                    + e.getMessage() + "). Revoke it in the panel and run /ulticloud login again.");
+            if (instance != null) {
+                instance.getLogger().log(Level.WARNING,
+                    "UltiCloud: the server was linked, but its credential could not be saved ("
+                        + e.getMessage() + "). Revoke it in the panel and run /ulticloud login again.");
+            }
             return;
         }
         stopPolling();
@@ -1362,9 +1366,11 @@ final class CloudSession {
             return;
         }
         ApiRateLimiter.reset("login");
-        UltiTools.getInstance().getLogger().log(Level.INFO,
-            "UltiCloud: this server is now linked as " + granted.getServerName() + " (server ID "
-                + granted.getServerId() + ").");
+        if (instance != null) {
+            instance.getLogger().log(Level.INFO,
+                "UltiCloud: this server is now linked as " + granted.getServerName() + " (server ID "
+                    + granted.getServerId() + ").");
+        }
         startConnection();
         poll.listener.onLinked(granted.getServerName(), granted.getServerId());
     }

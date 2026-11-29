@@ -237,8 +237,11 @@ class DeviceAuthorizationClient {
 
     /** Names the defect only -- never a value from the response, which may hold the secret. */
     private static void warnUnusableGrant(String defect) {
-        UltiTools.getInstance().getLogger().log(Level.WARNING,
-            "UltiCloud: ignored an unusable device-login grant (" + defect + "); polling continues.");
+        UltiTools instance = UltiTools.getInstance();
+        if (instance != null) {
+            instance.getLogger().log(Level.WARNING,
+                "UltiCloud: ignored an unusable device-login grant (" + defect + "); polling continues.");
+        }
     }
 
     /** @return {@code UltiCloud answered HTTP <status>}, plus the backend error code and message */

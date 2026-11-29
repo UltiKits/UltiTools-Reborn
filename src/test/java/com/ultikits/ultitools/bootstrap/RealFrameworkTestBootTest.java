@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.bootstrap;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 import java.io.File;
@@ -8,8 +9,10 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import org.bukkit.plugin.InvalidDescriptionException;
@@ -22,21 +25,63 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
+import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
 
 @ExtendWith(MockBukkitHelper.ServerStateExtension.class)
 class RealFrameworkTestBootTest {
+    private static final String FIRST_BOOT_COMPLETER = "@first-boot-fixture";
+
     @Test
-    void realFrameworkEnablesOnMockBukkit(@TempDir Path serverRoot) throws Exception {
-        Field singleton = field(UltiTools.class, "ultiTools");
-        Object previousFramework = singleton.get(null);
+    void realFrameworkEnablesTwiceWithoutKeepingDisabledSingletons(@TempDir Path serverRoot) throws Exception {
+        Field frameworkSingleton = field(UltiTools.class, "ultiTools");
+        Field completionSingleton = field(TabCompletionManager.class, "instance");
+        Field logSingleton = field(LogStreamManager.class, "instance");
+        Object previousFramework = frameworkSingleton.get(null);
+        Object previousCompletions = completionSingleton.get(null);
+        Object previousLogStream = logSingleton.get(null);
         var previousLedger = ModuleContentLedgers.current();
+        // Keep the first cycle from registering into objects left by unrelated tests. Nothing
+        // clears the singleton fields between cycles except the framework's own disable path.
         MockBukkitHelper.ensureCleanState();
         try {
-            ServerMock server = assertDoesNotThrow(() -> MockBukkit.mock());
-            Path plugins = Files.createDirectory(serverRoot.resolve("plugins"));
+            frameworkSingleton.set(null, null);
+            completionSingleton.set(null, null);
+            logSingleton.set(null, null);
+            EnabledCycle first = runCycle(serverRoot.resolve("first"), completions -> {
+                completions.register(FIRST_BOOT_COMPLETER, context -> List.of("first-boot"));
+                assertThat(completions.getCompleter(FIRST_BOOT_COMPLETER)).isNotNull();
+            });
+            UltiTools betweenCycles = UltiTools.getInstance();
+            EnabledCycle second = runCycle(serverRoot.resolve("second"), completions -> {
+                assertThat(completions.getCompleter(TabCompletionManager.BOOLEAN)).isNotNull();
+            });
+
+            assertAll(
+                    () -> assertThat(betweenCycles).as("framework singleton after the first disable").isNull(),
+                    () -> assertThat(UltiTools.getInstance()).as("framework singleton after the second disable").isNull(),
+                    () -> assertThat(second.framework()).isNotSameAs(first.framework()),
+                    () -> assertThat(second.completions().getCompleter(FIRST_BOOT_COMPLETER))
+                            .as("first boot registration must not reach the second boot").isNull(),
+                    () -> assertThat(second.logStream()).as("log stream manager for the second boot")
+                            .isNotSameAs(first.logStream()),
+                    () -> assertDoesNotThrow(first.logStream()::shutdown));
+        } finally {
+            MockBukkitHelper.safeUnmock();
+            frameworkSingleton.set(null, previousFramework);
+            completionSingleton.set(null, previousCompletions);
+            logSingleton.set(null, previousLogStream);
+            ModuleContentLedgers.install(previousLedger);
+        }
+    }
+
+    private static EnabledCycle runCycle(Path root, Consumer<TabCompletionManager> whileEnabled) throws Exception {
+        ServerMock server = assertDoesNotThrow(() -> MockBukkit.mock());
+        try {
+            Path plugins = Files.createDirectories(root.resolve("plugins"));
             setMockPluginParent(server.getPluginManager(), plugins.toFile());
             PluginDescriptionFile description = description();
             Path data = Files.createDirectory(plugins.resolve(description.getName() + "-" + description.getVersion()));
@@ -60,15 +105,20 @@ class RealFrameworkTestBootTest {
                     assertThat(framework.getDataStore()).isInstanceOf(SQLiteDataStore.class);
                     assertThat(framework.getPluginManager()).isNotNull();
                     assertThat(framework.getServerMonitorManager()).isNotNull();
+                    assertThat(framework.getLogStreamManager()).isNotNull();
+                    var completions = TabCompletionManager.getInstance();
+                    whileEnabled.accept(completions);
+                    return new EnabledCycle(framework, completions, framework.getLogStreamManager());
                 } finally {
                     assertDoesNotThrow(MockBukkit::unmock);
                 }
             }
         } finally {
             MockBukkitHelper.safeUnmock();
-            singleton.set(null, previousFramework);
-            ModuleContentLedgers.install(previousLedger);
         }
+    }
+
+    private record EnabledCycle(UltiTools framework, TabCompletionManager completions, LogStreamManager logStream) {
     }
 
     private static PluginDescriptionFile description() throws IOException, InvalidDescriptionException {

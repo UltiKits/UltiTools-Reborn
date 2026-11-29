@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
@@ -72,6 +73,18 @@ class PanelChangeBarrierTest {
         PluginInitiationUtils.startAcceptingPanelMessages();
         assertThat(PluginInitiationUtils.enterPanelChange()).isTrue();
         PluginInitiationUtils.exitPanelChange();
+    }
+
+    @Test
+    void clearedFrameworkDoesNotReopenPanelAdmission() {
+        try (var framework = mockStatic(UltiTools.class)) {
+            framework.when(UltiTools::getInstance).thenAnswer(invocation -> {
+                // Model the gate closing while an I/O callback is reading the singleton.
+                PluginInitiationUtils.stopAcceptingPanelMessages();
+                return null;
+            });
+            assertThat(PluginInitiationUtils.isAcceptingPanelMessages()).isFalse();
+        }
     }
 
     @Test
