@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.abstracts.command;
 
+import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.ErrorCode.*;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -96,10 +99,8 @@ class CommandFeedbackSendingTest {
             assertThat(CommandTestSupport.dispatch(executor, sender, null, "probe", new String[] {"invalid"})).isTrue();
             verify(CommandRuntime.messages(), times(2)).send(sender, Text.of(CommandKeys.PROCESSING));
             assertThat(records).filteredOn(record -> Level.WARNING.equals(record.getLevel())).singleElement()
-                    .satisfies(record -> {
-                        assertThat(record.getMessage()).contains("Invalid processingMessageKey");
-                        assertThat(record.getParameters()).contains(Fixture.class.getName(), "not namespaced");
-                    });
+                    .satisfies(record -> assertDiagnostic(record.getMessage(), COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
+                            Fixture.class.getName() + "#invalid", "not namespaced", "using the default processing message"));
         } finally {
             logger.removeHandler(handler);
         }

@@ -25,6 +25,7 @@ import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ContainerException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
@@ -377,8 +378,9 @@ public class ComponentScanner {
                     for (String violation : violations) {
                         // A refusal is a registration failure (SEVERE), even though there is no
                         // exception object to attach - the class was refused, not merely skipped.
-                        LOGGER.log(Level.SEVERE, "Refused to register command class due to "
-                                + "ambiguous @CmdTarget composition: " + violation);
+                        LOGGER.log(Level.SEVERE, new Diagnostic(ErrorCode.COMMAND_TARGET_COMPOSITION_INVALID,
+                                "Refused to register command class due to ambiguous @CmdTarget composition: "
+                                        + violation).render());
                     }
                     return;
                 }

@@ -22,6 +22,8 @@ import javax.annotation.Nullable;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import java.time.Duration;
@@ -571,7 +573,7 @@ public abstract class BaseCommandExecutor {
                 triggerCtx, reported, timeoutWatcher);
 
         if (isAsync) {
-            dispatchAsyncCommand(context, asyncCommand, runnable, reported, timeoutWatcher, ranValidators);
+            dispatchAsyncCommand(context, method, asyncCommand, runnable, reported, timeoutWatcher, ranValidators);
         } else if (CommandRuntime.scheduler().global().isCurrentThread()) {
             // #541 (maintainer's answer of 2026-09-29): on the server thread the body runs now,
             // inside the dispatch, as Bukkit's own commands do -- so a command block, a command
@@ -777,7 +779,7 @@ public abstract class BaseCommandExecutor {
         }
     }
 
-    private Text processingText(String key) {
+    private Text processingText(Method method, String key) {
         if (key.isEmpty()) {
             return Text.of(CommandKeys.PROCESSING);
         }
@@ -786,8 +788,10 @@ public abstract class BaseCommandExecutor {
         } catch (IllegalArgumentException invalid) {
             if (invalidProcessingKeys.add(key)) {
                 Logger.getLogger(BaseCommandExecutor.class.getName()).log(Level.WARNING,
-                        "Invalid processingMessageKey on {0}: {1}; using the default processing message",
-                        new Object[] {getClass().getName(), key});
+                        new Diagnostic(ErrorCode.COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
+                                "Invalid @AsyncCommand processingMessageKey '" + key + "' on "
+                                        + getClass().getName() + "#" + method.getName()
+                                        + "; using the default processing message.").render());
             }
             return Text.of(CommandKeys.PROCESSING);
         }
@@ -827,7 +831,7 @@ public abstract class BaseCommandExecutor {
      *
      * @since 6.3.0
      */
-    private void dispatchAsyncCommand(CommandContext context, AsyncCommand asyncCommand,
+    private void dispatchAsyncCommand(CommandContext context, Method method, AsyncCommand asyncCommand,
                                        Runnable runnable, AtomicBoolean reported,
                                        AtomicReference<TaskHandle> timeoutWatcher,
                                        List<CommandValidator> ranValidators) {
@@ -839,7 +843,7 @@ public abstract class BaseCommandExecutor {
         dispatchScheduled(context, ranValidators, () -> {
             // Show processing message if enabled
             if (asyncCommand != null && asyncCommand.showProcessing()) {
-                CommandRuntime.messages().send(context.getSender(), processingText(asyncCommand.processingMessageKey()));
+                CommandRuntime.messages().send(context.getSender(), processingText(method, asyncCommand.processingMessageKey()));
             }
 
             // WIRE-12/D-13: schedule the command body asynchronously EXACTLY ONCE. A timeout

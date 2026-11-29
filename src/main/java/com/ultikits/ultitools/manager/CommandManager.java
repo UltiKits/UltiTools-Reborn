@@ -17,6 +17,7 @@ import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.command.BrigadierCommand;
 import com.ultikits.ultitools.command.engine.CommandEngine;
 import com.ultikits.ultitools.command.engine.CommandCompilationException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
@@ -167,19 +168,23 @@ public class CommandManager {
             registration.run();
         } catch (CommandCompilationException failure) {
             engine.unregister(owner);
-            String message = "Cannot load module " + ownerName + ": executor " + executor.getClass().getName()
-                    + ": " + failure.getMessage() + ". Change @CmdMapping formats to use distinct literal prefixes, "
-                    + "one parameter name/type per position, terminal <name...> arrays, and registered custom type parsers.";
+            var diagnostic = failure.diagnostic();
+            ErrorCode code = diagnostic == null ? ErrorCode.COMMAND_ERROR : diagnostic.code();
+            String detail = diagnostic == null
+                    ? "executor " + executor.getClass().getName() + ": " + failure.getMessage()
+                    : diagnostic.whatHappened();
+            String message = new Diagnostic(code, "Cannot register command for " + ownerName + ": " + detail).render();
             Bukkit.getLogger().severe(message);
-            throw new PluginModuleException(ErrorCode.COMMAND_ANNOTATION_UNENFORCEABLE, message, failure);
+            throw new PluginModuleException(code, message, failure);
         }
     }
 
     @Nullable
     private static CmdExecutor annotation(BaseCommandExecutor executor) {
         CmdExecutor annotation = executor == null ? null : MergedAnnotationResolver.find(executor.getClass(), CmdExecutor.class);
-        if (annotation == null) Bukkit.getLogger().severe("Cannot register executor without @CmdExecutor: "
-                + (executor == null ? "null" : executor.getClass().getName()));
+        if (annotation == null) Bukkit.getLogger().severe(new Diagnostic(ErrorCode.COMMAND_EXECUTOR_ANNOTATION_MISSING,
+                "Cannot register executor without @CmdExecutor: "
+                        + (executor == null ? "null" : executor.getClass().getName())).render());
         return annotation;
     }
 }
