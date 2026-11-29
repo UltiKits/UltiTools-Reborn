@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.context;
 
 import com.ultikits.ultitools.annotations.Final;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
@@ -134,8 +136,9 @@ public final class FinalContractValidator {
                 }
             }
         } catch (NoClassDefFoundError | TypeNotPresentException e) {
-            LOGGER.log(Level.WARNING, "cannot check @Final method contract for " + clazz.getName()
-                    + ": " + e.getMessage() + " is not on the classpath", e);
+            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE,
+                    "Cannot check @Final method contract for " + clazz.getName() + ": " + e.getMessage()
+                            + " is not on the classpath.").render(), e);
         }
         return violations;
     }

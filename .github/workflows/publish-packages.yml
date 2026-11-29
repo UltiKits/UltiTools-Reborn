@@ -15,16 +15,7 @@ jobs:
 
     steps:
     - name: 🏷️ Extract and validate version from tag
-      # Both publish jobs get the version from here now, instead of each parsing GITHUB_REF_NAME
-      # separately. One fewer duplication means one fewer place to drift — coordinates pushed to
-      # Maven Central are irrevocable (Central does not allow overwriting or deleting a published
-      # coordinate), so both jobs must use the same, already-validated string.
-      #
-      # This layer guards the path that bypasses .github/scripts/release.sh: creating a release
-      # directly on the GitHub web UI, or manually pushing a tag. The entry-point script can
-      # refuse before a tag is even created, but only when someone actually runs it; this layer
-      # cannot stop a tag from being created, but it can stop a bad version number from being
-      # published.
+      # Validate even a release created outside release.sh. Central coordinates are immutable.
       id: version
       run: |
         set -euo pipefail
@@ -41,20 +32,15 @@ jobs:
     name: 📦 GitHub Packages
     timeout-minutes: 20
     runs-on: ubuntu-latest
-    # Central must succeed before GitHub Packages publishes when Central is enabled.
-    # When PUBLISH_TO_CENTRAL is not 'true' (false, unset or empty), keep GitHub-only publication.
-    # A status check avoids Actions' implicit success() skipping this job for that disabled dependency;
-    # validation must still succeed, and cancellation must never start a new publication.
+    # Keep GitHub-only publication when Central is disabled, but never publish after a failed Central run.
     needs: [validate, publish-central]
     if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.publish-central.result == 'success' || vars.PUBLISH_TO_CENTRAL != 'true') }}
     permissions:
-      # contents: read -- the job only downloads the retained assets of the published release.
       contents: read
       packages: write
 
     steps:
     - name: 📥 Checkout code
-      # The tag's commit; release_artifacts.py checks the retained files against it.
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
@@ -66,41 +52,15 @@ jobs:
         distribution: 'temurin'
 
     - name: 📥 Download and verify the retained release files
-      # Publication consumes the bytes that were accepted, never a new build. release.sh --prepare built
-      # one candidate and retained its primary JAR, flattened POM, sources and javadoc JARs and the GitHub
-      # Packages POM derived from the flattened POM, with a SHA-256 manifest;
-      # UAT and the maintainer accepted exactly those bytes, and release.sh --publish-approved attached
-      # them to this release. A rebuild here would differ at least in ZIP timestamps, so its hash would
-      # no longer be the one UAT holds. This step downloads the six assets and checks the manifest, every
-      # size and raw SHA-256, the source commit, tree and pom.xml bytes, and that the tag names the
-      # accepted commit. Any missing or changed asset stops the job before anything is published.
       id: retained
       env:
         VERSION: ${{ needs.validate.outputs.version }}
         GH_TOKEN: ${{ github.token }}
-      run: |
-        set -euo pipefail
-        INPUTS="$RUNNER_TEMP/retained-inputs"
-        BASE="UltiTools-API-${VERSION}"
-        mkdir "$INPUTS"
-        gh release download "$GITHUB_REF_NAME" --dir "$INPUTS" \
-          --pattern "${BASE}.jar" --pattern "${BASE}.pom" --pattern "${BASE}-sources.jar" \
-          --pattern "${BASE}-javadoc.jar" --pattern "${BASE}-github-packages.pom" \
-          --pattern "${BASE}-release-manifest.json"
-        python3 -I .github/scripts/release_artifacts.py validate \
-          --manifest "$INPUTS/${BASE}-release-manifest.json" --source-checkout "$GITHUB_WORKSPACE" \
-          --expected-source-head "$GITHUB_SHA" --tag "$GITHUB_REF_NAME"
-        echo "inputs=$INPUTS" >> "$GITHUB_OUTPUT"
+      run: bash .github/scripts/download-release-artifacts.sh
+
     - name: 📦 Publish the retained JAR and POM to GitHub Packages
-      # deploy:deploy-file uploads the retained JAR and the retained GitHub Packages POM byte for byte
-      # (-DpomFile with -DgeneratePom=false): no POM is generated or rewritten here. The coordinate keeps the
-      # lower-case artifactId ultitools-api this package has always used, and that retained POM is the
-      # flattened POM with only its project artifactId lower-cased to match it (Gradle refuses a POM whose
-      # artifactId differs from its coordinate); release_artifacts.py checks that derivation byte for byte.
-      # The repository is read before and after: absent -> deploy, identical -> nothing to do, anything
-      # else (different bytes, a partial coordinate, an unreadable answer) fails the job and never
-      # overwrites. A failed deploy is a failure, not
-      # "probably already there"; only the read-back of identical bytes counts as published.
+      # Upload the retained JAR and its retained lower-case POM; deploy-file never generates a POM or rebuilds.
+      # An absent coordinate may be created. A partial or different one is never overwritten.
       id: publish-ghp
       env:
         VERSION: ${{ needs.validate.outputs.version }}
@@ -108,67 +68,65 @@ jobs:
         INPUTS: ${{ steps.retained.outputs.inputs }}
       run: |
         set -euo pipefail
-        BASE="UltiTools-API-${VERSION}"
-        MANIFEST="$INPUTS/${BASE}-release-manifest.json"
         REPOSITORY="https://maven.pkg.github.com/UltiKits/UltiTools-Reborn"
         state() {
           python3 -I .github/scripts/release_artifacts.py repository-state --manifest "$MANIFEST" \
-            --base-url "$REPOSITORY" --artifact-id ultitools-api --token-env GITHUB_TOKEN
+            --pom "$POM" --base-url "$REPOSITORY" --github-packages --token-env GITHUB_TOKEN
         }
-        BEFORE="$(state)"
-        if [ "$BEFORE" = "STATE=absent" ]; then
-          SETTINGS="$RUNNER_TEMP/github-packages-settings.xml"
-          ( umask 077 && printf '<settings><servers><server><id>github</id><username>${env.GITHUB_ACTOR}</username><password>${env.GITHUB_TOKEN}</password></server></servers></settings>' > "$SETTINGS" )
-          (
-            # Outside the checkout, so no project POM is read.
-            cd "$RUNNER_TEMP"
-            mvn -B org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy-file -s "$SETTINGS" \
-              -DgroupId=com.ultikits -DartifactId=ultitools-api -Dversion="$VERSION" -Dpackaging=jar \
-              -Dfile="$INPUTS/${BASE}.jar" -DpomFile="$INPUTS/${BASE}-github-packages.pom" -DgeneratePom=false \
-              -DrepositoryId=github -Durl="$REPOSITORY"
-          )
-          echo "result=published" >> "$GITHUB_OUTPUT"
-        elif [ "$BEFORE" = "STATE=identical" ]; then
-          echo "GitHub Packages already serves these exact bytes; nothing is deployed."
-          echo "result=already-identical" >> "$GITHUB_OUTPUT"
-        else
-          echo "::error::unexpected GitHub Packages state [${BEFORE}]"
-          exit 1
-        fi
-        AFTER="$(state)"
-        if [ "$AFTER" != "STATE=identical" ]; then
-          echo "::error::GitHub Packages does not serve the retained bytes after the deploy [${AFTER}]."
-          exit 1
-        fi
-        # The retained files themselves are unchanged after the upload.
-        python3 -I .github/scripts/release_artifacts.py validate --manifest "$MANIFEST"
+        while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          if [ "$GITHUB_ID" = - ]; then
+            echo "$GROUP_ID:$ARTIFACT_ID is Central-only; not deployed to GitHub Packages."
+            continue
+          fi
+          FOLDER="$INPUTS/$ARTIFACT_ID"
+          MANIFEST="$FOLDER/$MANIFEST_NAME"
+          BASE="${MANIFEST_NAME%-release-manifest.json}"
+          BEFORE="$(state)"
+          if [ "$BEFORE" = "STATE=absent" ]; then
+            SETTINGS="$RUNNER_TEMP/github-packages-settings.xml"
+            ( umask 077 && printf '<settings><servers><server><id>github</id><username>${env.GITHUB_ACTOR}</username><password>${env.GITHUB_TOKEN}</password></server></servers></settings>' > "$SETTINGS" )
+            (
+              # Outside the checkout, so no project POM is read.
+              cd "$RUNNER_TEMP"
+              mvn -B org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy-file -s "$SETTINGS" \
+                -DgroupId="$GROUP_ID" -DartifactId="$GITHUB_ID" -Dversion="$VERSION" -Dpackaging=jar \
+                -Dfile="$FOLDER/$BASE.jar" -DpomFile="$FOLDER/$BASE-github-packages.pom" -DgeneratePom=false \
+                -DrepositoryId=github -Durl="$REPOSITORY" </dev/null
+            )
+            echo "result=published" >> "$GITHUB_OUTPUT"
+          elif [ "$BEFORE" = "STATE=identical" ]; then
+            echo "GitHub Packages already serves these exact bytes; nothing is deployed."
+            echo "result=already-identical" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::unexpected GitHub Packages state [${BEFORE}]"
+            exit 1
+          fi
+          AFTER="$(state)"
+          if [ "$AFTER" != "STATE=identical" ]; then
+            echo "::error::GitHub Packages does not serve the retained bytes after the deploy [${AFTER}]."
+            exit 1
+          fi
+          python3 -I .github/scripts/release_artifacts.py validate --pom "$POM" --manifest "$MANIFEST"
+        done < "$INPUTS/plan.tsv"
 
     - name: 📝 Publish Summary
       env:
         VERSION: ${{ needs.validate.outputs.version }}
+        INPUTS: ${{ steps.retained.outputs.inputs }}
       run: |
-        echo "## Published to GitHub Packages" >> $GITHUB_STEP_SUMMARY
-        echo '```xml' >> $GITHUB_STEP_SUMMARY
-        echo "<dependency>" >> $GITHUB_STEP_SUMMARY
-        echo "    <groupId>com.ultikits</groupId>" >> $GITHUB_STEP_SUMMARY
-        echo "    <artifactId>ultitools-api</artifactId>" >> $GITHUB_STEP_SUMMARY
-        echo "    <version>${VERSION}</version>" >> $GITHUB_STEP_SUMMARY
-        echo "    <scope>provided</scope>" >> $GITHUB_STEP_SUMMARY
-        echo "</dependency>" >> $GITHUB_STEP_SUMMARY
-        echo '```' >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "> **Note**: GitHub Packages requires lowercase artifact IDs." >> $GITHUB_STEP_SUMMARY
-        echo "> For Maven Central, use \`UltiTools-API\` (original case)." >> $GITHUB_STEP_SUMMARY
-
-    # Documentation sync for this release is tracked by the existing UltiTools-Dev-Doc issues (#100,
-    # #132), so this workflow no longer opens a duplicate "docs: sync" issue.
+        echo "## Published to GitHub Packages" >> "$GITHUB_STEP_SUMMARY"
+        while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          [ "$GITHUB_ID" != - ] || continue
+          printf '\n```xml\n<dependency>\n    <groupId>%s</groupId>\n    <artifactId>%s</artifactId>\n    <version>%s</version>\n    <scope>provided</scope>\n</dependency>\n```\n' \
+            "$GROUP_ID" "$GITHUB_ID" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n> For Maven Central, use `%s` (original case).\n' "$ARTIFACT_ID" >> "$GITHUB_STEP_SUMMARY"
+        done < "$INPUTS/plan.tsv"
 
   publish-central:
     name: 📤 Maven Central
-    # Longer than the publisher's own wait below (-DwaitMaxTime, 60 minutes) plus the other steps, so a slow
-    # Central deployment ends with the publisher's verdict and the re-check still runs. The 6.3.1 run hit the
-    # former 20-minute limit while Central was still publishing an accepted deployment (issue #813).
-    timeout-minutes: 90
+    # Allow 60 minutes per phase (validation, then publication), plus setup, signing and re-check.
+    # The old 20-minute limit killed a publisher that was still waiting for Central (issue #813).
+    timeout-minutes: 150
     runs-on: ubuntu-latest
     needs: validate
     permissions:
@@ -177,7 +135,6 @@ jobs:
 
     steps:
     - name: 📥 Checkout code
-      # The tag's commit; release_artifacts.py checks the retained files against it.
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
@@ -188,7 +145,6 @@ jobs:
         java-version: '25'
         distribution: 'temurin'
         cache: maven
-        # Include the pinned Maven version in setup-java's dependency hash.
         cache-dependency-path: |
           pom.xml
           .github/scripts/setup-pinned-maven.sh
@@ -199,157 +155,135 @@ jobs:
         gpg-passphrase-env-var: MAVEN_GPG_PASSPHRASE
 
     - name: 🔑 Check GPG key expiry
-      # Placed after the key is imported and before anything is signed. The key is already in the
-      # runner's keyring by this point, so this needs no extra secret and no network access.
-      #
-      # If it has expired, fail here and say plainly that it is expiry, not a missing key -- GPG
-      # skips an expired key when choosing its default, so signing reports "no default secret
-      # key", which is easily misread as the key having failed to import, prompting a needless
-      # re-generation; the correct fix is to extend the key's validity.
-      #
-      # Fewer than 30 days remaining only warns, it does not block the release: signing with a
-      # key that still has three weeks of validity is entirely legitimate, and the signature
-      # remains verifiable after the key expires. Not passing --fail-on-warn here is exactly
-      # what that means.
+      # Check after import; fewer than 30 days remaining warns, expiry stops publication.
       run: .github/scripts/check-gpg-expiry.sh --mode secret --warn-days 30
 
     - name: 📥 Download and verify the retained release files
-      # Publication consumes the bytes that were accepted, never a new build. release.sh --prepare built
-      # one candidate and retained its primary JAR, flattened POM, sources and javadoc JARs and the GitHub
-      # Packages POM derived from the flattened POM, with a SHA-256 manifest;
-      # UAT and the maintainer accepted exactly those bytes, and release.sh --publish-approved attached
-      # them to this release. A rebuild here would differ at least in ZIP timestamps, so its hash would
-      # no longer be the one UAT holds. This step downloads the six assets and checks the manifest, every
-      # size and raw SHA-256, the source commit, tree and pom.xml bytes, and that the tag names the
-      # accepted commit. Any missing or changed asset stops the job before anything is published.
       id: retained
       env:
         VERSION: ${{ needs.validate.outputs.version }}
         GH_TOKEN: ${{ github.token }}
-      run: |
-        set -euo pipefail
-        INPUTS="$RUNNER_TEMP/retained-inputs"
-        BASE="UltiTools-API-${VERSION}"
-        mkdir "$INPUTS"
-        gh release download "$GITHUB_REF_NAME" --dir "$INPUTS" \
-          --pattern "${BASE}.jar" --pattern "${BASE}.pom" --pattern "${BASE}-sources.jar" \
-          --pattern "${BASE}-javadoc.jar" --pattern "${BASE}-github-packages.pom" \
-          --pattern "${BASE}-release-manifest.json"
-        python3 -I .github/scripts/release_artifacts.py validate \
-          --manifest "$INPUTS/${BASE}-release-manifest.json" --source-checkout "$GITHUB_WORKSPACE" \
-          --expected-source-head "$GITHUB_SHA" --tag "$GITHUB_REF_NAME"
-        echo "inputs=$INPUTS" >> "$GITHUB_OUTPUT"
+      run: bash .github/scripts/download-release-artifacts.sh
+
     - name: 🔍 Check Maven Central for this coordinate
-      # Coordinates on Maven Central are immutable. Absent -> publish; the same bytes already served ->
-      # a successful no-op (a re-run after an interrupted job); different bytes, a partial coordinate or
-      # an unreadable answer -> fail, never publish over it.
+      # The Portal can already have published a coordinate before repo1 serves its files.
       id: central-state
       env:
         VERSION: ${{ needs.validate.outputs.version }}
         INPUTS: ${{ steps.retained.outputs.inputs }}
+        SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
+        SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
       run: |
         set -euo pipefail
-        STATE="$(python3 -I .github/scripts/release_artifacts.py repository-state \
-          --manifest "$INPUTS/UltiTools-API-${VERSION}-release-manifest.json" \
-          --base-url https://repo1.maven.org/maven2 --artifact-id UltiTools-API)"
-        case "$STATE" in
-          STATE=absent)
-            echo "publish=true" >> "$GITHUB_OUTPUT" ;;
-          STATE=identical)
-            echo "::notice::Maven Central already serves these exact bytes; nothing is published."
-            echo "publish=false" >> "$GITHUB_OUTPUT" ;;
-          *)
-            echo "::error::unexpected Maven Central state [${STATE}]"
-            exit 1 ;;
-        esac
+        : > "$INPUTS/pending.tsv"
+        while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          PUBLISHED="$(python3 -I .github/scripts/central_portal.py published "$GROUP_ID" "$ARTIFACT_ID" "$VERSION")"
+          REPLICA_OPTIONS=()
+          if [ "$PUBLISHED" = true ]; then
+            REPLICA_OPTIONS=(--allow-replica-lag)
+          fi
+          STATE="$(python3 -I .github/scripts/release_artifacts.py repository-state --pom "$POM" \
+            --manifest "$INPUTS/$ARTIFACT_ID/$MANIFEST_NAME" --base-url https://repo1.maven.org/maven2 \
+            "${REPLICA_OPTIONS[@]}")"
+          if [ "$STATE" = STATE=identical ]; then
+            echo "::notice::Maven Central already serves these exact bytes for $ARTIFACT_ID; nothing is published."
+          elif [ "$PUBLISHED" = true ] && [[ "$STATE" = STATE=absent || "$STATE" = STATE=partial ]]; then
+            echo "::notice::Central Portal reports $ARTIFACT_ID published; repo1 has not synced all files yet. Skipping upload."
+          elif [ "$PUBLISHED" = false ] && [ "$STATE" = STATE=absent ]; then
+            printf '%s\t%s\t%s\t%s\t%s\n' "$POM" "$GROUP_ID" "$ARTIFACT_ID" "$MANIFEST_NAME" "$GITHUB_ID" >> "$INPUTS/pending.tsv"
+          else
+            echo "::error::unexpected Maven Central state for $ARTIFACT_ID [published=$PUBLISHED, $STATE]"
+            exit 1
+          fi
+        done < "$INPUTS/plan.tsv"
+        if [ -s "$INPUTS/pending.tsv" ]; then
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "publish=false" >> "$GITHUB_OUTPUT"
+        fi
 
     - name: Set up pinned Maven for Central staging
-      # Only when there is something to publish: a re-run that finds these exact bytes on Central is a
-      # no-op and must not depend on downloading Maven. Every step that runs Maven comes after this one.
       if: steps.central-state.outputs.publish == 'true'
       run: bash .github/scripts/setup-pinned-maven.sh
 
     - name: ✍️ Sign the retained files
-      # Detached signatures beside the retained files; the files themselves are never modified. Central
-      # requires a signature for the POM and for each JAR.
       if: steps.central-state.outputs.publish == 'true'
       env:
-        VERSION: ${{ needs.validate.outputs.version }}
         INPUTS: ${{ steps.retained.outputs.inputs }}
         MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
       run: |
         set -euo pipefail
-        BASE="UltiTools-API-${VERSION}"
-        for FILE in "${BASE}.pom" "${BASE}.jar" "${BASE}-sources.jar" "${BASE}-javadoc.jar"; do
-          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign \
-            --output "$INPUTS/${FILE}.asc" "$INPUTS/${FILE}" <<< "$MAVEN_GPG_PASSPHRASE"
-        done
+        while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          BASE="$INPUTS/$ARTIFACT_ID/${MANIFEST_NAME%-release-manifest.json}"
+          for SUFFIX in .pom .jar -sources.jar -javadoc.jar; do
+            gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign \
+              --output "$BASE$SUFFIX.asc" "$BASE$SUFFIX" <<< "$MAVEN_GPG_PASSPHRASE"
+          done
+        done < "$INPUTS/pending.tsv"
 
     - name: 🧩 Prepare the retained-artifact registrar
-      # release_artifacts.py central-inputs re-checks the retained files, verifies the four signatures,
-      # writes a private list of the exact files (GAV, path, size, SHA-256, type, classifier), a private copy of
-      # the verified source pom.xml as the project model, and compiles
-      # only .github/scripts/maven/RetainedArtifactsParticipant.java against this Maven distribution into
-      # an ephemeral helper JAR. No product source, POM or lifecycle is built. The helper directory and the
-      # publisher's scratch directory are new and disjoint from the retained inputs.
+      # Validate and sign all pending inputs before the first upload. Keep each registrar and its
+      # publisher's scratch directories disjoint from the downloaded assets and the other project.
       id: registrar
       if: steps.central-state.outputs.publish == 'true'
       env:
-        VERSION: ${{ needs.validate.outputs.version }}
         INPUTS: ${{ steps.retained.outputs.inputs }}
       run: |
         set -euo pipefail
         MAVEN_HOME="$(mvn -B -v | sed -n 's/^Maven home: //p')"
-        python3 -I .github/scripts/release_artifacts.py central-inputs \
-          --manifest "$INPUTS/UltiTools-API-${VERSION}-release-manifest.json" \
-          --source-checkout "$GITHUB_WORKSPACE" --expected-source-head "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" \
-          --maven-home "$MAVEN_HOME" --work-dir "$RUNNER_TEMP/central-helper" \
-          --scratch-dir "$RUNNER_TEMP/central-scratch" --shell > "$RUNNER_TEMP/central-inputs.env"
-        while IFS='=' read -r KEY VALUE; do
-          echo "$(printf '%s' "$KEY" | tr 'A-Z' 'a-z')=${VALUE}" >> "$GITHUB_OUTPUT"
-        done < "$RUNNER_TEMP/central-inputs.env"
+        while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          python3 -I .github/scripts/release_artifacts.py central-inputs --pom "$POM" \
+            --manifest "$INPUTS/$ARTIFACT_ID/$MANIFEST_NAME" --source-checkout "$GITHUB_WORKSPACE" \
+            --expected-source-head "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" --maven-home "$MAVEN_HOME" \
+            --work-dir "$RUNNER_TEMP/central-helper-$ARTIFACT_ID" --scratch-dir "$RUNNER_TEMP/central-scratch-$ARTIFACT_ID" \
+            --shell > "$RUNNER_TEMP/central-$ARTIFACT_ID.env"
+        done < "$INPUTS/pending.tsv"
 
     - name: 📤 Publish the retained files to Maven Central
-      # The existing central-publishing-maven-plugin is the only transport, invoked as a single goal on the
-      # project model, a private copy (written by central-inputs outside the checkout) of the verified source
-      # pom.xml; no clean/package/verify/deploy phase runs. The plugin clears its scratch directories only for
-      # the first project whose build declares it, so the model is the source POM, whose build always does, and
-      # the registrar refuses a model that does not. The registrar, loaded as a core extension, then makes the
-      # retained flattened POM the project file,
-      # so that POM is what is staged and uploaded, unchanged; it assigns the retained primary JAR and attaches
-      # the sources and javadoc JARs and the four signatures. The scratch directories are cleared, which is why
-      # the retained inputs live elsewhere. The source POM's publisher configuration (server id, autoPublish,
-      # waitUntil) equals the command-line values below. -DwaitMaxTime bounds how long the publisher waits for
-      # Central to report the deployment published (the plugin default is 30 minutes); it stays below the job's
-      # timeout-minutes, so a deployment slower than that fails here with the publisher's own message instead of
-      # the runner cancelling the job.
+      # The pinned Maven goal uploads USER_MANAGED bundles (publishingType); it never auto-publishes.
+      # The registrar still supplies the exact retained bytes and their signatures, without building.
       if: steps.central-state.outputs.publish == 'true'
       env:
+        INPUTS: ${{ steps.retained.outputs.inputs }}
         SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
         SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
-        PROJECT_POM: ${{ steps.registrar.outputs.project_pom }}
-        HELPER_JAR: ${{ steps.registrar.outputs.helper_jar }}
-        PROPERTIES: ${{ steps.registrar.outputs.properties }}
-        STAGING_DIR: ${{ steps.registrar.outputs.staging_dir }}
-        DEFERRED_DIR: ${{ steps.registrar.outputs.deferred_dir }}
-        OUTPUT_DIR: ${{ steps.registrar.outputs.output_dir }}
       run: |
         set -euo pipefail
         cd "$RUNNER_TEMP"
-        mvn -B -f "$PROJECT_POM" \
-          -Dmaven.ext.class.path="$HELPER_JAR" -DretainedArtifacts.properties="$PROPERTIES" \
-          -DstagingDirectory="$STAGING_DIR" -DdeferredDirectory="$DEFERRED_DIR" -DoutputDirectory="$OUTPUT_DIR" \
-          org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish \
-          -DpublishingServerId=ultikits-sonatype -DautoPublish=true -DwaitUntil=published -DwaitMaxTime=3600 \
-          -Dchecksums=all
+        ARTIFACTS=()
+        PORTAL_ARGS=()
+        while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          ARTIFACTS+=("$ARTIFACT_ID")
+          unset PROJECT_POM HELPER_JAR PROPERTIES STAGING_DIR DEFERRED_DIR OUTPUT_DIR
+          while IFS='=' read -r KEY VALUE; do
+            case "$KEY" in
+              PROJECT_POM|HELPER_JAR|PROPERTIES|STAGING_DIR|DEFERRED_DIR|OUTPUT_DIR) printf -v "$KEY" '%s' "$VALUE" ;;
+            esac
+          done < "$RUNNER_TEMP/central-$ARTIFACT_ID.env"
+          if ! {
+            mvn -B -f "$PROJECT_POM" \
+              -Dmaven.ext.class.path="$HELPER_JAR" -DretainedArtifacts.properties="$PROPERTIES" \
+              -DstagingDirectory="$STAGING_DIR" -DdeferredDirectory="$DEFERRED_DIR" -DoutputDirectory="$OUTPUT_DIR" \
+              org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish \
+              -DpublishingServerId=ultikits-sonatype -DautoPublish=false -DwaitUntil=uploaded -Dstyle.color=never \
+              -Dchecksums=all </dev/null
+          } 2>&1 | tee "$RUNNER_TEMP/central-$ARTIFACT_ID.log"; then
+            echo "::error::Central upload failed for $ARTIFACT_ID."
+            PORTAL_ARGS=(--upload-failed)
+          fi
+        done < "$INPUTS/pending.tsv"
+        # No publish request is sent until every new deployment is VALIDATED.
+        python3 -I "$GITHUB_WORKSPACE/.github/scripts/central_portal.py" finish --logs "$RUNNER_TEMP" \
+          --wait-seconds 3600 "${PORTAL_ARGS[@]}" "${ARTIFACTS[@]}"
 
     - name: 🔁 Re-check the retained files after publication
       if: steps.central-state.outputs.publish == 'true'
       env:
-        VERSION: ${{ needs.validate.outputs.version }}
         INPUTS: ${{ steps.retained.outputs.inputs }}
-        PROPERTIES: ${{ steps.registrar.outputs.properties }}
       run: |
         set -euo pipefail
-        python3 -I .github/scripts/release_artifacts.py central-recheck \
-          --manifest "$INPUTS/UltiTools-API-${VERSION}-release-manifest.json" --properties "$PROPERTIES"
+        while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST_NAME GITHUB_ID; do
+          python3 -I .github/scripts/release_artifacts.py central-recheck --pom "$POM" \
+            --manifest "$INPUTS/$ARTIFACT_ID/$MANIFEST_NAME" \
+            --properties "$RUNNER_TEMP/central-helper-$ARTIFACT_ID/registrar.properties"
+        done < "$INPUTS/pending.tsv"

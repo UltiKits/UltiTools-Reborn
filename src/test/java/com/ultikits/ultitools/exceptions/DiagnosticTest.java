@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.exceptions;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -14,8 +16,45 @@ class DiagnosticTest {
 
         assertThat(diagnostic.render()).isEqualTo("""
                 [ULTI-2003] What happened: Cannot inject Clock into report.DailyReport#clock.
-                How to fix: Register the missing dependency in the module's container; for automatic registration, check the scan packages and put @UltiToolsModule or @EnableAutoRegister on the module main class.
-                Where to read: META-INF/ultitools-docs/errors/ULTI-2003.md in the UltiTools-API JAR""");
+                How to fix: %s
+                Where to read: META-INF/ultitools-docs/errors/ULTI-2003.md in the UltiTools-API JAR""".formatted(ErrorCode.DEPENDENCY_INJECTION_FAILED.getFixText()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ErrorCode.class, names = {"UNKNOWN_ERROR", "BEAN_CREATION_FAILED", "DATA_ACCESS_ERROR",
+            "COMMAND_ERROR", "CONFIG_ERROR", "PLUGIN_ERROR", "WEBSOCKET_ERROR"})
+    void areaFallbackDoesNotOverrideSiteOrHideASpecificNestedCode(ErrorCode areaFallback) {
+        ErrorCode site = ErrorCode.BEAN_POST_CONSTRUCT_FAILED;
+        ErrorCode specific = ErrorCode.DATA_QUERY_FAILED;
+        assertThat(Diagnostic.fromCause(site, "Callback failed", new ContainerException(areaFallback, "Generic")).code())
+                .isEqualTo(site);
+        var nested = new DataAccessException(specific, "Specific");
+        assertThat(Diagnostic.fromCause(site, "Callback failed",
+                new ContainerException(areaFallback, "Generic", nested)).code()).isEqualTo(specific);
+    }
+
+    @Test
+    void getMessagePreservesSingleRenderedCode() {
+        assertThat(renderedException().getMessage()).containsOnlyOnce("[ULTI-2003]")
+                .startsWith("[ULTI-2003] What happened: ");
+    }
+
+    @Test
+    void getFormattedMessageDoesNotAddASecondCode() {
+        var failure = renderedException();
+        assertThat(failure.getFormattedMessage()).containsOnlyOnce("[ULTI-2003]").isEqualTo(failure.getMessage());
+    }
+
+    @Test
+    void toStringDoesNotAddASecondCode() {
+        var failure = renderedException();
+        assertThat(failure.toString()).containsOnlyOnce("[ULTI-2003]")
+                .isEqualTo("ContainerException: " + failure.getMessage());
+    }
+
+    private static ContainerException renderedException() {
+        var diagnostic = new Diagnostic(ErrorCode.DEPENDENCY_INJECTION_FAILED, "Cannot inject a Clock bean.");
+        return diagnostic.asContainerException(new IllegalStateException("Missing bean"));
     }
 
     @Test
