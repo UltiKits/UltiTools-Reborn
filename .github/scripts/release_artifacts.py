@@ -440,17 +440,7 @@ def inspect_payloads(contents, version, pom, problems):
 
 # ------------------------------------------------------------------------ manifest
 
-def check_manifest_identity(manifest, pom, problems):
-    if manifest["schema_version"] != SCHEMA_VERSION or not is_int(manifest["schema_version"]):
-        problems.add("schema_version", "expected %d, got %r" % (SCHEMA_VERSION, manifest["schema_version"]))
-    if not isinstance(manifest["repo"], str) or not REPO_RE.match(manifest["repo"]):
-        problems.add("repo_format", repr(manifest["repo"]))
-    for key in ("group_id", "artifact_id"):
-        if not isinstance(manifest[key], str) or not COORD_RE.match(manifest[key]):
-            problems.add("coordinate_format", "%s %r" % (key, manifest[key]))
-    for key in ("source_head", "product_tree"):
-        if not isinstance(manifest[key], str) or not HEX40.match(manifest[key]):
-            problems.add("%s_format" % key, repr(manifest[key]))
+def check_manifest_version(manifest, problems):
     version = version_tuple(manifest["version"])
     prior = version_tuple(manifest["prior_served_version"])
     if version is None:
@@ -464,6 +454,20 @@ def check_manifest_identity(manifest, pom, problems):
         elif version < prior:
             problems.add("version_regression", "%s is below the served %s" % (manifest["version"],
                                                                               manifest["prior_served_version"]))
+
+
+def check_manifest_identity(manifest, pom, problems):
+    if manifest["schema_version"] != SCHEMA_VERSION or not is_int(manifest["schema_version"]):
+        problems.add("schema_version", "expected %d, got %r" % (SCHEMA_VERSION, manifest["schema_version"]))
+    if not isinstance(manifest["repo"], str) or not REPO_RE.match(manifest["repo"]):
+        problems.add("repo_format", repr(manifest["repo"]))
+    for key in ("group_id", "artifact_id"):
+        if not isinstance(manifest[key], str) or not COORD_RE.match(manifest[key]):
+            problems.add("coordinate_format", "%s %r" % (key, manifest[key]))
+    for key in ("source_head", "product_tree"):
+        if not isinstance(manifest[key], str) or not HEX40.match(manifest[key]):
+            problems.add("%s_format" % key, repr(manifest[key]))
+    check_manifest_version(manifest, problems)
     identify = manifest["identify_string"]
     if identify is not None and (not isinstance(identify, str) or not identify):
         problems.add("identify_string_format", repr(identify))

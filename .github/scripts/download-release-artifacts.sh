@@ -8,7 +8,7 @@ mkdir "$INPUTS"
 python3 -I "$HELPER" plan --source-checkout "$GITHUB_WORKSPACE" \
     --source-head "$GITHUB_SHA" --version "$VERSION" > "$INPUTS/plan.tsv"
 
-while IFS=$'\t' read -r POM GROUP_ID ARTIFACT_ID MANIFEST GITHUB_ID; do
+while IFS=$'\t' read -r POM _ ARTIFACT_ID MANIFEST GITHUB_ID; do
     FOLDER="$INPUTS/$ARTIFACT_ID"
     BASE="${MANIFEST%-release-manifest.json}"
     mkdir "$FOLDER"
