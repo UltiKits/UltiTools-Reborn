@@ -11,14 +11,16 @@
   <img src="https://img.shields.io/badge/Paper-26.3-blue?style=flat-square" alt="Paper 26.3">
   <img src="https://img.shields.io/badge/Java-25-orange?style=flat-square" alt="Java 25">
 </p>
-<p align="center"><a href="https://qm.qq.com/q/i5GeDH6a7C"><img src="https://img.shields.io/badge/QQ-Join%20group-EB1923?style=flat-square" alt="加入 QQ 群"></a></p>
+<p align="center">
+  <a href="https://qm.qq.com/q/i5GeDH6a7C"><img src="https://img.shields.io/badge/QQ-Join%20group-EB1923?style=flat-square" alt="加入 QQ 群"></a>
+  <a href="https://discord.gg/rXCSNSc"><img src="https://img.shields.io/badge/Discord-Join%20server-5865F2?style=flat-square" alt="加入 Discord 服务器"></a>
+</p>
 <p align="center">
   <a href="https://dev.ultikits.com/zh/guide/introduction">开发文档</a> · <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> ·
   <a href="https://doc.ultikits.com/module/">模块列表</a> ·
   <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0">下载</a>
 </p>
 <!-- markdownlint-enable MD033 -->
-<!-- TODO: Discord invite pending maintainer -->
 
 ## 为什么选择 UltiTools？
 
@@ -222,7 +224,7 @@ UltiTools 7.0.0 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这是
 
 ## 社区
 
-在 [QQ 群](https://qm.qq.com/q/i5GeDH6a7C)提问，或到 [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues)报告可复现的问题。
+在 [QQ 群](https://qm.qq.com/q/i5GeDH6a7C)或 [Discord](https://discord.gg/rXCSNSc) 提问，或到 [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues)报告可复现的问题。
 
 ## 参与贡献
 

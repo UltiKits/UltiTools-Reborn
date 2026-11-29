@@ -11,14 +11,16 @@
   <img src="https://img.shields.io/badge/Paper-26.3-blue?style=flat-square" alt="Paper 26.3">
   <img src="https://img.shields.io/badge/Java-25-orange?style=flat-square" alt="Java 25">
 </p>
-<p align="center"><a href="https://qm.qq.com/q/i5GeDH6a7C"><img src="https://img.shields.io/badge/QQ-Join%20group-EB1923?style=flat-square" alt="Join the QQ group"></a></p>
+<p align="center">
+  <a href="https://qm.qq.com/q/i5GeDH6a7C"><img src="https://img.shields.io/badge/QQ-Join%20group-EB1923?style=flat-square" alt="Join the QQ group"></a>
+  <a href="https://discord.gg/rXCSNSc"><img src="https://img.shields.io/badge/Discord-Join%20server-5865F2?style=flat-square" alt="Join the Discord server"></a>
+</p>
 <p align="center">
   <a href="https://dev.ultikits.com/guide/introduction">Docs</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="#quick-start">Quick start</a> ·
   <a href="https://doc.ultikits.com/en/module/">Modules</a> ·
   <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0">Download</a>
 </p>
 <!-- markdownlint-enable MD033 -->
-<!-- TODO: Discord invite pending maintainer -->
 
 ## Why UltiTools?
 
@@ -230,7 +232,7 @@ See the [support matrix](COMPATIBILITY.md#support-matrix), [startup limitations]
 
 ## Community
 
-Ask questions in the [QQ group](https://qm.qq.com/q/i5GeDH6a7C) and report reproducible bugs in [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues).
+Ask questions in the [QQ group](https://qm.qq.com/q/i5GeDH6a7C) or on [Discord](https://discord.gg/rXCSNSc), and report reproducible bugs in [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues).
 
 ## Contributing
 
