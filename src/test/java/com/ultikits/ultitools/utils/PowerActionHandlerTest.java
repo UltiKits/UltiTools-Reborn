@@ -43,6 +43,7 @@ import static org.mockito.Mockito.when;
  * Restart support, redelivery and failure handling of {@link PowerActionHandler}, plus
  * {@link BukkitPowerExecutor} on MockBukkit's real scheduler.
  */
+@ExtendWith(PanelReceiverStateExtension.class)
 class PowerActionHandlerTest {
 
     private static final String STOP = "fixtures/agent/server.power/valid/stop.json";
@@ -198,7 +199,6 @@ class PowerActionHandlerTest {
     }
 
     @Test
-    @ExtendWith(PanelReceiverStateExtension.class)
     void scheduleStopRunsOneTaskTwentyTicksLater() {
         startServerScheduler();
         AtomicInteger stops = new AtomicInteger();
@@ -217,7 +217,6 @@ class PowerActionHandlerTest {
     }
 
     @Test
-    @ExtendWith(PanelReceiverStateExtension.class)
     void scheduleRestartRunsOneTaskTwentyTicksLater() {
         startServerScheduler();
         AtomicInteger restarts = new AtomicInteger();
