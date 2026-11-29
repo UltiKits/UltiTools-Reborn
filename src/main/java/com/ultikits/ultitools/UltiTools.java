@@ -179,6 +179,7 @@ public class UltiTools extends JavaPlugin {
     private ServerPropertiesManager serverPropertiesManager;
     @Getter
     private UpdateManager updateManager;
+    private @Nullable Metrics metrics;
     @Getter
     private EventBus eventBus;
     @Getter
@@ -250,6 +251,12 @@ public class UltiTools extends JavaPlugin {
     @ApiStatus.Internal
     public UltiTools(BootstrapResult bootstrap) {
         this.bootstrap = bootstrap;
+    }
+
+    /** @return whether this plugin was prepared through the in-process test boot entry */
+    @ApiStatus.Internal
+    public boolean isTestBoot() {
+        return bootstrap.isTestBoot();
     }
 
     /**
@@ -412,7 +419,9 @@ public class UltiTools extends JavaPlugin {
         initPluginModules();
         migrateCapabilitiesConfig();
         initWebSocketManagers();
-        startMetrics(this, 8652, getLogger());
+        if (!isTestBoot()) {
+            metrics = startMetrics(this, 8652, getLogger());
+        }
 
         boolean loginSuccess = attemptCloudLogin();
         if (loginSuccess) {
@@ -936,6 +945,11 @@ public class UltiTools extends JavaPlugin {
         // cannot be interrupted, and waiting could hold the shutdown for the 30-second read timeout.
         if (updateManager != null) {
             updateManager.stop();
+        }
+        // Stop this enable's independent background scheduler before tearing down services.
+        if (metrics != null) {
+            metrics.shutdown();
+            metrics = null;
         }
         shutdownFrameworkServices();
 
