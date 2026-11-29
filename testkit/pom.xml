@@ -73,7 +73,7 @@
         <dependency>
             <groupId>org.mockbukkit.mockbukkit</groupId>
             <artifactId>mockbukkit-v26.3</artifactId>
-            <version>4.123.0</version>
+            <version>4.126.0</version>
             <scope>compile</scope>
         </dependency>
         <dependency>
@@ -123,7 +123,7 @@
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
-            <version>3.49.1.0</version>
+            <version>3.54.1.0</version>
             <scope>compile</scope>
         </dependency>
     </dependencies>
