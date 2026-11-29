@@ -110,12 +110,17 @@ public final class ConsoleMirror {
 
     /**
      * Installs the mirror; does nothing when it is already installed. Not installed -- and
-     * {@code false} returned -- when the server's Log4j uses asynchronous loggers, or when Paper's
-     * forwarder is not on the root logger (fail closed, see the class description).
+     * {@code false} returned -- in an in-process test boot, when the server's Log4j uses asynchronous
+     * loggers, or when Paper's forwarder is not on the root logger (fail closed, see the class description).
      *
      * @return whether the mirror is installed afterwards
      */
     public static boolean install() {
+        // Both onLoad and later panel connections come through here.
+        UltiTools instance = UltiTools.getInstance();
+        if (instance != null && instance.isTestBoot()) {
+            return false;
+        }
         synchronized (LOCK) {
             if (appender != null) {
                 return true;

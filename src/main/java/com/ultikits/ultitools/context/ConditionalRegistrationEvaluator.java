@@ -15,6 +15,7 @@ import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -250,9 +251,9 @@ public final class ConditionalRegistrationEvaluator {
                 LOGGER.log(Level.WARNING, message);
                 messages.add(message);
             } catch (RuntimeException e) {
-                LOGGER.log(Level.WARNING, "@ConditionalOnConfig drift check failed for "
-                        + clazz.getName() + ": " + e.getMessage()
-                        + ". Skipping this class for this reload.");
+                LOGGER.log(Level.WARNING, Diagnostic.fromCause(ErrorCode.CONFIG_LOAD_FAILED,
+                        "@ConditionalOnConfig drift check failed for " + clazz.getName() + ": " + e.getMessage()
+                                + " Skipping this class for this reload.", e).render());
             }
         }
         return Collections.unmodifiableList(messages);

@@ -11,6 +11,7 @@ from xml.etree import ElementTree as ET
 
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 API = ("com.ultikits", "UltiTools-API")
+PAPER = ("io.papermc.paper", "paper-api")
 SQLITE = ("org.xerial", "sqlite-jdbc")
 TESTKIT_SUPPORT = {
     ("org.mockbukkit.mockbukkit", "mockbukkit-v26.3"),
@@ -73,6 +74,10 @@ def check(framework, testkit, libraries):
 
     require(API, version, "provided")
     framework_dependencies = framework.findall("m:dependencies/m:dependency", NS)
+    paper = [dep for dep in framework_dependencies if key(dep) == PAPER]
+    if len(paper) != 1:
+        raise ValueError("framework POM must declare io.papermc.paper:paper-api exactly once")
+    require(PAPER, resolve_version(framework, value(paper[0], "version"), "paper-api"), "provided")
     for coordinates in sorted(TESTKIT_SUPPORT):
         label = ":".join(coordinates)
         matches = [dep for dep in framework_dependencies if key(dep) == coordinates and value(dep, "scope") == "test"]
@@ -140,6 +145,8 @@ def self_test(framework, testkit, libraries):
         runtime(fixture, SQLITE).find("m:scope", NS), "text", "provided"))
     reject(f"unexpected testkit runtime dependencies: {label}", lambda fixture: None,
            "\n".join(line for line in libraries.splitlines() if line.strip() != first_library))
+    reject("io.papermc.paper:paper-api version", lambda fixture: setattr(
+        runtime(fixture, PAPER).find("m:version", NS), "text", "26.3.build.1-stable"))
     for support in sorted(TESTKIT_SUPPORT):
         reject(f"{':'.join(support)} version", lambda fixture: setattr(
             runtime(fixture, support).find("m:version", NS), "text", "0.0.0"))

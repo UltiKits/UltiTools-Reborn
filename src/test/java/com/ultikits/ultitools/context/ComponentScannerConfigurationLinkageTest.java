@@ -74,7 +74,8 @@ class ComponentScannerConfigurationLinkageTest {
         assertThat(thrown).as("the scan must not fail the module").isNull();
         assertThat(container.getBean(ConfigurationLinkageSurvivor.class)).as("the sibling service").isNotNull();
         assertThat(messagesAt(Level.WARNING)).as("WARNING records")
-                .contains("Failed to load scanned class: " + failing);
+                .anySatisfy(message -> ContainerAssemblyDiagnosticTest.assertDiagnostic(message,
+                        com.ultikits.ultitools.exceptions.ErrorCode.MODULE_CLASSES_SKIPPED, failing));
         assertThat(messagesAt(Level.SEVERE)).as("SEVERE records")
                 .anySatisfy(message -> assertThat(message)
                         .startsWith("Module '" + PACKAGE + "' skipped 1 class(es)")

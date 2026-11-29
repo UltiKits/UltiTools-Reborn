@@ -4,6 +4,8 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -25,13 +27,37 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         }
     }
 
+    /** Selects a specific framework code through exception wrappers, including reflective invocation. */
+    public static Diagnostic fromCause(ErrorCode fallback, String whatHappened, Throwable cause) {
+        var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+        for (Throwable current = cause; current != null && seen.add(current); current = current.getCause()) {
+            if (current instanceof UltiToolsException coded) {
+                ErrorCode code = coded.getErrorCode();
+                // Each area's x000 code is its generic fallback, not a more specific diagnosis.
+                if (code != null && code.getCode() % 1000 != 0) {
+                    return new Diagnostic(code, whatHappened);
+                }
+            }
+        }
+        return new Diagnostic(fallback, whatHappened);
+    }
+
+    /** Creates the existing typed exception without changing its cause chain. */
+    public ContainerException asContainerException(Throwable cause) {
+        return new ContainerException(code, render(), cause);
+    }
+
+    static String prefix(ErrorCode code) {
+        return "[" + code.getFormattedCode() + "] What happened: ";
+    }
+
     /**
      * Renders this occurrence with the documentation page's location inside the UltiTools-API JAR.
      *
      * @return the three-part diagnostic
      */
     public String render() {
-        return heading(code) + whatHappened + guidance(code);
+        return prefix(code) + whatHappened + guidance(code);
     }
 
     private static final int MAX_CAUSE_DEPTH = 32;
@@ -78,7 +104,7 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
     }
 
     private static @Nullable Diagnostic readRendered(String message, ErrorCode error) {
-        String heading = heading(error);
+        String heading = prefix(error);
         if (!message.startsWith(heading)) {
             return null;
         }
@@ -120,10 +146,6 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         } catch (Throwable unavailable) { // NOPMD - do not let diagnostics replace the original failure
             return null;
         }
-    }
-
-    private static String heading(ErrorCode error) {
-        return "[" + error.getFormattedCode() + "] What happened: ";
     }
 
     private static String guidance(ErrorCode error) {
