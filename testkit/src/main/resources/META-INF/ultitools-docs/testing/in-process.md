@@ -225,16 +225,12 @@ class MyModuleTest {
 
 ## Use real SQLite in tests
 
-Use the module's public `getDataOperator(MyEntity.class)` as usual. On framework snapshots
-that scan entities only in JARs, `@Table` classes in the module's compiled directory
-are not discovered. An explicit `@UltiToolsModule(additionalEntities = MyEntity.class)`
-entry is a temporary workaround until directory scanning is available, not a test-kit requirement.
-The data operator runs
-against the framework's default SQLite backend, with files under the test
-class's temporary server root. As on a server, each module gets its own SQLite
-file. Each annotated class starts with empty storage, so two classes loading
-the same module get different files. The extension closes the framework and
-removes the directory after the class finishes.
+Use the module's public `getDataOperator(MyEntity.class)` as usual. The data
+operator runs against the framework's default SQLite backend, with files under
+the test class's temporary server root. As on a server, each module gets its
+own SQLite file. Each annotated class starts with empty storage, so two
+classes loading the same module get different files. The extension closes the
+framework and removes the directory after the class finishes.
 
 A class shares its database across test methods (and with nested tests using
 that class's server). Arrange or clear rows through the data API when individual

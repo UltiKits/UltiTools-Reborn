@@ -5,7 +5,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 
-@UltiToolsModule(additionalEntities = FixtureNote.class)
+@UltiToolsModule
 public class FixtureModule extends UltiToolsPlugin {
 
     @Table("fixture_visits")
