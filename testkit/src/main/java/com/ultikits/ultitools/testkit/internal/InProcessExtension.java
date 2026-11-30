@@ -1,0 +1,342 @@
+package com.ultikits.ultitools.testkit.internal;
+
+import java.lang.reflect.Modifier;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
+import org.jetbrains.annotations.ApiStatus;
+import org.junit.jupiter.api.extension.AfterAllCallback;
+import org.junit.jupiter.api.extension.AfterEachCallback;
+import org.junit.jupiter.api.extension.BeforeAllCallback;
+import org.junit.jupiter.api.extension.DynamicTestInvocationContext;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.InvocationInterceptor;
+import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
+import org.junit.jupiter.api.extension.ParameterContext;
+import org.junit.jupiter.api.extension.ParameterResolver;
+import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
+import org.junit.jupiter.api.extension.TestInstancePostProcessor;
+import org.junit.jupiter.api.extension.TestWatcher;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.platform.commons.support.AnnotationSupport;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.exception.UnimplementedOperationException;
+
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+
+/** Jupiter adapter for {@link UltiToolsTest}; not a separate test-kit API. */
+@ApiStatus.Internal
+public final class InProcessExtension implements BeforeAllCallback, AfterAllCallback, AfterEachCallback, TestInstancePostProcessor,
+        ParameterResolver, TestExecutionExceptionHandler, LifecycleMethodExecutionExceptionHandler, TestWatcher,
+        InvocationInterceptor {
+    private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace.create(InProcessExtension.class);
+    private static final String SESSION = "session";
+    private static final String FAIL_ON_SKIP = "ultitools.test.failOnSkip";
+
+    @Override
+    public void beforeAll(ExtensionContext context) throws ReflectiveOperationException {
+        var annotation = AnnotationSupport.findAnnotation(context.getRequiredTestClass(), UltiToolsTest.class);
+        if (annotation.isEmpty()) {
+            // Jupiter inherits the enclosing class's extensions in a @Nested class.
+            return;
+        }
+        var modules = List.of(annotation.get().value());
+        if (modules.isEmpty()) {
+            throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest needs at least one module class.", null);
+        }
+        if (modules.stream().distinct().count() != modules.size()) {
+            throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest must not list the same module class twice.", null);
+        }
+        // Ask Jupiter's own TempDir resolver for a class-scoped directory. Its cleanup runs
+        // after this class's callbacks, so shutdown still has access to the server root.
+        var factory = InProcessExtension.class.getDeclaredMethod("serverRoot", Path.class);
+        Path root = (Path) context.getExecutableInvoker().invoke(factory);
+        try {
+            FrameworkBoot boot = FrameworkBoot.start(root, modules);
+            Session session = null;
+            try {
+                session = new Session(boot, boot.register(modules));
+                // PER_CLASS instances were constructed and post-processed before this callback.
+                context.getTestInstance().ifPresent(session::inject);
+                context.getStore(NAMESPACE).put(SESSION, session);
+            } catch (RuntimeException | Error failure) {
+                if (session != null) {
+                    session.commandFailures.close();
+                }
+                boot.closeAfter(failure);
+                throw failure;
+            }
+        } catch (UnimplementedOperationException skipped) {
+            handleClassSkip(context, skipped);
+        }
+    }
+
+    @SuppressWarnings("PMD.UnusedPrivateMethod") // Invoked through Jupiter to resolve the class-scoped @TempDir.
+    private static Path serverRoot(@TempDir Path path) {
+        return path;
+    }
+
+    @Override
+    public void afterAll(ExtensionContext context) {
+        // Don't close an enclosing class's session from a nested extension callback.
+        var session = context.getStore(NAMESPACE).remove(SESSION, Session.class);
+        if (session != null) {
+            session.close();
+            session.checkCommandFailures();
+            if (session.unsupported > 0 && session.unsupported == session.outcomes) {
+                notice(context, "all " + session.unsupported + " test(s) aborted on unsupported MockBukkit operations");
+            }
+            if (session.loggedUnsupported > 0 && !Boolean.getBoolean(FAIL_ON_SKIP)) {
+                notice(context, session.loggedUnsupported + " unsupported MockBukkit operation(s) logged by command bodies");
+            }
+        }
+    }
+
+    @Override
+    public void afterEach(ExtensionContext context) {
+        var session = session(context);
+        if (session != null) {
+            session.checkCommandFailures();
+        }
+    }
+
+    @Override
+    public void postProcessTestInstance(Object instance, ExtensionContext context) {
+        var session = session(context);
+        if (session != null) {
+            session.inject(instance);
+        }
+    }
+
+    @Override
+    public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {
+        return parameter.getParameter().getType() == ServerMock.class && session(context) != null;
+    }
+
+    @Override
+    public ServerMock resolveParameter(ParameterContext parameter, ExtensionContext context) {
+        return session(context).boot.server();
+    }
+
+    @Override
+    public void handleTestExecutionException(ExtensionContext context, Throwable failure) throws Throwable {
+        throw applySkipPolicy(failure);
+    }
+
+    @Override
+    public void interceptDynamicTest(Invocation<Void> invocation, DynamicTestInvocationContext dynamicTest,
+                                     ExtensionContext context) throws Throwable {
+        // Jupiter's TestWatcher and AfterEachCallback do not cover individual dynamic children.
+        var session = session(context);
+        try {
+            invocation.proceed();
+        } catch (Throwable failure) {
+            Throwable outcome = applySkipPolicy(failure);
+            recordOutcome(context, outcome instanceof UnimplementedOperationException);
+            if (session != null) {
+                try {
+                    session.checkCommandFailures();
+                } catch (AssertionError loggedFailure) {
+                    outcome.addSuppressed(loggedFailure);
+                }
+            }
+            throw outcome;
+        }
+        recordOutcome(context, false);
+        if (session != null) {
+            session.checkCommandFailures();
+        }
+    }
+
+    @Override
+    public void handleBeforeEachMethodExecutionException(ExtensionContext context, Throwable failure) throws Throwable {
+        throw applySkipPolicy(failure);
+    }
+
+    @Override
+    public void handleAfterEachMethodExecutionException(ExtensionContext context, Throwable failure) throws Throwable {
+        throw applySkipPolicy(failure);
+    }
+
+    @Override
+    public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable failure) throws Throwable {
+        if (failure instanceof UnimplementedOperationException skipped) {
+            handleClassSkip(context, skipped);
+        }
+        throw failure;
+    }
+
+    @Override
+    public void handleAfterAllMethodExecutionException(ExtensionContext context, Throwable failure) throws Throwable {
+        throw applySkipPolicy(failure);
+    }
+
+    private static Throwable applySkipPolicy(Throwable failure) {
+        if (failure instanceof UnimplementedOperationException && Boolean.getBoolean(FAIL_ON_SKIP)) {
+            return new AssertionError(InProcessDiagnostic.UNIMPLEMENTED.message(
+                    "MockBukkit does not implement this operation and " + FAIL_ON_SKIP + " is enabled."), failure);
+        }
+        return failure;
+    }
+
+    private static void handleClassSkip(ExtensionContext context, UnimplementedOperationException skipped) {
+        var outcome = applySkipPolicy(skipped);
+        if (outcome instanceof AssertionError strict) {
+            throw strict;
+        }
+        notice(context, "class setup aborted on an unsupported MockBukkit operation");
+        throw skipped;
+    }
+
+    private static void notice(ExtensionContext context, String detail) {
+        System.err.println("*** " + InProcessDiagnostic.UNIMPLEMENTED.message(
+                context.getRequiredTestClass().getName() + ": " + detail + "."));
+    }
+
+    @Override
+    public void testAborted(ExtensionContext context, Throwable cause) {
+        recordOutcome(context, cause instanceof UnimplementedOperationException);
+    }
+
+    @Override
+    public void testSuccessful(ExtensionContext context) {
+        recordOutcome(context, false);
+    }
+
+    @Override
+    public void testFailed(ExtensionContext context, Throwable cause) {
+        recordOutcome(context, false);
+    }
+
+    @Override
+    public void testDisabled(ExtensionContext context, Optional<String> reason) {
+        recordOutcome(context, false);
+    }
+
+    private static void recordOutcome(ExtensionContext context, boolean unsupported) {
+        var session = session(context);
+        if (session != null) {
+            session.outcomes++;
+            if (unsupported) {
+                session.unsupported++;
+            }
+        }
+    }
+
+    private static Session session(ExtensionContext context) {
+        return context.getStore(NAMESPACE).get(SESSION, Session.class);
+    }
+
+    private static final class CommandFailures extends Handler implements AutoCloseable {
+        private final Logger logger = Logger.getLogger(BaseCommandExecutor.class.getName());
+        private UnimplementedOperationException first;
+        private int count;
+
+        private CommandFailures() {
+            logger.addHandler(this);
+        }
+
+        @Override
+        public synchronized void publish(LogRecord record) {
+            if (record.getLevel().intValue() < Level.SEVERE.intValue()) {
+                return;
+            }
+            for (Throwable cause = record.getThrown(); cause != null; cause = cause.getCause()) {
+                if (cause instanceof UnimplementedOperationException unsupported) {
+                    if (first == null) {
+                        first = unsupported;
+                    }
+                    count++;
+                    return;
+                }
+            }
+        }
+
+        private synchronized LoggedFailures drain() {
+            var failures = new LoggedFailures(count, first);
+            count = 0;
+            first = null;
+            return failures;
+        }
+
+        @Override
+        public void flush() {
+            // This handler has no buffered output to flush.
+        }
+        @Override public void close() { logger.removeHandler(this); }
+    }
+
+    private record LoggedFailures(int count, UnimplementedOperationException first) { }
+
+    private static final class Session implements AutoCloseable {
+        private final FrameworkBoot boot;
+        private final List<UltiToolsPlugin> modules;
+        private final CommandFailures commandFailures = new CommandFailures();
+        private int outcomes;
+        private int unsupported;
+        private int loggedUnsupported;
+
+        private Session(FrameworkBoot boot, List<UltiToolsPlugin> modules) {
+            this.boot = boot;
+            this.modules = modules;
+        }
+
+        private void checkCommandFailures() {
+            var failures = commandFailures.drain();
+            loggedUnsupported += failures.count();
+            if (failures.count() > 0 && Boolean.getBoolean(FAIL_ON_SKIP)) {
+                throw new AssertionError(InProcessDiagnostic.UNIMPLEMENTED.message(
+                        "A command body used an unsupported MockBukkit operation and " + FAIL_ON_SKIP + " is enabled."),
+                        failures.first());
+            }
+        }
+
+        private void inject(Object instance) {
+            for (Class<?> type = instance.getClass(); type != Object.class; type = type.getSuperclass()) {
+                for (var field : type.getDeclaredFields()) {
+                    var autowired = field.getAnnotation(Autowired.class);
+                    if (autowired == null || Modifier.isStatic(field.getModifiers())) {
+                        continue;
+                    }
+                    Object bean = null;
+                    for (var module : modules) {
+                        var candidate = module.getContext().getBean(field.getType());
+                        if (candidate != null) {
+                            if (bean != null && bean != candidate) {
+                                throw InProcessDiagnostic.INJECTION.failure("Multiple modules supplied a bean for " + field + ".", null);
+                            }
+                            bean = candidate;
+                        }
+                    }
+                    if (bean == null) {
+                        if (autowired.required()) {
+                            throw InProcessDiagnostic.INJECTION.failure("No bean was found for " + field + ".", null);
+                        }
+                        continue;
+                    }
+                    try {
+                        field.setAccessible(true);
+                        field.set(instance, bean);
+                    } catch (ReflectiveOperationException | RuntimeException failure) {
+                        throw InProcessDiagnostic.INJECTION.failure("Could not set " + field + ".", failure);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            try (var handler = commandFailures) {
+                boot.close();
+            }
+        }
+    }
+}

@@ -13,6 +13,9 @@ NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 API = ("com.ultikits", "UltiTools-API")
 PAPER = ("io.papermc.paper", "paper-api")
 SQLITE = ("org.xerial", "sqlite-jdbc")
+LOG4J_API = ("org.apache.logging.log4j", "log4j-api")
+LOG4J_CORE = ("org.apache.logging.log4j", "log4j-core")
+LOG4J_PIN = "${log4j.version}"
 TESTKIT_SUPPORT = {
     ("org.mockbukkit.mockbukkit", "mockbukkit-v26.3"),
     ("org.junit.jupiter", "junit-jupiter-api"),
@@ -64,9 +67,7 @@ def check(framework, testkit, libraries):
         if len(matches) != 1:
             raise ValueError(f"testkit must declare {label} exactly once; found {len(matches)}")
         dep = matches[0]
-        actual = value(dep, "version")
-        if actual == "${project.version}":
-            actual = kit_version
+        actual = resolve_version(testkit, value(dep, "version"), label)
         if actual != version:
             raise ValueError(f"testkit {label} version {actual!r} does not match framework {version!r}")
         if (value(dep, "scope") or "compile") != scope or value(dep, "optional").lower() == "true":
@@ -84,6 +85,18 @@ def check(framework, testkit, libraries):
         if len(matches) != 1:
             raise ValueError(f"framework POM must declare test dependency {label} exactly once; found {len(matches)}")
         require(coordinates, resolve_version(framework, value(matches[0], "version"), label), "compile")
+
+    # The standalone test kit deliberately has no framework parent POM. Enforce its mirrored
+    # property here so both builds resolve the same Log4j pair without coupling published POMs.
+    for coordinates in (LOG4J_API, LOG4J_CORE):
+        matches = [dep for dep in framework_dependencies if key(dep) == coordinates]
+        label = ":".join(coordinates)
+        if len(matches) != 1 or value(matches[0], "scope") != "provided" or value(matches[0], "version") != LOG4J_PIN:
+            raise ValueError(f"framework {label} must be provided and use {LOG4J_PIN}")
+    require(LOG4J_CORE, resolve_version(framework, LOG4J_PIN, "log4j-core"), "runtime")
+    kit_core = next(dep for dep in dependencies if key(dep) == LOG4J_CORE)
+    if value(kit_core, "version") != LOG4J_PIN:
+        raise ValueError(f"testkit log4j-core must use {LOG4J_PIN}")
 
     sqlite = [dep for dep in framework_dependencies if key(dep) == SQLITE]
     if len(sqlite) != 1 or not (sqlite_version := value(sqlite[0], "version")):
@@ -107,7 +120,7 @@ def check(framework, testkit, libraries):
                   if (value(dep, "scope") or "compile") in {"compile", "runtime"}
                   and value(dep, "optional").lower() != "true"}
     # Gson parses Fill metadata and writes results for the standalone real-server layer.
-    extra = transitive - expected.keys() - TESTKIT_SUPPORT - {("com.google.code.gson", "gson")}
+    extra = transitive - expected.keys() - TESTKIT_SUPPORT - {("com.google.code.gson", "gson"), LOG4J_CORE}
     if extra:
         raise ValueError("unexpected testkit runtime dependencies: " + ", ".join(":".join(k) for k in sorted(extra)))
     return version, len(expected)
@@ -150,6 +163,14 @@ def self_test(framework, testkit, libraries):
     for support in sorted(TESTKIT_SUPPORT):
         reject(f"{':'.join(support)} version", lambda fixture: setattr(
             runtime(fixture, support).find("m:version", NS), "text", "0.0.0"))
+
+    reject("org.apache.logging.log4j:log4j-core version", lambda fixture: setattr(
+        fixture.find("m:properties/m:log4j.version", NS), "text", "0.0.0"))
+    reject("must be a non-optional runtime dependency", lambda fixture: setattr(
+        runtime(fixture, LOG4J_CORE).find("m:scope", NS), "text", "provided"))
+    reject("testkit log4j-core must use", lambda fixture: setattr(
+        runtime(fixture, LOG4J_CORE).find("m:version", NS), "text",
+        value(fixture, "properties/m:log4j.version")))
 
     property_fixture = deepcopy(framework)
     support = sorted(TESTKIT_SUPPORT)[0]
