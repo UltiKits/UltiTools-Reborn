@@ -24,18 +24,37 @@
 
 ## Why UltiTools?
 
-- **Skip hand-built command trees:** an annotated method defines a subcommand and its typed arguments, with permissions, sender restrictions, cooldowns, and completion declared for
-  [Paper's Brigadier tree](https://dev.ultikits.com/guide/essentials/cmd-executor) (config-bound cooldowns are modules only).
-- **Write storage code once:** use the same [annotated entities and fluent queries](https://dev.ultikits.com/guide/essentials/data-storage) with the operator's choice of MySQL, SQLite, or JSON; switching
-  backends does not migrate existing data.
-- **Skip manual commits and rollbacks:** [`@Transactional`](https://dev.ultikits.com/guide/advanced/transactions) groups writes on all three backends so operations joining the same plugin's transaction on
-  the same thread commit or roll back together; work on another thread, another plugin's data, and side effects such as player messages are outside that boundary.
-- **Skip manual YAML parsing and range checks (modules only):** bind YAML to typed fields with [validation annotations](https://dev.ultikits.com/guide/advanced/config-validation), so an out-of-range value prevents module
-  loading, reports which field failed and why, and leaves the operator's file unchanged.
-- **Find declaration mistakes before players hit them:** the framework reports [command declaration errors](https://dev.ultikits.com/guide/essentials/cmd-executor#rejected-formats), such as duplicate paths
-  or mismatched parameter names, when a module loads or a plugin connects, instead of on first use.
-- **Skip wiring services and registering commands and listeners by hand:** [package scanning and `@Autowired`](https://dev.ultikits.com/guide/advanced/ioc-container) wire annotated components when a module loads or a plugin connects,
-  with cleanup of registrations and annotated tasks on unload or disconnect.
+Declare commands, data, and services instead of wiring them by hand.
+
+| You want to… | Plain Paper | With UltiTools | Module | Plugin |
+| --- | --- | --- | :---: | :---: |
+| Add a command | Build a Brigadier tree and wire checks | [`@CmdMapping`](https://dev.ultikits.com/guide/essentials/cmd-executor) methods become typed subcommands | ✓ | ✓¹ |
+| Store data | Write JDBC or file I/O | One [`@Table` model](https://dev.ultikits.com/guide/essentials/data-storage) and fluent query API for MySQL, SQLite, and JSON² | ✓ | ✓ |
+| Commit writes together | Manage commits and rollbacks | [`@Transactional`](https://dev.ultikits.com/guide/advanced/transactions) on all three backends³ | ✓ | ✓ |
+| Load typed settings | Read YAML keys and validate values | [`@ConfigEntry` fields](https://dev.ultikits.com/guide/advanced/config-validation) generate commented YAML and validate settings⁴ | ✓ | — |
+| Catch declaration mistakes at startup | Write startup checks | Report invalid command mappings, settings, or module API levels at load time | ✓ | ◐⁵ |
+| Wire services and listeners | Construct services and call `registerEvents` | Scan commands and `@EventListener` beans, inject services with [`@Autowired`](https://dev.ultikits.com/guide/advanced/ioc-container), and clean up on unload or disconnect | ✓ | ◐⁶ |
+| Schedule work | Call the Paper scheduler | [`@Scheduled`](https://dev.ultikits.com/guide/advanced/scheduled-tasks) methods with optional config-bound timing | ✓ | ◐⁷ |
+| Publish and subscribe to custom events | Define and register Bukkit events | Shared [`EventBus`](https://dev.ultikits.com/guide/advanced/module-eventbus) with `@ModuleEventHandler` subscriptions⁸ | ✓ | ✓ |
+| Localize messages | Set up Adventure translations and fallback | [`Messages`](https://dev.ultikits.com/guide/essentials/messages) for MiniMessage catalogs, fallback, and operator overrides⁹ | ✓ | ✓ |
+
+¹ Both can declare permissions, sender restrictions, cooldowns, and completion; plugins cannot bind `@CmdCD` to config or use `manualRegister` executors, and commands connected after startup need a Paper command reload or restart.
+
+² The operator selects the backend server-wide; switching does not migrate data, and authors must avoid MySQL table-name collisions.
+
+³ Only operations joining the same module’s or plugin’s transaction on the same thread commit or roll back together; messages and other side effects are excluded, and concurrent read-modify-write still needs conditional updates or locks.
+
+⁴ UltiTools only fills missing keys when safe and rejects invalid values with field-level reasons without rewriting the operator’s file.
+
+⁵ Plugins get declaration errors such as duplicate paths or unknown completion providers at `connect`, but no module config or API-level checks; root command label conflicts are logged, not fatal.
+
+⁶ Plugins scan only the main class’s package and subpackages and keep the `JavaPlugin` lifecycle instead of module hooks.
+
+⁷ Plugins can use literal delays and periods, not config-bound timing; module timing and cooldowns can follow config changes after `/ul reload`.
+
+⁸ Subscribers still need access to the event class.
+
+⁹ With `language: auto`, messages follow the player’s client locale; plugins need a bundled catalog and call `UltiToolsAPI.reloadMessages(this)` to refresh overrides.
 
 **[Write a module](#write-an-ultitools-module)** · **[Use it from your own plugin](#already-have-a-paper-plugin)**
 

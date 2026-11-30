@@ -24,12 +24,37 @@
 
 ## 为什么选择 UltiTools？
 
-- **不用手写命令树：**用带注解的方法签名定义子命令及其类型化参数，再用注解声明权限、发送者限制、冷却和补全（配置绑定冷却仅适用于模块），由框架生成 [Paper 的 Brigadier 命令树](https://dev.ultikits.com/zh/guide/essentials/cmd-executor)。
-- **数据储存只写一套代码：**服主选择 MySQL、SQLite 或 JSON，你的代码使用相同的[注解实体和流式查询](https://dev.ultikits.com/zh/guide/essentials/data-storage)；切换后端不会迁移现有数据。
-- **不用手动提交和回滚：**三种后端都支持 [`@Transactional`](https://dev.ultikits.com/zh/guide/advanced/transactions)，同一线程中加入同一插件事务的操作一起提交或回滚，不涵盖其他线程、其他插件的数据，也不涵盖发送玩家消息等副作用。
-- **不用手动解析 YAML 和检查范围（仅限模块）：**用[校验注解](https://dev.ultikits.com/zh/guide/advanced/config-validation)将 YAML 绑定到有类型的字段；值越界时，框架拒绝加载模块，说明哪个字段为何不合法，且不改写服主的文件。
-- **不等玩家触发就能发现声明错误：**重复命令路径、参数名不匹配等[命令声明错误](https://dev.ultikits.com/zh/guide/essentials/cmd-executor#%E8%A2%AB%E6%8B%92%E7%BB%9D%E7%9A%84%E6%A0%BC%E5%BC%8F)会在模块加载或外部插件接入时报告，而不是等到首次执行。
-- **不用手动装配服务、逐个注册命令和监听器：**[组件扫描和 `@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container)在模块加载或插件接入时发现带注解的组件，并在模块卸载或插件断开时清理注册项和注解调度任务。
+直接声明命令、数据和服务，把注册和装配交给框架。
+
+| 你想做什么 | 原生 Paper | 使用 UltiTools | 模块 | 插件 |
+| --- | --- | --- | :---: | :---: |
+| 添加命令 | 手写 Brigadier 命令树并接入校验 | 用 [`@CmdMapping`](https://dev.ultikits.com/zh/guide/essentials/cmd-executor) 方法声明带类型参数的子命令 | ✓ | ✓¹ |
+| 存储数据 | 编写 JDBC 或文件读写代码 | MySQL、SQLite 和 JSON 共用一套 [`@Table` 实体](https://dev.ultikits.com/zh/guide/essentials/data-storage)与链式查询 API² | ✓ | ✓ |
+| 将多次写入一起提交 | 手动提交和回滚 | 三种后端都支持 [`@Transactional`](https://dev.ultikits.com/zh/guide/advanced/transactions)³ | ✓ | ✓ |
+| 加载类型化配置 | 读取 YAML 键并校验值 | 用 [`@ConfigEntry` 字段](https://dev.ultikits.com/zh/guide/advanced/config-validation)生成带注释的 YAML 并校验配置⁴ | ✓ | — |
+| 启动时发现声明错误 | 自己编写启动检查 | 加载时报告命令映射、配置或模块 API 级别错误 | ✓ | ◐⁵ |
+| 装配服务和监听器 | 手动创建服务并调用 `registerEvents` | 扫描命令和 `@EventListener` 组件，用 [`@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container) 注入服务，卸载或断开时清理 | ✓ | ◐⁶ |
+| 调度任务 | 调用 Paper 调度器 | 用 [`@Scheduled`](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks) 标注方法，可将调度时间绑定到配置 | ✓ | ◐⁷ |
+| 发布和订阅自定义事件 | 定义并注册 Bukkit 事件 | 通过共享的 [`EventBus`](https://dev.ultikits.com/zh/guide/advanced/module-eventbus) 发布，用 `@ModuleEventHandler` 订阅⁸ | ✓ | ✓ |
+| 本地化消息 | 设置 Adventure 翻译和回退规则 | [`Messages`](https://dev.ultikits.com/zh/guide/essentials/messages) 提供 MiniMessage 消息目录、回退和服主覆盖⁹ | ✓ | ✓ |
+
+¹ 两者都能声明权限、发送者限制、冷却和补全；插件不能将 `@CmdCD` 绑定到配置，也不能使用 `manualRegister` 执行器，启动后才接入的命令需要 Paper 重新加载命令或重启服务器。
+
+² 存储后端由服主统一选择；切换后端不会迁移数据，使用 MySQL 时作者须避免表名冲突。
+
+³ 只有同一线程上加入同一模块或插件事务的操作才会一起提交或回滚；发送消息等副作用不在事务内，并发读改写仍需条件更新或加锁。
+
+⁴ UltiTools 只在安全时补齐缺失的键；校验失败会拒绝加载并给出逐字段原因，不改写服主的文件。
+
+⁵ 插件在调用 `connect` 时会收到重复命令路径、补全提供者不存在等声明错误，但不做模块配置和 API 级别检查；根命令标签冲突只记日志，不会导致接入失败。
+
+⁶ 插件只扫描主类所在包及其子包，沿用 `JavaPlugin` 生命周期，不使用模块钩子。
+
+⁷ 插件只能使用写在注解中的延时和周期，不能将它们绑定到配置；模块的调度时间和冷却可在 `/ul reload` 后随配置更新。
+
+⁸ 订阅方仍需要能访问事件类。
+
+⁹ `language: auto` 时按玩家客户端语言显示；插件须随 JAR 提供消息目录，并调用 `UltiToolsAPI.reloadMessages(this)` 刷新覆盖内容。
 
 **[编写模块](#编写-ultitools-模块)** · **[在自己的插件中使用](#已有-paper-插件)**
 
