@@ -95,7 +95,12 @@ public class SimpleContainer {
     private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private SimpleContainer parent;
     private ClassLoader classLoader;
-    private boolean isStarted = false;
+    private volatile boolean isStarted;
+    // Guard registration and the claim on teardown, never bean callbacks or JVM hook removal.
+    private final Object shutdownHookLock = new Object();
+    private @Nullable Thread shutdownHook;
+    private boolean closing;
+    private boolean closedForShutdownHooks;
     // The 07-21 D-19 diagnostic identifier for this container's own bean-creation phase --
     // independently keyed from ComponentScanner's basePackage-keyed summary. Set (for real) via
     // setDisplayName, wired from PluginManager.assemblePluginContainer.
@@ -774,6 +779,47 @@ public class SimpleContainer {
      * {@link #addSingleton} alias) is released once (C50).
      */
     public void close() {
+        Thread hook;
+        synchronized (shutdownHookLock) {
+            if (closedForShutdownHooks && Thread.currentThread() == shutdownHook) {
+                // A normal close won after the JVM had already taken its snapshot of hooks.
+                shutdownHook = null;
+                return;
+            }
+            if (closing) {
+                return;
+            }
+            closing = true;
+            closedForShutdownHooks = true;
+            hook = shutdownHook;
+        }
+        try {
+            if (hook != null) {
+                removeShutdownHook(hook);
+            }
+            closeBeans();
+        } finally {
+            synchronized (shutdownHookLock) {
+                closing = false;
+            }
+        }
+    }
+
+    private void removeShutdownHook(Thread hook) {
+        try {
+            Runtime.getRuntime().removeShutdownHook(hook);
+        } catch (IllegalStateException ignored) {
+            if (hook != Thread.currentThread()) {
+                // The JVM will still call this particular thread. Keep its identity until it arrives.
+                return;
+            }
+        }
+        synchronized (shutdownHookLock) {
+            shutdownHook = null;
+        }
+    }
+
+    private void closeBeans() {
         LOGGER.info("Closing container...");
         
         // Invoke @PreDestroy methods once on each distinct singleton instance (C50)
@@ -955,10 +1001,19 @@ public class SimpleContainer {
     }
 
     /**
-     * Register shutdown hook.
+     * Register one JVM fallback for this container. A request during or after close is ignored;
+     * an explicit {@link #start()} begins a new run for which a fallback can be registered again.
      */
     public void registerShutdownHook() {
-        Runtime.getRuntime().addShutdownHook(new Thread(this::close));
+        synchronized (shutdownHookLock) {
+            if (closing || shutdownHook != null || (closedForShutdownHooks && !isStarted)) {
+                return;
+            }
+            Thread hook = new Thread(this::close);
+            Runtime.getRuntime().addShutdownHook(hook);
+            shutdownHook = hook;
+            closedForShutdownHooks = false;
+        }
     }
 
     /**
