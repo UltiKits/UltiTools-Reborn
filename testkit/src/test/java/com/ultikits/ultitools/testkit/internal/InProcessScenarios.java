@@ -12,7 +12,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 final class InProcessScenarios {
     private InProcessScenarios() { }
 
-    static void runSuccessfully(Class<?> scenario) {
+    static void assertScenarioSucceeds(Class<?> scenario) {
         var result = run(scenario);
         if (!result.getFailures().isEmpty()) {
             throw new AssertionError("Scenario failed: " + scenario.getSimpleName(), result.getFailures().getFirst().getException());

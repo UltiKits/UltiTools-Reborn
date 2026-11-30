@@ -1,7 +1,7 @@
 package com.ultikits.ultitools.testkit.internal;
 
 import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertClassFailure;
-import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.runSuccessfully;
+import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertScenarioSucceeds;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.mock;
@@ -22,7 +22,7 @@ import fixture.inprocess.GreetingService;
 
 class BeanOverridesTest {
     @Test void dispatchedCommandCallsTheStandIn() {
-        runSuccessfully(ReplacedGreeting.class);
+        assertScenarioSucceeds(ReplacedGreeting.class);
     }
 
     @Test void missingTargetReportsNoMatchingDefinition() {

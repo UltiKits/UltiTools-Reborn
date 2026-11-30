@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
 import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertClassFailure;
-import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.runSuccessfully;
+import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertScenarioSucceeds;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -34,8 +34,8 @@ class ConfigAndSQLiteTest {
     @Test
     void twoClassesReadTheirOwnConfigurationAndSQLiteFiles() throws IOException {
         byte[] original = bundledDefaults();
-        runSuccessfully(OverriddenConfig.class);
-        runSuccessfully(DefaultConfig.class);
+        assertScenarioSucceeds(OverriddenConfig.class);
+        assertScenarioSucceeds(DefaultConfig.class);
 
         assertThat(OverriddenConfig.database).isNotEqualTo(DefaultConfig.database).doesNotExist();
         assertThat(DefaultConfig.database).doesNotExist();
@@ -44,12 +44,12 @@ class ConfigAndSQLiteTest {
 
     @Test
     void integerDefaultDoesNotRestrictADoubleField() {
-        runSuccessfully(FractionalSpeed.class);
+        assertScenarioSucceeds(FractionalSpeed.class);
     }
 
     @Test
     void numericTextBindsToAnIntField() {
-        runSuccessfully(QuotedPort.class);
+        assertScenarioSucceeds(QuotedPort.class);
     }
 
     @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
@@ -74,7 +74,7 @@ class ConfigAndSQLiteTest {
 
     @Test
     void fileModeTreatsWholeAndFractionalDefaultsAsNumbers() {
-        runSuccessfully(FractionalFileValue.class);
+        assertScenarioSucceeds(FractionalFileValue.class);
     }
 
     @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
