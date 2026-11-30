@@ -923,8 +923,8 @@ public class UltiTools extends JavaPlugin {
             getLogger().log(Level.INFO, FrameworkMessages.plain(STARTUP_ENABLED,
                     Arg.string("version", String.valueOf(getEnv().getString("version")))));
             try {
-                getLogger().log(Level.INFO, FrameworkMessages.plain(STARTUP_SERVER_UUID,
-                        Arg.string("uuid", String.valueOf(getUltiToolsUUID()))));
+                // Keep this call: it creates and saves the UUID if one does not exist.
+                getUltiToolsUUID();
             } catch (IOException e) {
                 getLogger().log(Level.WARNING, FrameworkMessages.plain(STARTUP_SERVER_UUID_FAILED,
                         Arg.string("error", String.valueOf(e.getMessage()))));

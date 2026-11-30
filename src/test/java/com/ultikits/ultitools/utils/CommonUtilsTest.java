@@ -37,6 +37,21 @@ import com.ultikits.ultitools.UltiTools;
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class CommonUtilsTest {
 
+    // Assert on predicates, not identity strings: a failure must never include the UUID.
+    private static void assertGeneratedFormat(String uuid) {
+        boolean present = uuid != null;
+        assertThat(present).as("UUID exists").isTrue();
+        boolean correctLength = uuid.length() == 32;
+        boolean lowercaseHex = uuid.matches("[0-9a-f]{32}");
+        assertThat(correctLength).as("32 characters").isTrue();
+        assertThat(lowercaseHex).as("lowercase hexadecimal UUID").isTrue();
+    }
+
+    private static void assertSameIdentity(String actual, String expected) {
+        boolean same = java.util.Objects.equals(actual, expected);
+        assertThat(same).as("UUIDs match").isTrue();
+    }
+
     @Nested
     @DisplayName("方法签名测试")
     class MethodSignatureTests {
@@ -90,15 +105,15 @@ class CommonUtilsTest {
         void simpleUUIDShouldBe32Characters() {
             // 测试 UUID.randomUUID().toString().replace("-", "") 的格式
             String simpleUUID = java.util.UUID.randomUUID().toString().replace("-", "");
-            assertThat(simpleUUID).hasSize(32);
-            assertThat(simpleUUID).matches("[a-f0-9]{32}");
+            assertGeneratedFormat(simpleUUID);
         }
 
         @Test
         @DisplayName("简单UUID应该不包含连字符")
         void simpleUUIDShouldNotContainHyphens() {
             String simpleUUID = java.util.UUID.randomUUID().toString().replace("-", "");
-            assertThat(simpleUUID).doesNotContain("-");
+            boolean noHyphen = !simpleUUID.contains("-");
+            assertThat(noHyphen).isTrue();
         }
 
         @Test
@@ -106,7 +121,8 @@ class CommonUtilsTest {
         void eachUUIDShouldBeUnique() {
             String uuid1 = java.util.UUID.randomUUID().toString().replace("-", "");
             String uuid2 = java.util.UUID.randomUUID().toString().replace("-", "");
-            assertThat(uuid1).isNotEqualTo(uuid2);
+            boolean distinct = !uuid1.equals(uuid2);
+            assertThat(distinct).as("independently generated UUIDs differ").isTrue();
         }
     }
 
@@ -179,9 +195,7 @@ class CommonUtilsTest {
             String uuid = CommonUtils.getUltiToolsUUID();
             
             // 验证结果
-            assertThat(uuid).isNotNull();
-            assertThat(uuid).hasSize(32);
-            assertThat(uuid).matches("[a-f0-9]{32}");
+            assertGeneratedFormat(uuid);
             
             // 验证文件已创建
             assertThat(dataFile.exists()).isTrue();
@@ -204,7 +218,7 @@ class CommonUtilsTest {
             String uuid = CommonUtils.getUltiToolsUUID();
             
             // 验证返回的是现有 UUID
-            assertThat(uuid).isEqualTo(existingUUID);
+            assertSameIdentity(uuid, existingUUID);
         }
 
         @Test
@@ -225,9 +239,9 @@ class CommonUtilsTest {
             String uuid3 = CommonUtils.getUltiToolsUUID();
             
             // 验证返回相同值
-            assertThat(uuid1).isEqualTo(existingUUID);
-            assertThat(uuid2).isEqualTo(existingUUID);
-            assertThat(uuid3).isEqualTo(existingUUID);
+            assertSameIdentity(uuid1, existingUUID);
+            assertSameIdentity(uuid2, existingUUID);
+            assertSameIdentity(uuid3, existingUUID);
         }
 
         @Test
@@ -247,7 +261,7 @@ class CommonUtilsTest {
             }
             String savedUUID = savedJson.get("uuid").getAsString();
             
-            assertThat(savedUUID).isEqualTo(generatedUUID);
+            assertSameIdentity(savedUUID, generatedUUID);
         }
 
         @Test
@@ -270,7 +284,7 @@ class CommonUtilsTest {
             String uuid = CommonUtils.getUltiToolsUUID();
             
             // 验证返回正确的 UUID
-            assertThat(uuid).isEqualTo(existingUUID);
+            assertSameIdentity(uuid, existingUUID);
         }
     }
 
@@ -319,7 +333,8 @@ class CommonUtilsTest {
             try {
                 String uuid = CommonUtils.getUltiToolsUUID();
                 // 如果没有抛出异常，uuid 可能是 "null" 字符串
-                assertThat(uuid).isNotNull();
+                boolean present = uuid != null;
+                assertThat(present).isTrue();
             } catch (NullPointerException e) {
                 // 如果抛出 NPE，说明代码需要改进
                 // 但这也是一个有效的测试结果
@@ -339,7 +354,8 @@ class CommonUtilsTest {
             String content = new String(Files.readAllBytes(dataFile.toPath()), StandardCharsets.UTF_8);
             
             // 验证是有效的 JSON
-            assertThat(content).isNotEmpty();
+            boolean notEmpty = !content.isEmpty();
+            assertThat(notEmpty).isTrue();
             JsonObject parsed = new Gson().fromJson(content, JsonObject.class);
             assertThat(parsed.has("uuid")).isTrue();
         }
@@ -358,8 +374,9 @@ class CommonUtilsTest {
             }
             Object uuidValue = jsonRead.get("uuid").getAsString();
             
-            assertThat(uuidValue).isInstanceOf(String.class);
-            assertThat(uuidValue.toString()).isEqualTo(uuid);
+            boolean stringValue = uuidValue instanceof String;
+            assertThat(stringValue).isTrue();
+            assertSameIdentity(uuidValue.toString(), uuid);
         }
     }
 
@@ -402,9 +419,7 @@ class CommonUtilsTest {
             String uuid = CommonUtils.getUltiToolsUUID();
             
             // UUID 应该是 32 位 hex 字符串 (不带横杠)
-            assertThat(uuid).isNotNull();
-            assertThat(uuid).hasSize(32);
-            assertThat(uuid).matches("[0-9a-f]{32}");
+            assertGeneratedFormat(uuid);
             
             // 验证文件已创建
             assertThat(dataFile.exists()).isTrue();
@@ -424,7 +439,7 @@ class CommonUtilsTest {
             
             String uuid = CommonUtils.getUltiToolsUUID();
 
-            assertThat(uuid).isEqualTo(existingUUID);
+            assertSameIdentity(uuid, existingUUID);
         }
     }
 
@@ -480,13 +495,12 @@ class CommonUtilsTest {
 
             String uuid = CommonUtils.getUltiToolsUUID();
 
-            assertThat(uuid).isEqualTo(existingUUID);
+            assertSameIdentity(uuid, existingUUID);
             assertThat(Files.getLastModifiedTime(dataFile.toPath()))
                     .as("credentials.json must not be rewritten when the uuid already exists")
                     .isEqualTo(pinnedPast);
-            assertThat(Files.readAllBytes(dataFile.toPath()))
-                    .as("credentials.json content must be byte-identical when not rewritten")
-                    .isEqualTo(contentBefore);
+            boolean unchanged = java.util.Arrays.equals(Files.readAllBytes(dataFile.toPath()), contentBefore);
+            assertThat(unchanged).as("credentials.json content must be byte-identical when not rewritten").isTrue();
         }
     }
 }

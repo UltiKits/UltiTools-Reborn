@@ -1,0 +1,177 @@
+"""Run the CI shell with a stand-in Maven; never start Paper or grant consent."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from test_publish_workflows import WORKFLOWS, load_workflow
+
+
+CONSENT = 'ULTITOOLS_ACCEPT_MOJANG_EULA'
+CHECK = 'python3 -I .github/scripts/check_demo_server.py '
+
+
+class DemoServerWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.jobs = load_workflow(WORKFLOWS / 'maven-ci.yml')['jobs']
+        self.job = self.jobs['demo-server']
+        self.steps = self.job['steps']
+        self.verify = next(s for s in self.steps if 'examples/demo-module/pom.xml verify' in s.get('run', ''))
+
+    def test_consent_is_exclusive_to_the_server_verify_step(self):
+        self.assertEqual(self.verify.get('env'), {CONSENT: 'true'})
+        for path in WORKFLOWS.iterdir():
+            if path.suffix in ('.yml', '.yaml'):
+                text = path.read_text()
+                self.assertEqual(text.count(CONSENT), int(path.name == 'maven-ci.yml'), path.name)
+                self.assertNotIn('ultitools.test.acceptMojangEula', text)
+        self.assertEqual(sum('examples/demo-module/pom.xml verify' in s.get('run', '') for s in self.steps), 1)
+
+    def test_reports_follow_verification_in_both_jobs(self):
+        for steps, mode in [(self.steps, 'ran'), (self.jobs['demo-module']['steps'], 'skipped')]:
+            verify, = [i for i, s in enumerate(steps) if 'examples/demo-module/pom.xml verify' in s.get('run', '')]
+            matches = [i for i, step in enumerate(steps) if step.get('run') == CHECK + mode]
+            self.assertEqual(len(matches), 1, 'Expected one report check: ' + mode)
+            check = matches[0]
+            self.assertGreater(check, verify)
+            for step in (steps[verify], steps[check]):
+                self.assertNotIn('continue-on-error', step)
+                self.assertNotIn('if', step)
+
+    def test_job_has_only_read_access_and_narrow_caches(self):
+        self.assertEqual(self.job['permissions'], {'contents': 'read'})
+        self.assertEqual(self.job['name'], 'Demo module on real Paper')
+        self.assertEqual(str(self.job['timeout-minutes']), '35')
+        self.assertNotIn('outputs', self.job)
+        actions = [s for s in self.steps if 'uses' in s]
+        self.assertEqual([s['uses'].split('@')[0] for s in actions],
+                         ['actions/checkout', 'actions/setup-java', 'actions/cache/restore', 'actions/cache'])
+        self.assertEqual(actions[0]['with']['persist-credentials'], 'false')
+        self.assertNotIn('cache', actions[1]['with'])
+        demo_cache, = [s['with'] for s in self.jobs['demo-module']['steps'] if s.get('uses', '').startswith('actions/cache@')]
+        self.assertEqual(actions[2]['with'], demo_cache)
+        self.assertEqual(actions[3]['with']['path'].splitlines(),
+                         ['~/.cache/ultitools-testkit/paper/*/*/paper.jar', '~/.cache/ultitools-testkit/paper/*/*/paper.sha256'])
+        self.assertEqual(
+            actions[3]['with']['key'],
+            "demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', "
+            "'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}")
+        self.assertNotIn('restore-keys', actions[3]['with'])
+        for step in self.steps:
+            run = step.get('run', '')
+            for forbidden in ('secrets.', 'tee ', 'console.log', 'GITHUB_ENV', 'GITHUB_STEP_SUMMARY', '-X '):
+                self.assertNotIn(forbidden, str(step))
+            command_lines = [line.strip() for line in run.splitlines() if '::' in line]
+            if step is self.verify:
+                self.assertEqual(command_lines, ["trap 'printf \"\\n::%s::\\n\" \"$token\"' EXIT",
+                                                 "printf '::stop-commands::%s\\n' \"$token\""])
+            else:
+                self.assertNotIn('::', str(step))
+            if 'GITHUB_OUTPUT' in run:
+                self.assertEqual(step['id'], 'maven')
+                self.assertLess(self.steps.index(step), self.steps.index(self.verify))
+        self.assertNotRegex(self.verify['run'], r'[|<>]')
+
+    def test_no_artifacts_or_server_tree_in_any_cache(self):
+        for step in self.steps:
+            action = step.get('uses', '').split('@')[0]
+            self.assertNotEqual(action, 'actions/upload-artifact')
+            if action == 'actions/setup-java':
+                self.assertNotIn('cache', step['with'])
+            if action.startswith('actions/cache'):
+                paths = step['with']['path'].splitlines()
+                if action == 'actions/cache/restore':
+                    self.assertEqual(paths, ['${{ runner.temp }}/m2/*', '!${{ runner.temp }}/m2/com',
+                                             '${{ runner.temp }}/m2/com/*', '!${{ runner.temp }}/m2/com/ultikits'])
+                else:
+                    self.assertEqual(paths, ['~/.cache/ultitools-testkit/paper/*/*/paper.jar',
+                                             '~/.cache/ultitools-testkit/paper/*/*/paper.sha256'])
+
+    def test_demo_job_steps_keep_their_order_and_checks(self):
+        common = ['Checkout code', 'Set up JDK 25', 'Read Maven version for the cache key']
+        clear = 'Clear download records from earlier runs'
+        imports = 'Check demo imports against public APIs'
+        remove = 'Remove UltiKits artifacts before cache save'
+        reject = 'Reject restored UltiKits artifacts'
+        install = 'Install this build into the private Maven repository'
+        before = 'Check installed JARs before demo verification'
+        after = 'Check installed JARs after demo verification'
+        for job, names in {
+            'demo-module': ['Cache third-party Maven artifacts', clear, reject, imports, install, before,
+                            'Verify the demo as a standalone Maven project',
+                            'Check the real-server test skipped for lack of EULA consent', after, remove,
+                            'Show recorded Maven download errors'],
+            'demo-server': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
+                            install, before, 'Run the demo server test',
+                            'Check the real-server test passed and print startup/shutdown milliseconds', after],
+        }.items():
+            with self.subTest(job=job):
+                self.assertNotIn('continue-on-error', self.jobs[job])
+                steps = self.jobs[job]['steps']
+                self.assertEqual([s['name'] for s in steps], common + names)
+                runs = {s['name']: s.get('run', '').strip() for s in steps}
+                for name in (before, after):
+                    self.assertEqual(runs[name], 'bash .github/scripts/check-demo-jars.sh')
+                for text in ('group="$RUNNER_TEMP/m2/com/ultikits"', 'if [[ -e "$group" || -L "$group" ]]; then', 'exit 1'):
+                    self.assertIn(text, runs[reject])
+                if job == 'demo-module':
+                    self.assertEqual(runs[imports], 'java .github/scripts/CheckDemoImports.java --self-test')
+                    self.assertIn('find "$RUNNER_TEMP/m2" -type f -name \'*.lastUpdated\' -delete', runs[clear])
+                    self.assertEqual(runs[remove], 'rm -rf -- "$RUNNER_TEMP/m2/com/ultikits"')
+                for run in runs.values():
+                    self.assertNotRegex(run.lower(), r'failsafe-reports|latest\.log')
+
+    def test_readme_explains_the_scope_and_publication_limits(self):
+        readme = ' '.join((WORKFLOWS.parents[1] / 'examples/demo-module/README.md').read_text().lower().split())
+        for text in ('in-process and real-server tests', 'even when the tests pass', '`target`',
+                     'not masked', 'external plugin', 'before shutdown', 'later errors are not checked',
+                     'does not exercise storage or the scheduled task'):
+            self.assertIn(text, readme)
+        self.assertNotIn('uuid', readme)
+
+    def test_real_shell_preserves_status_streams_and_command_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pom = root / 'pom.xml'
+            pom.write_text('<project><version>1.2-demo</version></project>')
+            mvn = root / 'mvn'
+            mvn.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n"
+                           "if [ \"$CHATTER\" = yes ]; then\n"
+                           "  printf 'first line\\n::warning::example\\n'\n"
+                           "  printf 'example diagnostic\\n' >&2\n"
+                           "  printf 'last line'\nfi\nexit \"$STATUS\"\n")
+            mvn.chmod(0o700)
+            args = root / 'args'
+            # Consent belongs to the CI step (tested separately), never to this shell.
+            env = {'PATH': str(root) + ':' + os.defpath, 'RUNNER_TEMP': tmp}
+            tokens = set()
+            for status in (0, 7):
+                for chatter in ('yes', 'no'):
+                    for merged in (False, True):
+                        with self.subTest(status=status, chatter=chatter, merged=merged):
+                            result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root,
+                                                    env=dict(env, STATUS=str(status), CHATTER=chatter),
+                                                    stdout=subprocess.PIPE,
+                                                    stderr=subprocess.STDOUT if merged else subprocess.PIPE)
+                            self.assertEqual(result.returncode, status)
+                            self.assertEqual(args.read_text().splitlines(), ['-e', '-B', '-ntp',
+                                             '-Dmaven.repo.local=' + tmp + '/m2', '-f', 'examples/demo-module/pom.xml',
+                                             'verify', '-Dultitools.version=1.2-demo', '-Dultitools.test.failOnSkip=true'])
+                            args.unlink()
+                            pause, _, body = result.stdout.partition(b'\n')
+                            self.assertRegex(pause, rb'^::stop-commands::[0-9a-f]{32}$')
+                            token = pause.split(b'::')[-1]
+                            self.assertNotIn(token, tokens)
+                            tokens.add(token)
+                            diagnostic = b'example diagnostic\n' if chatter == 'yes' else b''
+                            payload = (b'first line\n::warning::example\n' + (diagnostic if merged else b'')
+                                       + b'last line') if chatter == 'yes' else b''
+                            self.assertEqual(body, payload + b'\n::' + token + b'::\n')
+                            if not merged:
+                                self.assertEqual(result.stderr, diagnostic)
+            args.unlink(missing_ok=True)
+            pom.unlink()
+            result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root, env=env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(args.exists(), 'Maven ran after the version lookup failed')
