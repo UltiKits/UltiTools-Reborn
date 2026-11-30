@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 
-
+import fixture.external.AssemblyProbe;
 import fixture.external.ExternalCommand;
 import fixture.external.ExternalEntry;
 import fixture.external.ExternalFixturePlugin;
@@ -25,9 +25,25 @@ import net.kyori.adventure.text.format.NamedTextColor;
 
 @Isolated
 class ExternalPluginJarInProcessTest {
+    enum Setup { WITH_CONFIGURATION, CONTROL_ROLLBACK, CONTROL_RECOVERY }
+
     @Test
     void loadsBundledMessagesAndDiscoversEntitiesFromThePluginJar(@TempDir Path root) throws Exception {
-        Path jar = buildFixtureJar(root.resolve("external.jar"));
+        runFixture(root, Setup.WITH_CONFIGURATION);
+    }
+
+    @Test
+    void sameServiceRollsBackWithoutConfiguration(@TempDir Path root) throws Exception {
+        runFixture(root, Setup.CONTROL_ROLLBACK);
+    }
+
+    @Test
+    void sameServiceHandlesExceptionWithoutConfiguration(@TempDir Path root) throws Exception {
+        runFixture(root, Setup.CONTROL_RECOVERY);
+    }
+
+    private static void runFixture(Path root, Setup setup) throws Exception {
+        Path jar = buildFixtureJar(root.resolve("external.jar"), setup);
         Path log = root.resolve("fixture.log");
         // The MockBukkit proxy links against the system classpath. Put the fixture JAR before the
         // compiled test classes in a fresh JVM so it cannot pick the same-named directory copy.
@@ -35,7 +51,7 @@ class ExternalPluginJarInProcessTest {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- JVM and fixture paths are separate arguments, not shell input.
         Process process = new ProcessBuilder(java, "-cp", jar + File.pathSeparator + classpath,
-                ExternalPluginJarInProcessTest.class.getName(), root.toString())
+                ExternalPluginJarInProcessTest.class.getName(), root.toString(), setup.name())
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         try {
             assertThat(process.waitFor(90, TimeUnit.SECONDS)).as("fixture JVM exited").isTrue();
@@ -63,21 +79,35 @@ class ExternalPluginJarInProcessTest {
             assertThat(packageResource.openConnection()).isInstanceOfSatisfying(java.net.JarURLConnection.class,
                     connection -> assertThat(connection.getJarFileURL()).isEqualTo(jarUrl));
 
+            switch (Setup.valueOf(args[1])) {
+                case CONTROL_ROLLBACK -> { ExternalPluginAssemblyTest.assertRollback(plugin); return; }
+                case CONTROL_RECOVERY -> { ExternalPluginAssemblyTest.assertRecovery(plugin); return; }
+                case WITH_CONFIGURATION -> { /* Verify the complete fixture below. */ }
+            }
             assertAll(() -> {
                 var player = boot.server().addPlayer();
                 assertThat(boot.server().dispatchCommand(player, "kitexternal localized")).isTrue();
                 assertThat(player.nextComponentMessage())
                         .isEqualTo(Component.text("Hello from the bundled catalogue", NamedTextColor.GREEN));
-            }, () -> ExternalPluginInProcessTest.assertPersistsInOwnFolder(plugin));
+            }, () -> ExternalPluginInProcessTest.assertPersistsInOwnFolder(plugin),
+                    () -> ExternalPluginAssemblyTest.assertRollback(plugin),
+                    () -> ExternalPluginAssemblyTest.assertRecovery(plugin),
+                    () -> ExternalPluginAssemblyTest.assertInjectedOwners(plugin),
+                    () -> ExternalPluginAssemblyTest.assertRegistrationOwners(boot.server(), plugin));
         }
     }
 
-    private static Path buildFixtureJar(Path jar) throws IOException {
+    private static Path buildFixtureJar(Path jar, Setup setup) throws IOException {
         try (var out = new JarOutputStream(Files.newOutputStream(jar))) {
             // The package itself must be a JAR resource, not the directory later on the classpath.
             out.putNextEntry(new JarEntry("fixture/external/"));
             out.closeEntry();
-            for (var type : List.of(ExternalFixturePlugin.class, ExternalCommand.class, ExternalEntry.class)) {
+            var types = new java.util.ArrayList<>(List.of(ExternalFixturePlugin.class, ExternalCommand.class,
+                    ExternalEntry.class, AssemblyProbe.class, AssemblyProbe.Operations.class, AssemblyProbe.MarkerListener.class));
+            if (setup == Setup.WITH_CONFIGURATION) {
+                types.add(AssemblyProbe.EagerConfiguration.class);
+            }
+            for (var type : types) {
                 String entry = type.getName().replace('.', '/') + ".class";
                 copyResource(out, entry, entry);
             }

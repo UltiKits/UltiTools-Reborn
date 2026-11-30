@@ -8,6 +8,7 @@ public class ExternalFixturePlugin extends JavaPlugin {
     private static boolean omitConnect;
     private static boolean failDisable;
     private boolean disabledWhileFrameworkEnabled;
+    public AssemblyProbe probe;
 
     public static void omitConnect(boolean omit) {
         omitConnect = omit;
