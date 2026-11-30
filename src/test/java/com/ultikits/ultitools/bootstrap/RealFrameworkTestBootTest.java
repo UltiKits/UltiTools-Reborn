@@ -41,7 +41,6 @@ class RealFrameworkTestBootTest {
         Field frameworkSingleton = field(UltiTools.class, "ultiTools");
         Field completionSingleton = field(TabCompletionManager.class, "instance");
         Field logSingleton = field(LogStreamManager.class, "instance");
-        Object previousFramework = frameworkSingleton.get(null);
         Object previousCompletions = completionSingleton.get(null);
         Object previousLogStream = logSingleton.get(null);
         var previousLedger = ModuleContentLedgers.current();
@@ -72,7 +71,6 @@ class RealFrameworkTestBootTest {
                     () -> assertDoesNotThrow(first.logStream()::shutdown));
         } finally {
             MockBukkitHelper.safeUnmock();
-            frameworkSingleton.set(null, previousFramework);
             completionSingleton.set(null, previousCompletions);
             logSingleton.set(null, previousLogStream);
             ModuleContentLedgers.install(previousLedger);
@@ -136,7 +134,7 @@ class RealFrameworkTestBootTest {
         parent.set(plugins);
     }
 
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Keep MockBukkit's files under the test server root.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Isolate framework singletons and MockBukkit's plugin directory.
     private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
         Field field = owner.getDeclaredField(name);
         field.setAccessible(true);

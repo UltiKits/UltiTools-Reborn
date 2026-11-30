@@ -216,6 +216,9 @@ Keep your `JavaPlugin` and install its JAR in `plugins/`, not the modules direct
 3. Call `UltiToolsAPI.disconnect(this);` in `onDisable()`.
 
 See the [External Plugin API guide](https://dev.ultikits.com/guide/advanced/external-plugin-api) for the full example and features available only to modules.
+It also shows [both descriptor forms](https://dev.ultikits.com/guide/advanced/external-plugin-api#_2-dependencies-in-plugin-descriptors)
+and [where your data and configuration files live](https://dev.ultikits.com/guide/advanced/external-plugin-api#data-and-configuration-locations):
+in your plugin's own folder, `plugins/<plugin name>/`, never in UltiTools' module directories.
 
 ## For server operators
 

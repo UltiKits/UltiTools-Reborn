@@ -5,7 +5,7 @@ import org.jetbrains.annotations.ApiStatus;
 /** Diagnostics for the in-process layer, separate from real-server failures. */
 @ApiStatus.Internal
 public enum InProcessDiagnostic {
-    CONFIGURATION("001", "Specify at least one distinct module in @UltiToolsTest; do not install a second Bukkit server."),
+    CONFIGURATION("001", "List at least one module or external plugin class in @UltiToolsTest, without duplicates; do not install a second Bukkit server."),
     VERSION("002", "Use an ultitools-testkit version on the same major.minor line as UltiTools-API, with one API dependency."),
     BOOT("003", "Check the exception and bootstrap log. Check each module's plugin.yml, compiled classes and API level."),
     BOOTSTRAP_CONTENT("004", "Verify bootstrap content on real Paper with @UltiToolsServerTest."),
@@ -13,8 +13,13 @@ public enum InProcessDiagnostic {
     INJECTION("006", "Use an instance field whose type resolves to one bean in the listed modules; mark genuinely optional fields required = false."),
     UNIMPLEMENTED("007", "Use a MockBukkit-supported operation or verify this behavior on real Paper."),
     TEARDOWN("008", "Check the cause for a failure in plugin shutdown or MockBukkit cleanup before rerunning."),
+    EXTERNAL_NOT_CONNECTED("009", "Call UltiToolsAPI.connect(this) in the external plugin's onEnable()."),
+    EXTERNAL_BEFORE_FRAMEWORK("010", "Declare UltiTools as a dependency and call connect from onEnable(), after UltiTools is enabled."),
+    EXTERNAL_LOAD("011", "Check the external plugin's descriptor, main class and startup exception."),
+    EXTERNAL_TEARDOWN("012", "Check the shutdown cause. Do not reconnect to UltiTools during onDisable()."),
     WALL_CLOCK_SCHEDULE("013", "Verify real wall-clock cadence on Paper instead of advancing MockBukkit ticks."),
-    MISSING_MESSAGE("014", "Check the key, its namespace, and the owning plugin's bundled catalogue and locale fallbacks.");
+    MISSING_MESSAGE("014", "Check the key, its namespace, and the owning plugin's bundled catalogue and locale fallbacks."),
+    PAPER_API_MISSING("018", "Declare io.papermc.paper:paper-api with provided scope and the PaperMC repository as shown in the UltiTools-API README.");
 
     private final String code;
     private final String fix;
@@ -40,7 +45,7 @@ public enum InProcessDiagnostic {
     }
 
     static final class Failure extends IllegalStateException {
-        private Failure(String message, Throwable cause) {
+        Failure(String message, Throwable cause) {
             super(message, cause);
         }
     }

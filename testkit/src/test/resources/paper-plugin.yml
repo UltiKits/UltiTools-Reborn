@@ -1,0 +1,9 @@
+name: KitExternalFixture
+version: 1.0.0
+main: fixture.external.ExternalFixturePlugin
+api-version: '26.3'
+dependencies:
+  server:
+    UltiTools:
+      load: BEFORE
+      required: true

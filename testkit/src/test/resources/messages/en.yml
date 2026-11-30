@@ -1,3 +1,5 @@
 greet:
   hello: "<green>Hello, <player>!</green>"
   external: "Hello from the external plugin!"
+external:
+  greeting: "<green>Hello from the bundled catalogue</green>"

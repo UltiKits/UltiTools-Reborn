@@ -48,12 +48,19 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             // Jupiter inherits the enclosing class's extensions in a @Nested class.
             return;
         }
+        requirePaperApi();
         var modules = List.of(annotation.get().value());
-        if (modules.isEmpty()) {
-            throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest needs at least one module class.", null);
+        var externalPlugins = List.of(annotation.get().externalPlugins());
+        if (modules.isEmpty() && externalPlugins.isEmpty()) {
+            throw InProcessDiagnostic.CONFIGURATION.failure(
+                    "@UltiToolsTest needs at least one module or external plugin class.", null);
         }
         if (modules.stream().distinct().count() != modules.size()) {
             throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest must not list the same module class twice.", null);
+        }
+        if (externalPlugins.stream().distinct().count() != externalPlugins.size()) {
+            throw InProcessDiagnostic.CONFIGURATION.failure(
+                    "@UltiToolsTest must not list the same external plugin class twice.", null);
         }
         // Ask Jupiter's own TempDir resolver for a class-scoped directory. Its cleanup runs
         // after this class's callbacks, so shutdown still has access to the server root.
@@ -63,7 +70,9 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             FrameworkBoot boot = FrameworkBoot.start(root, modules);
             Session session = null;
             try {
-                session = new Session(boot, boot.register(modules));
+                var registeredModules = boot.register(modules);
+                boot.enableExternalPlugins(externalPlugins);
+                session = new Session(boot, registeredModules);
                 // PER_CLASS instances were constructed and post-processed before this callback.
                 context.getTestInstance().ifPresent(session::inject);
                 context.getStore(NAMESPACE).put(SESSION, session);
@@ -76,6 +85,18 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             }
         } catch (UnimplementedOperationException skipped) {
             handleClassSkip(context, skipped);
+        }
+    }
+
+    private static void requirePaperApi() {
+        // Probe without class literals before reflection resolves the ServerMock parameter type.
+        ClassLoader loader = InProcessExtension.class.getClassLoader();
+        try {
+            Class.forName("org.bukkit.Server", false, loader);
+            Class.forName("io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents", false, loader);
+        } catch (ClassNotFoundException missing) {
+            throw InProcessDiagnostic.PAPER_API_MISSING.failure(
+                    "Paper API is missing from the test class path (cannot load " + missing.getMessage() + ").", missing);
         }
     }
 

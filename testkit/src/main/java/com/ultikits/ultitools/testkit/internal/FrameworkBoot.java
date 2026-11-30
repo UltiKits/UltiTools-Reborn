@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.InvalidDescriptionException;
 import org.bukkit.plugin.PluginDescriptionFile;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.opentest4j.TestAbortedException;
@@ -35,11 +36,14 @@ final class FrameworkBoot implements AutoCloseable {
     static final String REGISTRY_MAPPING = "registries/registry_key_class_relation.json";
     private static final Pattern VERSION = Pattern.compile("(\\d+\\.\\d+)\\.\\d+(?:[-+].+)?");
     private final ServerRoot.TestScope root;
+    private final Path serverRoot;
+    private ExternalPlugins externalPlugins;
     private ServerMock server;
     private BootstrapResult bootstrap;
     private UltiTools framework;
 
     private FrameworkBoot(Path root) {
+        this.serverRoot = root;
         this.root = ServerRoot.overrideForTestBoot(root.toFile());
     }
 
@@ -132,6 +136,13 @@ final class FrameworkBoot implements AutoCloseable {
         return List.copyOf(instances);
     }
 
+    void enableExternalPlugins(List<Class<? extends JavaPlugin>> plugins) {
+        if (!plugins.isEmpty()) {
+            externalPlugins = new ExternalPlugins(server, serverRoot);
+            plugins.forEach(externalPlugins::enable);
+        }
+    }
+
     private static PluginDescriptionFile checkedDescription() {
         try (InputStream metadata = FrameworkBoot.class.getResourceAsStream("testkit-version.properties")) {
             var version = new Properties();
@@ -181,7 +192,7 @@ final class FrameworkBoot implements AutoCloseable {
         }
     }
 
-    private static Path codeSource(Class<?> type) throws IOException, URISyntaxException {
+    static Path codeSource(Class<?> type) throws IOException, URISyntaxException {
         var source = type.getProtectionDomain().getCodeSource();
         if (source == null) {
             throw new IOException("No code source is available for " + type.getName());
@@ -202,15 +213,23 @@ final class FrameworkBoot implements AutoCloseable {
         }
     }
 
+    private void unmock() {
+        if (server != null && MockBukkit.isMocked() && MockBukkit.getMock() == server) {
+            MockBukkit.unmock();
+        }
+    }
+
     @Override
     public void close() {
         // unmock disables the real plugin (which unloads its modules), then unloads plugins and
         // resets MockBukkit. Independently close the bootstrap loader in case onEnable never ran.
         try (var scope = root; var loader = bootstrap == null ? null : bootstrap.classLoader()) {
-            if (server != null && MockBukkit.isMocked() && MockBukkit.getMock() == server) {
-                MockBukkit.unmock();
+            try (AutoCloseable resetServer = this::unmock; var plugins = externalPlugins) {
+                // Close the external plugins first, even on a partially failed startup.
             }
-        } catch (IOException | RuntimeException failure) {
+        } catch (InProcessDiagnostic.Failure failure) {
+            throw failure;
+        } catch (Exception failure) {
             throw InProcessDiagnostic.TEARDOWN.failure("Could not fully reset the in-process server.", failure);
         }
     }

@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.JarURLConnection;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
@@ -31,6 +33,7 @@ import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Component scanner to find and register components.
@@ -63,9 +66,17 @@ public class ComponentScanner {
     private static final Logger LOGGER = Logger.getLogger(ComponentScanner.class.getName());
 
     private final SimpleContainer container;
+    /** The definition recorder exists only for a test module with requested replacements. */
+    private final @Nullable TestBeanReplacements testReplacements;
 
     public ComponentScanner(SimpleContainer container) {
+        this(container, null);
+    }
+
+    /** The ordinary scanner has no test replacement plan. */
+    ComponentScanner(SimpleContainer container, @Nullable TestBeanReplacements testReplacements) {
         this.container = container;
+        this.testReplacements = testReplacements;
     }
 
     /**
@@ -76,6 +87,24 @@ public class ComponentScanner {
      * @param basePackages packages to scan
      */
     public void scanPackages(String... basePackages) {
+        scanPackages(null, basePackages);
+    }
+
+    /**
+     * Prefer the entry point's own output for each requested package. Only a package absent there
+     * uses ordinary class-loader lookup; a second copy of a present package is never merged in.
+     *
+     * @param root the entry point's defining class directory
+     * @param owner loader that defines the entry point and resolves classes in that directory
+     * @param basePackages packages to discover before assembling their configuration classes
+     */
+    public void scanClassDirectory(Path root, ClassLoader owner, String... basePackages) {
+        scanPackages(new ClassDirectory(root.toAbsolutePath().normalize(), owner), basePackages);
+    }
+
+    private record ClassDirectory(Path root, ClassLoader loader) {}
+
+    private void scanPackages(@Nullable ClassDirectory source, String... basePackages) {
         List<Class<?>> configurationClasses = new ArrayList<>();
         // The package each configuration class was discovered in, by index: its diagnostics name.
         List<String> configurationPackages = new ArrayList<>();
@@ -83,10 +112,13 @@ public class ComponentScanner {
         try {
             for (String basePackage : basePackages) {
                 discovered.add(basePackage);
-                discoverPackage(basePackage, configurationClasses);
+                discoverPackage(basePackage, configurationClasses, source);
                 while (configurationPackages.size() < configurationClasses.size()) {
                     configurationPackages.add(basePackage);
                 }
+            }
+            if (testReplacements != null) {
+                testReplacements.install(configurationClasses, this::resolveBeanNames);
             }
             for (int i = 0; i < configurationClasses.size(); i++) {
                 assembleConfiguration(configurationClasses.get(i), configurationPackages.get(i));
@@ -116,9 +148,22 @@ public class ComponentScanner {
      *
      * @param basePackage          package to scan
      * @param configurationClasses collects the configuration classes found, in discovery order
+     * @param source the defining directory, or null to retain class-loader resource lookup
      */
-    private void discoverPackage(String basePackage, List<Class<?>> configurationClasses) {
+    private void discoverPackage(String basePackage, List<Class<?>> configurationClasses, @Nullable ClassDirectory source) {
         try {
+            if (source != null) {
+                Path directory = CodeSourceLocations.packageDirectory(source.root(), basePackage);
+                if (directory == null) {
+                    return;
+                }
+                if (Files.isDirectory(directory)) {
+                    discoverDirectoryPackage(directory, basePackage, configurationClasses, source);
+                    return;
+                }
+                LOGGER.fine(() -> "Package " + basePackage + " is absent from " + source.root()
+                        + "; using class-loader lookup");
+            }
             ClassLoader classLoader = container.getClassLoader() != null ?
                 container.getClassLoader() : UltiTools.getJavaPluginClassLoader();
 
@@ -154,6 +199,24 @@ public class ComponentScanner {
         }
         // The D-19 summary for this package is emitted by scanPackages, after the assembly phase,
         // so a configuration class skipped there is counted in the same one summary.
+    }
+
+    private void discoverDirectoryPackage(Path directory, String basePackage, List<Class<?>> configurationClasses,
+            ClassDirectory source) throws IOException {
+        try (var classNames = CodeSourceLocations.classNamesInDirectory(source.root(), directory)) {
+            classNames.forEachOrdered(className -> {
+                try {
+                    Class<?> clazz = source.loader().loadClass(className);
+                    // A same-named class may have been defined by an earlier class-path root.
+                    if (source.root().equals(CodeSourceLocations.directoryOf(clazz))) {
+                        processClass(clazz, configurationClasses);
+                    }
+                } catch (ClassNotFoundException | LinkageError e) {
+                    ModuleScanDiagnostics.recordSkippedClass(basePackage, className, e);
+                    logSkippedClass(basePackage, className, e);
+                }
+            });
+        }
     }
 
     /**
@@ -389,6 +452,9 @@ public class ComponentScanner {
             String beanName = getBeanName(clazz);
             BeanDefinition definition = new BeanDefinition(clazz, beanName);
             container.registerBeanDefinition(beanName, definition);
+            if (testReplacements != null) {
+                testReplacements.recordComponent(clazz, beanName);
+            }
         } catch (Exception e) {
             // A registration failure, not a skip - reported to the panel (D-24).
             LOGGER.log(Level.SEVERE, Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
@@ -455,7 +521,7 @@ public class ComponentScanner {
 
             // Process @Bean methods
             for (Method method : clazz.getDeclaredMethods()) {
-                if (method.isAnnotationPresent(Bean.class)) {
+                if (method.isAnnotationPresent(Bean.class) && (testReplacements == null || !testReplacements.replaces(method))) {
                     processBeanMethod(configInstance, method);
                 }
             }
