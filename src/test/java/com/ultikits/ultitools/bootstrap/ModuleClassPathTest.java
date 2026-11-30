@@ -17,7 +17,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
-import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;

@@ -107,7 +107,7 @@ class UltiToolsBootstrapTest {
                             + "2 module bootstrap(s) ran, 1 failed.", (Throwable) null);
             var message = org.mockito.ArgumentCaptor.forClass(String.class);
             verify(logger).error(message.capture(), org.mockito.ArgumentMatchers.same(result.bootstrapFailures().get(failed)));
-            com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic(message.getValue(),
+            com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic(message.getValue(),
                     com.ultikits.ultitools.exceptions.ErrorCode.MODULE_BOOTSTRAP_FAILED,
                     "bad.jar", "fixture.Bad", "java.lang.NoClassDefFoundError: fixture failure", "Update rollback is checked during enable");
         }

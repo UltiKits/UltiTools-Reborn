@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
-import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertSingleLineDiagnostic;
 import static com.ultikits.ultitools.exceptions.ErrorCode.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -17,7 +17,7 @@ class CommandCompilerDuplicatesTest {
 
     @Test void identicalFormatsInOneClassCannotDisappearInTheEffectiveMappingMap() {
         assertThatThrownBy(() -> compile(new Duplicate())).isInstanceOf(CommandCompilationException.class)
-                .satisfies(failure -> assertDiagnostic(failure.getMessage(), COMMAND_MAPPING_DUPLICATE_PATH,
+                .satisfies(failure -> assertSingleLineDiagnostic(failure.getMessage(), COMMAND_MAPPING_DUPLICATE_PATH,
                         Duplicate.class.getName(), "duplicate path", "one", "two"));
     }
 

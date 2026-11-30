@@ -3,7 +3,7 @@ package com.ultikits.ultitools.bootstrap;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.descriptor;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.hook;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.jar;
-import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 

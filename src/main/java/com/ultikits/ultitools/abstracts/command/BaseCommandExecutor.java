@@ -86,7 +86,9 @@ import lombok.Getter;
 public abstract class BaseCommandExecutor {
     
     private final BiMap<String, Method> mappings = HashBiMap.create();
-    private final Set<String> invalidProcessingKeys = ConcurrentHashMap.newKeySet();
+    private record InvalidProcessingKey(Method method, String value) { }
+
+    private final Set<InvalidProcessingKey> invalidProcessingKeys = ConcurrentHashMap.newKeySet();
     private final Object asyncCommandsMonitor = new Object();
     private int asyncCommands;
     private boolean asyncUnloading;
@@ -787,7 +789,7 @@ public abstract class BaseCommandExecutor {
         try {
             return Text.of(MessageKey.parse(key));
         } catch (IllegalArgumentException invalid) {
-            if (invalidProcessingKeys.add(key)) {
+            if (invalidProcessingKeys.add(new InvalidProcessingKey(method, key))) {
                 Logger.getLogger(BaseCommandExecutor.class.getName()).log(Level.WARNING,
                         new Diagnostic(ErrorCode.COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
                                 "Invalid @AsyncCommand processingMessageKey '" + key + "' on "

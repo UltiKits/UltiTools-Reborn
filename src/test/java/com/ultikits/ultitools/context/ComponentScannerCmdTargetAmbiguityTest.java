@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.context;
 
-import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertSingleLineDiagnostic;
 import static com.ultikits.ultitools.exceptions.ErrorCode.*;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -118,7 +118,7 @@ class ComponentScannerCmdTargetAmbiguityTest {
         scanner.scanPackage("com.ultikits.ultitools.context.scan.cmdtargetambiguity");
 
         var message = severeRecordsFor(WideningCommand.class);
-        assertDiagnostic(message, COMMAND_TARGET_COMPOSITION_INVALID,
+        assertSingleLineDiagnostic(message, COMMAND_TARGET_COMPOSITION_INVALID,
                 WideningCommand.class.getName(), "widensToBoth", "@CmdTarget");
     }
 
