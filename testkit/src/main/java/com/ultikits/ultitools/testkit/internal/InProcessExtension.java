@@ -267,7 +267,10 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             return failures;
         }
 
-        @Override public void flush() { }
+        @Override
+        public void flush() {
+            // This handler has no buffered output to flush.
+        }
         @Override public void close() { logger.removeHandler(this); }
     }
 
