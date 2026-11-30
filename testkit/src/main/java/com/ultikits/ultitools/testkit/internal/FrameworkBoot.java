@@ -109,7 +109,7 @@ final class FrameworkBoot implements AutoCloseable {
         Path source = codeSource(module);
         if (!Files.isDirectory(source)) {
             throw InProcessDiagnostic.CONFIGURATION.failure(module.getName() + " comes from " + source
-                    + "; in-process tests only load modules from compiled class directories. Use @UltiToolsServerTest for JARs.", null);
+                    + "; in-process tests only load modules from compiled class directories. Test it with @UltiToolsServerTest and list the dependency JAR in alsoInstall.", null);
         }
         return source;
     }

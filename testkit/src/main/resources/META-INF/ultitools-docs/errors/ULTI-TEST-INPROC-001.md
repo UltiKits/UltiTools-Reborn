@@ -8,7 +8,9 @@ or a module loaded from a JAR prevents an isolated start.
 ## How to fix
 
 List at least one distinct compiled module class in `@UltiToolsTest` and use
-`@UltiToolsServerTest` when a module must be loaded from a JAR. Do not start a
+`@UltiToolsServerTest` when a module must be loaded from a JAR; list each dependency
+JAR there in `alsoInstall`, for example
+`@UltiToolsServerTest(alsoInstall = "com.example:other-module")`. Do not start a
 Bukkit server yourself in the test class. Declare `ultitools-testkit` before any
 direct MockBukkit dependency, or remove that dependency, so the kit’s mapping wins.
 

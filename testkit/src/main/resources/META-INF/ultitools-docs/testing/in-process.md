@@ -23,7 +23,8 @@ class MyModuleTest {
 - The module descriptor and bundled resources belong at the root of the class
   directory containing its compiled classes (normally Maven’s `target/classes`).
   List class-directory modules in dependency order. If a required module is
-  available only as a dependency JAR, use `@UltiToolsServerTest` instead. Do not
+  available only as a dependency JAR, use `@UltiToolsServerTest` instead and list
+  that JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId` or a JAR path). Do not
   register modules from a test or dispatch commands from module startup: MockBukkit
   triggers the Paper command-registration event once, on the first dispatch.
 - A test field can receive a bean resolved by the listed modules' containers.
