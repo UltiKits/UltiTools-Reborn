@@ -93,7 +93,8 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
         var options = AnnotationSupport.findAnnotation(testClass, UltiToolsServerTest.class);
         var kind = options.map(UltiToolsServerTest::projectKind).orElse(UltiToolsServerTest.ProjectKind.MODULE);
         var artifacts = ServerArtifacts.resolve(testClass.getClassLoader(), projectDirectory,
-                System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY), kind);
+                System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY), kind,
+                options.map(annotation -> List.of(annotation.alsoInstall())).orElseGet(List::of));
         var allowedErrors = options.map(annotation -> List.of(annotation.allowedErrors())).orElseGet(List::of);
         return RealServer.start(runDirectory, artifacts, PaperDownload.defaults().resolve(), startup, allowedErrors);
     }
