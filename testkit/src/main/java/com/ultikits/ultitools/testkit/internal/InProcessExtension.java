@@ -4,9 +4,14 @@ import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
 import org.junit.jupiter.api.extension.AfterAllCallback;
+import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.DynamicTestInvocationContext;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -23,12 +28,13 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.exception.UnimplementedOperationException;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 /** Jupiter adapter for {@link UltiToolsTest}; not a separate test-kit API. */
 @ApiStatus.Internal
-public final class InProcessExtension implements BeforeAllCallback, AfterAllCallback, TestInstancePostProcessor,
+public final class InProcessExtension implements BeforeAllCallback, AfterAllCallback, AfterEachCallback, TestInstancePostProcessor,
         ParameterResolver, TestExecutionExceptionHandler, LifecycleMethodExecutionExceptionHandler, TestWatcher,
         InvocationInterceptor {
     private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace.create(InProcessExtension.class);
@@ -43,8 +49,11 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             return;
         }
         var modules = List.of(annotation.get().value());
-        if (modules.isEmpty() || modules.stream().distinct().count() != modules.size()) {
-            throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest needs at least one distinct module.", null);
+        if (modules.isEmpty()) {
+            throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest needs at least one module class.", null);
+        }
+        if (modules.stream().distinct().count() != modules.size()) {
+            throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest must not list the same module class twice.", null);
         }
         // Ask Jupiter's own TempDir resolver for a class-scoped directory. Its cleanup runs
         // after this class's callbacks, so shutdown still has access to the server root.
@@ -52,12 +61,16 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         Path root = (Path) context.getExecutableInvoker().invoke(factory);
         try {
             FrameworkBoot boot = FrameworkBoot.start(root, modules);
+            Session session = null;
             try {
-                var session = new Session(boot, boot.register(modules));
+                session = new Session(boot, boot.register(modules));
                 // PER_CLASS instances were constructed and post-processed before this callback.
                 context.getTestInstance().ifPresent(session::inject);
                 context.getStore(NAMESPACE).put(SESSION, session);
             } catch (RuntimeException | Error failure) {
+                if (session != null) {
+                    session.commandFailures.close();
+                }
                 boot.closeAfter(failure);
                 throw failure;
             }
@@ -66,6 +79,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         }
     }
 
+    @SuppressWarnings("PMD.UnusedPrivateMethod") // Invoked through Jupiter to resolve the class-scoped @TempDir.
     private static Path serverRoot(@TempDir Path path) {
         return path;
     }
@@ -76,9 +90,21 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         var session = context.getStore(NAMESPACE).remove(SESSION, Session.class);
         if (session != null) {
             session.close();
+            session.checkCommandFailures();
             if (session.unsupported > 0 && session.unsupported == session.outcomes) {
                 notice(context, "all " + session.unsupported + " test(s) aborted on unsupported MockBukkit operations");
             }
+            if (session.loggedUnsupported > 0 && !Boolean.getBoolean(FAIL_ON_SKIP)) {
+                notice(context, session.loggedUnsupported + " unsupported MockBukkit operation(s) logged by command bodies");
+            }
+        }
+    }
+
+    @Override
+    public void afterEach(ExtensionContext context) {
+        var session = session(context);
+        if (session != null) {
+            session.checkCommandFailures();
         }
     }
 
@@ -108,14 +134,25 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     @Override
     public void interceptDynamicTest(Invocation<Void> invocation, DynamicTestInvocationContext dynamicTest,
                                      ExtensionContext context) throws Throwable {
-        // Jupiter's TestWatcher sees ordinary/template test outcomes, not dynamic children.
+        // Jupiter's TestWatcher and AfterEachCallback do not cover individual dynamic children.
+        var session = session(context);
         try {
             invocation.proceed();
-            recordOutcome(context, false);
         } catch (Throwable failure) {
             Throwable outcome = applySkipPolicy(failure);
             recordOutcome(context, outcome instanceof UnimplementedOperationException);
+            if (session != null) {
+                try {
+                    session.checkCommandFailures();
+                } catch (AssertionError loggedFailure) {
+                    outcome.addSuppressed(loggedFailure);
+                }
+            }
             throw outcome;
+        }
+        recordOutcome(context, false);
+        if (session != null) {
+            session.checkCommandFailures();
         }
     }
 
@@ -198,15 +235,65 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         return context.getStore(NAMESPACE).get(SESSION, Session.class);
     }
 
+    private static final class CommandFailures extends Handler implements AutoCloseable {
+        private final Logger logger = Logger.getLogger(BaseCommandExecutor.class.getName());
+        private UnimplementedOperationException first;
+        private int count;
+
+        private CommandFailures() {
+            logger.addHandler(this);
+        }
+
+        @Override
+        public synchronized void publish(LogRecord record) {
+            if (record.getLevel().intValue() < Level.SEVERE.intValue()) {
+                return;
+            }
+            for (Throwable cause = record.getThrown(); cause != null; cause = cause.getCause()) {
+                if (cause instanceof UnimplementedOperationException unsupported) {
+                    if (first == null) {
+                        first = unsupported;
+                    }
+                    count++;
+                    return;
+                }
+            }
+        }
+
+        private synchronized LoggedFailures drain() {
+            var failures = new LoggedFailures(count, first);
+            count = 0;
+            first = null;
+            return failures;
+        }
+
+        @Override public void flush() { }
+        @Override public void close() { logger.removeHandler(this); }
+    }
+
+    private record LoggedFailures(int count, UnimplementedOperationException first) { }
+
     private static final class Session implements AutoCloseable {
         private final FrameworkBoot boot;
         private final List<UltiToolsPlugin> modules;
+        private final CommandFailures commandFailures = new CommandFailures();
         private int outcomes;
         private int unsupported;
+        private int loggedUnsupported;
 
         private Session(FrameworkBoot boot, List<UltiToolsPlugin> modules) {
             this.boot = boot;
             this.modules = modules;
+        }
+
+        private void checkCommandFailures() {
+            var failures = commandFailures.drain();
+            loggedUnsupported += failures.count();
+            if (failures.count() > 0 && Boolean.getBoolean(FAIL_ON_SKIP)) {
+                throw new AssertionError(InProcessDiagnostic.UNIMPLEMENTED.message(
+                        "A command body used an unsupported MockBukkit operation and " + FAIL_ON_SKIP + " is enabled."),
+                        failures.first());
+            }
         }
 
         private void inject(Object instance) {
@@ -244,7 +331,9 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
 
         @Override
         public void close() {
-            boot.close();
+            try (var handler = commandFailures) {
+                boot.close();
+            }
         }
     }
 }

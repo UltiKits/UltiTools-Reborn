@@ -3,7 +3,9 @@ package com.ultikits.ultitools.testkit.internal;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.JarURLConnection;
 import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -30,6 +32,7 @@ import com.ultikits.ultitools.utils.ServerRoot;
 
 /** Owns the server and the framework; the extension separately registers the test's modules. */
 final class FrameworkBoot implements AutoCloseable {
+    static final String REGISTRY_MAPPING = "registries/registry_key_class_relation.json";
     private static final Pattern VERSION = Pattern.compile("(\\d+\\.\\d+)\\.\\d+(?:[-+].+)?");
     private final ServerRoot.TestScope root;
     private ServerMock server;
@@ -48,13 +51,15 @@ final class FrameworkBoot implements AutoCloseable {
         // Hold the root override until after unmock, including when bootstrap or enable fails.
         FrameworkBoot boot = new FrameworkBoot(root);
         try {
+            requireKitRegistryMapping(MockBukkit.class.getResource("/" + REGISTRY_MAPPING), codeSource(FrameworkBoot.class));
+            var sources = new ArrayList<ModuleSource>();
+            for (var module : modules) {
+                Path source = moduleDirectory(module);
+                sources.add(new ModuleSource(PluginYmlReader.read(module), source));
+            }
             boot.server = MockBukkit.mock();
             File dataFolder = new File(boot.server.getPluginManager().getParentTemporaryDirectory(),
                     description.getName() + "-" + description.getVersion());
-            var sources = new ArrayList<ModuleSource>();
-            for (var module : modules) {
-                sources.add(new ModuleSource(PluginYmlReader.read(module), codeSource(module)));
-            }
             boot.bootstrap = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder,
                     Logger.getLogger("UltiTools-testkit"), sources);
             if (boot.bootstrap.classPathFailure() != null) {
@@ -71,19 +76,42 @@ final class FrameworkBoot implements AutoCloseable {
                 throw InProcessDiagnostic.BOOT.failure("UltiTools did not finish enabling on MockBukkit.", null);
             }
             return boot;
+        } catch (TestAbortedException | InProcessDiagnostic.Failure failure) {
+            boot.closeAfter(failure);
+            throw failure;
         } catch (Exception | LinkageError failure) {
             boot.closeAfter(failure);
-            if (failure instanceof TestAbortedException aborted) {
-                throw aborted;
-            }
-            if (failure instanceof InProcessDiagnostic.Failure diagnostic) {
-                throw diagnostic;
-            }
             throw InProcessDiagnostic.BOOT.failure("Could not start UltiTools on MockBukkit.", failure);
         } catch (Error failure) {
             boot.closeAfter(failure);
             throw failure;
         }
+    }
+
+    static void requireKitRegistryMapping(URL selected, Path kitSource) throws IOException, URISyntaxException {
+        if (selected != null) {
+            if (Files.isDirectory(kitSource)) {
+                if ("file".equals(selected.getProtocol()) && Files.isSameFile(
+                        Path.of(selected.toURI()), kitSource.resolve(REGISTRY_MAPPING))) {
+                    return;
+                }
+            } else if (selected.openConnection() instanceof JarURLConnection jar
+                    && Files.isSameFile(Path.of(jar.getJarFileURL().toURI()), kitSource)) {
+                return;
+            }
+        }
+        throw InProcessDiagnostic.CONFIGURATION.failure(
+                "The test kit's MockBukkit registry mapping was not selected (found: " + selected + "). "
+                        + "Declare ultitools-testkit before any direct MockBukkit dependency, or remove that dependency.", null);
+    }
+
+    private static Path moduleDirectory(Class<? extends UltiToolsPlugin> module) throws IOException, URISyntaxException {
+        Path source = codeSource(module);
+        if (!Files.isDirectory(source)) {
+            throw InProcessDiagnostic.CONFIGURATION.failure(module.getName() + " comes from " + source
+                    + "; in-process tests only load modules from compiled class directories. Use @UltiToolsServerTest for JARs.", null);
+        }
+        return source;
     }
 
     ServerMock server() {

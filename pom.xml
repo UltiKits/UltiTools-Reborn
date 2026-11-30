@@ -34,6 +34,7 @@
     </developers>
 
     <properties>
+        <log4j.version>2.26.0</log4j.version>
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Default excluded test groups - override with -DexcludedGroups= to run isolated tests -->
@@ -793,19 +794,18 @@
             feedback, joins, chat, vanilla warnings, a module's reply to the console sender)
             through Log4j, which the java.util.logging root handler never sees, so the framework
             installs an appender on Log4j's root logger (handler/ConsoleMirror). log4j-api is the
-            version paper-api already brings; log4j-core is aligned with it. Paper 1.21.11 ships
-            2.25.2, and only long-stable Log4j 2 API is used.
+            version paper-api already brings; log4j-core is aligned with it.
         -->
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-api</artifactId>
-            <version>2.25.4</version>
+            <version>${log4j.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-core</artifactId>
-            <version>2.25.4</version>
+            <version>${log4j.version}</version>
             <scope>provided</scope>
         </dependency>
         <!-- <dependency>

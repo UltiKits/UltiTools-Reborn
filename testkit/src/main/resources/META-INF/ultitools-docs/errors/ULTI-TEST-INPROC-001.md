@@ -2,11 +2,15 @@
 
 ## What happened
 
-No module, duplicate modules, or an already active Bukkit server prevents an isolated start.
+A missing or duplicate module, an already active Bukkit server, a shadowed registry mapping,
+or a module loaded from a JAR prevents an isolated start.
 
 ## How to fix
 
-List distinct module classes in `@UltiToolsTest` in dependency order. Do not start MockBukkit or a different Bukkit server yourself in this test class.
+List at least one distinct compiled module class in `@UltiToolsTest` and use
+`@UltiToolsServerTest` when a module must be loaded from a JAR. Do not start a
+Bukkit server yourself in the test class. Declare `ultitools-testkit` before any
+direct MockBukkit dependency, or remove that dependency, so the kit’s mapping wins.
 
 ## Where to read
 

@@ -1,11 +1,14 @@
 package com.ultikits.ultitools.testkit.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
+import static org.mockito.Mockito.mockConstruction;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
 import org.junit.jupiter.api.BeforeAll;
@@ -25,7 +28,9 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.exception.UnimplementedOperationException;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import fixture.inprocess.FixtureBootstrap;
@@ -89,10 +94,38 @@ class InProcessExtensionTest {
     }
 
     @Test
+    void tickingPastStartupDoesNotAttemptAnUpdateLookup() {
+        var result = run(OfflineStartupScenario.class, false);
+        requireNoFailures(result);
+        assertThat(result.succeeded()).isEqualTo(1);
+    }
+
+    @Test
+    void commandBodyUnsupportedOperationsAreCountedAndFailInStrictMode() {
+        Logger logger = Logger.getLogger(BaseCommandExecutor.class.getName());
+        var originalHandlers = logger.getHandlers();
+        var normal = run(UnsupportedCommandScenario.class, false);
+        requireNoFailures(normal);
+        assertThat(normal.succeeded()).isEqualTo(2);
+        assertThat(normal.stderr()).contains("1 unsupported MockBukkit operation(s) logged by command bodies");
+        assertThat(logger.getHandlers()).containsExactly(originalHandlers);
+
+        var strict = run(UnsupportedCommandScenario.class, true);
+        assertThat(strict.succeeded()).isEqualTo(1);
+        assertThat(strict.failed()).isEqualTo(1);
+        assertThat(strict.aborted()).isZero();
+        assertThat(strict.failures()).singleElement().satisfies(failure ->
+                assertThat(failure).isInstanceOf(AssertionError.class).hasMessageContaining("ULTI-TEST-INPROC-007")
+                        .hasCauseInstanceOf(UnimplementedOperationException.class));
+        assertThat(logger.getHandlers()).containsExactly(originalHandlers);
+    }
+
+    @Test
     void noModuleIsAConfigurationError() {
         var result = run(EmptyScenario.class, false);
         assertThat(result.classResult().getStatus()).isEqualTo(TestExecutionResult.Status.FAILED);
-        assertThat(result.classResult().getThrowable().orElseThrow()).hasMessageContaining("ULTI-TEST-INPROC-001");
+        assertThat(result.classResult().getThrowable().orElseThrow()).hasMessageContaining("ULTI-TEST-INPROC-001")
+                .hasMessageContaining("needs at least one module class");
     }
 
     private static void requireNoFailures(Outcome outcome) {
@@ -196,9 +229,11 @@ class InProcessExtensionTest {
             }
         }
 
-        @Test void neverReached() { throw new AssertionError("Should not reach test body"); }
+        @Test void neverReached() { fail("Should not reach test body"); }
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Deliberately aborts; the outer test asserts the outcome.
         @Test void unsupportedBody() { throw new UnimplementedOperationException("fixture body"); }
 
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The dynamic body deliberately aborts.
         @TestFactory
         DynamicTest unsupportedDynamicBody() {
             return DynamicTest.dynamicTest("unsupported dynamic body", () -> {
@@ -211,11 +246,38 @@ class InProcessExtensionTest {
     @UltiToolsTest(FixtureModule.class)
     static class MixedOutcomeScenario {
         @Test void supported(ServerMock server) { assertThat(server).isNotNull(); }
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Deliberately aborts; the outer test asserts the outcome.
         @Test void unsupported() { throw new UnimplementedOperationException("fixture body"); }
+    }
+
+    @UltiToolsTest(FixtureModule.class)
+    static class OfflineStartupScenario {
+        @Test
+        void ticksStartupWithoutAnUpdateLookup(ServerMock server) {
+            // The startup tick constructs the manager synchronously. Trap it before it can
+            // schedule a real lookup, even when this regression test runs against an older API.
+            try (var updates = mockConstruction(UpdateManager.class)) {
+                server.getScheduler().performTicks(40);
+                assertThat(updates.constructed()).as("startup update lookup managers").isEmpty();
+            }
+        }
+    }
+
+    @UltiToolsTest(FixtureModule.class)
+    static class UnsupportedCommandScenario {
+        @Test
+        void dispatchesUnsupportedCommand(ServerMock server) {
+            assertThat(server.addPlayer("Alex").performCommand("kitfixture unsupported")).isTrue();
+        }
+
+        @Test
+        void supportedTestIsNotAffected(ServerMock server) {
+            assertThat(server).isSameAs(Bukkit.getServer());
+        }
     }
 
     @UltiToolsTest
     static class EmptyScenario {
-        @Test void neverReached() { throw new AssertionError("Should not reach test body"); }
+        @Test void neverReached() { fail("Should not reach test body"); }
     }
 }
