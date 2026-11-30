@@ -20,7 +20,7 @@ public class ExternalFixturePlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         if (!omitConnect) {
-            UltiToolsAPI.connect(this, ExternalEntry.class);
+            UltiToolsAPI.connect(this);
         }
     }
 

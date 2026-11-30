@@ -919,6 +919,24 @@ class DataStoreManagerTest {
         }
 
         @Test
+        void genericRefusalIsUnchangedWhenDirectoryDiscoveryCannotExplainIt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path otherRoot) {
+            java.nio.file.Path root = com.ultikits.ultitools.utils.CodeSourceLocations.directoryOf(OwnedEntity.class);
+            assertThat(root).isDirectory();
+            String pkg = OwnedEntity.class.getPackageName();
+            assertGenericRefusal(new DataScope.ExternalDirectory(root, "fixture.plugin"), UnownedEntity.class);
+            assertGenericRefusal(new DataScope.ExternalDirectory(otherRoot, "fixture.plugin"), OwnedEntity.class);
+            assertGenericRefusal(new DataScope.ExternalDirectory(root, ""), OwnedEntity.class);
+            assertGenericRefusal(new DataScope.ExternalDirectory(root, pkg), OwnedEntity.class);
+            assertGenericRefusal(new DataScope.ExternalDirectory(root, "com.ultikits"), OwnedEntity.class);
+        }
+
+        private void assertGenericRefusal(DataScope.ExternalDirectory directory, Class<?> entity) {
+            DataScope scope = new DataScope("Requester", new File("."), Set.of(), directory);
+            assertThat(scope.refusalFor(entity)).hasMessage("Entity " + entity.getName()
+                    + " is not registered to 'Requester' -- use the owning module's exposed service or the EventBus instead.");
+        }
+
+        @Test
         @DisplayName("stub DataStore 未覆写该方法时，默认实现仍应拒绝未拥有的实体")
         void defaultBodyOnAStubStoreShouldRefuseUnownedEntity() {
             DataStore stubStore = mock(DataStore.class, org.mockito.Answers.CALLS_REAL_METHODS);

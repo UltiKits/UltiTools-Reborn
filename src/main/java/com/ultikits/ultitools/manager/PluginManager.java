@@ -20,6 +20,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
+import java.net.URL;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1996,7 +1997,7 @@ public class PluginManager {
                     classNames.filter(scanned::add)
                             .map(name -> resolveEntityClass(name, pluginName, softDepend, owner))
                             .flatMap(Optional::stream)
-                            .filter(entity -> directory.equals(CodeSourceLocations.directoryOf(entity)))
+                            .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
                             .forEach(entities::add);
                 }
             }
@@ -2191,7 +2192,7 @@ public class PluginManager {
      * Whether {@code missingClassName} is physically present in any currently installed AND
      * enabled plugin's own jar -- i.e. whether the type a {@link LinkageError} named as missing is,
      * in fact, available somewhere on this server right now. Reads each candidate plugin's own jar
-     * entries directly via {@link #resolveOwnJarFile(Class)} rather than attempting to load the
+     * entries directly via the nearest plugin code source rather than attempting to load the
      * class through that plugin's own classloader, which would require assuming a specific
      * cross-plugin classloader delegation topology this check has no need to depend on.
      *
@@ -2204,7 +2205,7 @@ public class PluginManager {
             if (plugin == null || !plugin.isEnabled()) {
                 continue;
             }
-            File jarFile = resolveOwnJarFile(plugin.getClass());
+            File jarFile = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(plugin.getClass()));
             if (jarFile == null) {
                 continue;
             }
@@ -2232,10 +2233,18 @@ public class PluginManager {
     private static File resolveOwnJarFile(Class<?> aClass) {
         try {
             java.security.CodeSource src = aClass.getProtectionDomain().getCodeSource();
-            if (src == null || src.getLocation() == null) {
-                return null;
-            }
-            File file = new File(src.getLocation().toURI());
+            return resolveJarFile(src == null ? null : src.getLocation());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static @Nullable File resolveJarFile(@Nullable URL location) {
+        if (location == null) {
+            return null;
+        }
+        try {
+            File file = new File(location.toURI());
             return file.isFile() && file.getName().endsWith(".jar") ? file : null;
         } catch (Exception ignored) {
             return null;
@@ -2297,23 +2306,51 @@ public class PluginManager {
      * @param adapter            the external plugin adapter
      * @param additionalEntities entity classes declared via {@code connect(...)}
      * @param owner the external plugin's own class loader
-     * @return the entity set for that external plugin's scope
+     * @return the scope with the registered entities and their discovery context
      * @throws PluginModuleException fail-closed, when {@code additionalEntities} names an entity
      *                                that does not live on this plugin's own classpath (02-14)
      */
-    private Set<Class<?>> scanExternalEntities(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
+    DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner) {
         Set<Class<?>> entities = new HashSet<>();
+        DataScope.ExternalDirectory directory = null;
         Class<?> declaringClass = adapter.getJavaPlugin().getClass();
-        File jarFile = resolveOwnJarFile(declaringClass);
+        URL source = CodeSourceLocations.findOnSuperclassChain(declaringClass);
+        File jarFile = resolveJarFile(source);
         if (jarFile != null) {
             entities.addAll(scanEntitiesInJar(jarFile, owner));
+        } else if (source != null && "file".equals(source.getProtocol())) {
+            Path root = CodeSourceLocations.toFile(source).toPath();
+            if (Files.isDirectory(root)) {
+                directory = new DataScope.ExternalDirectory(root.toAbsolutePath().normalize(), adapter.getScanPackage());
+                entities.addAll(scanExternalEntityDirectory(directory.root(), directory.scanPackage(), owner, adapter.getPluginName()));
+            }
         }
         if (additionalEntities != null) {
             for (Class<?> entity : additionalEntities) {
                 validateAdditionalEntity(adapter.getPluginName(), declaringClass, jarFile, entity);
                 entities.add(entity);
             }
+        }
+        return new DataScope(adapter.getPluginName(), adapter.getDataFolder(), entities, directory);
+    }
+
+    /** Restricts discovery to the plugin's package even when plugins share one class directory. */
+    static Set<Class<?>> scanExternalEntityDirectory(Path root, String scanPackage, ClassLoader owner, String pluginName) {
+        Set<Class<?>> entities = new HashSet<>();
+        Path directory = root.toAbsolutePath().normalize();
+        Path subtree = CodeSourceLocations.packageDirectory(directory, scanPackage);
+        if (subtree == null || !Files.isDirectory(subtree)) {
+            return entities;
+        }
+        try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
+            classNames.map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
+                    .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
+                    .forEach(entities::add);
+        } catch (IOException | RuntimeException failure) {
+            Bukkit.getLogger().log(Level.SEVERE, "Failed to scan entity directory for " + pluginName, failure);
+        } finally {
+            ModuleScanDiagnostics.emitSummary(pluginName);
         }
         return entities;
     }
@@ -2429,7 +2466,7 @@ public class PluginManager {
             if (loaded.getClass() == declaringClass) {
                 continue;
             }
-            File loadedJar = resolveOwnJarFile(loaded.getClass());
+            File loadedJar = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(loaded.getClass()));
             if (loadedJar != null && entityPath.equals(canonicalPath(loadedJar))) {
                 return true;
             }
@@ -3971,8 +4008,7 @@ public class PluginManager {
                 context.scanComponents(new String[]{adapter.getScanPackage()});
             }
 
-            scope = DataScope.forExternal(adapter.getPluginName(), adapter.getDataFolder(),
-                    scanExternalEntities(adapter, additionalEntities, owner));
+            scope = createExternalDataScope(adapter, additionalEntities, owner);
             // Claim the folder before recording any entity ownership or attaching the scope (02-14 Task 2).
             registerExternalScope(adapter.getDataFolder(), scope);
             // Undo only the ownership records inserted by this registration (#537).
@@ -4017,8 +4053,8 @@ public class PluginManager {
         if (engine == null) {
             return null;
         }
-        var source = adapter.getJavaPlugin().getClass().getProtectionDomain().getCodeSource();
-        var prepared = engine.prepareExternal(adapter.getPluginName(), source == null ? null : source.getLocation(),
+        var location = CodeSourceLocations.findOnSuperclassChain(adapter.getJavaPlugin().getClass());
+        var prepared = engine.prepareExternal(adapter.getPluginName(), location,
                 adapter.getDataFolder().toPath().resolve("messages"));
         if (prepared == null) {
             return null;
