@@ -754,7 +754,8 @@ public abstract class BaseCommandExecutor {
                 .log(Level.SEVERE, "Command execution failed: " + method.getName(), e);
         // Report to error collector
         try {
-            ErrorReportCollector erc = UltiTools.getInstance().getErrorReportCollector();
+            UltiTools instance = UltiTools.getInstance();
+            ErrorReportCollector erc = instance == null ? null : instance.getErrorReportCollector();
             if (erc != null) {
                 erc.reportErrorFromClass(cause, getClass(), triggerCtx);
             }
