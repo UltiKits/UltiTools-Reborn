@@ -43,6 +43,9 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.interfaces.IPlugin;
+import net.bytebuddy.ByteBuddy;
+import net.bytebuddy.implementation.FixedValue;
+import net.bytebuddy.matcher.ElementMatchers;
 
 /**
  * PluginManager module main-class scanning tests.
@@ -476,11 +479,21 @@ class PluginManagerClassScanningTest {
     @Test
     @DisplayName("没有声明任何实体的插件得到空集合而非 null，owns() 不抛异常")
     void pluginWithNoEntitiesGetsEmptySetNotNull() throws Exception {
-        Set<Class<?>> scanned = invokeScanPluginEntities("ConcretePlugin", ConcretePlugin.class);
+        File classes = Files.createDirectory(tempDir.toPath().resolve("no-entities-classes")).toFile();
+        String main = "fixture.noentities.NoEntitiesModule";
+        try (var module = new ByteBuddy().subclass(UltiToolsPlugin.class).name(main)
+                .method(ElementMatchers.named("registerSelf")).intercept(FixedValue.value(true)).make()) {
+            module.saveIn(classes);
+        }
+        // The test classpath contains @Table fixtures; this module's own directory does not.
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{classes.toURI().toURL()}, getClass().getClassLoader())) {
+            Set<Class<?>> scanned = invokeScanPluginEntities("NoEntitiesModule",
+                    loader.loadClass(main).asSubclass(UltiToolsPlugin.class));
 
-        assertThat(scanned).isNotNull().isEmpty();
-        DataScope scope = DataScope.forExternal("no-entities-plugin", tempDir, scanned);
-        assertThat(scope.owns(EntityA.class)).isFalse();
+            assertThat(scanned).isNotNull().isEmpty();
+            DataScope scope = DataScope.forExternal("no-entities-plugin", tempDir, scanned);
+            assertThat(scope.owns(EntityA.class)).isFalse();
+        }
     }
 
     @Test
