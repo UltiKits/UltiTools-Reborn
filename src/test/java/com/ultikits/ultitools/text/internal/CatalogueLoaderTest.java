@@ -23,6 +23,21 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    void directoryCatalogueRequiresRecognizedLocaleAndUsesOwnDescriptor() throws Exception {
+        var loader = new CatalogueLoader();
+        var location = root.toUri().toURL();
+        assertThat(loader.inspectExternal(location)).isNull();
+        file("notes.txt", "not a catalogue");
+        assertThat(loader.inspectExternal(location)).isNull();
+        file("en.yml", "hello: Hello");
+        assertThat(loader.inspectExternal(location).sourceLanguage()).isNull();
+        Files.writeString(root.resolve("plugin.yml"), "source-language: fr");
+        assertThat(loader.inspectExternal(location).sourceLanguage()).isEqualTo("fr");
+        Files.writeString(root.resolve("paper-plugin.yml"), "source-language: de");
+        assertThat(loader.inspectExternal(location).sourceLanguage()).isEqualTo("de");
+    }
+
+    @Test
     void nestedAndDottedPaths_areEquivalentAndFirstDuplicateWins() throws Exception {
         file("en.yml", "home: {set: {success: first}}\nhome.set.success: second\nother.key: value\n");
         var result = new CatalogueLoader().load("sample", Locale.ENGLISH, root.toUri().toURL());

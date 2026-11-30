@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Objects;
@@ -8,6 +9,8 @@ import java.util.Set;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
@@ -31,7 +34,22 @@ public final class DataScope {
     private final File dataFolder;
     private final Set<Class<?>> ownedEntities;
 
+    private final ExternalDirectory externalDirectory;
+
+    record ExternalDirectory(Path root, String scanPackage) {
+        boolean excludesTable(Class<?> entity) {
+            String pkg = entity.getPackageName();
+            return !scanPackage.isEmpty() && !pkg.equals(scanPackage) && !pkg.startsWith(scanPackage + ".")
+                    && CodeSourceLocations.isDefinedInDirectory(entity, root) && entity.isAnnotationPresent(Table.class);
+        }
+    }
+
     DataScope(String pluginName, File dataFolder, Set<Class<?>> ownedEntities) {
+        this(pluginName, dataFolder, ownedEntities, null);
+    }
+
+    DataScope(String pluginName, File dataFolder, Set<Class<?>> ownedEntities, ExternalDirectory externalDirectory) {
+        this.externalDirectory = externalDirectory;
         this.pluginName = pluginName;
         this.dataFolder = dataFolder;
         this.ownedEntities = Collections.unmodifiableSet(new HashSet<>(ownedEntities));
@@ -83,8 +101,8 @@ public final class DataScope {
      * one a caller reaches. When another loaded module's scope is known to own the entity, the
      * message names it -- "confirmed to belong to another module"; otherwise it says the entity is
      * not registered to the requester and no owner is known -- "not registered to you" (D-15). The
-     * message carries only the entity's fully-qualified name, the requesting plugin's name, and the
-     * route (the owning module's exposed service or the EventBus) -- never a table name, column
+     * message explains explicit registration instead if an external class-directory scan excludes
+     * an unclaimed table in that directory. Neither route discloses a table name, column
      * name, row count, or file path, so a refusal cannot be used to enumerate another module's
      * schema.
      *
@@ -102,6 +120,12 @@ public final class DataScope {
         if (owner != null) {
             message = "Entity " + dataEntity.getName() + " belongs to module '" + owner + "', not '"
                     + pluginName + "' -- use " + owner + "'s exposed service or the EventBus instead.";
+        } else if (externalDirectory != null && externalDirectory.excludesTable(dataEntity)) {
+            String pkg = externalDirectory.scanPackage();
+            message = "Entity " + dataEntity.getName() + " is not registered to '" + pluginName
+                    + "'. In a class directory, automatic discovery covers only " + pkg
+                    + " and its subpackages; this entity is outside that package. Use UltiToolsAPI.connect(plugin, "
+                    + dataEntity.getSimpleName() + ".class) or move the entity under " + pkg + ".";
         } else {
             message = "Entity " + dataEntity.getName() + " is not registered to '" + pluginName
                     + "' -- use the owning module's exposed service or the EventBus instead.";
