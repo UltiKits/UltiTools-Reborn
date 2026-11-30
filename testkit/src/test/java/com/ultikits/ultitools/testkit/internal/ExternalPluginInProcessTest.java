@@ -4,6 +4,7 @@ import static com.ultikits.ultitools.testkit.UltiToolsTestAssertions.assertExter
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -41,7 +42,7 @@ class ExternalPluginInProcessTest {
                 .isInstanceOf(AssertionError.class).hasMessageContaining("KitExternalFixture");
     }
 
-    static void assertNoExternalData(Path folder, String pluginName) throws Exception {
+    static void assertNoExternalData(Path folder, String pluginName) throws IOException {
         assertThat(folder).isDirectory();
         try (var paths = Files.walk(folder)) {
             assertThat(paths.map(path -> path.getFileName().toString()).toList()).doesNotContain(pluginName);
