@@ -99,29 +99,39 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
             current = causeOf(current);
         }
 
-        int lastCompact = -1;
-        for (int i = 0; i < frames.size(); i++) {
-            if (i != owner && frames.get(i).diagnostic() != null) {
-                lastCompact = i;
-            }
-        }
-        // Reuse the original suffix and its stack; project only the prefix that needs trimming.
+        int lastCompact = lastCompactFrame(frames, owner);
         Throwable displayed = failure;
         if (lastCompact >= 0) {
-            if (current != null && seen.contains(current)) {
+            if (seen.contains(current)) {
                 // Do not link a projected cycle back into the original, untrimmed chain.
                 current = null;
                 lastCompact = frames.size() - 1;
             }
-            displayed = lastCompact + 1 < frames.size() ? frames.get(lastCompact + 1).failure() : current;
-            for (int i = lastCompact; i >= 0; i--) {
-                LogFrame frame = frames.get(i);
-                String message = i != owner && frame.diagnostic() != null
-                        ? frame.diagnostic().headline() : frame.message();
-                displayed = new LogFailure(frame.failure(), message, displayed);
-            }
+            displayed = projectLogPrefix(frames, owner, lastCompact, current);
         }
         logger.log(level, owner < 0 ? render() : headline(), displayed);
+    }
+
+    private static int lastCompactFrame(List<LogFrame> frames, int owner) {
+        for (int i = frames.size() - 1; i >= 0; i--) {
+            if (i != owner && frames.get(i).diagnostic() != null) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static Throwable projectLogPrefix(List<LogFrame> frames, int owner, int lastCompact,
+                                              @Nullable Throwable tail) {
+        // Reuse the original suffix and its stack; project only the prefix that needs trimming.
+        Throwable displayed = lastCompact + 1 < frames.size() ? frames.get(lastCompact + 1).failure() : tail;
+        for (int i = lastCompact; i >= 0; i--) {
+            LogFrame frame = frames.get(i);
+            String message = i != owner && frame.diagnostic() != null
+                    ? frame.diagnostic().headline() : frame.message();
+            displayed = new LogFailure(frame.failure(), message, displayed);
+        }
+        return displayed;
     }
 
     /** Returns the original exception for consumers that use the exception's type and identity. */
