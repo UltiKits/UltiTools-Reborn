@@ -4,8 +4,11 @@ import static com.ultikits.ultitools.testkit.UltiToolsTestAssertions.assertExter
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -34,7 +37,69 @@ class ExternalPluginsTest {
         assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
         assertThat(MockBukkit.isMocked()).isFalse();
         assertThatThrownBy(() -> assertExternalPluginConnected(plugin))
-                .isInstanceOf(AssertionError.class).hasMessageContaining("UltiTools does not report it connected");
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("ULTI-TEST-SERVER-019", "KitExternalFixture", "UltiTools does not report it connected");
+    }
+
+    @Test
+    void refusesNonLiveInstanceEvenWhenItReportsConnected(@TempDir Path root) {
+        try (var boot = FrameworkBoot.start(root, List.of())) {
+            boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
+            var stale = mock(ExternalFixturePlugin.class);
+            when(stale.getName()).thenReturn("KitExternalFixture");
+            when(stale.isEnabled()).thenReturn(true);
+            try (var api = mockStatic(UltiToolsAPI.class, CALLS_REAL_METHODS)) {
+                api.when(() -> UltiToolsAPI.isConnected(stale)).thenReturn(true);
+                assertThatThrownBy(() -> assertExternalPluginConnected(stale))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("ULTI-TEST-SERVER-019", "KitExternalFixture");
+            }
+        }
+    }
+
+    @Test
+    void reportsAnOnDisableFailureFromMockBukkit(@TempDir Path root) {
+        ExternalFixturePlugin.failDisable(true);
+        try {
+            assertThatThrownBy(() -> {
+                try (var boot = FrameworkBoot.start(root, List.of())) {
+                    boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
+                }
+            }).isInstanceOf(InProcessDiagnostic.Failure.class)
+                    .hasMessageContaining("ULTI-TEST-INPROC-012", "KitExternalFixture")
+                    .hasRootCauseMessage("fixture onDisable failed");
+            assertThat(MockBukkit.isMocked()).isFalse();
+        } finally {
+            ExternalFixturePlugin.failDisable(false);
+        }
+    }
+
+    @Test
+    void refusesLegacyDescriptorWithOnlySoftDependency(@TempDir Path root) throws Exception {
+        assertDependencyRefused(root, "plugin.yml", "softdepend: [UltiTools]", "needs depend: [UltiTools]");
+    }
+
+    @Test
+    void refusesPaperDescriptorWithWrongLoadOrder(@TempDir Path root) throws Exception {
+        assertDependencyRefused(root, "paper-plugin.yml", "dependencies: {server: {UltiTools: {load: AFTER}}}",
+                "needs load: BEFORE");
+    }
+
+    private static void assertDependencyRefused(Path root, String file, String dependency, String problem) throws Exception {
+        Path source = Files.createDirectory(root.resolve("compiled"));
+        Files.writeString(source.resolve(file), """
+                name: KitExternalFixture
+                version: 1.0.0
+                main: fixture.external.ExternalFixturePlugin
+                api-version: '26.3'
+                """ + dependency + "\n");
+        try (var boot = FrameworkBoot.start(root, List.of());
+             var frameworkBoot = mockStatic(FrameworkBoot.class, CALLS_REAL_METHODS)) {
+            frameworkBoot.when(() -> FrameworkBoot.codeSource(ExternalFixturePlugin.class)).thenReturn(source);
+            assertThatThrownBy(() -> boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class)))
+                    .isInstanceOf(InProcessDiagnostic.Failure.class)
+                    .hasMessageContaining("ULTI-TEST-SERVER-018", file, problem);
+            assertThat(boot.server().getPluginManager().getPlugin("KitExternalFixture")).isNull();
+        }
     }
 
     @Test

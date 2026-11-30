@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.testkit.internal;
 
-/** Diagnostics for the in-process layer, separate from real-server failures. */
+/** Diagnostics emitted by the in-process layer. */
 enum InProcessDiagnostic {
     CONFIGURATION("001", "List at least one module or external plugin class in @UltiToolsTest, without duplicates; do not install a second Bukkit server."),
     VERSION("002", "Use an ultitools-testkit version on the same major.minor line as UltiTools-API, with one API dependency."),
@@ -13,7 +13,7 @@ enum InProcessDiagnostic {
     EXTERNAL_NOT_CONNECTED("009", "Call UltiToolsAPI.connect(this) in the external plugin's onEnable()."),
     EXTERNAL_BEFORE_FRAMEWORK("010", "Declare UltiTools as a dependency and call connect from onEnable(), after UltiTools is enabled."),
     EXTERNAL_LOAD("011", "Check the external plugin's descriptor, main class and startup exception."),
-    EXTERNAL_TEARDOWN("012", "Call UltiToolsAPI.disconnect(this) in the external plugin's onDisable() and check for shutdown failures.");
+    EXTERNAL_TEARDOWN("012", "Check the shutdown cause. Do not reconnect to UltiTools during onDisable().");
 
     private final String code;
     private final String fix;
@@ -33,7 +33,7 @@ enum InProcessDiagnostic {
     }
 
     static final class Failure extends IllegalStateException {
-        private Failure(String message, Throwable cause) {
+        Failure(String message, Throwable cause) {
             super(message, cause);
         }
     }

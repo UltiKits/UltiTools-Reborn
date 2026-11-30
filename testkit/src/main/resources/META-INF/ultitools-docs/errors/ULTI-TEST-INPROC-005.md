@@ -10,4 +10,4 @@ Check the module startup log and its declared dependencies. Supply all required 
 
 ## Where to read
 
-See [In-process module testing](../testing/in-process.md).
+See [In-process testing](../testing/in-process.md).

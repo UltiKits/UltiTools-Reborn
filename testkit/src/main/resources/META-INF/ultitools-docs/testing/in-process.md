@@ -46,7 +46,8 @@ class MyModuleTest {
 
 List the main class of your ordinary `JavaPlugin` in `externalPlugins`. It must
 have a matching `plugin.yml` or `paper-plugin.yml` alongside its compiled classes.
-Keep the dependency on UltiTools in your plugin descriptor. The kit starts
+Declare `depend: [UltiTools]` in `plugin.yml`, or a required server dependency
+with `load: BEFORE` and classpath access in `paper-plugin.yml`. The kit starts
 UltiTools and then any listed modules before loading and enabling your plugin.
 Your plugin calls `UltiToolsAPI.connect(this)` in `onEnable()` and
 `UltiToolsAPI.disconnect(this)` in `onDisable()`; the kit does not connect it for you.
@@ -67,10 +68,13 @@ To test both project types, set `value` as well, for example
 `@UltiToolsTest(value = MyModule.class, externalPlugins = MyPaperPlugin.class)`.
 Field injection in the test still resolves beans from the listed modules only.
 The external plugin's data and configuration use its own `plugins/<name>/`
-folder in the temporary test server root, not an UltiTools module folder. If your
-plugin connects from a class directory rather than its packaged JAR, the framework
-cannot discover `@Table` entities by scanning that JAR; use the public
-`UltiToolsAPI.connect(this, MyEntity.class)` overload to list those entities explicitly.
+folder in the temporary test server root, not an UltiTools module folder.
+
+In-process, UltiTools does not load the external plugin's bundled `messages/`
+catalogue or auto-scan its `@Table` entities. List entities explicitly with
+`UltiToolsAPI.connect(this, MyEntity.class)` and verify rendered message output
+with `@UltiToolsServerTest`. See [framework issue #1098](https://github.com/UltiKits/UltiTools-Reborn/issues/1098).
+
 MockBukkit's class-based loader requires a non-final plugin main class with a public
 no-argument constructor; use the real-server layer for a plugin that needs its
 packaged JAR, Paper loader or bootstrap behavior.

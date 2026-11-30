@@ -1,7 +1,13 @@
 # ULTI-TEST-INPROC-009 — External plugin did not connect
 
-**What happened:** The external plugin did not connect to UltiTools during startup.
+## What happened
 
-**How to fix:** Call `UltiToolsAPI.connect(this)` in its `onEnable()` method. The kit does not connect plugins on their behalf.
+The external plugin did not connect to UltiTools during startup.
 
-**Where to read:** [External plugins](../testing/in-process.md#external-plugins).
+## How to fix
+
+Call `UltiToolsAPI.connect(this)` in its `onEnable()` method. The kit does not connect plugins on their behalf.
+
+## Where to read
+
+[External plugins](../testing/in-process.md#external-plugins).

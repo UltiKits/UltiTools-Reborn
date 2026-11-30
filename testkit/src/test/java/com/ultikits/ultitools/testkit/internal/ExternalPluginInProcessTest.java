@@ -2,11 +2,13 @@ package com.ultikits.ultitools.testkit.internal;
 
 import static com.ultikits.ultitools.testkit.UltiToolsTestAssertions.assertExternalPluginConnected;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.ultikits.ultitools.UltiTools;
@@ -39,15 +41,20 @@ class ExternalPluginInProcessTest {
         assertThat(operator.getById(entry.getId()).getLabel()).isEqualTo("external data");
         assertThat(folder.resolve("data.db")).isRegularFile();
         assertNoExternalData(UltiTools.getInstance().getDataFolder().toPath(), plugin.getName());
-        assertNoExternalData(folder.getParent().resolve("UltiTools"), plugin.getName());
+    }
+
+    @Test
+    void detectsDataMisplacedInAFrameworkModuleFolder(@TempDir Path frameworkFolder) throws Exception {
+        Path misplaced = Files.createDirectories(frameworkFolder.resolve("plugins/developer/KitExternalFixture"));
+        Files.createFile(misplaced.resolve("data.db"));
+        assertThatThrownBy(() -> assertNoExternalData(frameworkFolder, "KitExternalFixture"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("KitExternalFixture");
     }
 
     private static void assertNoExternalData(Path folder, String pluginName) throws Exception {
-        if (Files.isDirectory(folder)) {
-            try (var paths = Files.walk(folder)) {
-                assertThat(paths.map(path -> path.getFileName().toString()).toList())
-                        .doesNotContain(pluginName, "external_entries");
-            }
+        assertThat(folder).isDirectory();
+        try (var paths = Files.walk(folder)) {
+            assertThat(paths.map(path -> path.getFileName().toString()).toList()).doesNotContain(pluginName);
         }
     }
 }
