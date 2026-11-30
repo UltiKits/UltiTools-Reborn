@@ -23,22 +23,37 @@ public class LogStreamManager implements Listener {
 
     private static LogStreamManager instance;
 
-    private LogStreamManager() {
+    private final Logger logger;
+
+    private LogStreamManager(UltiTools framework) {
+        this.logger = framework.getLogger();
         // Register the event listener
         try {
-            Bukkit.getPluginManager().registerEvents(this, UltiTools.getInstance());
+            Bukkit.getPluginManager().registerEvents(this, framework);
         } catch (Exception e) {
-            UltiTools.getInstance().getLogger().warning(FrameworkMessages.plain(ManagerKeys.PANEL_LOG_STREAM_LISTENER_FAILED, Arg.string("error", String.valueOf(e.getMessage()))));
+            logger.warning(FrameworkMessages.plain(ManagerKeys.PANEL_LOG_STREAM_LISTENER_FAILED,
+                    Arg.string("error", String.valueOf(e.getMessage()))));
         }
     }
-    
-    public static LogStreamManager getInstance() {
+
+    /** Returns the manager, creating it during framework enable. */
+    public static synchronized LogStreamManager getInstance() {
         if (instance == null) {
-            instance = new LogStreamManager();
+            UltiTools framework = UltiTools.getInstance();
+            if (framework == null) {
+                throw new IllegalStateException("UltiTools is not loaded");
+            }
+            instance = new LogStreamManager(framework);
         }
         return instance;
     }
-    
+
+    /** Discards the manager after framework teardown; this does not perform resource cleanup. */
+    @ApiStatus.Internal
+    public static synchronized void reset() {
+        instance = null;
+    }
+
     /**
      * Shuts down the log stream manager.
      */
@@ -47,7 +62,7 @@ public class LogStreamManager implements Listener {
         ConsoleMirror.uninstall();
         detachAllSystemLogHandlers();
 
-        UltiTools.getInstance().getLogger().info("[UltiPanel] LogStreamManager shutdown");
+        logger.info("[UltiPanel] LogStreamManager shutdown");
     }
 
     /**
@@ -71,7 +86,7 @@ public class LogStreamManager implements Listener {
                 }
             }
         } catch (Exception e) {
-            UltiTools.getInstance().getLogger().warning("Error removing log handler: " + e.getMessage());
+            logger.warning("Error removing log handler: " + e.getMessage());
         }
     }
 }
