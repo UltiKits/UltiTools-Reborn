@@ -19,6 +19,8 @@
     "errors/ULTI-TEST-SERVER-015.md",
     "errors/ULTI-TEST-SERVER-016.md",
     "errors/ULTI-TEST-SERVER-017.md",
+    "errors/ULTI-TEST-SERVER-018.md",
+    "errors/ULTI-TEST-SERVER-019.md",
     "errors/ULTI-TEST-INPROC-001.md",
     "errors/ULTI-TEST-INPROC-002.md",
     "errors/ULTI-TEST-INPROC-003.md",
@@ -27,6 +29,10 @@
     "errors/ULTI-TEST-INPROC-006.md",
     "errors/ULTI-TEST-INPROC-007.md",
     "errors/ULTI-TEST-INPROC-008.md",
+    "errors/ULTI-TEST-INPROC-009.md",
+    "errors/ULTI-TEST-INPROC-010.md",
+    "errors/ULTI-TEST-INPROC-011.md",
+    "errors/ULTI-TEST-INPROC-012.md",
     "testing/in-process.md",
     "index.json"
   ]

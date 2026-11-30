@@ -125,7 +125,7 @@ class InProcessExtensionTest {
         var result = run(EmptyScenario.class, false);
         assertThat(result.classResult().getStatus()).isEqualTo(TestExecutionResult.Status.FAILED);
         assertThat(result.classResult().getThrowable().orElseThrow()).hasMessageContaining("ULTI-TEST-INPROC-001")
-                .hasMessageContaining("needs at least one module class");
+                .hasMessageContaining("needs at least one module or external plugin class");
     }
 
     private static void requireNoFailures(Outcome outcome) {
