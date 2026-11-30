@@ -113,19 +113,21 @@ class PluginManagerUnregisterDelistTest {
         when(second.getContext()).thenReturn(secondContext);
         PluginListSeeding.add(pluginManager, first);
         PluginListSeeding.add(pluginManager, second);
-        firstContext.registerShutdownHook();
-        secondContext.registerShutdownHook();
+        Thread firstHook = null;
+        Thread secondHook = null;
         try {
-            Thread firstHook = RegisteredContainerHook.capture(firstContext);
+            firstContext.registerShutdownHook();
+            secondContext.registerShutdownHook();
+            firstHook = RegisteredContainerHook.capture(firstContext);
             pluginManager.unregister(first);
             assertThat(Runtime.getRuntime().removeShutdownHook(firstHook)).as("unloaded module").isFalse();
 
-            Thread secondHook = RegisteredContainerHook.capture(secondContext);
+            secondHook = RegisteredContainerHook.capture(secondContext);
             pluginManager.close();
             assertThat(Runtime.getRuntime().removeShutdownHook(secondHook)).as("module unloaded at stop").isFalse();
         } finally {
-            firstContext.close();
-            secondContext.close();
+            try { RegisteredContainerHook.closeAndRemove(firstContext, firstHook); }
+            finally { RegisteredContainerHook.closeAndRemove(secondContext, secondHook); }
         }
     }
 

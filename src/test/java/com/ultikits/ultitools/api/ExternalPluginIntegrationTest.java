@@ -112,15 +112,19 @@ public class ExternalPluginIntegrationTest {
             when(dependencies.getContext()).thenReturn(new SimpleContainer());
             when(mockUltiTools.getDependenceManagers()).thenReturn(dependencies);
             for (int cycle = 0; cycle < 2; cycle++) {
-                UltiToolsAPI.connect(mockExternalPlugin);
-                Thread hook;
+                Thread hook = null;
+                SimpleContainer context = null;
                 try {
-                    hook = RegisteredContainerHook.capture(UltiToolsAPI.getAdapter(mockExternalPlugin).getContext());
-                } finally {
+                    UltiToolsAPI.connect(mockExternalPlugin);
+                    context = UltiToolsAPI.getAdapter(mockExternalPlugin).getContext();
+                    hook = RegisteredContainerHook.capture(context);
                     UltiToolsAPI.disconnect(mockExternalPlugin);
+                    assertThat(Runtime.getRuntime().removeShutdownHook(hook))
+                            .as("disconnected hook in cycle %s", cycle).isFalse();
+                } finally {
+                    try { UltiToolsAPI.disconnect(mockExternalPlugin); }
+                    finally { if (context != null) { RegisteredContainerHook.closeAndRemove(context, hook); } }
                 }
-                assertThat(Runtime.getRuntime().removeShutdownHook(hook))
-                        .as("disconnected hook in cycle %s", cycle).isFalse();
             }
         }
 

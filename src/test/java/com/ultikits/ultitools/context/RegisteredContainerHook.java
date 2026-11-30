@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.context;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
@@ -16,7 +15,27 @@ public final class RegisteredContainerHook {
     public static Thread capture(SimpleContainer container) {
         Thread hook = candidate(container);
         assertThat(hook).as("container hook").isNotNull();
-        assertThatIllegalArgumentException().isThrownBy(() -> Runtime.getRuntime().addShutdownHook(hook));
-        return hook;
+        try {
+            Runtime.getRuntime().addShutdownHook(hook);
+        } catch (IllegalArgumentException alreadyRegistered) {
+            return hook;
+        }
+        Runtime.getRuntime().removeShutdownHook(hook);
+        throw new AssertionError("The container's hook was not registered");
+    }
+
+    /** Test teardown, including cases where capture or the production close failed. */
+    public static void closeAndRemove(SimpleContainer container, Thread captured) {
+        Thread pending = null;
+        try {
+            pending = candidate(container);
+        } finally {
+            try {
+                container.close();
+            } finally {
+                if (pending != null) { Runtime.getRuntime().removeShutdownHook(pending); }
+                if (captured != null) { Runtime.getRuntime().removeShutdownHook(captured); }
+            }
+        }
     }
 }
