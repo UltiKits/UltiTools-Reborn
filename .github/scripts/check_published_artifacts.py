@@ -2,7 +2,7 @@
 
 import re
 import sys
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as element_tree
 from pathlib import Path
 
 
@@ -12,7 +12,15 @@ def check(repo, artifact, version):
     source = 'central-snapshots' if snapshot else 'central'
     records = (directory / '_remote.repositories').read_text().splitlines()
     if snapshot:
-        metadata = ET.parse(directory / 'maven-metadata-central-snapshots.xml').getroot()
+        data = (directory / 'maven-metadata-central-snapshots.xml').read_bytes()
+        # Scan ASCII markup in both single-byte and UTF-16 XML; parse the original bytes.
+        markup = data.replace(b'\x00', b'')
+        if b'<!DOCTYPE' in markup or b'<!ENTITY' in markup:
+            raise element_tree.ParseError(f'{artifact}: DOCTYPE and ENTITY declarations are not snapshot metadata')
+        # Downloaded metadata reaches the parser only after declarations have been refused.
+        parser = element_tree.XMLParser()  # nosemgrep
+        parser.feed(data)
+        metadata = parser.close()
         for name, expected in [('groupId', 'com.ultikits'), ('artifactId', artifact), ('version', version)]:
             if metadata.findtext(name) != expected:
                 raise ValueError(f'{directory}: incorrect metadata {name}')
@@ -45,5 +53,5 @@ if __name__ == '__main__':
     try:
         for artifact_id in ('UltiTools-API', 'ultitools-testkit'):
             check(Path(sys.argv[1]), artifact_id, sys.argv[2])
-    except (OSError, ET.ParseError, ValueError) as exc:
+    except (OSError, element_tree.ParseError, ValueError) as exc:
         sys.exit(str(exc))

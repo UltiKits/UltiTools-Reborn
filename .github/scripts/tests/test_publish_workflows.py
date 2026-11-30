@@ -375,7 +375,9 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
         self.assertNotIn('permissions', self.job)
         self.assertEqual(self.flow['concurrency']['cancel-in-progress'], 'false')
         steps = self.job['steps']
-        self.assertEqual(steps[0]['with']['ref'], '${{ github.event.workflow_run.head_sha || github.sha }}')
+        self.assertNotIn('ref', steps[0]['with'])
+        self.assertNotIn('repository', steps[0]['with'])
+        self.assertNotIn('workflow_run.head_sha', str(self.flow))
         self.assertEqual(steps[0]['with']['persist-credentials'], 'false')
         self.assertNotRegex(str(self.flow), r'secrets\.|server-id|actions/cache|upload-artifact')
         self.assertFalse(any('cache' in (step.get('with') or {}) for step in steps))
@@ -495,12 +497,26 @@ class PublishedArtifactSourceTests(unittest.TestCase):
                     '<metadata><groupId>com.ultikits</groupId><artifactId>%s</artifactId><version>%s</version>'
                     '<versioning><snapshotVersions>%s</snapshotVersions></versioning></metadata>' % (aid, version, values))
 
-    def check(self, version, accepted):
+    def check(self, version, accepted, expected_error=None):
         run = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'check_published_artifacts.py'),
                               str(self.repo), version], text=True, capture_output=True)
         self.assertEqual(run.returncode == 0, accepted, run.stdout + run.stderr)
         if not accepted:
             self.assertNotIn("can't open file", run.stderr)
+        if expected_error is not None:
+            self.assertEqual(run.stderr.strip(), expected_error)
+
+    def test_refuses_snapshot_declarations(self):
+        self.fixture(self.version)
+        for aid in self.artifacts:
+            meta = self.repo / 'com/ultikits' / aid / self.version / 'maven-metadata-central-snapshots.xml'
+            original = meta.read_bytes()
+            for declaration in ('<!DOCTYPE metadata>', '<!DOCTYPE metadata [<!ENTITY label "sample">]>'):
+                for encoding in ('utf-8', 'utf-16'):
+                    with self.subTest(artifact=aid, declaration=declaration, encoding=encoding):
+                        meta.write_bytes((declaration + '\n' + original.decode('ascii')).encode(encoding))
+                        self.check(self.version, False, f'{aid}: DOCTYPE and ENTITY declarations are not snapshot metadata')
+            meta.write_bytes(original)
 
     def test_snapshot(self):
         self.fixture(self.version); self.check(self.version, True)

@@ -29,14 +29,12 @@ jobs:
       - name: Check out consumer example
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
-      # Snapshot Publish can succeed without publishing. Central may already have a newer
-      # snapshot. This SHA identifies the consumer example, not the source of the tested JARs.
-      # The JARs can also be older than the example: an earlier publish may still be running,
-      # or a manual release check may use an example that needs newer API. Compare timestamps
-      # and wait for pending publishes before treating a failure as a product fault.
+      # The SHA identifies the example on main, not a publication or the source of the JARs.
+      # Snapshot Publish may publish nothing. Central can be newer than the example, or older
+      # if the example's publish is pending or a manual run selects an older release.
+      # Compare timestamps and wait for pending publishes before diagnosing a product fault.
       - name: Select version
         id: version
         env:
