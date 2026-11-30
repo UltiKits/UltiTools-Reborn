@@ -8,6 +8,10 @@ report with tests > 0 and no failures, errors or skips.  A class ending with
 ``ServerIT`` starts a real server: it must run in at least one report under its
 own execution subdirectory with tests > 0 and no failures or errors, and it may
 be skipped only as a whole (``skipped`` is 0 or equal to ``tests``).
+
+Name every integration test ``*IT``, or ``*ServerIT`` if it starts a real server.
+Do not use that ending for abstract classes or helpers. Other names are not tracked.
+Run this check after ``mvn clean verify``; reports left by an earlier build are read as current.
 """
 import argparse
 import sys
@@ -60,7 +64,13 @@ def load_reports(reports, problems):
     for path in sorted(reports.rglob("TEST-*.xml")):
         relative = path.parent.relative_to(reports).as_posix() or "."
         try:
-            root = element_tree.parse(path).getroot()
+            data = path.read_bytes()
+            if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+                raise element_tree.ParseError("DOCTYPE and ENTITY declarations are not Failsafe reports")
+            # Failsafe wrote these reports in the same job.
+            parser = element_tree.XMLParser()  # nosemgrep
+            parser.feed(data)
+            root = parser.close()
         except element_tree.ParseError as error:
             problems.append("%s: cannot parse the report (%s)" % (path, error))
             continue
@@ -101,7 +111,7 @@ def main(argv=None):
         if name in by_class:
             by_class[name].append((relative, counts))
         else:
-            problems.append("%s: unexpected report for a class that is not under the source root" % name)
+            problems.append("%s: unexpected report: no matching *IT.java file under the source root" % name)
 
     for name in expected:
         is_server = name.endswith(SERVER_SUFFIX)

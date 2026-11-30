@@ -8,7 +8,7 @@ import unittest
 import xml.etree.ElementTree as element_tree
 from pathlib import Path
 
-from defusedxml.ElementTree import parse as parse_xml
+from defusedxml.ElementTree import fromstring as parse_xml_text, parse as parse_xml
 
 ROOT = Path(__file__).resolve().parents[3]
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -85,7 +85,7 @@ def plugin_containers(root):
 
 def duplicate_plugin_declarations(pom_text):
     """Return [(section, "groupId:artifactId")] for every plugin declared twice in one section."""
-    root = element_tree.fromstring(pom_text)
+    root = parse_xml_text(pom_text)
     duplicates = []
     for section, container in plugin_containers(root):
         seen = set()
@@ -304,6 +304,28 @@ class DuplicatePluginDeclarationTests(unittest.TestCase):
                        "</plugins></build></profile></profiles>")
         self.assertEqual([("profile 'ci': build/plugins", "com.example:alpha")],
                          duplicate_plugin_declarations(pom))
+
+    def test_duplicate_in_profile_plugin_management(self):
+        plugin = "<plugin><artifactId>alpha</artifactId></plugin>"
+        pom = self.pom(profiles="<profiles><profile><id>ci</id><build><pluginManagement><plugins>"
+                       + plugin * 2 + "</plugins></pluginManagement></build></profile></profiles>")
+        self.assertEqual([("profile 'ci': build/pluginManagement/plugins", DEFAULT_PLUGIN_GROUP + ":alpha")],
+                         duplicate_plugin_declarations(pom))
+
+    def test_duplicate_in_second_profile(self):
+        plugin = "<plugin><artifactId>alpha</artifactId></plugin>"
+        pom = self.pom(profiles="<profiles><profile><id>first</id><build><plugins>" + plugin
+                       + "</plugins></build></profile><profile><id>second</id><build><plugins>" + plugin * 2
+                       + "</plugins></build></profile></profiles>")
+        self.assertEqual([("profile 'second': build/plugins", DEFAULT_PLUGIN_GROUP + ":alpha")],
+                         duplicate_plugin_declarations(pom))
+
+    def test_different_groups_may_use_the_same_artifact_id(self):
+        pom = self.pom(build="<build><plugins>"
+                       "<plugin><groupId>com.example.one</groupId><artifactId>alpha</artifactId></plugin>"
+                       "<plugin><groupId>com.example.two</groupId><artifactId>alpha</artifactId></plugin>"
+                       "</plugins></build>")
+        self.assertEqual([], duplicate_plugin_declarations(pom))
 
     def test_omitted_group_id_means_the_default_group(self):
         pom = self.pom(build="<build><plugins>"
