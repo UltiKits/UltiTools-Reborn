@@ -355,8 +355,6 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertIn(value, installer)
 
 
-# ------------------------------------------------------------------ workflow parsing
-
 class PublishedSmokeWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.flow = load_workflow(WORKFLOWS / 'published-artifact-smoke.yml')
@@ -390,6 +388,58 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
                       'check_published_artifacts.py'):
             self.assertIn(token, build['run'])
         self.assertEqual(build['if'], "steps.version.outputs.test == 'true'")
+
+    def test_consumer_uses_shared_maven_pin(self):
+        pin = step_named(self.job, 'Set up consumer Maven')
+        build = step_named(self.job, 'Verify published dependencies')
+        self.assertEqual(pin['run'], 'bash .github/scripts/setup-pinned-maven.sh')
+        self.assertEqual(pin['if'], build['if'])
+        self.assertLess(self.job['steps'].index(pin), self.job['steps'].index(build))
+
+    def test_keep_global_settings(self):
+        build = step_named(self.job, 'Verify published dependencies')['run']
+        self.assertIn('-s "$config/settings.xml"', build)
+        self.assertNotRegex(build, r'(?:^|\s)(?:-gs|--global-settings)\b')
+
+    def test_no_source_or_javadoc_skips(self):
+        build = step_named(self.job, 'Verify published dependencies')['run']
+        for option in ('-Dmaven.javadoc.skip', '-Dmaven.source.skip'):
+            self.assertNotIn(option, build)
+
+    def test_papermc_filter_and_source_check(self):
+        build = step_named(self.job, 'Verify published dependencies')['run']
+        self.assertEqual(build.rstrip().splitlines()[-1].strip(),
+                         'python3 -I .github/scripts/check_published_artifacts.py "$repo" "$VERSION"')
+        with tempfile.TemporaryDirectory() as tmp:
+            # Observe the arguments and filter file produced by the actual shell, without downloading anything.
+            probe = 'mvn() { printf "%s\\n" "$@"; }; python3() { return 0; };\n'
+            run = subprocess.run(['bash', '-e', '-c', probe + build], check=True, text=True, capture_output=True,
+                                 env=dict(os.environ, RUNNER_TEMP=tmp, VERSION='7.1.0-SNAPSHOT'))
+            args = run.stdout.splitlines()
+            prefix = '-Daether.remoteRepositoryFilter.groupId'
+            self.assertEqual([arg for arg in args if arg.startswith(prefix + '=')], [prefix + '=true'])
+            dirs = [arg.split('=', 1)[1] for arg in args if arg.startswith(prefix + '.basedir=')]
+            self.assertEqual(len(dirs), 1)
+            groups = (Path(dirs[0]) / 'groupId-papermc.txt').read_text().splitlines()
+            self.assertCountEqual(groups, ['io.papermc.paper', 'com.mojang', 'net.md-5'])
+
+    def test_checks_do_not_ignore_failure(self):
+        self.assertNotIn('continue-on-error', self.job)
+        for step in self.job['steps']:
+            with self.subTest(step=step['name']):
+                self.assertNotIn('continue-on-error', step)
+                for line in step.get('run', '').splitlines():
+                    code = re.sub(r'^\s*if\s+!?\s*\[\[.*?\]\]', '', line)
+                    self.assertNotRegex(code, r'\|\||\bset\s+\+e\b|\bexit\s+0\b')
+
+        build = step_named(self.job, 'Verify published dependencies')['run']
+        with tempfile.TemporaryDirectory() as tmp:
+            for maven, source in ((57, 0), (0, 58)):
+                with self.subTest(maven=maven, source=source):
+                    probe = 'mvn() { return %d; }; python3() { return %d; };\n' % (maven, source)
+                    run = subprocess.run(['bash', '-e', '-c', probe + build], capture_output=True,
+                                         env=dict(os.environ, RUNNER_TEMP=tmp, VERSION='7.1.0-SNAPSHOT'))
+                    self.assertEqual(run.returncode, maven or source, run.stderr)
 
     def test_version_selection(self):
         step = step_named(self.job, 'Select version')
@@ -437,10 +487,13 @@ class PublishedArtifactSourceTests(unittest.TestCase):
             if snapshot:
                 values = ''.join('<snapshotVersion><extension>%s</extension><value>%s</value></snapshotVersion>'
                                  % (ext, resolved) for ext in ('pom', 'jar'))
+                if aid == 'UltiTools-API':
+                    for classifier in ('sources', 'javadoc'):
+                        values += ('<snapshotVersion><extension>jar</extension><classifier>%s</classifier>'
+                                   '<value>%s</value></snapshotVersion>') % (classifier, resolved)
                 (folder / 'maven-metadata-central-snapshots.xml').write_text(
                     '<metadata><groupId>com.ultikits</groupId><artifactId>%s</artifactId><version>%s</version>'
                     '<versioning><snapshotVersions>%s</snapshotVersions></versioning></metadata>' % (aid, version, values))
-        return folder
 
     def check(self, version, accepted):
         run = subprocess.run([sys.executable, '-I', str(SCRIPTS / 'check_published_artifacts.py'),
@@ -457,27 +510,43 @@ class PublishedArtifactSourceTests(unittest.TestCase):
 
     def test_refuses_wrong_or_missing_evidence(self):
         root = self.repo
-        for defect in ('jar-proxy', 'jar-local', 'pom-proxy', 'also-proxy', 'old-timestamp', 'wrong-base',
-                       'no-tracking', 'no-entry', 'no-metadata', 'invalid-xml', 'no-jar', 'no-testkit'):
-            with self.subTest(defect=defect):
-                self.repo = root / defect
-                folder = self.fixture(self.version)
-                meta = folder / 'maven-metadata-central-snapshots.xml'; tracking = folder / '_remote.repositories'
-                text = tracking.read_text()
-                if defect in ('jar-proxy', 'jar-local', 'pom-proxy'):
-                    ext, source = defect.split('-'); source = 'papermc' if source == 'proxy' else ''
-                    tracking.write_text(text.replace(ext + '>central-snapshots=', ext + '>' + source + '='))
-                elif defect == 'also-proxy': tracking.write_text(text + text.replace('central-snapshots=', 'papermc='))
-                elif defect == 'old-timestamp': meta.write_text(meta.read_text().replace('123452-2', '135959-3'))
-                elif defect == 'wrong-base': meta.write_text(meta.read_text().replace('<version>7.1.0-', '<version>7.0.0-'))
-                elif defect == 'no-tracking': tracking.unlink()
-                elif defect == 'no-entry': tracking.write_text(text.splitlines()[0] + '\n')
-                elif defect == 'no-metadata': meta.unlink()
-                elif defect == 'invalid-xml': meta.write_text('<metadata>')
-                elif defect == 'no-jar': next(folder.glob('*.jar')).unlink()
-                elif defect == 'no-testkit': shutil.rmtree(folder)
-                self.check(self.version, False)
+        common = ('jar-proxy', 'jar-local', 'pom-proxy', 'also-proxy', 'wrong-name', 'no-tracking',
+                  'no-entry', 'no-jar', 'no-artifact')
+        for version, defects in [(self.version, common + ('old-timestamp', 'wrong-base', 'no-metadata', 'invalid-xml')),
+                                ('7.1.0', common)]:
+            for aid in self.artifacts:
+                for defect in defects:
+                    with self.subTest(version=version, artifact=aid, defect=defect):
+                        self.repo = root / version / aid / defect
+                        self.fixture(version)
+                        folder = self.repo / 'com/ultikits' / aid / version
+                        self.break_evidence(folder, defect)
+                        self.check(version, False)
 
+    @staticmethod
+    def break_evidence(folder, defect):
+        meta = folder / 'maven-metadata-central-snapshots.xml'; tracking = folder / '_remote.repositories'
+        text = tracking.read_text()
+        if defect in ('jar-proxy', 'jar-local', 'pom-proxy'):
+            ext, source = defect.split('-'); source = 'papermc' if source == 'proxy' else ''
+            tracking.write_text(re.sub(ext + r'>[^=]*=', ext + '>' + source + '=', text))
+        elif defect == 'also-proxy': tracking.write_text(text + re.sub(r'>[^=]*=', '>papermc=', text))
+        elif defect == 'old-timestamp': meta.write_text(meta.read_text().replace('20261130.', '20261129.'))
+        elif defect == 'wrong-base': meta.write_text(meta.read_text().replace('<version>7.1.0-', '<version>7.0.0-'))
+        elif defect == 'no-tracking': tracking.unlink()
+        elif defect == 'no-entry': tracking.write_text(text.splitlines()[0] + '\n')
+        elif defect == 'no-metadata': meta.unlink()
+        elif defect == 'invalid-xml': meta.write_text('<metadata>')
+        elif defect == 'no-jar': next(folder.glob('*.jar')).unlink()
+        elif defect == 'wrong-name':
+            jar = next(folder.glob('*.jar'))
+            wrong = jar.with_suffix('.wrong.jar')
+            jar.rename(wrong)
+            tracking.write_text(text.replace(jar.name, wrong.name))
+        elif defect == 'no-artifact': shutil.rmtree(folder)
+
+
+# ------------------------------------------------------------------ workflow parsing
 
 class WorkflowParser(object):
     """Parse the YAML subset GitHub workflow files in this repository use.
