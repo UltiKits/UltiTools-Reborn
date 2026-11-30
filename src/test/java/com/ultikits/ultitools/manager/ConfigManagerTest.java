@@ -488,7 +488,7 @@ class ConfigManagerTest {
                     .isExactlyInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("TestPlugin")
                     .hasMessageContaining(path)
-                    .hasMessageContaining("Register the configuration entity");
+                    .hasMessageContaining("How to fix: Use the registered module-relative @ConfigEntity path");
             assertThat(configManager.getConfigEntity(mockPlugin, path, TestConfigEntity.class)).isNull();
             assertThat(Files.readAllBytes(file)).isEqualTo(original);
         }

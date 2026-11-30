@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.context;
 
+import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.ErrorCode.*;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -114,9 +117,9 @@ class ComponentScannerCmdTargetAmbiguityTest {
     void refusalMessageNamesClassAndMethod() {
         scanner.scanPackage("com.ultikits.ultitools.context.scan.cmdtargetambiguity");
 
-        String severe = severeMessages();
-        assertTrue(severe.contains(WideningCommand.class.getName()), severe);
-        assertTrue(severe.contains("widensToBoth"), severe);
+        var message = severeRecordsFor(WideningCommand.class);
+        assertDiagnostic(message, COMMAND_TARGET_COMPOSITION_INVALID,
+                WideningCommand.class.getName(), "widensToBoth", "@CmdTarget");
     }
 
     @Test
@@ -139,6 +142,11 @@ class ComponentScannerCmdTargetAmbiguityTest {
         String severe = severeMessages();
         assertTrue(severe.contains(LateralCommand.class.getName()), severe);
         assertTrue(severe.contains("switchesToConsole"), severe);
+    }
+
+    private String severeRecordsFor(Class<?> type) {
+        return capturedLogs.stream().filter(record -> record.getLevel() == Level.SEVERE)
+                .map(LogRecord::getMessage).filter(message -> message.contains(type.getName())).findFirst().orElseThrow();
     }
 
     /** Mirrors {@code ComponentScanner.getBeanName}'s default: decapitalized simple name. */

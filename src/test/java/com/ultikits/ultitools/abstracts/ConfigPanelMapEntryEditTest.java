@@ -10,6 +10,8 @@ import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ConfigManager;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -269,11 +271,12 @@ class ConfigPanelMapEntryEditTest {
             // changed the sibling on disk since it was read, so the module's pending sibling is not written and is named.
             // A serializable map value (holders) is one value, so its entry is named (save rule revision 1, R65-01).
             values.save(); assertThat(values.isModifiedSinceSnapshot()).isTrue();
-            assertThat(warnings).containsExactly("Configuration file " + file.toAbsolutePath()
-                    + ": the module's changes to '" + String.join(".", "holders".equals(shape) ? sibling.subList(0, 2) : sibling)
+            String key = String.join(".", "holders".equals(shape) ? sibling.subList(0, 2) : sibling);
+            assertThat(warnings).containsExactly(new Diagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
+                    "Configuration file '" + file.toAbsolutePath() + "': the module's changes to '" + key
                     + "' were not written, because the file"
                     + " does not hold the value they were made from there (edited, deleted or unusable since it was read)."
-                    + " The file keeps its text; the module's values stay in memory.");
+                    + " The file keeps its text; the module's values stay in memory.").render());
             disk = ConfigDocument.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
             assertThat(disk.get(sibling)).isEqualTo(7); assertThat(disk.get(target)).isEqualTo(5);
             ShapeValues restarted = new ShapeValues("shapes.yml"); restarted.init(plugin);

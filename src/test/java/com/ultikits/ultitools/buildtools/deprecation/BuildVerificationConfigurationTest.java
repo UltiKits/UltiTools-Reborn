@@ -360,7 +360,10 @@ class BuildVerificationConfigurationTest {
                 .singleElement().satisfies(step -> assertThat(step).doesNotContainKeys("if", "continue-on-error"));
         assertThat(jobs.get("release-tooling").get("name")).isEqualTo("Release tooling regression suites");
         assertThat(jobs.get("demo-module").get("name")).isEqualTo("Standalone demo module");
-        assertThat(calls(workflowRuns("maven-ci.yml", "demo-module"))).hasSize(3)
+        List<String> demoCalls = calls(workflowRuns("maven-ci.yml", "demo-module"));
+        String versionQuery = "-v)"; // calls() retains the closing parenthesis in $(mvn -v).
+        assertThat(demoCalls).hasSize(4).containsOnlyOnce(versionQuery);
+        assertThat(demoCalls).filteredOn(call -> !versionQuery.equals(call))
                 .allSatisfy(call -> assertThat(call).contains("-Dmaven.repo.local=\"$RUNNER_TEMP/m2\""));
         assertThat(jobs.get("testkit").get("name")).isEqualTo("Test kit build");
         assertThat(workflowRuns("maven-ci.yml", "testkit").split("\n"))

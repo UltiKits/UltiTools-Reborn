@@ -30,6 +30,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import org.bukkit.configuration.file.YamlConfiguration;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.utils.PackageScanUtils;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -80,9 +81,10 @@ class ConverterDiscoveryTest {
     @Test
     void missingTypeRefusesBeforeConstructorOrFileCreation() {
         try (MockedStatic<PackageScanUtils> scanner = scanner(null, BadConfig.class)) {
-            assertThatThrownBy(() -> new ConfigManager().registerAll(plugin,
-                    new String[]{FIRST, SECOND}, getClass().getClassLoader()))
-                    .isInstanceOf(ConfigurationException.class)
+            var failure = org.junit.jupiter.api.Assertions.assertThrowsExactly(ConfigurationException.class, () -> new ConfigManager().registerAll(plugin,
+                    new String[]{FIRST, SECOND}, getClass().getClassLoader()));
+            assertDiagnostic(ErrorCode.CONFIG_CONVERTER_MISSING, failure);
+            assertThat(failure)
                     .hasMessageContaining("no config converter for")
                     .hasMessageContaining(Value.class.getName());
             assertThat(constructed).isFalse();
@@ -94,14 +96,40 @@ class ConverterDiscoveryTest {
     @Test
     void converterRequiresPublicNoArgumentConstructorAndPreparationIsAtomic() {
         try (MockedStatic<PackageScanUtils> scanner = scanner(PrivateConverter.class, null)) {
-            assertThatThrownBy(() -> ConverterRegistry.prepareModule(plugin,
-                    new String[]{FIRST, SECOND}, getClass().getClassLoader()))
-                    .isInstanceOf(ConfigurationException.class)
+            var failure = org.junit.jupiter.api.Assertions.assertThrowsExactly(ConfigurationException.class, () -> ConverterRegistry.prepareModule(plugin,
+                    new String[]{FIRST, SECOND}, getClass().getClassLoader()));
+            assertDiagnostic(ErrorCode.CONFIG_CONVERTER_DECLARATION_INVALID, failure);
+            assertThat(failure)
                     .hasMessageContaining(PrivateConverter.class.getName())
                     .hasMessageContaining("public no-argument constructor");
             assertThat(ConverterRegistry.hasModule(plugin)).isFalse();
         }
     }
+
+    @Test
+    void annotatedClassMustImplementConverterInterface() {
+        try (MockedStatic<PackageScanUtils> scanner = scanner(NotAConverter.class, null)) {
+            var failure = org.junit.jupiter.api.Assertions.assertThrowsExactly(ConfigurationException.class,
+                    () -> ConverterRegistry.prepareModule(plugin, new String[]{SECOND}, getClass().getClassLoader()));
+            assertDiagnostic(ErrorCode.CONFIG_CONVERTER_DECLARATION_INVALID, failure);
+            assertThat(failure.getMessage().lines().findFirst().orElseThrow())
+                    .contains(NotAConverter.class.getName(), "must implement ConfigConverter");
+            assertThat(ConverterRegistry.hasModule(plugin)).isFalse();
+        }
+    }
+
+    private static void assertDiagnostic(ErrorCode code, ConfigurationException failure) {
+        var parts = failure.getMessage().lines().toList();
+        assertThat(parts).hasSize(3);
+        assertThat(parts.get(0)).startsWith("[" + code.getFormattedCode() + "] What happened: ");
+        assertThat(parts.get(1)).isEqualTo("How to fix: " + code.getFixText());
+        assertThat(parts.get(2)).isEqualTo("Where to read: META-INF/ultitools-docs/errors/"
+                + code.getFormattedCode() + ".md in the UltiTools-API JAR");
+        assertThat(failure.getErrorCode()).isSameAs(code);
+    }
+
+    @ConfigConverterFor(Value.class)
+    public static class NotAConverter { }
 
     @Test
     void duplicateExactTypeFailsNamingBothClassesWithoutPublishingRegistry() {
@@ -110,9 +138,10 @@ class ConverterDiscoveryTest {
                     .thenAnswer(call -> call.getArgument(0) == ConfigConverterFor.class
                             ? new HashSet<>(java.util.Arrays.asList(ValidConverter.class, DuplicateConverter.class))
                             : Collections.emptySet());
-            assertThatThrownBy(() -> ConverterRegistry.prepareModule(plugin,
-                    new String[]{FIRST}, getClass().getClassLoader()))
-                    .isInstanceOf(ConfigurationException.class)
+            var failure = org.junit.jupiter.api.Assertions.assertThrowsExactly(ConfigurationException.class, () -> ConverterRegistry.prepareModule(plugin,
+                    new String[]{FIRST}, getClass().getClassLoader()));
+            assertDiagnostic(ErrorCode.CONFIG_CONVERTER_DUPLICATE, failure);
+            assertThat(failure)
                     .hasMessageContaining(ValidConverter.class.getName())
                     .hasMessageContaining(DuplicateConverter.class.getName());
             assertThat(ConverterRegistry.hasModule(plugin)).isFalse();

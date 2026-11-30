@@ -4,6 +4,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -21,6 +22,9 @@ import org.junit.jupiter.api.Test;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.annotations.PostConstruct;
+import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
 
@@ -122,6 +126,20 @@ class ErrorReportCollectorTest {
         }
     }
 
+    public static class FailingInnerCallback {
+        @PostConstruct
+        void start() {
+            throw new IllegalStateException("inner callback failed");
+        }
+    }
+
+    record DependentCallback(SimpleContainer container) {
+        @PostConstruct
+        void start() {
+            container.getBean("failingInnerCallback");
+        }
+    }
+
     @Nested
     @DisplayName("reportError")
     class ReportErrorTests {
@@ -143,6 +161,28 @@ class ErrorReportCollectorTest {
             assertThat(error.get("fingerprint").getAsString()).isNotEmpty();
             assertThat(error.get("stackTrace").getAsString()).contains("RuntimeException");
             assertThat(error.get("occurrenceCount").getAsInt()).isEqualTo(1);
+        }
+
+        @Test
+        void nestedPostConstructReportKeepsGuidanceOnce() {
+            SimpleContainer container = new SimpleContainer();
+            container.registerBean(FailingInnerCallback.class);
+            var failure = assertThrows(ContainerException.class,
+                    () -> container.registerSingleton("outer", new DependentCallback(container)));
+
+            collector.reportError(failure, "FixtureModule", TriggerContext.uncaught("module initialization"));
+
+            JsonObject report = collector.drainErrors(10).get(0).getAsJsonObject();
+            String message = report.get("message").getAsString();
+            String stack = report.get("stackTrace").getAsString();
+            assertThat(message).contains(DependentCallback.class.getName() + "#start()");
+            assertThat(message + "\n" + stack).containsOnlyOnce("How to fix:")
+                    .containsOnlyOnce("Where to read:")
+                    .contains(ErrorCode.BEAN_POST_CONSTRUCT_FAILED.getFixText());
+            assertThat(stack).contains("ContainerException:", "SimpleContainer.invokePostConstructMethods");
+            assertThat(report.get("errorCode").getAsString()).isEqualTo("ULTI-2009");
+            assertThat(failure).hasCauseInstanceOf(java.lang.reflect.InvocationTargetException.class)
+                    .hasRootCauseMessage("inner callback failed");
         }
 
         @Test

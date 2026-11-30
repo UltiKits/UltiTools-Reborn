@@ -110,10 +110,7 @@ public enum ErrorCode {
             "Use the message and any underlying cause to identify what failed in the command's own "
                     + "handler, then correct the reported problem before retrying the command."),
     COMMAND_ANNOTATION_UNENFORCEABLE(4006, "Command annotation cannot be enforced by the validator chain",
-            "For an @CmdMapping compilation error, use distinct literal prefixes to separate "
-                    + "conflicting formats, use one parameter name and type per shared position, place "
-                    + "<name...> arrays last, and register custom type parsers. For a missing validator, "
-                    + "restore CooldownValidator for @CmdCD or UsageLockValidator for an active @UsageLimit "
+            "Restore CooldownValidator for @CmdCD or UsageLockValidator for an active @UsageLimit "
                     + "in the effective validator chain, or remove the unsupported annotation."),
     COMMAND_SUGGEST_KEY_UNKNOWN(4007, "@CmdParam.suggest() references an unknown completer key",
             "Correct the @CmdParam suggestion key or register its completer with TabCompletionManager before "
@@ -138,7 +135,8 @@ public enum ErrorCode {
                     + "reload."),
     CONFIG_VALIDATION_FAILED(5004, "Configuration validation failed",
             "Correct the named value or invalid constraint declaration; if a key is written in two forms, "
-                    + "keep only one representation."),
+                    + "keep only one representation. If the framework cannot read the field, make it reflectively "
+                    + "accessible."),
 
     // ===== Plugin Errors (6000-6999) =====
     PLUGIN_ERROR(6000, "Plugin error",
@@ -208,7 +206,7 @@ public enum ErrorCode {
             "Match every format placeholder to a method parameter with the same @CmdParam name, and "
                     + "remove parameter bindings absent from the format."),
     COMMAND_GREEDY_POSITION_INVALID(4013, "Greedy command parameter is not last",
-            "Move the <name...> placeholder to the end of the @CmdMapping format, or use a "
+            "Move the greedy placeholder to the end of the @CmdMapping format, or use a "
                     + "non-greedy argument before later nodes."),
     COMMAND_GREEDY_TYPE_INVALID(4014, "Greedy command parameter has an unsupported type",
             "Bind the greedy placeholder to String or an array with a supported element type, or "
@@ -336,10 +334,10 @@ public enum ErrorCode {
             "Choose a command label or alias that is not occupied on the server, then restart to register "
                     + "it."),
     COMMAND_REGISTRATION_DEFERRED(4020, "Command registration deferred until the next Paper command lifecycle",
-            "Register the command during module startup where possible, or restart the server so Paper "
-                    + "builds the command tree with the new binding."),
+            "Register the command during module startup where possible. To activate a late binding, "
+                    + "run /minecraft:reload or restart the server."),
     COMMAND_PROCESSING_MESSAGE_KEY_INVALID(4021, "Command processing message key is invalid",
-            "Use a valid message key for processingMessageKey, or leave it empty to use the framework default."),
+            "Set processingMessageKey to a valid namespace:path message key, or leave it empty to use the framework default."),
     CONFIG_MODULE_CHANGE_CONFLICT(5021, "Module configuration change conflicts with the file",
             "Reload the named file, reconcile the reported keys with the operator changes, and retry only "
                     + "the intended module edits."),
