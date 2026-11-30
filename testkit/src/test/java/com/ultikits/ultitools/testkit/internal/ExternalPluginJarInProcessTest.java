@@ -35,6 +35,7 @@ class ExternalPluginJarInProcessTest {
         // compiled test classes in a fresh JVM so it cannot pick the same-named directory copy.
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- JVM and fixture paths are separate arguments, not shell input.
         Process process = new ProcessBuilder(java, "-cp", jar + File.pathSeparator + classpath,
                 ExternalPluginJarInProcessTest.class.getName(), root.toString())
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();
