@@ -37,6 +37,7 @@ import org.java_websocket.server.WebSocketServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -44,6 +45,7 @@ import com.ultikits.ultitools.UltiTools;
 
 // A watchdog for stuck transports or agent threads, not a timing assertion.
 @Timeout(60)
+@ExtendWith(PanelReceiverStateExtension.class)
 class CloudConnectionLifecycleTest {
     private static final long SIGNAL_WAIT_SECONDS = 15;
     private static final String UUID = "0123456789abcdef0123456789abcdef";
