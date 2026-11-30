@@ -2,6 +2,12 @@
 
 The experimental `ultitools-testkit` artifact runs real UltiTools on MockBukkit.
 Declare it in test scope and use it with UltiTools-API on the same major.minor line.
+Keep the explicit `provided` Paper API dependency; the test kit does not
+supply it transitively. In Gradle, add the same `io.papermc.paper:paper-api`
+version to both `compileOnly` and `testImplementation`. Without Paper, a test
+with a `ServerMock` parameter can fail to compile or JUnit discovery can report
+`NoClassDefFoundError: org/bukkit/Server` before [error 018](../errors/ULTI-TEST-INPROC-018.md)
+can run. Both errors have the same dependency fix.
 Use it for UltiTools modules, ordinary Paper plugins that connect to UltiTools, or both.
 
 ```java
