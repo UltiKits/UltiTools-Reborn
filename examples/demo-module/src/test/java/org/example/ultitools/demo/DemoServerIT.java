@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @UltiToolsServerTest
+@SuppressWarnings("PMD.ClassNamingConventions") // Maven Failsafe selects integration tests by the IT suffix.
 class DemoServerIT {
     @Test
     void loadsDemoModuleAndExposesCommands(RealServer server) {

@@ -53,7 +53,10 @@ class DemoServerWorkflowTests(unittest.TestCase):
         self.assertEqual(actions[2]['with'], demo_cache)
         self.assertEqual(actions[3]['with']['path'].splitlines(),
                          ['~/.cache/ultitools-testkit/paper/*/*/paper.jar', '~/.cache/ultitools-testkit/paper/*/*/paper.sha256'])
-        self.assertEqual(actions[3]['with']['key'], "demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}")
+        self.assertEqual(
+            actions[3]['with']['key'],
+            "demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', "
+            "'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}")
         self.assertNotIn('restore-keys', actions[3]['with'])
         for step in self.steps:
             run = step.get('run', '')

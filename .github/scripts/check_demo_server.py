@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from xml.etree import ElementTree as ET
+import xml.etree.ElementTree as element_tree
 
 
 CLASS = "org.example.ultitools.demo.DemoServerIT"
@@ -18,7 +18,9 @@ EULA = ("[ULTI-TEST-SERVER-001] What happened: Mojang EULA has not been "
 
 
 def read_cases():
-    suite = ET.parse(REPORT).getroot()
+    # The report is a local file that this job's Maven run has just written.
+    parser = element_tree.XMLParser()  # nosemgrep
+    suite = element_tree.parse(REPORT, parser=parser).getroot()  # nosemgrep
     cases = suite.findall("testcase")
     if (suite.tag != "testsuite" or suite.get("name") != CLASS
             or any(case.get("classname") != CLASS for case in cases)):
@@ -70,7 +72,7 @@ def read_timings():
     if len(lifecycle) != 1 or lifecycle[0].get("status") != "stopped":
         raise ValueError
     values = tuple(lifecycle[0].get(key) for key in ("startupMillis", "shutdownMillis"))
-    if any(type(value) is not int or not 0 <= value < 2**63 for value in values):
+    if any(isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63 for value in values):
         raise ValueError
     return values
 
@@ -85,7 +87,7 @@ def main(args):
         return fail("Expected ran or skipped mode.")
     try:
         outcomes = read_cases()
-    except (OSError, ValueError, ET.ParseError, LookupError, RecursionError):
+    except (OSError, ValueError, element_tree.ParseError, LookupError, RecursionError):
         return fail("Missing, unreadable or invalid Failsafe report.")
     if not outcomes:
         return fail("No test cases in Failsafe report.")

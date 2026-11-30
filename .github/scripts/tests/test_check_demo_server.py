@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from xml.etree import ElementTree as ET
+import xml.etree.ElementTree as element_tree
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "check_demo_server.py"
@@ -39,19 +39,19 @@ class CheckDemoServerTest(unittest.TestCase):
         attributes = dict(name=suite_class, tests=len(outcomes), failures=outcomes.count("failure"),
                           errors=outcomes.count("error"), skipped=outcomes.count("skipped"))
         attributes.update(counts)
-        root = ET.Element("testsuite", {key: str(value) for key, value in attributes.items()})
+        root = element_tree.Element("testsuite", {key: str(value) for key, value in attributes.items()})
         for index, outcome in enumerate(outcomes):
-            case = ET.SubElement(root, "testcase", name=f"case{index}", classname=case_class)
+            case = element_tree.SubElement(root, "testcase", name=f"case{index}", classname=case_class)
             if outcome == "skipped":
                 # Observed Failsafe 3.6.1 class-abort shape: full diagnostic in element text.
-                ET.SubElement(case, outcome, type="org.opentest4j.TestAbortedException").text = (
+                element_tree.SubElement(case, outcome, type="org.opentest4j.TestAbortedException").text = (
                     f"org.opentest4j.TestAbortedException: \n{reason}\n"
                     "How to fix: use the test-kit instructions.\n\tat synthetic.Frame\n")
             elif outcome:
-                ET.SubElement(case, outcome, message=PRIVATE).text = PRIVATE
-            ET.SubElement(case, "system-out").text = PRIVATE
-            ET.SubElement(case, "system-err").text = PRIVATE
-        ET.ElementTree(root).write(self.report, encoding="utf-8", xml_declaration=True)
+                element_tree.SubElement(case, outcome, message=PRIVATE).text = PRIVATE
+            element_tree.SubElement(case, "system-out").text = PRIVATE
+            element_tree.SubElement(case, "system-err").text = PRIVATE
+        element_tree.ElementTree(root).write(self.report, encoding="utf-8", xml_declaration=True)
 
     def check(self, *args):
         return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], cwd=self.root,
@@ -114,7 +114,7 @@ class CheckDemoServerTest(unittest.TestCase):
 
     def test_skipped_rejects_another_reason_even_with_eula_in_system_out(self):
         self.write_report("skipped", reason=f"JUnit disabled: {PRIVATE}")
-        tree = ET.parse(self.report)
+        tree = element_tree.parse(self.report, parser=element_tree.XMLParser())  # nosemgrep
         tree.find("testcase/system-out").text = EULA
         tree.write(self.report, encoding="utf-8")
         self.assert_rejected("skipped")
