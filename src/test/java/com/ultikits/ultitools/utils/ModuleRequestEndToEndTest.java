@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.utils;
 
 import com.google.gson.JsonObject;
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.events.EventBus;
@@ -14,10 +13,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
-import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -246,6 +245,7 @@ class ModuleRequestEndToEndTest {
      */
     @Nested
     @DisplayName("PanelMessageEvent bridge")
+    @ExtendWith(PanelReceiverStateExtension.class)
     @Timeout(value = 30, unit = TimeUnit.SECONDS)
     class PanelMessageEventBridge {
         private final List<PanelMessageEvent> received = new CopyOnWriteArrayList<>();
@@ -269,15 +269,13 @@ class ModuleRequestEndToEndTest {
                 lenient().when(ultiTools.getLogger()).thenReturn(Logger.getLogger("22-16-event-test"));
                 lenient().when(ultiTools.getEventBus()).thenReturn(eventBus);
             });
+            PluginInitiationUtils.startAcceptingPanelMessages();
         }
 
         @AfterEach
-        void tearDown() throws Exception {
+        void tearDown() {
             try {
                 if (eventBus != null) { eventBus.shutdown(); }
-                Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
-                instanceField.setAccessible(true);
-                instanceField.set(null, null);
             } finally {
                 try {
                     if (frameworkScheduler != null) { frameworkScheduler.close(); }

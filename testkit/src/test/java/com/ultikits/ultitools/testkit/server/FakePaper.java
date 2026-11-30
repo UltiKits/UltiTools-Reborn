@@ -4,7 +4,12 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Base64;
+import java.util.Queue;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import static java.nio.file.StandardOpenOption.APPEND;
 import static java.nio.file.StandardOpenOption.CREATE;
@@ -51,13 +56,39 @@ public final class FakePaper {
         if (mode.equals("timeout")) {
             Thread.sleep(Long.MAX_VALUE);
         }
+        System.out.println("[10:00:00 INFO]: Decoy module loaded; missing command registered; no ERROR here");
+        if (mode.equals("errors")) {
+            System.err.println("[10:00:00 ERROR]: known startup noise");
+            System.err.println("java.lang.IllegalArgumentException: fixture expected throwable");
+            System.err.println("\tat example.Fixture.run(Fixture.java:17)");
+            System.err.println("[10:00:00] [Server thread/WARN]: example.Failure: fixture standalone throwable");
+            System.err.println("[10:00:00] [Server thread/WARN]: \tat example.Fixture.run(Fixture.java:24)");
+            System.err.println("[10:00:00 WARN]: [Fixture] Could not reach update server");
+            System.err.println("java.net.UnknownHostException: fixture warning cause");
+            System.err.println("\tat example.Fixture.check(Fixture.java:31)");
+            System.err.println("[10:00:00 INFO]: [Fixture] Optional lookup failed");
+            System.err.println("java.io.IOException: fixture info cause");
+            System.err.println("\tat example.Fixture.lookup(Fixture.java:40)");
+        }
         System.err.println("[10:00:01 INFO]: Done (0.1s)! For help, type \"help\"");
+        if (mode.equals("errors")) {
+            System.err.println("SEVERE: after readiness");
+        }
         awaitStop(mode);
     }
 
     private static void awaitStop(String mode) throws Exception {
         try (var console = new BufferedReader(new InputStreamReader(System.in))) {
-            if (!"stop".equals(console.readLine())) {
+            var nextTick = new ArrayDeque<Runnable>();
+            String line;
+            while ((line = console.readLine()) != null && !line.equals("stop")) {
+                respondToProbe(line, nextTick);
+                // The command body runs only after the probe handler has left the command context.
+                while (!nextTick.isEmpty()) {
+                    nextTick.remove().run();
+                }
+            }
+            if (line == null) {
                 throw new IllegalStateException("Paper did not receive a stop command");
             }
             Files.writeString(Path.of("stop-received.txt"), "stop");
@@ -66,5 +97,42 @@ public final class FakePaper {
             }
             System.out.println("Fixture stopped");
         }
+    }
+
+    private static void respondToProbe(String line, Queue<Runnable> nextTick) {
+        String[] fields = line.split(" ", -1);
+        if (fields.length != 4 || !fields[0].equals("ultitoolstestprobe:ultitools_test_probe")) {
+            throw new IllegalStateException("Unexpected probe line: " + line);
+        }
+        String value = fields[3].equals("-") ? "" : new String(Base64.getUrlDecoder().decode(fields[3]), UTF_8);
+        switch (fields[2]) {
+            case "module" -> reply(fields[1], "OK", value.equals("Invalid Reply") ? "maybe"
+                    : Boolean.toString(value.equals("Fixture Module")));
+            case "command" -> reply(fields[1], "OK", Boolean.toString(value.equals("fixture") || value.equals("fixture:alias")));
+            case "barrier" -> reply(fields[1], "OK", "");
+            case "console" -> {
+                reply("00000000-0000-0000-0000-000000000000", "OK", "stale reply");
+                System.err.println("[10:00:02 INFO]: ULTITOOLS_TEST_PROBE_V1 " + fields[1] + " OK -");
+                nextTick.add(() -> replyToConsole(fields[1], value));
+            }
+            default -> throw new IllegalStateException("Unexpected probe operation: " + fields[2]);
+        }
+    }
+
+    private static void replyToConsole(String id, String value) {
+        System.err.println("[10:00:02 INFO]: unrelated concurrent log during " + value);
+        if (value.startsWith("echo ")) {
+            reply(id, "OK", value.substring(5) + "\nsecond line");
+        } else if (value.equals("silent")) {
+            reply(id, "OK", "");
+        } else {
+            reply(id, "FAIL", value.equals("throw") ? "fixture command threw" : "Unknown command");
+        }
+        System.err.println("[10:00:02 INFO]: unrelated log after reply");
+    }
+
+    private static void reply(String id, String status, String payload) {
+        String encoded = payload.isEmpty() ? "-" : Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(UTF_8));
+        System.out.println("[10:00:02 INFO]: [UltiToolsTestProbe] ULTITOOLS_TEST_PROBE_V1 " + id + " " + status + " " + encoded);
     }
 }

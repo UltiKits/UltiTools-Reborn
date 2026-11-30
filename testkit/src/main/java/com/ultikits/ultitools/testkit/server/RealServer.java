@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
@@ -21,19 +22,29 @@ public final class RealServer {
     private final Path directory;
     private final Path consoleLog;
     private final ServerProcess process;
+    private final List<String> allowedErrors;
 
-    private RealServer(Path directory, Path consoleLog, ServerProcess process) {
+    private RealServer(Path directory, Path consoleLog, ServerProcess process, List<String> allowedErrors) {
         this.directory = directory;
         this.consoleLog = consoleLog;
         this.process = process;
+        this.allowedErrors = allowedErrors;
     }
 
     // The extension calls this only after an explicit EULA opt-in.
     static RealServer start(Path directory, ServerArtifacts artifacts, Path paper, Duration timeout) {
+        return start(directory, artifacts, paper, timeout, List.of());
+    }
+
+    static RealServer start(Path directory, ServerArtifacts artifacts, Path paper, Duration timeout,
+                            List<String> allowedErrors) {
+        List<String> rules = List.copyOf(allowedErrors);
+        rules.forEach(RealServer::requireAllowedError);
         try {
             Path plugins = Files.createDirectories(directory.resolve("plugins/UltiTools/plugins"));
             Files.copy(artifacts.framework(), directory.resolve("plugins/UltiTools-API.jar"));
             Files.copy(artifacts.module(), plugins.resolve(artifacts.module().getFileName()));
+            ProbeJar.write(directory.resolve("plugins"));
             // Only write a new file in the isolated test directory. Never change an existing configuration.
             Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
         } catch (IOException failure) {
@@ -46,7 +57,7 @@ public final class RealServer {
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The bundle path is one JVM argument, not shell input.
         var builder = new ProcessBuilder(command);
         builder.directory(directory.toFile());
-        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout));
+        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules);
     }
 
     static List<String> javaCommand(String... arguments) {
@@ -69,6 +80,101 @@ public final class RealServer {
     /** Combined Paper stdout and stderr, saved in the run directory. */
     public Path consoleLog() {
         return consoleLog;
+    }
+
+    /** Asserts that UltiTools currently lists a loaded module with this exact descriptor name. */
+    public void assertModuleLoaded(String name) {
+        assertState("module", requireText(name, "Module name"), ServerDiagnostic.MODULE_NOT_LOADED,
+                "UltiTools does not list a loaded module named '" + name + "'.");
+    }
+
+    /** Asserts that Paper's current command tree contains this exact root label (aliases and namespaces work). */
+    public void assertCommandRegistered(String label) {
+        assertState("command", requireText(label, "Command label"), ServerDiagnostic.COMMAND_NOT_REGISTERED,
+                "Paper has no registered root command label '" + label + "'.");
+    }
+
+    /** Asserts that no unallowed error has appeared since launch; uses the annotation's allow-list. */
+    public void assertNoErrors() {
+        assertNoErrors(new String[0]);
+    }
+
+    /**
+     * Checks console output observed since launch for ERROR/SEVERE entries and Java exception stack traces.
+     * Additional entries apply only to this call. Both lists match non-blank, case-sensitive literal substrings
+     * of an entry's opening line. An unprefixed throwable and its stack frames immediately following a
+     * prefixed message (including WARN or INFO) belong to that message's entry. A match permits the whole
+     * entry; a substring found only in the attached throwable or frames does not match. The transcript is not modified.
+     */
+    public void assertNoErrors(String... additionalAllowedErrors) {
+        var rules = new ArrayList<>(allowedErrors);
+        for (String rule : additionalAllowedErrors) {
+            rules.add(requireAllowedError(rule));
+        }
+        var barrier = query("barrier", "", ServerDiagnostic.PROBE);
+        if (!decode(barrier).isEmpty()) {
+            throw ServerDiagnostic.PROBE.failure("Invalid log barrier reply; log: " + consoleLog);
+        }
+        try {
+            List<String> findings = ServerLogErrors.find(consoleLog, barrier.lineNumber(), rules);
+            if (!findings.isEmpty()) {
+                throw new AssertionError(ServerDiagnostic.LOG_ERRORS.message("Paper logged errors; log: " + consoleLog
+                        + "\nFirst unallowed entries:\n" + String.join("\n", findings)));
+            }
+        } catch (IOException failure) {
+            throw ServerDiagnostic.SERVER_IO.failure("Could not read Paper's console log: " + consoleLog, failure);
+        }
+    }
+
+    /**
+     * Runs a command with Paper's privileged console-feedback sender and returns its synchronous plain-text
+     * replies joined by newlines (empty if none). An optional leading slash is accepted. Unrelated logs,
+     * broadcasts, and asynchronous replies are not captured. This sender is not the physical stdin console
+     * instance; commands that explicitly require that instance are outside this method's scope.
+     */
+    public String console(String command) {
+        String line = requireText(command, "Console command").strip();
+        if (line.startsWith("/")) {
+            line = requireText(line.substring(1), "Console command");
+        }
+        return decode(query("console", line, ServerDiagnostic.CONSOLE_COMMAND));
+    }
+
+    private void assertState(String operation, String value, ServerDiagnostic diagnostic, String absent) {
+        String result = decode(query(operation, value, ServerDiagnostic.PROBE));
+        if (result.equals("false")) {
+            throw new AssertionError(diagnostic.message(absent + " Log: " + consoleLog));
+        }
+        if (!result.equals("true")) {
+            throw ServerDiagnostic.PROBE.failure("Invalid " + operation + " reply; log: " + consoleLog);
+        }
+    }
+
+    private ServerProcess.ProbeReply query(String operation, String value, ServerDiagnostic rejected) {
+        var reply = process.query(operation, value);
+        if (!reply.ok()) {
+            throw rejected.failure("Paper probe rejected " + operation + ": " + decode(reply) + "; log: " + consoleLog);
+        }
+        return reply;
+    }
+
+    private String decode(ServerProcess.ProbeReply reply) {
+        try {
+            return reply.decoded();
+        } catch (IllegalArgumentException failure) {
+            throw ServerDiagnostic.PROBE.failure("Invalid probe payload; log: " + consoleLog, failure);
+        }
+    }
+
+    private static String requireAllowedError(String text) {
+        return requireText(text, "Allowed error substring");
+    }
+
+    private static String requireText(String text, String label) {
+        if (text == null || text.isBlank() || text.indexOf('\r') >= 0 || text.indexOf('\n') >= 0) {
+            throw ServerDiagnostic.CONFIGURATION.failure(label + " must not be blank or contain a line break.");
+        }
+        return text;
     }
 
     long pid() {

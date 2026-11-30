@@ -21,6 +21,7 @@ import com.ultikits.ultitools.handler.ConsoleMirror;
 import com.ultikits.ultitools.utils.Metrics;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
+import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
 import com.ultikits.ultitools.utils.ServerRoot;
 import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
@@ -32,7 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
 
-@ExtendWith(MockBukkitHelper.ServerStateExtension.class)
+@ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class})
 class ServerOnlyLifecycleStepsTest {
     @Test
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The assertions run inside withFramework while enabled.
@@ -72,9 +73,6 @@ class ServerOnlyLifecycleStepsTest {
 
     private static void withFramework(Path root, boolean testBoot, java.util.function.Consumer<UltiTools> whileEnabled)
             throws Exception {
-        var singleton = UltiTools.class.getDeclaredField("ultiTools");
-        singleton.setAccessible(true); // NOPMD - restore the entry singleton for other tests.
-        Object previousFramework = singleton.get(null);
         var previousLedger = ModuleContentLedgers.current();
         Logger julRoot = Logger.getLogger("");
         // Emulate Paper's forwarder so a stray mirror install cannot be masked by MockBukkit lacking it.
@@ -109,7 +107,6 @@ class ServerOnlyLifecycleStepsTest {
             ConsoleMirror.uninstall();
             julRoot.removeHandler(forwarder);
             forwarder.close();
-            singleton.set(null, previousFramework);
             ModuleContentLedgers.install(previousLedger);
         }
     }

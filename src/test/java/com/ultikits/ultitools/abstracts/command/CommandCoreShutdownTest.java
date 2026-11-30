@@ -19,7 +19,7 @@ import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
-import com.ultikits.ultitools.utils.PluginInitiationUtils;
+import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.TestHelper;
 import java.time.Duration;
@@ -38,11 +38,10 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
 @Timeout(15)
-@ExtendWith(CommandTestExtension.class)
+@ExtendWith({CommandTestExtension.class, PanelReceiverStateExtension.class})
 class CommandCoreShutdownTest {
     @AfterEach
     void cleanup() {
-        PluginInitiationUtils.startAcceptingPanelMessages();
         MockBukkitHelper.safeUnmock();
     }
 

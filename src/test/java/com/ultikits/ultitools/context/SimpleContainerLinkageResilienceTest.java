@@ -84,11 +84,13 @@ class SimpleContainerLinkageResilienceTest {
         };
         diagnosticsHandler.setLevel(Level.ALL);
         diagnosticsLogger.addHandler(diagnosticsHandler);
+        Logger.getLogger(SimpleContainer.class.getName()).addHandler(diagnosticsHandler);
     }
 
     @AfterEach
     void releaseDiagnostics() {
         diagnosticsLogger.removeHandler(diagnosticsHandler);
+        Logger.getLogger(SimpleContainer.class.getName()).removeHandler(diagnosticsHandler);
     }
 
     // Copied technique, not copied class: mirrors FinalContractValidatorTest's own
@@ -189,6 +191,11 @@ class SimpleContainerLinkageResilienceTest {
             assertThat(survivor).isNotNull();
             assertThat(((SurvivorBean) survivor).ping()).isEqualTo("pong");
 
+            assertThat(diagnosticsCaptured.stream().filter(record -> record.getLevel() == Level.WARNING)
+                    .map(LogRecord::getMessage).toList())
+                    .anySatisfy(message -> ContainerAssemblyDiagnosticTest.assertDiagnostic(message,
+                            com.ultikits.ultitools.exceptions.ErrorCode.MODULE_CLASSES_SKIPPED,
+                            "Skipping bean", poisonedClass.getName()));
             boolean poisonedInstancePresent = container.getSingletonValues().stream()
                     .anyMatch(bean -> bean.getClass().getName().equals(poisonedClass.getName()));
             assertThat(poisonedInstancePresent)
@@ -264,7 +271,8 @@ class SimpleContainerLinkageResilienceTest {
             assertThatCode(container::refresh).doesNotThrowAnyException();
 
             assertThat(container.getBean("survivorBean")).isNotNull();
-            assertThat(diagnosticsCaptured).isEmpty();
+            assertThat(diagnosticsCaptured).noneMatch(record ->
+                    ModuleScanDiagnostics.class.getName().equals(record.getLoggerName()));
         }
     }
 
