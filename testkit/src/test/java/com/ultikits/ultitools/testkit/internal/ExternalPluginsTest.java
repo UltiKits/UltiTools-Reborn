@@ -31,6 +31,7 @@ class ExternalPluginsTest {
             boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
             var plugin = (ExternalFixturePlugin) boot.server().getPluginManager().getPlugin("KitExternalFixture");
             UltiToolsAPI.disconnect(plugin);
+            assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
             UltiToolsAPI.connect(plugin, ExternalEntry.class);
             ExternalPluginInProcessTest.assertPersistsInOwnFolder(plugin);
         }
