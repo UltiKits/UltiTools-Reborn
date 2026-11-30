@@ -14,6 +14,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -33,6 +34,7 @@ import com.ultikits.ultitools.websocket.CloudPlayerLinks;
  */
 @DisplayName("Shutdown window: work handed to another thread holds the disable until it ends")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
+@ExtendWith(PanelReceiverStateExtension.class)
 class ShutdownHandOffTest {
 
     private static final long STILL_WAITING_MS = 400L;

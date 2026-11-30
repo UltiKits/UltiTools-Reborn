@@ -10,6 +10,7 @@ import com.ultikits.ultitools.utils.PendingChanges.RevokeResult.Outcome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -35,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(PanelReceiverStateExtension.class)
 class PendingChangesHandlerEndToEndTest {
     private static final String CAPABILITY = "upm:pending";
     private static final String LIST = "upm.pending.list";
