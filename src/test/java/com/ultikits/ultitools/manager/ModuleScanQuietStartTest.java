@@ -58,6 +58,8 @@ import com.ultikits.ultitools.utils.TestHelper;
 class ModuleScanQuietStartTest {
 
     private static final Pattern INTERNAL_CODE = Pattern.compile("[A-Z]{2,}-[0-9]+");
+    private static final String FIXTURE_PACKAGE = "fixture.pkgscan";
+    private static final String FIXTURE_MAIN = FIXTURE_PACKAGE + ".FixtureModule";
 
     @TempDir
     File tempDir;
@@ -236,9 +238,6 @@ class ModuleScanQuietStartTest {
                 MethodType.methodType(Set.class, File.class, ClassLoader.class));
         scan.invoke(pluginManager, moduleJar, moduleLoader);
     }
-
-    private static final String FIXTURE_PACKAGE = "fixture.pkgscan";
-    private static final String FIXTURE_MAIN = FIXTURE_PACKAGE + ".FixtureModule";
 
     @ParameterizedTest(name = "entity scan: {0}")
     @ValueSource(strings = {"classes", "fixture.jar"})
