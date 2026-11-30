@@ -32,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -66,6 +67,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 @DisplayName("A framework start speaks only protocol v2")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the test re-publishes the UltiTools singleton
+@ExtendWith(PanelReceiverStateExtension.class)
 class V2OnlySessionTest {
 
     private static final String SERVER_ID = "01JTESTSERVER0000000000000";
