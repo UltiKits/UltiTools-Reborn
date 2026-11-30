@@ -26,35 +26,34 @@
 
 直接声明命令、数据和服务，把注册和装配交给框架。
 
-| 你想做什么 | 原生 Paper | 使用 UltiTools | 模块 | 插件 |
+| 你想做什么 | 原生 Paper | 使用 UltiTools | 模块 | 外部插件 |
 | --- | --- | --- | :---: | :---: |
 | 添加命令 | 手写 Brigadier 命令树并接入校验 | 用 [`@CmdMapping`](https://dev.ultikits.com/zh/guide/essentials/cmd-executor) 方法声明带类型参数的子命令 | ✓ | ✓¹ |
 | 存储数据 | 编写 JDBC 或文件读写代码 | MySQL、SQLite 和 JSON 共用一套 [`@Table` 实体](https://dev.ultikits.com/zh/guide/essentials/data-storage)与链式查询 API² | ✓ | ✓ |
 | 将多次写入一起提交 | 手动提交和回滚 | 三种后端都支持 [`@Transactional`](https://dev.ultikits.com/zh/guide/advanced/transactions)³ | ✓ | ✓ |
 | 加载类型化配置 | 读取 YAML 键并校验值 | 用 [`@ConfigEntry` 字段](https://dev.ultikits.com/zh/guide/advanced/config-validation)生成带注释的 YAML 并校验配置⁴ | ✓ | — |
-| 启动时发现声明错误 | 自己编写启动检查 | 加载时报告命令映射、配置或模块 API 级别错误 | ✓ | ◐⁵ |
-| 装配服务和监听器 | 手动创建服务并调用 `registerEvents` | 扫描命令和 `@EventListener` 组件，用 [`@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container) 注入服务，卸载或断开时清理 | ✓ | ◐⁶ |
+| 启动时发现声明错误 | 自己编写启动检查 | 加载时报告[命令映射](https://dev.ultikits.com/zh/guide/essentials/cmd-executor#被拒绝的格式)、配置或模块 API 级别错误 | ✓ | ◐⁵ |
+| 装配服务和监听器 | 手动创建并传递服务，再逐个注册命令和监听器 | 扫描命令和 `@EventListener` 组件，用 [`@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container) 注入服务，卸载或断开时清理 | ✓ | ◐⁶ |
 | 调度任务 | 调用 Paper 调度器 | 用 [`@Scheduled`](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks) 标注方法，可将调度时间绑定到配置 | ✓ | ◐⁷ |
-| 发布和订阅自定义事件 | 定义并注册 Bukkit 事件 | 通过共享的 [`EventBus`](https://dev.ultikits.com/zh/guide/advanced/module-eventbus) 发布，用 `@ModuleEventHandler` 订阅⁸ | ✓ | ✓ |
-| 本地化消息 | 设置 Adventure 翻译和回退规则 | [`Messages`](https://dev.ultikits.com/zh/guide/essentials/messages) 提供 MiniMessage 消息目录、回退和服主覆盖⁹ | ✓ | ✓ |
+| 本地化消息 | 设置 Adventure 翻译和回退规则 | [`Messages`](https://dev.ultikits.com/zh/guide/essentials/messages) 提供 MiniMessage 消息目录、回退和服主覆盖 | ✓ | ✓⁸ |
 
-¹ 两者都能声明权限、发送者限制、冷却和补全；插件不能将 `@CmdCD` 绑定到配置，也不能使用 `manualRegister` 执行器，启动后才接入的命令需要 Paper 重新加载命令或重启服务器。
+**模块**：由 UltiTools 加载的 JAR。**外部插件**：声明 `depend: [UltiTools]` 并调用 `UltiToolsAPI.connect(this)` 的自有 Paper 插件。✓ 支持 · ◐ 部分支持（见注释） · — 不可用。
+
+¹ 两者都能声明权限、发送者限制、冷却和补全；外部插件不能将 `@CmdCD` 绑定到配置，也不能使用 `manualRegister` 执行器；启动后接入的新根命令或有变更的命令树需要执行 `/minecraft:reload` 或重启服务器。
 
 ² 存储后端由服主统一选择；切换后端不会迁移数据，使用 MySQL 时作者须避免表名冲突。
 
 ³ 只有同一线程上加入同一模块或插件事务的操作才会一起提交或回滚；发送消息等副作用不在事务内，并发读改写仍需条件更新或加锁。
 
-⁴ UltiTools 只在安全时补齐缺失的键；校验失败会拒绝加载并给出逐字段原因，不改写服主的文件。
+⁴ UltiTools 只在安全时补齐缺失的键；配置值违反约束时会拒绝加载该模块并给出逐字段原因，不改写服主的文件。
 
-⁵ 插件在调用 `connect` 时会收到重复命令路径、补全提供者不存在等声明错误，但不做模块配置和 API 级别检查；根命令标签冲突只记日志，不会导致接入失败。
+⁵ 调用 `connect` 时，重复命令路径或补全提供者不存在会导致接入失败，但不检查模块配置和 API 级别。根命令标签冲突时，该命令被拒绝并记日志，接入本身仍成功。
 
-⁶ 插件只扫描主类所在包及其子包，沿用 `JavaPlugin` 生命周期，不使用模块钩子。
+⁶ 外部插件只扫描主类所在包及其子包，沿用 `JavaPlugin` 生命周期，不使用模块钩子。
 
-⁷ 插件只能使用写在注解中的延时和周期，不能将它们绑定到配置；模块的调度时间和冷却可在 `/ul reload` 后随配置更新。
+⁷ 外部插件只能使用写在注解中的延时和周期，不能将它们绑定到配置；模块的调度时间和冷却可在 `/ul reload` 后随配置更新。
 
-⁸ 订阅方仍需要能访问事件类。
-
-⁹ `language: auto` 时按玩家客户端语言显示；插件须随 JAR 提供消息目录，并调用 `UltiToolsAPI.reloadMessages(this)` 刷新覆盖内容。
+⁸ `language: auto` 时按玩家客户端语言显示；外部插件须随 JAR 提供消息目录，并调用 `UltiToolsAPI.reloadMessages(this)` 刷新覆盖内容；`/ul reload` 不会刷新。
 
 **[编写模块](#编写-ultitools-模块)** · **[在自己的插件中使用](#已有-paper-插件)**
 
