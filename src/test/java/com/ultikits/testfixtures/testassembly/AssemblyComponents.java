@@ -3,6 +3,7 @@ package com.ultikits.testfixtures.testassembly;
 import static com.ultikits.testfixtures.AssemblyFixtureSupport.EVENTS;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -30,15 +31,20 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 public final class AssemblyComponents {
     private AssemblyComponents() {}
 
+    public static List<Class<?>> moduleClasses() {
+        return List.of(AssemblyComponents.class, DefaultGreeting.class, DisabledGreeting.class,
+                AssemblyConfig.class, AssemblyService.class, AssemblyCommand.class);
+    }
+
     @Service
     public static class DefaultGreeting implements Greeting, CacheProbe {
+        @Autowired private TextEngine engine;
+        @PlayerCache private final Set<UUID> cachedPlayers = new HashSet<>();
+
         @Override
         public Set<UUID> cachedPlayers() {
             return cachedPlayers;
         }
-
-        @Autowired private TextEngine engine;
-        @PlayerCache private final Set<UUID> cachedPlayers = new HashSet<>();
 
         public DefaultGreeting() {
             EVENTS.add("construct greeting");

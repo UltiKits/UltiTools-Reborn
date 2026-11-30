@@ -301,11 +301,8 @@ class TestBeanReplacementBootTest {
 
     private static void writeModule(Path classes, Class<? extends UltiToolsPlugin> template) throws IOException {
         copyClass(classes, template);
-        copyClass(classes, AssemblyComponents.class);
-        for (Class<?> component : AssemblyComponents.class.getDeclaredClasses()) {
-            if (component != StandInGreeting.class) {
-                copyClass(classes, component);
-            }
+        for (Class<?> component : AssemblyComponents.moduleClasses()) {
+            copyClass(classes, component);
         }
         Files.writeString(classes.resolve("plugin.yml"), """
                 name: %s
