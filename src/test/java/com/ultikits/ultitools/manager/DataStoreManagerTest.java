@@ -923,14 +923,33 @@ class DataStoreManagerTest {
             java.nio.file.Path root = com.ultikits.ultitools.utils.CodeSourceLocations.directoryOf(OwnedEntity.class);
             assertThat(root).isDirectory();
             String pkg = OwnedEntity.class.getPackageName();
-            assertGenericRefusal(new DataScope.ExternalDirectory(root, "fixture.plugin"), UnownedEntity.class);
-            assertGenericRefusal(new DataScope.ExternalDirectory(otherRoot, "fixture.plugin"), OwnedEntity.class);
-            assertGenericRefusal(new DataScope.ExternalDirectory(root, ""), OwnedEntity.class);
-            assertGenericRefusal(new DataScope.ExternalDirectory(root, pkg), OwnedEntity.class);
-            assertGenericRefusal(new DataScope.ExternalDirectory(root, "com.ultikits"), OwnedEntity.class);
+            assertGenericRefusal(DataScope.DirectoryScan.forExternal(root, "fixture.plugin"), UnownedEntity.class);
+            assertGenericRefusal(DataScope.DirectoryScan.forExternal(otherRoot, "fixture.plugin"), OwnedEntity.class);
+            assertGenericRefusal(DataScope.DirectoryScan.forExternal(root, ""), OwnedEntity.class);
+            assertGenericRefusal(DataScope.DirectoryScan.forExternal(root, pkg), OwnedEntity.class);
+            assertGenericRefusal(DataScope.DirectoryScan.forExternal(root, "com.ultikits"), OwnedEntity.class);
         }
 
-        private void assertGenericRefusal(DataScope.ExternalDirectory directory, Class<?> entity) {
+        @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
+        void moduleDirectoryChecksAllPackagesAndRequiresATable() {
+            var root = com.ultikits.ultitools.utils.CodeSourceLocations.directoryOf(OwnedEntity.class);
+            String pkg = OwnedEntity.class.getPackageName();
+            assertGenericRefusal(DataScope.DirectoryScan.forModule(root, "other", pkg), OwnedEntity.class);
+            assertGenericRefusal(DataScope.DirectoryScan.forModule(root, "other", "com.ultikits"), OwnedEntity.class);
+            assertGenericRefusal(DataScope.DirectoryScan.forModule(root, "other", ""), OwnedEntity.class);
+            assertGenericRefusal(DataScope.DirectoryScan.forModule(root, "other"), UnownedEntity.class);
+        }
+
+        @Test
+        void similarPackagePrefixIsOutsideTheModuleScan() {
+            var root = com.ultikits.ultitools.utils.CodeSourceLocations.directoryOf(OwnedEntity.class);
+            var directory = DataScope.DirectoryScan.forModule(root, "com.ultikits.ultitools.man");
+            var scope = new DataScope("Requester", new File("."), Set.of(), directory);
+            assertThat(scope.refusalFor(OwnedEntity.class)).hasMessageContaining("@UltiToolsModule(additionalEntities");
+        }
+
+        private void assertGenericRefusal(DataScope.DirectoryScan directory, Class<?> entity) {
             DataScope scope = new DataScope("Requester", new File("."), Set.of(), directory);
             assertThat(scope.refusalFor(entity)).hasMessage("Entity " + entity.getName()
                     + " is not registered to 'Requester' -- use the owning module's exposed service or the EventBus instead.");
