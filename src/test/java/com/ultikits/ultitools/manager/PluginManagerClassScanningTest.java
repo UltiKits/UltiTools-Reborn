@@ -17,6 +17,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -419,6 +420,25 @@ class PluginManagerClassScanningTest {
         assertThat(scope.owns(EntityA.class)).isTrue();
         assertThat(scope.owns(EntityB.class)).isTrue();
         assertThat(scope.owns(UnrelatedEntity.class)).isFalse();
+    }
+
+    @Test
+    void directoryScanExcludesEntitiesResolvedFromAnotherRootInTheSamePackage() throws Exception {
+        Path root = tempDir.toPath();
+        for (Class<?> type : List.of(EntityA.class, EntityB.class)) {
+            String entry = type.getName().replace('.', '/') + ".class";
+            Path copy = root.resolve(entry);
+            Files.createDirectories(copy.getParent());
+            try (var bytes = type.getResourceAsStream("/" + entry)) {
+                Files.copy(bytes, copy);
+            }
+        }
+        // A resolves from root; B's duplicate delegates to test-classes. UnrelatedEntity is only there.
+        try (var loader = new ChildFirstClassLoader(new URL[]{root.toUri().toURL()},
+                getClass().getClassLoader(), EntityA.class.getName())) {
+            assertThat(PluginManager.scanExternalEntityDirectory(root, loader, "directory-fixture"))
+                    .containsExactly(loader.loadClass(EntityA.class.getName()));
+        }
     }
 
     @Test

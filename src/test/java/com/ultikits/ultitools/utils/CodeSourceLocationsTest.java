@@ -56,6 +56,16 @@ class CodeSourceLocationsTest {
         assertThat(CodeSourceLocations.findOnSuperclassChain(generated)).isNull();
     }
 
+    @Test
+    void neverAttributesPaperApiToGeneratedPlugin() {
+        var source = new java.security.CodeSource(null, (java.security.cert.Certificate[]) null);
+        Class<?> generated = new ByteBuddy().subclass(org.bukkit.plugin.java.JavaPlugin.class).make()
+                .load(PluginClass.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION
+                        .with(new ProtectionDomain(source, null)))
+                .getLoaded();
+        assertThat(CodeSourceLocations.findOnSuperclassChain(generated)).isNull();
+    }
+
     public static class PluginClass { }
 
     private File jarUnder(String folderName) throws IOException {

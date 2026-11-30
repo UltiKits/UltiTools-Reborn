@@ -16,8 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 
-import com.ultikits.ultitools.UltiTools;
-import com.ultikits.ultitools.api.UltiToolsAPI;
 
 import fixture.external.ExternalCommand;
 import fixture.external.ExternalEntry;
@@ -65,19 +63,8 @@ class ExternalPluginJarInProcessTest {
                 assertThat(boot.server().dispatchCommand(player, "kitexternal localized")).isTrue();
                 assertThat(player.nextComponentMessage())
                         .isEqualTo(Component.text("Hello from the bundled catalogue", NamedTextColor.GREEN));
-            }, () -> assertPersistsInOwnFolder(plugin));
+            }, () -> ExternalPluginInProcessTest.assertPersistsInOwnFolder(plugin));
         }
-    }
-
-    private static void assertPersistsInOwnFolder(ExternalFixturePlugin plugin) throws IOException {
-        var row = new ExternalEntry();
-        row.setId("entry-1");
-        row.setLabel("external data");
-        var operator = UltiToolsAPI.getDataOperator(plugin, ExternalEntry.class);
-        operator.insert(row);
-        assertThat(operator.getById(row.getId()).getLabel()).isEqualTo("external data");
-        assertThat(plugin.getDataFolder().toPath().resolve("data.db")).isRegularFile();
-        ExternalPluginInProcessTest.assertNoExternalData(UltiTools.getInstance().getDataFolder().toPath(), plugin.getName());
     }
 
     private static Path buildFixtureJar(Path jar) throws IOException {

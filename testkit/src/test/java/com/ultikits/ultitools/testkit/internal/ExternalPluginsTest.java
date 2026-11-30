@@ -20,10 +20,22 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 
+import fixture.external.ExternalEntry;
 import fixture.external.ExternalFixturePlugin;
 
 @Isolated
 class ExternalPluginsTest {
+    @Test
+    void acceptsExplicitEntityOnConnect(@TempDir Path root) throws Exception {
+        try (var boot = FrameworkBoot.start(root, List.of())) {
+            boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
+            var plugin = (ExternalFixturePlugin) boot.server().getPluginManager().getPlugin("KitExternalFixture");
+            UltiToolsAPI.disconnect(plugin);
+            UltiToolsAPI.connect(plugin, ExternalEntry.class);
+            ExternalPluginInProcessTest.assertPersistsInOwnFolder(plugin);
+        }
+    }
+
     @Test
     void disablesExternalPluginAndReleasesItsAdapterBeforeFrameworkShutdown(@TempDir Path root) {
         ExternalFixturePlugin plugin;

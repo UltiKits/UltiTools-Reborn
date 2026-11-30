@@ -57,7 +57,7 @@ public final class CatalogueLoader {
         if (location != null) {
             Path source = CodeSourceLocations.toFile(location).toPath();
             try {
-                if (!external && Files.isDirectory(source)) {
+                if (Files.isDirectory(source)) {
                     readDirectory(source.resolve("messages"), files, diagnostics);
                 } else {
                     readJar(source, files, diagnostics, external);
@@ -71,7 +71,7 @@ public final class CatalogueLoader {
         return new Loaded(catalogue, diagnostics, files);
     }
 
-    /** Metadata is present only when the external plugin's own JAR has a recognized locale file. */
+    /** Metadata is present only when the external plugin's own code source has a recognized locale file. */
     record ExternalSource(@Nullable String sourceLanguage) { }
 
     @Nullable ExternalSource inspectExternal(@Nullable URL location) throws IOException {
@@ -79,6 +79,9 @@ public final class CatalogueLoader {
             return null;
         }
         Path path = CodeSourceLocations.toFile(location).toPath();
+        if (Files.isDirectory(path)) {
+            return inspectExternalDirectory(path);
+        }
         if (!Files.isRegularFile(path)) {
             return null;
         }
@@ -88,12 +91,38 @@ public final class CatalogueLoader {
         }
     }
 
+    private static @Nullable ExternalSource inspectExternalDirectory(Path root) throws IOException {
+        Path messages = root.resolve("messages");
+        if (!Files.isDirectory(messages)) {
+            return null;
+        }
+        try (var entries = Files.list(messages)) {
+            if (entries.filter(Files::isRegularFile).map(p -> p.getFileName().toString())
+                    .noneMatch(CatalogueLoader::isRecognizedCatalogue)) {
+                return null;
+            }
+        }
+        Path descriptor = root.resolve("paper-plugin.yml");
+        if (!Files.isRegularFile(descriptor)) {
+            descriptor = root.resolve("plugin.yml");
+        }
+        if (!Files.isRegularFile(descriptor)) {
+            return new ExternalSource(null);
+        }
+        try (var reader = Files.newBufferedReader(descriptor)) {
+            return new ExternalSource(YamlConfiguration.loadConfiguration(reader).getString("source-language"));
+        }
+    }
+
     private static boolean isExternalCatalogue(JarEntry entry) {
         String name = entry.getName();
         if (entry.isDirectory() || !name.startsWith("messages/")) {
             return false;
         }
-        String file = name.substring("messages/".length());
+        return isRecognizedCatalogue(name.substring("messages/".length()));
+    }
+
+    private static boolean isRecognizedCatalogue(String file) {
         return LANGUAGE_FILE.matcher(file).matches() && catalogueLocale(file).isPresent();
     }
 

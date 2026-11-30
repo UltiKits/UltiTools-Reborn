@@ -1,2 +1,4 @@
 greet:
   hello: "<green>Hello, <player>!</green>"
+external:
+  greeting: "<green>Hello from the bundled catalogue</green>"

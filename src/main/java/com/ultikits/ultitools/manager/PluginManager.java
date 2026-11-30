@@ -19,6 +19,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -2130,7 +2132,7 @@ public class PluginManager {
      * Whether {@code missingClassName} is physically present in any currently installed AND
      * enabled plugin's own jar -- i.e. whether the type a {@link LinkageError} named as missing is,
      * in fact, available somewhere on this server right now. Reads each candidate plugin's own jar
-     * entries directly via {@link #resolveOwnJarFile(Class)} rather than attempting to load the
+     * entries directly via the nearest plugin code source rather than attempting to load the
      * class through that plugin's own classloader, which would require assuming a specific
      * cross-plugin classloader delegation topology this check has no need to depend on.
      *
@@ -2143,7 +2145,7 @@ public class PluginManager {
             if (plugin == null || !plugin.isEnabled()) {
                 continue;
             }
-            File jarFile = resolveOwnJarFile(plugin.getClass());
+            File jarFile = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(plugin.getClass()));
             if (jarFile == null) {
                 continue;
             }
@@ -2251,15 +2253,43 @@ public class PluginManager {
             ClassLoader owner) {
         Set<Class<?>> entities = new HashSet<>();
         Class<?> declaringClass = adapter.getJavaPlugin().getClass();
-        File jarFile = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(declaringClass));
+        URL source = CodeSourceLocations.findOnSuperclassChain(declaringClass);
+        File jarFile = resolveJarFile(source);
         if (jarFile != null) {
             entities.addAll(scanEntitiesInJar(jarFile, owner));
+        } else if (source != null && "file".equals(source.getProtocol())) {
+            Path root = CodeSourceLocations.toFile(source).toPath();
+            if (Files.isDirectory(root)) {
+                entities.addAll(scanExternalEntityDirectory(root, owner, adapter.getPluginName()));
+            }
         }
         if (additionalEntities != null) {
             for (Class<?> entity : additionalEntities) {
                 validateAdditionalEntity(adapter.getPluginName(), declaringClass, jarFile, entity);
                 entities.add(entity);
             }
+        }
+        return entities;
+    }
+
+    /** Enumerates only this plugin's output directory, never other roots visible to its loader. */
+    static Set<Class<?>> scanExternalEntityDirectory(Path root, ClassLoader owner, String pluginName) {
+        Set<Class<?>> entities = new HashSet<>();
+        try (var paths = Files.walk(root)) {
+            paths.filter(Files::isRegularFile).map(root::relativize)
+                    .filter(path -> !path.startsWith("META-INF"))
+                    .map(Path::toString).filter(name -> name.endsWith(".class") && !name.endsWith("module-info.class"))
+                    .map(name -> name.substring(0, name.length() - ".class".length()).replace(File.separatorChar, '.'))
+                    .map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
+                    .filter(type -> {
+                        var source = type.getProtectionDomain().getCodeSource();
+                        return source != null && source.getLocation() != null
+                                && root.equals(CodeSourceLocations.toFile(source.getLocation()).toPath());
+                    }).forEach(entities::add);
+        } catch (IOException | RuntimeException failure) {
+            Bukkit.getLogger().log(Level.SEVERE, "Failed to scan entity directory for " + pluginName, failure);
+        } finally {
+            ModuleScanDiagnostics.emitSummary(pluginName);
         }
         return entities;
     }

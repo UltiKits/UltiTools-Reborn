@@ -4,6 +4,7 @@ import java.io.File;
 import java.net.URISyntaxException;
 import java.net.URL;
 
+import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -26,13 +27,13 @@ public final class CodeSourceLocations {
      * Finds the first usable code location from the runtime class through its superclasses.
      * A normal Paper plugin has its own location, so its JAR remains the result without
      * visiting any superclass. A generated subclass may have no CodeSource or a CodeSource
-     * without a location; both allow the search to continue.
+     * without a location; both allow the search to continue, stopping before the Paper API.
      *
      * @param runtimeClass the plugin's runtime class
      * @return the nearest non-null code location, or null if none exists
      */
     public static @Nullable URL findOnSuperclassChain(Class<?> runtimeClass) {
-        for (Class<?> type = runtimeClass; type != null; type = type.getSuperclass()) {
+        for (Class<?> type = runtimeClass; type != null && type != JavaPlugin.class; type = type.getSuperclass()) {
             var source = type.getProtectionDomain().getCodeSource();
             if (source != null && source.getLocation() != null) {
                 return source.getLocation();
