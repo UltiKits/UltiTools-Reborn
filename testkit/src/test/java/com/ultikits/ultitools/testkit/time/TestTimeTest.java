@@ -71,5 +71,6 @@ class TestTimeTest {
 
     @Scheduled(delay = 20, period = 20, async = true)
     void wallClockOnly() {
+        // Supplies the annotation to the test; the method is never registered or invoked.
     }
 }
