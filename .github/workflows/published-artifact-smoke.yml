@@ -31,10 +31,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # The SHA identifies the example on main, not a publication or the source of the JARs.
-      # Snapshot Publish may publish nothing. Central can be newer than the example, or older
-      # if the example's publish is pending or a manual run selects an older release.
-      # Compare timestamps and wait for pending publishes before diagnosing a product fault.
+      # The SHA identifies the example at the latest commit on main when this run was triggered.
+      # Snapshot Publish may publish nothing. The JARs can be newer, or older if the example's
+      # publish is pending or a manual run selects an older release. On failure, wait for pending
+      # publishes and compare the example commit with the downloaded versions, timestamps and,
+      # if known, their source commits before treating the failure as a product fault.
       - name: Select version
         id: version
         env:

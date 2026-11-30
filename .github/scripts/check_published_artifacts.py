@@ -17,8 +17,8 @@ def check(repo, artifact, version):
         markup = data.replace(b'\x00', b'')
         if b'<!DOCTYPE' in markup or b'<!ENTITY' in markup:
             raise element_tree.ParseError(f'{artifact}: DOCTYPE and ENTITY declarations are not snapshot metadata')
-        # Downloaded metadata reaches the parser only after declarations have been refused.
-        parser = element_tree.XMLParser()  # nosemgrep
+        # DOCTYPE and ENTITY declarations in downloaded metadata are refused before parsing.
+        parser = element_tree.XMLParser()  # nosemgrep: python_xml_rule-element
         parser.feed(data)
         metadata = parser.close()
         for name, expected in [('groupId', 'com.ultikits'), ('artifactId', artifact), ('version', version)]:
