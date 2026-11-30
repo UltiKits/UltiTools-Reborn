@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mockStatic;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -37,12 +39,15 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
+import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.IPlugin;
+import com.ultikits.ultitools.utils.ClassLoaderUtils;
 
 /**
  * PluginManager module main-class scanning tests.
@@ -54,9 +59,8 @@ class PluginManagerClassScanningTest {
     @RegisterExtension
     final FrameworkMessagesExtension frameworkMessages = new FrameworkMessagesExtension("zh");
 
-    /** The duplicate-copy warning's catalogue key (UltiTools-Dev-Doc#96); its English text is in en.json. */
     private static final String DUPLICATE_MAIN_CLASS =
-            "以下 JAR 文件都声明了同一个模块主类 %s：%s。该模块的类只从 %s 加载，其余副本不会加载；请只保留其中一个。";
+            "以下 JAR 文件都声明了同一个模块主类 %s：%s。该模块的类只从 %s 加载，其余副本不会加载。";
 
     @TempDir
     File tempDir;
@@ -155,11 +159,10 @@ class PluginManagerClassScanningTest {
         }
 
         assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
-        assertThat(bukkitLogs).anyMatch(record ->
-                Level.SEVERE.equals(record.getLevel())
-                        && record.getMessage() != null
-                        && record.getMessage().contains(pluginJar.getName())
-                        && record.getMessage().contains("main:"));
+        assertThat(logsNaming(Level.SEVERE, pluginJar.getName())).singleElement().satisfies(record -> {
+            assertThat(record.getThrown()).isNull();
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING, pluginJar.getName(), "main:", "plugin.yml");
+        });
     }
 
     @Test
@@ -168,24 +171,32 @@ class PluginManagerClassScanningTest {
         File pluginJar = createJar("no-plugin-yml.jar", ConcretePlugin.class);
 
         assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
-        assertThat(bukkitLogs).anyMatch(record ->
-                Level.SEVERE.equals(record.getLevel())
-                        && record.getMessage() != null
-                        && record.getMessage().contains(pluginJar.getName()));
+        assertThat(logsNaming(Level.SEVERE, pluginJar.getName())).singleElement().satisfies(record -> {
+            assertThat(record.getThrown()).isNull();
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING, pluginJar.getName(), "plugin.yml");
+        });
     }
 
     @Test
     @DisplayName("plan 17-30: 声明的 main: 类加载失败时应明确拒绝加载，而不是静默跳过")
     void shouldRefuseWhenDeclaredMainClassFailsToLoad() throws Exception {
-        String brokenMainClassName = "com.ultikits.ultitools.manager.BrokenMainClass";
-        File pluginJar = createModuleJar("broken-main-plugin.jar", brokenMainClassName, brokenMainClassName);
+        String brokenMainClassName = "fixture.discovery.BrokenMainClass";
+        File pluginJar = createModuleJar("broken-main-plugin.jar", brokenMainClassName);
 
-        assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
-        assertThat(bukkitLogs).anyMatch(record ->
-                Level.SEVERE.equals(record.getLevel())
-                        && record.getMessage() != null
-                        && record.getMessage().contains(pluginJar.getName())
-                        && record.getMessage().contains(brokenMainClassName));
+        try (ModuleClassLoader loader = ModuleClassLoader.create(
+                new URL[]{pluginJar.toURI().toURL()}, getClass().getClassLoader())) {
+            injectUltiToolsClassLoader(loader);
+            assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
+            assertThat(logsNaming(Level.SEVERE, pluginJar.getName())).singleElement().satisfies(record -> {
+                assertThat(record.getThrown()).isExactlyInstanceOf(ClassNotFoundException.class)
+                        .hasCauseInstanceOf(ClassNotFoundException.class);
+                assertDiagnostic(record.getMessage(), ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
+                        pluginJar.getName(), brokenMainClassName);
+                assertThat(record.getMessage()).doesNotContain("ULTI-6019");
+            });
+        } finally {
+            injectUltiToolsClassLoader(null);
+        }
     }
 
     @Test
@@ -195,11 +206,11 @@ class PluginManagerClassScanningTest {
                 "not-a-plugin.jar", PlainPlugin.class.getName(), PlainPlugin.class);
 
         assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
-        assertThat(bukkitLogs).anyMatch(record ->
-                Level.SEVERE.equals(record.getLevel())
-                        && record.getMessage() != null
-                        && record.getMessage().contains(pluginJar.getName())
-                        && record.getMessage().contains("UltiToolsPlugin"));
+        assertThat(logsNaming(Level.SEVERE, pluginJar.getName())).singleElement().satisfies(record -> {
+            assertThat(record.getThrown()).isNull();
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_MAIN_TYPE_INVALID,
+                    pluginJar.getName(), PlainPlugin.class.getName(), "UltiToolsPlugin");
+        });
     }
 
     @Test
@@ -209,11 +220,11 @@ class PluginManagerClassScanningTest {
         File pluginJar = createModuleJar("invalid-main-name-plugin.jar", invalidMainClassName);
 
         assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
-        assertThat(bukkitLogs).anyMatch(record ->
-                Level.WARNING.equals(record.getLevel())
-                        && record.getMessage() != null
-                        && record.getMessage().contains(pluginJar.getName())
-                        && record.getMessage().contains(invalidMainClassName));
+        assertThat(logsNaming(Level.WARNING, pluginJar.getName())).singleElement().satisfies(record -> {
+            assertThat(record.getThrown()).isNull();
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                    pluginJar.getName(), invalidMainClassName);
+        });
     }
 
     @Test
@@ -258,12 +269,11 @@ class PluginManagerClassScanningTest {
             assertThat(invokeLoadPluginMainClass(brokenJar))
                     .as("a main: borrowed from a different module's jar must be refused")
                     .isNull();
-            assertThat(bukkitLogs).anyMatch(record ->
-                    Level.SEVERE.equals(record.getLevel())
-                            && record.getMessage() != null
-                            && record.getMessage().contains(brokenJar.getName())
-                            && record.getMessage().contains(ConcretePlugin.class.getName())
-                            && record.getMessage().contains(legitimateJar.getName()));
+            assertThat(logsNaming(Level.SEVERE, brokenJar.getName())).singleElement().satisfies(record -> {
+                assertThat(record.getThrown()).isNull();
+                assertDiagnostic(record.getMessage(), ErrorCode.MODULE_MAIN_CLASS_FOREIGN,
+                        brokenJar.getName(), ConcretePlugin.class.getName(), legitimateJar.getName());
+            });
         } finally {
             injectUltiToolsClassLoader(null);
             sharedModuleLoader.close();
@@ -318,10 +328,8 @@ class PluginManagerClassScanningTest {
 
         assertThat(logsNaming(Level.WARNING, "A.jar", "B.jar"))
                 .as("exactly one warning names both copies")
-                .hasSize(1)
-                .first()
-                .extracting(LogRecord::getMessage)
-                .isEqualTo("[UltiTools-API] " + String.format(DUPLICATE_MAIN_CLASS, main, "A.jar, B.jar", "A.jar"));
+                .singleElement().satisfies(record -> assertDiagnostic(record.getMessage(), ErrorCode.MODULE_DUPLICATE_COPY,
+                        String.format(DUPLICATE_MAIN_CLASS, main, "A.jar, B.jar", "A.jar")));
         assertThat(logsNaming(Level.SEVERE, "B.jar")).as("no second report of the same copy").isEmpty();
         assertThat(pluginManager.getModuleJarIndex().jarsDeclaring(main)).containsExactly(a, b);
         assertThat(pluginManager.getModuleJarIndex().supplierOf(main)).isEqualTo(a);
@@ -404,6 +412,66 @@ class PluginManagerClassScanningTest {
 
         assertThat(invokeLoadPluginMainClass(badJar)).isNull();
         assertThat(invokeLoadPluginMainClass(validJar)).isEqualTo(ConcretePlugin.class);
+        assertThat(logsNaming(Level.SEVERE, badJar.getName())).singleElement().satisfies(record ->
+                assertDiagnostic(record.getMessage(), ErrorCode.MODULE_JAR_INVALID, badJar.getName()));
+    }
+
+    @Test
+    void mainLinkageMismatchRetainsTheJvmCauseAndUsesItsOwnCode() throws Exception {
+        String main = ConcretePlugin.class.getName();
+        File jar = createModuleJar("mismatched-module.jar", main);
+        NoSuchMethodError failure = new NoSuchMethodError("com.ultikits.ultitools.UltiTools.oldMethod()");
+        try (var classes = mockStatic(ClassLoaderUtils.class)) {
+            classes.when(() -> ClassLoaderUtils.loadClass(main)).thenThrow(failure);
+            assertThat(invokeLoadPluginMainClass(jar)).isNull();
+        }
+        assertThat(logsNaming(Level.SEVERE, jar.getName())).singleElement().satisfies(record -> {
+            assertThat(record.getThrown()).isNull();
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_API_LINKAGE_MISMATCH,
+                    jar.getName(), main, "api-version 700", failure.getMessage());
+        });
+    }
+
+    @Test
+    void mainFailurePreservesTheSpecificMissingDependencyCode() throws Exception {
+        String main = ConcretePlugin.class.getName();
+        String missingType = "fixture.runtime.MissingDependency";
+        File jar = createModuleJar("missing-dependency.jar", main);
+        try (var loader = ModuleClassLoader.create(new URL[0], getClass().getClassLoader());
+                var classes = mockStatic(ClassLoaderUtils.class)) {
+            ClassNotFoundException missing = assertThrows(ClassNotFoundException.class, () -> loader.loadClass(missingType));
+            NoClassDefFoundError failure = new NoClassDefFoundError(missingType.replace('.', '/'));
+            failure.initCause(missing);
+            classes.when(() -> ClassLoaderUtils.loadClass(main)).thenThrow(failure);
+            assertThat(invokeLoadPluginMainClass(jar)).isNull();
+            assertThat(logsNaming(Level.SEVERE, jar.getName())).singleElement().satisfies(record -> {
+                assertThat(record.getThrown()).isSameAs(failure);
+                assertDiagnostic(record.getMessage(), ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE, jar.getName(), main, missingType);
+            });
+        }
+    }
+
+    @Test
+    void unreadableEntityArchiveIsReportedWithTheOriginalIoFailure() throws Throwable {
+        File jar = new File(tempDir, "dirty-entity-archive.jar");
+        Files.writeString(jar.toPath(), "not an archive");
+
+        assertThat(invokeScanEntitiesInJar(jar)).isEmpty();
+        assertThat(logsNaming(Level.SEVERE, jar.getName())).singleElement().satisfies(record -> {
+            assertThat(record.getThrown()).isInstanceOf(IOException.class);
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED, jar.getName());
+        });
+    }
+
+    @Test
+    void malformedEntityEntryIsSkippedWithoutDroppingValidPeers() throws Throwable {
+        File jar = createJar("has-valid-entity.jar", "fixture.Invalid-Name", EntityA.class);
+
+        assertThat(invokeScanEntitiesInJar(jar)).containsExactly(EntityA.class);
+        assertThat(logsNaming(Level.WARNING, "fixture.Invalid-Name")).singleElement().satisfies(record -> {
+            assertThat(record.getThrown()).isNull();
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED, jar.getName(), "fixture.Invalid-Name");
+        });
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.File;
@@ -16,6 +17,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
@@ -24,6 +26,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -40,6 +43,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -49,12 +53,12 @@ import com.ultikits.ultitools.utils.TestHelper;
  * Each module goes through main-class loading and the real entity-scan loop. A missing
  * superclass supplies observable FINE and SEVERE records without the removed audit.
  */
-@DisplayName("Module scans are quiet on a clean start and never print internal codes (#557)")
+@DisplayName("Module scans are quiet on a clean start and use only documented diagnostic codes (#557)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
 class ModuleScanQuietStartTest {
 
-    private static final Pattern INTERNAL_CODE = Pattern.compile("[A-Z]{2,}-[0-9]+");
+    private static final Pattern CODE_TOKEN = Pattern.compile("[A-Z]{2,}-[0-9]+");
 
     @TempDir
     File tempDir;
@@ -139,8 +143,8 @@ class ModuleScanQuietStartTest {
     }
 
     @Test
-    @DisplayName("no record text carries an internal requirement code")
-    void noRecordCarriesAnInternalCode() throws Throwable {
+    @DisplayName("a broken class produces one documented diagnostic and no internal requirement code")
+    void onlyThePublicErrorCodeAppearsOnABrokenScan() throws Throwable {
         startUp(createModuleJar("clean-code.jar", CleanPlugin.class));
         File brokenJar = createModuleJar("broken-code.jar", CleanPlugin.class, BrokenScannedClass.class);
         Field field = UltiTools.class.getDeclaredField("ultiToolsClassLoader");
@@ -177,13 +181,21 @@ class ModuleScanQuietStartTest {
 
         List<LogRecord> records = snapshot();
         assertThat(records).as("control: the capture saw real scan diagnostics")
-                .anyMatch(r -> r.getLevel().equals(Level.FINE) && r.getThrown() instanceof NoClassDefFoundError)
-                .anyMatch(r -> r.getLevel().equals(Level.SEVERE) && r.getMessage().contains("broken-code.jar"));
-        List<String> offending = records.stream()
+                .anyMatch(r -> r.getLevel().equals(Level.FINE) && r.getThrown() instanceof NoClassDefFoundError);
+        assertThat(atInfoOrAbove()).singleElement().satisfies(summary -> {
+            assertThat(summary.getLevel()).isEqualTo(Level.SEVERE);
+            assertThat(summary.getThrown()).isNull();
+            assertDiagnostic(summary.getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED,
+                    "broken-code.jar", BrokenScannedClass.class.getName());
+        });
+        List<String> codes = records.stream()
                 .map(LogRecord::getMessage)
-                .filter(m -> m != null && INTERNAL_CODE.matcher(m).find())
-                .collect(Collectors.toList());
-        assertThat(offending).isEmpty();
+                .filter(Objects::nonNull)
+                .flatMap(message -> CODE_TOKEN.matcher(message).results())
+                .map(MatchResult::group)
+                .toList();
+        // Only the documented error code in the heading and its documentation path are allowed.
+        assertThat(codes).containsExactly("ULTI-6017", "ULTI-6017");
     }
 
     @ParameterizedTest
@@ -203,9 +215,8 @@ class ModuleScanQuietStartTest {
 
         assertThat(atInfoOrAbove()).hasSize(1);
         assertThat(atInfoOrAbove().get(0).getLevel()).isEqualTo(Level.WARNING);
-        assertThat(atInfoOrAbove().get(0).getMessage()).contains("Security violation during entity scan")
-                .contains(entry.replace('/', '.').replace(".class", ""))
-                .contains("Invalid class name format");
+        assertDiagnostic(atInfoOrAbove().get(0).getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED,
+                "metadata.jar", entry.replace('/', '.').replace(".class", ""), "Invalid class name format");
     }
 
     private List<LogRecord> snapshot() {

@@ -42,7 +42,7 @@ class BootstrapLoggingTest {
             assertThat(bootstrap.result().bootstrapFailures()).hasSize(1);
             verify(paper).info(eq("[UltiTools] Bootstrap: processed pending module changes; 2 module JAR(s) on the module class path; "
                     + "2 module bootstrap(s) ran, 1 failed."), isNull(Throwable.class));
-            verify(paper).error(startsWith("[UltiTools] Module 'bad.jar' failed in its bootstrap phase"),
+            verify(paper).error(startsWith("[ULTI-6013] What happened: Module 'bad.jar' failed in its bootstrap phase"),
                     any(NoClassDefFoundError.class));
             ModuleBootstrapContext module = (ModuleBootstrapContext) loader.loadClass("fixture.Good").getField("context").get(null);
             IllegalArgumentException failure = new IllegalArgumentException("module log cause");

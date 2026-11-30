@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.manager.PluginManagerTest.assertDiagnostic;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.Method;
@@ -20,6 +22,8 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.PluginDependency;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
  * Caller-side coverage for {@code PluginManager.sortPluginsByDependencies} (SILENT-08): a
@@ -225,8 +229,8 @@ class PluginManagerDependencyOrderTest {
         assertThat(result).containsExactly(OrderPluginA.class);
         assertThat(severeMessagesInOrder()).containsExactly(
             "[UltiTools-API] A required plugin dependency is missing.",
-            "[UltiTools-API] Plugin 'OrderModuleWithMissingDep' requires dependency "
-                + "'OrderMissingModule' which is not available",
+            new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+                    "Plugin 'OrderModuleWithMissingDep' requires dependency 'OrderMissingModule' which is not available").render(),
             "[UltiTools-API] The declaring module and its dependents are excluded from this "
                 + "load; every other module still loads. Set "
                 + "-Dultitools.useLegacyPluginLoading=true to restore the old unsorted load "
@@ -249,10 +253,11 @@ class PluginManagerDependencyOrderTest {
         assertThat(result).containsExactly(OrderPluginA.class);
         assertThat(severeMessagesInOrder()).containsExactly(
             "[UltiTools-API] A required plugin dependency is missing.",
-            "[UltiTools-API] Plugin 'OrderModuleWithMissingDep' requires dependency "
-                + "'OrderMissingModule' which is not available. Circular dependency detected "
-                + "among plugins: [OrderCircularA, OrderCircularB]",
-            "[UltiTools-API] Circular dependency detected among plugins.",
+            new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+                    "Plugin 'OrderModuleWithMissingDep' requires dependency 'OrderMissingModule' which is not available. "
+                            + "Circular dependency detected among plugins: [OrderCircularA, OrderCircularB]").render(),
+            new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY,
+                    "Circular dependency detected among plugins: OrderCircularA -> OrderCircularB -> OrderCircularA.").render(),
             "[UltiTools-API]   Loop: OrderCircularA -> OrderCircularB -> OrderCircularA",
             "[UltiTools-API]   Please have the author of 'OrderCircularA' fix the circular "
                 + "dependency.",
@@ -281,7 +286,7 @@ class PluginManagerDependencyOrderTest {
             assertThat(result).containsExactlyElementsOf(input);
             String severe = allSevereMessagesJoined();
             assertThat(severe).doesNotContain("Circular dependency detected");
-            assertThat(severe).contains("ultitools.useLegacyPluginLoading");
+            assertDiagnostic(severe, ErrorCode.MODULE_LEGACY_LOAD_ORDER_ACTIVE, "ultitools.useLegacyPluginLoading");
         } finally {
             System.clearProperty("ultitools.useLegacyPluginLoading");
         }
