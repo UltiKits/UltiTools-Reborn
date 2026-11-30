@@ -8,6 +8,9 @@ public final class FixturePlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         UltiToolsAPI.connect(this);
+        FixtureRow row = new FixtureRow();
+        row.setId(FixtureRow.EXAMPLE_ID);
+        UltiToolsAPI.getDataOperator(this, FixtureRow.class).insert(row);
     }
 
     @Override

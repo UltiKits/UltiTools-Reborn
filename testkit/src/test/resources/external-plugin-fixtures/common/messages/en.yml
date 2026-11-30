@@ -1,0 +1,2 @@
+fixture:
+  greeting: 'Hello from the external plugin catalogue!'

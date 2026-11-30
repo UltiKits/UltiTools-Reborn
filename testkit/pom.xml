@@ -214,10 +214,12 @@
                                 <jar destfile="${externalPluginFixtures}/bukkit.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/bukkit" includes="plugin.yml"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/common" includes="messages/en.yml"/>
                                 </jar>
                                 <jar destfile="${externalPluginFixtures}/paper.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
                                     <fileset dir="src/test/resources/external-plugin-fixtures/paper" includes="paper-plugin.yml"/>
+                                    <fileset dir="src/test/resources/external-plugin-fixtures/common" includes="messages/en.yml"/>
                                 </jar>
                                 <jar destfile="${externalPluginFixtures}/missing-dependency.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>

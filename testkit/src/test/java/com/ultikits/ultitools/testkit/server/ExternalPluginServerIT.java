@@ -1,6 +1,14 @@
 package com.ultikits.ultitools.testkit.server;
 
+import example.externalplugin.FixtureRow;
 import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.Locale;
 
 import static com.ultikits.ultitools.testkit.server.UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -9,10 +17,43 @@ import static org.assertj.core.api.Assertions.assertThat;
 @UltiToolsServerTest(projectKind = EXTERNAL_PLUGIN)
 @SuppressWarnings("PMD.ClassNamingConventions") // Failsafe selects integration tests by the IT suffix
 class ExternalPluginServerIT {
+    private static final String PLUGIN_NAME = "TestKitExternalFixture";
+
     @Test
-    void externalPluginConnectsAndItsAnnotationCommandReplies(RealServer server) {
+    void externalPluginConnectsRepliesAndKeepsItsFilesInItsOwnFolder(RealServer server)
+            throws IOException, SQLException {
         server.assertExternalPluginConnected();
         assertThat(server.console("testkitexternalfixture hello")).isEqualTo("Hello from the external plugin fixture!");
+
+        Path plugins = server.directory().resolve("plugins");
+        assertNoExternalPluginFiles(plugins.resolve("UltiTools"));
+        Path pluginFolder = plugins.resolve(PLUGIN_NAME);
+        assertPersistedFixtureRow(pluginFolder.resolve("data.db"));
+        assertThat(pluginFolder.resolve("messages/reference/en.yml"))
+                .isRegularFile().content().contains("Hello from the external plugin catalogue!");
         server.assertNoErrors();
+    }
+
+    private static void assertNoExternalPluginFiles(Path frameworkFolder) throws IOException {
+        String pluginName = PLUGIN_NAME.toLowerCase(Locale.ROOT);
+        try (var paths = Files.walk(frameworkFolder)) {
+            var matches = paths.filter(path -> {
+                String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+                return name.equals(pluginName) || name.startsWith(pluginName + ".");
+            }).toList();
+            assertThat(matches).as("external plugin files in %s", frameworkFolder).isEmpty();
+        }
+    }
+
+    private static void assertPersistedFixtureRow(Path database) throws SQLException {
+        assertThat(database).isRegularFile();
+        // Read the actual file without allowing JDBC to create one if the path is wrong.
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + database.toUri() + "?mode=ro");
+             var statement = connection.prepareStatement("SELECT id FROM external_fixture_rows");
+             var rows = statement.executeQuery()) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString("id")).isEqualTo(FixtureRow.EXAMPLE_ID);
+            assertThat(rows.next()).isFalse();
+        }
     }
 }
