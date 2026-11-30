@@ -777,11 +777,8 @@ public class PluginManager {
      * @param thrown     the throwable caught at the registration boundary
      */
     static void logPluginInitializationFailure(String moduleName, Throwable thrown) {
-        Bukkit.getLogger().log(
-                Level.WARNING,
-                Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown).render(),
-                thrown
-        );
+        Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown)
+                .log(Bukkit.getLogger(), Level.WARNING, thrown);
     }
 
     /**
@@ -1279,10 +1276,11 @@ public class PluginManager {
         } catch (RuntimeException e) {
             Diagnostic specific = Diagnostic.findIn(e).orElse(null);
             ErrorCode code = specific == null ? ErrorCode.CONFIG_ERROR : specific.code();
-            String detail = specific == null ? e.getMessage() : specific.whatHappened();
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(code, plugin.getPluginName() + ": "
+            String detail = specific == null ? Diagnostic.descriptionOf(e) : specific.whatHappened();
+            new Diagnostic(code, plugin.getPluginName() + ": "
                     + FrameworkMessages.plain(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
-                            Arg.string("cause", String.valueOf(detail)))).render(), e);
+                            Arg.string("cause", String.valueOf(detail))))
+                    .log(Bukkit.getLogger(), Level.WARNING, e);
             String cause = detail == null ? e.getClass().getSimpleName() : detail;
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
                     Arg.string("cause", String.valueOf(cause))));
@@ -1762,9 +1760,9 @@ public class PluginManager {
                     "[UltiTools-API] Linkage failure behind the refusal of module '" + pluginJar.getName() + "'", e);
                 return null;
             }
-            Bukkit.getLogger().log(Level.SEVERE, Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
+            Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
                     "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
-                            + "' in plugin.yml, but it could not be loaded", e).render(), e);
+                            + "' in plugin.yml, but it could not be loaded", e).log(Bukkit.getLogger(), Level.SEVERE, e);
             return null;
         } catch (SecurityException e) {
             // Name-format validation or the classloader (for example, package sealing) can reject the class.
@@ -1974,9 +1972,9 @@ public class PluginManager {
                 resolveEntityClass(className, pluginJar.getName(), softDepend, owner).ifPresent(entities::add);
             }
         } catch (IOException | LinkageError | RuntimeException e) {
-            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
-                    "Failed to scan module JAR '" + pluginJar.getName() + "' for entities: " + e.getMessage())
-                    .render(), e);
+            new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
+                    "Failed to scan module JAR '" + pluginJar.getName() + "' for entities: " + Diagnostic.descriptionOf(e))
+                    .log(Bukkit.getLogger(), Level.SEVERE, e);
         } finally {
             // D-19: fires after the entity scan loop finishes, whether it completed normally or
             // the jar itself could not be read -- exactly once per call, naming pluginJar as the
@@ -2883,7 +2881,7 @@ public class PluginManager {
             }
             Diagnostic failure = Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
                     "Module '" + plugin.getPluginName() + "' failed during registration", e);
-            Bukkit.getLogger().log(Level.WARNING, failure.render(), e);
+            failure.log(Bukkit.getLogger(), Level.WARNING, e);
             Bukkit.getLogger().log(Level.WARNING, "Module '" + plugin.getPluginName()
                     + "' was not loaded; see the preceding registration diagnostic.");
             // WR-02 (#410): onPluginRegistered() may have already run pluginList.add(plugin)

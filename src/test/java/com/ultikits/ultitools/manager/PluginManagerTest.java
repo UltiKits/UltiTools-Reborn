@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -26,6 +27,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +47,7 @@ import org.mockito.MockedStatic;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ContextEntry;
+import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -711,6 +714,20 @@ class PluginManagerTest {
         }
     }
 
+    public static class RefusingPostConstructBean {
+        @PostConstruct
+        void start() {
+            throw new IllegalStateException("fixture callback failure");
+        }
+    }
+
+    public static class RefusingTypedPostConstructBean {
+        @PostConstruct
+        void start() {
+            throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, "fixture typed callback failure");
+        }
+    }
+
     @Nested
     @DisplayName("兼容性门禁时序测试")
     class CompatibilityGateOrderingTests {
@@ -875,6 +892,37 @@ class PluginManagerTest {
             assertDiagnostic(warnings(), ErrorCode.MODULE_API_LEVEL_TOO_HIGH, "FutureModule");
             verify(plugin, never()).setContext(any());
             verify(plugin, never()).registerSelf();
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void modulePostConstructFailureLogNamesCallbackAndPrintsGuidanceOnce(boolean typed) throws Exception {
+            UltiToolsPlugin plugin = modules("FixtureModule", "fixture.Module", "1.0.0", CURRENT_API_VERSION);
+            Class<?> beanType = typed ? RefusingTypedPostConstructBean.class : RefusingPostConstructBean.class;
+            String beanName = typed ? "refusingTypedPostConstructBean" : "refusingPostConstructBean";
+            ErrorCode code = typed ? ErrorCode.CONFIG_VALIDATION_FAILED : ErrorCode.BEAN_POST_CONSTRUCT_FAILED;
+            doAnswer(invocation -> {
+                SimpleContainer context = invocation.getArgument(0);
+                context.registerBean(beanType);
+                return null;
+            }).when(plugin).setContext(any());
+
+            assertThat(pluginManager.register(plugin)).isFalse();
+            verify(plugin, never()).registerSelf();
+            assertThat(bukkitLogs).filteredOn(record -> record.getLevel() == Level.WARNING
+                    && record.getMessage().contains("Cannot initialize plugin for FixtureModule"))
+                    .singleElement().satisfies(record -> {
+                        String method = beanType.getName() + "#start()";
+                        assertThat(record.getMessage().lines().findFirst().orElseThrow())
+                                .startsWith("[" + code.getFormattedCode() + "]")
+                                .contains("Failed to invoke @PostConstruct method `" + method + "` of bean '" + beanName + "'");
+                        assertThat(new SimpleFormatter().format(record)).containsOnlyOnce("How to fix:")
+                                .containsOnlyOnce("Where to read:")
+                                .contains(code.getFixText(), "at " + beanType.getName() + ".start(");
+                        assertThat(record.getThrown()).isInstanceOf(ContainerException.class);
+                        assertThat(record.getThrown().getCause()).isInstanceOf(InvocationTargetException.class)
+                                .hasRootCauseMessage(typed ? "fixture typed callback failure" : "fixture callback failure");
+                    });
         }
 
         @Test
