@@ -67,7 +67,11 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             send(sender, CommandKeys.ARGUMENT_ERROR, string("error", "Failed to parse '" + page + "' as Integer"));
             return;
         }
-        List<UltiToolsPlugin> installed = UltiTools.getInstance().getPluginManager().getPluginList();
+        UltiTools instance = UltiTools.getInstance();
+        if (instance == null) {
+            return;
+        }
+        List<UltiToolsPlugin> installed = instance.getPluginManager().getPluginList();
         List<PluginEntity> plugins = PluginInstallUtils.getPluginList(pageInt, 10);
         replyOnServerThread(() -> sendPluginList(sender, pageInt, installed, plugins));
     }
@@ -119,7 +123,10 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         if (Bukkit.isPrimaryThread()) {
             reply.run();
         } else {
-            Bukkit.getScheduler().runTask(UltiTools.getInstance(), reply);
+            UltiTools instance = UltiTools.getInstance();
+            if (instance != null) {
+                Bukkit.getScheduler().runTask(instance, reply);
+            }
         }
     }
 
@@ -421,15 +428,19 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     @CmdMapping(format = "update <plugin>")
     @RunAsync
     public void updatePlugin(@CmdSender CommandSender sender, @CmdParam("plugin") String pluginName) {
-        UpdateManager updateManager = UltiTools.getInstance().getUpdateManager();
+        UltiTools instance = UltiTools.getInstance();
+        if (instance == null) {
+            return;
+        }
+        UpdateManager updateManager = instance.getUpdateManager();
         if ("all".equalsIgnoreCase(pluginName)) {
             if (!sendPendingIfAny(sender, updateManager)) {
-                updateAllPlugins(sender);
+                updateAllPlugins(sender, updateManager);
             }
             return;
         }
         // A queued change can be refreshed without relying on the unfinished startup scan.
-        var journal = UltiTools.getInstance().getModuleFileTransactions();
+        var journal = instance.getModuleFileTransactions();
         String identify = journal == null ? null : journal.pendingIdentifyString(pluginName);
         if (identify == null && sendPendingIfAny(sender, updateManager)) {
             return;
@@ -452,8 +463,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         sendResult(sender, PluginInstallUtils.updateResult(pluginName, PluginInstallUtils.stageUpdate(identify, sender)));
     }
 
-    private void updateAllPlugins(CommandSender sender) {
-        UpdateManager updateManager = UltiTools.getInstance().getUpdateManager();
+    private void updateAllPlugins(CommandSender sender, UpdateManager updateManager) {
         if (updateManager == null || updateManager.getModuleUpdates().isEmpty()) {
             if (!sendIncompleteIfAny(sender, unconfirmedModules(updateManager))) {
                 send(sender, UpmKeys.CHECK_NONE);

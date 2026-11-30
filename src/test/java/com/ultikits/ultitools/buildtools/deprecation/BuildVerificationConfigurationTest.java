@@ -347,7 +347,7 @@ class BuildVerificationConfigurationTest {
                     "branches", java.util.Arrays.asList("main", "release/**")));
         }
         Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>) workflow.get("jobs");
-        assertThat(jobs).containsOnlyKeys("test", "release-tooling", "real-mysql", "testkit");
+        assertThat(jobs).containsOnlyKeys("test", "release-tooling", "real-mysql", "testkit", "demo-module");
         for (Map<String, Object> job : jobs.values()) {
             assertThat(job.get("permissions")).isEqualTo(java.util.Collections.singletonMap("contents", "read"));
             assertThat(job.get("runs-on")).isEqualTo("ubuntu-latest");
@@ -359,6 +359,12 @@ class BuildVerificationConfigurationTest {
                 ".github/scripts/check-testkit-version.sh --self-test".equals(step.get("run")))
                 .singleElement().satisfies(step -> assertThat(step).doesNotContainKeys("if", "continue-on-error"));
         assertThat(jobs.get("release-tooling").get("name")).isEqualTo("Release tooling regression suites");
+        assertThat(jobs.get("demo-module").get("name")).isEqualTo("Standalone demo module");
+        List<String> demoCalls = calls(workflowRuns("maven-ci.yml", "demo-module"));
+        String versionQuery = "-v)"; // calls() retains the closing parenthesis in $(mvn -v).
+        assertThat(demoCalls).hasSize(4).containsOnlyOnce(versionQuery);
+        assertThat(demoCalls).filteredOn(call -> !versionQuery.equals(call))
+                .allSatisfy(call -> assertThat(call).contains("-Dmaven.repo.local=\"$RUNNER_TEMP/m2\""));
         assertThat(jobs.get("testkit").get("name")).isEqualTo("Test kit build");
         assertThat(workflowRuns("maven-ci.yml", "testkit").split("\n"))
                 .contains(".github/scripts/check-testkit-version.sh --self-test");

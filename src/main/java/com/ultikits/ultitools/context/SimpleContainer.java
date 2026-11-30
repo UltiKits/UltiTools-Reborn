@@ -4,6 +4,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -12,11 +13,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Component;
 import com.ultikits.ultitools.annotations.ComponentScan;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
@@ -26,13 +30,16 @@ import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.aop.AopEligibility;
 import com.ultikits.ultitools.aop.ProxyFactory;
+import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Simple dependency injection container to replace Spring ApplicationContext.
@@ -86,9 +93,20 @@ public class SimpleContainer {
     // same class -- is reused rather than constructed again, and its @Bean methods run once.
     // Guarded by this container's monitor.
     private final Set<Object> assembledConfigurations = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    // Test-owned objects remain visible to dependency lookup, never to managed lifecycle work.
+    private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private SimpleContainer parent;
     private ClassLoader classLoader;
-    private boolean isStarted = false;
+    private volatile boolean isStarted;
+    // Guard registration and the claim on teardown, never bean callbacks or JVM hook removal.
+    private final Object shutdownHookLock = new Object();
+    private @Nullable Thread shutdownHook;
+    /** A callback may itself need the waiting thread, so no caller waits indefinitely for release. */
+    private static final long DEFAULT_CLOSE_WAIT_MILLIS = TimeUnit.SECONDS.toMillis(10);
+    private final long closeWaitMillis;
+    private record ActiveClose(Thread owner, CountDownLatch done) { }
+    private @Nullable ActiveClose activeClose;
+    private boolean closedForShutdownHooks;
     // The 07-21 D-19 diagnostic identifier for this container's own bean-creation phase --
     // independently keyed from ComponentScanner's basePackage-keyed summary. Set (for real) via
     // setDisplayName, wired from PluginManager.assemblePluginContainer.
@@ -104,9 +122,15 @@ public class SimpleContainer {
     }
 
     public SimpleContainer() {
+        this(DEFAULT_CLOSE_WAIT_MILLIS);
+    }
+
+    SimpleContainer(long closeWaitMillis) {
+        this.closeWaitMillis = closeWaitMillis;
     }
 
     public SimpleContainer(SimpleContainer parent) {
+        this();
         this.parent = parent;
     }
 
@@ -233,7 +257,10 @@ public class SimpleContainer {
      *         {@code @Autowired} dependency on it cannot be resolved (D-08)
      */
     public void registerSingleton(String name, Object instance) {
-        refuseIfAopAnnotated(instance);
+        boolean standIn = isTestStandIn(instance);
+        if (!standIn) {
+            refuseIfAopAnnotated(instance);
+        }
 
         // 07-fix: the memo describes ONE binding for this name. Re-binding the name makes it
         // stale, and getBean's fast-path answers from it before consulting any map, so a
@@ -243,13 +270,17 @@ public class SimpleContainer {
         unresolvableBeans.remove(name);
 
         Object bean = instance;
-        for (BeanPostProcessor processor : beanPostProcessors) {
-            bean = processor.postProcessBeforeInitialization(bean, name);
-        }
-        getAutowireCapableBeanFactory().autowireBean(bean);
-        invokePostConstructMethods(bean);
-        for (BeanPostProcessor processor : beanPostProcessors) {
-            bean = processor.postProcessAfterInitialization(bean, name);
+        // A @Bean factory can return a stand-in already bound to another name. It remains
+        // test-owned even when registered via the ordinary singleton path.
+        if (!standIn) {
+            for (BeanPostProcessor processor : beanPostProcessors) {
+                bean = processor.postProcessBeforeInitialization(bean, name);
+            }
+            getAutowireCapableBeanFactory().autowireBean(bean);
+            invokePostConstructMethods(name, bean);
+            for (BeanPostProcessor processor : beanPostProcessors) {
+                bean = processor.postProcessAfterInitialization(bean, name);
+            }
         }
 
         addSingleton(name, bean);
@@ -328,6 +359,35 @@ public class SimpleContainer {
      */
     public <T> void registerType(Class<T> type, T instance) {
         typeMappings.put(type, instance);
+    }
+
+    /** Checks for a pre-scan binding only when validating an in-process replacement. */
+    boolean hasBindingBeforeTestScan(Class<?> type, List<String> names) {
+        return typeMappings.containsKey(type) || typeSuppliers.containsKey(type)
+                || names.stream().anyMatch(name -> singletons.containsKey(name) || suppliers.containsKey(name));
+    }
+
+    /**
+     * Installs a validated, prebuilt stand-in before the in-process scan can create any beans.
+     * Only the test scanner calls this; ordinary registration and lifecycle order are unchanged.
+     * The caller owns the stand-in's initialization and cleanup.
+     */
+    void installTestReplacement(Class<?> type, List<String> names, Object standIn) {
+        testStandIns.add(standIn);
+        for (String name : names) {
+            // Do not leave a concrete-class shortcut for the displaced class when the stand-in
+            // supplies only its requested interface. All aliases reference the same instance.
+            beanDefinitions.remove(name);
+            beanTypes.put(name, standIn.getClass());
+            addSingleton(name, standIn);
+        }
+        typeMappings.put(type, standIn);
+        invalidateResolvedTypeCache();
+    }
+
+    /** Whether this exact object is caller-owned and must be skipped by automatic registration. */
+    public boolean isTestStandIn(Object instance) {
+        return testStandIns.contains(instance);
     }
 
     /**
@@ -726,15 +786,86 @@ public class SimpleContainer {
     /**
      * Close the container.
      * <p>
-     * {@code @PreDestroy} runs once per singleton <em>instance</em>, not once per name: an object
+     * {@code @PreDestroy} runs once per managed singleton <em>instance</em>, not once per name: an object
      * bound under several names (a {@code @Bean(name = {primary, alias})} product, or any other
      * {@link #addSingleton} alias) is released once (C50).
+     * A nested close on the releasing thread returns immediately. Another caller waits up to ten
+     * seconds for this container; if its wait times out or is interrupted, bean release may not
+     * be finished when it returns. An interrupted waiter retains its interrupt status.
      */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Only the registered hook thread may acknowledge its snapshot.
     public void close() {
+        ActiveClose run;
+        Thread hook;
+        boolean owner;
+        synchronized (shutdownHookLock) {
+            owner = activeClose == null;
+            if (owner) {
+                if (closedForShutdownHooks && Thread.currentThread() == shutdownHook) {
+                    // A normal close finished after the JVM had already taken its snapshot of hooks.
+                    shutdownHook = null;
+                    return;
+                }
+                activeClose = new ActiveClose(Thread.currentThread(), new CountDownLatch(1));
+                closedForShutdownHooks = true;
+            }
+            run = activeClose;
+            hook = shutdownHook;
+        }
+        if (!owner) {
+            awaitClose(run);
+            return;
+        }
+        try {
+            closeBeans();
+        } finally {
+            try {
+                if (hook != null) { removeShutdownHook(hook); }
+            } finally {
+                synchronized (shutdownHookLock) {
+                    activeClose = null;
+                    run.done().countDown();
+                }
+            }
+        }
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Ownership and the JVM's registered hook are thread identities.
+    private void awaitClose(ActiveClose run) {
+        Thread caller = Thread.currentThread();
+        if (caller == run.owner()) { return; }
+        try {
+            if (run.done().await(closeWaitMillis, TimeUnit.MILLISECONDS)) { return; }
+        } catch (InterruptedException interrupted) {
+            caller.interrupt();
+        } finally {
+            synchronized (shutdownHookLock) {
+                if (caller == shutdownHook) { shutdownHook = null; }
+            }
+        }
+        LOGGER.warning("Stopped waiting for container close; the container may still be releasing its beans.");
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Only this exact hook can release its own snapshot reference.
+    private void removeShutdownHook(Thread hook) {
+        try {
+            Runtime.getRuntime().removeShutdownHook(hook);
+        } catch (IllegalStateException ignored) {
+            if (hook != Thread.currentThread()) {
+                // The JVM will still call this particular thread. Keep its identity until it arrives.
+                return;
+            }
+        }
+        synchronized (shutdownHookLock) {
+            shutdownHook = null;
+        }
+    }
+
+    private void closeBeans() {
         LOGGER.info("Closing container...");
         
         // Invoke @PreDestroy methods once on each distinct singleton instance (C50)
-        for (Object bean : distinctSingletonInstances()) {
+        for (Object bean : distinctManagedSingletonInstances()) {
             invokePreDestroyMethods(bean);
         }
         
@@ -742,6 +873,7 @@ public class SimpleContainer {
         singletonObjects.clear();
         earlySingletonObjects.clear();
         singletonFactories.clear();
+        testStandIns.clear();
         
         suppliers.clear();
         typeMappings.clear();
@@ -852,8 +984,9 @@ public class SimpleContainer {
     }
 
     /**
-     * Get all singleton bean instances registered in this container (not including parent),
-     * each distinct instance exactly once.
+     * Get this container's managed singleton instances (not including the parent), each once.
+     * Test stand-ins are caller-owned and omitted from this lifecycle and registration view,
+     * but remain available to dependency lookup.
      * <p>
      * Every per-instance consumer -- {@code @Scheduled} scheduling, {@code @PlayerCache}
      * registration, {@code @ModuleEventHandler} registration and their release -- iterates this
@@ -866,25 +999,25 @@ public class SimpleContainer {
      * The returned collection is a snapshot taken at the time of the call, in the iteration order
      * of the underlying name map.
      *
-     * @return unmodifiable collection holding each distinct singleton instance once
+     * @return unmodifiable collection holding each distinct managed singleton instance once
      */
     public java.util.Collection<Object> getSingletonValues() {
-        return java.util.Collections.unmodifiableCollection(distinctSingletonInstances());
+        return Collections.unmodifiableCollection(distinctManagedSingletonInstances());
     }
 
     /**
-     * Each distinct singleton instance in this container once, by reference identity -- the same
+     * Each distinct managed singleton instance in this container once, by reference identity -- the same
      * {@link IdentityHashMap} technique {@link #getOrderedBeansOfType(Class)} uses, and for the
      * same reason: a bean may override {@code equals()}, and only the same object reached through
      * two names may collapse (C50).
      *
      * @return a new list of distinct singleton instances
      */
-    private List<Object> distinctSingletonInstances() {
+    private List<Object> distinctManagedSingletonInstances() {
         Map<Object, Boolean> seenByIdentity = new IdentityHashMap<>();
         List<Object> distinct = new ArrayList<>();
         for (Object bean : singletonObjects.values()) {
-            if (seenByIdentity.put(bean, Boolean.TRUE) == null) {
+            if (!isTestStandIn(bean) && seenByIdentity.put(bean, Boolean.TRUE) == null) {
                 distinct.add(bean);
             }
         }
@@ -910,10 +1043,20 @@ public class SimpleContainer {
     }
 
     /**
-     * Register shutdown hook.
+     * Register one JVM fallback for this container. A request during or after close is ignored;
+     * {@link #close()} removes the fallback. To reuse the container, explicitly {@link #start()}
+     * a new run and register its hook again. A {@link #refresh()} does not start a new run.
      */
     public void registerShutdownHook() {
-        Runtime.getRuntime().addShutdownHook(new Thread(this::close));
+        synchronized (shutdownHookLock) {
+            if (activeClose != null || shutdownHook != null || (closedForShutdownHooks && !isStarted)) {
+                return;
+            }
+            Thread hook = new Thread(this::close);
+            Runtime.getRuntime().addShutdownHook(hook);
+            shutdownHook = hook;
+            closedForShutdownHooks = false;
+        }
     }
 
     /**
@@ -1002,6 +1145,7 @@ public class SimpleContainer {
      * @return created bean
      */
     private Object createBean(String name, BeanDefinition definition) {
+        String callbackFailure = null;
         try {
             currentlyCreating.add(name);
             LOGGER.fine("Creating bean: " + name);
@@ -1054,8 +1198,14 @@ public class SimpleContainer {
             // Autowire dependencies (may trigger circular dependency resolution)
             getAutowireCapableBeanFactory().autowireBean(bean);
 
-            // Invoke @PostConstruct methods
-            invokePostConstructMethods(bean);
+            try {
+                invokePostConstructMethods(name, bean);
+            } catch (ContainerException e) {
+                // Only this bean's callback supplies the headline; a failed dependency is logged
+                // in the context of the bean that depended on it below.
+                callbackFailure = Diagnostic.descriptionOf(e);
+                throw e;
+            }
 
             // Apply bean post processors after initialization
             for (BeanPostProcessor processor : beanPostProcessors) {
@@ -1090,8 +1240,9 @@ public class SimpleContainer {
             singletonFactories.remove(name);
             earlySingletonObjects.remove(name);
             ErrorCode code = e.getErrorCode() == null ? ErrorCode.BEAN_CREATION_FAILED : e.getErrorCode();
-            LOGGER.log(Level.SEVERE, new Diagnostic(code,
-                    "Failed to create bean: " + beanSubject(name, definition)).render(), e);
+            String occurrence = callbackFailure == null
+                    ? "Failed to create bean: " + beanSubject(name, definition) : callbackFailure;
+            new Diagnostic(code, occurrence).log(LOGGER, Level.SEVERE, e);
             throw e;
         } catch (LinkageError | TypeNotPresentException e) {
             // Reflection can resolve a signature's types eagerly, or fail when the JVM
@@ -1119,8 +1270,8 @@ public class SimpleContainer {
             ErrorCode code = failedInitializer ? ErrorCode.BEAN_CREATION_FAILED : ErrorCode.MODULE_CLASSES_SKIPPED;
             String reason = failedInitializer ? "its class's static initializer failed."
                     : "its class references a symbol absent from the classpath.";
-            LOGGER.log(Level.WARNING, new Diagnostic(code,
-                    "Skipping bean " + beanSubject(name, definition) + ": " + reason).render(), e);
+            new Diagnostic(code, "Skipping bean " + beanSubject(name, definition) + ": " + reason)
+                    .log(LOGGER, Level.WARNING, e);
             throw e;
         } catch (Exception e) {
             // Clean up caches on failure
@@ -1128,7 +1279,7 @@ public class SimpleContainer {
             earlySingletonObjects.remove(name);
             Diagnostic diagnostic = Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
                     "Failed to create bean: " + beanSubject(name, definition), e);
-            LOGGER.log(Level.SEVERE, diagnostic.render(), e);
+            diagnostic.log(LOGGER, Level.SEVERE, e);
             // GATE-05 group two (08-21): routed to the typed container hierarchy. A
             // ContainerException raised deeper in this method is already caught and rethrown
             // unchanged by the catch (ContainerException e) clause above, so this branch only
@@ -1274,9 +1425,10 @@ public class SimpleContainer {
     /**
      * Invoke methods annotated with @PostConstruct.
      *
+     * @param name the registered bean name
      * @param bean the bean instance
      */
-    private void invokePostConstructMethods(Object bean) {
+    private void invokePostConstructMethods(String name, Object bean) {
         // Walk the hierarchy with override de-duplication. Iterating getDeclaredMethods() level by
         // level fires the callback once per level when an override repeats the annotation, and on
         // an AOP proxy that is the normal case rather than the exception. See issue #190.
@@ -1287,14 +1439,8 @@ public class SimpleContainer {
                     method.invoke(bean);
                     LOGGER.fine("Invoked @PostConstruct method: " + method.getName());
                 } catch (Exception e) {
-                    // GATE-05 group two (08-21): routed to the typed container hierarchy.
-                    // @PostConstruct invocation is part of bean creation, so this uses the same
-                    // BEAN_CREATION_FAILED code createBean's own catch-all uses -- and, once
-                    // typed, this propagates through createBean's catch (ContainerException e)
-                    // rethrow-unchanged clause instead of being wrapped a second time.
-                    throw Diagnostic.fromCause(ErrorCode.BEAN_POST_CONSTRUCT_FAILED,
-                            "Failed to invoke @PostConstruct method " + method.getDeclaringClass().getName()
-                                    + "#" + method.getName() + "()", e).asContainerException(e);
+                    throw Diagnostic.forPostConstruct(name, method.getDeclaringClass(), method.getName(), e)
+                            .asContainerException(e);
                 }
             }
         }
@@ -1591,6 +1737,35 @@ public class SimpleContainer {
     public void scanComponents(String... basePackages) {
         ComponentScanner scanner = new ComponentScanner(this);
         scanner.scanPackages(basePackages);
+    }
+
+    /**
+     * Shared module scan for Paper and in-process boots. Replacements affect assembly only, not
+     * which source or packages the scanner discovers.
+     */
+    public void scanModuleComponents(Class<? extends UltiToolsPlugin> module, @Nullable BootstrapResult testBoot,
+                                     String... basePackages) {
+        var replacements = testBoot == null ? Map.<Class<?>, Object>of() : testBoot.testBeanReplacements(module);
+        if (basePackages.length == 0 && replacements.isEmpty()) {
+            return;
+        }
+        var plan = replacements.isEmpty() ? null : new TestBeanReplacements(this, module.getName(), replacements);
+        scanFromCodeSource(new ComponentScanner(this, plan), module, basePackages);
+    }
+
+    /** Scans the external plugin's package using the class that supplies its code location, if any. */
+    @ApiStatus.Internal
+    public void scanExternalComponents(@Nullable Class<?> sourceClass, String basePackage) {
+        scanFromCodeSource(new ComponentScanner(this), sourceClass, basePackage);
+    }
+
+    private void scanFromCodeSource(ComponentScanner scanner, @Nullable Class<?> sourceClass, String... basePackages) {
+        var directory = sourceClass == null ? null : CodeSourceLocations.directoryOf(sourceClass);
+        if (directory == null) {
+            scanner.scanPackages(basePackages);
+        } else {
+            scanner.scanClassDirectory(directory, sourceClass.getClassLoader(), basePackages);
+        }
     }
 
     /**

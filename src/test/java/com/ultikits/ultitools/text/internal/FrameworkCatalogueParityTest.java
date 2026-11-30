@@ -298,7 +298,7 @@ class FrameworkCatalogueParityTest {
         String template = row.legacyKey() == null ? row.hardCodedEnglish()
                 : legacy.has(row.legacyKey()) ? legacy.get(row.legacyKey()).getAsString() : row.legacyKey();
         Object[] samples = row.args().stream().map(FrameworkCatalogueParityTest::sample).toArray();
-        String expected = row.colourPrefix() + String.format(Locale.ROOT, template, samples);
+        String expected = row.colourPrefix() + String.format(Locale.ROOT, occurrenceOnly(row.key(), locale, template), samples);
         if (row.key().equals(UltiToolsKeys.STARTUP_SERVER_UUID_FAILED)
                 || row.key().equals(DataKeys.DATA_MYSQL_CONNECTION_FAILED)) {
             expected += samples[samples.length - 1];
@@ -325,6 +325,19 @@ class FrameworkCatalogueParityTest {
         if (expected.contains("§")) {
             assertThat(LEGACY.serialize(actual)).as("colours: %s", row.key()).isEqualTo(expected);
         }
+    }
+
+    // These occurrences still use the legacy wording; Diagnostic now owns their repair advice.
+    private static String occurrenceOnly(MessageKey key, Locale locale, String template) {
+        boolean chinese = Locale.CHINESE.getLanguage().equals(locale.getLanguage());
+        if (key.equals(ManagerKeys.MODULE_DUPLICATE_MAIN_CLASS)) {
+            return chinese ? template.substring(0, template.indexOf("；请只保留")) + "。"
+                    : template.substring(0, template.indexOf(" Keep only"));
+        }
+        if (key.equals(ManagerKeys.MODULE_API_VERSION_INVALID) || key.equals(ManagerKeys.MODULE_API_VERSION_TOO_LOW)) {
+            return template.substring(0, template.indexOf(chinese ? "请安装" : " Install a module"));
+        }
+        return template;
     }
 
     @Test

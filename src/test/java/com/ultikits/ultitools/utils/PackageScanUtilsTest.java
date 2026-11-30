@@ -658,7 +658,7 @@ class PackageScanUtilsTest {
             assertThat(message)
                     .contains(FIXTURE_PACKAGE)
                     .contains(BreakingConfigEntity.class.getName())
-                    .contains(ModuleScanDiagnostics.COMPATIBILITY_POINTER);
+                    .contains("Where to read: META-INF/ultitools-docs/errors/ULTI-6017.md");
         }
 
         @Test

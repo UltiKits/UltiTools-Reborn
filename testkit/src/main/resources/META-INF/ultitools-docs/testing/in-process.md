@@ -1,0 +1,238 @@
+# In-process testing
+
+The experimental `ultitools-testkit` artifact runs real UltiTools on MockBukkit.
+Declare it in test scope and use it with UltiTools-API on the same major.minor line.
+Keep the explicit `provided` Paper API dependency; the test kit does not
+supply it transitively. In Gradle, add the same `io.papermc.paper:paper-api`
+version to both `compileOnly` and `testImplementation`. Without Paper, a test
+with a `ServerMock` parameter can fail to compile or JUnit discovery can report
+`NoClassDefFoundError: org/bukkit/Server` before [error 018](../errors/ULTI-TEST-INPROC-018.md)
+can run. Both errors have the same dependency fix.
+Use it for UltiTools modules, ordinary Paper plugins that connect to UltiTools, or both.
+
+```java
+import com.ultikits.ultitools.annotations.Autowired;
+
+@UltiToolsTest(MyModule.class)
+class MyModuleTest {
+    @Autowired private MyService service;
+
+    @Test void loadsMyService(ServerMock server) {
+        assertNotNull(service);
+    }
+}
+```
+
+- Each annotated class gets one server and isolated temporary server root. Use a
+  supported Jupiter version; let the extension own MockBukkit start and cleanup.
+  Framework startup skips automatic update checks, UltiCloud connections, and metrics.
+- The module descriptor and bundled resources belong at the root of the class
+  directory containing its compiled classes (normally Maven’s `target/classes`).
+  List class-directory modules in dependency order. If a required module is
+  available only as a dependency JAR, use `@UltiToolsServerTest` instead and list
+  that JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId` or a JAR path). Do not
+  register modules from a test or dispatch commands from module startup: MockBukkit
+  triggers the Paper command-registration event once, on the first dispatch.
+- A test field can receive a bean resolved by the listed modules' containers.
+  If multiple listed modules resolve different beans for the same field type,
+  request a more specific type. `ServerMock` is available in test and lifecycle
+  methods, not constructors.
+- Bootstrap hooks run. A module that actually declares bootstrap content must
+  be checked on real Paper (`@UltiToolsServerTest`); the in-process class aborts.
+- Unsupported operations that propagate to JUnit abort the test. If every test
+  aborts for this reason, the kit prints a class notice. Unsupported operations
+  logged by framework command bodies are counted in a notice, not treated as
+  aborts. Set `-Dultitools.test.failOnSkip=true` to fail on either; see
+  [error 007](../errors/ULTI-TEST-INPROC-007.md) for scheduler limits.
+- The test kit includes the registry mapping for its pinned MockBukkit and Paper
+  versions. In Maven, declare `ultitools-testkit` before any direct MockBukkit
+  dependency, or remove that dependency and use the one the kit brings.
+
+## External plugins
+
+List the main class of your ordinary `JavaPlugin` in `externalPlugins`. It must
+have a matching `plugin.yml` or `paper-plugin.yml` alongside its compiled classes.
+Declare `depend: [UltiTools]` in `plugin.yml`, or a required server dependency
+with `load: BEFORE` and classpath access in `paper-plugin.yml`. The kit starts
+UltiTools and then any listed modules before loading and enabling your plugin.
+Your plugin calls `UltiToolsAPI.connect(this)` in `onEnable()` and
+`UltiToolsAPI.disconnect(this)` in `onDisable()`; the kit does not connect it for you.
+
+```java
+import static com.ultikits.ultitools.testkit.UltiToolsTestAssertions.assertExternalPluginConnected;
+
+@UltiToolsTest(externalPlugins = MyPaperPlugin.class)
+class MyPaperPluginTest {
+    @Test void connects(ServerMock server) {
+        var plugin = (MyPaperPlugin) server.getPluginManager().getPlugin("MyPaperPlugin");
+        assertExternalPluginConnected(plugin);
+    }
+}
+```
+
+To test both project types, set `value` as well, for example
+`@UltiToolsTest(value = MyModule.class, externalPlugins = MyPaperPlugin.class)`.
+Field injection in the test still resolves beans from the listed modules only.
+The external plugin's data and configuration use its own `plugins/<name>/`
+folder in the temporary test server root, not an UltiTools module folder.
+
+UltiTools reads bundled `messages/<locale>.yml` files and discovers `@Table`
+entities in the external plugin's own JAR. For a compiled class directory, entity
+discovery is limited to the plugin entry point's package and its subpackages so
+plugins sharing an output directory do not claim entities from sibling packages.
+If your own `@Table` class is outside that package, ULTI-3010 names the entity and
+scan package. Add the class to your existing connection call, for example
+`UltiToolsAPI.connect(plugin, SiblingEntry.class)`, or move it under the entry
+point's package. An entry point in the unnamed package scans the whole class directory.
+In the standard Maven layout, bundled resources and classes share that directory.
+Other classpath roots are not searched for bundled messages or entities.
+
+MockBukkit's class-based loader requires a non-final plugin main class with a public
+no-argument constructor; use the real-server layer for a plugin that needs its
+packaged JAR, Paper loader or bootstrap behavior.
+
+## Assert a rendered message
+
+For a module, inject its `Messages` in the test field. `MessageAssertions`
+compares the full next captured chat component, including formatting, after
+rendering the expected text for the same player. It does not inspect the key
+used by the sender.
+
+```java
+new MessageAssertions(messages).assertMessage(player, messages.key("greet.hello"),
+        Arg.string("player", player.getName()));
+```
+
+For an external plugin, inject `Messages` into a scanned `@Service` in that
+plugin. Have the service pass it to the plugin instance (which the service can
+receive as a `JavaPlugin` constructor parameter) or expose it through a
+fixture accessor. Read it after the plugin is enabled. For example, with a
+`messages()` accessor on the fixture plugin:
+
+```java
+Messages messages = plugin.messages();
+MessageAssertions.forExternalPlugin(plugin, messages)
+        .assertMessage(player, messages.key("greet.hello"), Arg.string("player", player.getName()));
+```
+
+If the expected rendering is the bare namespaced key, the assertion fails with
+[ULTI-TEST-INPROC-014](../errors/ULTI-TEST-INPROC-014.md) without consuming the
+inbox entry. A translation found via the catalogue fallback chain still works.
+For a connected external plugin, put `messages/<locale>.yml` in its own JAR or
+compiled class directory, as described under [External plugins](#external-plugins).
+
+## Advance server ticks
+
+`new TestTime(server).advanceTicks(20)` drives the tick callbacks through
+MockBukkit. `advance(Duration.ofSeconds(1))` is equivalent; durations must be
+whole multiples of 50 ms. Both calls run on the test's server thread.
+
+Synchronous `@Scheduled` delays and periods advance, including config-bound
+triggers and synchronous schedules registered by a connected external plugin.
+Use `advanceTicksFor(ticks, annotation)` when asserting a synchronous annotated
+schedule. To await a tick-triggered async annotated body, use
+`advanceTicksAndAwait(ticks, annotation, completion, timeout)`. Both schedule-aware
+helpers reject literal async `@Scheduled` before advancing, with
+[ULTI-TEST-INPROC-013](../errors/ULTI-TEST-INPROC-013.md).
+
+The overload `advanceTicksAndAwait(ticks, completion, timeout)`, `advanceTicks`
+and `advance` do not take an annotation and cannot validate the target schedule.
+MockBukkit may approximate wall-clock delays with ticks through these raw clock
+helpers. That does not verify Paper's wall-clock cadence or set the system clock.
+
+Pass a fresh completion stage and signal it after the async work being asserted.
+For config-bound async tasks, advance through the trigger tick and one more tick
+for MockBukkit to dispatch the body. The helper rejects an already completed
+signal before advancing and waits only for the new signal, without advancing
+more ticks or cancelling other tasks. For repeated work, advance to each fire
+and use a new signal each time.
+
+One MockBukkit server serves the entire test class. The tick clock and the phase
+of already-registered schedules carry over between test methods. For exact-tick
+assertions on work scheduled by the test, capture the current tick with
+`server.getScheduler().getCurrentTick()` at registration and assert offsets from
+that tick, not from zero. To assert exact boundaries of a schedule registered
+at startup, put that assertion in a test class of its own with one test method
+so it starts with a fresh server and does not depend on method order.
+
+## Replace a module bean
+
+Declare `@ConfigureTestBeans` on the `@UltiToolsTest` class. Nested tests share its server and cannot add replacements. Use each `BeanOverrides` only inside the callback that receives it. Neither bean nor configuration overrides apply to real Paper tests.
+
+To test a module with a fixed clock, replace the dependency before the framework wires its consumers. The module must already declare a single scanned component or `@Bean` factory supplying `Clock`.
+
+```java
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+
+@UltiToolsTest(MyModule.class)
+class MyModuleTest {
+    @ConfigureTestBeans
+    static void configure(BeanOverrides b) {
+        b.replace(MyModule.class, Clock.class, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+    }
+}
+```
+
+The extension collects the static callbacks once per annotated test class. Commands and services in the named module receive the stand-in through normal injection. Each request is keyed by the exact module class and requested dependency type. A missing or ambiguous definition fails setup with [error 019](../errors/ULTI-TEST-INPROC-019.md), rather than picking by priority. Repeating the same key gives [error 020](../errors/ULTI-TEST-INPROC-020.md); a null or incompatible instance gives [error 021](../errors/ULTI-TEST-INPROC-021.md).
+
+The test owns the stand-in: the framework does not inject into it, proxy it, invoke lifecycle callbacks, or register it as a command, listener or scheduled task. Other modules keep their own bindings. Ordinary plugins listed in `externalPlugins` can use the test kit but not this module-only hook. The target must be listed in `@UltiToolsTest` ([error 022](../errors/ULTI-TEST-INPROC-022.md)).
+
+## Override a module setting
+
+Set `config` on `@UltiToolsTest` to override individual settings before the module
+loads. The test kit starts from the module's bundled YAML. For a key whose only
+default is a Java field initializer, select its `@ConfigEntity` via `entity`
+instead of selecting a `file`. The framework still binds, validates and fills in
+untouched defaults as usual. The override is visible to startup conditions such
+as `@ConditionalOnConfig`, not just to code that reads the loaded entity.
+
+```java
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+
+@UltiToolsTest(value = MyModule.class, config = {
+    @ConfigOverride(module = MyModule.class, file = "config/features.yml",
+                    key = "features.greeting", value = "true"),
+    @ConfigOverride(module = MyModule.class, entity = GreetingSettings.class,
+                    key = "max-retries", value = "2")
+})
+class MyModuleTest {
+    // Tests use MyModule's ordinary configuration API.
+}
+```
+
+- List the target module in `@UltiToolsTest`. Use `file` for an existing key in
+  bundled YAML, or `entity` with a key declared by `@ConfigEntry`. `entity`
+  uses the Java field's type and the framework's built-in conversion, even if
+  the bundled value looks different: `speed: 1` can be overridden with `1.5`
+  for a `double`, and an `int` can accept numeric text. `file` checks only the
+  YAML kind. For a custom-converted setting, use `file` with its encoded default.
+- Supply one YAML flow value, such as `true`, `2`, `"\"true\""` (a string in
+  Java source), `[one, two]` or `{enabled: true}`. Untouched values stay at
+  their defaults. Unknown, ambiguous or overlapping keys fail class setup
+  with [error 015](../errors/ULTI-TEST-INPROC-015.md); invalid values use
+  [error 016](../errors/ULTI-TEST-INPROC-016.md). If the kit cannot prepare
+  the temporary file, see [error 017](../errors/ULTI-TEST-INPROC-017.md).
+- The overrides only create YAML inside the class's fresh mock plugin data
+  folder. They never update bundled resources, an existing config file or a
+  real server. They apply to UltiTools modules, not to a standalone Paper
+  plugin's own configuration or a module's bootstrap hook.
+
+## Use real SQLite in tests
+
+Use the module's public `getDataOperator(MyEntity.class)` as usual. The data
+operator runs against the framework's default SQLite backend, with files under
+the test class's temporary server root. As on a server, each module gets its
+own SQLite file. Each annotated class starts with empty storage, so two
+classes loading the same module get different files. The extension closes the
+framework and removes the directory after the class finishes.
+
+A class shares its database across test methods (and with nested tests using
+that class's server). Arrange or clear rows through the data API when individual
+methods need independent state. This tests SQLite behavior in process, not a
+production server's MySQL or JSON configuration.

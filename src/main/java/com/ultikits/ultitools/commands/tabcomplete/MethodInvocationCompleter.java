@@ -50,8 +50,7 @@ public class MethodInvocationCompleter implements TabCompleter {
         Method[] suggestMethods = getSuggestMethodsByName(context.getExecutorInstance(), suggestName);
         if (suggestMethods == null || suggestMethods.length == 0) {
             // A missing provider leaves a module message path or literal hint.
-            UltiToolsPlugin plugin = UltiTools.getInstance().getCommandManager()
-                    .getPluginByLabel(context.getCommandName());
+            UltiToolsPlugin plugin = pluginForLabel(context.getCommandName());
             if (plugin != null) {
                 String hint = plugin.moduleTexts().flatMap(texts -> texts.resolve(suggestName)).orElse(suggestName);
                 if (!hint.isEmpty()) {
@@ -165,8 +164,7 @@ public class MethodInvocationCompleter implements TabCompleter {
             
             if (!declaringClass.isInstance(target)) {
                 // Need to get bean from container
-                UltiToolsPlugin plugin = UltiTools.getInstance().getCommandManager()
-                        .getPluginByLabel(context.getCommandName());
+                UltiToolsPlugin plugin = pluginForLabel(context.getCommandName());
                 if (plugin != null) {
                     target = plugin.getContext().getBean(declaringClass);
                 }
@@ -374,5 +372,10 @@ public class MethodInvocationCompleter implements TabCompleter {
      */
     public static boolean isInvocableSuggestSignature(Class<?>[] paramTypes) {
         return classifySuggestSignature(paramTypes) != SuggestSignatureShape.UNSUPPORTED;
+    }
+
+    private static UltiToolsPlugin pluginForLabel(String label) {
+        UltiTools instance = UltiTools.getInstance();
+        return instance == null ? null : instance.getCommandManager().getPluginByLabel(label);
     }
 }

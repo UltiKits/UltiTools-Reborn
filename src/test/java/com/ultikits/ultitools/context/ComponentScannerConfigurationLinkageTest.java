@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.context;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import com.ultikits.testfixtures.linkageerror.configuration.ConfigurationLinkageSurvivor;
 import com.ultikits.testfixtures.linkageerror.configuration.FailingInitializerConfiguration;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 /**
@@ -74,12 +76,10 @@ class ComponentScannerConfigurationLinkageTest {
         assertThat(thrown).as("the scan must not fail the module").isNull();
         assertThat(container.getBean(ConfigurationLinkageSurvivor.class)).as("the sibling service").isNotNull();
         assertThat(messagesAt(Level.WARNING)).as("WARNING records")
-                .anySatisfy(message -> ContainerAssemblyDiagnosticTest.assertDiagnostic(message,
-                        com.ultikits.ultitools.exceptions.ErrorCode.MODULE_CLASSES_SKIPPED, failing));
+                .anySatisfy(message -> assertDiagnostic(message, ErrorCode.MODULE_CLASSES_SKIPPED, failing));
         assertThat(messagesAt(Level.SEVERE)).as("SEVERE records")
-                .anySatisfy(message -> assertThat(message)
-                        .startsWith("Module '" + PACKAGE + "' skipped 1 class(es)")
-                        .contains(failing));
+                .anySatisfy(message -> assertDiagnostic(message, ErrorCode.MODULE_CLASSES_SKIPPED,
+                        "Module '" + PACKAGE + "' skipped 1 class(es)", failing));
     }
 
     private List<String> messagesAt(Level level) {

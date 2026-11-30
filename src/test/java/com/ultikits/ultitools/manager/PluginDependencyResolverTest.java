@@ -1,10 +1,12 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -46,6 +48,7 @@ import com.ultikits.testfixtures.pluginloadafter.JarModuleWithLoadAfter;
 import com.ultikits.testfixtures.pluginloadafter.JarModuleWithUnresolvableLoadAfter;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.PluginDependency;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginDependencyResolver.CircularDependencyException;
 import com.ultikits.ultitools.manager.PluginDependencyResolver.MissingDependencyException;
 import com.ultikits.ultitools.utils.PluginYmlReader;
@@ -405,14 +408,16 @@ class PluginDependencyResolverTest {
 
             List<String> ambiguous = new ArrayList<>();
             for (String warning : warnings) {
-                if (warning.contains("main class simple name 'Main'")) {
+                if (warning.contains(alpha.getName()) && warning.contains(beta.getName())) {
                     ambiguous.add(warning);
                 }
             }
             assertEquals(1, ambiguous.size(), "warnings: " + warnings);
             String line = ambiguous.get(0);
-            assertTrue(line.contains(alpha.getName()) && line.contains(beta.getName()), line);
-            assertTrue(line.contains("resolve this name to '" + beta.getName() + "'"), line);
+            assertDiagnostic(line, ErrorCode.MODULE_DEPENDENCY_NAME_AMBIGUOUS,
+                "Main", alpha.getName(), beta.getName());
+            List<Class<? extends UltiToolsPlugin>> result = resolver.resolve(List.of(alpha, beta, ConsumerOfMain.class));
+            assertTrue(result.indexOf(beta) < result.indexOf(ConsumerOfMain.class), result.toString());
         }
 
         @Test
@@ -420,7 +425,8 @@ class PluginDependencyResolverTest {
         void unreferencedSharedSimpleNameIsNotWarned() throws Exception {
             List<String> warnings = warningsWhileResolving(Arrays.asList(alpha, beta));
 
-            assertTrue(warnings.stream().noneMatch(w -> w.contains("main class simple name")), warnings.toString());
+            assertTrue(warnings.stream().noneMatch(w -> w.contains(alpha.getName()) && w.contains(beta.getName())),
+                warnings.toString());
         }
 
         @Test
@@ -655,13 +661,12 @@ class PluginDependencyResolverTest {
                 CircularA.class, CircularB.class, PluginC.class
             );
 
-            CircularDependencyException ex = assertThrows(CircularDependencyException.class,
+            CircularDependencyException ex = assertThrowsExactly(CircularDependencyException.class,
                 () -> resolver.resolve(plugins));
 
-            // Positive and negative asserted together so neither can pass vacuously.
-            assertTrue(ex.getSortedPrefix().contains(PluginC.class));
-            assertFalse(ex.getRefusedPlugins().contains("PluginC"));
-            assertEquals(new HashSet<>(Arrays.asList("CircularA", "CircularB")), ex.getRefusedPlugins());
+            assertEquals(List.of(PluginC.class), ex.getSortedPrefix());
+            assertEquals(Set.of("CircularA", "CircularB"), ex.getRefusedPlugins());
+            assertDiagnostic(ex.getMessage(), ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY, "CircularA", "CircularB");
         }
 
         @Test
@@ -1042,7 +1047,7 @@ class PluginDependencyResolverTest {
             assertTrue(ex.getMessage().contains("MissingThree"), ex.getMessage());
             // Exactly one module refuses here, so the message must be a single joined entry,
             // not three separate "Plugin ... requires ..." clauses stitched together.
-            assertEquals(1, ex.getMessage().split("; ").length,
+            assertEquals(1, ex.getMessage().lines().findFirst().orElseThrow().split("; ").length,
                 "three missing dependencies of the SAME module must be joined into one entry, "
                 + "not reported as three separate refusal clauses. Full message: "
                 + ex.getMessage());
@@ -1052,18 +1057,14 @@ class PluginDependencyResolverTest {
         @DisplayName("a module declaring exactly one missing hard dependency reads as singular, "
                 + "not a degenerate list")
         void singleMissingHardDependencyMessageIsNotADegenerateList() {
-            List<Class<? extends UltiToolsPlugin>> plugins = Collections.singletonList(
-                PluginWithMissingDep.class
-            );
-
-            MissingDependencyException ex = assertThrows(MissingDependencyException.class,
+            List<Class<? extends UltiToolsPlugin>> plugins = List.of(PluginWithMissingDep.class, PluginC.class);
+            MissingDependencyException ex = assertThrowsExactly(MissingDependencyException.class,
                 () -> resolver.resolve(plugins));
 
-            assertEquals(
-                "Plugin 'PluginWithMissingDep' requires dependency 'MissingPlugin' which is not available",
-                ex.getMessage(),
-                "the single-missing-dependency message shape must be unchanged by widening the "
-                + "diagnostic to the multi-missing case");
+            assertEquals(List.of(PluginC.class), ex.getSortedPrefix());
+            assertEquals(Set.of("PluginWithMissingDep"), ex.getRefusedPlugins());
+            assertDiagnostic(ex.getMessage(), ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+                "PluginWithMissingDep", "MissingPlugin");
         }
 
         @Test
@@ -1114,15 +1115,13 @@ class PluginDependencyResolverTest {
             // but BOTH modules still load; a collision is not a refusal.
             assertEquals(2, result.size());
 
-            boolean warned = captured.stream().anyMatch(record ->
-                record.getLevel().intValue() >= Level.WARNING.intValue()
-                    && record.getMessage() != null
-                    && record.getMessage().contains("DuplicateModule")
-                    && record.getMessage().contains("JarModuleDuplicateNameA")
-                    && record.getMessage().contains("JarModuleDuplicateNameB"));
-            assertTrue(warned, "expected a WARNING naming both modules and the shared plugin.yml "
-                + "name 'DuplicateModule'; captured records: " + captured.stream()
-                    .map(LogRecord::getMessage).collect(java.util.stream.Collectors.toList()));
+            List<LogRecord> warnings = captured.stream().filter(record ->
+                Level.WARNING.equals(record.getLevel()) && record.getMessage() != null
+                    && record.getMessage().contains("DuplicateModule")).toList();
+            assertEquals(1, warnings.size(), () -> "Expected one duplicate-name warning: " + captured);
+            assertNull(warnings.getFirst().getThrown());
+            assertDiagnostic(warnings.getFirst().getMessage(), ErrorCode.MODULE_DEPENDENCY_NAME_AMBIGUOUS,
+                "DuplicateModule", "JarModuleDuplicateNameA", "JarModuleDuplicateNameB");
         }
 
         @Test
@@ -1172,7 +1171,8 @@ class PluginDependencyResolverTest {
                     && record.getMessage().contains("JarModuleTarget")
                     && record.getMessage().contains("JarModuleDuplicateNameA")
                     && record.getMessage().contains("JarModuleDuplicateNameB")
-                    && record.getMessage().contains("resolve this name to 'JarModuleTarget'"));
+                    && record.getMessage().lines().findFirst().orElseThrow().lastIndexOf("JarModuleTarget")
+                        > record.getMessage().lines().findFirst().orElseThrow().lastIndexOf("JarModuleDuplicateNameB"));
             assertTrue(warnedTheRealWinner,
                 "the alias map's FIRST loop (simple class names) always runs before any "
                     + "plugin.yml name: is considered, so 'JarModuleTarget' -- the class -- wins "

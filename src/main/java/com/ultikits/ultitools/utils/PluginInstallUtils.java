@@ -408,6 +408,9 @@ public class PluginInstallUtils {
             return PendingResult.reply(UpmKeys.INSTALL_FAILED);
         }
         UltiTools framework = UltiTools.getInstance();
+        if (framework == null) {
+            return PendingResult.reply(UpmKeys.INSTALL_FAILED);
+        }
         PluginManager manager = framework.getPluginManager();
         String name = module.getName();
         if (name == null || name.isBlank()) {
@@ -834,6 +837,9 @@ public class PluginInstallUtils {
     @ApiStatus.Internal
     public static ModuleFileTransactions.StageResult stageUpdate(String identifyString, CommandSender sender) {
         UltiTools ultiTools = UltiTools.getInstance();
+        if (ultiTools == null) {
+            return ModuleFileTransactions.StageResult.failed(null, UpmKeys.REASON_NOT_LOADED, identifyString);
+        }
         PluginManager pluginManager = ultiTools.getPluginManager();
         StagingCatalogue staging = new StagingCatalogue();
         return transactions(ultiTools).stageChange(identifyString, null, null, PendingChanges.Requester.from(sender),

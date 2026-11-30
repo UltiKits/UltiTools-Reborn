@@ -258,7 +258,8 @@ public class JsonStore implements DataStore {
      * formula, not just the matching identity string.
      */
     private static boolean isInternalScope(DataScope scope) {
-        File coreDataFolder = UltiTools.getInstance() == null ? null : UltiTools.getInstance().getDataFolder();
+        UltiTools instance = UltiTools.getInstance();
+        File coreDataFolder = instance == null ? null : instance.getDataFolder();
         return coreDataFolder != null
                 && Objects.equals(canonicalPath(scope.getDataFolder()), canonicalPath(coreDataFolder));
     }

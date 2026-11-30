@@ -111,14 +111,23 @@ public class TabCompletionManager {
      * @return the tab completion manager instance
      */
     public static TabCompletionManager getInstance() {
-        if (instance == null) {
+        TabCompletionManager current = instance;
+        if (current == null) {
             synchronized (TabCompletionManager.class) {
-                if (instance == null) {
-                    instance = new TabCompletionManager();
+                current = instance;
+                if (current == null) {
+                    current = new TabCompletionManager();
+                    instance = current;
                 }
             }
         }
-        return instance;
+        return current;
+    }
+
+    /** Discards this enable's completion registry after its commands and modules have stopped. */
+    @ApiStatus.Internal
+    public static synchronized void reset() {
+        instance = null;
     }
     
     /**

@@ -23,12 +23,15 @@ public final class RealServer {
     private final Path consoleLog;
     private final ServerProcess process;
     private final List<String> allowedErrors;
+    private final String externalPluginName;
 
-    private RealServer(Path directory, Path consoleLog, ServerProcess process, List<String> allowedErrors) {
+    private RealServer(Path directory, Path consoleLog, ServerProcess process, List<String> allowedErrors,
+                       String externalPluginName) {
         this.directory = directory;
         this.consoleLog = consoleLog;
         this.process = process;
         this.allowedErrors = allowedErrors;
+        this.externalPluginName = externalPluginName;
     }
 
     // The extension calls this only after an explicit EULA opt-in.
@@ -40,16 +43,7 @@ public final class RealServer {
                             List<String> allowedErrors) {
         List<String> rules = List.copyOf(allowedErrors);
         rules.forEach(RealServer::requireAllowedError);
-        try {
-            Path plugins = Files.createDirectories(directory.resolve("plugins/UltiTools/plugins"));
-            Files.copy(artifacts.framework(), directory.resolve("plugins/UltiTools-API.jar"));
-            Files.copy(artifacts.module(), plugins.resolve(artifacts.module().getFileName()));
-            ProbeJar.write(directory.resolve("plugins"));
-            // Only write a new file in the isolated test directory. Never change an existing configuration.
-            Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
-        } catch (IOException failure) {
-            throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
-        }
+        stage(directory, artifacts);
         Path log = directory.resolve("console.log");
         List<String> command = javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
                 "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
@@ -57,7 +51,21 @@ public final class RealServer {
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The bundle path is one JVM argument, not shell input.
         var builder = new ProcessBuilder(command);
         builder.directory(directory.toFile());
-        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules);
+        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules, artifacts.externalPluginName());
+    }
+
+    static void stage(Path directory, ServerArtifacts artifacts) {
+        try {
+            Path plugins = Files.createDirectories(directory.resolve("plugins"));
+            Files.copy(artifacts.framework(), plugins.resolve("UltiTools-API.jar"));
+            artifacts.stageProject(plugins);
+            ProbeJar.write(plugins);
+            artifacts.stageAdditional(plugins);
+            // Only write a new file in the isolated test directory. Never change an existing configuration.
+            Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
+        } catch (IOException failure) {
+            throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
+        }
     }
 
     static List<String> javaCommand(String... arguments) {
@@ -86,6 +94,22 @@ public final class RealServer {
     public void assertModuleLoaded(String name) {
         assertState("module", requireText(name, "Module name"), ServerDiagnostic.MODULE_NOT_LOADED,
                 "UltiTools does not list a loaded module named '" + name + "'.");
+    }
+
+    /**
+     * Asserts that Paper currently has the staged external plugin enabled and that UltiTools reports it connected.
+     * Uses the name in the packaged descriptor, not the JAR filename or a startup log line.
+     *
+     * @throws IllegalStateException if the test was not configured for an external plugin
+     * @throws AssertionError if the plugin is missing, disabled, or not connected
+     * @see UltiToolsServerTest#projectKind()
+     */
+    public void assertExternalPluginConnected() {
+        if (externalPluginName == null) {
+            throw ServerDiagnostic.CONFIGURATION.failure("assertExternalPluginConnected requires projectKind = EXTERNAL_PLUGIN.");
+        }
+        assertState("external-plugin", externalPluginName, ServerDiagnostic.EXTERNAL_NOT_CONNECTED,
+                "Paper does not have '" + externalPluginName + "' enabled or UltiTools does not report it connected.");
     }
 
     /** Asserts that Paper's current command tree contains this exact root label (aliases and namespaces work). */

@@ -1,12 +1,13 @@
 package com.ultikits.ultitools.testkit.server;
 
 /** Keeps the required remediation and the packaged page together for every server diagnostic. */
-enum ServerDiagnostic {
+@org.jetbrains.annotations.ApiStatus.Internal
+public enum ServerDiagnostic {
     EULA("001", "Read https://aka.ms/MinecraftEULA. If you agree, set ultitools.test.acceptMojangEula=true"
             + " or ULTITOOLS_ACCEPT_MOJANG_EULA=true."),
-    CONFIGURATION("002", "Use positive integer timeouts, non-blank single-line assertion inputs, and a public HTTP(S) paperContact URL."),
+    CONFIGURATION("002", "Check the project kind. Use positive integer timeouts, non-blank single-line assertion inputs, and a public HTTP(S) paperContact URL."),
     ARTIFACT("003", "Run mvn verify with Failsafe and a provided UltiTools-API dependency. If needed,"
-            + " pass the exact built module JAR via ultitools.test.moduleJar."),
+            + " pass the exact built project JAR via ultitools.test.moduleJar."),
     DOWNLOAD("004", "Check the named cache lock, cache permissions, or access to Paper Fill and Mojang. Read bundle.log if named, then retry."),
     CHECKSUM("005", "Retry the Paper download. Do not run an unverified JAR; if it persists, check the Paper download service."),
     SERVER_IO("006", "Check Java and write access to the test run directory. Inspect console.log if the server was launched."),
@@ -17,10 +18,17 @@ enum ServerDiagnostic {
     PROCESS_LEAK("011", "Check the reported process IDs and terminate any still-running test processes before retrying."),
     REPORT("012", "Make the test run directory writable and rerun the tests."),
     MODULE_NOT_LOADED("013", "Use the descriptor's exact module name. Check console.log for why the staged module was not loaded."),
-    COMMAND_NOT_REGISTERED("014", "Use the exact registered root label. Check module startup and the command registration settings."),
+    COMMAND_NOT_REGISTERED("014", "Use the exact registered root label. Check project startup and the command registration settings."),
     LOG_ERRORS("015", "Fix the reported errors. If an entry is expected, allow a narrow literal substring of its opening line."),
     PROBE("016", "Check console.log for probe loading or protocol errors, and ensure Paper is still running and responsive."),
-    CONSOLE_COMMAND("017", "Check the command label, arguments and sender requirements; inspect console.log for details.");
+    CONSOLE_COMMAND("017", "Check the command label, arguments and sender requirements; inspect console.log for details."),
+    EXTERNAL_DEPENDENCY("018", "Declare depend: [UltiTools] in plugin.yml, or a required dependencies.server.UltiTools entry in paper-plugin.yml."),
+    EXTERNAL_NOT_CONNECTED("019", "Check console.log for enable or connection failures. Call UltiToolsAPI.connect(this) in onEnable()."),
+    ADDITIONAL_NOT_FOUND("020", "Declare a test or provided dependency and use groupId:artifactId, or point to an existing project-relative JAR."),
+    ADDITIONAL_AMBIGUOUS("021", "Keep exactly one matching JAR on the test classpath, or select the exact JAR with a path."),
+    ADDITIONAL_DESCRIPTOR("022", "Use a built module or plugin JAR with a valid root plugin.yml or paper-plugin.yml."),
+    ADDITIONAL_ALREADY_STAGED("023", "Remove the project or UltiTools-API JAR from alsoInstall; both are installed automatically."),
+    ADDITIONAL_DUPLICATE("024", "List each additional JAR only once, whether by coordinate or by path.");
 
     private final String code;
     private final String fix;
@@ -34,7 +42,7 @@ enum ServerDiagnostic {
         return "errors/" + code + ".md";
     }
 
-    String message(String happened) {
+    public String message(String happened) {
         return "[%s] What happened: %s%nHow to fix: %s%nWhere to read: META-INF/ultitools-docs/%s in the test kit JAR."
                 .formatted(code, happened, fix, page());
     }

@@ -14,6 +14,8 @@ import org.bukkit.Bukkit;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 import com.ultikits.ultitools.utils.SecurityPolicy;
@@ -116,8 +118,8 @@ public final class ModuleClassPath {
 
     private static void collect(File file, ModuleJarAdmission admission, List<URL> urls) {
         if (!SecurityPolicy.isValidModuleJar(file)) {
-            LOGGER.log(Level.WARNING, "[UltiTools-API] Skipped module JAR (failed security validation), not added "
-                    + "to module classpath: " + file.getName());
+            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_JAR_INVALID,
+                    "Module JAR '" + file.getName() + "' failed validation and was not added to the classpath.").render());
             return;
         }
         ModuleJarAdmission.Entry entry = admission.inspect(file);
@@ -128,7 +130,9 @@ public final class ModuleClassPath {
         try {
             urls.add(file.toURI().toURL());
         } catch (MalformedURLException failure) {
-            LOGGER.log(Level.WARNING, "Failed to add module JAR to classpath: " + file.getName(), failure);
+            new Diagnostic(ErrorCode.MODULE_JAR_CLASSPATH_FAILED,
+                    "Failed to add module JAR '" + file.getName() + "' to the classpath: " + Diagnostic.descriptionOf(failure))
+                    .log(LOGGER, Level.WARNING, failure);
         }
     }
 }

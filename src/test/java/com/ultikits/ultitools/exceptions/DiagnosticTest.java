@@ -58,6 +58,17 @@ class DiagnosticTest {
     }
 
     @Test
+    void uncodedReflectiveInvocationUsesTheInvokedFailureInTheDiagnostic() {
+        var cause = new IllegalArgumentException("Missing constructor argument for report.DailyReport#clock");
+        var outer = new java.lang.reflect.InvocationTargetException(cause);
+
+        Diagnostic diagnostic = Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize daily-report.jar", outer);
+        assertThat(diagnostic.whatHappened()).isEqualTo("Cannot initialize daily-report.jar: " + cause.getMessage());
+        ModuleDiagnosticAssertions.assertDiagnostic(diagnostic.render(), ErrorCode.PLUGIN_LOAD_FAILED,
+                "daily-report.jar", cause.getMessage());
+    }
+
+    @Test
     void rejectsBlankOccurrence() {
         assertThatIllegalArgumentException().isThrownBy(() -> new Diagnostic(ErrorCode.CONFIG_ERROR, " \n"));
     }

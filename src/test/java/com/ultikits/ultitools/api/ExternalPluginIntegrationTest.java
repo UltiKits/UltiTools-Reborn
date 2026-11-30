@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.command.engine.CommandEngine;
+import com.ultikits.ultitools.context.RegisteredContainerHook;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.interfaces.DataStore;
@@ -103,6 +104,28 @@ public class ExternalPluginIntegrationTest {
             assertThatThrownBy(() -> UltiToolsAPI.connect(mockExternalPlugin))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("UltiTools is not loaded");
+        }
+
+        @Test
+        void connectAndDisconnectUnregistersEachChildContainerHook() {
+            DependenceManagers dependencies = mock(DependenceManagers.class);
+            when(dependencies.getContext()).thenReturn(new SimpleContainer());
+            when(mockUltiTools.getDependenceManagers()).thenReturn(dependencies);
+            for (int cycle = 0; cycle < 2; cycle++) {
+                Thread hook = null;
+                SimpleContainer context = null;
+                try {
+                    UltiToolsAPI.connect(mockExternalPlugin);
+                    context = UltiToolsAPI.getAdapter(mockExternalPlugin).getContext();
+                    hook = RegisteredContainerHook.capture(context);
+                    UltiToolsAPI.disconnect(mockExternalPlugin);
+                    assertThat(Runtime.getRuntime().removeShutdownHook(hook))
+                            .as("disconnected hook in cycle %s", cycle).isFalse();
+                } finally {
+                    try { UltiToolsAPI.disconnect(mockExternalPlugin); }
+                    finally { if (context != null) { RegisteredContainerHook.closeAndRemove(context, hook); } }
+                }
+            }
         }
 
         @Test
