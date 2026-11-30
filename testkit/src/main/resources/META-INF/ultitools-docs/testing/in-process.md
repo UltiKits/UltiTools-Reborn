@@ -41,3 +41,36 @@ class MyModuleTest {
 - The test kit includes the registry mapping for its pinned MockBukkit and Paper
   versions. In Maven, declare `ultitools-testkit` before any direct MockBukkit
   dependency, or remove that dependency and use the one the kit brings.
+
+## Assert a rendered message
+
+Use the `Messages` bean from the module or connected plugin that owns the key.
+`MessageAssertions` consumes the next captured chat component, not an arbitrary
+match in the inbox. It compares formatting and rendered contents for the
+player's locale; it does not inspect the key used by the sender.
+
+```java
+new MessageAssertions(messages).assertMessage(player, messages.key("greet.hello"),
+        Arg.string("player", player.getName()));
+```
+
+## Advance server ticks
+
+`new TestTime(server).advanceTicks(20)` drives the real tick callbacks through
+MockBukkit. `advance(Duration.ofSeconds(1))` is equivalent; durations must be
+whole multiples of 50 ms. Both calls run on the test's server thread.
+
+Synchronous `@Scheduled` delays and periods advance, including config-bound
+triggers and schedules registered by a connected external plugin on that server.
+Advancing ticks does not set the system clock. Use `advanceTicksFor(ticks,
+annotation)` when asserting an annotated schedule: it rejects literal async
+schedules with [ULTI-TEST-INPROC-013](../errors/ULTI-TEST-INPROC-013.md), even
+though MockBukkit can approximate their delays with ticks. `@Scheduled` has no
+cron or time-of-day expression.
+
+For a tick-triggered async body, pass a completion stage to
+`advanceTicksAndAwait(ticks, completion, timeout)` and signal it after the work
+you are asserting. Include enough ticks for MockBukkit to dispatch the worker.
+The helper waits only for that signal, without advancing more ticks or cancelling
+other tasks. For repeated async work, advance to each fire and await a fresh
+signal. This checks the work, not Paper's wall-clock cadence.
