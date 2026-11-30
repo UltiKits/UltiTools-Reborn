@@ -36,6 +36,23 @@ class SplitLayoutTest {
     }
 
     @Test
+    void moduleInjectsTheBukkitFrameworkPlugin(ServerMock server) {
+        var startup = module.getContext().getBean(SplitLayoutModule.Startup.class);
+        assertThat(startup.owner).isNotNull().isSameAs(server.getPluginManager().getPlugin("UltiTools"));
+    }
+
+    @Test
+    void moduleScanTimeServiceRollsBack() {
+        var startup = module.getContext().getBean(SplitLayoutModule.Startup.class);
+        var visit = new SplitLayoutModule.Visit();
+        visit.setId("refused");
+        var operator = module.getDataOperator(SplitLayoutModule.Visit.class);
+        assertThatThrownBy(() -> startup.writes.insertThenFail(module, visit))
+                .isExactlyInstanceOf(IllegalStateException.class).hasMessage("after insert");
+        assertThat(operator.getById(visit.getId())).isNull();
+    }
+
+    @Test
     void discoversTheModuleService() {
         assertThat(module.getContext().getBean(SplitLayoutModule.GreetingService.class)).isNotNull();
     }

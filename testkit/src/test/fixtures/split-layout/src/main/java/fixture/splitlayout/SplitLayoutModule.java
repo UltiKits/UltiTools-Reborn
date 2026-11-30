@@ -3,7 +3,11 @@ package fixture.splitlayout;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.EventListener;
+import com.ultikits.ultitools.annotations.Transactional;
+import org.bukkit.plugin.Plugin;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
@@ -24,6 +28,21 @@ public class SplitLayoutModule extends UltiToolsPlugin {
     @Override
     public boolean registerSelf() {
         return true;
+    }
+
+    @Configuration
+    public static class Startup {
+        @Autowired public Writes writes;
+        @Autowired public Plugin owner;
+    }
+
+    @Service
+    public static class Writes {
+        @Transactional
+        public void insertThenFail(UltiToolsPlugin module, Visit visit) {
+            module.getDataOperator(Visit.class).insert(visit);
+            throw new IllegalStateException("after insert");
+        }
     }
 
     @Service
