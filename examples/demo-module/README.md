@@ -27,9 +27,8 @@ acceptance. They cover the following:
 On a real server, UltiTools loads the built module JAR from
 `plugins/UltiTools/plugins/`; this JAR is not a standalone Paper plugin.
 
-## When 7.1.0 is released
+## Using a released framework version
 
-In this project's `pom.xml`, change `<ultitools.version>` from `7.1.0-SNAPSHOT`
-to `7.1.0` and remove the `central-snapshots` repository entry. Keep the PaperMC
+In this project's `pom.xml`, set `<ultitools.version>` to the desired release version and remove the `central-snapshots` repository entry. Keep the PaperMC
 repository and the three dependency declarations. Both UltiTools artifacts then
 resolve from Maven Central's release repository.

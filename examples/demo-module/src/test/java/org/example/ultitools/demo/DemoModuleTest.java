@@ -15,6 +15,9 @@ class DemoModuleTest {
     @Autowired
     private DemoModule module;
 
+    @Autowired
+    private GreetingService greetings;
+
     @Test
     void bindsTypedConfigFromTheModuleResource() {
         assertThat(module.getConfig(DemoConfig.class).greeting()).isEqualTo("Welcome");
@@ -22,7 +25,7 @@ class DemoModuleTest {
 
     @Test
     void scansServiceAndInjectsItsModuleDependency() {
-        assertThat(greetingService().greeting()).isEqualTo("Welcome");
+        assertThat(greetings.greeting()).isEqualTo("Welcome");
     }
 
     @Test
@@ -53,7 +56,6 @@ class DemoModuleTest {
 
     @Test
     void runsTheScheduledTaskOnSuccessiveIntervals(ServerMock server) {
-        var greetings = greetingService();
         int initialCount = greetings.heartbeatCount();
         server.getScheduler().performTicks(10);
         assertThat(greetings.heartbeatCount()).isEqualTo(initialCount + 1);
@@ -66,11 +68,5 @@ class DemoModuleTest {
         var player = server.addPlayer("Taylor");
         assertThat(player.nextComponentMessage()).isNotNull().satisfies(reply ->
                 assertThat(PlainTextComponentSerializer.plainText().serialize(reply)).isEqualTo("Welcome, Taylor!"));
-    }
-
-    private GreetingService greetingService() {
-        var greetings = module.getContext().getBean(GreetingService.class);
-        assertThat(greetings).as("auto-discovered GreetingService").isNotNull();
-        return greetings;
     }
 }

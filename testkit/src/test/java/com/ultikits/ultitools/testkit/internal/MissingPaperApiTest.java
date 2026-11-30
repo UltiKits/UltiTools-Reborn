@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
+import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
@@ -24,6 +25,22 @@ import com.ultikits.ultitools.testkit.UltiToolsTest;
 class MissingPaperApiTest {
     @Test
     void annotatedClassFailsWithADiagnosticWhenPaperIsNotOnTheClasspath() throws Exception {
+        assertThat(runWithoutPaper(Scenario.class)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("[ULTI-TEST-INPROC-018] What happened: Paper API is missing")
+                .hasMessageContaining("How to fix: Declare io.papermc.paper:paper-api")
+                .hasMessageContaining("Where to read: META-INF/ultitools-docs/errors/ULTI-TEST-INPROC-018.md")
+                .hasCauseInstanceOf(ClassNotFoundException.class);
+    }
+
+    @Test
+    void serverMockParameterRequiresPaperDuringDiscovery() throws Exception {
+        assertThat(runWithoutPaper(ParameterScenario.class))
+                .hasMessageContaining("test discovery")
+                .hasMessageContaining("NoClassDefFoundError: org/bukkit/Server")
+                .hasMessageNotContaining("ULTI-TEST-INPROC-018");
+    }
+
+    private static Throwable runWithoutPaper(Class<?> scenario) throws Exception {
         Path paperJar = Path.of(Server.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         var urls = new ArrayList<URL>();
         for (String entry : System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator))) {
@@ -40,12 +57,7 @@ class MissingPaperApiTest {
             thread.setContextClassLoader(loader);
             try {
                 Class<?> probe = loader.loadClass(Probe.class.getName());
-                Throwable failure = (Throwable) probe.getMethod("run").invoke(null);
-                assertThat(failure).isInstanceOf(IllegalStateException.class)
-                        .hasMessageContaining("[ULTI-TEST-INPROC-018] What happened: Paper API is missing")
-                        .hasMessageContaining("How to fix: Declare io.papermc.paper:paper-api")
-                        .hasMessageContaining("Where to read: META-INF/ultitools-docs/errors/ULTI-TEST-INPROC-018.md")
-                        .hasCauseInstanceOf(ClassNotFoundException.class);
+                return (Throwable) probe.getMethod("run", String.class).invoke(null, scenario.getName());
             } finally {
                 thread.setContextClassLoader(previous);
             }
@@ -55,10 +67,10 @@ class MissingPaperApiTest {
     public static final class Probe {
         private Probe() { }
 
-        public static Throwable run() {
+        public static Throwable run(String scenario) {
             var listener = new SummaryGeneratingListener();
             LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
-                    .selectors(selectClass(Scenario.class)).build(), listener);
+                    .selectors(selectClass(scenario)).build(), listener);
             var summary = listener.getSummary();
             assertThat(summary.getTestsStartedCount()).isZero();
             assertThat(summary.getFailures()).hasSize(1);
@@ -71,6 +83,14 @@ class MissingPaperApiTest {
         @Test
         void mustNotReachTestBody() {
             fail("Paper is absent; startup should have failed before the test body");
+        }
+    }
+
+    @UltiToolsTest(MinimalModule.class)
+    static class ParameterScenario {
+        @Test
+        void needsPaper(ServerMock server) {
+            fail("Discovery should fail before the test starts");
         }
     }
 

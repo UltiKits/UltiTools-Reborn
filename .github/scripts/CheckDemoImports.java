@@ -7,8 +7,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import javax.lang.model.element.Modifier;
@@ -18,15 +20,23 @@ import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
 import javax.tools.ToolProvider;
 
+import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ImportTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreeScanner;
 
 /** Source-file launcher: java .github/scripts/CheckDemoImports.java [--self-test]. */
 public class CheckDemoImports {
     private static final String FRAMEWORK = "com.ultikits.ultitools.";
+
+    // Public extension points explicitly documented in websocket/package-info.java.
+    private static final Set<String> PACKAGE_EXCEPTIONS = Set.of(
+            FRAMEWORK + "websocket.PanelResponderRegistry", FRAMEWORK + "websocket.SensitiveCommandRegistry",
+            FRAMEWORK + "websocket.CloudPlayerLinks");
 
     public static void main(String[] args) throws IOException {
         if (args.length == 1 && "--self-test".equals(args[0])) {
@@ -41,9 +51,10 @@ public class CheckDemoImports {
             System.err.println(violation);
         }
         if (!violations.isEmpty()) {
-            throw new IllegalStateException("Demo imports must use explicit public UltiTools types.");
+            throw new IllegalStateException("Demo sources must name only public UltiTools types.");
         }
-        System.out.println("Public API import check passed (" + demo.size() + " demo source files).");
+        System.out.println("Explicit UltiTools type references checked in " + demo.size()
+                + " demo files; inferred types are not checked.");
     }
 
     private static List<CompilationUnitTree> parsePaths(Path... roots) throws IOException {
@@ -78,13 +89,21 @@ public class CheckDemoImports {
     }
 
     private static Map<String, Boolean> types(List<CompilationUnitTree> units) {
+        var internalPackages = new HashSet<String>();
+        for (var unit : units) {
+            if (isInternal(unit.getPackageAnnotations())) {
+                internalPackages.add(unit.getPackageName().toString() + ".");
+            }
+        }
         var types = new HashMap<String, Boolean>();
         for (var unit : units) {
             String namespace = unit.getPackageName() + ".";
             if (namespace.startsWith(FRAMEWORK)) {
                 for (var declaration : unit.getTypeDecls()) {
                     if (declaration instanceof ClassTree type) {
-                        indexType(types, namespace, type, true, false);
+                        boolean publicPackage = !internalPackages.contains(namespace)
+                                || PACKAGE_EXCEPTIONS.contains(namespace + type.getSimpleName());
+                        indexType(types, namespace, type, publicPackage, false);
                     }
                 }
             }
@@ -96,11 +115,8 @@ public class CheckDemoImports {
                                   boolean parentPublic, boolean implicitPublic) {
         String name = prefix + type.getSimpleName();
         var modifiers = type.getModifiers();
-        boolean internal = modifiers.getAnnotations().stream().anyMatch(annotation -> switch (annotation.getAnnotationType().toString()) {
-            case "ApiStatus.Internal", "org.jetbrains.annotations.ApiStatus.Internal", "Internal" -> true;
-            default -> false;
-        });
-        boolean visible = parentPublic && !internal && (implicitPublic || modifiers.getFlags().contains(Modifier.PUBLIC));
+        boolean visible = parentPublic && !isInternal(modifiers.getAnnotations())
+                && (implicitPublic || modifiers.getFlags().contains(Modifier.PUBLIC));
         types.put(name, visible);
         boolean interfaceOwner = type.getKind() == Tree.Kind.INTERFACE || type.getKind() == Tree.Kind.ANNOTATION_TYPE;
         for (var member : type.getMembers()) {
@@ -108,6 +124,13 @@ public class CheckDemoImports {
                 indexType(types, name + ".", nested, visible, interfaceOwner);
             }
         }
+    }
+
+    private static boolean isInternal(List<? extends AnnotationTree> annotations) {
+        return annotations.stream().anyMatch(annotation -> switch (annotation.getAnnotationType().toString()) {
+            case "ApiStatus.Internal", "org.jetbrains.annotations.ApiStatus.Internal", "Internal" -> true;
+            default -> false;
+        });
     }
 
     private static List<String> violations(Map<String, Boolean> api, List<CompilationUnitTree> demo) {
@@ -119,6 +142,21 @@ public class CheckDemoImports {
                     result.add(unit.getSourceFile().getName() + ": unsupported UltiTools import " + name);
                 }
             }
+            // Walk from an expression toward its owner until we reach the longest indexed type.
+            new TreeScanner<Void, Void>() {
+                @Override
+                public Void visitMemberSelect(MemberSelectTree selection, Void unused) {
+                    String name = selection.toString();
+                    Boolean visible = api.get(name);
+                    if (visible == null) {
+                        return super.visitMemberSelect(selection, unused);
+                    }
+                    if (!visible || name.contains(".internal.")) {
+                        result.add(unit.getSourceFile().getName() + ": unsupported UltiTools type " + name);
+                    }
+                    return null;
+                }
+            }.scan(unit.getTypeDecls(), null);
         }
         return result;
     }
@@ -140,6 +178,9 @@ public class CheckDemoImports {
                 source("Api", "package " + FRAMEWORK + "api; public class Api {"
                         + "@ApiStatus.Internal public static class Secret {} public static final int VALUE = 1; }"),
                 source("Hidden", "package " + FRAMEWORK + "api; @Internal public class Hidden {}"),
+                source("Peer", "package " + FRAMEWORK + "websocket; public class Peer {}"),
+                source("PanelResponderRegistry", "package " + FRAMEWORK + "websocket; public class PanelResponderRegistry {}"),
+                source("package-info", "@ApiStatus.Internal package " + FRAMEWORK + "websocket;"),
                 source("PrivateType", "package " + FRAMEWORK + "api; class PrivateType {}"),
                 source("Implementation", "package " + FRAMEWORK + "internal; public class Implementation {}"))));
         String prefix = FRAMEWORK + "api.";
@@ -148,10 +189,21 @@ public class CheckDemoImports {
         var rejected = violations(api, parse(List.of(source("Invalid", "import " + prefix + "Api.Secret; import "
                 + prefix + "Hidden; import " + prefix + "PrivateType; import " + prefix + "Missing; import "
                 + FRAMEWORK + "internal.Implementation; import " + prefix + "*; class Invalid {}"))));
+        String socket = FRAMEWORK + "websocket.";
+        var internalPackage = violations(api, parse(List.of(source("PackageUse",
+                "import " + socket + "Peer; class PackageUse {}"))));
+        var documentedType = violations(api, parse(List.of(source("PublicUse",
+                "import " + socket + "PanelResponderRegistry; class PublicUse {}"))));
+        var qualified = violations(api, parse(List.of(source("Qualified",
+                "class Qualified { Object value = " + prefix + "Api.Secret.class; }"))));
+        if (internalPackage.size() != 1 || !documentedType.isEmpty() || qualified.size() != 1) {
+            throw new IllegalStateException("Package, exception and qualified checks: "
+                    + internalPackage + ", " + documentedType + ", " + qualified);
+        }
         if (!allowed.isEmpty() || rejected.size() != 6) {
             throw new IllegalStateException("Import guard self-test failed: " + allowed + "; " + rejected);
         }
-        System.out.println("Public API import check self-test passed (2 public imports, 6 rejected imports).");
+        System.out.println("Explicit type reference self-test passed.");
     }
 
     private static JavaFileObject source(String name, String text) {
