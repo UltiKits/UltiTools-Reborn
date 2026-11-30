@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.testkit.internal;
 
 import java.lang.reflect.Modifier;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.logging.Handler;
@@ -22,7 +21,6 @@ import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
 import org.junit.jupiter.api.extension.TestInstancePostProcessor;
 import org.junit.jupiter.api.extension.TestWatcher;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.platform.commons.support.AnnotationSupport;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.exception.UnimplementedOperationException;
@@ -42,7 +40,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
     private static final String FAIL_ON_SKIP = "ultitools.test.failOnSkip";
 
     @Override
-    public void beforeAll(ExtensionContext context) throws ReflectiveOperationException {
+    public void beforeAll(ExtensionContext context) {
         var annotation = AnnotationSupport.findAnnotation(context.getRequiredTestClass(), UltiToolsTest.class);
         if (annotation.isEmpty()) {
             // Jupiter inherits the enclosing class's extensions in a @Nested class.
@@ -55,12 +53,8 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         if (modules.stream().distinct().count() != modules.size()) {
             throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest must not list the same module class twice.", null);
         }
-        // Ask Jupiter's own TempDir resolver for a class-scoped directory. Its cleanup runs
-        // after this class's callbacks, so shutdown still has access to the server root.
-        var factory = InProcessExtension.class.getDeclaredMethod("serverRoot", Path.class);
-        Path root = (Path) context.getExecutableInvoker().invoke(factory);
         try {
-            FrameworkBoot boot = FrameworkBoot.start(root, modules);
+            FrameworkBoot boot = FrameworkBoot.start(modules, List.of(annotation.get().config()));
             Session session = null;
             try {
                 session = new Session(boot, boot.register(modules));
@@ -77,11 +71,6 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         } catch (UnimplementedOperationException skipped) {
             handleClassSkip(context, skipped);
         }
-    }
-
-    @SuppressWarnings("PMD.UnusedPrivateMethod") // Invoked through Jupiter to resolve the class-scoped @TempDir.
-    private static Path serverRoot(@TempDir Path path) {
-        return path;
     }
 
     @Override

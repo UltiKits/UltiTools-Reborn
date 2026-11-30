@@ -9,6 +9,7 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Properties;
 import java.util.jar.JarFile;
@@ -27,6 +28,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.bootstrap.ModuleSource;
 import com.ultikits.ultitools.bootstrap.UltiToolsBootstrap;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ServerRoot;
 
@@ -34,32 +36,34 @@ import com.ultikits.ultitools.utils.ServerRoot;
 final class FrameworkBoot implements AutoCloseable {
     static final String REGISTRY_MAPPING = "registries/registry_key_class_relation.json";
     private static final Pattern VERSION = Pattern.compile("(\\d+\\.\\d+)\\.\\d+(?:[-+].+)?");
-    private final ServerRoot.TestScope root;
+    private ServerRoot.TestScope root;
     private ServerMock server;
     private BootstrapResult bootstrap;
     private UltiTools framework;
 
-    private FrameworkBoot(Path root) {
-        this.root = ServerRoot.overrideForTestBoot(root.toFile());
-    }
-
-    static FrameworkBoot start(Path root, List<Class<? extends UltiToolsPlugin>> modules) {
+    static FrameworkBoot start(List<Class<? extends UltiToolsPlugin>> modules, List<ConfigOverride> overrides) {
         PluginDescriptionFile description = checkedDescription();
         if (MockBukkit.isMocked() || Bukkit.getServer() != null) {
             throw InProcessDiagnostic.CONFIGURATION.failure("A Bukkit server is already active in this JVM.", null);
         }
-        // Hold the root override until after unmock, including when bootstrap or enable fails.
-        FrameworkBoot boot = new FrameworkBoot(root);
+        FrameworkBoot boot = new FrameworkBoot();
         try {
             requireKitRegistryMapping(MockBukkit.class.getResource("/" + REGISTRY_MAPPING), codeSource(FrameworkBoot.class));
             var sources = new ArrayList<ModuleSource>();
+            var defaults = new LinkedHashMap<Class<? extends UltiToolsPlugin>, ConfigOverrides.ModuleDefaults>();
             for (var module : modules) {
                 Path source = moduleDirectory(module);
-                sources.add(new ModuleSource(PluginYmlReader.read(module), source));
+                var descriptor = PluginYmlReader.read(module);
+                sources.add(new ModuleSource(descriptor, source));
+                defaults.put(module, new ConfigOverrides.ModuleDefaults(descriptor.getName(), source));
             }
             boot.server = MockBukkit.mock();
-            File dataFolder = new File(boot.server.getPluginManager().getParentTemporaryDirectory(),
-                    description.getName() + "-" + description.getVersion());
+            // MockBukkit owns a fresh parent directory per server and removes it on unmock.
+            // Use that same directory as the framework root so plugin data (including SQLite)
+            // and root-relative framework files belong to the same test class.
+            File serverRoot = boot.server.getPluginManager().getParentTemporaryDirectory();
+            boot.root = ServerRoot.overrideForTestBoot(serverRoot);
+            File dataFolder = new File(serverRoot, description.getName() + "-" + description.getVersion());
             boot.bootstrap = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder,
                     Logger.getLogger("UltiTools-testkit"), sources);
             if (boot.bootstrap.classPathFailure() != null) {
@@ -75,6 +79,11 @@ final class FrameworkBoot implements AutoCloseable {
             if (!boot.framework.isEnabled() || boot.framework.getPluginManager() == null) {
                 throw InProcessDiagnostic.BOOT.failure("UltiTools did not finish enabling on MockBukkit.", null);
             }
+            Path actualDataFolder = boot.framework.getDataFolder().toPath().toRealPath();
+            if (!actualDataFolder.startsWith(serverRoot.toPath().toRealPath())) {
+                throw InProcessDiagnostic.BOOT.failure("The MockBukkit plugin data folder is outside the temporary server root.", null);
+            }
+            ConfigOverrides.stage(actualDataFolder, defaults, overrides);
             return boot;
         } catch (TestAbortedException | InProcessDiagnostic.Failure failure) {
             boot.closeAfter(failure);

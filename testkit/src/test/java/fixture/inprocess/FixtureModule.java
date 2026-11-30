@@ -3,7 +3,7 @@ package fixture.inprocess;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 
-@UltiToolsModule
+@UltiToolsModule(additionalEntities = FixtureNote.class)
 public class FixtureModule extends UltiToolsPlugin {
 
     @Override

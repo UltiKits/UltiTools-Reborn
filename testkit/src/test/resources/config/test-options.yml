@@ -1,0 +1,4 @@
+# Bundled defaults are never edited by tests.
+features:
+  greeting: false
+greeting: Hello from YAML

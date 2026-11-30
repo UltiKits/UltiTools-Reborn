@@ -13,6 +13,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.api.parallel.Isolated;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.testkit.internal.InProcessExtension;
 
 /**
@@ -33,4 +34,7 @@ public @interface UltiToolsTest {
 
     /** @return class-path modules, in registration order; at least one is required */
     Class<? extends UltiToolsPlugin>[] value() default {};
+
+    /** @return settings applied before the listed modules load, never to an existing server */
+    ConfigOverride[] config() default {};
 }

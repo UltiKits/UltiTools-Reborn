@@ -9,7 +9,10 @@ enum InProcessDiagnostic {
     REGISTRATION("005", "Check the module's registration log, its declared dependencies, and the order in @UltiToolsTest."),
     INJECTION("006", "Use an instance field whose type resolves to one bean in the listed modules; mark genuinely optional fields required = false."),
     UNIMPLEMENTED("007", "Use a MockBukkit-supported operation or verify this behavior on real Paper."),
-    TEARDOWN("008", "Check the cause for a failure in plugin shutdown or MockBukkit cleanup before rerunning.");
+    TEARDOWN("008", "Check the cause for a failure in plugin shutdown or MockBukkit cleanup before rerunning."),
+    CONFIG_KEY("013", "Select a listed module and one key in its bundled YAML or annotated config entity."),
+    CONFIG_VALUE("014", "Supply one YAML value of the setting's expected type; quote strings that look like numbers or booleans."),
+    CONFIG_FILES("015", "Check that the module's bundled YAML is readable and the test's temporary directory is writable.");
 
     private final String code;
     private final String fix;

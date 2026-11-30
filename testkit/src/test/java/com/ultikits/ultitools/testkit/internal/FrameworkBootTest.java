@@ -58,7 +58,7 @@ class FrameworkBootTest {
         }
         try (var loader = new ModuleLoader(jar.toUri().toURL())) {
             var module = loader.loadModule();
-            assertThatThrownBy(() -> FrameworkBoot.start(dir.resolve("server"), List.of(module)))
+            assertThatThrownBy(() -> FrameworkBoot.start(List.of(module), List.of()))
                     .hasMessageContaining("ULTI-TEST-INPROC-001")
                     .hasMessageContaining(moduleName)
                     .hasMessageContaining(jar.toString())
