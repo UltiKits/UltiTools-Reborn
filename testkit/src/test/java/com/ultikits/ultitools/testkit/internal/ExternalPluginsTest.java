@@ -38,6 +38,16 @@ class ExternalPluginsTest {
     }
 
     @Test
+    void taskAndListenerBelongToExternalPlugin(@TempDir Path root) {
+        // This observation disables the plugin. A class-scoped @UltiToolsTest boot would leave
+        // subsequent tests disconnected, so give it its own complete lifecycle.
+        try (var boot = FrameworkBoot.start(root, List.of())) {
+            boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
+            ExternalPluginAssemblyTest.assertRegistrationOwners(boot.server(), ExternalPluginAssemblyTest.plugin(boot.server()));
+        }
+    }
+
+    @Test
     void disablesExternalPluginAndReleasesItsAdapterBeforeFrameworkShutdown(@TempDir Path root) {
         ExternalFixturePlugin plugin;
         try (var boot = FrameworkBoot.start(root, List.of())) {

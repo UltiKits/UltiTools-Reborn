@@ -1024,6 +1024,17 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.1
 
+For external Bukkit plugins that call `UltiToolsAPI.connect(this)`:
+
+- In 7.0.0, injecting `org.bukkit.plugin.Plugin` into a component returned UltiTools. From 7.1.0,
+  constructor and field injection return your own plugin. Bukkit tasks and listeners registered
+  with that object now belong to your plugin. If your code specifically needs UltiTools, obtain it
+  explicitly with `Bukkit.getPluginManager().getPlugin("UltiTools")`. Module injection is unchanged.
+- From 7.1.0, your data scope and AOP are ready before the component scan. A managed service first
+  created as a dependency of a `@Configuration` class now honors `@Transactional` and `@ExceptionCatch`:
+  a failing call can roll back writes or return its configured fallback where 7.0.0 did neither.
+  If the data scope or folder claim is refused, none of your components have been created.
+
 The `UltiTools` main plugin class is no longer `final` but is marked `@ApiStatus.NonExtendable`; subclassing it is unsupported.
 
 After UltiTools finishes disabling normally, `UltiTools.getInstance()` returns `null` instead of the

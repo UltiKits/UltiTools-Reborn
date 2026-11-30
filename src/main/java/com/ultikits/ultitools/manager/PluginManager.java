@@ -38,6 +38,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -2987,9 +2988,8 @@ public class PluginManager {
      * proxied: a ByteBuddy proxy is the bean itself in this framework's design, and it cannot be
      * retrofitted onto an object the caller already constructed. Unlike the first three,
      * {@code @Configuration} classes and {@code @Bean} methods are written by module authors rather
-     * than the framework. As of 6.3.0 they are no longer constructed before {@code wireAop} runs:
-     * {@code assemblePluginContainer} wires AOP before the component scan (P-06). They are still
-     * never proxied, because they reach the container through {@code registerSingleton}.
+     * than the framework. Even with AOP installed before the scan, these preconstructed
+     * objects are never proxied because they reach the container through {@code registerSingleton}.
      * <p>
      * As of 6.3.0, {@code registerSingleton} itself refuses to register an instance whose class
      * carries {@code @Transactional} or {@code @ExceptionCatch} — method-level or class-level — for
@@ -3315,16 +3315,10 @@ public class PluginManager {
      *       registration with {@code autowireBean}; then close the load scopes;</li>
      *   <li>the command-executor contract and config-binding validations.</li>
      * </ol>
-     * Why this order: registering a config entity, the component scan, registering the plugin
-     * singleton and {@code refresh()} can each create beans -- {@code registerSingleton} fully
-     * assembles its argument (D-14), and autowiring creates whatever it injects. So the data scope,
-     * AOP and the load scopes are in place before the first of them runs, and the config entities
-     * are resolvable by type before the scan, so a configuration class or {@code @Bean} product the
-     * scan creates can inject them. A config entity itself is assembled (autowired,
+     * Module config entities are resolvable by type before scanning so that a configuration
+     * class or {@code @Bean} product created during the scan can inject them. A config entity itself is assembled (autowired,
      * {@code @PostConstruct}) only after the scan, once every definition of the module exists, so
-     * it can inject the module's own services, as it could in 6.2.5. A bean created before
-     * {@code wireAop} could never be proxied afterwards (C08); one created before the config
-     * entities or the data scope could not see them (C09); a
+     * it can inject the module's own services, as it could in 6.2.5. A
      * registration made outside the load scopes, the {@code @ContextEntry} bean's included, would
      * not be released with this module instance (C62). The static
      * instance field and the global entity-ownership record keep their place after the scan and
@@ -3374,15 +3368,8 @@ public class PluginManager {
         // move.
         pluginContext.registerType(UltiToolsPlugin.class, plugin);
 
-        // P-06 (C08, C09): the data scope and AOP are ready before anything below can create a
-        // bean. Registering a config entity, the component scan, registering the plugin singleton
-        // and refresh() can each create beans (registerSingleton fully assembles its argument,
-        // D-14, and autowiring creates whatever it injects). The resolver only takes part in bean
-        // creation, so a bean created before wireAop stays unproxied for good, and a
-        // @PostConstruct that asks the plugin for a data operator needs the scope already set.
         DataScope scope = DataScope.forPlugin(plugin, scanPluginEntities(plugin.getPluginName(), plugin.getClass()));
-        plugin.setDataScope(scope);
-        wireAop(pluginContext, scope);
+        attachScopeAndWireAop(pluginContext, scope, plugin::setDataScope);
 
         // T-05-24 / D-08: attribute any TabCompletionManager.register(...) call made while the
         // framework assembles this module -- from the @PostConstruct of a config entity, a
@@ -3491,6 +3478,16 @@ public class PluginManager {
         // module granularity, before onPluginRegistered() schedules anything or registerBukkit()
         // hands a command to Bukkit. This also resolves each bound @CmdCD into its validator.
         validateConfigBindings(plugin, pluginContext);
+    }
+
+    /**
+     * P-06: call before the first component can be created, including dependencies of a
+     * configuration class during scanning. A resolver cannot retrofit a proxy onto an existing
+     * singleton, and a component's initializer may already ask its owner for a data operator.
+     */
+    private static void attachScopeAndWireAop(SimpleContainer context, DataScope scope, Consumer<DataScope> attach) {
+        attach.accept(scope);
+        wireAop(context, scope);
     }
 
     /**
@@ -4010,6 +4007,7 @@ public class PluginManager {
         JavaPlugin javaPlugin = adapter.getJavaPlugin();
         var runtimeClass = javaPlugin.getClass();
         var sourceClass = CodeSourceLocations.findLocatedClass(runtimeClass);
+        context.registerType(Plugin.class, javaPlugin);
         context.registerType(JavaPlugin.class, javaPlugin);
         registerOwnType(context, runtimeClass, javaPlugin);
         if (sourceClass != null && sourceClass != runtimeClass) {
@@ -4022,19 +4020,17 @@ public class PluginManager {
         TextEngine.ExternalCatalogue catalogue;
         try {
             context.registerShutdownHook();
-            // Scanning may instantiate @Configuration beans before refresh().
+            scope = createExternalDataScope(adapter, additionalEntities, owner);
+            registerExternalScope(adapter.getDataFolder(), scope);
+            attachScopeAndWireAop(context, scope, adapter::setDataScope);
+            // A configuration class may need its own Messages during the scan.
             catalogue = registerExternalMessages(adapter, context, parent);
             if (!adapter.getScanPackage().isEmpty()) {
                 context.scanExternalComponents(sourceClass, adapter.getScanPackage());
             }
 
-            scope = createExternalDataScope(adapter, additionalEntities, owner);
-            // Claim the folder before recording any entity ownership or attaching the scope (02-14 Task 2).
-            registerExternalScope(adapter.getDataFolder(), scope);
-            // Undo only the ownership records inserted by this registration (#537).
+            // Data access uses the attached scope; publish global ownership only after a successful scan.
             recordNewEntityOwnership(scope, ownershipAdded);
-            adapter.setDataScope(scope);
-            wireAop(context, scope);
             context.refresh();
             adapter.setContext(context);
 

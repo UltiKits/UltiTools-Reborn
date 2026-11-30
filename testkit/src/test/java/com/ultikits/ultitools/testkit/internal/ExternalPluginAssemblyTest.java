@@ -61,11 +61,6 @@ class ExternalPluginAssemblyTest {
                 () -> assertThat(plugin.probe.fieldOwner).as("field").isSameAs(plugin));
     }
 
-    @Test
-    void taskAndListenerBelongToExternalPlugin(ServerMock server) {
-        assertRegistrationOwners(server, plugin(server));
-    }
-
     static void assertRegistrationOwners(ServerMock server, ExternalFixturePlugin plugin) {
         var task = plugin.probe.schedule();
         var listener = plugin.probe.listen();
