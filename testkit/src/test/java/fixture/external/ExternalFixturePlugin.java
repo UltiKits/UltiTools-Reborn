@@ -1,13 +1,12 @@
 package fixture.external;
 
-import org.bukkit.plugin.java.JavaPlugin;
-
 import com.ultikits.ultitools.api.UltiToolsAPI;
 
-public class ExternalFixturePlugin extends JavaPlugin {
+public class ExternalFixturePlugin extends AuthorPluginBase {
     private static boolean omitConnect;
     private static boolean failDisable;
     private boolean disabledWhileFrameworkEnabled;
+    public AssemblyProbe probe;
 
     public static void omitConnect(boolean omit) {
         omitConnect = omit;

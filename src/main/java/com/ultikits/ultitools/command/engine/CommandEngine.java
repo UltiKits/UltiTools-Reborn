@@ -49,7 +49,7 @@ public final class CommandEngine {
         if (labels.isEmpty()) {
             CmdExecutor annotation = MergedAnnotationResolver.find(executor.getClass(), CmdExecutor.class);
             if (annotation == null || annotation.alias().length == 0) {
-                throw new CommandCompilationException(executor.getClass().getName() + ": missing command labels");
+                throw CommandTreeCompiler.missingLabels(executor, annotation);
             }
             labels = Arrays.asList(annotation.alias());
         }

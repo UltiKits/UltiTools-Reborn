@@ -1019,10 +1019,88 @@ publish a catalogue cannot replace an external catalogue either.
 声明 `source-language`，未声明或无效则用 `en`。未随包提供合法语言文件的插件继承框架实例，但不承诺
 它的命名空间，也不创建消息目录。服主覆盖放在
 `plugins/<插件名>/messages/`，成功连接后生成的 `reference/` 是参考副本，改它不会生效。
-`/ul reload` 不刷新外部覆盖；插件须调用 `UltiToolsAPI.reloadMessages(this)`。拒绝不落盘，断开不删文件。
+`/ul reload` 不刷新外部覆盖；插件须调用 `UltiToolsAPI.reloadMessages(this)`。拒绝连接时不写消息参考副本；断开连接不删除消息文件。
 消息命名空间已被框架、模块或另一个外部目录占用时，连接被拒绝；外部目录先发布时，后加载的标准模块也不能占用它。
 
 ## 7.1
+
+**External plugins: which plugin gets injected?** From 7.1.0, if you call `UltiToolsAPI.connect(this)`,
+constructor parameters and `@Autowired` fields receive that same instance for `org.bukkit.plugin.Plugin`
+and every class from its runtime class through `PluginBase`: the main class, your own intermediate base
+classes, `JavaPlugin` and `PluginBase`. In 7.0.0 a request for `Plugin` or `PluginBase` normally returned
+UltiTools, and an unbound author-defined base could not be injected. Module injection is unchanged.
+
+Tasks and listeners registered with the injected object now belong to your plugin. `new NamespacedKey(plugin, key)`
+uses your plugin's namespace instead of `ultitools`; `getDataFolder()`, `getConfig()`, `saveConfig()` and
+`saveResource()` use your plugin's folder instead of `plugins/UltiTools/`.
+
+**Before upgrading an external plugin from 7.0.0:**
+
+1. Check every use of an injected `Plugin` or `PluginBase`, especially keys, files and configuration reads or
+   writes. Code that already uses its own `JavaPlugin` or main class is unaffected by this change.
+2. Old values remain under `ultitools:<key>`, in `plugins/UltiTools/`, or in its `config.yml`. The upgrade
+   neither deletes nor migrates them: the framework cannot tell which plugin owns them.
+3. Read the new key first. If absent, read the old key, copy the value to the new key and persist the holder.
+   For example, this reads an `owner` string from a placed block entity. It keeps the old key for downgrades:
+
+   ```java
+   static String readOwner(Plugin plugin, TileState block) {
+       var data = block.getPersistentDataContainer();
+       var key = new NamespacedKey(plugin, "owner");
+       String owner = data.get(key, PersistentDataType.STRING);
+       if (owner != null) return owner;
+       owner = data.get(new NamespacedKey("ultitools", "owner"), PersistentDataType.STRING);
+       if (owner != null) {
+           data.set(key, PersistentDataType.STRING, owner);
+           if (!block.update()) throw new IllegalStateException("Block changed before owner was saved");
+       }
+       return owner;
+   }
+   ```
+
+4. Stop the server and make a backup. Move **only your plugin's files** from `plugins/UltiTools/` to your
+   data folder, and copy **only your settings** from its `config.yml` into yours. Never move the entire
+   UltiTools folder or replace its `config.yml`.
+
+**Other injections.** Declaring a `@Bean` method with return type `Plugin`, `PluginBase` or another
+bound class does not override the binding for that declared type. The container registers the product
+under its actual concrete class, not the method's return type. To inject another plugin, wrap it in your own type or look it up
+explicitly, e.g. `Bukkit.getPluginManager().getPlugin("UltiTools")`. `CommandExecutor`, `TabExecutor`,
+`TabCompleter`, `LifecycleEventOwner` and `Namespaced` are not bound to your plugin. An assignable local
+component wins; without one you receive UltiTools. For your own command handler, declare a component that
+implements the required interface. Paper marks `LifecycleEventOwner` non-extendable; to get your plugin
+as the lifecycle owner, inject `Plugin` or your main class instead.
+
+**External plugins: scan-time services.** From 7.1.0 the data scope and AOP are ready before component
+scanning. A service first created during the scan (for example, by injection into `@Configuration`) now
+honors `@Transactional` and `@ExceptionCatch`: a failed call can roll back or return a fallback. In 7.0.0
+these annotations were ignored on such an instance. If an annotated method would be intercepted, a final
+or sealed service class, or one with only private constructors, now makes `connect` fail just as it already
+did for services created at refresh. Make the class subclassable (Kotlin classes and Lombok `@Value`
+classes are final by default), make the method overridable and provide a non-private constructor, or remove
+the annotation. Entity and folder conflicts are refused before component creation; a message namespace
+conflict is refused before storage opens. A later scan failure can occur after storage has opened.
+
+**外部插件迁移（7.0.0 → 7.1.0）**：调用 `UltiToolsAPI.connect(this)` 的插件，通过构造器或
+`@Autowired` 字段注入 `Plugin`，或从实际运行类到 `PluginBase` 的任一类（包括主类、作者自己的基类和
+`JavaPlugin`），现在都会得到接入的插件。原先注入 `Plugin`、`PluginBase` 通常得到 UltiTools；原先就用自身
+`JavaPlugin` 或主类的代码不受影响，模块的注入行为也不变。任务和监听器现在归自己的插件，
+`NamespacedKey` 使用自己的命名空间，`getDataFolder()`、`getConfig()`、`saveConfig()`、`saveResource()`
+使用自己的数据目录。升级前请逐处检查注入对象的用途：
+
+1. 找出注入 `Plugin` 或 `PluginBase` 后创建键、读写文件或配置的代码。
+2. 旧键仍在 `ultitools:<key>`，旧文件和设置仍在 `plugins/UltiTools/` 及其 `config.yml`。框架无法辨别归属，不删除也不迁移。
+3. 先读新键，缺失才读旧键、写入新键并保存持有者；保留旧键以便降级。上例用 `block.update()` 保存方块实体。
+4. 停服并备份。只移动自己插件的文件，只从旧 `config.yml` 复制自己的设置。不要移动整个 UltiTools 目录或替换其配置文件。
+
+`@Bean` 方法只把返回对象按实际具体类登记；仅将返回类型声明为 `Plugin`、`PluginBase` 或其他已绑定类，不会覆盖该声明类型的绑定。要注入别的插件，可用自己的类型包装，或用 `getPlugin(...)` 显式查找。
+注入 `CommandExecutor`、`TabExecutor`、`TabCompleter`、`LifecycleEventOwner`、`Namespaced` 时，优先取实现该接口的本地组件，
+没有则得到 UltiTools。要使用自己的命令处理器，可让组件实现所需接口；要取得插件本身，则注入 `Plugin` 或主类。
+Paper 将 `LifecycleEventOwner` 标记为不可自行扩展，请用自己的插件作为生命周期所有者。
+
+7.1.0 在扫描前准备好数据作用域及 AOP。扫描时创建的服务现在也会执行事务及异常处理；7.0.0 会忽略这些实例上的注解。
+若有本应被拦截的方法，`final`、`sealed` 或只有私有构造器的类会导致连接失败。让类及目标方法可被继承、覆写，提供非私有构造器，
+或移除注解。Kotlin 类及 Lombok `@Value` 类默认是 `final`。实体或目录冲突早于组件创建，消息命名空间冲突早于存储打开；扫描失败则可能晚于存储打开。
 
 The `UltiTools` main plugin class is no longer `final` but is marked `@ApiStatus.NonExtendable`; subclassing it is unsupported.
 
@@ -1031,6 +1109,11 @@ stopped plugin. Check for `null` in late module callbacks or external plugin shu
 an instance, `UltiTools.getEnv()`, `UltiTools.getPluginVersion()` and module manager accessors throw
 `IllegalStateException`; a module with a data scope also needs a loaded framework to obtain a data
 operator. `UltiToolsPlugin#getLogger()` still accepts late log messages.
+
+UltiTools no longer prints the server UUID at startup. A server owner's override of `startup.server_uuid`
+in `plugins/UltiTools/messages/<locale>.yml` is no longer printed. UltiTools still creates and saves the
+UUID if it is missing. The warning when it cannot be obtained, login and linking are unchanged.
+Module authors and external plugin developers do not need to change anything.
 
 ## 7.0
 
