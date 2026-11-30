@@ -2,6 +2,12 @@ package com.ultikits.ultitools.testkit.server;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import fixture.inprocess.FixtureModule;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DynamicTest;
@@ -25,6 +31,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -33,6 +42,33 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class UltiToolsServerExtensionTest {
     @TempDir
     Path project;
+
+    @Test void rejectsBeanCallbackBeforePreparingARealServer() {
+        assertInProcessOptionRejected(StrayCallback.class, "@ConfigureTestBeans");
+    }
+
+    @Test void rejectsConfigOverridesBeforePreparingARealServer() {
+        assertInProcessOptionRejected(StrayConfig.class, "config");
+    }
+
+    private static void assertInProcessOptionRejected(Class<?> type, String option) {
+        var context = mock(ExtensionContext.class);
+        doReturn(type).when(context).getRequiredTestClass();
+        var extension = new UltiToolsServerExtension(() -> fail("Server preparation started"),
+                () -> "disabled", (base, run, test, timeout) -> fail("Server started"));
+        assertThatThrownBy(() -> extension.beforeAll(context)).isInstanceOf(ServerDiagnostic.Failure.class)
+                .hasMessageContaining("ULTI-TEST-SERVER-002").hasMessageContaining(option);
+    }
+
+    @UltiToolsServerTest
+    static class StrayCallback {
+        @ConfigureTestBeans static void configure(BeanOverrides beans) { fail("Unexpected callback"); }
+    }
+
+    @UltiToolsServerTest
+    @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
+            file = "config/test-options.yml", key = "attempts", value = "2"))
+    static class StrayConfig { }
 
     @Test
     void noExplicitConsentAbortsTheWholeClassBeforeTheStarterOrUserLifecycle() throws Exception {
