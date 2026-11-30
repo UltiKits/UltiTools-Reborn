@@ -6,7 +6,7 @@ An `alsoInstall` entry did not identify an existing JAR on disk or a matching te
 
 ## How to fix
 
-For a Maven artifact, declare it as a `test` or `provided` dependency and use `groupId:artifactId`. Otherwise, give the existing JAR path relative to the project directory.
+For a Maven artifact, declare it as a `test` or `provided` dependency and use `groupId:artifactId` without a version or classifier. Otherwise, give the existing JAR path relative to the project directory. Use `/` as the path separator on all platforms; backslashes are accepted only on Windows.
 
 ## Where to read
 

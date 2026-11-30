@@ -1,6 +1,9 @@
 package com.ultikits.ultitools.testkit.server;
 
+import example.alsoinstall.moduleb.AlsoInstallModuleB;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -39,6 +42,46 @@ class AdditionalServerJarsTest {
             assertThat(plugins.resolve("UltiTools/plugins/renamed.jar")).hasSameBinaryContentAs(module);
             assertThat(plugins.resolve("plain.jar")).hasSameBinaryContentAs(bukkit);
             assertThat(plugins.resolve("also-install-1-plain.jar")).hasSameBinaryContentAs(paper);
+        }
+    }
+
+    @Test
+    void stagesLegacyModulesAndPlainPluginsInDifferentServerDirectories() throws Exception {
+        Path olderModule = jar("old-module.jar", Map.of("plugin.yml", IDENTITY + "api-version: 620\n"));
+        Path futureModule = jar("future-module.jar", Map.of("plugin.yml", IDENTITY + "api-version: '2147483648'\n"));
+        Path undeclaredModule = jar("undeclared-module.jar", Map.of("plugin.yml",
+                IDENTITY.replace("example.Addon", AlsoInstallModuleB.class.getName())), AlsoInstallModuleB.class);
+        Path plain = jar("legacy-plugin.jar", Map.of("plugin.yml", IDENTITY));
+        try (var loader = classpath()) {
+            var artifacts = resolve(loader, "old-module.jar", "future-module.jar", "undeclared-module.jar", "legacy-plugin.jar");
+            Path server = Files.createDirectory(project.resolve("isolated-run"));
+            RealServer.stage(server, artifacts);
+            Path plugins = server.resolve("plugins");
+            for (Path module : List.of(olderModule, futureModule, undeclaredModule)) {
+                assertThat(plugins.resolve("UltiTools/plugins").resolve(module.getFileName())).hasSameBinaryContentAs(module);
+                assertThat(plugins.resolve(module.getFileName())).doesNotExist();
+            }
+            assertThat(plugins.resolve(plain.getFileName())).hasSameBinaryContentAs(plain);
+            assertThat(plugins.resolve("UltiTools/plugins").resolve(plain.getFileName())).doesNotExist();
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void rejectsBackslashesInPathsOnNonWindows() throws Exception {
+        try (var loader = classpath()) {
+            var failure = assertThrows(ServerDiagnostic.Failure.class, () -> resolve(loader, "lib\\addon.jar"));
+            assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.ADDITIONAL_NOT_FOUND);
+            assertThat(failure).hasMessageContaining("Use '/' as the path separator");
+        }
+    }
+
+    @Test
+    void reportsFrameworkCoordinateAsAlreadyInstalledWithoutMavenMetadata() throws Exception {
+        try (var loader = classpath()) {
+            var failure = assertThrows(ServerDiagnostic.Failure.class, () -> resolve(loader, "com.ultikits:UltiTools-API"));
+            assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.ADDITIONAL_ALREADY_STAGED);
+            assertThat(failure).hasMessageContaining("the framework JAR, which is already installed");
         }
     }
 
@@ -113,13 +156,21 @@ class AdditionalServerJarsTest {
         return new URLClassLoader(files, null);
     }
 
-    private Path jar(String filename, Map<String, String> entries) throws IOException {
+    private Path jar(String filename, Map<String, String> entries, Class<?>... classes) throws IOException {
         Path path = project.resolve(filename);
         Files.createDirectories(path.getParent());
         try (var out = new JarOutputStream(Files.newOutputStream(path))) {
             for (var entry : entries.entrySet()) {
                 out.putNextEntry(new JarEntry(entry.getKey()));
                 out.write(entry.getValue().getBytes(StandardCharsets.UTF_8));
+                out.closeEntry();
+            }
+            for (Class<?> type : classes) {
+                String entry = type.getName().replace('.', '/') + ".class";
+                out.putNextEntry(new JarEntry(entry));
+                try (var content = type.getResourceAsStream("/" + entry)) {
+                    content.transferTo(out);
+                }
                 out.closeEntry();
             }
         }

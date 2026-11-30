@@ -44,9 +44,10 @@ class MyExternalPluginIT {
 }
 ```
 
-A root `plugin.yml` with a module API level that meets the framework's admission floor and a non-blank
-`name` and `main` sends the JAR to `plugins/UltiTools/plugins/`. Other identified Bukkit or Paper plugins
-(with a root `plugin.yml` or `paper-plugin.yml`) go to `plugins/`. The kit does not validate runtime
-compatibility or control load order. Keep the required dependency declarations in your own project:
+A JAR with a root `plugin.yml` declaring an integer `api-version` goes to `plugins/UltiTools/plugins/`,
+even if its level is unsupported. The same applies when the entry point in `plugin.yml` extends `UltiToolsPlugin`
+directly or through classes in the same JAR, even without a valid `api-version`. UltiTools reports any module
+admission error itself. Other recognised Bukkit or Paper plugins go to `plugins/`. Use `/` in JAR paths
+for portability; backslashes are accepted only on Windows. The kit does not control load order. Keep the required dependency declarations in your own project:
 UltiTools orders module dependencies, and Paper orders plugin dependencies. Only the listed JARs are added;
 the project and framework JARs are already installed.

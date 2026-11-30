@@ -43,6 +43,18 @@ public final class RealServer {
                             List<String> allowedErrors) {
         List<String> rules = List.copyOf(allowedErrors);
         rules.forEach(RealServer::requireAllowedError);
+        stage(directory, artifacts);
+        Path log = directory.resolve("console.log");
+        List<String> command = javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
+                "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
+                "-jar", paper.toAbsolutePath().toString(), "--nogui");
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The bundle path is one JVM argument, not shell input.
+        var builder = new ProcessBuilder(command);
+        builder.directory(directory.toFile());
+        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules, artifacts.externalPluginName());
+    }
+
+    static void stage(Path directory, ServerArtifacts artifacts) {
         try {
             Path plugins = Files.createDirectories(directory.resolve("plugins"));
             Files.copy(artifacts.framework(), plugins.resolve("UltiTools-API.jar"));
@@ -54,14 +66,6 @@ public final class RealServer {
         } catch (IOException failure) {
             throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
         }
-        Path log = directory.resolve("console.log");
-        List<String> command = javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
-                "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
-                "-jar", paper.toAbsolutePath().toString(), "--nogui");
-        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The bundle path is one JVM argument, not shell input.
-        var builder = new ProcessBuilder(command);
-        builder.directory(directory.toFile());
-        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules, artifacts.externalPluginName());
     }
 
     static List<String> javaCommand(String... arguments) {

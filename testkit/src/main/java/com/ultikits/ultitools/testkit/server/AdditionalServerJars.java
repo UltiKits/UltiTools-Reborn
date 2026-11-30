@@ -3,6 +3,7 @@ package com.ultikits.ultitools.testkit.server;
 import org.yaml.snakeyaml.error.YAMLException;
 
 import java.io.IOException;
+import java.lang.classfile.ClassFile;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +17,10 @@ import java.util.zip.ZipFile;
 final class AdditionalServerJars {
     private static final Pattern COORDINATE = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*");
 
+    private static final String FRAMEWORK_COORDINATE = "com.ultikits:UltiTools-API";
+    private static final String MODULE_BASE = "com/ultikits/ultitools/abstracts/UltiToolsPlugin";
+    private static final Pattern INTEGER_LEVEL = Pattern.compile("[+-]?[0-9]+");
+
     private AdditionalServerJars() {
     }
 
@@ -26,6 +31,10 @@ final class AdditionalServerJars {
         for (String value : values) {
             if (!inputs.add(value)) {
                 throw duplicate(value);
+            }
+            if (FRAMEWORK_COORDINATE.equals(value)) {
+                throw ServerDiagnostic.ADDITIONAL_ALREADY_STAGED.failure("alsoInstall '" + value
+                        + "' identifies the framework JAR, which is already installed.");
             }
             Path path = resolvePath(loader, directory, value);
             if (Files.isSameFile(path, framework) || Files.isSameFile(path, project)) {
@@ -43,6 +52,10 @@ final class AdditionalServerJars {
 
     private static Path resolvePath(ClassLoader loader, Path directory, String value) throws IOException, URISyntaxException {
         if (value.contains("/") || value.contains("\\") || value.endsWith(".jar")) {
+            if (value.contains("\\") && !directory.getFileSystem().getSeparator().equals("\\")) {
+                throw ServerDiagnostic.ADDITIONAL_NOT_FOUND.failure("Use '/' as the path separator in alsoInstall on non-Windows systems: '"
+                        + value + "'.");
+            }
             Path path;
             try {
                 path = directory.resolve(value).toAbsolutePath().normalize();
@@ -71,7 +84,9 @@ final class AdditionalServerJars {
     private static boolean isModule(Path path) {
         try (var jar = new ZipFile(path.toFile())) {
             Object bukkit = ServerArtifacts.readDescriptor(jar, ServerArtifacts.BUKKIT_DESCRIPTOR);
-            if (ServerArtifacts.isModuleDescriptor(bukkit)) {
+            Object apiLevel = ServerArtifacts.yamlValue(bukkit, "api-version");
+            if (INTEGER_LEVEL.matcher(String.valueOf(apiLevel).strip()).matches()
+                    || ServerArtifacts.yamlValue(bukkit, "main") instanceof String main && extendsModuleBase(jar, main)) {
                 return true;
             }
             if (ServerArtifacts.hasIdentity(bukkit)
@@ -82,6 +97,28 @@ final class AdditionalServerJars {
             throw ServerDiagnostic.ADDITIONAL_DESCRIPTOR.failure("Cannot read the plugin descriptor in " + path + ".", invalid);
         }
         throw ServerDiagnostic.ADDITIONAL_DESCRIPTOR.failure("No recognisable root plugin descriptor in " + path + ".");
+    }
+
+    private static boolean extendsModuleBase(ZipFile jar, String main) throws IOException {
+        // An older module may not declare an API level. Inspect its packaged hierarchy without loading classes.
+        var visited = new HashSet<String>();
+        String name = main.strip().replace('.', '/');
+        while (!MODULE_BASE.equals(name) && visited.add(name)) {
+            var entry = jar.getEntry(name + ".class");
+            if (entry == null || entry.isDirectory()) {
+                return false;
+            }
+            try (var bytes = jar.getInputStream(entry)) {
+                var superclass = ClassFile.of().parse(bytes.readAllBytes()).superclass();
+                if (superclass.isEmpty()) {
+                    return false;
+                }
+                name = superclass.get().asInternalName();
+            } catch (IllegalArgumentException invalidClass) {
+                return false;
+            }
+        }
+        return MODULE_BASE.equals(name);
     }
 
     private static ServerDiagnostic.Failure duplicate(String value) {

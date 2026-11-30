@@ -1,6 +1,5 @@
 package com.ultikits.ultitools.testkit.server;
 
-import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.testkit.server.UltiToolsServerTest.ProjectKind;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -95,11 +94,6 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName, 
         return module ? Files.createDirectories(plugins.resolve("UltiTools/plugins")) : plugins;
     }
 
-    static boolean isModuleDescriptor(Object descriptor) {
-        return hasIdentity(descriptor) && ModuleApiLevels.isLoadable(ModuleApiLevels.parse(
-                String.valueOf(yamlValue(descriptor, "api-version"))));
-    }
-
     static boolean hasIdentity(Object descriptor) {
         return yamlValue(descriptor, "name") instanceof String name && !name.isBlank()
                 && yamlValue(descriptor, "main") instanceof String main && !main.isBlank();
@@ -168,7 +162,7 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName, 
         return null;
     }
 
-    private static Object yamlValue(Object node, String key) {
+    static Object yamlValue(Object node, String key) {
         return node instanceof Map<?, ?> map ? map.get(key) : null;
     }
 
