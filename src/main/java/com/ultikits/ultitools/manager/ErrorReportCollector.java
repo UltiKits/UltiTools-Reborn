@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.aop.ProxyFactory;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleIds;
@@ -171,10 +172,11 @@ public class ErrorReportCollector {
         }
     }
 
-    private void reportError(Throwable throwable, String moduleName, UltiToolsPlugin owner, TriggerContext ctx) {
+    private void reportError(Throwable failure, String moduleName, UltiToolsPlugin owner, TriggerContext ctx) {
         if (!enabled) return;
-        if (throwable == null) return;
+        if (failure == null) return;
 
+        Throwable throwable = Diagnostic.originalFailure(failure);
         try {
             String fingerprint = computeFingerprint(throwable);
             String moduleId = owner == null ? moduleIdentifierOf(moduleName) : ModuleIds.of(owner);
@@ -356,13 +358,9 @@ public class ErrorReportCollector {
             report.errorCode = "UNKNOWN";
         }
 
-        // Message (truncated)
-        String msg = throwable.getMessage();
-        report.message = msg == null ? throwable.getClass().getSimpleName()
-                : AgentEventEncoders.cut(msg, MAX_MESSAGE_LENGTH);
-
-        // Stack trace (truncated)
-        report.stackTrace = formatStackTrace(throwable);
+        report.message = formatMessage(throwable);
+        // An operator may only read the message, so keep the guidance there when it fits.
+        report.stackTrace = formatStackTrace(throwable, Diagnostic.readRendered(report.message) != null);
 
         // Module name, and the module's UltiCloud identifier for the v2 report
         report.moduleName = moduleName;
@@ -436,16 +434,35 @@ public class ErrorReportCollector {
         }
     }
 
+    private static String formatMessage(Throwable throwable) {
+        String message = throwable.getMessage();
+        if (message == null) {
+            return throwable.getClass().getSimpleName();
+        }
+        if (message.length() <= MAX_MESSAGE_LENGTH) {
+            return message;
+        }
+        Diagnostic diagnostic = Diagnostic.readRendered(message);
+        if (diagnostic == null) {
+            return AgentEventEncoders.cut(message, MAX_MESSAGE_LENGTH);
+        }
+        // Truncate the occurrence rather than publishing a partial fix or documentation link.
+        int occurrenceLimit = MAX_MESSAGE_LENGTH - (message.length() - diagnostic.whatHappened().length());
+        String occurrence = AgentEventEncoders.cut(diagnostic.whatHappened(), Math.max(0, occurrenceLimit));
+        return occurrence.isBlank() ? AgentEventEncoders.cut(diagnostic.headline(), MAX_MESSAGE_LENGTH)
+                : new Diagnostic(diagnostic.code(), occurrence).render();
+    }
+
     /**
      * Format stack trace to string, truncated to MAX_STACK_TRACE_LENGTH.
      */
-    private String formatStackTrace(Throwable throwable) {
+    private String formatStackTrace(Throwable throwable, boolean guidanceInMessage) {
         try {
             StringWriter sw = new StringWriter();
             PrintWriter pw = new PrintWriter(sw);
 
             // Print just the top N frames
-            pw.println(throwable.toString());
+            pw.println(guidanceInMessage ? Diagnostic.compactStackHeading(throwable) : throwable.toString());
             StackTraceElement[] frames = throwable.getStackTrace();
             int count = Math.min(MAX_STACK_FRAMES, frames.length);
             for (int i = 0; i < count; i++) {
@@ -458,7 +475,8 @@ public class ErrorReportCollector {
             // Include cause if present
             Throwable cause = throwable.getCause();
             if (cause != null) {
-                pw.println("Caused by: " + cause.toString());
+                boolean shown = guidanceInMessage || Diagnostic.readRendered(throwable.getMessage()) != null;
+                pw.println("Caused by: " + (shown ? Diagnostic.compactStackHeading(cause) : cause.toString()));
                 StackTraceElement[] causeFrames = cause.getStackTrace();
                 int causeCount = Math.min(5, causeFrames.length);
                 for (int i = 0; i < causeCount; i++) {
@@ -472,7 +490,8 @@ public class ErrorReportCollector {
             pw.flush();
             return AgentEventEncoders.cut(sw.toString(), MAX_STACK_TRACE_LENGTH);
         } catch (Exception e) {
-            return throwable.getClass().getName() + ": " + throwable.getMessage();
+            return guidanceInMessage ? Diagnostic.compactStackHeading(throwable)
+                    : throwable.getClass().getName() + ": " + throwable.getMessage();
         }
     }
 

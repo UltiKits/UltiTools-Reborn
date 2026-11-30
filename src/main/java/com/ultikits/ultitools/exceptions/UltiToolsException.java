@@ -42,7 +42,7 @@ public abstract class UltiToolsException extends RuntimeException {
      * @param cause     the underlying cause
      */
     protected UltiToolsException(ErrorCode errorCode, String message, Throwable cause) {
-        super(Diagnostic.messageWithCause(errorCode, message, cause), cause);
+        super(message, cause);
         this.errorCode = errorCode;
     }
 

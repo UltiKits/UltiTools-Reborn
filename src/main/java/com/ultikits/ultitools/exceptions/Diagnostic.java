@@ -3,13 +3,20 @@ package com.ultikits.ultitools.exceptions;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.Serial;
 import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Formats an occurrence of an error as a description, a repair, and a documentation reference.
- * When a cause already carries that structure, outer layers add context without repeating it.
+ * Exception messages are retained verbatim; repeated guidance is removed only when displayed.
  *
  * @param code the error code for this occurrence
  * @param whatHappened the caller's description of the failure, including the concrete subjects
@@ -19,6 +26,7 @@ import java.util.Optional;
 public record Diagnostic(ErrorCode code, String whatHappened) {
 
     private static final int MAX_CAUSE_DEPTH = 32;
+    private static final String POST_CONSTRUCT_FAILURE = "Failed to invoke @PostConstruct method ";
 
     public Diagnostic {
         Objects.requireNonNull(code, "code");
@@ -42,6 +50,12 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         return new Diagnostic(fallback, whatHappened);
     }
 
+    /** Names the failing lifecycle callback independently of the code selected from its cause. */
+    public static Diagnostic forPostConstruct(String beanName, Class<?> declaringClass, String method, Throwable cause) {
+        return fromCause(ErrorCode.BEAN_POST_CONSTRUCT_FAILED, POST_CONSTRUCT_FAILURE + "`"
+                + declaringClass.getName() + "#" + method + "()` of bean '" + beanName + "'", cause);
+    }
+
     /** Creates the existing typed exception without changing its cause chain. */
     public ContainerException asContainerException(Throwable cause) {
         return new ContainerException(code, render(), cause);
@@ -60,12 +74,94 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         return prefix(code) + whatHappened + guidance(code);
     }
 
+    /** Renders this occurrence without its fix and documentation lines. */
+    public String headline() {
+        return "[" + code.getFormattedCode() + "] " + whatHappened;
+    }
+
     /**
-     * Formats a log message or an untyped wrapper that will be displayed together with its cause.
-     * If the cause chain already contains a diagnostic, keep only this layer's code and context.
+     * Logs the selected guidance exactly once. If a cause already carries the selected code's
+     * guidance, the record adds only context. Other rendered causes retain their text and frames
+     * but not a second fix or documentation link. No exception received by callers is rewritten.
      */
-    public String renderWithCause(@Nullable Throwable cause) {
-        return hasRenderedCause(cause) ? "[" + code.getFormattedCode() + "] " + whatHappened : render();
+    public void log(Logger logger, Level level, Throwable failure) {
+        List<LogFrame> frames = new ArrayList<>();
+        var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+        int owner = -1;
+        Throwable current = failure;
+        while (current != null && frames.size() < MAX_CAUSE_DEPTH && seen.add(current)) {
+            String message = messageOf(current);
+            Diagnostic rendered = readRendered(message);
+            if (rendered != null && rendered.code() == code) {
+                owner = frames.size();
+            }
+            frames.add(new LogFrame(current, message, rendered));
+            current = causeOf(current);
+        }
+
+        int lastCompact = -1;
+        for (int i = 0; i < frames.size(); i++) {
+            if (i != owner && frames.get(i).diagnostic() != null) {
+                lastCompact = i;
+            }
+        }
+        // Reuse the original suffix and its stack; project only the prefix that needs trimming.
+        Throwable displayed = failure;
+        if (lastCompact >= 0) {
+            if (current != null && seen.contains(current)) {
+                // Do not link a projected cycle back into the original, untrimmed chain.
+                current = null;
+                lastCompact = frames.size() - 1;
+            }
+            displayed = lastCompact + 1 < frames.size() ? frames.get(lastCompact + 1).failure() : current;
+            for (int i = lastCompact; i >= 0; i--) {
+                LogFrame frame = frames.get(i);
+                String message = i != owner && frame.diagnostic() != null
+                        ? frame.diagnostic().headline() : frame.message();
+                displayed = new LogFailure(frame.failure(), message, displayed);
+            }
+        }
+        logger.log(level, owner < 0 ? render() : headline(), displayed);
+    }
+
+    /** Returns the original exception for consumers that use the exception's type and identity. */
+    public static Throwable originalFailure(Throwable failure) {
+        return failure instanceof LogFailure displayed ? displayed.original : failure;
+    }
+
+    /** Formats a stack heading after the surrounding report has already included the guidance. */
+    public static String compactStackHeading(Throwable failure) {
+        Diagnostic rendered = readRendered(messageOf(failure));
+        return rendered == null ? failure.toString() : failureName(failure) + ": " + rendered.headline();
+    }
+
+    private static String failureName(Throwable failure) {
+        return failure instanceof UltiToolsException
+                ? failure.getClass().getSimpleName() : failure.getClass().getName();
+    }
+
+    private record LogFrame(Throwable failure, @Nullable String message, @Nullable Diagnostic diagnostic) { }
+
+    private static final class LogFailure extends RuntimeException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private final Throwable original;
+
+        private LogFailure(Throwable original, @Nullable String message, @Nullable Throwable cause) {
+            super(message, cause);
+            this.original = original;
+            setStackTrace(original.getStackTrace());
+            for (Throwable suppressed : original.getSuppressed()) {
+                addSuppressed(suppressed);
+            }
+        }
+
+        @Override
+        public String toString() {
+            String name = failureName(original);
+            return getMessage() == null ? name : name + ": " + getMessage();
+        }
     }
 
     /** Returns the occurrence text, without embedding the fix and reference in another heading. */
@@ -73,24 +169,6 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         String message = messageOf(failure);
         Diagnostic diagnostic = readRendered(message);
         return diagnostic == null ? message : diagnostic.whatHappened();
-    }
-
-    static @Nullable String messageWithCause(@Nullable ErrorCode code, @Nullable String message,
-                                            @Nullable Throwable cause) {
-        Diagnostic diagnostic = readRendered(message);
-        // Typed exceptions add the code themselves in getFormattedMessage().
-        return diagnostic != null && diagnostic.code() == code && hasRenderedCause(cause)
-                ? diagnostic.whatHappened() : message;
-    }
-
-    private static boolean hasRenderedCause(@Nullable Throwable cause) {
-        Throwable current = cause;
-        for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
-            if (readRendered(messageOf(current)) != null) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** Adds context to a failure without repeating the cause's fix and documentation lines. */
@@ -121,15 +199,19 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
      */
     public static Optional<Diagnostic> findIn(@Nullable Throwable failure) {
         Diagnostic selected = null;
+        String callback = null;
         Throwable current = failure;
         // Bound traversal even for throwables with cyclic or synthetic cause chains.
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
             if (current instanceof UltiToolsException coded) {
                 ErrorCode error = coded.getErrorCode();
                 if (error != null && (selected == null || error != ErrorCode.PLUGIN_LOAD_FAILED)) {
-                    String message = describe(coded);
-                    Diagnostic rendered = readRendered(message);
-                    selected = rendered != null && rendered.code() == error ? rendered : new Diagnostic(error, message);
+                    String description = describe(coded);
+                    if (callback == null && coded instanceof ContainerException
+                            && description.startsWith(POST_CONSTRUCT_FAILURE)) {
+                        callback = description;
+                    }
+                    selected = new Diagnostic(error, description);
                 }
             } else if (current.getClass() == IllegalStateException.class
                     || current.getClass() == ClassNotFoundException.class) {
@@ -139,10 +221,15 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
                 }
             }
         }
+        // A deeper typed cause can supply the code and detail without hiding the callback location.
+        if (selected != null && callback != null && !callback.equals(selected.whatHappened())) {
+            selected = new Diagnostic(selected.code(), callback + ": " + selected.whatHappened());
+        }
         return Optional.ofNullable(selected);
     }
 
-    private static @Nullable Diagnostic readRendered(@Nullable String message) {
+    /** Recognizes only a complete diagnostic, not a code or a guidance label mentioned in prose. */
+    public static @Nullable Diagnostic readRendered(@Nullable String message) {
         if (message == null || !message.startsWith("[ULTI-")) {
             return null;
         }
@@ -177,7 +264,7 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
     }
 
     private static String describe(Throwable failure) {
-        String message = messageOf(failure);
+        String message = descriptionOf(failure);
         return message == null ? failure.getClass().getName() : message;
     }
 

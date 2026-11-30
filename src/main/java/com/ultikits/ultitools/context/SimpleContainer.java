@@ -1099,7 +1099,7 @@ public class SimpleContainer {
             ErrorCode code = e.getErrorCode() == null ? ErrorCode.BEAN_CREATION_FAILED : e.getErrorCode();
             String occurrence = callbackFailure == null
                     ? "Failed to create bean: " + beanSubject(name, definition) : callbackFailure;
-            LOGGER.log(Level.SEVERE, new Diagnostic(code, occurrence).renderWithCause(e), e);
+            new Diagnostic(code, occurrence).log(LOGGER, Level.SEVERE, e);
             throw e;
         } catch (LinkageError | TypeNotPresentException e) {
             // Reflection can resolve a signature's types eagerly, or fail when the JVM
@@ -1127,8 +1127,8 @@ public class SimpleContainer {
             ErrorCode code = failedInitializer ? ErrorCode.BEAN_CREATION_FAILED : ErrorCode.MODULE_CLASSES_SKIPPED;
             String reason = failedInitializer ? "its class's static initializer failed."
                     : "its class references a symbol absent from the classpath.";
-            LOGGER.log(Level.WARNING, new Diagnostic(code,
-                    "Skipping bean " + beanSubject(name, definition) + ": " + reason).renderWithCause(e), e);
+            new Diagnostic(code, "Skipping bean " + beanSubject(name, definition) + ": " + reason)
+                    .log(LOGGER, Level.WARNING, e);
             throw e;
         } catch (Exception e) {
             // Clean up caches on failure
@@ -1136,7 +1136,7 @@ public class SimpleContainer {
             earlySingletonObjects.remove(name);
             Diagnostic diagnostic = Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
                     "Failed to create bean: " + beanSubject(name, definition), e);
-            LOGGER.log(Level.SEVERE, diagnostic.renderWithCause(e), e);
+            diagnostic.log(LOGGER, Level.SEVERE, e);
             // GATE-05 group two (08-21): routed to the typed container hierarchy. A
             // ContainerException raised deeper in this method is already caught and rethrown
             // unchanged by the catch (ContainerException e) clause above, so this branch only
@@ -1296,9 +1296,7 @@ public class SimpleContainer {
                     method.invoke(bean);
                     LOGGER.fine("Invoked @PostConstruct method: " + method.getName());
                 } catch (Exception e) {
-                    throw Diagnostic.fromCause(ErrorCode.BEAN_POST_CONSTRUCT_FAILED,
-                            "Failed to invoke @PostConstruct method `" + method.getDeclaringClass().getName()
-                                    + "#" + method.getName() + "()` of bean '" + name + "'", e)
+                    throw Diagnostic.forPostConstruct(name, method.getDeclaringClass(), method.getName(), e)
                             .asContainerException(e);
                 }
             }

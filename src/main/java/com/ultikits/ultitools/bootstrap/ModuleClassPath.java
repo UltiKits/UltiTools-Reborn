@@ -130,9 +130,9 @@ public final class ModuleClassPath {
         try {
             urls.add(file.toURI().toURL());
         } catch (MalformedURLException failure) {
-            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_JAR_CLASSPATH_FAILED,
-                    "Failed to add module JAR '" + file.getName() + "' to the classpath: " + failure.getMessage())
-                    .render(), failure);
+            new Diagnostic(ErrorCode.MODULE_JAR_CLASSPATH_FAILED,
+                    "Failed to add module JAR '" + file.getName() + "' to the classpath: " + Diagnostic.descriptionOf(failure))
+                    .log(LOGGER, Level.WARNING, failure);
         }
     }
 }

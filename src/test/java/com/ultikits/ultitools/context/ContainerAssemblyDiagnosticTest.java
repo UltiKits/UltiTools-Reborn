@@ -17,10 +17,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URI;
@@ -110,7 +110,18 @@ class ContainerAssemblyDiagnosticTest {
     }
 
     @Test
-    void registrationKeepsSpecificCauseCodeWithoutRepeatingGuidance() {
+    void registrationKeepsSpecificCauseCode() {
+        var cause = new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid bean config");
+        var rejecting = new SimpleContainer() {
+            @Override public void registerBeanDefinition(String name, BeanDefinition definition) { throw cause; }
+        };
+        var failure = assertThrows(ContainerException.class, () -> rejecting.registerBean(PlainBean.class));
+        assertThat(failure.getCause()).isSameAs(cause);
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, PlainBean.class.getName());
+    }
+
+    @Test
+    void registrationWithRenderedCauseKeepsBothExceptionMessages() {
         var cause = diagnosedConfigFailure("invalid bean config");
         var rejecting = new SimpleContainer() {
             @Override public void registerBeanDefinition(String name, BeanDefinition definition) { throw cause; }
@@ -118,8 +129,8 @@ class ContainerAssemblyDiagnosticTest {
         var failure = assertThrows(ContainerException.class, () -> rejecting.registerBean(PlainBean.class));
         assertThat(failure.getCause()).isSameAs(cause);
         assertThat(failure.getErrorCode()).isEqualTo(CONFIG_VALIDATION_FAILED);
-        assertThat(failure.getMessage()).contains(PlainBean.class.getName());
-        assertSingleDiagnostic(stackTrace(failure), CONFIG_VALIDATION_FAILED);
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, PlainBean.class.getName());
+        assertDiagnostic(cause.getMessage(), CONFIG_VALIDATION_FAILED, "invalid bean config");
     }
 
     @Test
@@ -200,11 +211,21 @@ class ContainerAssemblyDiagnosticTest {
     void reflectiveNoArgCreationFailureKeepsNestedCodeInLogAndWrapper() {
         container.registerBean(NestedFailureConstructor.class);
         var failure = assertThrows(ContainerException.class, () -> container.getBean("nestedFailureConstructor"));
-        assertThat(failure.getErrorCode()).isEqualTo(CONFIG_VALIDATION_FAILED);
-        assertThat(failure.getMessage()).contains(NestedFailureConstructor.class.getName());
-        assertSingleDiagnostic(stackTrace(failure), CONFIG_VALIDATION_FAILED);
-        var log = assertSingleDiagnosticLog(SimpleContainer.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, NestedFailureConstructor.class.getName());
+        var log = assertLog(SimpleContainer.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
                 NestedFailureConstructor.class.getName());
+        assertThat(log.getMessage()).isEqualTo(failure.getMessage());
+        assertThat(log.getThrown()).isSameAs(failure.getCause()).isInstanceOf(InvocationTargetException.class);
+    }
+
+    @Test
+    void reflectiveNoArgCreationWithRenderedCauseLogsGuidanceOnce() {
+        container.registerBean(RenderedFailureConstructor.class);
+        var failure = assertThrows(ContainerException.class, () -> container.getBean("renderedFailureConstructor"));
+        assertThat(failure.getErrorCode()).isEqualTo(CONFIG_VALIDATION_FAILED);
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, RenderedFailureConstructor.class.getName());
+        var log = assertSingleDiagnosticLog(SimpleContainer.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
+                RenderedFailureConstructor.class.getName());
         assertThat(log.getThrown()).isSameAs(failure.getCause()).isInstanceOf(InvocationTargetException.class);
     }
 
@@ -222,45 +243,68 @@ class ContainerAssemblyDiagnosticTest {
         container.registerType(String.class, "dependency");
         container.registerBean(BrokenInjectingConstructor.class);
         var failure = assertThrows(ContainerException.class, () -> container.getBean("brokenInjectingConstructor"));
-        assertThat(failure.getErrorCode()).isEqualTo(CONFIG_VALIDATION_FAILED);
-        assertThat(failure.getMessage()).contains(BrokenInjectingConstructor.class.getName());
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, BrokenInjectingConstructor.class.getName());
         assertThat(failure).hasCauseInstanceOf(InvocationTargetException.class);
-        assertSingleDiagnostic(stackTrace(failure), CONFIG_VALIDATION_FAILED);
-        assertThat(assertSingleDiagnosticLog(SimpleContainer.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
-                "brokenInjectingConstructor").getThrown()).isSameAs(failure);
+    }
+
+    @Test
+    void constructorInjectionWithRenderedCauseLogsGuidanceOnce() {
+        container.registerType(String.class, "dependency");
+        container.registerBean(RenderedInjectingConstructor.class);
+        var failure = assertThrows(ContainerException.class, () -> container.getBean("renderedInjectingConstructor"));
+        assertThat(failure.getErrorCode()).isEqualTo(CONFIG_VALIDATION_FAILED);
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, RenderedInjectingConstructor.class.getName());
+        assertThat(failure).hasCauseInstanceOf(InvocationTargetException.class);
+        var log = assertSingleDiagnosticLog(SimpleContainer.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
+                "renderedInjectingConstructor");
+        assertThat(Diagnostic.originalFailure(log.getThrown())).isSameAs(failure);
     }
 
     @Test
     void postConstructReflectionPreservesNestedCode() {
         container.registerBean(CodedCallback.class);
         var failure = assertThrows(ContainerException.class, () -> container.getBean("codedCallback"));
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, CodedCallback.class.getName() + "#start");
+        assertSingleDiagnosticLog(SimpleContainer.class, Level.SEVERE, CONFIG_VALIDATION_FAILED, "codedCallback");
+    }
+
+    @Test
+    void postConstructWithRenderedCauseLogsGuidanceOnce() {
+        container.registerBean(RenderedCallback.class);
+        var failure = assertThrows(ContainerException.class, () -> container.getBean("renderedCallback"));
         assertThat(failure.getErrorCode()).isEqualTo(CONFIG_VALIDATION_FAILED);
-        String method = CodedCallback.class.getName() + "#start()";
-        assertThat(failure.getMessage()).contains(method);
-        assertSingleDiagnostic(stackTrace(failure), CONFIG_VALIDATION_FAILED);
+        String method = RenderedCallback.class.getName() + "#start()";
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, method);
         var record = assertSingleDiagnosticLog(SimpleContainer.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
-                "codedCallback");
+                "renderedCallback");
         assertThat(record.getMessage().lines().findFirst().orElseThrow()).contains(method);
-        assertThat(record.getThrown()).isSameAs(failure);
+        assertThat(Diagnostic.originalFailure(record.getThrown())).isSameAs(failure);
+        assertThat(new SimpleFormatter().format(record)).contains("at " + RenderedCallback.class.getName() + ".start(");
         assertThat(failure.getCause()).hasCauseInstanceOf(ConfigurationException.class);
     }
 
     @Test
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void annotationAccessorFailureKeepsTypedCause() throws Exception {
+        var annotation = mock(Probe.class);
+        when(annotation.annotationType()).thenAnswer(invocation -> Probe.class);
+        var cause = new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid annotation value");
+        when(annotation.value()).thenThrow(cause);
+        var failure = invokeAccessor(annotation);
+        assertThat(failure).isInstanceOf(ContainerException.class).hasCauseInstanceOf(InvocationTargetException.class);
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, Probe.class.getName(), "value");
+    }
+
+    @Test
+    void annotationAccessorWithRenderedCauseKeepsBothExceptionMessages() throws Exception {
         var annotation = mock(Probe.class);
         when(annotation.annotationType()).thenAnswer(invocation -> Probe.class);
         var cause = diagnosedConfigFailure("invalid annotation value");
         when(annotation.value()).thenThrow(cause);
-        var read = MergedAnnotationResolver.class.getDeclaredMethod("invokeAttribute", java.lang.reflect.Method.class,
-                Annotation.class);
-        read.setAccessible(true);
-        var failure = assertThrows(InvocationTargetException.class,
-                () -> read.invoke(null, Probe.class.getMethod("value"), annotation)).getCause();
+        var failure = invokeAccessor(annotation);
         assertThat(failure).isInstanceOf(ContainerException.class).hasCauseInstanceOf(InvocationTargetException.class);
         assertThat(failure.getCause().getCause()).isSameAs(cause);
-        assertThat(failure.getMessage()).contains(Probe.class.getName(), "value");
-        assertSingleDiagnostic(stackTrace(failure), CONFIG_VALIDATION_FAILED);
+        assertDiagnostic(failure.getMessage(), CONFIG_VALIDATION_FAILED, Probe.class.getName(), "value");
+        assertDiagnostic(cause.getMessage(), CONFIG_VALIDATION_FAILED, "invalid annotation value");
     }
 
     @Test
@@ -302,15 +346,23 @@ class ContainerAssemblyDiagnosticTest {
     }
 
     @Test
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void componentRegistrationLogsSpecificCodeWithoutThrowing() throws Exception {
+        var cause = new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid component config");
+        var rejecting = new SimpleContainer() {
+            @Override public void registerBeanDefinition(String name, BeanDefinition definition) { throw cause; }
+        };
+        registerComponent(rejecting);
+        assertThat(assertLog(ComponentScanner.class, Level.SEVERE, CONFIG_VALIDATION_FAILED, PlainBean.class.getName())
+                .getThrown()).isSameAs(cause);
+    }
+
+    @Test
+    void componentRegistrationWithRenderedCauseLogsGuidanceOnce() throws Exception {
         var cause = diagnosedConfigFailure("invalid component config");
         var rejecting = new SimpleContainer() {
             @Override public void registerBeanDefinition(String name, BeanDefinition definition) { throw cause; }
         };
-        var method = ComponentScanner.class.getDeclaredMethod("registerComponent", Class.class);
-        method.setAccessible(true);
-        method.invoke(new ComponentScanner(rejecting), PlainBean.class);
+        registerComponent(rejecting);
         assertThat(assertSingleDiagnosticLog(ComponentScanner.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
                 PlainBean.class.getName())
                 .getThrown()).isSameAs(cause);
@@ -326,8 +378,15 @@ class ContainerAssemblyDiagnosticTest {
     @Test
     void configurationConstructorKeepsNestedCode() throws Exception {
         assemble(CodedConfiguration.class);
-        assertThat(assertSingleDiagnosticLog(ComponentScanner.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
+        assertThat(assertLog(ComponentScanner.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
                 CodedConfiguration.class.getName()).getThrown()).isInstanceOf(InvocationTargetException.class);
+    }
+
+    @Test
+    void configurationConstructorWithRenderedCauseLogsGuidanceOnce() throws Exception {
+        assemble(RenderedConfiguration.class);
+        assertThat(assertSingleDiagnosticLog(ComponentScanner.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
+                RenderedConfiguration.class.getName()).getThrown()).isInstanceOf(InvocationTargetException.class);
     }
 
     @Test
@@ -340,8 +399,16 @@ class ContainerAssemblyDiagnosticTest {
     @Test
     void factoryMethodKeepsNestedCode() throws Exception {
         assemble(FactoryConfiguration.class);
-        assertThat(assertSingleDiagnosticLog(ComponentScanner.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
+        assertThat(assertLog(ComponentScanner.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
                 FactoryConfiguration.class.getName() + "#coded").getThrown())
+                .isInstanceOf(InvocationTargetException.class);
+    }
+
+    @Test
+    void factoryMethodWithRenderedCauseLogsGuidanceOnce() throws Exception {
+        assemble(FactoryConfiguration.class);
+        assertThat(assertSingleDiagnosticLog(ComponentScanner.class, Level.SEVERE, CONFIG_VALIDATION_FAILED,
+                FactoryConfiguration.class.getName() + "#rendered").getThrown())
                 .isInstanceOf(InvocationTargetException.class);
     }
 
@@ -363,15 +430,19 @@ class ContainerAssemblyDiagnosticTest {
         }
     }
 
-    @Test
-    void driftCheckDoesNotEmbedAnAlreadyRenderedDiagnostic(@TempDir Path temp) throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void driftCheckDoesNotEmbedAnAlreadyRenderedDiagnostic(boolean frameworkException, @TempDir Path temp) throws IOException {
         var plugin = mock(UltiToolsPlugin.class);
         when(plugin.getResourceFolderPath()).thenReturn(temp.toString());
         container.registerType(UltiToolsPlugin.class, plugin);
         Files.writeString(temp.resolve("settings.yml"), "features.enabled: true\n");
         try {
             assertThat(ConditionalRegistrationEvaluator.shouldRegister(ConditionalBean.class, container)).isTrue();
-            when(plugin.getResourceFolderPath()).thenThrow(diagnosedConfigFailure("Could not resolve settings.yml."));
+            String detail = "Could not resolve settings.yml.";
+            var failure = frameworkException ? diagnosedConfigFailure(detail) : new IllegalArgumentException(
+                    new Diagnostic(CONFIG_VALIDATION_FAILED, detail).render());
+            when(plugin.getResourceFolderPath()).thenThrow(failure);
             assertThat(ConditionalRegistrationEvaluator.reportDrift(plugin)).isEmpty();
             var record = assertSingleDiagnosticLog(ConditionalRegistrationEvaluator.class, Level.WARNING,
                     CONFIG_VALIDATION_FAILED, ConditionalBean.class.getName());
@@ -384,12 +455,6 @@ class ContainerAssemblyDiagnosticTest {
     private static ConfigurationException diagnosedConfigFailure(String detail) {
         return new ConfigurationException(CONFIG_VALIDATION_FAILED,
                 new Diagnostic(CONFIG_VALIDATION_FAILED, detail).render());
-    }
-
-    private static String stackTrace(Throwable failure) {
-        var output = new StringWriter();
-        failure.printStackTrace(new PrintWriter(output));
-        return output.toString();
     }
 
     private static void assertSingleDiagnostic(String entry, ErrorCode code) {
@@ -429,6 +494,22 @@ class ContainerAssemblyDiagnosticTest {
                 && r.getMessage().contains(subject)).findFirst();
         assertThat(log).as("log naming %s", subject).isPresent();
         return log.orElseThrow();
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Exercise failure of the reflective annotation accessor.
+    private static Throwable invokeAccessor(Probe annotation) throws Exception {
+        var read = MergedAnnotationResolver.class.getDeclaredMethod("invokeAttribute", java.lang.reflect.Method.class,
+                Annotation.class);
+        read.setAccessible(true);
+        return assertThrows(InvocationTargetException.class,
+                () -> read.invoke(null, Probe.class.getMethod("value"), annotation)).getCause();
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Exercise the scanner's single-component registration boundary.
+    private static void registerComponent(SimpleContainer container) throws Exception {
+        var method = ComponentScanner.class.getDeclaredMethod("registerComponent", Class.class);
+        method.setAccessible(true);
+        method.invoke(new ComponentScanner(container), PlainBean.class);
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
@@ -481,27 +562,42 @@ class ContainerAssemblyDiagnosticTest {
         @PostConstruct void start() { throw new IllegalStateException("callback failed"); }
     }
     public static class CodedCallback {
+        @PostConstruct void start() { throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid callback config"); }
+    }
+    public static class RenderedCallback {
         @PostConstruct void start() { throw diagnosedConfigFailure("invalid callback config"); }
     }
     public static class NestedFailureConstructor {
-        NestedFailureConstructor() { throw diagnosedConfigFailure("invalid constructor config"); }
+        NestedFailureConstructor() { throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid constructor config"); }
+    }
+    public static class RenderedFailureConstructor {
+        RenderedFailureConstructor() { throw diagnosedConfigFailure("invalid constructor config"); }
     }
     public static class PlainFailureConstructor {
         PlainFailureConstructor() { throw new IllegalStateException("constructor failed"); }
     }
     public static class BrokenInjectingConstructor {
         BrokenInjectingConstructor(String dependency) {
+            throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid constructor config: " + dependency);
+        }
+    }
+    public static class RenderedInjectingConstructor {
+        RenderedInjectingConstructor(String dependency) {
             throw diagnosedConfigFailure("invalid constructor config: " + dependency);
         }
     }
     @interface Probe { String value(); }
     @Configuration public record NoDefaultConfiguration(String dependency) { }
     @Configuration public static class CodedConfiguration {
-        public CodedConfiguration() { throw diagnosedConfigFailure("invalid configuration"); }
+        public CodedConfiguration() { throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid configuration"); }
+    }
+    @Configuration public static class RenderedConfiguration {
+        public RenderedConfiguration() { throw diagnosedConfigFailure("invalid configuration"); }
     }
     @Configuration public static class FactoryConfiguration {
         @Bean public Object broken() { throw new IllegalStateException("factory failed"); }
-        @Bean public Object coded() { throw diagnosedConfigFailure("invalid factory config"); }
+        @Bean public Object coded() { throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid factory config"); }
+        @Bean public Object rendered() { throw diagnosedConfigFailure("invalid factory config"); }
     }
     @ConditionalOnConfig(value = "settings.yml", path = "features.enabled") static class ConditionalBean { }
 }
