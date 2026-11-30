@@ -18,6 +18,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
+import java.net.URL;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -105,6 +106,7 @@ import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.manager.PluginDependencyResolver.CircularDependencyException;
 import com.ultikits.ultitools.manager.PluginDependencyResolver.MissingDependencyException;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
+import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -2169,10 +2171,18 @@ public class PluginManager {
     private static File resolveOwnJarFile(Class<?> aClass) {
         try {
             java.security.CodeSource src = aClass.getProtectionDomain().getCodeSource();
-            if (src == null || src.getLocation() == null) {
-                return null;
-            }
-            File file = new File(src.getLocation().toURI());
+            return resolveJarFile(src == null ? null : src.getLocation());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static @Nullable File resolveJarFile(@Nullable URL location) {
+        if (location == null) {
+            return null;
+        }
+        try {
+            File file = new File(location.toURI());
             return file.isFile() && file.getName().endsWith(".jar") ? file : null;
         } catch (Exception ignored) {
             return null;
@@ -2241,7 +2251,7 @@ public class PluginManager {
             ClassLoader owner) {
         Set<Class<?>> entities = new HashSet<>();
         Class<?> declaringClass = adapter.getJavaPlugin().getClass();
-        File jarFile = resolveOwnJarFile(declaringClass);
+        File jarFile = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(declaringClass));
         if (jarFile != null) {
             entities.addAll(scanEntitiesInJar(jarFile, owner));
         }
@@ -2365,7 +2375,7 @@ public class PluginManager {
             if (loaded.getClass() == declaringClass) {
                 continue;
             }
-            File loadedJar = resolveOwnJarFile(loaded.getClass());
+            File loadedJar = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(loaded.getClass()));
             if (loadedJar != null && entityPath.equals(canonicalPath(loadedJar))) {
                 return true;
             }
@@ -3946,8 +3956,8 @@ public class PluginManager {
         if (engine == null) {
             return null;
         }
-        var source = adapter.getJavaPlugin().getClass().getProtectionDomain().getCodeSource();
-        var prepared = engine.prepareExternal(adapter.getPluginName(), source == null ? null : source.getLocation(),
+        var location = CodeSourceLocations.findOnSuperclassChain(adapter.getJavaPlugin().getClass());
+        var prepared = engine.prepareExternal(adapter.getPluginName(), location,
                 adapter.getDataFolder().toPath().resolve("messages"));
         if (prepared == null) {
             return null;

@@ -70,10 +70,9 @@ Field injection in the test still resolves beans from the listed modules only.
 The external plugin's data and configuration use its own `plugins/<name>/`
 folder in the temporary test server root, not an UltiTools module folder.
 
-In-process, UltiTools does not load the external plugin's bundled `messages/`
-catalogue or auto-scan its `@Table` entities. List entities explicitly with
-`UltiToolsAPI.connect(this, MyEntity.class)` and verify rendered message output
-with `@UltiToolsServerTest`. See [framework issue #1098](https://github.com/UltiKits/UltiTools-Reborn/issues/1098).
+The framework loads the plugin's own `messages/` catalogue. Entity discovery
+scans the plugin JAR. When testing compiled classes without a JAR, list entities
+explicitly with `UltiToolsAPI.connect(this, MyEntity.class)`.
 
 MockBukkit's class-based loader requires a non-final plugin main class with a public
 no-argument constructor; use the real-server layer for a plugin that needs its

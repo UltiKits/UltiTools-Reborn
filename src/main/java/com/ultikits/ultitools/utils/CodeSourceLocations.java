@@ -5,6 +5,7 @@ import java.net.URISyntaxException;
 import java.net.URL;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Turns a module's {@code CodeSource.getLocation()} URL into the {@link File} it names. Message
@@ -19,6 +20,25 @@ import org.jetbrains.annotations.ApiStatus;
 public final class CodeSourceLocations {
 
     private CodeSourceLocations() {
+    }
+
+    /**
+     * Finds the first usable code location from the runtime class through its superclasses.
+     * A normal Paper plugin has its own location, so its JAR remains the result without
+     * visiting any superclass. A generated subclass may have no CodeSource or a CodeSource
+     * without a location; both allow the search to continue.
+     *
+     * @param runtimeClass the plugin's runtime class
+     * @return the nearest non-null code location, or null if none exists
+     */
+    public static @Nullable URL findOnSuperclassChain(Class<?> runtimeClass) {
+        for (Class<?> type = runtimeClass; type != null; type = type.getSuperclass()) {
+            var source = type.getProtectionDomain().getCodeSource();
+            if (source != null && source.getLocation() != null) {
+                return source.getLocation();
+            }
+        }
+        return null;
     }
 
     /**

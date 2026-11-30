@@ -6,6 +6,10 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Files;
+import java.security.ProtectionDomain;
+
+import net.bytebuddy.ByteBuddy;
+import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +26,37 @@ class CodeSourceLocationsTest {
 
     @TempDir
     File tempDir;
+
+    @Test
+    void generatedSubclassWithoutCodeSourceUsesSuperclassLocation() {
+        Class<?> generated = new ByteBuddy().subclass(PluginClass.class).make()
+                .load(PluginClass.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION
+                        .with(new ProtectionDomain(null, null)))
+                .getLoaded();
+
+        assertThat(generated.getProtectionDomain().getCodeSource()).isNull();
+        assertThat(CodeSourceLocations.findOnSuperclassChain(generated))
+                .isEqualTo(PluginClass.class.getProtectionDomain().getCodeSource().getLocation());
+    }
+
+    @Test
+    void classWithItsOwnLocationKeepsIt() {
+        assertThat(CodeSourceLocations.findOnSuperclassChain(PluginClass.class))
+                .isEqualTo(PluginClass.class.getProtectionDomain().getCodeSource().getLocation());
+    }
+
+    @Test
+    void returnsNullWhenNoClassInTheChainHasALocation() {
+        Class<?> generated = new ByteBuddy().subclass(Object.class).make()
+                .load(PluginClass.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION
+                        .with(new ProtectionDomain(null, null)))
+                .getLoaded();
+
+        assertThat(generated.getProtectionDomain().getCodeSource()).isNull();
+        assertThat(CodeSourceLocations.findOnSuperclassChain(generated)).isNull();
+    }
+
+    public static class PluginClass { }
 
     private File jarUnder(String folderName) throws IOException {
         File folder = new File(tempDir, folderName);
