@@ -66,9 +66,17 @@ public class ComponentScanner {
     private static final Logger LOGGER = Logger.getLogger(ComponentScanner.class.getName());
 
     private final SimpleContainer container;
+    /** The definition recorder exists only for a test module with requested replacements. */
+    private final @Nullable TestBeanReplacements testReplacements;
 
     public ComponentScanner(SimpleContainer container) {
+        this(container, null);
+    }
+
+    /** The ordinary scanner has no test replacement plan. */
+    ComponentScanner(SimpleContainer container, @Nullable TestBeanReplacements testReplacements) {
         this.container = container;
+        this.testReplacements = testReplacements;
     }
 
     /**
@@ -108,6 +116,9 @@ public class ComponentScanner {
                 while (configurationPackages.size() < configurationClasses.size()) {
                     configurationPackages.add(basePackage);
                 }
+            }
+            if (testReplacements != null) {
+                testReplacements.install(configurationClasses, this::resolveBeanNames);
             }
             for (int i = 0; i < configurationClasses.size(); i++) {
                 assembleConfiguration(configurationClasses.get(i), configurationPackages.get(i));
@@ -442,6 +453,9 @@ public class ComponentScanner {
             String beanName = getBeanName(clazz);
             BeanDefinition definition = new BeanDefinition(clazz, beanName);
             container.registerBeanDefinition(beanName, definition);
+            if (testReplacements != null) {
+                testReplacements.recordComponent(clazz, beanName);
+            }
         } catch (Exception e) {
             // A registration failure, not a skip - reported to the panel (D-24).
             Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED, "Failed to register component: " + clazz.getName(), e)
@@ -508,7 +522,7 @@ public class ComponentScanner {
 
             // Process @Bean methods
             for (Method method : clazz.getDeclaredMethods()) {
-                if (method.isAnnotationPresent(Bean.class)) {
+                if (method.isAnnotationPresent(Bean.class) && (testReplacements == null || !testReplacements.replaces(method))) {
                     processBeanMethod(configInstance, method);
                 }
             }

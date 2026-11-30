@@ -195,8 +195,9 @@ public class CloudLoginCommand extends BaseCommandExecutor {
     private static void say(CommandSender sender, MessageKey key, Arg... args) {
         Component line = CommandRuntime.messages().render(key, sender, args);
         sender.sendMessage(line);
-        if (isRemoteSender(sender)) {
-            UltiTools.getInstance().getLogger().log(Level.INFO, PlainTextComponentSerializer.plainText().serialize(line));
+        UltiTools instance = UltiTools.getInstance();
+        if (instance != null && isRemoteSender(sender)) {
+            instance.getLogger().log(Level.INFO, PlainTextComponentSerializer.plainText().serialize(line));
         }
     }
 

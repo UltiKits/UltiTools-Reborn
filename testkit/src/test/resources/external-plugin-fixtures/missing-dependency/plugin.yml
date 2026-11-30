@@ -1,0 +1,4 @@
+name: TestKitExternalFixture
+main: example.externalplugin.FixturePlugin
+version: '1.0'
+api-version: '26.3'

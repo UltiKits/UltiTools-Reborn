@@ -81,10 +81,11 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
     }
 
     private static RealServer startServer(Path projectDirectory, Path runDirectory, Class<?> testClass, Duration startup) {
+        var options = AnnotationSupport.findAnnotation(testClass, UltiToolsServerTest.class);
+        var kind = options.map(UltiToolsServerTest::projectKind).orElse(UltiToolsServerTest.ProjectKind.MODULE);
         var artifacts = ServerArtifacts.resolve(testClass.getClassLoader(), projectDirectory,
-                System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY));
-        var allowedErrors = AnnotationSupport.findAnnotation(testClass, UltiToolsServerTest.class)
-                .map(options -> List.of(options.allowedErrors())).orElseGet(List::of);
+                System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY), kind);
+        var allowedErrors = options.map(annotation -> List.of(annotation.allowedErrors())).orElseGet(List::of);
         return RealServer.start(runDirectory, artifacts, PaperDownload.defaults().resolve(), startup, allowedErrors);
     }
 

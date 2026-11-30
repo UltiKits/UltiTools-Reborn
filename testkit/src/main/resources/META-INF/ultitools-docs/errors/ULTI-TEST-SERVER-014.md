@@ -6,7 +6,7 @@ Paper did not have the requested root label in its live command tree.
 
 ## How to fix
 
-Pass the exact root label, including its namespace if you want the namespaced entry. Verify that the module loaded and that its command registration was enabled.
+Pass the exact root label, including its namespace if you want the namespaced entry. Verify that the module loaded or the external plugin enabled and that its command registration was enabled.
 
 ## Where to read
 

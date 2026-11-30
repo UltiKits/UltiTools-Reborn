@@ -20,6 +20,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
+import java.net.URL;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -92,10 +93,11 @@ import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
-import com.ultikits.ultitools.context.ComponentScanner;
+import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
-import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
+import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
@@ -245,6 +247,8 @@ public class PluginManager {
     private final Map<UltiToolsPlugin, List<Runnable>> supersedeHandovers =
             Collections.synchronizedMap(new IdentityHashMap<>());
     private final ModuleJarAdmission moduleJarAdmission;
+    /** Present only on the manager created from an in-process bootstrap handover. */
+    private final @Nullable BootstrapResult testBoot;
     private ClassLoader classLoader;
     @Getter
     private TaskManager taskManager;
@@ -314,7 +318,28 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public PluginManager(ModuleJarAdmission moduleJarAdmission) {
+        this(moduleJarAdmission, null);
+    }
+
+    /** Only the in-process manager carries a test handover; on Paper it is absent. */
+    private PluginManager(ModuleJarAdmission moduleJarAdmission, @Nullable BootstrapResult testBoot) {
         this.moduleJarAdmission = moduleJarAdmission;
+        this.testBoot = testBoot;
+    }
+
+    /**
+     * Creates a manager capable of consuming the in-process replacement snapshot. Paper uses the
+     * admission-only constructor, and a Paper handover cannot create a test manager.
+     *
+     * @param testBoot the handover from in-process bootstrap
+     * @return the module manager for that boot
+     */
+    @ApiStatus.Internal
+    public static PluginManager forTestBoot(BootstrapResult testBoot) {
+        if (!testBoot.isTestBoot()) {
+            throw new IllegalArgumentException("Module bean replacements require an in-process test boot");
+        }
+        return new PluginManager(testBoot.admission(), testBoot);
     }
 
     /**
@@ -508,6 +533,8 @@ public class PluginManager {
         UltiToolsPlugin plugin;
         try {
             plugin = initializePlugin(classLoader, pluginClass);
+        } catch (InvalidTestBeanReplacement invalid) {
+            throw invalid;
         } catch (Exception | Error e) {
             logPluginInitializationFailure(pluginClass, pluginClass.getName(), e);
             return false;
@@ -569,6 +596,7 @@ public class PluginManager {
             if (taskManager != null) { taskManager.cancelAll(plugin); }
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
+            if (e instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
             logPluginInitializationFailure(plugin.getClass(), plugin.getPluginName(), e);
             return false;
         }
@@ -1432,7 +1460,7 @@ public class PluginManager {
         List<BaseCommandExecutor> executors = new ArrayList<>();
         for (String beanName : context.getBeanNamesForType(BaseCommandExecutor.class)) {
             BaseCommandExecutor commandExecutor = context.getBean(beanName, BaseCommandExecutor.class);
-            if (commandExecutor != null) {
+            if (commandExecutor != null && !context.isTestStandIn(commandExecutor)) {
                 executors.add(commandExecutor);
             }
         }
@@ -1974,7 +2002,7 @@ public class PluginManager {
                     classNames.filter(scanned::add)
                             .map(name -> resolveEntityClass(name, pluginName, softDepend, owner))
                             .flatMap(Optional::stream)
-                            .filter(entity -> directory.equals(CodeSourceLocations.directoryOf(entity)))
+                            .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
                             .forEach(entities::add);
                 }
             }
@@ -1989,14 +2017,14 @@ public class PluginManager {
 
     /**
      * Converts one {@code JarEntry} from {@link #scanEntitiesInJar} into a dotted class name,
-     * or {@code null} when the entry is not a class file the entity scan cares about (a
-     * {@code META-INF} entry, or anything not ending in {@code .class}).
+     * or {@code null} for a package descriptor ({@code package-info.class}), a module descriptor
+     * ({@code module-info.class}), a non-class file, or an entry whose name contains {@code META-INF}.
      *
      * @param entry the jar entry under inspection
      * @return the dotted class name, or null to skip the entry
      */
     private static String classNameForEntityScan(JarEntry entry) {
-        if (!entry.getName().endsWith(".class") || entry.getName().contains("META-INF")) {
+        if (!CodeSourceLocations.isCandidateClassFile(entry.getName()) || entry.getName().contains("META-INF")) {
             return null;
         }
         return entry
@@ -2170,7 +2198,7 @@ public class PluginManager {
      * Whether {@code missingClassName} is physically present in any currently installed AND
      * enabled plugin's own jar -- i.e. whether the type a {@link LinkageError} named as missing is,
      * in fact, available somewhere on this server right now. Reads each candidate plugin's own jar
-     * entries directly via {@link #resolveOwnJarFile(Class)} rather than attempting to load the
+     * entries directly via the nearest plugin code source rather than attempting to load the
      * class through that plugin's own classloader, which would require assuming a specific
      * cross-plugin classloader delegation topology this check has no need to depend on.
      *
@@ -2183,7 +2211,7 @@ public class PluginManager {
             if (plugin == null || !plugin.isEnabled()) {
                 continue;
             }
-            File jarFile = resolveOwnJarFile(plugin.getClass());
+            File jarFile = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(plugin.getClass()));
             if (jarFile == null) {
                 continue;
             }
@@ -2211,10 +2239,18 @@ public class PluginManager {
     private static File resolveOwnJarFile(Class<?> aClass) {
         try {
             java.security.CodeSource src = aClass.getProtectionDomain().getCodeSource();
-            if (src == null || src.getLocation() == null) {
-                return null;
-            }
-            File file = new File(src.getLocation().toURI());
+            return resolveJarFile(src == null ? null : src.getLocation());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static @Nullable File resolveJarFile(@Nullable URL location) {
+        if (location == null) {
+            return null;
+        }
+        try {
+            File file = new File(location.toURI());
             return file.isFile() && file.getName().endsWith(".jar") ? file : null;
         } catch (Exception ignored) {
             return null;
@@ -2276,23 +2312,51 @@ public class PluginManager {
      * @param adapter            the external plugin adapter
      * @param additionalEntities entity classes declared via {@code connect(...)}
      * @param owner the external plugin's own class loader
-     * @return the entity set for that external plugin's scope
+     * @return the scope with the registered entities and their discovery context
      * @throws PluginModuleException fail-closed, when {@code additionalEntities} names an entity
      *                                that does not live on this plugin's own classpath (02-14)
      */
-    private Set<Class<?>> scanExternalEntities(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
+    DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner) {
         Set<Class<?>> entities = new HashSet<>();
+        DataScope.ExternalDirectory directory = null;
         Class<?> declaringClass = adapter.getJavaPlugin().getClass();
-        File jarFile = resolveOwnJarFile(declaringClass);
+        URL source = CodeSourceLocations.findOnSuperclassChain(declaringClass);
+        File jarFile = resolveJarFile(source);
         if (jarFile != null) {
             entities.addAll(scanEntitiesInJar(jarFile, owner));
+        } else if (source != null && "file".equals(source.getProtocol())) {
+            Path root = CodeSourceLocations.toFile(source).toPath();
+            if (Files.isDirectory(root)) {
+                directory = new DataScope.ExternalDirectory(root.toAbsolutePath().normalize(), adapter.getScanPackage());
+                entities.addAll(scanExternalEntityDirectory(directory.root(), directory.scanPackage(), owner, adapter.getPluginName()));
+            }
         }
         if (additionalEntities != null) {
             for (Class<?> entity : additionalEntities) {
                 validateAdditionalEntity(adapter.getPluginName(), declaringClass, jarFile, entity);
                 entities.add(entity);
             }
+        }
+        return new DataScope(adapter.getPluginName(), adapter.getDataFolder(), entities, directory);
+    }
+
+    /** Restricts discovery to the plugin's package even when plugins share one class directory. */
+    static Set<Class<?>> scanExternalEntityDirectory(Path root, String scanPackage, ClassLoader owner, String pluginName) {
+        Set<Class<?>> entities = new HashSet<>();
+        Path directory = root.toAbsolutePath().normalize();
+        Path subtree = CodeSourceLocations.packageDirectory(directory, scanPackage);
+        if (subtree == null || !Files.isDirectory(subtree)) {
+            return entities;
+        }
+        try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
+            classNames.map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
+                    .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
+                    .forEach(entities::add);
+        } catch (IOException | RuntimeException failure) {
+            Bukkit.getLogger().log(Level.SEVERE, "Failed to scan entity directory for " + pluginName, failure);
+        } finally {
+            ModuleScanDiagnostics.emitSummary(pluginName);
         }
         return entities;
     }
@@ -2408,7 +2472,7 @@ public class PluginManager {
             if (loaded.getClass() == declaringClass) {
                 continue;
             }
-            File loadedJar = resolveOwnJarFile(loaded.getClass());
+            File loadedJar = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(loaded.getClass()));
             if (loadedJar != null && entityPath.equals(canonicalPath(loadedJar))) {
                 return true;
             }
@@ -3223,6 +3287,7 @@ public class PluginManager {
             if (taskManager != null) { taskManager.cancelAll(plugin); }
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
+            if (failure instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
             if (failure instanceof Error) { throw (Error) failure; }
             throw new IllegalStateException(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
                     "Failed to initialize plugin " + pluginClass.getName(), failure).render(), failure);
@@ -3347,8 +3412,14 @@ public class PluginManager {
 
             // Trigger component scanning to discover @CmdExecutor, @EventListener, @Service beans
             String[] scanPackages = getPluginScanPackages(pluginClass);
-            if (scanPackages.length > 0) {
-                scanPluginComponents(pluginContext, pluginClass, scanPackages);
+            try {
+                pluginContext.scanModuleComponents(pluginClass, testBoot, scanPackages);
+            } catch (InvalidTestBeanReplacement invalid) {
+                // Validation runs before any component is created, but discovery has recorded
+                // condition decisions. The rejected module will not be unloaded later.
+                ConditionalRegistrationEvaluator.clear(plugin);
+                pluginContext.close();
+                throw invalid;
             }
 
             for (com.ultikits.ultitools.abstracts.AbstractConfigEntity config : configEntities) {
@@ -3420,16 +3491,6 @@ public class PluginManager {
         validateConfigBindings(plugin, pluginContext);
     }
 
-    private static void scanPluginComponents(SimpleContainer context, Class<? extends UltiToolsPlugin> entryPoint,
-            String... packages) {
-        Path directory = CodeSourceLocations.directoryOf(entryPoint);
-        if (directory == null) {
-            context.scanComponents(packages);
-            return;
-        }
-        new ComponentScanner(context).scanClassDirectory(directory, entryPoint.getClassLoader(), packages);
-    }
-
     /**
      * Binds {@code instance} to its own class in {@code context}'s type registry, without assembling
      * it, so {@code getBean(Class)} and by-type {@code @Autowired} resolve it.
@@ -3462,7 +3523,7 @@ public class PluginManager {
     static void validateCommandExecutorContracts(SimpleContainer pluginContext) {
         for (String beanName : pluginContext.getBeanNamesForType(BaseCommandExecutor.class)) {
             BaseCommandExecutor commandExecutor = pluginContext.getBean(beanName, BaseCommandExecutor.class);
-            if (commandExecutor != null) {
+            if (commandExecutor != null && !pluginContext.isTestStandIn(commandExecutor)) {
                 validateCommandExecutorContract(commandExecutor);
             }
         }
@@ -3937,26 +3998,22 @@ public class PluginManager {
         // registerExternal is a third container-assembly path that never goes through that
         // method -- leaving displayName null, which ModuleScanDiagnostics' isBlank guard turns
         // into a silently dropped record AND a suppressed summary. Set before
-        // scanComponents/refresh() so a bean-creation-time linkage failure here produces the
+        // scanning and refresh() so a bean-creation-time linkage failure here produces the
         // same operator-matchable signature documented in compatibility/archive/6.x/records/6.3.0.md
         // for module JARs, instead of only the per-bean WARNING createBean logs.
         context.setDisplayName(adapter.getPluginName());
 
-        // Register the connector's own JavaPlugin so services can inject it via constructor.
-        // Must run BEFORE scanComponents, mirroring initializePlugin's own T-03-27 fix
-        // (:1524): registerType writes the type registry directly and never goes through
-        // registerSingleton, so it is unaffected by full assembly (D-14) and does not need to
-        // move.
-        //
-        // The parent container holds the CORE UltiTools instance under "ultiTools"
-        // (DependenceManagers:34), and UltiTools extends JavaPlugin -- without this
-        // registration a constructor parameter of type JavaPlugin would miss this (empty)
-        // child, walk up, and isInstance-match that core instance instead (SILENT-16, #331).
-        // registerType keys by exact Class, so a constructor parameter declared as the
-        // connector's own concrete class needs a second registration under that class too.
+        // Bind the connector before scanning: a JavaPlugin constructor parameter must not resolve
+        // to the parent container's framework plugin (#331). Type bindings use exact class keys.
         JavaPlugin javaPlugin = adapter.getJavaPlugin();
+        var runtimeClass = javaPlugin.getClass();
+        var sourceClass = CodeSourceLocations.findLocatedClass(runtimeClass);
         context.registerType(JavaPlugin.class, javaPlugin);
-        registerOwnType(context, javaPlugin);
+        registerOwnType(context, runtimeClass, javaPlugin);
+        if (sourceClass != null && sourceClass != runtimeClass) {
+            // A generated subclass has no location; its beans name the original main class.
+            registerOwnType(context, sourceClass, javaPlugin);
+        }
 
         DataScope scope = null;
         List<Class<?>> ownershipAdded = new ArrayList<>();
@@ -3966,11 +4023,10 @@ public class PluginManager {
             // Scanning may instantiate @Configuration beans before refresh().
             catalogue = registerExternalMessages(adapter, context, parent);
             if (!adapter.getScanPackage().isEmpty()) {
-                context.scanComponents(new String[]{adapter.getScanPackage()});
+                context.scanExternalComponents(sourceClass, adapter.getScanPackage());
             }
 
-            scope = DataScope.forExternal(adapter.getPluginName(), adapter.getDataFolder(),
-                    scanExternalEntities(adapter, additionalEntities, owner));
+            scope = createExternalDataScope(adapter, additionalEntities, owner);
             // Claim the folder before recording any entity ownership or attaching the scope (02-14 Task 2).
             registerExternalScope(adapter.getDataFolder(), scope);
             // Undo only the ownership records inserted by this registration (#537).
@@ -4015,8 +4071,8 @@ public class PluginManager {
         if (engine == null) {
             return null;
         }
-        var source = adapter.getJavaPlugin().getClass().getProtectionDomain().getCodeSource();
-        var prepared = engine.prepareExternal(adapter.getPluginName(), source == null ? null : source.getLocation(),
+        var location = CodeSourceLocations.findOnSuperclassChain(adapter.getJavaPlugin().getClass());
+        var prepared = engine.prepareExternal(adapter.getPluginName(), location,
                 adapter.getDataFolder().toPath().resolve("messages"));
         if (prepared == null) {
             return null;
@@ -4102,25 +4158,9 @@ public class PluginManager {
         return Collections.unmodifiableMap(new LinkedHashMap<>(connectedExternalScanPackages));
     }
 
-    /**
-     * Register an object into {@code context} keyed by its own concrete runtime class, in
-     * addition to whatever declared-type registration the caller has already done. Needed
-     * because {@code SimpleContainer.registerType(Class, T)} keys by exact {@code Class}: a
-     * constructor parameter declared as the connector's own concrete plugin class (rather than
-     * the general {@code JavaPlugin} type) would otherwise never resolve (SILENT-16, #331).
-     * <p>
-     * The unchecked cast is safe: {@code instance.getClass()} is always assignable to itself, so
-     * capturing it as {@code Class<T>} for the same {@code instance} of static type {@code T}
-     * never mismatches at runtime.
-     *
-     * @param context  the container to register into
-     * @param instance the object to register under its own concrete class
-     * @param <T> the object's static type
-     */
-    @SuppressWarnings("unchecked")
-    private static <T> void registerOwnType(SimpleContainer context, T instance) {
-        Class<T> ownType = (Class<T>) instance.getClass();
-        context.registerType(ownType, instance);
+    /** Binds the plugin instance under an exact type from its own class hierarchy. */
+    private static <T> void registerOwnType(SimpleContainer context, Class<T> type, JavaPlugin instance) {
+        context.registerType(type, type.cast(instance));
     }
 
     /**
