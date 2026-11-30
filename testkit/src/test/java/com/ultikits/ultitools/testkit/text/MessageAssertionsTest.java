@@ -63,8 +63,7 @@ class MessageAssertionsTest {
                 .hasMessageContaining(key.translationKey())
                 .hasMessageContaining("fr-CA")
                 .hasMessageContaining("How to fix:")
-                .hasMessageContaining("Where to read: META-INF/ultitools-docs/errors/ULTI-TEST-INPROC-014.md")
-                .hasMessageNotContaining("#1098");
+                .hasMessageContaining("Where to read: META-INF/ultitools-docs/errors/ULTI-TEST-INPROC-014.md");
         assertThat(player.nextComponentMessage()).isEqualTo(Component.text(key.translationKey()));
     }
 
@@ -94,23 +93,25 @@ class MessageAssertionsTest {
     }
 
     @Test
-    void explainsTheExternalCatalogueLimitationUntilIssue1098IsFixed(ServerMock server) {
+    void assertsTheBundledExternalTranslationAndLeavesTheInboxIntactForMissingKeys(ServerMock server) {
         var description = new PluginDescriptionFile("ExternalSchedule", "1.0", ExternalSchedulePlugin.class.getName());
         var plugin = MockBukkit.loadWith(ExternalSchedulePlugin.class, description);
         try {
             var player = playerWithEmptyInbox(server, "Drew");
             var pluginMessages = plugin.messages();
             var key = pluginMessages.key("greet.external");
+            var assertions = MessageAssertions.forExternalPlugin(plugin, pluginMessages);
+            assertThat(pluginMessages.render(key, player)).isEqualTo(Component.text("Hello from the external plugin!"));
             pluginMessages.send(player, key);
 
-            // When #1098 lands, assert the bundled translation succeeds instead.
-            var assertions = MessageAssertions.forExternalPlugin(plugin, pluginMessages);
-            assertThatThrownBy(() -> assertions.assertMessage(player, key))
+            var missing = pluginMessages.key("greet.missing");
+            assertThatThrownBy(() -> assertions.assertMessage(player, missing))
                     .isInstanceOf(AssertionError.class)
                     .hasMessageContaining("[ULTI-TEST-INPROC-014] What happened:")
-                    .hasMessageContaining(key.translationKey())
-                    .hasMessageContaining("ExternalSchedule")
-                    .hasMessageContaining("#1098");
+                    .hasMessageContaining(missing.translationKey())
+                    .hasMessageNotContaining("Verify it on Paper");
+            assertions.assertMessage(player, key);
+            player.assertNoMoreSaid();
         } finally {
             server.getPluginManager().disablePlugin(plugin);
         }

@@ -10,12 +10,10 @@ player's next message was not consumed.
 
 ## How to fix
 
-Check the key, its namespace, and the translations in the owning plugin's
-`messages/<locale>.yml` files. Use a translated template rather than a value
-that renders as the bare key. If this is a connected external plugin, its
-bundled catalogue is not yet loaded in-process. Verify its translations with
-`@UltiToolsServerTest` until [issue #1098](https://github.com/UltiKits/UltiTools-Reborn/issues/1098)
-is resolved.
+Check the key, its namespace, and the owning plugin's bundled catalogue and locale fallbacks.
+Use a translated template in `messages/<locale>.yml` rather than a value that
+renders as the bare key. For a connected external plugin tested from a class
+directory, put the catalogue in that directory alongside the compiled classes.
 
 ## Where to read
 

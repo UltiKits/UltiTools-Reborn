@@ -118,10 +118,8 @@ MessageAssertions.forExternalPlugin(plugin, messages)
 If the expected rendering is the bare namespaced key, the assertion fails with
 [ULTI-TEST-INPROC-014](../errors/ULTI-TEST-INPROC-014.md) without consuming the
 inbox entry. A translation found via the catalogue fallback chain still works.
-External plugins' bundled catalogues are not yet loaded in-process
-([issue #1098](https://github.com/UltiKits/UltiTools-Reborn/issues/1098)); the
-injected bean then inherits framework messages. Verify plugin-owned
-translations on real Paper until that limitation is fixed.
+For a connected external plugin, put `messages/<locale>.yml` in its own JAR or
+compiled class directory, as described under [External plugins](#external-plugins).
 
 ## Advance server ticks
 
