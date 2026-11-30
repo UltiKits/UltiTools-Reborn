@@ -72,8 +72,19 @@ public final class CodeSourceLocations {
     }
 
     /**
+     * Resolves a dotted package against a normalized class directory. The returned path need not
+     * exist; component discovery may fall back to another root, whereas entity ownership may not.
+     * Returns null if the requested path would leave the class directory.
+     */
+    public static @Nullable Path packageDirectory(Path codeRoot, String basePackage) {
+        Path subtree = codeRoot.resolve(basePackage.replace('.', '/')).normalize();
+        return subtree.startsWith(codeRoot) ? subtree : null;
+    }
+
+    /**
      * Enumerates binary class names rooted at {@code codeRoot}, visiting only {@code subtree}.
-     * The caller closes the returned stream.
+     * The caller closes the returned stream. Names are candidates only: for source-local discovery,
+     * compare the resolved class's {@link #directoryOf(Class)} with {@code codeRoot}.
      */
     public static Stream<String> classNamesInDirectory(Path codeRoot, Path subtree) throws IOException {
         return Files.find(subtree, Integer.MAX_VALUE, (path, attrs) ->

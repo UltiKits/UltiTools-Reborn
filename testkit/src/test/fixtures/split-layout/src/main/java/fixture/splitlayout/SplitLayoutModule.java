@@ -11,6 +11,7 @@ import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
+import fixture.sibling.SiblingService;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -18,7 +19,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 
-@UltiToolsModule
+@UltiToolsModule(scanBasePackages = "fixture.splitlayout", scanBasePackageClasses = SiblingService.class)
 public class SplitLayoutModule extends UltiToolsPlugin {
     @Override
     public boolean registerSelf() {

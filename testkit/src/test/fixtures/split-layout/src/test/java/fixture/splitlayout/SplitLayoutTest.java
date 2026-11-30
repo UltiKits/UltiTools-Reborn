@@ -7,6 +7,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
+import fixture.sibling.SiblingService;
 import net.kyori.adventure.text.Component;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,14 @@ class SplitLayoutTest {
     @Test
     void discoversTheModuleService() {
         assertThat(module.getContext().getBean(SplitLayoutModule.GreetingService.class)).isNotNull();
+    }
+
+    @Test
+    void discoversTheMarkerPackageFromASiblingOutput() throws Exception {
+        var marker = SiblingService.class;
+        var entryRoot = Path.of(SplitLayoutModule.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        assertThat(entryRoot.resolve(marker.getPackageName().replace('.', '/'))).doesNotExist();
+        assertThat(module.getContext().getBean(marker)).isNotNull();
     }
 
     @Test

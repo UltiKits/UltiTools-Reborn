@@ -82,9 +82,16 @@ public class ComponentScanner {
         scanPackages(null, basePackages);
     }
 
-    /** Scan the entry point's defining directory, not the loader's first package resource. */
+    /**
+     * Prefer the entry point's own output for each requested package. Only a package absent there
+     * uses ordinary class-loader lookup; a second copy of a present package is never merged in.
+     *
+     * @param root the entry point's defining class directory
+     * @param owner loader that defines the entry point and resolves classes in that directory
+     * @param basePackages packages to discover before assembling their configuration classes
+     */
     public void scanClassDirectory(Path root, ClassLoader owner, String... basePackages) {
-        scanPackages(new ClassDirectory(root, owner), basePackages);
+        scanPackages(new ClassDirectory(root.toAbsolutePath().normalize(), owner), basePackages);
     }
 
     private record ClassDirectory(Path root, ClassLoader loader) {}
@@ -135,8 +142,16 @@ public class ComponentScanner {
     private void discoverPackage(String basePackage, List<Class<?>> configurationClasses, @Nullable ClassDirectory source) {
         try {
             if (source != null) {
-                discoverDirectoryPackage(basePackage, configurationClasses, source);
-                return;
+                Path directory = CodeSourceLocations.packageDirectory(source.root(), basePackage);
+                if (directory == null) {
+                    return;
+                }
+                if (Files.isDirectory(directory)) {
+                    discoverDirectoryPackage(directory, basePackage, configurationClasses, source);
+                    return;
+                }
+                LOGGER.fine(() -> "Package " + basePackage + " is absent from " + source.root()
+                        + "; using class-loader lookup");
             }
             ClassLoader classLoader = container.getClassLoader() != null ?
                 container.getClassLoader() : UltiTools.getJavaPluginClassLoader();
@@ -175,12 +190,8 @@ public class ComponentScanner {
         // so a configuration class skipped there is counted in the same one summary.
     }
 
-    private void discoverDirectoryPackage(String basePackage, List<Class<?>> configurationClasses,
+    private void discoverDirectoryPackage(Path directory, String basePackage, List<Class<?>> configurationClasses,
             ClassDirectory source) throws IOException {
-        Path directory = source.root().resolve(basePackage.replace('.', '/')).normalize();
-        if (!directory.startsWith(source.root()) || !Files.isDirectory(directory)) {
-            return;
-        }
         try (var classNames = CodeSourceLocations.classNamesInDirectory(source.root(), directory)) {
             classNames.forEachOrdered(className -> {
                 try {

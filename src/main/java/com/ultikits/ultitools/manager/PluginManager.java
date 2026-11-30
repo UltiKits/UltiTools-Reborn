@@ -13,6 +13,7 @@ import com.ultikits.ultitools.ui.UiService;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
@@ -1957,11 +1958,21 @@ public class PluginManager {
         Set<Class<?>> entities = new HashSet<>();
         List<String> softDepend = PluginYmlReader.read(entryPoint).getSoftDepend();
         ClassLoader owner = entryPoint.getClassLoader();
-        try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, directory)) {
-            classNames.map(name -> resolveEntityClass(name, pluginName, softDepend, owner))
-                    .flatMap(Optional::stream)
-                    .filter(entity -> directory.equals(CodeSourceLocations.directoryOf(entity)))
-                    .forEach(entities::add);
+        try {
+            Set<String> scanned = new HashSet<>();
+            for (String basePackage : getPluginScanPackages(entryPoint)) {
+                Path subtree = CodeSourceLocations.packageDirectory(directory, basePackage);
+                if (subtree == null || !Files.isDirectory(subtree)) {
+                    continue;
+                }
+                try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
+                    classNames.filter(scanned::add)
+                            .map(name -> resolveEntityClass(name, pluginName, softDepend, owner))
+                            .flatMap(Optional::stream)
+                            .filter(entity -> directory.equals(CodeSourceLocations.directoryOf(entity)))
+                            .forEach(entities::add);
+                }
+            }
         } catch (IOException | LinkageError | RuntimeException e) {
             Bukkit.getLogger().log(Level.SEVERE,
                     "[UltiTools-API] Failed to scan class directory for entities: " + pluginName, e);
@@ -2206,10 +2217,10 @@ public class PluginManager {
 
     /**
      * Builds the entity set a {@link DataScope} for {@code plugin} should carry (D-19): every
-     * {@code @Table} class found by scanning the module's own JAR or defining class directory,
-     * plus anything declared via {@code @UltiToolsModule#additionalEntities()} for entities that
-     * legitimately live elsewhere. If neither code source can be resolved, only the declared
-     * {@code additionalEntities()} are considered.
+     * {@code @Table} class in the module's own JAR or, for a class directory, in the module's
+     * scan packages within that directory. Also includes entities declared via
+     * {@code @UltiToolsModule#additionalEntities()}. If neither code source can be resolved,
+     * only the declared {@code additionalEntities()} are considered.
      * <p>
      * Takes the plugin's class rather than an instance -- everything this reads (the JAR's own
      * {@code CodeSource} and the class-level {@code @UltiToolsModule} annotation) is a class-level
