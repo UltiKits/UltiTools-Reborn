@@ -1,7 +1,8 @@
 package com.ultikits.ultitools.testkit.server;
 
 /** Keeps the required remediation and the packaged page together for every server diagnostic. */
-enum ServerDiagnostic {
+@org.jetbrains.annotations.ApiStatus.Internal
+public enum ServerDiagnostic {
     EULA("001", "Read https://aka.ms/MinecraftEULA. If you agree, set ultitools.test.acceptMojangEula=true"
             + " or ULTITOOLS_ACCEPT_MOJANG_EULA=true."),
     CONFIGURATION("002", "Use positive integer timeouts, non-blank single-line assertion inputs, and a public HTTP(S) paperContact URL."),
@@ -20,7 +21,9 @@ enum ServerDiagnostic {
     COMMAND_NOT_REGISTERED("014", "Use the exact registered root label. Check module startup and the command registration settings."),
     LOG_ERRORS("015", "Fix the reported errors. If an entry is expected, allow a narrow literal substring of its opening line."),
     PROBE("016", "Check console.log for probe loading or protocol errors, and ensure Paper is still running and responsive."),
-    CONSOLE_COMMAND("017", "Check the command label, arguments and sender requirements; inspect console.log for details.");
+    CONSOLE_COMMAND("017", "Check the command label, arguments and sender requirements; inspect console.log for details."),
+    EXTERNAL_DEPENDENCY("018", "Declare depend: [UltiTools] in plugin.yml, or a required dependencies.server.UltiTools entry in paper-plugin.yml."),
+    EXTERNAL_NOT_CONNECTED("019", "Check console.log for enable or connection failures. Call UltiToolsAPI.connect(this) in onEnable().");
 
     private final String code;
     private final String fix;
@@ -34,7 +37,7 @@ enum ServerDiagnostic {
         return "errors/" + code + ".md";
     }
 
-    String message(String happened) {
+    public String message(String happened) {
         return "[%s] What happened: %s%nHow to fix: %s%nWhere to read: META-INF/ultitools-docs/%s in the test kit JAR."
                 .formatted(code, happened, fix, page());
     }

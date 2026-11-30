@@ -1,0 +1,88 @@
+package fixture.splitlayout;
+
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import fixture.sibling.SiblingService;
+import net.kyori.adventure.text.Component;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.ServerMock;
+
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@UltiToolsTest(SplitLayoutModule.class)
+class SplitLayoutTest {
+    @Autowired private SplitLayoutModule module;
+
+    @Test
+    void testOutputComesFirstForTheSharedPackage() throws Exception {
+        var testRoot = SplitLayoutTest.class.getProtectionDomain().getCodeSource().getLocation();
+        var moduleRoot = SplitLayoutModule.class.getProtectionDomain().getCodeSource().getLocation();
+        String packagePath = getClass().getPackageName().replace('.', '/');
+        var packageResource = module.getContext().getClassLoader().getResource(packagePath);
+
+        assertThat(Path.of(testRoot.toURI()).getFileName().toString()).isEqualTo("test-classes");
+        assertThat(Path.of(moduleRoot.toURI()).getFileName().toString()).isEqualTo("classes");
+        assertThat(packageResource).isNotNull();
+        assertThat(Path.of(packageResource.toURI())).isEqualTo(Path.of(testRoot.toURI()).resolve(packagePath));
+    }
+
+    @Test
+    void discoversTheModuleService() {
+        assertThat(module.getContext().getBean(SplitLayoutModule.GreetingService.class)).isNotNull();
+    }
+
+    @Test
+    void discoversTheMarkerPackageFromASiblingOutput() throws Exception {
+        var marker = SiblingService.class;
+        var entryRoot = Path.of(SplitLayoutModule.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        assertThat(entryRoot.resolve(marker.getPackageName().replace('.', '/'))).doesNotExist();
+        assertThat(module.getContext().getBean(marker)).isNotNull();
+    }
+
+    @Test
+    void doesNotDiscoverTheTestDoubleService() {
+        assertThat(module.getContext().getBeanNamesForType(TestDoubleService.class)).isEmpty();
+    }
+
+    @Test
+    void dispatchesTheModuleCommand(ServerMock server) {
+        var player = server.addPlayer("Alex");
+        while (player.nextComponentMessage() != null) {
+            // Clear any messages from joining.
+        }
+        assertThat(player.performCommand("splitfixture greet")).isTrue();
+        assertThat(player.nextComponentMessage()).isEqualTo(Component.text("Hello from the module"));
+    }
+
+    @Test
+    void dispatchesToTheModuleListener(ServerMock server) {
+        var event = new PlayerJoinEvent(server.addPlayer("Sam"), Component.empty());
+        server.getPluginManager().callEvent(event);
+        assertThat(event.joinMessage()).isEqualTo(Component.text("Joined the split-layout fixture"));
+    }
+
+    @Test
+    void onlyGrantsEntityOwnershipForTheModuleOutput() {
+        assertThat(module.getDataOperator(SplitLayoutModule.Visit.class)).isNotNull();
+        assertThatThrownBy(() -> module.getDataOperator(TestVisit.class))
+                .isInstanceOfSatisfying(DataAccessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED));
+    }
+
+    @Service
+    public static class TestDoubleService {
+    }
+
+    @Table("split_layout_test_visits")
+    public static class TestVisit extends BaseDataEntity<String> {
+    }
+}

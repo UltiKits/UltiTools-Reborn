@@ -42,9 +42,9 @@ class MissingPaperApiTest {
                 Class<?> probe = loader.loadClass(Probe.class.getName());
                 Throwable failure = (Throwable) probe.getMethod("run").invoke(null);
                 assertThat(failure).isInstanceOf(IllegalStateException.class)
-                        .hasMessageContaining("[ULTI-TEST-INPROC-009] What happened: Paper API is missing")
+                        .hasMessageContaining("[ULTI-TEST-INPROC-018] What happened: Paper API is missing")
                         .hasMessageContaining("How to fix: Declare io.papermc.paper:paper-api")
-                        .hasMessageContaining("Where to read: META-INF/ultitools-docs/errors/ULTI-TEST-INPROC-009.md")
+                        .hasMessageContaining("Where to read: META-INF/ultitools-docs/errors/ULTI-TEST-INPROC-018.md")
                         .hasCauseInstanceOf(ClassNotFoundException.class);
             } finally {
                 thread.setContextClassLoader(previous);

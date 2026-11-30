@@ -1,0 +1,4 @@
+name: SplitLayoutFixture
+main: fixture.splitlayout.SplitLayoutModule
+api-version: 700
+version: '1.0.0'
