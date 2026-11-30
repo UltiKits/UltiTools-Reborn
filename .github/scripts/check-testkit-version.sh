@@ -13,6 +13,9 @@ NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 API = ("com.ultikits", "UltiTools-API")
 PAPER = ("io.papermc.paper", "paper-api")
 SQLITE = ("org.xerial", "sqlite-jdbc")
+LOG4J_API = ("org.apache.logging.log4j", "log4j-api")
+LOG4J_CORE = ("org.apache.logging.log4j", "log4j-core")
+LOG4J_PIN = "${log4j.version}"
 TESTKIT_SUPPORT = {
     ("org.mockbukkit.mockbukkit", "mockbukkit-v26.3"),
     ("org.junit.jupiter", "junit-jupiter-api"),
@@ -64,9 +67,7 @@ def check(framework, testkit, libraries):
         if len(matches) != 1:
             raise ValueError(f"testkit must declare {label} exactly once; found {len(matches)}")
         dep = matches[0]
-        actual = value(dep, "version")
-        if actual == "${project.version}":
-            actual = kit_version
+        actual = resolve_version(testkit, value(dep, "version"), label)
         if actual != version:
             raise ValueError(f"testkit {label} version {actual!r} does not match framework {version!r}")
         if (value(dep, "scope") or "compile") != scope or value(dep, "optional").lower() == "true":
@@ -84,6 +85,18 @@ def check(framework, testkit, libraries):
         if len(matches) != 1:
             raise ValueError(f"framework POM must declare test dependency {label} exactly once; found {len(matches)}")
         require(coordinates, resolve_version(framework, value(matches[0], "version"), label), "compile")
+
+    # The standalone test kit deliberately has no framework parent POM. Enforce its mirrored
+    # property here so both builds resolve the same Log4j pair without coupling published POMs.
+    for coordinates in (LOG4J_API, LOG4J_CORE):
+        matches = [dep for dep in framework_dependencies if key(dep) == coordinates]
+        label = ":".join(coordinates)
+        if len(matches) != 1 or value(matches[0], "scope") != "provided" or value(matches[0], "version") != LOG4J_PIN:
+            raise ValueError(f"framework {label} must be provided and use {LOG4J_PIN}")
+    require(LOG4J_CORE, resolve_version(framework, LOG4J_PIN, "log4j-core"), "runtime")
+    kit_core = next(dep for dep in dependencies if key(dep) == LOG4J_CORE)
+    if value(kit_core, "version") != LOG4J_PIN:
+        raise ValueError(f"testkit log4j-core must use {LOG4J_PIN}")
 
     sqlite = [dep for dep in framework_dependencies if key(dep) == SQLITE]
     if len(sqlite) != 1 or not (sqlite_version := value(sqlite[0], "version")):
@@ -107,10 +120,78 @@ def check(framework, testkit, libraries):
                   if (value(dep, "scope") or "compile") in {"compile", "runtime"}
                   and value(dep, "optional").lower() != "true"}
     # Gson parses Fill metadata and writes results for the standalone real-server layer.
-    extra = transitive - expected.keys() - TESTKIT_SUPPORT - {("com.google.code.gson", "gson")}
+    extra = transitive - expected.keys() - TESTKIT_SUPPORT - {("com.google.code.gson", "gson"), LOG4J_CORE}
     if extra:
         raise ValueError("unexpected testkit runtime dependencies: " + ", ".join(":".join(k) for k in sorted(extra)))
     return version, len(expected)
+
+
+def dependency(project, coordinates):
+    matches = [dep for dep in project.findall("m:dependencies/m:dependency", NS) if key(dep) == coordinates]
+    if len(matches) != 1:
+        raise ValueError(f"POM must declare {':'.join(coordinates)} exactly once")
+    return matches[0]
+
+
+def check_demo(demo, version, paper_version):
+    if value(demo, "properties/m:ultitools.version") != version:
+        raise ValueError(f"demo ultitools.version must match framework {version}")
+    for coordinates in (API, ("com.ultikits", "ultitools-testkit")):
+        if value(dependency(demo, coordinates), "version") != "${ultitools.version}":
+            raise ValueError(f"demo {':'.join(coordinates)} must use ultitools.version")
+    paper = dependency(demo, PAPER)
+    if resolve_version(demo, value(paper, "version"), "demo paper-api") != paper_version:
+        raise ValueError(f"demo paper-api must match framework {paper_version}")
+    if value(paper, "scope") != "provided":
+        raise ValueError("demo paper-api must have provided scope")
+    repos = demo.findall("m:repositories/m:repository", NS)
+    snapshots = [repo for repo in repos if value(repo, "id") == "central-snapshots"
+                 or "snapshot" in value(repo, "url").lower() or value(repo, "releases/m:enabled") == "false"]
+    if version.endswith("-SNAPSHOT"):
+        if not any(value(repo, "id") == "central-snapshots" and value(repo, "snapshots/m:enabled") != "false"
+                   for repo in snapshots):
+            raise ValueError("demo SNAPSHOT requires central-snapshots")
+    elif snapshots:
+        raise ValueError("demo release must not declare a snapshot repository")
+
+
+def demo_self_test(demo, paper_version):
+    def expect_error(message, model, version):
+        try:
+            check_demo(model, version, paper_version)
+        except ValueError as exc:
+            if message not in str(exc):
+                raise AssertionError(f"unexpected fixture diagnostic: {exc}") from exc
+            print(f"Mismatch fixture rejected: {exc}")
+        else:
+            raise AssertionError(f"fixture was accepted: {message}")
+
+    version = value(demo, "properties/m:ultitools.version")
+    expect_error("ultitools.version must match", demo, version + "-different")
+    for coords in (API, ("com.ultikits", "ultitools-testkit")):
+        fixture = deepcopy(demo)
+        dependency(fixture, coords).find("m:version", NS).text = version
+        expect_error("must use ultitools.version", fixture, version)
+    fixture = deepcopy(demo)
+    dependency(fixture, PAPER).find("m:version", NS).text = "stale"
+    expect_error("paper-api must match", fixture, version)
+    fixture = deepcopy(demo)
+    dependency(fixture, PAPER).find("m:scope", NS).text = "compile"
+    expect_error("provided scope", fixture, version)
+
+    fixture = deepcopy(demo)
+    prop = fixture.find("m:properties/m:ultitools.version", NS)
+    repos = fixture.find("m:repositories", NS)
+    for repo in list(repos):
+        if value(repo, "id") == "central-snapshots":
+            repos.remove(repo)
+    prop.text = "1.0.0-SNAPSHOT"
+    expect_error("requires central-snapshots", fixture, prop.text)
+    prop.text = "1.0.0"
+    check_demo(fixture, prop.text, paper_version)
+    repo = ET.SubElement(repos, "{%s}repository" % NS["m"])
+    ET.SubElement(repo, "{%s}id" % NS["m"]).text = "central-snapshots"
+    expect_error("must not declare a snapshot repository", fixture, prop.text)
 
 
 def self_test(framework, testkit, libraries):
@@ -151,6 +232,14 @@ def self_test(framework, testkit, libraries):
         reject(f"{':'.join(support)} version", lambda fixture: setattr(
             runtime(fixture, support).find("m:version", NS), "text", "0.0.0"))
 
+    reject("org.apache.logging.log4j:log4j-core version", lambda fixture: setattr(
+        fixture.find("m:properties/m:log4j.version", NS), "text", "0.0.0"))
+    reject("must be a non-optional runtime dependency", lambda fixture: setattr(
+        runtime(fixture, LOG4J_CORE).find("m:scope", NS), "text", "provided"))
+    reject("testkit log4j-core must use", lambda fixture: setattr(
+        runtime(fixture, LOG4J_CORE).find("m:version", NS), "text",
+        value(fixture, "properties/m:log4j.version")))
+
     property_fixture = deepcopy(framework)
     support = sorted(TESTKIT_SUPPORT)[0]
     framework_version = runtime(property_fixture, support).find("m:version", NS)
@@ -170,9 +259,14 @@ try:
     testkit = pom(args.root / "testkit/pom.xml")
     libraries = (args.root / "src/main/resources/ultitools-libraries.txt").read_text(encoding="utf-8")
     version, count = check(framework, testkit, libraries)
+    demo = pom(args.root / "examples/demo-module/pom.xml")
+    paper_version = resolve_version(framework, value(dependency(framework, PAPER), "version"), "paper-api")
+    check_demo(demo, version, paper_version)
+    print(f"Demo matches framework {version} and Paper {paper_version}.")
     print(f"Test kit matches framework {version} and {count} runtime dependencies.")
     if args.self_test:
         self_test(framework, testkit, libraries)
+        demo_self_test(demo, paper_version)
 except (OSError, ValueError, ET.ParseError) as exc:
     parser.exit(1, f"check-testkit-version: {exc}\n")
 PYTHON

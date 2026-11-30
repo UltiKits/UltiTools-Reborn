@@ -12,12 +12,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 
 import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
-import com.ultikits.ultitools.utils.PluginInitiationUtils;
+import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
 
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -29,6 +30,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
  * {@code onDisable} 在关闭其他组件之前先停止启动时的更新检查。
  */
 @DisplayName("D19-032: onDisable stops the start-up update check first")
+@ExtendWith(PanelReceiverStateExtension.class)
 class UltiToolsDisableStopsUpdateCheckTest {
 
     private UltiTools ultiTools;
@@ -50,7 +52,6 @@ class UltiToolsDisableStopsUpdateCheckTest {
 
     @AfterEach
     void tearDown() {
-        PluginInitiationUtils.startAcceptingPanelMessages();
         MockBukkitHelper.safeUnmock();
     }
 

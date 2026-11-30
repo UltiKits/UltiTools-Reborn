@@ -1,8 +1,14 @@
 package com.ultikits.ultitools.bootstrap;
 
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -31,7 +37,8 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
     private static final Pattern WORLDGEN = Pattern.compile("(^|/)data/[^/]+/(worldgen|dimension|dimension_type)/");
 
     private final String name;
-    private final Path jar;
+    private final Path codeRoot;
+    private final boolean classDirectory;
     private final Map<Key, EnchantmentDefinition> enchantments = new LinkedHashMap<>();
     private final List<TagChange> tags = new ArrayList<>();
     private final Set<String> packs = new LinkedHashSet<>();
@@ -39,12 +46,17 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
     private @Nullable WorldgenRefusal worldgenRefusal;
 
     ModuleContributions(String name, Path jar) {
+        this(name, jar, false);
+    }
+
+    ModuleContributions(String name, Path codeRoot, boolean classDirectory) {
         this.name = name;
-        this.jar = jar;
+        this.codeRoot = codeRoot;
+        this.classDirectory = classDirectory;
     }
 
     String name() { return name; }
-    Path jar() { return jar; }
+    Path jar() { return codeRoot; }
     String namespace() { return MessageKey.namespaceFor(name); }
     EnchantmentChannel enchantments() { return this; }
     TagChannel tags() { return this; }
@@ -103,9 +115,15 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
             throw new IllegalArgumentException("Data pack '" + pack + "' is already declared");
         }
         namespace(); // Validate the namespace before using it in the cache file name.
-        try (ZipFile archive = new ZipFile(jar.toFile())) {
-            refuseWorldgen(archive, pack);
-            validatePack(archive, pack);
+        try {
+            if (classDirectory) {
+                validateDirectoryPack(pack);
+            } else {
+                try (ZipFile archive = new ZipFile(codeRoot.toFile())) {
+                    refuseWorldgen(worldgenDirectory(archive, pack), pack);
+                    validatePack(archive, pack);
+                }
+            }
         } catch (IOException failure) {
             throw new IllegalArgumentException("Data pack '" + pack + "' in module '" + name + "': "
                     + failure.getMessage(), failure);
@@ -115,8 +133,30 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
 
     @Nullable WorldgenRefusal worldgenRefusal() { return worldgenRefusal; }
 
-    private void refuseWorldgen(ZipFile archive, String pack) {
-        String directory = worldgenDirectory(archive, pack);
+    private void validateDirectoryPack(String pack) throws IOException {
+        Path packRoot = codeRoot.resolve("datapacks").resolve(pack);
+        Path metadata = packRoot.resolve("pack.mcmeta");
+        String metadataName = "datapacks/" + pack + "/pack.mcmeta";
+        if (!Files.isDirectory(packRoot, NOFOLLOW_LINKS)) {
+            throw new IOException("missing " + metadataName);
+        }
+        try (var entries = Files.walk(packRoot)) {
+            // Use the same relative names (including directory slashes) as an archive.
+            String worldgen = entries.skip(1).map(entry -> {
+                String relative = packRoot.relativize(entry).toString().replace(File.separatorChar, '/');
+                return Files.isDirectory(entry, NOFOLLOW_LINKS) ? relative + '/' : relative;
+            }).map(ModuleContributions::worldgenDirectory).filter(Objects::nonNull).findFirst().orElse(null);
+            refuseWorldgen(worldgen, pack);
+        } catch (UncheckedIOException failure) {
+            throw failure.getCause();
+        }
+        if (!Files.isRegularFile(metadata, NOFOLLOW_LINKS)) {
+            throw new IOException("missing " + metadataName);
+        }
+        validateMetadata(metadataName, () -> Files.newInputStream(metadata));
+    }
+
+    private void refuseWorldgen(@Nullable String directory, String pack) {
         if (directory != null) {
             if (worldgenRefusal == null) {
                 worldgenRefusal = new WorldgenRefusal(name, pack, directory);
@@ -132,14 +172,18 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
         while (entries.hasMoreElements()) {
             String entry = entries.nextElement().getName();
             if (entry.startsWith(prefix)) {
-                String relative = entry.substring(prefix.length());
-                var match = WORLDGEN.matcher(relative);
-                if (match.find()) {
-                    return relative.substring(0, match.end());
+                String directory = worldgenDirectory(entry.substring(prefix.length()));
+                if (directory != null) {
+                    return directory;
                 }
             }
         }
         return null;
+    }
+
+    private static @Nullable String worldgenDirectory(String relative) {
+        var match = WORLDGEN.matcher(relative);
+        return match.find() ? relative.substring(0, match.end()) : null;
     }
 
     static void validatePack(ZipFile archive, String pack) throws IOException {
@@ -148,11 +192,20 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
         if (entry == null || entry.isDirectory()) {
             throw new IOException("missing " + metadata);
         }
-        try (var reader = new InputStreamReader(archive.getInputStream(entry), StandardCharsets.UTF_8)) {
+        validateMetadata(metadata, () -> archive.getInputStream(entry));
+    }
+
+    private static void validateMetadata(String metadata, MetadataInput input) throws IOException {
+        try (var reader = new InputStreamReader(input.open(), StandardCharsets.UTF_8)) {
             BootstrapJson.readObject(reader);
         } catch (IOException | RuntimeException failure) {
             throw new IOException(metadata + " must contain a valid JSON object", failure);
         }
+    }
+
+    @FunctionalInterface
+    private interface MetadataInput {
+        InputStream open() throws IOException;
     }
 
     List<ContentEntry> ledgerEntries() {

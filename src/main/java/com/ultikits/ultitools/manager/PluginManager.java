@@ -13,11 +13,14 @@ import com.ultikits.ultitools.ui.UiService;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
+import java.net.URL;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -90,9 +93,12 @@ import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
+import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
-import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
+import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
@@ -105,6 +111,7 @@ import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.manager.PluginDependencyResolver.CircularDependencyException;
 import com.ultikits.ultitools.manager.PluginDependencyResolver.MissingDependencyException;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
+import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -240,6 +247,8 @@ public class PluginManager {
     private final Map<UltiToolsPlugin, List<Runnable>> supersedeHandovers =
             Collections.synchronizedMap(new IdentityHashMap<>());
     private final ModuleJarAdmission moduleJarAdmission;
+    /** Present only on the manager created from an in-process bootstrap handover. */
+    private final @Nullable BootstrapResult testBoot;
     private ClassLoader classLoader;
     @Getter
     private TaskManager taskManager;
@@ -309,7 +318,28 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public PluginManager(ModuleJarAdmission moduleJarAdmission) {
+        this(moduleJarAdmission, null);
+    }
+
+    /** Only the in-process manager carries a test handover; on Paper it is absent. */
+    private PluginManager(ModuleJarAdmission moduleJarAdmission, @Nullable BootstrapResult testBoot) {
         this.moduleJarAdmission = moduleJarAdmission;
+        this.testBoot = testBoot;
+    }
+
+    /**
+     * Creates a manager capable of consuming the in-process replacement snapshot. Paper uses the
+     * admission-only constructor, and a Paper handover cannot create a test manager.
+     *
+     * @param testBoot the handover from in-process bootstrap
+     * @return the module manager for that boot
+     */
+    @ApiStatus.Internal
+    public static PluginManager forTestBoot(BootstrapResult testBoot) {
+        if (!testBoot.isTestBoot()) {
+            throw new IllegalArgumentException("Module bean replacements require an in-process test boot");
+        }
+        return new PluginManager(testBoot.admission(), testBoot);
     }
 
     /**
@@ -446,9 +476,11 @@ public class PluginManager {
             for (File jar : duplicate.getValue()) {
                 names.add(jar.getName());
             }
-            Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + FrameworkMessages.plain(MODULE_DUPLICATE_MAIN_CLASS,
-                    Arg.string("main_class", String.valueOf(duplicate.getKey())),
-                    Arg.string("jars", String.join(", ", names)), Arg.string("loaded_from", supplier.getName())));
+            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
+                    FrameworkMessages.plain(MODULE_DUPLICATE_MAIN_CLASS,
+                            Arg.string("main_class", String.valueOf(duplicate.getKey())),
+                            Arg.string("jars", String.join(", ", names)), Arg.string("loaded_from", supplier.getName())))
+                    .render());
         }
     }
 
@@ -501,6 +533,8 @@ public class PluginManager {
         UltiToolsPlugin plugin;
         try {
             plugin = initializePlugin(classLoader, pluginClass);
+        } catch (InvalidTestBeanReplacement invalid) {
+            throw invalid;
         } catch (Exception | Error e) {
             logPluginInitializationFailure(pluginClass, pluginClass.getName(), e);
             return false;
@@ -562,6 +596,7 @@ public class PluginManager {
             if (taskManager != null) { taskManager.cancelAll(plugin); }
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
+            if (e instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
             logPluginInitializationFailure(plugin.getClass(), plugin.getPluginName(), e);
             return false;
         }
@@ -603,8 +638,9 @@ public class PluginManager {
 
     /** Logs the one {@link ManagerKeys#MODULE_MISSING_REQUIRED_PLUGIN} line, without a trace (#554). */
     private static void logMissingRequiredPlugins(String moduleName, List<String> missing) {
-        Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + FrameworkMessages.plain(MODULE_MISSING_REQUIRED_PLUGIN,
-                Arg.string("module", String.valueOf(moduleName)), Arg.string("plugins", String.join(", ", missing))));
+        Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+                FrameworkMessages.plain(MODULE_MISSING_REQUIRED_PLUGIN, Arg.string("module", String.valueOf(moduleName)),
+                        Arg.string("plugins", String.join(", ", missing)))).render());
     }
 
     /**
@@ -742,7 +778,7 @@ public class PluginManager {
     static void logPluginInitializationFailure(String moduleName, Throwable thrown) {
         Bukkit.getLogger().log(
                 Level.WARNING,
-                String.format("[UltiTools-API] Cannot initialize plugin for %s: %s", moduleName, rootCauseMessage(thrown)),
+                Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown).render(),
                 thrown
         );
     }
@@ -1208,10 +1244,10 @@ public class PluginManager {
     @ApiStatus.Internal
     public void applyReloadedConfigBindings(UltiToolsPlugin plugin, ReloadReport report) {
         if (Bukkit.getServer() != null && !Bukkit.isPrimaryThread()) {
-            Bukkit.getLogger().log(Level.WARNING, String.format(
-                    "[UltiTools-API] %s: reload was called off the main thread (%s); config-bound @Scheduled and "
-                            + "@CmdCD values were not applied. Run /ul reload from the console or in game.",
-                    plugin.getPluginName(), Thread.currentThread().getName()));
+            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
+                    String.format("%s: reload was called off the main thread (%s); config-bound @Scheduled and "
+                                    + "@CmdCD values were not applied.",
+                            plugin.getPluginName(), Thread.currentThread().getName())).render());
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_OFF_THREAD));
             return;
         }
@@ -1240,10 +1276,13 @@ public class PluginManager {
         try {
             half.run();
         } catch (RuntimeException e) {
-            Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + plugin.getPluginName() + ": "
+            Diagnostic specific = Diagnostic.findIn(e).orElse(null);
+            ErrorCode code = specific == null ? ErrorCode.CONFIG_ERROR : specific.code();
+            String detail = specific == null ? e.getMessage() : specific.whatHappened();
+            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(code, plugin.getPluginName() + ": "
                     + FrameworkMessages.plain(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
-                            Arg.string("cause", String.valueOf(e.getMessage()))), e);
-            String cause = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                            Arg.string("cause", String.valueOf(detail)))).render(), e);
+            String cause = detail == null ? e.getClass().getSimpleName() : detail;
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
                     Arg.string("cause", String.valueOf(cause))));
         }
@@ -1283,13 +1322,15 @@ public class PluginManager {
         try {
             seconds = source.get();
         } catch (ConfigBindings.ReloadFailedException failed) {
-            keepRunning(plugin, report, bindingKey, before, next, reported, failed.reportReason());
+            ErrorCode code = Diagnostic.findIn(failed).map(Diagnostic::code).orElse(ErrorCode.CONFIG_LOAD_FAILED);
+            keepRunning(plugin, report, bindingKey, before, next, reported, failed.reportReason(), code);
             return;
         }
         if (!ConfigBindings.isValidCooldownSeconds(seconds)) {
             keepRunning(plugin, report, bindingKey, before, next, reported,
                     ConfigBindings.reloadReason(CONFIG_BINDING_COOLDOWN_INVALID, Arg.string("value", String.valueOf(seconds)),
-                            Arg.text("rule", Text.of(CONFIG_BINDING_COOLDOWN_RULE, Arg.number("max", Integer.MAX_VALUE)))));
+                            Arg.text("rule", Text.of(CONFIG_BINDING_COOLDOWN_RULE, Arg.number("max", Integer.MAX_VALUE)))),
+                    ErrorCode.CONFIG_VALIDATION_FAILED);
             return;
         }
         int value = seconds.intValue();
@@ -1302,16 +1343,16 @@ public class PluginManager {
     }
 
     private static void keepRunning(UltiToolsPlugin plugin, ReloadReport report, String bindingKey, Integer before,
-                                    Map<String, Integer> next, Set<String> reported, String reportWhy) {
+                                    Map<String, Integer> next, Set<String> reported, String reportWhy, ErrorCode code) {
         if (before != null) {
             next.put(bindingKey, before);
         }
         if (reported.add(bindingKey)) {
-            Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + ConfigBindings.reloadReason(
+            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(code, ConfigBindings.reloadReason(
                     CONFIG_BINDING_COOLDOWN_NOT_UPDATED_WARNING,
                     Arg.string("module", String.valueOf(plugin.getPluginName())),
                     Arg.string("binding", describeBindingKey(bindingKey)), Arg.string("reason", String.valueOf(reportWhy)),
-                    Arg.number("seconds", before == null ? 0 : before)));
+                    Arg.number("seconds", before == null ? 0 : before))).render());
             // #595: one reason per binding key, like the warning.
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_COOLDOWN_KEPT,
                     Arg.string("binding", describeBindingKey(bindingKey)), Arg.string("reason", String.valueOf(reportWhy)),
@@ -1421,7 +1462,7 @@ public class PluginManager {
         List<BaseCommandExecutor> executors = new ArrayList<>();
         for (String beanName : context.getBeanNamesForType(BaseCommandExecutor.class)) {
             BaseCommandExecutor commandExecutor = context.getBean(beanName, BaseCommandExecutor.class);
-            if (commandExecutor != null) {
+            if (commandExecutor != null && !context.isTestStandIn(commandExecutor)) {
                 executors.add(commandExecutor);
             }
         }
@@ -1609,8 +1650,8 @@ public class PluginManager {
     private Class<? extends UltiToolsPlugin> loadPluginMainClass(ClassLoader classLoader, File pluginJar) { // NOPMD - classLoader used implicitly by Class.forName
         // Validate jar file security
         if (!SecurityPolicy.isValidModuleJar(pluginJar)) {
-            Bukkit.getLogger().log(Level.SEVERE,
-                "[UltiTools-API] Security validation failed for jar: " + pluginJar.getName());
+            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_JAR_INVALID,
+                    "Module JAR '" + pluginJar.getName() + "' failed validation; refusing to load.").render());
             return null;
         }
 
@@ -1618,10 +1659,9 @@ public class PluginManager {
         PluginYmlReader.PluginYmlInfo ymlInfo = admission.getMetadata();
         String mainClassName = ymlInfo.getMain();
         if (mainClassName == null || mainClassName.trim().isEmpty()) {
-            Bukkit.getLogger().log(Level.SEVERE,
-                "[UltiTools-API] Module '" + pluginJar.getName() + "' has no readable plugin.yml, "
-                    + "or its plugin.yml has no 'main:' entry -- refusing to load. Every UltiTools "
-                    + "module jar must declare 'main: <fully.qualified.MainClass>' in plugin.yml.");
+            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                    "Module '" + pluginJar.getName() + "' has no readable plugin.yml, "
+                            + "or its plugin.yml has no 'main:' entry -- refusing to load.").render());
             return null;
         }
         // #516: kept per main class, whether or not the class loads, so an uninstall can find every
@@ -1633,15 +1673,17 @@ public class PluginManager {
             if (admission.getApiLevel() == null) {
                 String raw = ymlInfo.getApiVersion();
                 Text read = raw == null ? Text.of(MODULE_API_VERSION_UNREADABLE) : Text.plain("'" + raw + "'");
-                Bukkit.getLogger().log(Level.SEVERE, "[UltiTools-API] " + FrameworkMessages.plain(MODULE_API_VERSION_INVALID,
-                        Arg.string("module", pluginJar.getName()), Arg.text("read", read),
-                        Arg.string("framework_version", String.valueOf(frameworkVersion)),
-                        Arg.number("min_level", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL)));
+                Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_API_LEVEL_INVALID,
+                        FrameworkMessages.plain(MODULE_API_VERSION_INVALID,
+                                Arg.string("module", pluginJar.getName()), Arg.text("read", read),
+                                Arg.string("framework_version", String.valueOf(frameworkVersion)),
+                                Arg.number("min_level", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL))).render());
             } else {
-                Bukkit.getLogger().log(Level.SEVERE, "[UltiTools-API] " + FrameworkMessages.plain(MODULE_API_VERSION_TOO_LOW,
-                        Arg.string("module", pluginJar.getName()), Arg.number("level", admission.getApiLevel()),
-                        Arg.number("min_level", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL),
-                        Arg.string("framework_version", String.valueOf(frameworkVersion))));
+                Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_LOW,
+                        FrameworkMessages.plain(MODULE_API_VERSION_TOO_LOW,
+                                Arg.string("module", pluginJar.getName()), Arg.number("level", admission.getApiLevel()),
+                                Arg.number("min_level", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL),
+                                Arg.string("framework_version", String.valueOf(frameworkVersion)))).render());
             }
             return null;
         }
@@ -1658,10 +1700,10 @@ public class PluginManager {
             if (!UltiToolsPlugin.class.isAssignableFrom(aClass)
                     || aClass.isInterface()
                     || Modifier.isAbstract(aClass.getModifiers())) {
-                Bukkit.getLogger().log(Level.SEVERE,
-                    "[UltiTools-API] Module '" + pluginJar.getName() + "' declares main: '"
-                        + mainClassName + "' in plugin.yml, but that class does not extend "
-                        + "UltiToolsPlugin (or is abstract, or an interface) -- refusing to load.");
+                Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_MAIN_TYPE_INVALID,
+                        "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
+                                + "' in plugin.yml, but that class is not a concrete UltiToolsPlugin -- refusing to load.")
+                        .render());
                 return null;
             }
             // Codex review, PR #549 round 1: every module shares one classloader over the whole
@@ -1693,11 +1735,10 @@ public class PluginManager {
                             + actualJarFile.getName() + "'");
                     return null;
                 }
-                Bukkit.getLogger().log(Level.SEVERE,
-                    "[UltiTools-API] Module '" + pluginJar.getName() + "' declares main: '"
-                        + mainClassName + "', but that class actually belongs to a different "
-                        + "already-installed module jar ('" + actualJarFile.getName() + "') -- "
-                        + "refusing to load a module whose declared main class is not its own.");
+                Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_MAIN_CLASS_FOREIGN,
+                        "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
+                                + "', but that class belongs to a different module JAR ('" + actualJarFile.getName()
+                                + "') -- refusing to load.").render());
                 return null;
             }
             if (actualJarFile != null) {
@@ -1714,21 +1755,23 @@ public class PluginManager {
                 // SEVERE also keeps SystemLogHandler from filing this as a framework error report
                 // -- the defect is a version mismatch, not a framework fault.
                 Bukkit.getLogger().log(Level.SEVERE,
-                    frameworkApiMismatchRefusal(pluginJar, ymlInfo, mainClassName, frameworkFailure));
+                        new Diagnostic(ErrorCode.MODULE_API_LINKAGE_MISMATCH,
+                                frameworkApiMismatchRefusal(pluginJar, ymlInfo, mainClassName, frameworkFailure)).render());
                 Bukkit.getLogger().log(Level.FINE,
                     "[UltiTools-API] Linkage failure behind the refusal of module '" + pluginJar.getName() + "'", e);
                 return null;
             }
-            Bukkit.getLogger().log(Level.SEVERE,
-                "[UltiTools-API] Module '" + pluginJar.getName() + "' declares main: '"
-                    + mainClassName + "' in plugin.yml, but it could not be loaded: "
-                    + e.getMessage() + " -- refusing to load.", e);
+            Bukkit.getLogger().log(Level.SEVERE, Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
+                    "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
+                            + "' in plugin.yml, but it could not be loaded", e).render(), e);
             return null;
         } catch (SecurityException e) {
             // Name-format validation or the classloader (for example, package sealing) can reject the class.
-            Bukkit.getLogger().log(Level.WARNING,
-                "[UltiTools-API] Security violation while loading declared main class '"
-                    + mainClassName + "' for module '" + pluginJar.getName() + "': " + e.getMessage());
+            ErrorCode fallback = ClassLoaderUtils.isValidClassName(mainClassName)
+                    ? ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE : ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING;
+            Bukkit.getLogger().log(Level.WARNING, Diagnostic.fromFailure(fallback,
+                    "Class loading rejected declared main class '" + mainClassName
+                            + "' in plugin.yml for module '" + pluginJar.getName() + "'", e).render());
             return null;
         }
     }
@@ -1775,9 +1818,8 @@ public class PluginManager {
      * {@link VerifyError} and {@link ClassFormatError} (a corrupt or hand-made class file) and
      * {@link UnsupportedClassVersionError} (built for a NEWER Java, the opposite remedy).
      * <p>
-     * This is the cause the entity scan's per-module summary in {@link ModuleScanDiagnostics}
-     * reports, in the same words ({@link ModuleScanDiagnostics#OLDER_API_CAUSE} and
-     * {@link ModuleScanDiagnostics#COMPATIBILITY_POINTER}). That summary covers any class skipped
+     * The entity scan's per-module summary in {@link ModuleScanDiagnostics} can also report this
+     * cause in the same words ({@link ModuleScanDiagnostics#OLDER_API_CAUSE}). That summary covers any class skipped
      * during the scan and therefore says "usually"; this method accepts only failures that name the
      * framework, because here the module is refused outright and the line tells the operator what
      * to replace.
@@ -1811,13 +1853,13 @@ public class PluginManager {
 
     /**
      * The one SEVERE line for a module refused by {@link #frameworkLinkageFailure}: which JAR, what
-     * it declares itself to be (only the keys its plugin.yml declares), why it cannot load, what to
-     * do, and the JVM's own message for whoever investigates further.
+     * it declares itself to be (only the keys its plugin.yml declares), why it cannot load, and the
+     * JVM's own message for whoever investigates further.
      * <p>
      * The direction of the advice comes from the same comparison {@link #isUltiToolsVersionCompatible}
      * applies after instantiation ({@link #requiresNewerFramework}): a module whose declared
      * {@code api-version} is above the installed framework's was built for a newer UltiTools-API,
-     * so the line says to upgrade the framework. In every other case -- an {@code api-version} equal
+     * so the occurrence identifies the installed and required levels. In every other case -- an {@code api-version} equal
      * to or below the framework's, an absent or non-integer {@code api-version}, or a framework level
      * that cannot be read -- no comparison says otherwise, and the line keeps the older-module
      * wording, the cause in practice (an operator upgrading the framework but not the module).
@@ -1835,18 +1877,14 @@ public class PluginManager {
         Integer moduleLevel = parseDeclaredApiVersion(ymlInfo.getApiVersion());
         Integer frameworkLevel = installedFrameworkApiVersion();
         if (moduleLevel != null && frameworkLevel != null && requiresNewerFramework(moduleLevel, frameworkLevel)) {
-            return "[UltiTools-API] Module '" + pluginJar.getName() + "'" + identity + " declares main: '"
+            return "Module '" + pluginJar.getName() + "'" + identity + " declares main: '"
                     + mainClassName + "', but it requires a newer UltiTools-API (api-version " + moduleLevel
                     + "; the installed UltiTools-API is at api-version " + frameworkLevel
-                    + ") -- refusing to load. Upgrade UltiTools-API to a release at api-version "
-                    + moduleLevel + " or later, or install a release of the module built for this "
-                    + "UltiTools-API version. Cause: " + failure.getClass().getName() + ": " + failure.getMessage();
+                    + ") -- refusing to load. Cause: " + failure.getClass().getName() + ": " + failure.getMessage();
         }
-        return "[UltiTools-API] Module '" + pluginJar.getName() + "'" + identity + " declares main: '"
+        return "Module '" + pluginJar.getName() + "'" + identity + " declares main: '"
                 + mainClassName + "', but it was " + ModuleScanDiagnostics.OLDER_API_CAUSE
-                + " and is not compatible with this one -- refusing to load. Upgrade it to a release of "
-                + "the module built for the current UltiTools-API version -- "
-                + ModuleScanDiagnostics.COMPATIBILITY_POINTER + ". Cause: "
+                + " and is not compatible with this one -- refusing to load. Cause: "
                 + failure.getClass().getName() + ": " + failure.getMessage();
     }
 
@@ -1935,8 +1973,9 @@ public class PluginManager {
                 resolveEntityClass(className, pluginJar.getName(), softDepend, owner).ifPresent(entities::add);
             }
         } catch (IOException | LinkageError | RuntimeException e) {
-            Bukkit.getLogger().log(Level.SEVERE,
-                "[UltiTools-API] Failed to scan jar for entities: " + pluginJar.getName(), e);
+            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
+                    "Failed to scan module JAR '" + pluginJar.getName() + "' for entities: " + e.getMessage())
+                    .render(), e);
         } finally {
             // D-19: fires after the entity scan loop finishes, whether it completed normally or
             // the jar itself could not be read -- exactly once per call, naming pluginJar as the
@@ -1946,16 +1985,48 @@ public class PluginManager {
         return entities;
     }
 
+    private Set<Class<?>> scanEntitiesInDirectory(String pluginName, Class<? extends UltiToolsPlugin> entryPoint) {
+        Path directory = CodeSourceLocations.directoryOf(entryPoint);
+        if (directory == null) {
+            return Set.of();
+        }
+        Set<Class<?>> entities = new HashSet<>();
+        List<String> softDepend = PluginYmlReader.read(entryPoint).getSoftDepend();
+        ClassLoader owner = entryPoint.getClassLoader();
+        try {
+            Set<String> scanned = new HashSet<>();
+            for (String basePackage : getPluginScanPackages(entryPoint)) {
+                Path subtree = CodeSourceLocations.packageDirectory(directory, basePackage);
+                if (subtree == null || !Files.isDirectory(subtree)) {
+                    continue;
+                }
+                try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
+                    classNames.filter(scanned::add)
+                            .map(name -> resolveEntityClass(name, pluginName, softDepend, owner))
+                            .flatMap(Optional::stream)
+                            .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
+                            .forEach(entities::add);
+                }
+            }
+        } catch (IOException | LinkageError | RuntimeException e) {
+            Bukkit.getLogger().log(Level.SEVERE,
+                    "[UltiTools-API] Failed to scan class directory for entities: " + pluginName, e);
+        } finally {
+            ModuleScanDiagnostics.emitSummary(pluginName);
+        }
+        return entities;
+    }
+
     /**
      * Converts one {@code JarEntry} from {@link #scanEntitiesInJar} into a dotted class name,
-     * or {@code null} when the entry is not a class file the entity scan cares about (a
-     * {@code META-INF} entry, or anything not ending in {@code .class}).
+     * or {@code null} for a package descriptor ({@code package-info.class}), a module descriptor
+     * ({@code module-info.class}), a non-class file, or an entry whose name contains {@code META-INF}.
      *
      * @param entry the jar entry under inspection
      * @return the dotted class name, or null to skip the entry
      */
     private static String classNameForEntityScan(JarEntry entry) {
-        if (!entry.getName().endsWith(".class") || entry.getName().contains("META-INF")) {
+        if (!CodeSourceLocations.isCandidateClassFile(entry.getName()) || entry.getName().contains("META-INF")) {
             return null;
         }
         return entry
@@ -2005,8 +2076,9 @@ public class PluginManager {
             }
         } catch (SecurityException e) {
             // This includes malformed entry names and classloader rejections such as package sealing.
-            Bukkit.getLogger().log(Level.WARNING,
-                "[UltiTools-API] Security violation during entity scan: " + className + " - " + e.getMessage());
+            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
+                    "Module JAR '" + moduleName + "' skipped entity class '" + className
+                            + "' after a class loading rejection: " + e.getMessage()).render());
         }
         return Optional.empty();
     }
@@ -2128,7 +2200,7 @@ public class PluginManager {
      * Whether {@code missingClassName} is physically present in any currently installed AND
      * enabled plugin's own jar -- i.e. whether the type a {@link LinkageError} named as missing is,
      * in fact, available somewhere on this server right now. Reads each candidate plugin's own jar
-     * entries directly via {@link #resolveOwnJarFile(Class)} rather than attempting to load the
+     * entries directly via the nearest plugin code source rather than attempting to load the
      * class through that plugin's own classloader, which would require assuming a specific
      * cross-plugin classloader delegation topology this check has no need to depend on.
      *
@@ -2141,7 +2213,7 @@ public class PluginManager {
             if (plugin == null || !plugin.isEnabled()) {
                 continue;
             }
-            File jarFile = resolveOwnJarFile(plugin.getClass());
+            File jarFile = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(plugin.getClass()));
             if (jarFile == null) {
                 continue;
             }
@@ -2169,10 +2241,18 @@ public class PluginManager {
     private static File resolveOwnJarFile(Class<?> aClass) {
         try {
             java.security.CodeSource src = aClass.getProtectionDomain().getCodeSource();
-            if (src == null || src.getLocation() == null) {
-                return null;
-            }
-            File file = new File(src.getLocation().toURI());
+            return resolveJarFile(src == null ? null : src.getLocation());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static @Nullable File resolveJarFile(@Nullable URL location) {
+        if (location == null) {
+            return null;
+        }
+        try {
+            File file = new File(location.toURI());
             return file.isFile() && file.getName().endsWith(".jar") ? file : null;
         } catch (Exception ignored) {
             return null;
@@ -2181,11 +2261,10 @@ public class PluginManager {
 
     /**
      * Builds the entity set a {@link DataScope} for {@code plugin} should carry (D-19): every
-     * {@code @Table} class found by scanning the module's own jar, plus anything declared via
-     * {@code @UltiToolsModule#additionalEntities()} for entities that legitimately live elsewhere.
-     * Never throws -- a plugin whose jar cannot be resolved (e.g. a directly-constructed test
-     * instance with no real jar) simply gets an entity set built from its declared
-     * {@code additionalEntities()} alone, which is empty by default.
+     * {@code @Table} class in the module's own JAR or, for a class directory, in the module's
+     * scan packages within that directory. Also includes entities declared via
+     * {@code @UltiToolsModule#additionalEntities()}. If neither code source can be resolved,
+     * only the declared {@code additionalEntities()} are considered.
      * <p>
      * Takes the plugin's class rather than an instance -- everything this reads (the JAR's own
      * {@code CodeSource} and the class-level {@code @UltiToolsModule} annotation) is a class-level
@@ -2209,6 +2288,8 @@ public class PluginManager {
         File jarFile = resolveOwnJarFile(pluginClass);
         if (jarFile != null) {
             entities.addAll(scanEntitiesInJar(jarFile, pluginClass.getClassLoader()));
+        } else {
+            entities.addAll(scanEntitiesInDirectory(pluginName, pluginClass));
         }
         UltiToolsModule module = pluginClass.getAnnotation(UltiToolsModule.class);
         if (module != null) {
@@ -2233,23 +2314,51 @@ public class PluginManager {
      * @param adapter            the external plugin adapter
      * @param additionalEntities entity classes declared via {@code connect(...)}
      * @param owner the external plugin's own class loader
-     * @return the entity set for that external plugin's scope
+     * @return the scope with the registered entities and their discovery context
      * @throws PluginModuleException fail-closed, when {@code additionalEntities} names an entity
      *                                that does not live on this plugin's own classpath (02-14)
      */
-    private Set<Class<?>> scanExternalEntities(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
+    DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner) {
         Set<Class<?>> entities = new HashSet<>();
+        DataScope.ExternalDirectory directory = null;
         Class<?> declaringClass = adapter.getJavaPlugin().getClass();
-        File jarFile = resolveOwnJarFile(declaringClass);
+        URL source = CodeSourceLocations.findOnSuperclassChain(declaringClass);
+        File jarFile = resolveJarFile(source);
         if (jarFile != null) {
             entities.addAll(scanEntitiesInJar(jarFile, owner));
+        } else if (source != null && "file".equals(source.getProtocol())) {
+            Path root = CodeSourceLocations.toFile(source).toPath();
+            if (Files.isDirectory(root)) {
+                directory = new DataScope.ExternalDirectory(root.toAbsolutePath().normalize(), adapter.getScanPackage());
+                entities.addAll(scanExternalEntityDirectory(directory.root(), directory.scanPackage(), owner, adapter.getPluginName()));
+            }
         }
         if (additionalEntities != null) {
             for (Class<?> entity : additionalEntities) {
                 validateAdditionalEntity(adapter.getPluginName(), declaringClass, jarFile, entity);
                 entities.add(entity);
             }
+        }
+        return new DataScope(adapter.getPluginName(), adapter.getDataFolder(), entities, directory);
+    }
+
+    /** Restricts discovery to the plugin's package even when plugins share one class directory. */
+    static Set<Class<?>> scanExternalEntityDirectory(Path root, String scanPackage, ClassLoader owner, String pluginName) {
+        Set<Class<?>> entities = new HashSet<>();
+        Path directory = root.toAbsolutePath().normalize();
+        Path subtree = CodeSourceLocations.packageDirectory(directory, scanPackage);
+        if (subtree == null || !Files.isDirectory(subtree)) {
+            return entities;
+        }
+        try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
+            classNames.map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
+                    .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
+                    .forEach(entities::add);
+        } catch (IOException | RuntimeException failure) {
+            Bukkit.getLogger().log(Level.SEVERE, "Failed to scan entity directory for " + pluginName, failure);
+        } finally {
+            ModuleScanDiagnostics.emitSummary(pluginName);
         }
         return entities;
     }
@@ -2365,7 +2474,7 @@ public class PluginManager {
             if (loaded.getClass() == declaringClass) {
                 continue;
             }
-            File loadedJar = resolveOwnJarFile(loaded.getClass());
+            File loadedJar = resolveJarFile(CodeSourceLocations.findOnSuperclassChain(loaded.getClass()));
             if (loadedJar != null && entityPath.equals(canonicalPath(loadedJar))) {
                 return true;
             }
@@ -2527,8 +2636,10 @@ public class PluginManager {
                 continue;
             }
             if (existing.isNewerVersionThan(plugin)) {
-                Bukkit.getLogger().log(Level.WARNING,
-                        String.format("[UltiTools-API] %s load failed! There is already a new version!", plugin.getPluginName()));
+                Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
+                        "Cannot load module '" + plugin.getPluginName() + "' (version " + plugin.getVersion()
+                                + "): a newer copy of " + plugin.getMainClass() + " is already registered (version "
+                                + existing.getVersion() + ").").render());
                 return true;
             }
         }
@@ -2580,9 +2691,10 @@ public class PluginManager {
                 ConfigManager configs = UltiTools.getInstance().getConfigManager();
                 List<String> dropped = configs == null ? Collections.emptyList() : configs.unsavedPaths(existing);
                 if (!dropped.isEmpty()) {
-                    Bukkit.getLogger().log(Level.WARNING, "Superseded module " + existing.getPluginName()
-                            + " configuration changes dropped (incoming copy already read its files): "
-                            + String.join(", ", dropped));
+                    Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_UNSAVED_CHANGES_DROPPED,
+                            "Superseded module " + existing.getPluginName()
+                                    + " configuration changes dropped (incoming copy already read its files): "
+                                    + String.join(", ", dropped)).render());
                 }
                 // #528: the outgoing copy's cleanup is isolated from the incoming registration.
                 // unregister() has closed the old copy's container and delisted it whether or not
@@ -2692,9 +2804,13 @@ public class PluginManager {
     }
 
     private boolean isUltiToolsVersionCompatible(UltiToolsPlugin plugin) {
-        if (requiresNewerFramework(plugin.getMinUltiToolsVersion(), UltiTools.getPluginVersion())) {
-            Bukkit.getLogger().log(Level.WARNING,
-                    String.format("[UltiTools-API] %s load failed! UltiTools version is outdated!", plugin.getPluginName()));
+        int requiredLevel = plugin.getMinUltiToolsVersion();
+        int runningLevel = UltiTools.getPluginVersion();
+        if (requiresNewerFramework(requiredLevel, runningLevel)) {
+            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_HIGH,
+                    "Module '" + plugin.getPluginName() + "' requires api-version " + requiredLevel
+                            + " in plugin.yml, but the running UltiTools-API level is " + runningLevel
+                            + "; refusing to load.").render());
             return false;
         }
         return true;
@@ -2736,8 +2852,9 @@ public class PluginManager {
                     try { restoreSupersededRegistrations(plugin); }
                     finally { releaseConfigEntities(plugin); }
                 }
-                Bukkit.getLogger().log(Level.WARNING,
-                        String.format("[UltiTools-API] %s load failed! Version: %s.", plugin.getPluginName(), plugin.getVersion()));
+                Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_LOAD_FAILED,
+                        "Module '" + plugin.getPluginName() + "' (version " + plugin.getVersion()
+                                + ") did not load because registerSelf() returned false.").render());
             }
             return registerSelf;
         } catch (Exception | Error e) {
@@ -2749,8 +2866,11 @@ public class PluginManager {
                 // the handover was discarded; unregister below releases its registrations.
                 restoreSupersededRegistrations(plugin);
             }
-            Bukkit.getLogger().log(Level.WARNING, e, String::new);
-            Bukkit.getLogger().log(Level.WARNING, String.format("[UltiTools-API] %s load failed!", plugin.getPluginName()));
+            Diagnostic failure = Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
+                    "Module '" + plugin.getPluginName() + "' failed during registration", e);
+            Bukkit.getLogger().log(Level.WARNING, failure.render(), e);
+            Bukkit.getLogger().log(Level.WARNING, "Module '" + plugin.getPluginName()
+                    + "' was not loaded; see the preceding registration diagnostic.");
             // WR-02 (#410): onPluginRegistered() may have already run pluginList.add(plugin)
             // and recorded some of this module's beans' @Scheduled tasks (correctly, per
             // TaskManager's own #410 fix) before a LATER bean's own scheduling call threw.
@@ -3119,7 +3239,8 @@ public class PluginManager {
                 }
             }
             if (failure instanceof Error) { throw (Error) failure; }
-            throw new IllegalStateException("Failed to initialize plugin: " + pluginClass.getName(), failure);
+            throw new IllegalStateException(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
+                    "Failed to initialize plugin " + pluginClass.getName(), failure).render(), failure);
         }
         return finishInitializingPlugin(classLoader, pluginClass, plugin);
     }
@@ -3168,8 +3289,10 @@ public class PluginManager {
             if (taskManager != null) { taskManager.cancelAll(plugin); }
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
+            if (failure instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
             if (failure instanceof Error) { throw (Error) failure; }
-            throw new IllegalStateException("Failed to initialize plugin: " + pluginClass.getName(), failure);
+            throw new IllegalStateException(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
+                    "Failed to initialize plugin " + pluginClass.getName(), failure).render(), failure);
         }
     }
 
@@ -3291,8 +3414,14 @@ public class PluginManager {
 
             // Trigger component scanning to discover @CmdExecutor, @EventListener, @Service beans
             String[] scanPackages = getPluginScanPackages(pluginClass);
-            if (scanPackages.length > 0) {
-                pluginContext.scanComponents(scanPackages);
+            try {
+                pluginContext.scanModuleComponents(pluginClass, testBoot, scanPackages);
+            } catch (InvalidTestBeanReplacement invalid) {
+                // Validation runs before any component is created, but discovery has recorded
+                // condition decisions. The rejected module will not be unloaded later.
+                ConditionalRegistrationEvaluator.clear(plugin);
+                pluginContext.close();
+                throw invalid;
             }
 
             for (com.ultikits.ultitools.abstracts.AbstractConfigEntity config : configEntities) {
@@ -3338,7 +3467,9 @@ public class PluginManager {
                 } catch (Exception e) {
                     Bukkit.getLogger().log(
                             Level.WARNING,
-                            String.format("[UltiTools-API] Cannot create context entry for %s", clazz.getName())
+                            Diagnostic.fromFailure(ErrorCode.BEAN_CONTEXT_ENTRY_CREATION_FAILED,
+                                    "Module '" + plugin.getPluginName() + "' could not create @ContextEntry "
+                                            + clazz.getName(), e).render()
                     );
                 }
                 pluginContext.getAutowireCapableBeanFactory().autowireBean(plugin);
@@ -3394,7 +3525,7 @@ public class PluginManager {
     static void validateCommandExecutorContracts(SimpleContainer pluginContext) {
         for (String beanName : pluginContext.getBeanNamesForType(BaseCommandExecutor.class)) {
             BaseCommandExecutor commandExecutor = pluginContext.getBean(beanName, BaseCommandExecutor.class);
-            if (commandExecutor != null) {
+            if (commandExecutor != null && !pluginContext.isTestStandIn(commandExecutor)) {
                 validateCommandExecutorContract(commandExecutor);
             }
         }
@@ -3761,11 +3892,10 @@ public class PluginManager {
             List<Class<? extends UltiToolsPlugin>> plugins) {
 
         if (Boolean.getBoolean(LEGACY_PLUGIN_LOADING_PROPERTY)) {
-            Bukkit.getLogger().log(Level.SEVERE,
-                "[UltiTools-API] Legacy unsorted plugin load order is ACTIVE because "
-                    + "-Dultitools.useLegacyPluginLoading=true is set on the command line. "
-                    + "Dependency resolution is skipped entirely - modules load in file-name "
-                    + "order and may fail to initialize if they rely on load order.");
+            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_LEGACY_LOAD_ORDER_ACTIVE,
+                    "Legacy unsorted plugin load order is ACTIVE because -Dultitools.useLegacyPluginLoading=true "
+                            + "is set on the command line. Dependency resolution is skipped entirely; modules load "
+                            + "in file-name order and may fail to initialize if they rely on load order.").render());
             return new ArrayList<>(plugins);
         }
 
@@ -3787,7 +3917,7 @@ public class PluginManager {
         } catch (MissingDependencyException e) {
             Bukkit.getLogger().log(Level.SEVERE,
                 "[UltiTools-API] A required plugin dependency is missing.");
-            Bukkit.getLogger().log(Level.SEVERE, "[UltiTools-API] " + e.getMessage());
+            Bukkit.getLogger().log(Level.SEVERE, e.getMessage());
             if (e.getCyclePaths().isEmpty()) {
                 Bukkit.getLogger().log(Level.SEVERE,
                     "[UltiTools-API] The declaring module and its dependents are excluded from this "
@@ -3823,8 +3953,10 @@ public class PluginManager {
      * @param cyclePaths each cycle as a list of plugin names whose first and last entries match
      */
     private void logCycleDiagnosis(List<List<String>> cyclePaths) {
-        Bukkit.getLogger().log(Level.SEVERE,
-            "[UltiTools-API] Circular dependency detected among plugins.");
+        Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY,
+                "Circular dependency detected among plugins: " + cyclePaths.stream()
+                        .map(cycle -> String.join(" -> ", cycle)).collect(java.util.stream.Collectors.joining("; ")) + ".")
+                .render());
         for (List<String> cyclePath : cyclePaths) {
             Bukkit.getLogger().log(Level.SEVERE,
                 "[UltiTools-API]   Loop: " + String.join(" -> ", cyclePath));
@@ -3900,8 +4032,7 @@ public class PluginManager {
                 context.scanComponents(new String[]{adapter.getScanPackage()});
             }
 
-            scope = DataScope.forExternal(adapter.getPluginName(), adapter.getDataFolder(),
-                    scanExternalEntities(adapter, additionalEntities, owner));
+            scope = createExternalDataScope(adapter, additionalEntities, owner);
             // Claim the folder before recording any entity ownership or attaching the scope (02-14 Task 2).
             registerExternalScope(adapter.getDataFolder(), scope);
             // Undo only the ownership records inserted by this registration (#537).
@@ -3946,8 +4077,8 @@ public class PluginManager {
         if (engine == null) {
             return null;
         }
-        var source = adapter.getJavaPlugin().getClass().getProtectionDomain().getCodeSource();
-        var prepared = engine.prepareExternal(adapter.getPluginName(), source == null ? null : source.getLocation(),
+        var location = CodeSourceLocations.findOnSuperclassChain(adapter.getJavaPlugin().getClass());
+        var prepared = engine.prepareExternal(adapter.getPluginName(), location,
                 adapter.getDataFolder().toPath().resolve("messages"));
         if (prepared == null) {
             return null;

@@ -34,12 +34,12 @@ startup:
   legacy_lang_folders: "UltiTools 7.0 no longer reads lang/ folders: <folders>. Write any translations you changed to messages/\\<locale>.yml in the new format."
   legacy_lang_folders_more: "and <count:'0'> more"
 module:
-  duplicate_main_class: "These JAR files all declare the same module main class <main_class>: <jars>. The module's classes load only from <loaded_from>; the other copies are not loaded. Keep only one of them."
+  duplicate_main_class: "These JAR files all declare the same module main class <main_class>: <jars>. The module's classes load only from <loaded_from>; the other copies are not loaded."
   missing_required_plugin: "Module '<module>' requires <plugins>, which is not installed or not enabled; the module is not loaded."
   api_version:
     unreadable: "\\<missing>"
-    invalid: "Module '<module>' has no valid api-version (read: <read>); UltiTools-API <framework_version> requires an integer api-version of <min_level:'0'> or higher -- refusing to load. Install a module rebuilt for the current UltiTools-API."
-    too_low: "Module '<module>' declares api-version <level:'0'>, below the minimum <min_level:'0'> required by UltiTools-API <framework_version>; refusing to load. Install a module rebuilt for the current UltiTools-API; changing api-version alone does not make an old module compatible."
+    invalid: "Module '<module>' has no valid api-version (read: <read>); UltiTools-API <framework_version> requires an integer api-version of <min_level:'0'> or higher -- refusing to load."
+    too_low: "Module '<module>' declares api-version <level:'0'>, below the minimum <min_level:'0'> required by UltiTools-API <framework_version>; refusing to load."
   bootstrap:
     failed: "Module '<module>' is not loaded because its bootstrap phase failed at this start; see the earlier bootstrap error."
 reload:

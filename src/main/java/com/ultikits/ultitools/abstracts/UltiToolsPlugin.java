@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.jar.JarEntry;
@@ -74,7 +75,7 @@ import lombok.Setter;
  * @version 1.0.0
  */
 public abstract class UltiToolsPlugin implements IPlugin, Configurable {
-    /** Named logger for module reload outcomes. */
+    /** Named logger for module reload outcomes and standalone diagnostics. */
     private static final Logger LOGGER = Logger.getLogger(UltiToolsPlugin.class.getName());
 
     /**
@@ -85,6 +86,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      */
     static final String RELOAD_REFUSED_OFF_THREAD_REASON = "the reload was refused: it was called off the server thread";
 
+    private final Logger frameworkLogger;
     private TextEngine textEngine;
     private TextEngine.Prepared preparedMessages;
     @Getter
@@ -112,6 +114,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * Constructor for UltiToolsPlugin. For module development only.
      */
     protected UltiToolsPlugin() {
+        UltiTools framework = requireFramework();
+        this.frameworkLogger = resolveFrameworkLogger(framework);
         YamlConfiguration pluginConfig = loadPluginConfiguration();
 
         if (!pluginConfig.contains("name")) {
@@ -134,9 +138,10 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         mainClass = pluginConfig.getString("main", "unknown");
         identifyString = pluginConfig.getString("identify-string", null);
 
-        resourceFolderPath = UltiTools.getInstance().getDataFolder().getAbsolutePath() + File.separator + "pluginConfig" + File.separator + this.getPluginName();
-        if (UltiTools.getInstance().getDependenceManagers() != null) {
-            textEngine = UltiTools.getInstance().getDependenceManagers().getContext().getBean(TextEngine.class);
+        resourceFolderPath = framework.getDataFolder().getAbsolutePath() + File.separator + "pluginConfig" + File.separator + this.getPluginName();
+        var dependenceManagers = framework.getDependenceManagers();
+        if (dependenceManagers != null) {
+            textEngine = dependenceManagers.getContext().getBean(TextEngine.class);
             if (textEngine != null) {
                 CodeSource source = getClass().getProtectionDomain().getCodeSource();
                 preparedMessages = textEngine.prepare(MessageKey.namespaceFor(pluginName), pluginName,
@@ -209,6 +214,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         this.mainClass = mainClass;
         this.identifyString = null; // Connector plugins don't have identify-string
         this.resourceFolderPath = resourceFolderPath;
+        this.frameworkLogger = resolveFrameworkLogger(UltiTools.getInstance());
         prepareConfigConverters();
         saveResources(false);
         try {
@@ -274,32 +280,48 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         this.dataScope = scope;
     }
 
+    private static UltiTools requireFramework() {
+        UltiTools framework = UltiTools.getInstance();
+        if (framework == null) {
+            throw new IllegalStateException("UltiTools is not loaded");
+        }
+        return framework;
+    }
+
+    private static Logger resolveFrameworkLogger(UltiTools framework) {
+        return Objects.requireNonNullElse(framework == null ? null : framework.getLogger(), LOGGER);
+    }
+
     /**
      * @return the config manager
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static ConfigManager getConfigManager() {
-        return UltiTools.getInstance().getConfigManager();
+        return requireFramework().getConfigManager();
     }
 
     /**
      * @return the listener manager
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static ListenerManager getListenerManager() {
-        return UltiTools.getInstance().getListenerManager();
+        return requireFramework().getListenerManager();
     }
 
     /**
      * @return the command manager
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static CommandManager getCommandManager() {
-        return UltiTools.getInstance().getCommandManager();
+        return requireFramework().getCommandManager();
     }
 
     /**
      * @return the plugin manager
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static PluginManager getPluginManager() {
-        return UltiTools.getInstance().getPluginManager();
+        return requireFramework().getPluginManager();
     }
 
     /**
@@ -326,7 +348,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             // otherwise a later package's refusal would leave an earlier package's already-
             // registered entries stranded. See ConfigManager#registerAll(UltiToolsPlugin,
             // String[], ClassLoader)'s own javadoc for the full reasoning.
-            UltiTools.getInstance().getConfigManager().registerAll(
+            getConfigManager().registerAll(
                     this, DependencyUtils.getPluginPackages(this), UltiTools.getJavaPluginClassLoader()
             );
             // D-06: diff getAllConfigs() against what package-scan auto-registration actually
@@ -679,7 +701,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             hashesToRecord.put(fileName, ResourceHashSidecar.sha256(outFile));
         } catch (IOException | UncheckedIOException ex) {
             // Hashing can also fail after a successful copy; do not prevent later resources from loading.
-            UltiTools.getInstance().getLogger().log(Level.WARNING, "Could not save " + outFile.getName() + " to " + outFile);
+            frameworkLogger.log(Level.WARNING, "Could not save " + outFile.getName() + " to " + outFile);
         }
     }
 
@@ -707,6 +729,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * @throws com.ultikits.ultitools.exceptions.DataAccessException if {@code dataClazz} is not
      *         registered to this module, or this module was not loaded by the framework and so
      *         holds no data scope
+     * @throws IllegalStateException if this module has a data scope but UltiTools is not loaded
      */
     public final <T extends BaseDataEntity<String>> DataOperator<T> getDataOperator(Class<T> dataClazz) {
         if (dataScope == null) {
@@ -715,7 +738,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
                             + "UltiTools plugin manager, so it cannot request a data operator for "
                             + dataClazz.getName() + ".");
         }
-        return UltiTools.getInstance().getDataStore().getOperator(dataScope, dataClazz);
+        return requireFramework().getDataStore().getOperator(dataScope, dataClazz);
     }
 
     /**
@@ -992,7 +1015,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         getConfigManager().reloadConfigs(this);
         // #531: apply the reloaded values to config-bound @Scheduled/@CmdCD. Only reached when
         // reloadConfigs did not throw, so a refused reload leaves the running timings alone.
-        PluginManager pluginManager = UltiTools.getInstance().getPluginManager();
+        PluginManager pluginManager = getPluginManager();
         if (pluginManager != null) {
             // #595: a value the step keeps, or a part of it that fails, is recorded in the report.
             pluginManager.applyReloadedConfigBindings(this, report);
@@ -1024,7 +1047,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * @return the reason reported for a pending change, or {@code null} if none was detected
      */
     private String pendingLanguageSetting() {
-        UltiTools framework = UltiTools.getInstance();
+        UltiTools framework = requireFramework();
         File dataFolder = framework.getDataFolder();
         if (dataFolder == null) {
             return null;
@@ -1060,9 +1083,11 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     }
 
     /**
+     * Returns a module logger that does not depend on the live framework instance after construction.
+     *
      * @return plugin logger
      */
     public PluginLogger getLogger() {
-        return new PluginLogger(this.pluginName, UltiTools.getInstance().getLogger());
+        return new PluginLogger(this.pluginName, frameworkLogger);
     }
 }

@@ -1,11 +1,14 @@
 package com.ultikits.ultitools.testkit.server;
 
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Server;
 import org.bukkit.command.CommandException;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.plugin.PluginManager;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +26,7 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class ProbePluginTest {
@@ -104,6 +108,44 @@ class ProbePluginTest {
         assertThat(executed).containsExactly("echo", "throw");
         assertThat(replies).containsExactly(reply("OK", "fixture feedback"),
                 reply("FAIL", "org.bukkit.command.CommandException: fixture command threw"));
+    }
+
+    @Test
+    void externalPluginProbeRequiresTheNamedPluginEnabledAndConnected() {
+        var probe = mock(ProbePlugin.class, CALLS_REAL_METHODS);
+        var server = mock(Server.class);
+        var source = mock(CommandSourceStack.class);
+        var console = mock(ConsoleCommandSender.class);
+        var logger = mock(Logger.class);
+        var manager = mock(PluginManager.class);
+        var plugin = mock(JavaPlugin.class);
+        doReturn(server).when(probe).getServer();
+        doReturn(logger).when(probe).getLogger();
+        when(server.getConsoleSender()).thenReturn(console);
+        when(source.getSender()).thenReturn(console);
+        when(server.getPluginManager()).thenReturn(manager);
+        when(manager.getPlugin("Fixture Plugin")).thenReturn(null, plugin);
+        when(plugin.getName()).thenReturn("AliasOwner", "Fixture_Plugin");
+        when(plugin.isEnabled()).thenReturn(false, true);
+
+        var replies = new ArrayList<String>();
+        doAnswer(call -> {
+            replies.add(call.getArgument(0));
+            return null;
+        }).when(logger).info(anyString());
+        var args = new String[]{ID, "external-plugin", ProbeProtocol.encode("Fixture Plugin")};
+        try (var api = mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(plugin)).thenReturn(true, false);
+            // Missing, alias, and disabled are all false, even if the adapter would report connected.
+            for (int i = 0; i < 3; i++) {
+                probe.execute(source, args);
+            }
+            api.verifyNoInteractions();
+            probe.execute(source, args);
+            probe.execute(source, args);
+        }
+        assertThat(replies).containsExactly(reply("OK", "false"), reply("OK", "false"), reply("OK", "false"),
+                reply("OK", "true"), reply("OK", "false"));
     }
 
     private static String[] consoleArgs(String command) {

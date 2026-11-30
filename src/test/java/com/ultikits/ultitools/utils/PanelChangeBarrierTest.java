@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
@@ -14,10 +15,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Timeout;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -32,15 +33,11 @@ import com.ultikits.ultitools.manager.RemoteActionLog;
  */
 @DisplayName("Shutdown window: onDisable waits for in-flight remote changes before the action log closes")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(PanelReceiverStateExtension.class)
 class PanelChangeBarrierTest {
 
     @BeforeEach
     void setUp() {
-        PluginInitiationUtils.startAcceptingPanelMessages();
-    }
-
-    @AfterEach
-    void tearDown() {
         PluginInitiationUtils.startAcceptingPanelMessages();
     }
 
@@ -72,6 +69,18 @@ class PanelChangeBarrierTest {
         PluginInitiationUtils.startAcceptingPanelMessages();
         assertThat(PluginInitiationUtils.enterPanelChange()).isTrue();
         PluginInitiationUtils.exitPanelChange();
+    }
+
+    @Test
+    void clearedFrameworkDoesNotReopenPanelAdmission() {
+        try (var framework = mockStatic(UltiTools.class)) {
+            framework.when(UltiTools::getInstance).thenAnswer(invocation -> {
+                // Model the gate closing while an I/O callback is reading the singleton.
+                PluginInitiationUtils.stopAcceptingPanelMessages();
+                return null;
+            });
+            assertThat(PluginInitiationUtils.isAcceptingPanelMessages()).isFalse();
+        }
     }
 
     @Test

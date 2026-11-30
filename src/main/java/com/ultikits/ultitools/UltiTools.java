@@ -43,6 +43,7 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.bootstrap.ModuleClassPath;
 import com.ultikits.ultitools.commands.CloudLoginCommand;
 import com.ultikits.ultitools.commands.PluginInstallCommands;
+import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
@@ -136,7 +137,7 @@ public class UltiTools extends JavaPlugin {
     // block below used to violate this rule around getVersionWrapper() (an accessor method that
     // sat between two fields); that method was removed in 6.3.0 (GEN-04) along with the
     // VersionWrapper cluster it belonged to, so the block is contiguous again as of this change.
-    private static UltiTools ultiTools;
+    private static volatile UltiTools ultiTools;
     @Getter
     private final ListenerManager listenerManager = new ListenerManager();
     @Getter
@@ -145,6 +146,8 @@ public class UltiTools extends JavaPlugin {
     private DependenceManagers dependenceManagers;
     private URLClassLoader ultiToolsClassLoader;
     private final BootstrapResult bootstrap;
+    /** The consumed in-process handover, absent when starting on Paper. */
+    private @Nullable BootstrapResult testModuleBoot;
     /** The bStats instance started by this enable; shut down on disable so its scheduler thread ends. */
     private @Nullable Metrics metrics;
     /**
@@ -275,9 +278,9 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Returns the instance of the UltiTools.
+     * Returns the current UltiTools instance. After a normal disable it is cleared, not retained.
      *
-     * @return the instance of the UltiTools
+     * @return the current instance, or {@code null} before onLoad publishes it and after disable
      */
     public static UltiTools getInstance() {
         return ultiTools;
@@ -287,6 +290,7 @@ public class UltiTools extends JavaPlugin {
      * Gets the version of UltiTools.
      *
      * @return the version of the UltiTools
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static int getPluginVersion() {
         String versionString = getEnv().getString("version");
@@ -316,11 +320,16 @@ public class UltiTools extends JavaPlugin {
      * Retrieves the YAML configuration object containing environment variables.
      *
      * @return the YAML configuration object
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static YamlConfiguration getEnv() {
         YamlConfiguration config = new YamlConfiguration();
+        UltiTools instance = getInstance();
+        if (instance == null) {
+            throw new IllegalStateException("UltiTools is not loaded");
+        }
         try {
-            Reader envReader = getInstance().getTextResource("env.yml");
+            Reader envReader = instance.getTextResource("env.yml");
             if (envReader == null) {
                 // GATE-05 group two (08-21): routed to the typed configuration hierarchy.
                 throw new ConfigurationException(ErrorCode.CONFIG_LOAD_FAILED, "env.yml not found in resources!");
@@ -424,7 +433,7 @@ public class UltiTools extends JavaPlugin {
             metrics = startMetrics(this, 8652, getLogger());
         }
 
-        boolean loginSuccess = attemptCloudLogin();
+        boolean loginSuccess = !isTestBoot() && attemptCloudLogin();
         if (loginSuccess) {
             // Explicitly arms the cloud-connection state machine. initWebSocket() itself no
             // longer sets this flag -- it is reused by reinitWebSocket, and setting it there
@@ -471,6 +480,7 @@ public class UltiTools extends JavaPlugin {
         moduleJarAdmission = prepared.admission();
         ultiToolsClassLoader = prepared.classLoader();
         prepared.beginEnable();
+        testModuleBoot = prepared.isTestBoot() ? prepared : null;
     }
 
     private boolean initDependencies() {
@@ -537,7 +547,7 @@ public class UltiTools extends JavaPlugin {
     }
 
     void initPluginModules() {
-        pluginManager = new PluginManager(moduleJarAdmission);
+        pluginManager = testModuleBoot == null ? new PluginManager(moduleJarAdmission) : PluginManager.forTestBoot(testModuleBoot);
         File file = ModuleFileTransactions.modulesFolder(getDataFolder());
         if (!file.exists()) {
             //noinspection ResultOfMethodCallIgnored
@@ -920,12 +930,14 @@ public class UltiTools extends JavaPlugin {
                         Arg.string("error", String.valueOf(e.getMessage()))));
             }
 
-            // Start the async update check; onDisable stops it (D19-032).
-            updateManager = new UpdateManager(getLogger());
-            updateManager.start(UltiTools.this);
+            if (!isTestBoot()) {
+                // Start the async update check; onDisable stops it (D19-032).
+                updateManager = new UpdateManager(getLogger());
+                updateManager.start(UltiTools.this);
 
-            // Register join listener for OP notifications
-            Bukkit.getPluginManager().registerEvents(new UpdateJoinListener(updateManager), UltiTools.this);
+                // Register join listener for OP notifications
+                Bukkit.getPluginManager().registerEvents(new UpdateJoinListener(updateManager), UltiTools.this);
+            }
         });
     }
 
@@ -980,6 +992,12 @@ public class UltiTools extends JavaPlugin {
             } catch (IOException e) {
                 getLogger().log(Level.WARNING, "Failed to close module classloader", e);
             }
+        }
+        // Keep the current instance available to all teardown steps above.
+        if (ultiTools == this) {
+            TabCompletionManager.reset();
+            LogStreamManager.reset();
+            ultiTools = null;
         }
     }
 

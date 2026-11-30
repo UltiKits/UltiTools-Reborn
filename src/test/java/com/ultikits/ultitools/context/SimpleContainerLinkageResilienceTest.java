@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.context;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,6 +24,7 @@ import com.ultikits.testfixtures.missingdependency.HasMethodReferencingMissingTy
 import com.ultikits.testfixtures.missingdependency.MissingDependencyType;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.aop.AopProxyResolver;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 import org.bukkit.command.CommandExecutor;
@@ -230,11 +232,8 @@ class SimpleContainerLinkageResilienceTest {
         }
 
         assertThat(severe).hasSize(1);
-        String message = severe.get(0).getMessage();
-        assertThat(message)
-                .contains("test-module")
-                .contains(HasMethodReferencingMissingType.class.getName())
-                .contains(ModuleScanDiagnostics.COMPATIBILITY_POINTER);
+        assertDiagnostic(severe.getFirst().getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED,
+                "Module 'test-module' skipped 1 class(es)", HasMethodReferencingMissingType.class.getName());
     }
 
     @Test

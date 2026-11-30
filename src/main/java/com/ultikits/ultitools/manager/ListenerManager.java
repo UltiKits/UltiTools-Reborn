@@ -40,9 +40,10 @@ public class ListenerManager {
      */
     public void registerAll(UltiToolsPlugin plugin) {
         Set<Listener> handled = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (String listenerBean : plugin.getContext().getBeanNamesForType(Listener.class)) {
-            Listener listener = plugin.getContext().getBean(listenerBean, Listener.class);
-            if (listener == null) continue;
+        var context = plugin.getContext();
+        for (String listenerBean : context.getBeanNamesForType(Listener.class)) {
+            Listener listener = context.getBean(listenerBean, Listener.class);
+            if (listener == null || context.isTestStandIn(listener)) continue;
             if (!handled.add(listener)) continue; // same instance under another name (C50)
             EventListener annotation = MergedAnnotationResolver.find(listener.getClass(), EventListener.class);
             if (annotation == null || annotation.manualRegister()) continue;

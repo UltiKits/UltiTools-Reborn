@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.logging.Logger;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -52,7 +53,6 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
  */
 @DisplayName("ResourceHashSidecar provenance recording (#441 D-05/D-06/D-07)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
-@SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflective invocation of a private extraction method
 class ResourceHashSidecarTest {
 
     @TempDir
@@ -460,8 +460,7 @@ class ResourceHashSidecarTest {
 
         try (ChildFirstClassLoader loader = new ChildFirstClassLoader(new URL[]{jar.toURI().toURL()},
                 ResourceHashSidecarTest.class.getClassLoader())) {
-            Object plugin = newFixtureInstance(loader);
-            setResourceFolderPath(plugin, resourceFolder.getAbsolutePath());
+            UltiToolsPlugin plugin = newFixtureInstance(loader, resourceFolder);
 
             invokeSaveResources(plugin);
 
@@ -496,12 +495,6 @@ class ResourceHashSidecarTest {
         // saveResources()'s inner per-entry try/catch (it sits between the zip-slip check and that
         // try block), so it propagates to the outer catch, skipping the rest of the while loop
         // entirely -- including any entries not yet visited.
-        // saveResources()'s outer catch (IOException e) logs via getLogger(), which routes
-        // through UltiTools.getInstance().getLogger() -- unlike this class's other saveResources()
-        // tests, which never reach that catch clause and so never needed either mocked.
-        TestHelper.mockUltiToolsInstance(ultiTools ->
-                org.mockito.Mockito.when(ultiTools.getLogger())
-                        .thenReturn(java.util.logging.Logger.getLogger("ResourceHashSidecarTest")));
 
         char nul = (char) 0;
         Map<String, byte[]> entries = new LinkedHashMap<>();
@@ -514,8 +507,7 @@ class ResourceHashSidecarTest {
 
         try (ChildFirstClassLoader loader = new ChildFirstClassLoader(new URL[]{jar.toURI().toURL()},
                 ResourceHashSidecarTest.class.getClassLoader())) {
-            Object plugin = newFixtureInstance(loader);
-            setResourceFolderPath(plugin, resourceFolder.getAbsolutePath());
+            UltiToolsPlugin plugin = newFixtureInstance(loader, resourceFolder);
 
             invokeSaveResources(plugin);
 
@@ -541,8 +533,7 @@ class ResourceHashSidecarTest {
 
         try (ChildFirstClassLoader loader = new ChildFirstClassLoader(new URL[]{jar.toURI().toURL()},
                 ResourceHashSidecarTest.class.getClassLoader())) {
-            Object plugin = newFixtureInstance(loader);
-            setResourceFolderPath(plugin, resourceFolder.getAbsolutePath());
+            UltiToolsPlugin plugin = newFixtureInstance(loader, resourceFolder);
 
             invokeSaveResources(plugin);
 
@@ -598,24 +589,29 @@ class ResourceHashSidecarTest {
         return jar;
     }
 
-    private static Object newFixtureInstance(ClassLoader loader) throws Exception {
+    private static UltiToolsPlugin newFixtureInstance(ClassLoader loader, File resourceFolder) throws Exception {
         // The class name is a compile-time constant, never attacker-controllable; loading through
         // the given loader is required to give the instance that loader's own CodeSource.
         // nosemgrep: java.lang.security.audit.unsafe-reflection.unsafe-reflection
         Class<?> fixtureClass = Class.forName(SidecarFixturePlugin.class.getName(), true, loader);
         Objenesis objenesis = new ObjenesisStd();
-        return objenesis.newInstance(fixtureClass);
+        UltiToolsPlugin plugin = (UltiToolsPlugin) objenesis.newInstance(fixtureClass);
+        // Objenesis skips the constructor; supply the fields extraction uses without publishing a framework mock.
+        setFixtureField(plugin, "resourceFolderPath", resourceFolder.getAbsolutePath());
+        setFixtureField(plugin, "frameworkLogger", Logger.getAnonymousLogger());
+        return plugin;
     }
 
-    private static void setResourceFolderPath(Object plugin, String path) throws Exception {
-        Field field = UltiToolsPlugin.class.getDeclaredField("resourceFolderPath");
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Supplies constructor state on an Objenesis test fixture.
+    private static void setFixtureField(UltiToolsPlugin plugin, String name, Object value) throws Exception {
+        Field field = UltiToolsPlugin.class.getDeclaredField(name);
         field.setAccessible(true);
-        field.set(plugin, path);
+        field.set(plugin, value);
     }
 
-    private static void invokeSaveResources(Object plugin) throws Throwable {
+    private static void invokeSaveResources(UltiToolsPlugin plugin) throws Throwable {
         MethodHandles.privateLookupIn(UltiToolsPlugin.class, MethodHandles.lookup())
                 .findVirtual(UltiToolsPlugin.class, "saveResources", MethodType.methodType(void.class))
-                .invokeExact((UltiToolsPlugin) plugin);
+                .invokeExact(plugin);
     }
 }
