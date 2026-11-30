@@ -108,6 +108,7 @@ public final class FakePaper {
         switch (fields[2]) {
             case "module" -> reply(fields[1], "OK", value.equals("Invalid Reply") ? "maybe"
                     : Boolean.toString(value.equals("Fixture Module")));
+            case "external-plugin" -> reply(fields[1], "OK", Boolean.toString(value.equals("FixtureExternal")));
             case "command" -> reply(fields[1], "OK", Boolean.toString(value.equals("fixture") || value.equals("fixture:alias")));
             case "barrier" -> reply(fields[1], "OK", "");
             case "console" -> {

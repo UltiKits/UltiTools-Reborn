@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.testkit.server;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
@@ -43,6 +44,7 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
             }
             String result = switch (args[1]) {
                 case "module" -> Boolean.toString(isModuleLoaded(value));
+                case "external-plugin" -> Boolean.toString(isExternalPluginConnected(value));
                 case "command" -> Boolean.toString(getServer().getCommandMap().getKnownCommands().containsKey(value));
                 case "barrier" -> "";
                 default -> throw new IllegalArgumentException("Unknown probe operation " + args[1]);
@@ -58,6 +60,13 @@ public final class ProbePlugin extends JavaPlugin implements BasicCommand {
         return framework instanceof UltiTools ultiTools && ultiTools.isEnabled()
                 && ultiTools.getPluginManager().getPluginList().stream()
                 .anyMatch(module -> name.equals(module.getPluginName()));
+    }
+
+    private boolean isExternalPluginConnected(String name) {
+        var plugin = getServer().getPluginManager().getPlugin(name);
+        // Bukkit normalizes spaces to underscores; do not accept a different plugin that merely provides this name.
+        return plugin instanceof JavaPlugin external && external.getName().equals(name.replace(' ', '_'))
+                && external.isEnabled() && UltiToolsAPI.isConnected(external);
     }
 
     private void replyToConsole(String id, String command) {

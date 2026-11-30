@@ -12,9 +12,19 @@ import java.lang.annotation.Target;
 
 /**
  * Runs a class against one headless Paper instance. Request {@link RealServer} as a JUnit method parameter.
- * Use Maven Failsafe ({@code *IT}, {@code mvn verify}) so the project's packaged module JAR is on the test
- * classpath. If the build uses a nonstandard artifact location, set {@code ultitools.test.moduleJar} to
- * the exact built file. The kit uses the project's resolved UltiTools-API JAR, not a separately downloaded copy.
+ * Use Maven Failsafe ({@code *IT}, {@code mvn verify}) so the packaged project JAR is on the test classpath.
+ * If the build uses a nonstandard artifact location, set {@code ultitools.test.moduleJar} to the exact built
+ * file (this property applies to both project kinds). The kit uses the project's resolved UltiTools-API JAR,
+ * not a separately downloaded copy.
+ *
+ * <p>The default stages an UltiTools module in {@code plugins/UltiTools/plugins/}. For a standalone
+ * {@code JavaPlugin}, use {@code @UltiToolsServerTest(projectKind = ProjectKind.EXTERNAL_PLUGIN)} to stage
+ * it in Paper's {@code plugins/}. Declare a required dependency on UltiTools: {@code depend: [UltiTools]}
+ * in {@code plugin.yml}. In {@code paper-plugin.yml}, use
+ * {@code dependencies.server.UltiTools: {load: BEFORE, required: true, join-classpath: true}} (nested YAML).
+ * The test kit requires {@code load: BEFORE}; {@code required} and {@code join-classpath} default to true.
+ * As in Paper, {@code paper-plugin.yml} takes precedence when both are present. Use
+ * {@link RealServer#assertExternalPluginConnected()} to check the external plugin's live state.
  *
  * <p>Tests are skipped unless you explicitly accept the <a href="https://aka.ms/MinecraftEULA">Mojang EULA</a>
  * with {@code ultitools.test.acceptMojangEula=true} or {@code ULTITOOLS_ACCEPT_MOJANG_EULA=true}.
@@ -40,6 +50,17 @@ import java.lang.annotation.Target;
 @ExtendWith(UltiToolsServerExtension.class)
 @ApiStatus.Experimental
 public @interface UltiToolsServerTest {
+    /** Determines which loader receives the packaged project JAR. */
+    enum ProjectKind {
+        /** A module loaded by UltiTools. */
+        MODULE,
+        /** A standalone plugin loaded by Paper that connects to UltiTools. */
+        EXTERNAL_PLUGIN
+    }
+
+    /** Which kind of project to stage; existing tests default to an UltiTools module. */
+    ProjectKind projectKind() default ProjectKind.MODULE;
+
     /**
      * Maximum time to wait for the Paper readiness line, including resolution of the framework's runtime
      * libraries. Downloading the launcher, waiting for the cache lock and preparing the shared Paperclip
