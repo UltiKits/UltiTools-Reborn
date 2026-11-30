@@ -159,7 +159,6 @@ so it starts with a fresh server and does not depend on method order.
 
 Declare `@ConfigureTestBeans` on the `@UltiToolsTest` class. Nested tests share its server and cannot add replacements. Use each `BeanOverrides` only inside the callback that receives it. Neither bean nor configuration overrides apply to real Paper tests.
 
-
 To test a module with a fixed clock, replace the dependency before the framework wires its consumers. The module must already declare a single scanned component or `@Bean` factory supplying `Clock`.
 
 ```java
