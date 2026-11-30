@@ -34,7 +34,7 @@
     </developers>
 
     <properties>
-        <log4j.version>2.26.0</log4j.version>
+        <log4j.version>2.26.1</log4j.version>
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Default excluded test groups - override with -DexcludedGroups= to run isolated tests -->
