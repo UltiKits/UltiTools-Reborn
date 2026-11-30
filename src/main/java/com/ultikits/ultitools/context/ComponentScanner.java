@@ -194,8 +194,8 @@ public class ComponentScanner {
             // expected-shape event (a missing/unreadable package), not a registration
             // failure - logged at WARNING and never forwarded to the UltiPanel dashboard
             // (D-24).
-            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.BEAN_PACKAGE_SCAN_FAILED,
-                    "Failed to scan package " + basePackage + ".").render(), e);
+            new Diagnostic(ErrorCode.BEAN_PACKAGE_SCAN_FAILED, "Failed to scan package " + basePackage + ".")
+                    .log(LOGGER, Level.WARNING, e);
         }
         // The D-19 summary for this package is emitted by scanPackages, after the assembly phase,
         // so a configuration class skipped there is counted in the same one summary.
@@ -269,8 +269,9 @@ public class ComponentScanner {
             }
         } catch (IOException e) {
             // Skip-and-continue: the scan moves on to the next package (D-24).
-            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.BEAN_PACKAGE_SCAN_FAILED,
-                    "Failed to scan JAR resource " + resource + " for package " + basePackage + ".").render(), e);
+            new Diagnostic(ErrorCode.BEAN_PACKAGE_SCAN_FAILED,
+                    "Failed to scan JAR resource " + resource + " for package " + basePackage + ".")
+                    .log(LOGGER, Level.WARNING, e);
         }
     }
 
@@ -457,8 +458,8 @@ public class ComponentScanner {
             }
         } catch (Exception e) {
             // A registration failure, not a skip - reported to the panel (D-24).
-            LOGGER.log(Level.SEVERE, Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
-                    "Failed to register component: " + clazz.getName(), e).render(), e);
+            Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED, "Failed to register component: " + clazz.getName(), e)
+                    .log(LOGGER, Level.SEVERE, e);
         }
     }
 
@@ -482,9 +483,9 @@ public class ComponentScanner {
     }
 
     private static void logSkippedClass(String basePackage, String className, Throwable failure) {
-        LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
+        new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
                 "Failed to load scanned class " + className + " in package " + basePackage + "; it was skipped.")
-                .render(), failure);
+                .log(LOGGER, Level.WARNING, failure);
     }
 
     /**
@@ -534,8 +535,8 @@ public class ComponentScanner {
             throw e;
         } catch (Exception e) {
             // A registration failure, not a skip - reported to the panel (D-24).
-            LOGGER.log(Level.SEVERE, Diagnostic.fromCause(ErrorCode.BEAN_CONFIGURATION_CREATION_FAILED,
-                    "Failed to register configuration: " + clazz.getName(), e).render(), e);
+            Diagnostic.fromCause(ErrorCode.BEAN_CONFIGURATION_CREATION_FAILED,
+                    "Failed to register configuration: " + clazz.getName(), e).log(LOGGER, Level.SEVERE, e);
         }
     }
 
@@ -572,9 +573,9 @@ public class ComponentScanner {
             throw e;
         } catch (Exception e) {
             // A registration failure, not a skip - reported to the panel (D-24).
-            LOGGER.log(Level.SEVERE, Diagnostic.fromCause(ErrorCode.BEAN_FACTORY_METHOD_FAILED,
+            Diagnostic.fromCause(ErrorCode.BEAN_FACTORY_METHOD_FAILED,
                     "Failed to process @Bean method " + method.getDeclaringClass().getName()
-                            + "#" + method.getName() + "()", e).render(), e);
+                            + "#" + method.getName() + "()", e).log(LOGGER, Level.SEVERE, e);
         }
     }
 

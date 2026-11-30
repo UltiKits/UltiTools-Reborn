@@ -111,10 +111,10 @@ final class ModuleBootstraps {
                 Diagnostic specific = Diagnostic.findIn(cause, ErrorCode.MODULE_BOOTSTRAP_FAILED).orElse(null);
                 String details = specific == null ? describe(cause) : specific.whatHappened();
                 ErrorCode code = specific == null ? ErrorCode.MODULE_BOOTSTRAP_FAILED : specific.code();
-                logFailure(logger, new Diagnostic(code, "Module '" + root.getFileName()
+                Diagnostic diagnostic = new Diagnostic(code, "Module '" + root.getFileName()
                         + "' failed in its bootstrap phase (" + bootstrapper + "): " + details
-                        + " -- the module is not loaded at this start. Update rollback is checked during enable.")
-                        .render(), cause);
+                        + " -- the module is not loaded at this start. Update rollback is checked during enable.");
+                logSafely(() -> diagnostic.log(logger, Level.SEVERE, cause));
             } else {
                 logFailure(logger, String.format("[UltiTools] Class-path module '%s' failed in its bootstrap phase (%s): %s",
                         moduleName(root, source.descriptor()), bootstrapper, describe(cause)), cause);
@@ -193,7 +193,8 @@ final class ModuleBootstraps {
     private static String safeMessage(Throwable failure) {
         try {
             String message = failure.getMessage();
-            return message == null ? "(no message)" : message;
+            Diagnostic rendered = Diagnostic.readRendered(message);
+            return rendered != null ? rendered.whatHappened() : message == null ? "(no message)" : message;
         } catch (VirtualMachineError fatal) {
             throw fatal;
         } catch (Throwable unavailable) { // NOPMD - a module's diagnostic method must not abort bootstrap
@@ -206,8 +207,12 @@ final class ModuleBootstraps {
     }
 
     static void log(Logger logger, Level level, String message, Throwable failure) {
+        logSafely(() -> logger.log(level, message, failure));
+    }
+
+    private static void logSafely(Runnable logEntry) {
         try {
-            logger.log(level, message, failure);
+            logEntry.run();
         } catch (VirtualMachineError fatal) {
             throw fatal;
         } catch (Throwable unavailable) { // NOPMD - a logging handler must not let a module abort bootstrap

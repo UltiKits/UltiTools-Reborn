@@ -62,6 +62,13 @@ public @interface UltiToolsServerTest {
     ProjectKind projectKind() default ProjectKind.MODULE;
 
     /**
+     * Additional JARs to stage before startup: {@code groupId:artifactId} on the test classpath,
+     * or a JAR path resolved against the project directory. The JAR descriptor determines the
+     * destination; UltiTools and Paper still decide load order.
+     */
+    String[] alsoInstall() default {};
+
+    /**
      * Maximum time to wait for the Paper readiness line, including resolution of the framework's runtime
      * libraries. Downloading the launcher, waiting for the cache lock and preparing the shared Paperclip
      * bundle happen first and do not count toward this limit.

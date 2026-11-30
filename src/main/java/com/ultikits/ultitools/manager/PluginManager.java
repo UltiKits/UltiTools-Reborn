@@ -594,6 +594,7 @@ public class PluginManager {
         } catch (Exception | Error e) {
             if (uiManager != null) { uiManager.unload(plugin); }
             if (taskManager != null) { taskManager.cancelAll(plugin); }
+            closeFailedContainer(plugin, e);
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
             if (e instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
@@ -776,11 +777,8 @@ public class PluginManager {
      * @param thrown     the throwable caught at the registration boundary
      */
     static void logPluginInitializationFailure(String moduleName, Throwable thrown) {
-        Bukkit.getLogger().log(
-                Level.WARNING,
-                Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown).render(),
-                thrown
-        );
+        Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown)
+                .log(Bukkit.getLogger(), Level.WARNING, thrown);
     }
 
     /**
@@ -1278,10 +1276,11 @@ public class PluginManager {
         } catch (RuntimeException e) {
             Diagnostic specific = Diagnostic.findIn(e).orElse(null);
             ErrorCode code = specific == null ? ErrorCode.CONFIG_ERROR : specific.code();
-            String detail = specific == null ? e.getMessage() : specific.whatHappened();
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(code, plugin.getPluginName() + ": "
+            String detail = specific == null ? Diagnostic.descriptionOf(e) : specific.whatHappened();
+            new Diagnostic(code, plugin.getPluginName() + ": "
                     + FrameworkMessages.plain(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
-                            Arg.string("cause", String.valueOf(detail)))).render(), e);
+                            Arg.string("cause", String.valueOf(detail))))
+                    .log(Bukkit.getLogger(), Level.WARNING, e);
             String cause = detail == null ? e.getClass().getSimpleName() : detail;
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
                     Arg.string("cause", String.valueOf(cause))));
@@ -1761,9 +1760,9 @@ public class PluginManager {
                     "[UltiTools-API] Linkage failure behind the refusal of module '" + pluginJar.getName() + "'", e);
                 return null;
             }
-            Bukkit.getLogger().log(Level.SEVERE, Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
+            Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
                     "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
-                            + "' in plugin.yml, but it could not be loaded", e).render(), e);
+                            + "' in plugin.yml, but it could not be loaded", e).log(Bukkit.getLogger(), Level.SEVERE, e);
             return null;
         } catch (SecurityException e) {
             // Name-format validation or the classloader (for example, package sealing) can reject the class.
@@ -1973,9 +1972,9 @@ public class PluginManager {
                 resolveEntityClass(className, pluginJar.getName(), softDepend, owner).ifPresent(entities::add);
             }
         } catch (IOException | LinkageError | RuntimeException e) {
-            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
-                    "Failed to scan module JAR '" + pluginJar.getName() + "' for entities: " + e.getMessage())
-                    .render(), e);
+            new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
+                    "Failed to scan module JAR '" + pluginJar.getName() + "' for entities: " + Diagnostic.descriptionOf(e))
+                    .log(Bukkit.getLogger(), Level.SEVERE, e);
         } finally {
             // D-19: fires after the entity scan loop finishes, whether it completed normally or
             // the jar itself could not be read -- exactly once per call, naming pluginJar as the
@@ -2816,7 +2815,17 @@ public class PluginManager {
         return true;
     }
 
+    private static void closeFailedContainer(UltiToolsPlugin plugin, Throwable failure) {
+        // An invalid test replacement is refused and closed at the scan site.
+        if (failure instanceof InvalidTestBeanReplacement) { return; }
+        runUnregisterStep(plugin, "close the failed module's container", () -> {
+            SimpleContainer context = plugin.getContext();
+            if (context != null) { context.close(); }
+        });
+    }
+
     private boolean attemptPluginRegistration(UltiToolsPlugin plugin) {
+        boolean closeAttempted = false;
         try {
             boolean registerSelf;
             // #506: what the module registers in registerSelf() is recorded against this instance.
@@ -2847,8 +2856,11 @@ public class PluginManager {
             } else {
                 if (uiManager != null) { uiManager.unload(plugin); }
                 if (taskManager != null) { taskManager.cancelAll(plugin); }
-                try { plugin.getContext().close(); }
-                finally {
+                try {
+                    SimpleContainer context = plugin.getContext();
+                    closeAttempted = true;
+                    context.close();
+                } finally {
                     try { restoreSupersededRegistrations(plugin); }
                     finally { releaseConfigEntities(plugin); }
                 }
@@ -2861,6 +2873,7 @@ public class PluginManager {
             if (!pluginList.contains(plugin)) {
                 if (uiManager != null) { uiManager.unload(plugin); }
                 if (taskManager != null) { taskManager.cancelAll(plugin); }
+                if (!closeAttempted) { closeFailedContainer(plugin, e); }
                 // #562: registerSelf() (or the close after it returned false) threw; the superseded
                 // copies keep running and get their registrations back. A listed copy failed after
                 // the handover was discarded; unregister below releases its registrations.
@@ -2868,7 +2881,7 @@ public class PluginManager {
             }
             Diagnostic failure = Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
                     "Module '" + plugin.getPluginName() + "' failed during registration", e);
-            Bukkit.getLogger().log(Level.WARNING, failure.render(), e);
+            failure.log(Bukkit.getLogger(), Level.WARNING, e);
             Bukkit.getLogger().log(Level.WARNING, "Module '" + plugin.getPluginName()
                     + "' was not loaded; see the preceding registration diagnostic.");
             // WR-02 (#410): onPluginRegistered() may have already run pluginList.add(plugin)
@@ -3287,6 +3300,7 @@ public class PluginManager {
         } catch (Exception | Error failure) {
             if (uiManager != null) { uiManager.unload(plugin); }
             if (taskManager != null) { taskManager.cancelAll(plugin); }
+            closeFailedContainer(plugin, failure);
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
             if (failure instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
@@ -4000,26 +4014,22 @@ public class PluginManager {
         // registerExternal is a third container-assembly path that never goes through that
         // method -- leaving displayName null, which ModuleScanDiagnostics' isBlank guard turns
         // into a silently dropped record AND a suppressed summary. Set before
-        // scanComponents/refresh() so a bean-creation-time linkage failure here produces the
+        // scanning and refresh() so a bean-creation-time linkage failure here produces the
         // same operator-matchable signature documented in compatibility/archive/6.x/records/6.3.0.md
         // for module JARs, instead of only the per-bean WARNING createBean logs.
         context.setDisplayName(adapter.getPluginName());
 
-        // Register the connector's own JavaPlugin so services can inject it via constructor.
-        // Must run BEFORE scanComponents, mirroring initializePlugin's own T-03-27 fix
-        // (:1524): registerType writes the type registry directly and never goes through
-        // registerSingleton, so it is unaffected by full assembly (D-14) and does not need to
-        // move.
-        //
-        // The parent container holds the CORE UltiTools instance under "ultiTools"
-        // (DependenceManagers:34), and UltiTools extends JavaPlugin -- without this
-        // registration a constructor parameter of type JavaPlugin would miss this (empty)
-        // child, walk up, and isInstance-match that core instance instead (SILENT-16, #331).
-        // registerType keys by exact Class, so a constructor parameter declared as the
-        // connector's own concrete class needs a second registration under that class too.
+        // Bind the connector before scanning: a JavaPlugin constructor parameter must not resolve
+        // to the parent container's framework plugin (#331). Type bindings use exact class keys.
         JavaPlugin javaPlugin = adapter.getJavaPlugin();
+        var runtimeClass = javaPlugin.getClass();
+        var sourceClass = CodeSourceLocations.findLocatedClass(runtimeClass);
         context.registerType(JavaPlugin.class, javaPlugin);
-        registerOwnType(context, javaPlugin);
+        registerOwnType(context, runtimeClass, javaPlugin);
+        if (sourceClass != null && sourceClass != runtimeClass) {
+            // A generated subclass has no location; its beans name the original main class.
+            registerOwnType(context, sourceClass, javaPlugin);
+        }
 
         DataScope scope = null;
         List<Class<?>> ownershipAdded = new ArrayList<>();
@@ -4029,7 +4039,7 @@ public class PluginManager {
             // Scanning may instantiate @Configuration beans before refresh().
             catalogue = registerExternalMessages(adapter, context, parent);
             if (!adapter.getScanPackage().isEmpty()) {
-                context.scanComponents(new String[]{adapter.getScanPackage()});
+                context.scanExternalComponents(sourceClass, adapter.getScanPackage());
             }
 
             scope = createExternalDataScope(adapter, additionalEntities, owner);
@@ -4164,25 +4174,9 @@ public class PluginManager {
         return Collections.unmodifiableMap(new LinkedHashMap<>(connectedExternalScanPackages));
     }
 
-    /**
-     * Register an object into {@code context} keyed by its own concrete runtime class, in
-     * addition to whatever declared-type registration the caller has already done. Needed
-     * because {@code SimpleContainer.registerType(Class, T)} keys by exact {@code Class}: a
-     * constructor parameter declared as the connector's own concrete plugin class (rather than
-     * the general {@code JavaPlugin} type) would otherwise never resolve (SILENT-16, #331).
-     * <p>
-     * The unchecked cast is safe: {@code instance.getClass()} is always assignable to itself, so
-     * capturing it as {@code Class<T>} for the same {@code instance} of static type {@code T}
-     * never mismatches at runtime.
-     *
-     * @param context  the container to register into
-     * @param instance the object to register under its own concrete class
-     * @param <T> the object's static type
-     */
-    @SuppressWarnings("unchecked")
-    private static <T> void registerOwnType(SimpleContainer context, T instance) {
-        Class<T> ownType = (Class<T>) instance.getClass();
-        context.registerType(ownType, instance);
+    /** Binds the plugin instance under an exact type from its own class hierarchy. */
+    private static <T> void registerOwnType(SimpleContainer context, Class<T> type, JavaPlugin instance) {
+        context.registerType(type, type.cast(instance));
     }
 
     /**

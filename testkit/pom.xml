@@ -40,6 +40,7 @@
         <log4j.version>2.26.0</log4j.version>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <additionalServerFixtures>${project.build.directory}/additional-server-fixtures</additionalServerFixtures>
         <externalPluginFixtures>${project.build.directory}/external-plugin-fixtures</externalPluginFixtures>
     </properties>
 
@@ -206,19 +207,36 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- Package only the external plugin classes and one root descriptor per test JAR. -->
+            <!-- Package isolated test fixtures; none is included in the published test kit. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-antrun-plugin</artifactId>
                 <version>3.2.0</version>
                 <executions>
                     <execution>
-                        <id>package-external-plugin-fixtures</id>
+                        <id>package-server-fixtures</id>
                         <phase>process-test-classes</phase>
                         <goals><goal>run</goal></goals>
                         <configuration>
                             <skip>${maven.test.skip}</skip>
                             <target>
+                                <mkdir dir="${additionalServerFixtures}"/>
+                                <jar destfile="${additionalServerFixtures}/module-a.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/modulea/*.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/module-a" includes="plugin.yml"/>
+                                </jar>
+                                <jar destfile="${additionalServerFixtures}/module-b.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/moduleb/*.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/module-b" includes="plugin.yml,META-INF/**"/>
+                                </jar>
+                                <jar destfile="${additionalServerFixtures}/plain.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/plugin/PlainFixturePlugin.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/plain" includes="plugin.yml"/>
+                                </jar>
+                                <jar destfile="${additionalServerFixtures}/dependent.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/plugin/DependentFixturePlugin.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/dependent" includes="plugin.yml"/>
+                                </jar>
                                 <mkdir dir="${externalPluginFixtures}"/>
                                 <jar destfile="${externalPluginFixtures}/bukkit.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
@@ -244,24 +262,33 @@
                         <configuration>
                             <skip>${maven.test.skip}</skip>
                             <target>
-                                <!-- Compile the module separately; never put fixture classes in the kit JAR. -->
-                                <property name="fixture" location="${project.basedir}/src/test/fixtures/split-layout"/>
-                                <property name="fixture.classes" location="${project.build.directory}/split-layout/classes"/>
-                                <mkdir dir="${fixture.classes}"/>
-                                <javac srcdir="${fixture}/src/main/java" destdir="${fixture.classes}"
-                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
-                                       debug="true" includeantruntime="false" classpathref="maven.test.classpath"/>
-                                <copy todir="${fixture.classes}">
-                                    <fileset dir="${fixture}/src/main/resources"/>
-                                </copy>
-                                <javac srcdir="${fixture}/src/test/java" destdir="${project.build.testOutputDirectory}"
-                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
-                                       debug="true" includeantruntime="false">
-                                    <classpath>
-                                        <path refid="maven.test.classpath"/>
-                                        <pathelement location="${fixture.classes}"/>
-                                    </classpath>
-                                </javac>
+                                <!-- Keep each plugin's classes separate from the tests and out of the kit JAR. -->
+                                <macrodef name="compile-split-fixture">
+                                    <attribute name="name"/>
+                                    <sequential>
+                                        <local name="fixture"/>
+                                        <local name="fixture.classes"/>
+                                        <property name="fixture" location="src/test/fixtures/@{name}"/>
+                                        <property name="fixture.classes" location="${project.build.directory}/@{name}/classes"/>
+                                        <mkdir dir="${fixture.classes}"/>
+                                        <javac srcdir="${fixture}/src/main/java" destdir="${fixture.classes}"
+                                               release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                               debug="true" includeantruntime="false" classpathref="maven.test.classpath"/>
+                                        <copy todir="${fixture.classes}">
+                                            <fileset dir="${fixture}/src/main/resources"/>
+                                        </copy>
+                                        <javac srcdir="${fixture}/src/test/java" destdir="${project.build.testOutputDirectory}"
+                                               release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                               debug="true" includeantruntime="false">
+                                            <classpath>
+                                                <path refid="maven.test.classpath"/>
+                                                <pathelement location="${fixture.classes}"/>
+                                            </classpath>
+                                        </javac>
+                                    </sequential>
+                                </macrodef>
+                                <compile-split-fixture name="split-layout"/>
+                                <compile-split-fixture name="split-layout-external"/>
                             </target>
                         </configuration>
                     </execution>
@@ -274,6 +301,7 @@
                 <configuration>
                     <additionalClasspathElements>
                         <additionalClasspathElement>${project.build.directory}/split-layout/classes</additionalClasspathElement>
+                        <additionalClasspathElement>${project.build.directory}/split-layout-external/classes</additionalClasspathElement>
                     </additionalClasspathElements>
                     <systemPropertyVariables>
                         <externalPluginFixtures>${externalPluginFixtures}</externalPluginFixtures>
@@ -306,6 +334,33 @@
                             <summaryFile>${project.build.directory}/failsafe-reports/paper/failsafe-summary.xml</summaryFile>
                             <systemPropertyVariables>
                                 <ultitools.test.moduleJar>${externalPluginFixtures}/paper.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>also-install-module</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/ModuleAServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/also-install-module</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/also-install-module/failsafe-summary.xml</summaryFile>
+                            <additionalClasspathElements>
+                                <additionalClasspathElement>${additionalServerFixtures}/module-b.jar</additionalClasspathElement>
+                            </additionalClasspathElements>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${additionalServerFixtures}/module-a.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>also-install-plugin</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/AdditionalPluginServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/also-install-plugin</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/also-install-plugin/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${additionalServerFixtures}/dependent.jar</ultitools.test.moduleJar>
                             </systemPropertyVariables>
                         </configuration>
                     </execution>

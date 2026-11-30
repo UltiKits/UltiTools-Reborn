@@ -37,10 +37,16 @@ public final class CodeSourceLocations {
      * @return the nearest non-null code location, or null if none exists
      */
     public static @Nullable URL findOnSuperclassChain(Class<?> runtimeClass) {
+        var type = findLocatedClass(runtimeClass);
+        return type == null ? null : type.getProtectionDomain().getCodeSource().getLocation();
+    }
+
+    /** Returns the class that owns the location, so directory scans can also use its defining loader. */
+    public static @Nullable Class<?> findLocatedClass(Class<?> runtimeClass) {
         for (Class<?> type = runtimeClass; type != null && type != JavaPlugin.class; type = type.getSuperclass()) {
             var source = type.getProtectionDomain().getCodeSource();
             if (source != null && source.getLocation() != null) {
-                return source.getLocation();
+                return type;
             }
         }
         return null;
