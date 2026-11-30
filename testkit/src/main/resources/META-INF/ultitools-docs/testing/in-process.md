@@ -71,8 +71,10 @@ The external plugin's data and configuration use its own `plugins/<name>/`
 folder in the temporary test server root, not an UltiTools module folder.
 
 UltiTools reads bundled `messages/<locale>.yml` files and discovers `@Table`
-entities in the external plugin's own JAR or compiled class directory. In the
-standard Maven layout, bundled resources and classes share that directory.
+entities in the external plugin's own JAR. For a compiled class directory, entity
+discovery is limited to the plugin entry point's package and its subpackages so
+plugins sharing an output directory do not claim entities from sibling packages.
+In the standard Maven layout, bundled resources and classes share that directory.
 Other classpath roots are not searched for bundled messages or entities.
 
 MockBukkit's class-based loader requires a non-final plugin main class with a public

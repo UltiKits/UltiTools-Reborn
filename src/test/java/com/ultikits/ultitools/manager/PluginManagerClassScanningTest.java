@@ -439,7 +439,7 @@ class PluginManagerClassScanningTest {
         // A resolves from root; B's duplicate delegates to test-classes. UnrelatedEntity is only there.
         try (var loader = new ChildFirstClassLoader(new URL[]{root.toUri().toURL()},
                 getClass().getClassLoader(), EntityA.class.getName())) {
-            assertThat(PluginManager.scanExternalEntityDirectory(root, loader, "directory-fixture"))
+            assertThat(PluginManager.scanExternalEntityDirectory(root, EntityA.class.getPackageName(), loader, "directory-fixture"))
                     .containsExactly(loader.loadClass(EntityA.class.getName()));
         }
     }

@@ -2294,7 +2294,7 @@ public class PluginManager {
         } else if (source != null && "file".equals(source.getProtocol())) {
             Path root = CodeSourceLocations.toFile(source).toPath();
             if (Files.isDirectory(root)) {
-                entities.addAll(scanExternalEntityDirectory(root, owner, adapter.getPluginName()));
+                entities.addAll(scanExternalEntityDirectory(root, adapter.getScanPackage(), owner, adapter.getPluginName()));
             }
         }
         if (additionalEntities != null) {
@@ -2310,11 +2310,15 @@ public class PluginManager {
         return directory.equals(CodeSourceLocations.directoryOf(entity));
     }
 
-    /** Enumerates only this plugin's output directory, never other roots visible to its loader. */
-    static Set<Class<?>> scanExternalEntityDirectory(Path root, ClassLoader owner, String pluginName) {
+    /** Restricts discovery to the plugin's package even when plugins share one class directory. */
+    static Set<Class<?>> scanExternalEntityDirectory(Path root, String scanPackage, ClassLoader owner, String pluginName) {
         Set<Class<?>> entities = new HashSet<>();
         Path directory = root.toAbsolutePath().normalize();
-        try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, directory)) {
+        Path subtree = CodeSourceLocations.packageDirectory(directory, scanPackage);
+        if (subtree == null || !Files.isDirectory(subtree)) {
+            return entities;
+        }
+        try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
             classNames.map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
                     .filter(entity -> isDefinedInDirectory(entity, directory))
                     .forEach(entities::add);
