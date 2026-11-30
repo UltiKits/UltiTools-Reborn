@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.command.engine;
 
+import com.ultikits.ultitools.exceptions.ErrorCode;
+
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -31,7 +33,8 @@ final class PaperNativeArgumentTypes implements NativeArgumentTypes {
         if (type.equals(Enchantment.class)) return ArgumentTypes.resource(RegistryKey.ENCHANTMENT);
         if (type.equals(Material.class)) return new MaterialArgumentType();
         if (type.equals(Location.class)) return ArgumentTypes.finePosition(true);
-        throw new CommandCompilationException("No mapped argument type: " + type.getName());
+        throw new CommandCompilationException(ErrorCode.COMMAND_ARGUMENT_TYPE_UNMAPPED,
+                "No mapped argument type: " + type.getName());
     }
     @Override public Object resolve(Class<?> type, Object value, CommandSourceStack source) throws CommandSyntaxException {
         if (type.equals(Player.class)) return ((PlayerSelectorArgumentResolver) value).resolve(source).getFirst();

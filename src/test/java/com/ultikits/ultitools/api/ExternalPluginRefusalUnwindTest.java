@@ -16,7 +16,9 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 
 import org.bukkit.plugin.PluginDescriptionFile;
@@ -31,7 +33,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.testfixtures.configbinding531external.ConnectorPluginFixtureBoundCooldown;
+import com.ultikits.testfixtures.externalscan.ScanLifecyclePlugin;
 import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
+import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.testfixtures.wr01contractgap.broken.ConnectorPluginFixtureBroken;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.ModuleEventHandler;
@@ -140,6 +145,83 @@ class ExternalPluginRefusalUnwindTest {
                 .isEqualTo(corrected.getDataScope().getOwnedEntities().size());
         assertThat(corrected.getContext()).isNotNull();
     }
+
+    @Test
+    void scanRefusalClosesWhileScopedAndAllowsSameInstanceToReconnect() {
+        PluginManager manager = newPluginManager();
+        when(UltiTools.getInstance().getPluginManager()).thenReturn(manager);
+        var plugin = MockBukkit.loadSimple(ScanLifecyclePlugin.class);
+        var attempt = new AtomicReference<ExternalPluginAdapter>();
+        var operators = new ArrayList<DataOperator<ScanLifecyclePlugin.Visit>>();
+        var store = spy(new SQLiteDataStore());
+        when(UltiTools.getInstance().getDataStore()).thenReturn(store);
+        // A store is called while the advisor is being installed. The public operator lookup,
+        // including one from a scan-time bean or a closing bean, must already see the same scope.
+        doAnswer(call -> {
+            operators.add(UltiToolsAPI.getDataOperator(plugin, ScanLifecyclePlugin.Visit.class));
+            return call.callRealMethod();
+        }).when(store).getDataSource(any());
+        plugin.duringScan = () -> {
+            attempt.set(UltiToolsAPI.getAdapter(plugin));
+            operators.add(UltiToolsAPI.getDataOperator(plugin, ScanLifecyclePlugin.Visit.class));
+            throw new IllegalStateException("refused during configuration initialization");
+        };
+        plugin.duringDestroy = () -> operators.add(UltiToolsAPI.getDataOperator(plugin, ScanLifecyclePlugin.Visit.class));
+        try {
+            var refusal = catchThrowable(() -> UltiToolsAPI.connect(plugin));
+            assertThat(refusal).isInstanceOf(IllegalStateException.class)
+                    .hasRootCauseMessage("refused during configuration initialization");
+            assertThat(operators).hasSize(3).allMatch(operator -> operator != null && operator == operators.getFirst());
+            assertThat(plugin.componentsCreated).isOne();
+            assertThat(plugin.componentsDestroyed).isOne();
+            assertThat(attempt.get().getContext()).isNull();
+            assertThat(attempt.get().getDataScope()).isNull();
+            assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
+            assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isNull();
+            assertThat(manager.findOwningPlugin(ScanLifecyclePlugin.Visit.class)).isNull();
+
+            plugin.duringScan = () -> {};
+            plugin.duringDestroy = () -> {};
+            UltiToolsAPI.connect(plugin);
+            assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+            assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isSameAs(UltiToolsAPI.getAdapter(plugin).getDataScope());
+            assertThat(manager.findOwningPlugin(ScanLifecyclePlugin.Visit.class)).isEqualTo(plugin.getName());
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+            store.destroyAllOperators();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Conflict.class)
+    void conflictBeforeScanPreservesTheLivePluginAndCreatesNoComponents(Conflict conflict) {
+        PluginManager manager = newPluginManager();
+        var first = MockBukkit.loadSimple(ConnectorPluginFixtureBroken.class);
+        var live = spy(new ExternalPluginAdapter(first));
+        doReturn(PASSING_PACKAGE).when(live).getScanPackage();
+        manager.registerExternal(live, new Class<?>[]{UnwindOwnedEntity.class});
+        var plugin = MockBukkit.loadSimple(ScanLifecyclePlugin.class);
+        var refused = spy(new ExternalPluginAdapter(plugin));
+        Class<?>[] additional = conflict == Conflict.ENTITY ? new Class<?>[]{UnwindOwnedEntity.class} : new Class<?>[0];
+        if (conflict == Conflict.FOLDER) {
+            doReturn(first.getDataFolder()).when(refused).getDataFolder();
+        }
+        try {
+            var failure = catchThrowable(() -> manager.registerExternal(refused, additional));
+            assertThat(failure).isInstanceOf(PluginModuleException.class).hasMessageContaining(first.getName())
+                    .hasMessageContaining(conflict == Conflict.FOLDER ? "already registered" : "confirmed to belong");
+            assertThat(plugin.componentsCreated).isZero();
+            assertThat(refused.getContext()).isNull();
+            assertThat(refused.getDataScope()).isNull();
+            assertThat(manager.findScopeForDataFolder(first.getDataFolder())).isSameAs(live.getDataScope());
+            assertThat(manager.findOwningPlugin(UnwindOwnedEntity.class)).isEqualTo(first.getName());
+            assertThat(manager.findOwningPlugin(ScanLifecyclePlugin.Visit.class)).isNull();
+        } finally {
+            manager.unregisterExternal(live);
+        }
+    }
+
+    enum Conflict { ENTITY, FOLDER }
 
     enum RegistrationStage {
         TASKS, CACHE, EVENTS, COMMANDS, LISTENERS

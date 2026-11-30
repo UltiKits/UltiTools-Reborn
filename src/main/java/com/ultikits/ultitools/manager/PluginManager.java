@@ -38,6 +38,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -53,6 +54,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginBase;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -594,6 +596,7 @@ public class PluginManager {
         } catch (Exception | Error e) {
             if (uiManager != null) { uiManager.unload(plugin); }
             if (taskManager != null) { taskManager.cancelAll(plugin); }
+            closeFailedContainer(plugin, e);
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
             if (e instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
@@ -776,11 +779,8 @@ public class PluginManager {
      * @param thrown     the throwable caught at the registration boundary
      */
     static void logPluginInitializationFailure(String moduleName, Throwable thrown) {
-        Bukkit.getLogger().log(
-                Level.WARNING,
-                Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown).render(),
-                thrown
-        );
+        Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown)
+                .log(Bukkit.getLogger(), Level.WARNING, thrown);
     }
 
     /**
@@ -1278,10 +1278,11 @@ public class PluginManager {
         } catch (RuntimeException e) {
             Diagnostic specific = Diagnostic.findIn(e).orElse(null);
             ErrorCode code = specific == null ? ErrorCode.CONFIG_ERROR : specific.code();
-            String detail = specific == null ? e.getMessage() : specific.whatHappened();
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(code, plugin.getPluginName() + ": "
+            String detail = specific == null ? Diagnostic.descriptionOf(e) : specific.whatHappened();
+            new Diagnostic(code, plugin.getPluginName() + ": "
                     + FrameworkMessages.plain(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
-                            Arg.string("cause", String.valueOf(detail)))).render(), e);
+                            Arg.string("cause", String.valueOf(detail))))
+                    .log(Bukkit.getLogger(), Level.WARNING, e);
             String cause = detail == null ? e.getClass().getSimpleName() : detail;
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
                     Arg.string("cause", String.valueOf(cause))));
@@ -1761,9 +1762,9 @@ public class PluginManager {
                     "[UltiTools-API] Linkage failure behind the refusal of module '" + pluginJar.getName() + "'", e);
                 return null;
             }
-            Bukkit.getLogger().log(Level.SEVERE, Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
+            Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
                     "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
-                            + "' in plugin.yml, but it could not be loaded", e).render(), e);
+                            + "' in plugin.yml, but it could not be loaded", e).log(Bukkit.getLogger(), Level.SEVERE, e);
             return null;
         } catch (SecurityException e) {
             // Name-format validation or the classloader (for example, package sealing) can reject the class.
@@ -1973,9 +1974,9 @@ public class PluginManager {
                 resolveEntityClass(className, pluginJar.getName(), softDepend, owner).ifPresent(entities::add);
             }
         } catch (IOException | LinkageError | RuntimeException e) {
-            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
-                    "Failed to scan module JAR '" + pluginJar.getName() + "' for entities: " + e.getMessage())
-                    .render(), e);
+            new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
+                    "Failed to scan module JAR '" + pluginJar.getName() + "' for entities: " + Diagnostic.descriptionOf(e))
+                    .log(Bukkit.getLogger(), Level.SEVERE, e);
         } finally {
             // D-19: fires after the entity scan loop finishes, whether it completed normally or
             // the jar itself could not be read -- exactly once per call, naming pluginJar as the
@@ -2816,7 +2817,17 @@ public class PluginManager {
         return true;
     }
 
+    private static void closeFailedContainer(UltiToolsPlugin plugin, Throwable failure) {
+        // An invalid test replacement is refused and closed at the scan site.
+        if (failure instanceof InvalidTestBeanReplacement) { return; }
+        runUnregisterStep(plugin, "close the failed module's container", () -> {
+            SimpleContainer context = plugin.getContext();
+            if (context != null) { context.close(); }
+        });
+    }
+
     private boolean attemptPluginRegistration(UltiToolsPlugin plugin) {
+        boolean closeAttempted = false;
         try {
             boolean registerSelf;
             // #506: what the module registers in registerSelf() is recorded against this instance.
@@ -2847,8 +2858,11 @@ public class PluginManager {
             } else {
                 if (uiManager != null) { uiManager.unload(plugin); }
                 if (taskManager != null) { taskManager.cancelAll(plugin); }
-                try { plugin.getContext().close(); }
-                finally {
+                try {
+                    SimpleContainer context = plugin.getContext();
+                    closeAttempted = true;
+                    context.close();
+                } finally {
                     try { restoreSupersededRegistrations(plugin); }
                     finally { releaseConfigEntities(plugin); }
                 }
@@ -2861,6 +2875,7 @@ public class PluginManager {
             if (!pluginList.contains(plugin)) {
                 if (uiManager != null) { uiManager.unload(plugin); }
                 if (taskManager != null) { taskManager.cancelAll(plugin); }
+                if (!closeAttempted) { closeFailedContainer(plugin, e); }
                 // #562: registerSelf() (or the close after it returned false) threw; the superseded
                 // copies keep running and get their registrations back. A listed copy failed after
                 // the handover was discarded; unregister below releases its registrations.
@@ -2868,7 +2883,7 @@ public class PluginManager {
             }
             Diagnostic failure = Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
                     "Module '" + plugin.getPluginName() + "' failed during registration", e);
-            Bukkit.getLogger().log(Level.WARNING, failure.render(), e);
+            failure.log(Bukkit.getLogger(), Level.WARNING, e);
             Bukkit.getLogger().log(Level.WARNING, "Module '" + plugin.getPluginName()
                     + "' was not loaded; see the preceding registration diagnostic.");
             // WR-02 (#410): onPluginRegistered() may have already run pluginList.add(plugin)
@@ -2956,8 +2971,8 @@ public class PluginManager {
     /**
      * Attaches AOP to a plugin container.
      * <p>
-     * Must be called before {@link SimpleContainer#refresh()}: the resolver participates in bean
-     * instantiation, so beans created earlier are never proxied.
+     * Must be called before the first bean can be created, including beans created by the component
+     * scan: the resolver participates in instantiation and cannot retroactively proxy a bean.
      * <p>
      * {@code @ExceptionCatch} and {@code @Transactional} are both wired in this release, on all
      * three backends. {@code DataStore} now exposes the plugin's {@code DataSource} via
@@ -2987,9 +3002,8 @@ public class PluginManager {
      * proxied: a ByteBuddy proxy is the bean itself in this framework's design, and it cannot be
      * retrofitted onto an object the caller already constructed. Unlike the first three,
      * {@code @Configuration} classes and {@code @Bean} methods are written by module authors rather
-     * than the framework. As of 6.3.0 they are no longer constructed before {@code wireAop} runs:
-     * {@code assemblePluginContainer} wires AOP before the component scan (P-06). They are still
-     * never proxied, because they reach the container through {@code registerSingleton}.
+     * than the framework. Even with AOP installed before the scan, these preconstructed
+     * objects are never proxied because they reach the container through {@code registerSingleton}.
      * <p>
      * As of 6.3.0, {@code registerSingleton} itself refuses to register an instance whose class
      * carries {@code @Transactional} or {@code @ExceptionCatch} — method-level or class-level — for
@@ -3287,6 +3301,7 @@ public class PluginManager {
         } catch (Exception | Error failure) {
             if (uiManager != null) { uiManager.unload(plugin); }
             if (taskManager != null) { taskManager.cancelAll(plugin); }
+            closeFailedContainer(plugin, failure);
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
             if (failure instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
@@ -3315,16 +3330,10 @@ public class PluginManager {
      *       registration with {@code autowireBean}; then close the load scopes;</li>
      *   <li>the command-executor contract and config-binding validations.</li>
      * </ol>
-     * Why this order: registering a config entity, the component scan, registering the plugin
-     * singleton and {@code refresh()} can each create beans -- {@code registerSingleton} fully
-     * assembles its argument (D-14), and autowiring creates whatever it injects. So the data scope,
-     * AOP and the load scopes are in place before the first of them runs, and the config entities
-     * are resolvable by type before the scan, so a configuration class or {@code @Bean} product the
-     * scan creates can inject them. A config entity itself is assembled (autowired,
+     * Module config entities are resolvable by type before scanning so that a configuration
+     * class or {@code @Bean} product created during the scan can inject them. A config entity itself is assembled (autowired,
      * {@code @PostConstruct}) only after the scan, once every definition of the module exists, so
-     * it can inject the module's own services, as it could in 6.2.5. A bean created before
-     * {@code wireAop} could never be proxied afterwards (C08); one created before the config
-     * entities or the data scope could not see them (C09); a
+     * it can inject the module's own services, as it could in 6.2.5. A
      * registration made outside the load scopes, the {@code @ContextEntry} bean's included, would
      * not be released with this module instance (C62). The static
      * instance field and the global entity-ownership record keep their place after the scan and
@@ -3374,15 +3383,8 @@ public class PluginManager {
         // move.
         pluginContext.registerType(UltiToolsPlugin.class, plugin);
 
-        // P-06 (C08, C09): the data scope and AOP are ready before anything below can create a
-        // bean. Registering a config entity, the component scan, registering the plugin singleton
-        // and refresh() can each create beans (registerSingleton fully assembles its argument,
-        // D-14, and autowiring creates whatever it injects). The resolver only takes part in bean
-        // creation, so a bean created before wireAop stays unproxied for good, and a
-        // @PostConstruct that asks the plugin for a data operator needs the scope already set.
         DataScope scope = DataScope.forPlugin(plugin, scanPluginEntities(plugin.getPluginName(), plugin.getClass()));
-        plugin.setDataScope(scope);
-        wireAop(pluginContext, scope);
+        attachScopeAndWireAop(pluginContext, scope, plugin::setDataScope);
 
         // T-05-24 / D-08: attribute any TabCompletionManager.register(...) call made while the
         // framework assembles this module -- from the @PostConstruct of a config entity, a
@@ -3491,6 +3493,16 @@ public class PluginManager {
         // module granularity, before onPluginRegistered() schedules anything or registerBukkit()
         // hands a command to Bukkit. This also resolves each bound @CmdCD into its validator.
         validateConfigBindings(plugin, pluginContext);
+    }
+
+    /**
+     * P-06: call before the first component can be created, including dependencies of a
+     * configuration class during scanning. A resolver cannot retrofit a proxy onto an existing
+     * singleton, and a component's initializer may already ask its owner for a data operator.
+     */
+    private static void attachScopeAndWireAop(SimpleContainer context, DataScope scope, Consumer<DataScope> attach) {
+        attach.accept(scope);
+        wireAop(context, scope);
     }
 
     /**
@@ -4005,36 +4017,33 @@ public class PluginManager {
         // for module JARs, instead of only the per-bean WARNING createBean logs.
         context.setDisplayName(adapter.getPluginName());
 
-        // Bind the connector before scanning: a JavaPlugin constructor parameter must not resolve
-        // to the parent container's framework plugin (#331). Type bindings use exact class keys.
         JavaPlugin javaPlugin = adapter.getJavaPlugin();
         var runtimeClass = javaPlugin.getClass();
         var sourceClass = CodeSourceLocations.findLocatedClass(runtimeClass);
-        context.registerType(JavaPlugin.class, javaPlugin);
-        registerOwnType(context, runtimeClass, javaPlugin);
-        if (sourceClass != null && sourceClass != runtimeClass) {
-            // A generated subclass has no location; its beans name the original main class.
-            registerOwnType(context, sourceClass, javaPlugin);
+        // Include the located main class and any author-defined bases, even under a generated subclass.
+        for (Class<?> type = runtimeClass; PluginBase.class.isAssignableFrom(type); type = type.getSuperclass()) {
+            registerOwnType(context, type, javaPlugin);
         }
+        // Exact bindings precede component lookup. Binding other interfaces would hide the author's services.
+        context.registerType(Plugin.class, javaPlugin);
 
         DataScope scope = null;
         List<Class<?>> ownershipAdded = new ArrayList<>();
         TextEngine.ExternalCatalogue catalogue;
         try {
             context.registerShutdownHook();
-            // Scanning may instantiate @Configuration beans before refresh().
+            scope = createExternalDataScope(adapter, additionalEntities, owner);
+            // A refused holder must not acquire a scope or open storage in another plugin's folder.
+            registerExternalScope(adapter.getDataFolder(), scope);
+            // Refuse namespace conflicts before opening storage; scan-created beans may need their own Messages.
             catalogue = registerExternalMessages(adapter, context, parent);
+            attachScopeAndWireAop(context, scope, adapter::setDataScope);
             if (!adapter.getScanPackage().isEmpty()) {
                 context.scanExternalComponents(sourceClass, adapter.getScanPackage());
             }
 
-            scope = createExternalDataScope(adapter, additionalEntities, owner);
-            // Claim the folder before recording any entity ownership or attaching the scope (02-14 Task 2).
-            registerExternalScope(adapter.getDataFolder(), scope);
-            // Undo only the ownership records inserted by this registration (#537).
+            // Data access uses the attached scope; publish global ownership only after a successful scan.
             recordNewEntityOwnership(scope, ownershipAdded);
-            adapter.setDataScope(scope);
-            wireAop(context, scope);
             context.refresh();
             adapter.setContext(context);
 

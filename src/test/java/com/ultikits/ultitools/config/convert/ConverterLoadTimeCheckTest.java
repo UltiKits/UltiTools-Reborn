@@ -31,11 +31,12 @@ class ConverterLoadTimeCheckTest {
         assertThatThrownBy(() -> ConverterRegistry.framework().checkEntityFields(
                 Recipes.class, "FixtureModule", "config/recipes.yml"))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessage("Module FixtureModule, file config/recipes.yml, key \"recipes\": no config converter for "
-                        + RecipeDefinitionLike.class.getName()
-                        + " (declared as Map<String, RecipeDefinitionLike>). Register one with "
-                        + "@ConfigConverterFor(RecipeDefinitionLike.class) in the module's scan packages, "
-                        + "or declare the value type as Map<String, Object>.");
+                .hasMessage("[ULTI-5007] What happened: Module 'FixtureModule', file 'config/recipes.yml', key 'recipes' ("
+                        + Recipes.class.getName() + "#recipes): no config converter for " + RecipeDefinitionLike.class.getName()
+                        + " (declared as Map<String, RecipeDefinitionLike>)"
+                        + "\nHow to fix: Register a converter for the missing type with @ConfigConverterFor in the module's "
+                        + "scan packages, or use a supported plain-data field type."
+                        + "\nWhere to read: META-INF/ultitools-docs/errors/ULTI-5007.md in the UltiTools-API JAR");
         assertThat(Files.exists(file)).isFalse();
     }
 

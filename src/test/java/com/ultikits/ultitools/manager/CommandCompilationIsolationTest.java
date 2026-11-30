@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.ErrorCode.*;
+
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -81,7 +84,8 @@ class CommandCompilationIsolationTest {
             assertThat(registered.getDispatcher().getRoot().getChild("rejected")).isNull();
             assertThat(registered.getDispatcher().getRoot().getChild("earlier")).isNotNull();
             assertThat(records.stream().filter(record -> record.getLevel() == Level.SEVERE).map(LogRecord::getMessage))
-                    .singleElement().asString().contains("rejected-module", Rejected.class.getName(), "tp <", "competing", "Change");
+                    .singleElement().satisfies(message -> assertDiagnostic(message, COMMAND_MAPPING_NODE_CONFLICT,
+                            "rejected-module", Rejected.class.getName(), "tp <", "competing"));
         } finally {
             Bukkit.getLogger().removeHandler(capture);
             commands.close();
@@ -93,6 +97,52 @@ class CommandCompilationIsolationTest {
         CommandTestSupport.lifecycle(framework);
         assertThatThrownBy(() -> new CommandManager().registerCoreCommand(new Rejected()))
                 .isInstanceOf(CommandCompilationException.class);
+    }
+
+    @Test void ownedCompilationExceptionCarriesTheSpecificCodeAndCause() throws Exception {
+        var commands = new CommandManager();
+        var framework = TestHelper.mockUltiToolsInstance();
+        CommandTestSupport.lifecycle(framework);
+        var context = new SimpleContainer();
+        context.registerSingleton("rejected", new Rejected());
+        try {
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(
+                    com.ultikits.ultitools.exceptions.PluginModuleException.class,
+                    () -> commands.registerAll(module("fixture", context)));
+            assertThat(failure.getErrorCode()).isEqualTo(COMMAND_MAPPING_NODE_CONFLICT);
+            assertDiagnostic(failure.getMessage(), COMMAND_MAPPING_NODE_CONFLICT, "fixture",
+                    Rejected.class.getName() + "#player", "[tp <player>]", "competing", "coordinates");
+            String prefix = "[" + COMMAND_MAPPING_NODE_CONFLICT.getFormattedCode() + "]";
+            assertThat(failure.getMessage()).containsOnlyOnce(prefix);
+            assertThat(failure.getFormattedMessage()).containsOnlyOnce(prefix);
+            assertThat(failure.toString()).containsOnlyOnce(prefix);
+            assertThat(failure.getCause()).isInstanceOf(CommandCompilationException.class);
+        } finally {
+            commands.close();
+        }
+    }
+
+    @Test void missingAnnotationIsLoggedWithoutThrowing() {
+        var commands = new CommandManager();
+        List<LogRecord> records = new ArrayList<>();
+        Handler capture = new Handler() {
+            @Override public void publish(LogRecord record) { records.add(record); }
+            @Override public void flush() { /* In-memory handler. */ }
+            @Override public void close() { /* No resource. */ }
+        };
+        Bukkit.getLogger().addHandler(capture);
+        try {
+            commands.registerCoreCommand(new NoAnnotation());
+            assertThat(records).filteredOn(record -> record.getLevel() == Level.SEVERE).singleElement()
+                    .satisfies(record -> assertDiagnostic(record.getMessage(), COMMAND_EXECUTOR_ANNOTATION_MISSING,
+                            NoAnnotation.class.getName(), "@CmdExecutor"));
+        } finally {
+            Bukkit.getLogger().removeHandler(capture);
+        }
+    }
+
+    private static class NoAnnotation extends BaseCommandExecutor {
+        @Override protected void handleHelp(CommandSender sender) { /* Not dispatched. */ }
     }
 
     private static boolean activate(PluginManager manager, UltiToolsPlugin module) throws Throwable {

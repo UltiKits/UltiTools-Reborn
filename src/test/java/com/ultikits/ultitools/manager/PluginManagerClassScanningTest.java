@@ -30,6 +30,7 @@ import java.util.jar.JarOutputStream;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
+import java.util.logging.SimpleFormatter;
 
 import org.bukkit.Bukkit;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +47,7 @@ import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.IPlugin;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
@@ -192,10 +194,15 @@ class PluginManagerClassScanningTest {
             injectUltiToolsClassLoader(loader);
             assertThat(invokeLoadPluginMainClass(pluginJar)).isNull();
             assertThat(logsNaming(Level.SEVERE, pluginJar.getName())).singleElement().satisfies(record -> {
-                assertThat(record.getThrown()).isExactlyInstanceOf(ClassNotFoundException.class)
+                Throwable original = Diagnostic.originalFailure(record.getThrown());
+                assertThat(original).isExactlyInstanceOf(ClassNotFoundException.class)
                         .hasCauseInstanceOf(ClassNotFoundException.class);
+                assertThat(Diagnostic.originalFailure(record.getThrown().getCause())).isSameAs(original.getCause());
+                assertThat(record.getThrown().getStackTrace()).isEqualTo(original.getStackTrace());
                 assertDiagnostic(record.getMessage(), ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
                         pluginJar.getName(), brokenMainClassName);
+                assertThat(new SimpleFormatter().format(record)).containsOnlyOnce("How to fix:")
+                        .containsOnlyOnce("Where to read:");
                 assertThat(record.getMessage()).doesNotContain("ULTI-6019");
             });
         } finally {
@@ -450,7 +457,12 @@ class PluginManagerClassScanningTest {
             assertThat(invokeLoadPluginMainClass(jar)).isNull();
             assertThat(logsNaming(Level.SEVERE, jar.getName())).singleElement().satisfies(record -> {
                 assertThat(record.getThrown()).isSameAs(failure);
-                assertDiagnostic(record.getMessage(), ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE, jar.getName(), main, missingType);
+                ErrorCode code = ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE;
+                assertThat(record.getMessage().lines().findFirst().orElseThrow())
+                        .startsWith("[" + code.getFormattedCode() + "]").contains(jar.getName(), main, missingType);
+                assertThat(new SimpleFormatter().format(record)).containsOnlyOnce("How to fix:")
+                        .containsOnlyOnce("Where to read:")
+                        .contains(code.getFixText(), "errors/" + code.getFormattedCode() + ".md");
             });
         }
     }

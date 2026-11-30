@@ -169,6 +169,7 @@ class ReleaseValidationTests(unittest.TestCase):
             ("published-artifact-smoke.yml", "smoke"),  # Consumer verification, no staging.
             ("maven-ci.yml", "test"),  # Verification, no staging or release probes.
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
+            ("maven-ci.yml", "demo-server"),  # Local demo on Paper, no Central staging.
             ("maven-ci.yml", "demo-module"),  # Isolated local install and example verification, no staging.
             ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.

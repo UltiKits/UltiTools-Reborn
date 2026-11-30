@@ -42,6 +42,8 @@ import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.config.convert.builtin.ScalarConverter;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.PackageScanUtils;
 
 /**
@@ -96,8 +98,9 @@ public final class ConverterRegistry {
         if (sealed) { throw new IllegalStateException("Prepared converter registries are immutable"); }
         Registration previous = registrations.get(type);
         if (previous != null) {
-            throw new ConfigurationException("Duplicate config converters for " + type.getName() + ": "
-                    + previous.converter.getClass().getName() + " and " + converter.getClass().getName());
+            ErrorCode code = ErrorCode.CONFIG_CONVERTER_DUPLICATE;
+            throw new ConfigurationException(code, new Diagnostic(code, "Duplicate config converters for " + type.getName()
+                    + ": " + previous.converter.getClass().getName() + " and " + converter.getClass().getName()).render());
         }
         registrations.put(type, new Registration(converter, exact));
     }
@@ -200,15 +203,17 @@ public final class ConverterRegistry {
 
     private void discover(Class<?> converterClass) {
         ConfigConverterFor annotation = converterClass.getAnnotation(ConfigConverterFor.class);
+        ErrorCode code = ErrorCode.CONFIG_CONVERTER_DECLARATION_INVALID;
         if (!ConfigConverter.class.isAssignableFrom(converterClass)) {
-            throw new ConfigurationException("Config converter " + converterClass.getName() + " must implement ConfigConverter");
+            throw new ConfigurationException(code, new Diagnostic(code,
+                    "Config converter " + converterClass.getName() + " must implement ConfigConverter").render());
         }
         try {
             ConfigConverter<?> converter = (ConfigConverter<?>) converterClass.getConstructor().newInstance();
             register(annotation.value(), converter, annotation.exact());
         } catch (ReflectiveOperationException e) {
-            throw new ConfigurationException("Config converter " + converterClass.getName()
-                    + " requires a public no-argument constructor", e);
+            throw new ConfigurationException(code, new Diagnostic(code, "Could not construct config converter "
+                    + converterClass.getName() + " using its public no-argument constructor").render(), e);
         }
     }
 
@@ -253,10 +258,11 @@ public final class ConverterRegistry {
                 if (missing == null) { continue; }
                 Class<?> missingClass = rawClass(missing);
                 String key = entry.path().isEmpty() ? field.getName() : entry.path();
-                throw new ConfigurationException("Module " + module + ", file " + file + ", key \"" + key
-                        + "\": no config converter for " + missingClass.getName() + " (declared as "
-                        + describe(declared) + "). Register one with @ConfigConverterFor("
-                        + missingClass.getSimpleName() + ".class) in the module's scan packages, or declare the value type as Map<String, Object>.");
+                ErrorCode code = ErrorCode.CONFIG_CONVERTER_MISSING;
+                throw new ConfigurationException(code, new Diagnostic(code, "Module '" + module + "', file '" + file
+                        + "', key '" + key + "' (" + field.getDeclaringClass().getName() + "#" + field.getName()
+                        + "): no config converter for " + missingClass.getName() + " (declared as "
+                        + describe(declared) + ")").render());
             }
         }
     }

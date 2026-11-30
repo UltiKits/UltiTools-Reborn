@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.command.engine;
 
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,8 +41,10 @@ final class CommandBindings {
         for (String label : labels(command)) {
             for (Binding previous : candidates.values()) {
                 if (!Objects.equals(owner, previous.owner()) && labels(previous.command()).contains(label)) {
-                    logger.severe("Command /" + label + " from " + ownerName + " (" + instance.getClass().getName()
-                            + ") conflicts with " + previous.ownerName() + " (" + previous.instance().getClass().getName() + "); rejected.");
+                    logger.severe(new Diagnostic(ErrorCode.COMMAND_LABEL_ALREADY_OWNED,
+                            "Command /" + label + " from " + subject(ownerName, instance)
+                                    + " conflicts with " + subject(previous.ownerName(), previous.instance())
+                                    + "; rejected.").render());
                     return false;
                 }
             }
@@ -63,8 +68,14 @@ final class CommandBindings {
     }
 
     private void warnDeferred(Binding binding) {
-        logger.warning("Command /" + binding.command().label() + " from " + binding.ownerName()
-                + " was registered after start-up; it becomes available after /minecraft:reload or a restart.");
+        logger.warning(new Diagnostic(ErrorCode.COMMAND_REGISTRATION_DEFERRED,
+                "Command /" + binding.command().label() + " from " + subject(binding.ownerName(), binding.instance())
+                        + " was registered after start-up and will stay inactive until the next Paper command lifecycle.")
+                .render());
+    }
+
+    private static String subject(String ownerName, Object instance) {
+        return ownerName + " (" + instance.getClass().getName() + ")";
     }
 
     synchronized void unbind(Object owner) {
@@ -140,8 +151,11 @@ final class CommandBindings {
             List<String> labels = new ArrayList<>(command.aliases());
             labels.add(command.label());
             for (String label : labels) {
-                if (!registered.contains(label)) logger.warning("Command label /" + label + " from "
-                        + binding.ownerName() + " was not registered by Paper (label occupied).");
+                if (!registered.contains(label)) {
+                    logger.warning(new Diagnostic(ErrorCode.COMMAND_LABEL_OCCUPIED_IN_PAPER,
+                            "Command label /" + label + " from " + subject(binding.ownerName(), binding.instance())
+                                    + " was not registered by Paper (label occupied).").render());
+                }
             }
             delivered.put(command.label(), command.signature());
         }

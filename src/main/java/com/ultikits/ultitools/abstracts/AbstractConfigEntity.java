@@ -55,6 +55,7 @@ import com.ultikits.ultitools.annotations.config.Pattern;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.annotations.config.Size;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.ConfigChangeListener;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -351,7 +352,7 @@ public abstract class AbstractConfigEntity {
         java.nio.file.Path target = ultiToolsPlugin.getConfigFile(configFilePath).toPath();
         ConfigLoadResult loaded = ConfigDocument.load(target);
         if (protectFailedLoad(loaded)) {
-            throw new IOException("Cannot save " + configFilePath + ": current file is " + loaded.state());
+            throw new IOException(configDiagnostic(ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD, "Cannot save file '" + configFilePath + "': current file is " + loaded.state()));
         }
         ConfigDocument read = loaded.state() == ConfigLoadResult.State.LOADED ? loaded.document() : ConfigDocument.empty();
         List<Field> fields = configEntryFields();
@@ -621,7 +622,8 @@ public abstract class AbstractConfigEntity {
         requireOperatorWriteThread("saveOperatorChange");
         synchronized (this) {
             if (entryPaths == null || entryPaths.length == 0) {
-                throw new IllegalArgumentException("Name at least one configuration entry of " + configFilePath + " to write");
+                throw new IllegalArgumentException(configDiagnostic(ErrorCode.CONFIG_WRITE_ENTRIES_MISSING,
+                        "Explicit write for file '" + configFilePath + "' must name at least one configuration entry"));
             }
             List<Field> named = new ArrayList<>();
             for (String entryPath : entryPaths) {
@@ -716,8 +718,9 @@ public abstract class AbstractConfigEntity {
      */
     public final void saveOperatorMapEntry(EntryPresence required, String entryPath, String... mapKeys) throws IOException {
         if (required == null) {
-            throw new IllegalArgumentException("Name the presence the map entry of '" + entryPath + "' in " + configFilePath
-                    + " must have (EntryPresence.MUST_BE_PRESENT or MUST_BE_ABSENT)");
+            throw new IllegalArgumentException(configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
+                    "Map edit of key '" + entryPath + "' in file '" + configFilePath + "' lacks an entry presence "
+                            + "precondition (EntryPresence.MUST_BE_PRESENT or EntryPresence.MUST_BE_ABSENT)"));
         }
         writeOperatorMapEntry(required, entryPath, mapKeys);
     }
@@ -728,21 +731,26 @@ public abstract class AbstractConfigEntity {
         synchronized (this) {
             Field field = declaredEntry(entryPath);
             if (!Map.class.isAssignableFrom(TypeToken.of(declaredType(field)).getRawType())) {
-                throw new IllegalArgumentException("Configuration entry '" + entryPath + "' of " + configFilePath
-                        + " is not a map setting");
+                throw new IllegalArgumentException(configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
+                        "Configuration key '" + entryPath + "' in file '" + configFilePath + "' is not a map setting"));
             }
             if (mapKeys == null || mapKeys.length == 0) {
-                throw new IllegalArgumentException("Name the map entry of '" + entryPath + "' in " + configFilePath + " to write");
+                throw new IllegalArgumentException(configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
+                        "Map edit of key '" + entryPath + "' in file '" + configFilePath + "' names no map entry"));
             }
             List<String> leaf = new ArrayList<>();
             for (String key : mapKeys) {
-                if (key == null) { throw new IllegalArgumentException("A map key of '" + entryPath + "' cannot be null"); }
+                if (key == null) {
+                    throw new IllegalArgumentException(configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
+                            "Map edit of key '" + entryPath + "' in file '" + configFilePath + "' contains a null map key"));
+                }
                 leaf.add(key);
             }
             if (splitDepth(declaredType(field), leaf) < leaf.size()) {
                 // The entry is one value - a serializable or a list - and is written whole (17-65 review round 2 R2-01).
-                throw new IllegalArgumentException("The map keys " + leaf + " of '" + entryPath + "' in " + configFilePath
-                        + " reach inside an entry that is not a map; name the entry itself");
+                throw new IllegalArgumentException(configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
+                        "The map keys " + displayKeys(secretSetting(field), leaf) + " of '" + entryPath + "' in file '"
+                                + configFilePath + "' reach inside an entry that is not a map; name the entry itself"));
             }
             Object mine = plainValue(field, true);
             leaf = spelledLeaf(field, leaf, mine);
@@ -876,9 +884,10 @@ public abstract class AbstractConfigEntity {
     }
 
     private void requireOperatorWriteThread(String operation) {
-        if (ultiToolsPlugin == null) { throw new IllegalStateException("Config not initialized. Call init() first."); }
+        if (ultiToolsPlugin == null) { throw uninitialized(operation); }
         if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThread(ultiToolsPlugin, operation + " " + configFilePath)) {
-            throw new IllegalStateException("Configuration " + operation + " of " + configFilePath + " requires the server thread");
+            throw new IllegalStateException(configDiagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
+                    "Configuration " + operation + " of file '" + configFilePath + "' requires the server thread"));
         }
     }
 
@@ -887,7 +896,8 @@ public abstract class AbstractConfigEntity {
         for (Field field : configEntryFields()) {
             if (fieldPath(field).equals(entryPath)) { return field; }
         }
-        throw new IllegalArgumentException("'" + entryPath + "' is not a declared configuration entry of " + configFilePath);
+        throw new IllegalArgumentException(configDiagnostic(ErrorCode.CONFIG_ENTRY_UNDECLARED,
+                "'" + entryPath + "' is not a declared configuration entry of file '" + configFilePath + "'"));
     }
 
     /**
@@ -1019,11 +1029,12 @@ public abstract class AbstractConfigEntity {
         // Values are deliberately omitted: any key may hold a credential.
         UltiTools instance = UltiTools.getInstance();
         Logger logger = instance == null ? LOGGER : instance.getLogger();
-        logger.log(Level.WARNING, "Configuration file " + ultiToolsPlugin.getConfigFile(configFilePath).getAbsolutePath()
-                + ": the module's changes to " + String.join(", ", keys) + " were not written, because "
-                + (reason == null ? "the file does not hold the value they were made from there (edited, deleted or"
-                        + " unusable since it was read)" : reason)
-                + ". The file keeps its text; the module's values stay in memory.");
+        logger.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
+                "Configuration file '" + ultiToolsPlugin.getConfigFile(configFilePath).getAbsolutePath()
+                        + "': the module's changes to " + String.join(", ", keys) + " were not written, because "
+                        + (reason == null ? "the file does not hold the value they were made from there (edited, deleted or"
+                                + " unusable since it was read)" : reason)
+                        + ". The file keeps its text; the module's values stay in memory."));
     }
 
     /** The refusal reason while {@link #fileNotRestored} holds (#622): a phrase without any value. */
@@ -1224,12 +1235,14 @@ public abstract class AbstractConfigEntity {
                     for (String key : path) { secret |= isSecretShapedFieldName(key); }
                     locations.add(secret ? "<redacted>" : relative.toString());
                 }
-                LOGGER.warning("File " + configFilePath + ", key '" + fieldPath(field)
-                        + "': omitted null collection/array elements at " + String.join(", ", locations));
+                LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_NULL_ELEMENTS_OMITTED,
+                        "File '" + configFilePath + "', key '" + fieldPath(field)
+                                + "': omitted null collection/array elements at " + String.join(", ", locations)));
             }
             return PlainData.copy(result.value());
         } catch (ConversionException failure) {
-            throw new ConfigurationException(failure.getMessage(), failure);
+            throw conversionDiagnostic(ErrorCode.CONFIG_VALUE_SERIALIZATION_FAILED,
+                    "Could not serialize", field, failure);
         }
     }
 
@@ -1274,8 +1287,9 @@ public abstract class AbstractConfigEntity {
         }
         if (resolved != null) { return resolved; }
         if (warnedCommentKeys.add(fieldPath(field))) {
-            LOGGER.warning("Module " + ultiToolsPlugin.getPluginName() + ", file " + configFilePath
-                    + ", path '" + fieldPath(field) + "': missing comment catalogue key '" + key + "'");
+            LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_COMMENT_KEY_MISSING,
+                    "Module '" + ultiToolsPlugin.getPluginName() + "', file '" + configFilePath
+                            + "', key '" + fieldPath(field) + "': missing comment catalogue key '" + key + "'"));
         }
         return token;
     }
@@ -1740,7 +1754,10 @@ public abstract class AbstractConfigEntity {
                     Object value = registry().fromPlainResult(merged, declaredType(field), configFilePath,
                             keys(field), field.getAnnotation(ConfigEntry.class)).value();
                     ReflectionUtil.setFieldValue(this, field, value);
-                } catch (ConversionException failure) { throw new ConfigurationException(failure.getMessage(), failure); }
+                } catch (ConversionException failure) {
+                    throw conversionDiagnostic(ErrorCode.CONFIG_MERGED_VALUE_CONVERSION_FAILED,
+                            "Could not bind the merged value of", field, failure);
+                }
             }
         }
         validateLoaded(initialize);
@@ -1782,7 +1799,10 @@ public abstract class AbstractConfigEntity {
         acknowledgeRaw(document, configEntryFields());
         // The bytes this entity bound or the gate wrote, never a fresh read: a later edit stays a change on disk.
         savedFileFingerprint = entityFingerprint(bound);
-        for (String conflict : conflicts) { LOGGER.warning("Configuration " + configFilePath + ": " + conflict); }
+        for (String conflict : conflicts) {
+            LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
+                    "Configuration file '" + configFilePath + "': " + conflict));
+        }
     }
 
     /** Undeclared keys named one per line in a file's start-up diagnostic before the rest are counted (#829). */
@@ -1842,6 +1862,26 @@ public abstract class AbstractConfigEntity {
         }
     }
 
+    private IllegalStateException uninitialized(String operation) {
+        return new IllegalStateException(configDiagnostic(ErrorCode.CONFIG_ENTITY_NOT_INITIALIZED,
+                "Cannot " + operation + " file '" + configFilePath + "': configuration entity "
+                        + getClass().getName() + " is not initialized"));
+    }
+
+    private ConfigurationException conversionDiagnostic(ErrorCode code, String operation, Field field,
+                                                          ConversionException failure) {
+        String reason = conversionReason(failure);
+        boolean secret = secretSetting(field) || failure.path().stream().anyMatch(this::isSecretShapedFieldName);
+        return new ConfigurationException(code, configDiagnostic(code,
+                operation + " key " + describeFailure(field, failure.path()) + " in file '" + configFilePath
+                        + "' (declared as " + typeName(failure.declaredType()) + ")"
+                        + (reason == null ? "" : ": " + (secret ? "<redacted>" : reason))), failure);
+    }
+
+    private static String configDiagnostic(ErrorCode code, String whatHappened) {
+        return new Diagnostic(code, singleLineDiagnostic(whatHappened)).render();
+    }
+
     /** Keeps identifiers on one physical log line, without including any configuration value. */
     private static String diagnosticLine(String text) {
         return String.valueOf(text).replaceAll("[\\p{Cntrl}\\u2028\\u2029\\u0085]+", " ");
@@ -1864,7 +1904,8 @@ public abstract class AbstractConfigEntity {
                     keys(field), field.getAnnotation(ConfigEntry.class)).value();
             ReflectionUtil.setFieldValue(this, field, value);
         } catch (ConversionException invalidDefault) {
-            throw new ConfigurationException(invalidDefault.getMessage(), invalidDefault);
+            throw conversionDiagnostic(ErrorCode.CONFIG_DEFAULT_CONVERSION_FAILED,
+                    "Could not bind the declared default of", field, invalidDefault);
         }
         if (deleted) {
             LOGGER.warning("File " + configFilePath + ", key '" + fieldPath(field) + "': missing from the file; using the"
@@ -2177,8 +2218,9 @@ public abstract class AbstractConfigEntity {
         // value, so it is redacted with it, and it is kept on one log line.
         String reason = conversionReason(failure);
         String because = reason == null ? "" : " (reason: " + (redacted ? "<redacted>" : reason) + ")";
-        LOGGER.warning("File " + configFilePath + ", key '" + key + "', declared as " + typeName(failure.declaredType())
-                + ": found " + found + " " + value + because + "; skipped or using the declared default");
+        LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED,
+                "File '" + configFilePath + "', key '" + key + "', declared as " + typeName(failure.declaredType())
+                        + ": found " + found + " " + value + because + "; skipped or using the declared default"));
     }
 
     private static String conversionReason(ConversionException failure) {
@@ -2461,8 +2503,9 @@ public abstract class AbstractConfigEntity {
     @SuppressWarnings("PMD.NPathComplexity") // Resolve every panel owner and validate every candidate before publishing any field.
     private Map<Field, List<List<String>>> applyAndValidate(JsonObject jsonObject, List<Field> touchedFieldsOut, List<Object> previousValuesOut) {
         if (lastLoadUnparseable) {
-            throw new ConfigurationException("Protected configuration file " + configFilePath
-                    + ": its last load was unreadable or unparseable; reload a valid file before editing");
+            ErrorCode code = ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD;
+            throw new ConfigurationException(code, configDiagnostic(code, "Protected configuration file '"
+                    + configFilePath + "': its last load was unreadable or unparseable"));
         }
         Map<Field, Object> proposed = new LinkedHashMap<>();
         Map<Field, List<List<String>>> leaves = new LinkedHashMap<>();
@@ -2540,7 +2583,11 @@ public abstract class AbstractConfigEntity {
         }
         captureCompositeWrites(proposed);
         Map<Field, Object> converted = convertPanelCandidates(proposed, refused);
-        if (!refused.isEmpty()) { throw new ConfigurationException("File " + configFilePath + ": " + String.join("; ", refused)); }
+        if (!refused.isEmpty()) {
+            ErrorCode code = ErrorCode.CONFIG_UPDATE_VALUES_REFUSED;
+            throw new ConfigurationException(code, configDiagnostic(code, "Edit refused for file '"
+                    + configFilePath + "': " + String.join("; ", refused)));
+        }
         for (Map.Entry<Field, Object> entry : converted.entrySet()) {
             Field field = entry.getKey(); field.setAccessible(true);
             touchedFieldsOut.add(field); previousValuesOut.add(ReflectionUtil.getFieldValue(this, field));
@@ -2591,7 +2638,8 @@ public abstract class AbstractConfigEntity {
                         configFilePath, keys(field), field.getAnnotation(ConfigEntry.class)).value();
                 ReflectionUtil.setFieldValue(this, field, value);
             } catch (ConversionException invalidDefault) {
-                throw new ConfigurationException(invalidDefault.getMessage(), invalidDefault);
+                throw conversionDiagnostic(ErrorCode.CONFIG_DEFAULT_CONVERSION_FAILED,
+                        "Could not bind the declared default of", field, invalidDefault);
             }
         }
     }
@@ -2938,7 +2986,9 @@ public abstract class AbstractConfigEntity {
                     violations.add(violation);
                 }
             } catch (IllegalAccessException e) {
-                LOGGER.log(Level.WARNING, "Failed to validate field: " + field.getName(), e);
+                LOGGER.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
+                        "Could not validate field '" + field.getDeclaringClass().getName() + "#" + field.getName()
+                                + "' (key '" + fieldPath(field) + "') in file '" + configFilePath + "': field was not accessible"), e);
             }
         }
 
@@ -3182,13 +3232,15 @@ public abstract class AbstractConfigEntity {
                     field.getAnnotation(ConfigEntry.class)).value();
             ReflectionUtil.setFieldValue(this, field, value);
         } catch (ConversionException invalidDefault) {
-            throw new ConfigurationException(invalidDefault.getMessage(), invalidDefault);
+            throw conversionDiagnostic(ErrorCode.CONFIG_DEFAULT_CONVERSION_FAILED,
+                    "Could not bind the declared default of", field, invalidDefault);
         }
         boolean secret = isSecretShapedFieldName(field.getName()) || containsSecret(raw) || containsSecret(declared);
         for (String key : keys(field)) { secret |= isSecretShapedFieldName(key); }
-        LOGGER.warning("File " + configFilePath + ", key '" + fieldPath(field) + "': the " + kind + " is empty (found "
-                + oneLine(secret, raw) + ") but the setting is declared @NotEmpty; using the declared default "
-                + oneLine(secret, declared) + " in memory (the file is not changed)");
+        LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
+                "File '" + configFilePath + "', key '" + fieldPath(field) + "': the " + kind + " is empty (found "
+                        + oneLine(secret, raw) + ") but the setting is declared @NotEmpty; using the declared default "
+                        + oneLine(secret, declared) + " in memory (the file is not changed)"));
     }
 
     /** A value for a warning on one log line, or {@code <redacted>}. */
@@ -3400,7 +3452,7 @@ public abstract class AbstractConfigEntity {
      */
     public void reload() throws IOException {
         if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThread(ultiToolsPlugin, "reload " + configFilePath)) { return; }
-        if (ultiToolsPlugin == null) { throw new IllegalStateException("Config not initialized. Call init() first."); }
+        if (ultiToolsPlugin == null) { throw uninitialized("reload"); }
         synchronized (this) {
             registry().checkEntityFields(getClass(), ultiToolsPlugin.getPluginName(), configFilePath);
             PanelCheckpoint before = new PanelCheckpoint();
