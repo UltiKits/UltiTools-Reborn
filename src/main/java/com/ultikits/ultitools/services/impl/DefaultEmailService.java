@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.services.impl;
 
+import org.bukkit.configuration.file.FileConfiguration;
+
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Properties;
@@ -42,25 +44,25 @@ public class DefaultEmailService implements EmailService {
     /**
      * Initialize the mail session with configuration from config.yml
      */
-    private synchronized void initializeSession() {
+    private synchronized void initializeSession(FileConfiguration config) {
         if (initialized) {
             return;
         }
 
         try {
-            if (!isConfigured()) {
+            if (!isConfigured(config)) {
                 lastError = "Email service is not configured in config.yml";
                 return;
             }
 
             Properties props = new Properties();
-            String host = getConfig("email.smtp.host");
-            int port = UltiTools.getInstance().getConfig().getInt("email.smtp.port", 587);
-            boolean ssl = UltiTools.getInstance().getConfig().getBoolean("email.smtp.ssl", false);
-            boolean starttls = UltiTools.getInstance().getConfig().getBoolean("email.smtp.starttls", true);
-            int connectionTimeout = UltiTools.getInstance().getConfig().getInt("email.smtp.connectionTimeout", 10000);
-            int readTimeout = UltiTools.getInstance().getConfig().getInt("email.smtp.readTimeout", 10000);
-            boolean debug = UltiTools.getInstance().getConfig().getBoolean("email.debug", false);
+            String host = config.getString("email.smtp.host", "");
+            int port = config.getInt("email.smtp.port", 587);
+            boolean ssl = config.getBoolean("email.smtp.ssl", false);
+            boolean starttls = config.getBoolean("email.smtp.starttls", true);
+            int connectionTimeout = config.getInt("email.smtp.connectionTimeout", 10000);
+            int readTimeout = config.getInt("email.smtp.readTimeout", 10000);
+            boolean debug = config.getBoolean("email.debug", false);
 
             props.put("mail.smtp.host", host);
             props.put("mail.smtp.port", String.valueOf(port));
@@ -79,8 +81,8 @@ public class DefaultEmailService implements EmailService {
                 props.put("mail.smtp.starttls.required", "true");
             }
 
-            final String username = getConfig("email.smtp.username");
-            final String password = getConfig("email.smtp.password");
+            final String username = config.getString("email.smtp.username", "");
+            final String password = config.getString("email.smtp.password", "");
 
             mailSession = Session.getInstance(props, new Authenticator() {
                 @Override
@@ -100,15 +102,19 @@ public class DefaultEmailService implements EmailService {
         }
     }
 
-    private String getConfig(String path) {
-        return UltiTools.getInstance().getConfig().getString(path, "");
+    private static FileConfiguration currentConfig() {
+        UltiTools instance = UltiTools.getInstance();
+        return instance == null ? null : instance.getConfig();
     }
 
-    private boolean isConfigured() {
-        boolean enabled = UltiTools.getInstance().getConfig().getBoolean("email.enable", false);
-        String host = getConfig("email.smtp.host");
-        String username = getConfig("email.smtp.username");
-        String password = getConfig("email.smtp.password");
+    private static boolean isConfigured(FileConfiguration config) {
+        if (config == null) {
+            return false;
+        }
+        boolean enabled = config.getBoolean("email.enable", false);
+        String host = config.getString("email.smtp.host", "");
+        String username = config.getString("email.smtp.username", "");
+        String password = config.getString("email.smtp.password", "");
 
         return enabled &&
                 host != null && !host.isEmpty() && !host.equals("smtp.example.com") &&
@@ -118,7 +124,7 @@ public class DefaultEmailService implements EmailService {
 
     @Override
     public boolean isEnabled() {
-        return isConfigured();
+        return isConfigured(currentConfig());
     }
 
     @Override
@@ -213,22 +219,23 @@ public class DefaultEmailService implements EmailService {
 
     @Override
     public boolean testConnection() {
-        if (!isEnabled()) {
+        FileConfiguration config = currentConfig();
+        if (config == null || !isEnabled()) {
             lastError = "Email service is not enabled";
             return false;
         }
 
-        initializeSession();
+        initializeSession(config);
         if (mailSession == null) {
             return false;
         }
 
         try {
             Transport transport = mailSession.getTransport("smtp");
-            String host = getConfig("email.smtp.host");
-            int port = UltiTools.getInstance().getConfig().getInt("email.smtp.port", 587);
-            String username = getConfig("email.smtp.username");
-            String password = getConfig("email.smtp.password");
+            String host = config.getString("email.smtp.host", "");
+            int port = config.getInt("email.smtp.port", 587);
+            String username = config.getString("email.smtp.username", "");
+            String password = config.getString("email.smtp.password", "");
 
             transport.connect(host, port, username, password);
             transport.close();
@@ -267,7 +274,8 @@ public class DefaultEmailService implements EmailService {
      * Internal method to send email
      */
     private boolean sendMailInternal(String to, String subject, String content, boolean isHtml) {
-        if (!isEnabled()) {
+        FileConfiguration config = currentConfig();
+        if (config == null || !isEnabled()) {
             lastError = "Email service is not enabled. Please configure it in config.yml";
             LOGGER.warning("[UltiTools] " + lastError);
             return false;
@@ -283,7 +291,7 @@ public class DefaultEmailService implements EmailService {
             return false;
         }
 
-        initializeSession();
+        initializeSession(config);
         if (mailSession == null) {
             return false;
         }
@@ -291,11 +299,11 @@ public class DefaultEmailService implements EmailService {
         try {
             MimeMessage message = new MimeMessage(mailSession);
 
-            String fromAddress = getConfig("email.from.address");
-            String fromName = getConfig("email.from.name");
+            String fromAddress = config.getString("email.from.address", "");
+            String fromName = config.getString("email.from.name", "");
 
             if (fromAddress == null || fromAddress.isEmpty()) {
-                fromAddress = getConfig("email.smtp.username");
+                fromAddress = config.getString("email.smtp.username", "");
             }
             if (fromName == null || fromName.isEmpty()) {
                 fromName = "UltiTools";

@@ -196,11 +196,10 @@ public class PluginInitiationUtils {
      */
     @ApiStatus.Internal
     public static boolean isAcceptingPanelMessages() {
-        if (!acceptingPanelMessages) {
-            return false;
-        }
+        // Read the gate after the singleton: a lookup that observes the cleared instance must
+        // also observe the gate that disable closed before clearing it.
         UltiTools instance = UltiTools.getInstance();
-        return instance == null || instance.isEnabled();
+        return acceptingPanelMessages && (instance == null || instance.isEnabled());
     }
 
     /**
@@ -349,11 +348,11 @@ public class PluginInitiationUtils {
      * @param data    the message's {@code data} object, possibly {@code null}
      */
     static void publishPanelMessageEvent(String type, JsonObject message, JsonObject data) {
+        UltiTools instance = UltiTools.getInstance();
+        if (instance == null) {
+            return;
+        }
         try {
-            UltiTools instance = UltiTools.getInstance();
-            if (instance == null) {
-                return;
-            }
             EventBus eventBus = instance.getEventBus();
             if (eventBus == null) {
                 return;
@@ -375,7 +374,7 @@ public class PluginInitiationUtils {
                     // touch. This warning can therefore only say that some subscriber to this
                     // event type is slow — never which one, and it fires once per slow publish
                     // regardless of how many subscribers contributed to the elapsed time.
-                    UltiTools.getInstance().getLogger().log(Level.WARNING,
+                    instance.getLogger().log(Level.WARNING,
                         String.format("[PanelMessageEvent] Subscriber(s) to type '%s' took %dms "
                             + "to run (threshold %dms) — a slow handler on the main thread can "
                             + "drag server tick rate",
@@ -383,7 +382,7 @@ public class PluginInitiationUtils {
                 }
             }));
         } catch (Exception e) {
-            UltiTools.getInstance().getLogger().log(Level.WARNING,
+            instance.getLogger().log(Level.WARNING,
                 "[PanelMessageEvent] Failed to publish event for type " + type, e);
         }
     }
@@ -523,8 +522,10 @@ public class PluginInitiationUtils {
             // disabled is pure waste — the isConnected() check inside the event handler only
             // suppresses sending a message; the listener itself keeps running. See issue #180.
             teardownStep("shutting down player event manager", () -> {
-                if (UltiTools.getInstance().getPlayerEventManager() != null) {
-                    UltiTools.getInstance().getPlayerEventManager().shutdown();
+                UltiTools instance = UltiTools.getInstance();
+                var playerEvents = instance == null ? null : instance.getPlayerEventManager();
+                if (playerEvents != null) {
+                    playerEvents.shutdown();
                 }
             });
         }
@@ -547,8 +548,10 @@ public class PluginInitiationUtils {
         try {
             action.run();
         } catch (Exception e) {
-            UltiTools.getInstance().getLogger().log(Level.FINE,
-                "Error " + what + ": " + e.getMessage());
+            UltiTools instance = UltiTools.getInstance();
+            if (instance != null) {
+                instance.getLogger().log(Level.FINE, "Error " + what + ": " + e.getMessage());
+            }
         }
     }
 

@@ -72,7 +72,8 @@ public final class UltiToolsAPI {
      * @since 6.3.0
      */
     public static void connect(JavaPlugin plugin, Class<?>... additionalEntities) {
-        if (UltiTools.getInstance() == null) {
+        UltiTools instance = UltiTools.getInstance();
+        if (instance == null) {
             throw new IllegalStateException("UltiTools is not loaded! Declare UltiTools as a dependency: dependencies.server.UltiTools in paper-plugin.yml, or depend: [UltiTools] in plugin.yml");
         }
         ExternalPluginAdapter adapter = new ExternalPluginAdapter(plugin);
@@ -83,7 +84,7 @@ public final class UltiToolsAPI {
         }
 
         try {
-            UltiTools.getInstance().getPluginManager().registerExternal(adapter, additionalEntities);
+            instance.getPluginManager().registerExternal(adapter, additionalEntities);
             adapter.setConnected(true);
         } catch (Exception e) {
             throw new IllegalStateException("Failed to connect plugin " + plugin.getName() + " to UltiTools", e);
@@ -107,8 +108,10 @@ public final class UltiToolsAPI {
             return;
         }
         try {
-            if (UltiTools.getInstance() != null && UltiTools.getInstance().getPluginManager() != null) {
-                UltiTools.getInstance().getPluginManager().unregisterExternal(adapter);
+            UltiTools instance = UltiTools.getInstance();
+            var plugins = instance == null ? null : instance.getPluginManager();
+            if (plugins != null) {
+                plugins.unregisterExternal(adapter);
             }
         } finally {
             // Also releases the publication if the framework manager is already gone.

@@ -19,6 +19,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -493,6 +494,25 @@ class PluginManagerClassScanningTest {
     }
 
     @Test
+    void directoryScanExcludesEntitiesResolvedFromAnotherRootInTheSamePackage() throws Exception {
+        Path root = tempDir.toPath();
+        for (Class<?> type : List.of(EntityA.class, EntityB.class)) {
+            String entry = type.getName().replace('.', '/') + ".class";
+            Path copy = root.resolve(entry);
+            Files.createDirectories(copy.getParent());
+            try (var bytes = type.getResourceAsStream("/" + entry)) {
+                Files.copy(bytes, copy);
+            }
+        }
+        // A resolves from root; B's duplicate delegates to test-classes. UnrelatedEntity is only there.
+        try (var loader = new ChildFirstClassLoader(new URL[]{root.toUri().toURL()},
+                getClass().getClassLoader(), EntityA.class.getName())) {
+            assertThat(PluginManager.scanExternalEntityDirectory(root, EntityA.class.getPackageName(), loader, "directory-fixture"))
+                    .containsExactly(loader.loadClass(EntityA.class.getName()));
+        }
+    }
+
+    @Test
     @DisplayName("零 @Table 类的 JAR 扫描出空集合，不影响插件加载")
     void shouldReturnEmptySetForJarWithNoTableClasses() throws Throwable {
         File pluginJar = createJar("no-entity-plugin.jar", ConcretePlugin.class);
@@ -571,9 +591,15 @@ class PluginManagerClassScanningTest {
         com.ultikits.ultitools.api.ExternalPluginAdapter adapter =
                 new com.ultikits.ultitools.api.ExternalPluginAdapter(mockPlugin);
 
-        Set<Class<?>> scanned = invokeScanExternalEntities(adapter, new Class<?>[]{EntityA.class});
+        DataScope scope = pluginManager.createExternalDataScope(adapter, new Class<?>[]{EntityA.class},
+                adapter.getPluginClassLoader());
 
-        assertThat(scanned).contains(EntityA.class);
+        assertThat(scope.getOwnedEntities()).contains(EntityA.class);
+        var source = com.ultikits.ultitools.utils.CodeSourceLocations.findOnSuperclassChain(mockPlugin.getClass());
+        assertThat(source).isNotNull();
+        assertThat(source.getPath()).endsWith(".jar");
+        assertThat(scope.refusalFor(EntityB.class)).hasMessage("Entity " + EntityB.class.getName()
+                + " is not registered to 'ExternalScanFixture' -- use the owning module's exposed service or the EventBus instead.");
     }
 
     @Test
@@ -691,15 +717,6 @@ class PluginManagerClassScanningTest {
         } catch (java.lang.reflect.InvocationTargetException e) {
             throw unwrap(e);
         }
-    }
-
-    @SuppressWarnings("unchecked")
-    private Set<Class<?>> invokeScanExternalEntities(ExternalPluginAdapter adapter, Class<?>[] additionalEntities)
-            throws Throwable {
-        MethodHandle scan = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup())
-                .findVirtual(PluginManager.class, "scanExternalEntities",
-                        MethodType.methodType(Set.class, ExternalPluginAdapter.class, Class[].class, ClassLoader.class));
-        return (Set<Class<?>>) scan.invoke(pluginManager, adapter, additionalEntities, adapter.getPluginClassLoader());
     }
 
     private void invokeValidateAdditionalEntity(

@@ -1017,7 +1017,8 @@ public abstract class AbstractConfigEntity {
     /** @param reason why nothing was written, or {@code null} for the save rule's "not the value made from" */
     private void warnNotWritten(List<String> keys, String reason) {
         // Values are deliberately omitted: any key may hold a credential.
-        Logger logger = UltiTools.getInstance() == null ? LOGGER : UltiTools.getInstance().getLogger();
+        UltiTools instance = UltiTools.getInstance();
+        Logger logger = instance == null ? LOGGER : instance.getLogger();
         logger.log(Level.WARNING, "Configuration file " + ultiToolsPlugin.getConfigFile(configFilePath).getAbsolutePath()
                 + ": the module's changes to " + String.join(", ", keys) + " were not written, because "
                 + (reason == null ? "the file does not hold the value they were made from there (edited, deleted or"
