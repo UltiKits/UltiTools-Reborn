@@ -74,6 +74,10 @@ UltiTools reads bundled `messages/<locale>.yml` files and discovers `@Table`
 entities in the external plugin's own JAR. For a compiled class directory, entity
 discovery is limited to the plugin entry point's package and its subpackages so
 plugins sharing an output directory do not claim entities from sibling packages.
+If your own `@Table` class is outside that package, ULTI-3010 names the entity and
+scan package. Add the class to your existing connection call, for example
+`UltiToolsAPI.connect(plugin, SiblingEntry.class)`, or move it under the entry
+point's package. An entry point in the unnamed package scans the whole class directory.
 In the standard Maven layout, bundled resources and classes share that directory.
 Other classpath roots are not searched for bundled messages or entities.
 

@@ -76,6 +76,11 @@ public final class CodeSourceLocations {
         }
     }
 
+    /** Checks the defining (not inherited) code source against a normalized scan root. */
+    public static boolean isDefinedInDirectory(Class<?> entity, Path directory) {
+        return directory.equals(directoryOf(entity));
+    }
+
     /** Returns the defining class directory, or null for a JAR or an unavailable code source. */
     public static @Nullable Path directoryOf(Class<?> type) {
         try {

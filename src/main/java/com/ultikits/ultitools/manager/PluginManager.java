@@ -1970,7 +1970,7 @@ public class PluginManager {
                     classNames.filter(scanned::add)
                             .map(name -> resolveEntityClass(name, pluginName, softDepend, owner))
                             .flatMap(Optional::stream)
-                            .filter(entity -> isDefinedInDirectory(entity, directory))
+                            .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
                             .forEach(entities::add);
                 }
             }
@@ -2279,13 +2279,14 @@ public class PluginManager {
      * @param adapter            the external plugin adapter
      * @param additionalEntities entity classes declared via {@code connect(...)}
      * @param owner the external plugin's own class loader
-     * @return the entity set for that external plugin's scope
+     * @return the scope with the registered entities and their discovery context
      * @throws PluginModuleException fail-closed, when {@code additionalEntities} names an entity
      *                                that does not live on this plugin's own classpath (02-14)
      */
-    private Set<Class<?>> scanExternalEntities(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
+    DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner) {
         Set<Class<?>> entities = new HashSet<>();
+        DataScope.ExternalDirectory directory = null;
         Class<?> declaringClass = adapter.getJavaPlugin().getClass();
         URL source = CodeSourceLocations.findOnSuperclassChain(declaringClass);
         File jarFile = resolveJarFile(source);
@@ -2294,7 +2295,8 @@ public class PluginManager {
         } else if (source != null && "file".equals(source.getProtocol())) {
             Path root = CodeSourceLocations.toFile(source).toPath();
             if (Files.isDirectory(root)) {
-                entities.addAll(scanExternalEntityDirectory(root, adapter.getScanPackage(), owner, adapter.getPluginName()));
+                directory = new DataScope.ExternalDirectory(root.toAbsolutePath().normalize(), adapter.getScanPackage());
+                entities.addAll(scanExternalEntityDirectory(directory.root(), directory.scanPackage(), owner, adapter.getPluginName()));
             }
         }
         if (additionalEntities != null) {
@@ -2303,11 +2305,7 @@ public class PluginManager {
                 entities.add(entity);
             }
         }
-        return entities;
-    }
-
-    private static boolean isDefinedInDirectory(Class<?> entity, Path directory) {
-        return directory.equals(CodeSourceLocations.directoryOf(entity));
+        return new DataScope(adapter.getPluginName(), adapter.getDataFolder(), entities, directory);
     }
 
     /** Restricts discovery to the plugin's package even when plugins share one class directory. */
@@ -2320,7 +2318,7 @@ public class PluginManager {
         }
         try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
             classNames.map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
-                    .filter(entity -> isDefinedInDirectory(entity, directory))
+                    .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
                     .forEach(entities::add);
         } catch (IOException | RuntimeException failure) {
             Bukkit.getLogger().log(Level.SEVERE, "Failed to scan entity directory for " + pluginName, failure);
@@ -3986,8 +3984,7 @@ public class PluginManager {
                 context.scanComponents(new String[]{adapter.getScanPackage()});
             }
 
-            scope = DataScope.forExternal(adapter.getPluginName(), adapter.getDataFolder(),
-                    scanExternalEntities(adapter, additionalEntities, owner));
+            scope = createExternalDataScope(adapter, additionalEntities, owner);
             // Claim the folder before recording any entity ownership or attaching the scope (02-14 Task 2).
             registerExternalScope(adapter.getDataFolder(), scope);
             // Undo only the ownership records inserted by this registration (#537).

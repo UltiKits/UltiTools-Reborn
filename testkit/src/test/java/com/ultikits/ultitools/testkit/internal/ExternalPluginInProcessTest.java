@@ -16,6 +16,9 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+import fixture.externaldata.SiblingEntry;
 import fixture.external.ExternalEntry;
 import fixture.external.ExternalFixturePlugin;
 import net.kyori.adventure.text.Component;
@@ -60,6 +63,28 @@ class ExternalPluginInProcessTest {
     void discoversEntityWithoutExplicitList(ServerMock server) throws IOException {
         var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
         assertPersistsInOwnFolder(plugin);
+    }
+
+    @Test
+    void reportsSiblingOutsideDiscoveryAndAcceptsItWhenDeclared(ServerMock server) {
+        var plugin = (ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture");
+        assertThatThrownBy(() -> UltiToolsAPI.getDataOperator(plugin, SiblingEntry.class))
+                .isInstanceOfSatisfying(DataAccessException.class, failure -> {
+                    assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED);
+                    assertThat(failure).hasMessage("Entity fixture.externaldata.SiblingEntry is not registered to "
+                            + "'KitExternalFixture'. In a class directory, automatic discovery covers only "
+                            + "fixture.external and its subpackages; this entity is outside that package. "
+                            + "Use UltiToolsAPI.connect(plugin, SiblingEntry.class) or move the entity under fixture.external.");
+                });
+
+        UltiToolsAPI.disconnect(plugin);
+        UltiToolsAPI.connect(plugin, SiblingEntry.class);
+        var operator = UltiToolsAPI.getDataOperator(plugin, SiblingEntry.class);
+        var row = new SiblingEntry();
+        row.setId("explicit-1");
+        row.setLabel("declared sibling");
+        operator.insert(row);
+        assertThat(operator.getById(row.getId()).getLabel()).isEqualTo("declared sibling");
     }
 
     static void assertPersistsInOwnFolder(ExternalFixturePlugin plugin) throws IOException {
