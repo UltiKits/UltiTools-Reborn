@@ -76,10 +76,16 @@ Field injection in the test still resolves beans from the listed modules only.
 The external plugin's data and configuration use its own `plugins/<name>/`
 folder in the temporary test server root, not an UltiTools module folder.
 
-In-process, UltiTools does not load the external plugin's bundled `messages/`
-catalogue or auto-scan its `@Table` entities. List entities explicitly with
-`UltiToolsAPI.connect(this, MyEntity.class)` and verify rendered message output
-with `@UltiToolsServerTest`. See [framework issue #1098](https://github.com/UltiKits/UltiTools-Reborn/issues/1098).
+UltiTools reads bundled `messages/<locale>.yml` files and discovers `@Table`
+entities in the external plugin's own JAR. For a compiled class directory, entity
+discovery is limited to the plugin entry point's package and its subpackages so
+plugins sharing an output directory do not claim entities from sibling packages.
+If your own `@Table` class is outside that package, ULTI-3010 names the entity and
+scan package. Add the class to your existing connection call, for example
+`UltiToolsAPI.connect(plugin, SiblingEntry.class)`, or move it under the entry
+point's package. An entry point in the unnamed package scans the whole class directory.
+In the standard Maven layout, bundled resources and classes share that directory.
+Other classpath roots are not searched for bundled messages or entities.
 
 MockBukkit's class-based loader requires a non-final plugin main class with a public
 no-argument constructor; use the real-server layer for a plugin that needs its

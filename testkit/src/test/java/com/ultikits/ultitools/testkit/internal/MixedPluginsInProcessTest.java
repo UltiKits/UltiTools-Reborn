@@ -34,10 +34,18 @@ class MixedPluginsInProcessTest {
         assertThat(module.getDataOperator(FixtureModule.Visit.class)).isNotNull();
         assertThat(UltiToolsAPI.getDataOperator(plugin, ExternalEntry.class)).isNotNull();
         assertThatThrownBy(() -> module.getDataOperator(ExternalEntry.class))
-                .isInstanceOfSatisfying(DataAccessException.class,
-                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED));
+                .isInstanceOfSatisfying(DataAccessException.class, failure -> {
+                    assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED);
+                    assertThat(failure).hasMessage("Entity " + ExternalEntry.class.getName()
+                            + " belongs to module 'KitExternalFixture', not '" + module.getPluginName()
+                            + "' -- use KitExternalFixture's exposed service or the EventBus instead.");
+                });
         assertThatThrownBy(() -> UltiToolsAPI.getDataOperator(plugin, FixtureModule.Visit.class))
-                .isInstanceOfSatisfying(DataAccessException.class,
-                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED));
+                .isInstanceOfSatisfying(DataAccessException.class, failure -> {
+                    String owner = module.getPluginName();
+                    assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED);
+                    assertThat(failure).hasMessage("Entity " + FixtureModule.Visit.class.getName() + " belongs to module '"
+                            + owner + "', not 'KitExternalFixture' -- use " + owner + "'s exposed service or the EventBus instead.");
+                });
     }
 }
