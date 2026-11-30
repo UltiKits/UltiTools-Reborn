@@ -23,7 +23,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 
-@UltiToolsModule(scanBasePackages = "fixture.splitlayout", scanBasePackageClasses = SiblingService.class)
+@UltiToolsModule(scanBasePackages = "fixture.splitlayout", scanBasePackageClasses = SiblingService.class,
+        additionalEntities = fixture.splitdata.OutsideVisit.DeclaredVisit.class)
 public class SplitLayoutModule extends UltiToolsPlugin {
     @Override
     public boolean registerSelf() {
