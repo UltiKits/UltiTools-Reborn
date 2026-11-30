@@ -1,5 +1,11 @@
 package com.ultikits.ultitools.testkit.server;
 
+import com.ultikits.ultitools.testkit.server.UltiToolsServerTest.ProjectKind;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.YAMLException;
+
 import java.io.IOException;
 import java.net.JarURLConnection;
 import java.net.URISyntaxException;
@@ -7,36 +13,115 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipFile;
 
 /** Finds Maven's resolved artifacts, rather than guessing from the repository or scanning the build directory. */
-record ServerArtifacts(Path framework, Path module) {
+record ServerArtifacts(Path framework, Path project, String externalPluginName) {
     static final String MODULE_JAR_PROPERTY = "ultitools.test.moduleJar";
     private static final String FRAMEWORK_CLASS = "com/ultikits/ultitools/UltiTools.class";
+    private static final String FRAMEWORK_NAME = "UltiTools";
+    private static final String PAPER_DESCRIPTOR = "paper-plugin.yml";
+    private static final String BUKKIT_DESCRIPTOR = "plugin.yml";
 
-    static ServerArtifacts resolve(ClassLoader loader, Path projectDirectory, String moduleOverride) {
+    ServerArtifacts(Path framework, Path module) {
+        this(framework, module, null);
+    }
+
+    static ServerArtifacts resolve(ClassLoader loader, Path projectDirectory, String projectOverride, ProjectKind kind) {
         Path target = projectDirectory.resolve("target").toAbsolutePath().normalize();
         try {
             Set<Path> frameworks = classpathJars(loader, FRAMEWORK_CLASS);
-            frameworks.removeIf(path -> !hasDescriptor(path, "paper-plugin.yml"));
+            frameworks.removeIf(path -> !hasDescriptor(path, PAPER_DESCRIPTOR));
             Path framework = only(frameworks, "resolved UltiTools-API", null);
-            Path module;
-            if (moduleOverride != null) {
-                module = projectDirectory.resolve(moduleOverride).toAbsolutePath().normalize();
-                if (moduleOverride.isBlank() || !hasDescriptor(module, "plugin.yml")) {
-                    throw ServerDiagnostic.ARTIFACT.failure(MODULE_JAR_PROPERTY + " does not point to a built module JAR with plugin.yml: " + module);
+            boolean external = kind == ProjectKind.EXTERNAL_PLUGIN;
+            String role = external ? "external plugin" : "module";
+            Path project;
+            if (projectOverride != null) {
+                project = projectDirectory.resolve(projectOverride).toAbsolutePath().normalize();
+                if (projectOverride.isBlank() || project.equals(framework) || !isJar(project)
+                        || (!external && !hasDescriptor(project, BUKKIT_DESCRIPTOR))) {
+                    throw ServerDiagnostic.ARTIFACT.failure(MODULE_JAR_PROPERTY + " does not point to a built "
+                            + role + " JAR: " + project);
                 }
             } else {
                 // Failsafe puts the actual packaged project artifact on the test classpath after package.
-                Set<Path> modules = classpathJars(loader, "plugin.yml");
-                modules.removeIf(path -> !path.startsWith(target) || path.startsWith(target.resolve("ultitools-server")));
-                module = only(modules, "built module under " + target, "No matching Maven Failsafe artifact was selected.");
+                Set<Path> projects = classpathJars(loader, BUKKIT_DESCRIPTOR);
+                if (external) {
+                    projects.addAll(classpathJars(loader, PAPER_DESCRIPTOR));
+                }
+                projects.removeIf(path -> path.equals(framework) || !path.startsWith(target)
+                        || path.startsWith(target.resolve("ultitools-server")));
+                project = only(projects, "built " + role + " under " + target, "No matching Maven Failsafe artifact was selected.");
             }
-            return new ServerArtifacts(framework, module);
+            return new ServerArtifacts(framework, project, external ? externalName(project) : null);
         } catch (IOException | URISyntaxException | IllegalArgumentException failure) {
             throw ServerDiagnostic.ARTIFACT.failure("Could not locate the runtime JARs: " + failure.getMessage(), failure);
         }
+    }
+
+    void stageProject(Path plugins) throws IOException {
+        Path destination = externalPluginName == null ? Files.createDirectories(plugins.resolve("UltiTools/plugins")) : plugins;
+        Files.copy(project, destination.resolve(project.getFileName()));
+    }
+
+    private static String externalName(Path project) throws IOException {
+        try (var jar = new ZipFile(project.toFile())) {
+            // Paper prefers paper-plugin.yml when both descriptor files are present.
+            var entry = jar.getEntry(PAPER_DESCRIPTOR);
+            if (entry == null) {
+                entry = jar.getEntry(BUKKIT_DESCRIPTOR);
+            }
+            if (entry == null || entry.isDirectory()) {
+                throw ServerDiagnostic.ARTIFACT.failure("External plugin JAR has no root paper-plugin.yml or plugin.yml: " + project);
+            }
+            String descriptor = entry.getName();
+            Object content;
+            var options = new LoaderOptions();
+            options.setAllowDuplicateKeys(false);
+            try (var input = jar.getInputStream(entry)) {
+                content = new Yaml(new SafeConstructor(options)).load(input);
+            } catch (YAMLException invalid) {
+                throw ServerDiagnostic.ARTIFACT.failure("Invalid " + descriptor + " in " + project + ": " + invalid.getMessage(), invalid);
+            }
+            Object rawName = yamlValue(content, "name");
+            if (!(rawName instanceof String name) || name.isBlank() || name.contains("\n") || name.contains("\r")) {
+                throw ServerDiagnostic.ARTIFACT.failure(descriptor + " in " + project + " needs a non-blank single-line name.");
+            }
+            String problem = externalDependencyProblem(content, PAPER_DESCRIPTOR.equals(descriptor));
+            if (problem != null) {
+                throw ServerDiagnostic.EXTERNAL_DEPENDENCY.failure("External plugin '" + name + "' in " + descriptor
+                        + " " + problem + ": " + project);
+            }
+            return name;
+        }
+    }
+
+    private static String externalDependencyProblem(Object descriptor, boolean paper) {
+        if (!paper) {
+            return yamlValue(descriptor, "depend") instanceof List<?> dependencies && dependencies.contains(FRAMEWORK_NAME)
+                    ? null : "needs depend: [UltiTools]";
+        }
+        Object server = yamlValue(yamlValue(descriptor, "dependencies"), "server");
+        if (!(yamlValue(server, FRAMEWORK_NAME) instanceof Map<?, ?> dependency)) {
+            return "needs dependencies.server.UltiTools";
+        }
+        if (!Boolean.TRUE.equals(dependency.containsKey("required") ? dependency.get("required") : Boolean.TRUE)) {
+            return "needs required: true under dependencies.server.UltiTools";
+        }
+        if (!"BEFORE".equals(dependency.get("load"))) {
+            return "needs load: BEFORE under dependencies.server.UltiTools";
+        }
+        if (!Boolean.TRUE.equals(dependency.containsKey("join-classpath") ? dependency.get("join-classpath") : Boolean.TRUE)) {
+            return "needs join-classpath: true under dependencies.server.UltiTools";
+        }
+        return null;
+    }
+
+    private static Object yamlValue(Object node, String key) {
+        return node instanceof Map<?, ?> map ? map.get(key) : null;
     }
 
     private static Set<Path> classpathJars(ClassLoader loader, String entry) throws IOException, URISyntaxException {
@@ -57,8 +142,12 @@ record ServerArtifacts(Path framework, Path module) {
         return jars;
     }
 
+    private static boolean isJar(Path path) {
+        return Files.isRegularFile(path) && path.getFileName().toString().endsWith(".jar");
+    }
+
     private static boolean hasDescriptor(Path jar, String descriptor) {
-        if (!Files.isRegularFile(jar) || !jar.getFileName().toString().endsWith(".jar")) {
+        if (!isJar(jar)) {
             return false;
         }
         try (var file = new ZipFile(jar.toFile())) {

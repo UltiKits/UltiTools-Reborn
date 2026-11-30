@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.testkit.server;
 
+import com.ultikits.ultitools.testkit.server.UltiToolsServerTest.ProjectKind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,7 +24,7 @@ class ServerArtifactsTest {
         ServerFixtures.jar(project.resolve("target/a custom final name-sources.jar"), "plugin.yml");
         Path other = ServerFixtures.jar(project.resolve("repository/dependency.jar"), "plugin.yml");
         try (var classpath = classpath(framework, module, other)) {
-            assertThat(ServerArtifacts.resolve(classpath, project, null)).isEqualTo(new ServerArtifacts(framework, module));
+            assertThat(ServerArtifacts.resolve(classpath, project, null, ProjectKind.MODULE)).isEqualTo(new ServerArtifacts(framework, module));
         }
     }
 
@@ -34,10 +35,10 @@ class ServerArtifactsTest {
         Files.writeString(classes.resolve("plugin.yml"), "fixture");
         Path module = ServerFixtures.jar(project.resolve("output/module.jar"), "plugin.yml");
         try (var classpath = classpath(framework, classes)) {
-            var failure = assertThrows(ServerDiagnostic.Failure.class, () -> ServerArtifacts.resolve(classpath, project, null));
+            var failure = assertThrows(ServerDiagnostic.Failure.class, () -> ServerArtifacts.resolve(classpath, project, null, ProjectKind.MODULE));
             assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.ARTIFACT);
             assertThat(failure).hasMessageContaining("mvn verify").hasMessageContaining("ultitools.test.moduleJar");
-            assertThat(ServerArtifacts.resolve(classpath, project, "output/module.jar"))
+            assertThat(ServerArtifacts.resolve(classpath, project, "output/module.jar", ProjectKind.MODULE))
                     .isEqualTo(new ServerArtifacts(framework, module));
         }
     }
