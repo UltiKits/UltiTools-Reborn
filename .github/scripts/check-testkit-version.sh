@@ -126,6 +126,74 @@ def check(framework, testkit, libraries):
     return version, len(expected)
 
 
+def dependency(project, coordinates):
+    matches = [dep for dep in project.findall("m:dependencies/m:dependency", NS) if key(dep) == coordinates]
+    if len(matches) != 1:
+        raise ValueError(f"POM must declare {':'.join(coordinates)} exactly once")
+    return matches[0]
+
+
+def check_demo(demo, version, paper_version):
+    if value(demo, "properties/m:ultitools.version") != version:
+        raise ValueError(f"demo ultitools.version must match framework {version}")
+    for coordinates in (API, ("com.ultikits", "ultitools-testkit")):
+        if value(dependency(demo, coordinates), "version") != "${ultitools.version}":
+            raise ValueError(f"demo {':'.join(coordinates)} must use ultitools.version")
+    paper = dependency(demo, PAPER)
+    if resolve_version(demo, value(paper, "version"), "demo paper-api") != paper_version:
+        raise ValueError(f"demo paper-api must match framework {paper_version}")
+    if value(paper, "scope") != "provided":
+        raise ValueError("demo paper-api must have provided scope")
+    repos = demo.findall("m:repositories/m:repository", NS)
+    snapshots = [repo for repo in repos if value(repo, "id") == "central-snapshots"
+                 or "snapshot" in value(repo, "url").lower() or value(repo, "releases/m:enabled") == "false"]
+    if version.endswith("-SNAPSHOT"):
+        if not any(value(repo, "id") == "central-snapshots" and value(repo, "snapshots/m:enabled") != "false"
+                   for repo in snapshots):
+            raise ValueError("demo SNAPSHOT requires central-snapshots")
+    elif snapshots:
+        raise ValueError("demo release must not declare a snapshot repository")
+
+
+def demo_self_test(demo, paper_version):
+    def expect_error(message, model, version):
+        try:
+            check_demo(model, version, paper_version)
+        except ValueError as exc:
+            if message not in str(exc):
+                raise AssertionError(f"unexpected fixture diagnostic: {exc}") from exc
+            print(f"Mismatch fixture rejected: {exc}")
+        else:
+            raise AssertionError(f"fixture was accepted: {message}")
+
+    version = value(demo, "properties/m:ultitools.version")
+    expect_error("ultitools.version must match", demo, version + "-different")
+    for coords in (API, ("com.ultikits", "ultitools-testkit")):
+        fixture = deepcopy(demo)
+        dependency(fixture, coords).find("m:version", NS).text = version
+        expect_error("must use ultitools.version", fixture, version)
+    fixture = deepcopy(demo)
+    dependency(fixture, PAPER).find("m:version", NS).text = "stale"
+    expect_error("paper-api must match", fixture, version)
+    fixture = deepcopy(demo)
+    dependency(fixture, PAPER).find("m:scope", NS).text = "compile"
+    expect_error("provided scope", fixture, version)
+
+    fixture = deepcopy(demo)
+    prop = fixture.find("m:properties/m:ultitools.version", NS)
+    repos = fixture.find("m:repositories", NS)
+    for repo in list(repos):
+        if value(repo, "id") == "central-snapshots":
+            repos.remove(repo)
+    prop.text = "1.0.0-SNAPSHOT"
+    expect_error("requires central-snapshots", fixture, prop.text)
+    prop.text = "1.0.0"
+    check_demo(fixture, prop.text, paper_version)
+    repo = ET.SubElement(repos, "{%s}repository" % NS["m"])
+    ET.SubElement(repo, "{%s}id" % NS["m"]).text = "central-snapshots"
+    expect_error("must not declare a snapshot repository", fixture, prop.text)
+
+
 def self_test(framework, testkit, libraries):
     def reject(message, mutate, fixture_libraries=libraries):
         fixture = deepcopy(testkit)
@@ -191,9 +259,14 @@ try:
     testkit = pom(args.root / "testkit/pom.xml")
     libraries = (args.root / "src/main/resources/ultitools-libraries.txt").read_text(encoding="utf-8")
     version, count = check(framework, testkit, libraries)
+    demo = pom(args.root / "examples/demo-module/pom.xml")
+    paper_version = resolve_version(framework, value(dependency(framework, PAPER), "version"), "paper-api")
+    check_demo(demo, version, paper_version)
+    print(f"Demo matches framework {version} and Paper {paper_version}.")
     print(f"Test kit matches framework {version} and {count} runtime dependencies.")
     if args.self_test:
         self_test(framework, testkit, libraries)
+        demo_self_test(demo, paper_version)
 except (OSError, ValueError, ET.ParseError) as exc:
     parser.exit(1, f"check-testkit-version: {exc}\n")
 PYTHON
