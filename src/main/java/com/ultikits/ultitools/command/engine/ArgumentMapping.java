@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.command.engine;
 
+import com.ultikits.ultitools.exceptions.ErrorCode;
+
 import java.lang.reflect.Array;
 import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
@@ -20,7 +22,8 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
     static ArgumentMapping of(Class<?> type, boolean greedy, NativeArgumentTypes nativeTypes) {
         if (greedy) {
             if (!type.isArray() && !type.equals(String.class)) {
-                throw new CommandCompilationException("greedy parameter type must be String or an array");
+                throw new CommandCompilationException(ErrorCode.COMMAND_GREEDY_TYPE_INVALID,
+                        "Java type " + type.getName() + ": greedy parameter type must be String or an array");
             }
             if (type.isArray()) single(type.getComponentType(), nativeTypes);
             return new ArgumentMapping(type, true, StringArgumentType.greedyString(), nativeTypes);

@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.command.engine;
 
+import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.ErrorCode.*;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -51,7 +54,8 @@ class CommandBindingsTest {
         bindings.onCommands(new RecordingCommands());
         bindings.unbind(owner);
         bindings.bind(owner, "module", owner, command("probe", "two", 2));
-        assertThat(warnings).containsExactly("Command /probe from module was registered after start-up; it becomes available after /minecraft:reload or a restart.");
+        assertThat(warnings).singleElement().satisfies(message -> assertDiagnostic(message, COMMAND_REGISTRATION_DEFERRED,
+                "/probe", "module", Object.class.getName(), "after start-up", "next Paper command lifecycle"));
         RecordingCommands reload = new RecordingCommands();
         bindings.onCommands(reload);
         assertThat(reload.getDispatcher().execute("probe ping", mock(CommandSourceStack.class))).isEqualTo(2);
@@ -69,7 +73,8 @@ class CommandBindingsTest {
         RecordingCommands commands = new RecordingCommands();
         bindings.onCommands(commands);
         assertThat(commands.getDispatcher().execute("probe ping", mock(CommandSourceStack.class))).isEqualTo(1);
-        assertThat(messages).anyMatch(s -> s.contains("first") && s.contains("second") && s.contains("java.lang.Object"));
+        assertThat(messages).singleElement().satisfies(message -> assertDiagnostic(message, COMMAND_LABEL_ALREADY_OWNED,
+                "/probe", "first", "second", Object.class.getName(), "rejected"));
     }
 
     @Test void ownershipConflictsCoverPrimaryAgainstAliasAliasAgainstPrimaryAndAliasAgainstAlias() {
@@ -106,6 +111,26 @@ class CommandBindingsTest {
         assertThat(bindings.find("probe")).isNotNull();
         bindings.clear();
         assertThat(reload.getDispatcher().getRoot().getChild("probe").canUse(mock(CommandSourceStack.class))).isFalse();
+    }
+
+    @Test void paperRefusalWarnsForOnlyTheUnregisteredLabel() {
+        var logger = Logger.getAnonymousLogger();
+        var messages = capture(logger);
+        var bindings = new CommandBindings(logger, () -> {});
+        Object owner = new Object();
+        var command = command("probe", "same", 1);
+        bindings.bind(owner, "fixture", owner, new CompiledCommand("probe", List.of("occupied"),
+                command.description(), command.tree(), command.signature()));
+        var registrar = mock(io.papermc.paper.command.brigadier.Commands.class);
+        org.mockito.Mockito.when(registrar.register(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("test"), org.mockito.ArgumentMatchers.eq(List.of("occupied"))))
+                .thenReturn(java.util.Set.of("probe"));
+
+        bindings.onCommands(registrar);
+
+        assertThat(messages).singleElement().satisfies(message -> assertDiagnostic(message,
+                COMMAND_LABEL_OCCUPIED_IN_PAPER, "/occupied", "fixture", Object.class.getName(), "not registered by Paper"));
+        assertThat(bindings.find("probe")).isNotNull();
     }
 
     static CompiledCommand command(String name, String signature, int result) {

@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.command.engine;
 
+import static com.ultikits.ultitools.exceptions.ErrorCode.COMMAND_REGISTRATION_DEFERRED;
+import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -51,7 +53,8 @@ class LateCommandRegistrationTest {
             container.registerSingleton("late", new Raw("late"));
             // This is a real registration call after the event, not a configuration reload.
             manager.registerAll(module);
-            assertThat(messages).containsExactly("Command /late from module was registered after start-up; it becomes available after /minecraft:reload or a restart.");
+            assertThat(messages).singleElement().satisfies(message -> assertDiagnostic(message,
+                    COMMAND_REGISTRATION_DEFERRED, "/late", "module", Raw.class.getName(), "after start-up"));
             assertThat(firstEvent.getDispatcher().execute("initial ping", source)).isEqualTo(13);
             assertThatThrownBy(() -> firstEvent.getDispatcher().execute("late ping", source))
                     .isInstanceOf(CommandSyntaxException.class);
