@@ -11,7 +11,10 @@ public interface ModuleBootstrapContext {
     /** @return the name declared by this module, or its JAR filename if no name was declared */
     String moduleName();
 
-    /** @return the absolute, normalized path of this module's JAR */
+    /**
+     * @return the absolute, normalized path of this module's JAR, or its code root directory
+     *         when a test boot supplies the module as a class-directory source
+     */
     Path moduleJar();
 
     /** @return this module's early-start JUL logger, forwarded to Paper's bootstrap logger */

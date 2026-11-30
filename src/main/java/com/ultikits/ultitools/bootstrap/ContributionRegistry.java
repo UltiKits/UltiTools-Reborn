@@ -18,7 +18,7 @@ import com.ultikits.ultitools.utils.ModuleContentKind;
 
 import io.papermc.paper.registry.RegistryKey;
 
-/** This start's sealed declarations, in module JAR order. */
+/** Sealed declarations in module JAR order, then explicit test sources in input order. */
 final class ContributionRegistry {
     private final ModuleJarAdmission admission;
     private final Logger logger;
