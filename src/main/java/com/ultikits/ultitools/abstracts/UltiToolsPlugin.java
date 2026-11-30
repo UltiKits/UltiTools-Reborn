@@ -46,6 +46,7 @@ import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.Configurable;
@@ -574,12 +575,14 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     public <T extends AbstractConfigEntity> void saveConfig(String path, Class<T> configType) throws IOException {
         AbstractConfigEntity entity = getConfigManager().getConfigEntity(this, path, AbstractConfigEntity.class);
         if (entity == null) {
-            throw new IllegalStateException("No configuration entity is registered for path '" + path
-                    + "' in module '" + getPluginName() + "'. Register the configuration entity before saving it.");
+            throw new IllegalStateException(new Diagnostic(ErrorCode.CONFIG_ENTITY_PATH_UNREGISTERED,
+                    "No configuration entity is registered for path '" + path + "' in module '" + getPluginName()
+                            + "' (attempted save)").render());
         }
         if (!configType.isInstance(entity)) {
-            throw new ClassCastException("Wrong configuration entity type for path '" + path + "' in module '"
-                    + getPluginName() + "': expected " + configType.getName() + " but found " + entity.getClass().getName());
+            throw new ClassCastException(new Diagnostic(ErrorCode.CONFIG_ENTITY_TYPE_MISMATCH,
+                    "Wrong configuration entity type for path '" + path + "' in module '" + getPluginName()
+                            + "': expected " + configType.getName() + " but found " + entity.getClass().getName()).render());
         }
         entity.save();
     }

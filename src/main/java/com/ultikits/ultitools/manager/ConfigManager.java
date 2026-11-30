@@ -10,6 +10,7 @@ import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
@@ -44,15 +45,17 @@ public class ConfigManager {
     @org.jetbrains.annotations.ApiStatus.Internal
     public static boolean permitsConfigThread(UltiToolsPlugin plugin, String operation) {
         if (org.bukkit.Bukkit.getServer() == null || org.bukkit.Bukkit.isPrimaryThread()) { return true; }
-        org.bukkit.Bukkit.getLogger().log(Level.WARNING, "Configuration " + operation + " for module "
-                + (plugin == null ? "<uninitialized>" : plugin.getPluginName()) + " called off the server thread ("
-                + Thread.currentThread().getName() + "); operation refused");
+        org.bukkit.Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
+                "Configuration " + operation + " for module '"
+                        + (plugin == null ? "<uninitialized>" : plugin.getPluginName()) + "' called off the server thread ("
+                        + Thread.currentThread().getName() + "); operation refused").render());
         return false;
     }
 
     private static void requireConfigThread(UltiToolsPlugin plugin, String operation) {
         if (!permitsConfigThread(plugin, operation)) {
-            throw new IllegalStateException("Configuration " + operation + " requires the server thread");
+            throw new IllegalStateException(new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
+                    "Configuration " + operation + " requires the server thread").render());
         }
     }
 
@@ -571,9 +574,10 @@ public class ConfigManager {
                     UltiToolsPlugin owner = config.getUltiToolsPlugin();
                     File file = new File(owner.getResourceFolderPath(), config.getConfigFilePath());
                     // Values are deliberately omitted: any key may hold a credential.
-                    UltiTools.getInstance().getLogger().log(Level.WARNING, "Configuration file " + file.getAbsolutePath()
-                            + " holds module " + owner.getPluginName() + " changes that were never saved; they are not"
-                            + " written and are dropped as the module is unloaded: " + String.join(", ", keys));
+                    UltiTools.getInstance().getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_UNSAVED_CHANGES_DROPPED,
+                            "Configuration file '" + file.getAbsolutePath() + "' holds module '" + owner.getPluginName()
+                                    + "' changes that were never saved; they are not written and are dropped as the"
+                                    + " module is unloaded: " + String.join(", ", keys)).render());
                 }
             } catch (RuntimeException e) {
                 UltiTools.getInstance().getLogger().log(Level.WARNING,
@@ -758,7 +762,7 @@ public class ConfigManager {
      * @since 6.2.5
      */
     public final void loadFromJson(String configFilePath, String json) throws IOException {
-        requireConfigThread(null, "loadFromJson");
+        requireConfigThread(null, "loadFromJson for file '" + configFilePath + "'");
         if (configFilePath == null || configFilePath.trim().isEmpty()) {
             throw new IOException("Config file path is required");
         }
@@ -780,10 +784,12 @@ public class ConfigManager {
             }
         }
         if (matches.isEmpty()) {
-            throw new IOException("No registered config matches path: " + configFilePath);
+            throw new IOException(new Diagnostic(ErrorCode.CONFIG_ENTITY_PATH_UNREGISTERED,
+                    "No registered config matches path '" + configFilePath + "'").render());
         }
         if (matches.size() > 1) {
-            throw new IOException("Config path is ambiguous across plugins: " + configFilePath);
+            throw new IOException(new Diagnostic(ErrorCode.CONFIG_ENTITY_PATH_AMBIGUOUS,
+                    "Config path '" + configFilePath + "' is ambiguous across plugins").render());
         }
         matches.get(0).updateProperties(properties);
     }
