@@ -1,4 +1,4 @@
-package com.ultikits.ultitools.testkit.internal;
+package fixture.splitlayout;
 
 import static com.ultikits.ultitools.testkit.UltiToolsTestAssertions.assertExternalPluginConnected;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -10,12 +10,11 @@ import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import fixture.external.ExternalFixturePlugin;
-import fixture.inprocess.FixtureModule;
-import fixture.inprocess.GreetingService;
 
-@UltiToolsTest(value = FixtureModule.class, externalPlugins = ExternalFixturePlugin.class)
+// The two projects must have distinct code sources for entity ownership.
+@UltiToolsTest(value = SplitLayoutModule.class, externalPlugins = ExternalFixturePlugin.class)
 class MixedPluginsInProcessTest {
-    @Autowired private GreetingService service;
+    @Autowired private SplitLayoutModule.GreetingService service;
 
     @Test
     void loadsBothProjectKinds(ServerMock server) {

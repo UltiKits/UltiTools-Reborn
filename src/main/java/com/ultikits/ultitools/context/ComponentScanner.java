@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.JarURLConnection;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
@@ -31,6 +33,7 @@ import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Component scanner to find and register components.
@@ -76,6 +79,17 @@ public class ComponentScanner {
      * @param basePackages packages to scan
      */
     public void scanPackages(String... basePackages) {
+        scanPackages(null, basePackages);
+    }
+
+    /** Scan the entry point's defining directory, not the loader's first package resource. */
+    public void scanClassDirectory(Path root, ClassLoader owner, String... basePackages) {
+        scanPackages(new ClassDirectory(root, owner), basePackages);
+    }
+
+    private record ClassDirectory(Path root, ClassLoader loader) {}
+
+    private void scanPackages(@Nullable ClassDirectory source, String... basePackages) {
         List<Class<?>> configurationClasses = new ArrayList<>();
         // The package each configuration class was discovered in, by index: its diagnostics name.
         List<String> configurationPackages = new ArrayList<>();
@@ -83,7 +97,7 @@ public class ComponentScanner {
         try {
             for (String basePackage : basePackages) {
                 discovered.add(basePackage);
-                discoverPackage(basePackage, configurationClasses);
+                discoverPackage(basePackage, configurationClasses, source);
                 while (configurationPackages.size() < configurationClasses.size()) {
                     configurationPackages.add(basePackage);
                 }
@@ -116,9 +130,14 @@ public class ComponentScanner {
      *
      * @param basePackage          package to scan
      * @param configurationClasses collects the configuration classes found, in discovery order
+     * @param source the defining directory, or null to retain class-loader resource lookup
      */
-    private void discoverPackage(String basePackage, List<Class<?>> configurationClasses) {
+    private void discoverPackage(String basePackage, List<Class<?>> configurationClasses, @Nullable ClassDirectory source) {
         try {
+            if (source != null) {
+                discoverDirectoryPackage(basePackage, configurationClasses, source);
+                return;
+            }
             ClassLoader classLoader = container.getClassLoader() != null ?
                 container.getClassLoader() : UltiTools.getJavaPluginClassLoader();
 
@@ -154,6 +173,28 @@ public class ComponentScanner {
         }
         // The D-19 summary for this package is emitted by scanPackages, after the assembly phase,
         // so a configuration class skipped there is counted in the same one summary.
+    }
+
+    private void discoverDirectoryPackage(String basePackage, List<Class<?>> configurationClasses,
+            ClassDirectory source) throws IOException {
+        Path directory = source.root().resolve(basePackage.replace('.', '/')).normalize();
+        if (!directory.startsWith(source.root()) || !Files.isDirectory(directory)) {
+            return;
+        }
+        try (var classNames = CodeSourceLocations.classNamesInDirectory(source.root(), directory)) {
+            classNames.forEachOrdered(className -> {
+                try {
+                    Class<?> clazz = source.loader().loadClass(className);
+                    // A same-named class may have been defined by an earlier class-path root.
+                    if (source.root().equals(CodeSourceLocations.directoryOf(clazz))) {
+                        processClass(clazz, configurationClasses);
+                    }
+                } catch (ClassNotFoundException | LinkageError e) {
+                    ModuleScanDiagnostics.recordSkippedClass(basePackage, className, e);
+                    logSkippedClass(basePackage, className, e);
+                }
+            });
+        }
     }
 
     /**
