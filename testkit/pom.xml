@@ -244,24 +244,33 @@
                         <configuration>
                             <skip>${maven.test.skip}</skip>
                             <target>
-                                <!-- Compile the module separately; never put fixture classes in the kit JAR. -->
-                                <property name="fixture" location="${project.basedir}/src/test/fixtures/split-layout"/>
-                                <property name="fixture.classes" location="${project.build.directory}/split-layout/classes"/>
-                                <mkdir dir="${fixture.classes}"/>
-                                <javac srcdir="${fixture}/src/main/java" destdir="${fixture.classes}"
-                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
-                                       debug="true" includeantruntime="false" classpathref="maven.test.classpath"/>
-                                <copy todir="${fixture.classes}">
-                                    <fileset dir="${fixture}/src/main/resources"/>
-                                </copy>
-                                <javac srcdir="${fixture}/src/test/java" destdir="${project.build.testOutputDirectory}"
-                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
-                                       debug="true" includeantruntime="false">
-                                    <classpath>
-                                        <path refid="maven.test.classpath"/>
-                                        <pathelement location="${fixture.classes}"/>
-                                    </classpath>
-                                </javac>
+                                <!-- Keep each plugin's classes separate from the tests and out of the kit JAR. -->
+                                <macrodef name="compile-split-fixture">
+                                    <attribute name="name"/>
+                                    <sequential>
+                                        <local name="fixture"/>
+                                        <local name="fixture.classes"/>
+                                        <property name="fixture" location="src/test/fixtures/@{name}"/>
+                                        <property name="fixture.classes" location="${project.build.directory}/@{name}/classes"/>
+                                        <mkdir dir="${fixture.classes}"/>
+                                        <javac srcdir="${fixture}/src/main/java" destdir="${fixture.classes}"
+                                               release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                               debug="true" includeantruntime="false" classpathref="maven.test.classpath"/>
+                                        <copy todir="${fixture.classes}">
+                                            <fileset dir="${fixture}/src/main/resources"/>
+                                        </copy>
+                                        <javac srcdir="${fixture}/src/test/java" destdir="${project.build.testOutputDirectory}"
+                                               release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                               debug="true" includeantruntime="false">
+                                            <classpath>
+                                                <path refid="maven.test.classpath"/>
+                                                <pathelement location="${fixture.classes}"/>
+                                            </classpath>
+                                        </javac>
+                                    </sequential>
+                                </macrodef>
+                                <compile-split-fixture name="split-layout"/>
+                                <compile-split-fixture name="split-layout-external"/>
                             </target>
                         </configuration>
                     </execution>
@@ -274,6 +283,7 @@
                 <configuration>
                     <additionalClasspathElements>
                         <additionalClasspathElement>${project.build.directory}/split-layout/classes</additionalClasspathElement>
+                        <additionalClasspathElement>${project.build.directory}/split-layout-external/classes</additionalClasspathElement>
                     </additionalClasspathElements>
                     <systemPropertyVariables>
                         <externalPluginFixtures>${externalPluginFixtures}</externalPluginFixtures>

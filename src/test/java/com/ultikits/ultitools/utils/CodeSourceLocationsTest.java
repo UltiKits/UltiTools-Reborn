@@ -35,6 +35,7 @@ class CodeSourceLocationsTest {
                 .getLoaded();
 
         assertThat(generated.getProtectionDomain().getCodeSource()).isNull();
+        assertThat(CodeSourceLocations.findLocatedClass(generated)).isSameAs(PluginClass.class);
         assertThat(CodeSourceLocations.findOnSuperclassChain(generated))
                 .isEqualTo(PluginClass.class.getProtectionDomain().getCodeSource().getLocation());
     }
