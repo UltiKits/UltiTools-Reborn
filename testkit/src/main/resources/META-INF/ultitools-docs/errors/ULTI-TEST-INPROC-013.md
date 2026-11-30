@@ -2,10 +2,14 @@
 
 ## What happened
 
-`TestTime.advanceTicksFor(...)` was asked to advance a literal `async = true`
-`@Scheduled` method. Paper measures these delays and periods in wall-clock
+`TestTime.advanceTicksFor(ticks, annotation)` or
+`TestTime.advanceTicksAndAwait(ticks, annotation, completion, timeout)` was asked
+to advance a literal `async = true` `@Scheduled` method. Paper measures these delays and periods in wall-clock
 time. MockBukkit can approximate those delays with ticks, but that does not
-verify the same timing contract. No ticks were advanced.
+verify the same timing contract. The schedule-aware helper did not advance any
+ticks. The raw helpers (`advanceTicks`, `advance` and `advanceTicksAndAwait`
+without an annotation) do not check the schedule and cannot verify wall-clock
+timing.
 
 ## How to fix
 

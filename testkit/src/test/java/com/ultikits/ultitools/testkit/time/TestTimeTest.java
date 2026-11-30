@@ -69,6 +69,33 @@ class TestTimeTest {
         assertThat(server.getScheduler().getCurrentTick()).isEqualTo(start);
     }
 
+    @Test
+    void scheduleAwareAwaitRejectsWallClockScheduleBeforeChangingTicks(ServerMock server) throws NoSuchMethodException {
+        var time = new TestTime(server);
+        Scheduled schedule = getClass().getDeclaredMethod("wallClockOnly").getAnnotation(Scheduled.class);
+        var completion = CompletableFuture.completedFuture(null);
+        long start = server.getScheduler().getCurrentTick();
+        assertThatThrownBy(() -> time.advanceTicksAndAwait(20, schedule, completion, Duration.ofSeconds(5)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("[ULTI-TEST-INPROC-013] What happened:")
+                .hasMessageContaining("wall-clock")
+                .hasMessageContaining("How to fix:")
+                .hasMessageContaining("Where to read: META-INF/ultitools-docs/errors/ULTI-TEST-INPROC-013.md");
+        assertThat(server.getScheduler().getCurrentTick()).isEqualTo(start);
+    }
+
+    @Test
+    void rejectsAnAlreadyCompletedSignalBeforeChangingTicks(ServerMock server) {
+        var time = new TestTime(server);
+        var completion = CompletableFuture.completedFuture(null);
+        long start = server.getScheduler().getCurrentTick();
+        assertThatThrownBy(() -> time.advanceTicksAndAwait(2, completion, Duration.ofSeconds(5)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("already complete")
+                .hasMessageContaining("fresh signal");
+        assertThat(server.getScheduler().getCurrentTick()).isEqualTo(start);
+    }
+
     @Scheduled(delay = 20, period = 20, async = true)
     void wallClockOnly() {
         // Supplies the annotation to the test; the method is never registered or invoked.
