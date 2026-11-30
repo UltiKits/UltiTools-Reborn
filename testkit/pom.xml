@@ -38,6 +38,7 @@
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <additionalServerFixtures>${project.build.directory}/additional-server-fixtures</additionalServerFixtures>
         <externalPluginFixtures>${project.build.directory}/external-plugin-fixtures</externalPluginFixtures>
     </properties>
 
@@ -197,19 +198,36 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- Package only the external plugin classes and one root descriptor per test JAR. -->
+            <!-- Package isolated test fixtures; none is included in the published test kit. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-antrun-plugin</artifactId>
                 <version>3.2.0</version>
                 <executions>
                     <execution>
-                        <id>package-external-plugin-fixtures</id>
+                        <id>package-server-fixtures</id>
                         <phase>process-test-classes</phase>
                         <goals><goal>run</goal></goals>
                         <configuration>
                             <skip>${maven.test.skip}</skip>
                             <target>
+                                <mkdir dir="${additionalServerFixtures}"/>
+                                <jar destfile="${additionalServerFixtures}/module-a.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/modulea/*.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/module-a" includes="plugin.yml"/>
+                                </jar>
+                                <jar destfile="${additionalServerFixtures}/module-b.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/moduleb/*.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/module-b" includes="plugin.yml,META-INF/**"/>
+                                </jar>
+                                <jar destfile="${additionalServerFixtures}/plain.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/plugin/PlainFixturePlugin.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/plain" includes="plugin.yml"/>
+                                </jar>
+                                <jar destfile="${additionalServerFixtures}/dependent.jar">
+                                    <fileset dir="${project.build.testOutputDirectory}" includes="example/alsoinstall/plugin/DependentFixturePlugin.class"/>
+                                    <fileset dir="src/test/resources/additional-server-fixtures/dependent" includes="plugin.yml"/>
+                                </jar>
                                 <mkdir dir="${externalPluginFixtures}"/>
                                 <jar destfile="${externalPluginFixtures}/bukkit.jar">
                                     <fileset dir="${project.build.testOutputDirectory}" includes="example/externalplugin/*.class"/>
@@ -244,14 +262,12 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
                 <version>3.6.1</version>
-                <configuration>
-                    <includes><include>**/ExternalPluginServerIT.java</include></includes>
-                </configuration>
                 <executions>
                     <execution>
                         <id>bukkit-external-plugin</id>
                         <goals><goal>integration-test</goal><goal>verify</goal></goals>
                         <configuration>
+                            <includes><include>**/ExternalPluginServerIT.java</include></includes>
                             <reportsDirectory>${project.build.directory}/failsafe-reports/bukkit</reportsDirectory>
                             <summaryFile>${project.build.directory}/failsafe-reports/bukkit/failsafe-summary.xml</summaryFile>
                             <systemPropertyVariables>
@@ -263,10 +279,38 @@
                         <id>paper-external-plugin</id>
                         <goals><goal>integration-test</goal><goal>verify</goal></goals>
                         <configuration>
+                            <includes><include>**/ExternalPluginServerIT.java</include></includes>
                             <reportsDirectory>${project.build.directory}/failsafe-reports/paper</reportsDirectory>
                             <summaryFile>${project.build.directory}/failsafe-reports/paper/failsafe-summary.xml</summaryFile>
                             <systemPropertyVariables>
                                 <ultitools.test.moduleJar>${externalPluginFixtures}/paper.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>also-install-module</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/ModuleAServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/also-install-module</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/also-install-module/failsafe-summary.xml</summaryFile>
+                            <additionalClasspathElements>
+                                <additionalClasspathElement>${additionalServerFixtures}/module-b.jar</additionalClasspathElement>
+                            </additionalClasspathElements>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${additionalServerFixtures}/module-a.jar</ultitools.test.moduleJar>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>also-install-plugin</id>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <includes><include>**/AdditionalPluginServerIT.java</include></includes>
+                            <reportsDirectory>${project.build.directory}/failsafe-reports/also-install-plugin</reportsDirectory>
+                            <summaryFile>${project.build.directory}/failsafe-reports/also-install-plugin/failsafe-summary.xml</summaryFile>
+                            <systemPropertyVariables>
+                                <ultitools.test.moduleJar>${additionalServerFixtures}/dependent.jar</ultitools.test.moduleJar>
                             </systemPropertyVariables>
                         </configuration>
                     </execution>

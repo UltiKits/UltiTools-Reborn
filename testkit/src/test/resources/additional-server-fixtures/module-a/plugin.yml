@@ -1,0 +1,4 @@
+name: AlsoInstallModuleA
+main: example.alsoinstall.modulea.AlsoInstallModuleA
+version: '1.0'
+api-version: 700

@@ -1,0 +1,52 @@
+# Real-server tests
+
+Use `@UltiToolsServerTest` on a Maven Failsafe test class to start a headless Paper server with the
+resolved UltiTools-API JAR and your packaged project. Request `RealServer` as a test method parameter.
+Real-server tests are skipped until you explicitly accept the [Mojang EULA](https://aka.ms/MinecraftEULA).
+
+## alsoInstall
+
+Use `alsoInstall` to stage additional runtime JARs in the same test server. It accepts two forms:
+
+- **Maven coordinate:** `groupId:artifactId` (no version). Declare the artifact with `test` or `provided`
+  scope. Exactly one JAR on the test classpath must contain
+  `META-INF/maven/<groupId>/<artifactId>/pom.properties`, with dots in the group ID kept literally.
+  The kit does not download JARs or infer versions from filenames. Use a path if the artifact lacks
+  this Maven metadata or several JARs match.
+- **JAR path:** a value containing a path separator or ending in `.jar` is treated as a file path.
+  Relative paths are based on the Maven project directory, not the temporary server directory.
+
+For a module that uses `@PluginDependency(depends = "ExampleSharedModule")` and declares the dependency
+under `example.tools:shared-module` in Maven:
+
+```java
+@UltiToolsServerTest(alsoInstall = "example.tools:shared-module")
+class MyModuleIT {
+    @Test
+    void moduleLoads(RealServer server) {
+        server.assertModuleLoaded("ExampleSharedModule");
+        server.assertModuleLoaded("MyModule");
+    }
+}
+```
+
+For an external `JavaPlugin` with `depend: [UltiTools, ExampleHelper]` in its `plugin.yml`, where the
+helper JAR is not available from a Maven repository:
+
+```java
+@UltiToolsServerTest(projectKind = UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN,
+                    alsoInstall = "test-libs/example-helper.jar")
+class MyExternalPluginIT {
+    @Test
+    void pluginConnects(RealServer server) {
+        server.assertExternalPluginConnected();
+    }
+}
+```
+
+A root `plugin.yml` with a module API level that meets the framework's admission floor and a non-blank
+`name` and `main` sends the JAR to `plugins/UltiTools/plugins/`. Other identified Bukkit or Paper plugins
+(with a root `plugin.yml` or `paper-plugin.yml`) go to `plugins/`. The kit does not validate runtime
+compatibility or control load order. Keep the required dependency declarations in your own project:
+UltiTools orders module dependencies, and Paper orders plugin dependencies. Only the listed JARs are added;
+the project and framework JARs are already installed.

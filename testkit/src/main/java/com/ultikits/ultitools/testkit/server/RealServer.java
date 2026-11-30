@@ -48,6 +48,7 @@ public final class RealServer {
             Files.copy(artifacts.framework(), plugins.resolve("UltiTools-API.jar"));
             artifacts.stageProject(plugins);
             ProbeJar.write(plugins);
+            artifacts.stageAdditional(plugins);
             // Only write a new file in the isolated test directory. Never change an existing configuration.
             Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
         } catch (IOException failure) {

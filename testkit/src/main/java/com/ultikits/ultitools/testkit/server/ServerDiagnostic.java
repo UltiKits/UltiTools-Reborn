@@ -22,7 +22,12 @@ enum ServerDiagnostic {
     PROBE("016", "Check console.log for probe loading or protocol errors, and ensure Paper is still running and responsive."),
     CONSOLE_COMMAND("017", "Check the command label, arguments and sender requirements; inspect console.log for details."),
     EXTERNAL_DEPENDENCY("018", "Declare depend: [UltiTools] in plugin.yml, or a required dependencies.server.UltiTools entry in paper-plugin.yml."),
-    EXTERNAL_NOT_CONNECTED("019", "Check console.log for enable or connection failures. Call UltiToolsAPI.connect(this) in onEnable().");
+    EXTERNAL_NOT_CONNECTED("019", "Check console.log for enable or connection failures. Call UltiToolsAPI.connect(this) in onEnable()."),
+    ADDITIONAL_NOT_FOUND("020", "Declare a test or provided dependency and use groupId:artifactId, or point to an existing project-relative JAR."),
+    ADDITIONAL_AMBIGUOUS("021", "Keep exactly one matching JAR on the test classpath, or select the exact JAR with a path."),
+    ADDITIONAL_DESCRIPTOR("022", "Use a built module or plugin JAR with a valid root plugin.yml or paper-plugin.yml."),
+    ADDITIONAL_ALREADY_STAGED("023", "Remove the project or UltiTools-API JAR from alsoInstall; both are installed automatically."),
+    ADDITIONAL_DUPLICATE("024", "List each additional JAR only once, whether by coordinate or by path.");
 
     private final String code;
     private final String fix;

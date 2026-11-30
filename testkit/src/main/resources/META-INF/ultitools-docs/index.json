@@ -21,6 +21,12 @@
     "errors/ULTI-TEST-SERVER-017.md",
     "errors/ULTI-TEST-SERVER-018.md",
     "errors/ULTI-TEST-SERVER-019.md",
+    "errors/ULTI-TEST-SERVER-020.md",
+    "errors/ULTI-TEST-SERVER-021.md",
+    "errors/ULTI-TEST-SERVER-022.md",
+    "errors/ULTI-TEST-SERVER-023.md",
+    "errors/ULTI-TEST-SERVER-024.md",
+    "server-tests.md",
     "index.json"
   ]
 }
