@@ -38,13 +38,15 @@ Use `mvn test` to run only the in-process tests.
 
 On Paper, the test checks that UltiTools loads `UltiToolsDemo`, registers
 `ultidemo`, lists the module in `ul list`, and returns the command help from
-`ul help`, with no unexpected server errors. It does not log in as a player or
-run the player-only greeting handler, and it does not test a standalone Paper
-plugin that connects to UltiTools.
+`ul help`. The final `assertNoErrors()` runs before shutdown; later errors are
+not checked. This real-server test does not exercise storage or the scheduled task.
+It does not log in as a player, run the player-only greeting handler, or test a
+standalone Paper plugin that connects to UltiTools.
 
-When a server test fails, the message can include lines from the server log,
-including that server's UltiTools UUID, so check or mask them before publishing
-build logs.
+For both in-process and real-server tests, review the logs and the `target`
+directory before publishing either, even when the tests pass. Output from modules,
+other plugins, or the server is not masked by the test kit or by this project.
+This applies to external plugin authors using the test kit as well as module authors.
 
 On a real server, UltiTools loads the built module JAR from
 `plugins/UltiTools/plugins/`; this JAR is not a standalone Paper plugin.

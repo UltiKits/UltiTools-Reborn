@@ -376,6 +376,9 @@ jobs:
 
     - name: Cache verified Paper distribution
       # Runtime libraries are downloaded again in each fresh server directory.
+      # bundle/ is not cached: each run prepares the Paper bundle again.
+      # PaperDownload replaces damaged entries for this run. On an exact hit GitHub
+      # keeps the damaged cache until its key changes or the entry is deleted.
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -406,14 +409,12 @@ jobs:
       env:
         ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
       run: |
-        set -o pipefail
         version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
-        set +e
+        token=$(python3 -I -c 'from secrets import token_hex; print(token_hex(16))')
+        trap 'printf "\n::%s::\n" "$token"' EXIT
+        printf '::stop-commands::%s\n' "$token"
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/demo-module/pom.xml verify \
-          -Dultitools.version="$version" -Dultitools.test.failOnSkip=true 2>&1 | python3 -I .github/scripts/mask_demo_log.py
-        status=("${PIPESTATUS[@]}")
-        if (( status[0] != 0 )); then exit "${status[0]}"; fi
-        exit "${status[1]}"
+          -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
 
     - name: Check the real-server test passed and print startup/shutdown milliseconds
       run: python3 -I .github/scripts/check_demo_server.py ran
