@@ -4,6 +4,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -17,6 +18,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Component;
 import com.ultikits.ultitools.annotations.ComponentScan;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
@@ -26,6 +28,7 @@ import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.aop.AopEligibility;
 import com.ultikits.ultitools.aop.ProxyFactory;
+import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -33,6 +36,7 @@ import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Simple dependency injection container to replace Spring ApplicationContext.
@@ -86,6 +90,8 @@ public class SimpleContainer {
     // same class -- is reused rather than constructed again, and its @Bean methods run once.
     // Guarded by this container's monitor.
     private final Set<Object> assembledConfigurations = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    // Test-owned objects remain visible to dependency lookup, never to managed lifecycle work.
+    private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private SimpleContainer parent;
     private ClassLoader classLoader;
     private boolean isStarted = false;
@@ -233,7 +239,10 @@ public class SimpleContainer {
      *         {@code @Autowired} dependency on it cannot be resolved (D-08)
      */
     public void registerSingleton(String name, Object instance) {
-        refuseIfAopAnnotated(instance);
+        boolean standIn = isTestStandIn(instance);
+        if (!standIn) {
+            refuseIfAopAnnotated(instance);
+        }
 
         // 07-fix: the memo describes ONE binding for this name. Re-binding the name makes it
         // stale, and getBean's fast-path answers from it before consulting any map, so a
@@ -243,13 +252,17 @@ public class SimpleContainer {
         unresolvableBeans.remove(name);
 
         Object bean = instance;
-        for (BeanPostProcessor processor : beanPostProcessors) {
-            bean = processor.postProcessBeforeInitialization(bean, name);
-        }
-        getAutowireCapableBeanFactory().autowireBean(bean);
-        invokePostConstructMethods(bean);
-        for (BeanPostProcessor processor : beanPostProcessors) {
-            bean = processor.postProcessAfterInitialization(bean, name);
+        // A @Bean factory can return a stand-in already bound to another name. It remains
+        // test-owned even when registered via the ordinary singleton path.
+        if (!standIn) {
+            for (BeanPostProcessor processor : beanPostProcessors) {
+                bean = processor.postProcessBeforeInitialization(bean, name);
+            }
+            getAutowireCapableBeanFactory().autowireBean(bean);
+            invokePostConstructMethods(bean);
+            for (BeanPostProcessor processor : beanPostProcessors) {
+                bean = processor.postProcessAfterInitialization(bean, name);
+            }
         }
 
         addSingleton(name, bean);
@@ -328,6 +341,35 @@ public class SimpleContainer {
      */
     public <T> void registerType(Class<T> type, T instance) {
         typeMappings.put(type, instance);
+    }
+
+    /** Checks for a pre-scan binding only when validating an in-process replacement. */
+    boolean hasBindingBeforeTestScan(Class<?> type, List<String> names) {
+        return typeMappings.containsKey(type) || typeSuppliers.containsKey(type)
+                || names.stream().anyMatch(name -> singletons.containsKey(name) || suppliers.containsKey(name));
+    }
+
+    /**
+     * Installs a validated, prebuilt stand-in before the in-process scan can create any beans.
+     * Only the test scanner calls this; ordinary registration and lifecycle order are unchanged.
+     * The caller owns the stand-in's initialization and cleanup.
+     */
+    void installTestReplacement(Class<?> type, List<String> names, Object standIn) {
+        testStandIns.add(standIn);
+        for (String name : names) {
+            // Do not leave a concrete-class shortcut for the displaced class when the stand-in
+            // supplies only its requested interface. All aliases reference the same instance.
+            beanDefinitions.remove(name);
+            beanTypes.put(name, standIn.getClass());
+            addSingleton(name, standIn);
+        }
+        typeMappings.put(type, standIn);
+        invalidateResolvedTypeCache();
+    }
+
+    /** Whether this exact object is caller-owned and must be skipped by automatic registration. */
+    public boolean isTestStandIn(Object instance) {
+        return testStandIns.contains(instance);
     }
 
     /**
@@ -726,7 +768,7 @@ public class SimpleContainer {
     /**
      * Close the container.
      * <p>
-     * {@code @PreDestroy} runs once per singleton <em>instance</em>, not once per name: an object
+     * {@code @PreDestroy} runs once per managed singleton <em>instance</em>, not once per name: an object
      * bound under several names (a {@code @Bean(name = {primary, alias})} product, or any other
      * {@link #addSingleton} alias) is released once (C50).
      */
@@ -734,7 +776,7 @@ public class SimpleContainer {
         LOGGER.info("Closing container...");
         
         // Invoke @PreDestroy methods once on each distinct singleton instance (C50)
-        for (Object bean : distinctSingletonInstances()) {
+        for (Object bean : distinctManagedSingletonInstances()) {
             invokePreDestroyMethods(bean);
         }
         
@@ -742,6 +784,7 @@ public class SimpleContainer {
         singletonObjects.clear();
         earlySingletonObjects.clear();
         singletonFactories.clear();
+        testStandIns.clear();
         
         suppliers.clear();
         typeMappings.clear();
@@ -852,8 +895,9 @@ public class SimpleContainer {
     }
 
     /**
-     * Get all singleton bean instances registered in this container (not including parent),
-     * each distinct instance exactly once.
+     * Get this container's managed singleton instances (not including the parent), each once.
+     * Test stand-ins are caller-owned and omitted from this lifecycle and registration view,
+     * but remain available to dependency lookup.
      * <p>
      * Every per-instance consumer -- {@code @Scheduled} scheduling, {@code @PlayerCache}
      * registration, {@code @ModuleEventHandler} registration and their release -- iterates this
@@ -866,25 +910,25 @@ public class SimpleContainer {
      * The returned collection is a snapshot taken at the time of the call, in the iteration order
      * of the underlying name map.
      *
-     * @return unmodifiable collection holding each distinct singleton instance once
+     * @return unmodifiable collection holding each distinct managed singleton instance once
      */
     public java.util.Collection<Object> getSingletonValues() {
-        return java.util.Collections.unmodifiableCollection(distinctSingletonInstances());
+        return Collections.unmodifiableCollection(distinctManagedSingletonInstances());
     }
 
     /**
-     * Each distinct singleton instance in this container once, by reference identity -- the same
+     * Each distinct managed singleton instance in this container once, by reference identity -- the same
      * {@link IdentityHashMap} technique {@link #getOrderedBeansOfType(Class)} uses, and for the
      * same reason: a bean may override {@code equals()}, and only the same object reached through
      * two names may collapse (C50).
      *
      * @return a new list of distinct singleton instances
      */
-    private List<Object> distinctSingletonInstances() {
+    private List<Object> distinctManagedSingletonInstances() {
         Map<Object, Boolean> seenByIdentity = new IdentityHashMap<>();
         List<Object> distinct = new ArrayList<>();
         for (Object bean : singletonObjects.values()) {
-            if (seenByIdentity.put(bean, Boolean.TRUE) == null) {
+            if (!isTestStandIn(bean) && seenByIdentity.put(bean, Boolean.TRUE) == null) {
                 distinct.add(bean);
             }
         }
@@ -1589,8 +1633,25 @@ public class SimpleContainer {
      * @param basePackages packages to scan
      */
     public void scanComponents(String... basePackages) {
-        ComponentScanner scanner = new ComponentScanner(this);
-        scanner.scanPackages(basePackages);
+        scanComponents(null, basePackages);
+    }
+
+    /**
+     * Shared module scan for Paper and in-process boots. Replacements affect assembly only, not
+     * which source or packages the scanner discovers.
+     */
+    public void scanModuleComponents(Class<? extends UltiToolsPlugin> module, @Nullable BootstrapResult testBoot,
+                                     String... basePackages) {
+        var replacements = testBoot == null ? Map.<Class<?>, Object>of() : testBoot.testBeanReplacements(module);
+        if (basePackages.length == 0 && replacements.isEmpty()) {
+            return;
+        }
+        var plan = replacements.isEmpty() ? null : new TestBeanReplacements(this, module.getName(), replacements);
+        scanComponents(plan, basePackages);
+    }
+
+    private void scanComponents(@Nullable TestBeanReplacements replacements, String[] basePackages) {
+        new ComponentScanner(this, replacements).scanPackages(basePackages);
     }
 
     /**
