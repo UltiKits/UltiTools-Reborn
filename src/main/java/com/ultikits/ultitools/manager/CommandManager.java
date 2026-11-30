@@ -133,7 +133,7 @@ public class CommandManager {
         for (Class<?> type : new Class<?>[]{BaseCommandExecutor.class, BrigadierCommand.class}) {
             for (String name : context.getBeanNamesForType(type)) {
                 Object bean = context.getBean(name, Object.class);
-                if (bean == null || !handled.add(bean)) continue;
+                if (bean == null || context.isTestStandIn(bean) || !handled.add(bean)) continue;
                 if (bean instanceof BaseCommandExecutor executor) {
                     CmdExecutor annotation = annotation(executor);
                     if (annotation != null && !annotation.manualRegister()) registerExecutor(owner, ownerName, executor, module);
