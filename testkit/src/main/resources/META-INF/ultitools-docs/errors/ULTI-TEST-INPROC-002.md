@@ -10,4 +10,4 @@ Use an `ultitools-testkit` version on the major.minor line printed for `UltiTool
 
 ## Where to read
 
-See [In-process module testing](../testing/in-process.md).
+See [In-process testing](../testing/in-process.md).

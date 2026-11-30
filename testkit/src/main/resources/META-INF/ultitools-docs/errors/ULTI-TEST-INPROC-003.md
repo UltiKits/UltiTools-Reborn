@@ -11,4 +11,4 @@ In-process boot supports compiled class directories only. If a required module i
 
 ## Where to read
 
-See [In-process module testing](../testing/in-process.md).
+See [In-process testing](../testing/in-process.md).

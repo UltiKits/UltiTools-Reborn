@@ -6,6 +6,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
@@ -19,8 +20,8 @@ import com.ultikits.ultitools.testkit.internal.InProcessExtension;
 /**
  * Boots real UltiTools on one MockBukkit server per annotated Jupiter test class.
  * Use the framework's {@code @Autowired} on instance fields and request
- * {@code ServerMock} as a test or lifecycle method parameter. Register all modules
- * here: MockBukkit fires the Paper command registration event on its first command dispatch.
+ * {@code ServerMock} as a test or lifecycle method parameter. List all modules
+ * and external plugins here: MockBukkit fires the Paper command registration event on its first command dispatch.
  * Tests needing bootstrap content channels must use real Paper instead.
  */
 @ApiStatus.Experimental
@@ -32,8 +33,14 @@ import com.ultikits.ultitools.testkit.internal.InProcessExtension;
 @Execution(ExecutionMode.SAME_THREAD)
 public @interface UltiToolsTest {
 
-    /** @return class-path modules, in registration order; at least one is required */
+    /** @return class-path modules, in registration order */
     Class<? extends UltiToolsPlugin>[] value() default {};
+
+    /**
+     * @return ordinary plugin main classes, in enable order after UltiTools and the listed modules;
+     *         at least one module or external plugin must be listed
+     */
+    Class<? extends JavaPlugin>[] externalPlugins() default {};
 
     /** @return settings applied before the listed modules load, never to an existing server */
     ConfigOverride[] config() default {};

@@ -47,17 +47,25 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             return;
         }
         var modules = List.of(annotation.get().value());
-        if (modules.isEmpty()) {
-            throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest needs at least one module class.", null);
+        var externalPlugins = List.of(annotation.get().externalPlugins());
+        if (modules.isEmpty() && externalPlugins.isEmpty()) {
+            throw InProcessDiagnostic.CONFIGURATION.failure(
+                    "@UltiToolsTest needs at least one module or external plugin class.", null);
         }
         if (modules.stream().distinct().count() != modules.size()) {
             throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest must not list the same module class twice.", null);
+        }
+        if (externalPlugins.stream().distinct().count() != externalPlugins.size()) {
+            throw InProcessDiagnostic.CONFIGURATION.failure(
+                    "@UltiToolsTest must not list the same external plugin class twice.", null);
         }
         try {
             FrameworkBoot boot = FrameworkBoot.start(modules, List.of(annotation.get().config()));
             Session session = null;
             try {
-                session = new Session(boot, boot.register(modules));
+                var registeredModules = boot.register(modules);
+                boot.enableExternalPlugins(externalPlugins);
+                session = new Session(boot, registeredModules);
                 // PER_CLASS instances were constructed and post-processed before this callback.
                 context.getTestInstance().ifPresent(session::inject);
                 context.getStore(NAMESPACE).put(SESSION, session);

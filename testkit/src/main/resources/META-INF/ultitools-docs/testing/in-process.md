@@ -1,8 +1,8 @@
-# In-process module testing
+# In-process testing
 
 The experimental `ultitools-testkit` artifact runs real UltiTools on MockBukkit.
 Declare it in test scope and use it with UltiTools-API on the same major.minor line.
-This layer tests modules, not standalone Paper plugins that connect to UltiTools.
+Use it for UltiTools modules, ordinary Paper plugins that connect to UltiTools, or both.
 
 ```java
 import com.ultikits.ultitools.annotations.Autowired;
@@ -41,6 +41,43 @@ class MyModuleTest {
 - The test kit includes the registry mapping for its pinned MockBukkit and Paper
   versions. In Maven, declare `ultitools-testkit` before any direct MockBukkit
   dependency, or remove that dependency and use the one the kit brings.
+
+## External plugins
+
+List the main class of your ordinary `JavaPlugin` in `externalPlugins`. It must
+have a matching `plugin.yml` or `paper-plugin.yml` alongside its compiled classes.
+Declare `depend: [UltiTools]` in `plugin.yml`, or a required server dependency
+with `load: BEFORE` and classpath access in `paper-plugin.yml`. The kit starts
+UltiTools and then any listed modules before loading and enabling your plugin.
+Your plugin calls `UltiToolsAPI.connect(this)` in `onEnable()` and
+`UltiToolsAPI.disconnect(this)` in `onDisable()`; the kit does not connect it for you.
+
+```java
+import static com.ultikits.ultitools.testkit.UltiToolsTestAssertions.assertExternalPluginConnected;
+
+@UltiToolsTest(externalPlugins = MyPaperPlugin.class)
+class MyPaperPluginTest {
+    @Test void connects(ServerMock server) {
+        var plugin = (MyPaperPlugin) server.getPluginManager().getPlugin("MyPaperPlugin");
+        assertExternalPluginConnected(plugin);
+    }
+}
+```
+
+To test both project types, set `value` as well, for example
+`@UltiToolsTest(value = MyModule.class, externalPlugins = MyPaperPlugin.class)`.
+Field injection in the test still resolves beans from the listed modules only.
+The external plugin's data and configuration use its own `plugins/<name>/`
+folder in the temporary test server root, not an UltiTools module folder.
+
+In-process, UltiTools does not load the external plugin's bundled `messages/`
+catalogue or auto-scan its `@Table` entities. List entities explicitly with
+`UltiToolsAPI.connect(this, MyEntity.class)` and verify rendered message output
+with `@UltiToolsServerTest`. See [framework issue #1098](https://github.com/UltiKits/UltiTools-Reborn/issues/1098).
+
+MockBukkit's class-based loader requires a non-final plugin main class with a public
+no-argument constructor; use the real-server layer for a plugin that needs its
+packaged JAR, Paper loader or bootstrap behavior.
 
 ## Override a module setting
 
