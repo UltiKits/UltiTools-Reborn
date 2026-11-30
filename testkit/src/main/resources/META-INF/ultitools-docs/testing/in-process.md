@@ -79,6 +79,31 @@ MockBukkit's class-based loader requires a non-final plugin main class with a pu
 no-argument constructor; use the real-server layer for a plugin that needs its
 packaged JAR, Paper loader or bootstrap behavior.
 
+## Replace a module bean
+
+To test a module with a fixed clock, replace the dependency before the framework wires its consumers. The module must already declare a single scanned component or `@Bean` factory supplying `Clock`.
+
+```java
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+
+@UltiToolsTest(MyModule.class)
+class MyModuleTest {
+    @ConfigureTestBeans
+    static void configure(BeanOverrides b) {
+        b.replace(MyModule.class, Clock.class, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+    }
+}
+```
+
+The extension collects the static callbacks once per annotated test class. Commands and services in the named module receive the stand-in through normal injection. Each request is keyed by the exact module class and requested dependency type. A missing or ambiguous definition fails setup with [error 019](../errors/ULTI-TEST-INPROC-019.md), rather than picking by priority. Repeating the same key gives [error 020](../errors/ULTI-TEST-INPROC-020.md); a null or incompatible instance gives [error 021](../errors/ULTI-TEST-INPROC-021.md).
+
+The test owns the stand-in: the framework does not inject into it, proxy it, invoke lifecycle callbacks, or register it as a command, listener or scheduled task. Other modules keep their own bindings. Ordinary plugins listed in `externalPlugins` can use the test kit but not this module-only hook. The target must be listed in `@UltiToolsTest` ([error 022](../errors/ULTI-TEST-INPROC-022.md)).
+
 ## Override a module setting
 
 Set `config` on `@UltiToolsTest` to override individual settings before the module
@@ -104,14 +129,17 @@ class MyModuleTest {
 ```
 
 - List the target module in `@UltiToolsTest`. Use `file` for an existing key in
-  bundled YAML, or `entity` with a key declared by `@ConfigEntry`. For a
-  custom-converted setting without a built-in YAML type mapping, provide its
-  YAML default in the bundled file and use `file`.
+  bundled YAML, or `entity` with a key declared by `@ConfigEntry`. `entity`
+  uses the Java field's type and the framework's built-in conversion, even if
+  the bundled value looks different: `speed: 1` can be overridden with `1.5`
+  for a `double`, and an `int` can accept numeric text. `file` checks only the
+  YAML kind. For a custom-converted setting, use `file` with its encoded default.
 - Supply one YAML flow value, such as `true`, `2`, `"\"true\""` (a string in
   Java source), `[one, two]` or `{enabled: true}`. Untouched values stay at
   their defaults. Unknown, ambiguous or overlapping keys fail class setup
-  with [error 013](../errors/ULTI-TEST-INPROC-013.md); invalid values use
-  [error 014](../errors/ULTI-TEST-INPROC-014.md).
+  with [error 015](../errors/ULTI-TEST-INPROC-015.md); invalid values use
+  [error 016](../errors/ULTI-TEST-INPROC-016.md). If the kit cannot prepare
+  the temporary file, see [error 017](../errors/ULTI-TEST-INPROC-017.md).
 - The overrides only create YAML inside the class's fresh mock plugin data
   folder. They never update bundled resources, an existing config file or a
   real server. They apply to UltiTools modules, not to a standalone Paper
@@ -119,10 +147,11 @@ class MyModuleTest {
 
 ## Use real SQLite in tests
 
-List the entities used by an in-process test in
-`@UltiToolsModule(additionalEntities = MyEntity.class)`: classes loaded from a
-compiled directory do not go through the framework's JAR-based entity scan.
-Use the module's public `getDataOperator(MyEntity.class)` as usual. This runs
+Use the module's public `getDataOperator(MyEntity.class)` as usual. On framework snapshots
+that scan entities only in JARs, `@Table` classes in the module's compiled directory
+are not discovered. An explicit `@UltiToolsModule(additionalEntities = MyEntity.class)`
+entry is a temporary workaround until directory scanning is available, not a test-kit requirement.
+The data operator runs
 against the framework's default SQLite backend, with files under the test
 class's temporary server root. As on a server, each module gets its own SQLite
 file. Each annotated class starts with empty storage, so two classes loading

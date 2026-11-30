@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.jar.JarFile;
 import java.util.logging.Logger;
@@ -29,6 +30,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.bootstrap.ModuleSource;
 import com.ultikits.ultitools.bootstrap.UltiToolsBootstrap;
+import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ServerRoot;
@@ -43,7 +45,8 @@ final class FrameworkBoot implements AutoCloseable {
     private BootstrapResult bootstrap;
     private UltiTools framework;
 
-    static FrameworkBoot start(List<Class<? extends UltiToolsPlugin>> modules, List<ConfigOverride> overrides) {
+    static FrameworkBoot start(List<Class<? extends UltiToolsPlugin>> modules, List<ConfigOverride> overrides,
+                               Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements) {
         PluginDescriptionFile description = checkedDescription();
         if (MockBukkit.isMocked() || Bukkit.getServer() != null) {
             throw InProcessDiagnostic.CONFIGURATION.failure("A Bukkit server is already active in this JVM.", null);
@@ -67,7 +70,7 @@ final class FrameworkBoot implements AutoCloseable {
             boot.root = ServerRoot.overrideForTestBoot(serverRoot);
             File dataFolder = new File(serverRoot, description.getName() + "-" + description.getVersion());
             boot.bootstrap = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder,
-                    Logger.getLogger("UltiTools-testkit"), sources);
+                    Logger.getLogger("UltiTools-testkit"), sources, replacements);
             if (boot.bootstrap.classPathFailure() != null) {
                 throw InProcessDiagnostic.BOOT.failure("Framework bootstrap rejected the test class path.",
                         boot.bootstrap.classPathFailure());
@@ -133,8 +136,12 @@ final class FrameworkBoot implements AutoCloseable {
         var manager = framework.getPluginManager();
         var instances = new ArrayList<UltiToolsPlugin>();
         for (var module : modules) {
-            if (!manager.register(module)) {
-                throw InProcessDiagnostic.REGISTRATION.failure("Could not register " + module.getName() + ".", null);
+            try {
+                if (!manager.register(module)) {
+                    throw InProcessDiagnostic.REGISTRATION.failure("Could not register " + module.getName() + ".", null);
+                }
+            } catch (InvalidTestBeanReplacement rejected) {
+                throw InProcessDiagnostic.BEAN_TARGET.failure(rejected.getMessage(), rejected);
             }
             instances.add(manager.getPluginList().stream().filter(module::isInstance).findFirst()
                     .orElseThrow(() -> InProcessDiagnostic.REGISTRATION.failure(

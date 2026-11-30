@@ -1,15 +1,15 @@
-# ULTI-TEST-INPROC-015 — Could not prepare test configuration
+# ULTI-TEST-INPROC-015 — Configuration override target not found or ambiguous
 
 ## What happened
 
-The test kit could not read the bundled default YAML or create a new YAML file
-in the mock plugin data folder. An existing file is never overwritten by an override.
+The override does not select one setting on a module listed in `@UltiToolsTest`,
+or another override already covers the same setting.
 
 ## How to fix
 
-Check that the compiled module's resources contain valid YAML and that the test
-process can write to its temporary directory. Do not pre-create the target file
-or link the test directory to a real server's data.
+Choose either a `file` and a dotted key present in its bundled defaults, or an
+`entity` and a key declared by its `@ConfigEntry` fields. Use module-relative paths
+and remove any duplicate or overlapping overrides.
 
 ## Where to read
 

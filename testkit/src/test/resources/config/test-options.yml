@@ -2,3 +2,5 @@
 features:
   greeting: false
 greeting: Hello from YAML
+speed: 1
+port: 25564

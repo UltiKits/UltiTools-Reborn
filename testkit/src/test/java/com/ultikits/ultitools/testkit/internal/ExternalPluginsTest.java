@@ -8,9 +8,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,9 +27,9 @@ import fixture.external.ExternalFixturePlugin;
 @Isolated
 class ExternalPluginsTest {
     @Test
-    void disablesExternalPluginAndReleasesItsAdapterBeforeFrameworkShutdown() {
+    void disablesExternalPluginAndReleasesItsAdapterBeforeFrameworkShutdown() throws IOException {
         ExternalFixturePlugin plugin;
-        try (var boot = FrameworkBoot.start(List.of(), List.of())) {
+        try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of())) {
             boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
             plugin = (ExternalFixturePlugin) boot.server().getPluginManager().getPlugin("KitExternalFixture");
             assertExternalPluginConnected(plugin);
@@ -44,7 +46,7 @@ class ExternalPluginsTest {
 
     @Test
     void refusesNonLiveInstanceEvenWhenItReportsConnected() {
-        try (var boot = FrameworkBoot.start(List.of(), List.of())) {
+        try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of())) {
             boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
             var stale = mock(ExternalFixturePlugin.class);
             when(stale.getName()).thenReturn("KitExternalFixture");
@@ -62,7 +64,7 @@ class ExternalPluginsTest {
         ExternalFixturePlugin.failDisable(true);
         try {
             assertThatThrownBy(() -> {
-                try (var boot = FrameworkBoot.start(List.of(), List.of())) {
+                try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of())) {
                     boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
                 }
             }).isInstanceOf(InProcessDiagnostic.Failure.class)
@@ -93,7 +95,7 @@ class ExternalPluginsTest {
                 main: fixture.external.ExternalFixturePlugin
                 api-version: '26.3'
                 """ + dependency + "\n");
-        try (var boot = FrameworkBoot.start(List.of(), List.of());
+        try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of());
              var frameworkBoot = mockStatic(FrameworkBoot.class, CALLS_REAL_METHODS)) {
             frameworkBoot.when(() -> FrameworkBoot.codeSource(ExternalFixturePlugin.class)).thenReturn(source);
             assertThatThrownBy(() -> boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class)))
@@ -106,7 +108,7 @@ class ExternalPluginsTest {
     @Test
     void refusesPluginThatDoesNotConnect() {
         ExternalFixturePlugin.omitConnect(true);
-        try (var boot = FrameworkBoot.start(List.of(), List.of())) {
+        try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of())) {
             assertThatThrownBy(() -> boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class)))
                     .isInstanceOf(InProcessDiagnostic.Failure.class)
                     .hasMessageContaining("ULTI-TEST-INPROC-009", "KitExternalFixture", "What happened:",
@@ -119,7 +121,7 @@ class ExternalPluginsTest {
 
     @Test
     void preservesFrameworkMessageWhenPluginConnectsTooEarly() {
-        try (var boot = FrameworkBoot.start(List.of(), List.of());
+        try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of());
              var framework = mockStatic(UltiTools.class, CALLS_REAL_METHODS)) {
             // Reproduce the public API's real refusal even if a prior test left its singleton assigned.
             framework.when(UltiTools::getInstance).thenReturn(null);

@@ -15,6 +15,12 @@ public class FixtureSettings extends AbstractConfigEntity {
     @ConfigEntry(path = "features.attempts")
     private int attempts = 2;
 
+    @ConfigEntry private double speed;
+    @ConfigEntry private int port;
+
+    public double getSpeed() { return speed; }
+    public int getPort() { return port; }
+
     public FixtureSettings(String path) {
         super(path);
     }

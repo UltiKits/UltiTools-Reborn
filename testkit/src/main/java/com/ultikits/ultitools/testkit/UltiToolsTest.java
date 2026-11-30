@@ -22,6 +22,8 @@ import com.ultikits.ultitools.testkit.internal.InProcessExtension;
  * Use the framework's {@code @Autowired} on instance fields and request
  * {@code ServerMock} as a test or lifecycle method parameter. List all modules
  * and external plugins here: MockBukkit fires the Paper command registration event on its first command dispatch.
+ * To replace a module dependency before assembly, declare a static method annotated with
+ * {@link com.ultikits.ultitools.testkit.beans.ConfigureTestBeans} on the test class.
  * Tests needing bootstrap content channels must use real Paper instead.
  */
 @ApiStatus.Experimental

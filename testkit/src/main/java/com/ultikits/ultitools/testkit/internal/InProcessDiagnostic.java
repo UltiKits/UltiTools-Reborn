@@ -14,9 +14,13 @@ enum InProcessDiagnostic {
     EXTERNAL_BEFORE_FRAMEWORK("010", "Declare UltiTools as a dependency and call connect from onEnable(), after UltiTools is enabled."),
     EXTERNAL_LOAD("011", "Check the external plugin's descriptor, main class and startup exception."),
     EXTERNAL_TEARDOWN("012", "Check the shutdown cause. Do not reconnect to UltiTools during onDisable()."),
-    CONFIG_KEY("013", "Select a listed module and one key in its bundled YAML or annotated config entity."),
-    CONFIG_VALUE("014", "Supply one YAML value of the setting's expected type; quote strings that look like numbers or booleans."),
-    CONFIG_FILES("015", "Check that the module's bundled YAML is readable and the test's temporary directory is writable.");
+    CONFIG_KEY("015", "Select a listed module and one key in its bundled YAML or annotated config entity."),
+    CONFIG_VALUE("016", "Supply one YAML value of the setting's expected type; quote strings that look like numbers or booleans."),
+    CONFIG_FILES("017", "Check that the module's bundled YAML is readable and the test's temporary directory is writable."),
+    BEAN_TARGET("019", "Select one matching component or @Bean declaration in the target module; narrow the type if multiple candidates match."),
+    BEAN_DUPLICATE("020", "Keep only one replacement for each module class and dependency type."),
+    BEAN_INSTANCE("021", "Supply a non-null stand-in that is an instance of the requested dependency type."),
+    BEAN_MODULE("022", "Select a module main class listed in @UltiToolsTest; external plugins are not module replacement targets.");
 
     private final String code;
     private final String fix;

@@ -3,7 +3,6 @@ package com.ultikits.ultitools.testkit.internal;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -124,11 +123,8 @@ final class ConfigOverrides {
         if (defaultValue instanceof List<?>) {
             return value instanceof List<?>;
         }
-        if (defaultValue instanceof Double || defaultValue instanceof Float || defaultValue instanceof BigDecimal) {
-            return value instanceof Number;
-        }
         if (defaultValue instanceof Number) {
-            return value instanceof Number && !(value instanceof Double || value instanceof Float || value instanceof BigDecimal);
+            return value instanceof Number;
         }
         return defaultValue == null || defaultValue.getClass().isInstance(value);
     }
@@ -180,10 +176,9 @@ final class ConfigOverrides {
                 throw badKey(override, "Two overrides cannot replace the same or overlapping settings.");
             }
             Object value = parseValue(override);
-            Object original = defaults.get(key);
-            if (original == null && field != null) {
+            if (field != null) {
                 checkFieldType(override, field, file, key, value);
-            } else if (!compatible(original, value)) {
+            } else if (!compatible(defaults.get(key), value)) {
                 throw badValue(override, "Expected a YAML value of the same kind as the bundled default.");
             }
             changes.put(key, value);

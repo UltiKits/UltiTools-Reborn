@@ -59,8 +59,9 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             throw InProcessDiagnostic.CONFIGURATION.failure(
                     "@UltiToolsTest must not list the same external plugin class twice.", null);
         }
+        var replacements = BeanOverrideCollector.collect(context.getRequiredTestClass(), modules);
         try {
-            FrameworkBoot boot = FrameworkBoot.start(modules, List.of(annotation.get().config()));
+            FrameworkBoot boot = FrameworkBoot.start(modules, List.of(annotation.get().config()), replacements);
             Session session = null;
             try {
                 var registeredModules = boot.register(modules);

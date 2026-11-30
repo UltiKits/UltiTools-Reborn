@@ -3,7 +3,8 @@ package com.ultikits.ultitools.testkit.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
+import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertClassFailure;
+import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.runSuccessfully;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,11 +15,6 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
-import org.junit.platform.launcher.core.LauncherFactory;
-import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
-import org.junit.platform.launcher.listeners.TestExecutionSummary;
-import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.ultikits.ultitools.UltiTools;
@@ -47,13 +43,69 @@ class ConfigAndSQLiteTest {
     }
 
     @Test
+    void integerDefaultDoesNotRestrictADoubleField() {
+        runSuccessfully(FractionalSpeed.class);
+    }
+
+    @Test
+    void numericTextBindsToAnIntField() {
+        runSuccessfully(QuotedPort.class);
+    }
+
+    @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
+            entity = FixtureSettings.class, key = "speed", value = "1.5"))
+    static class FractionalSpeed {
+        @Autowired private FixtureModule module;
+
+        @Test void readsFraction() {
+            assertThat(module.getConfig(FixtureSettings.class).getSpeed()).isEqualTo(1.5);
+        }
+    }
+
+    @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
+            entity = FixtureSettings.class, key = "port", value = "'25565'"))
+    static class QuotedPort {
+        @Autowired private FixtureModule module;
+
+        @Test void readsPort() {
+            assertThat(module.getConfig(FixtureSettings.class).getPort()).isEqualTo(25565);
+        }
+    }
+
+    @Test
+    void fileModeTreatsWholeAndFractionalDefaultsAsNumbers() {
+        runSuccessfully(FractionalFileValue.class);
+    }
+
+    @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
+            file = CONFIG_FILE, key = "speed", value = "1.5"))
+    static class FractionalFileValue {
+        @Autowired private FixtureModule module;
+
+        @Test void readsFraction() {
+            assertThat(module.getConfig(FixtureSettings.class).getSpeed()).isEqualTo(1.5);
+        }
+    }
+
+    @Test
+    void rejectsUnconvertibleTextForAnIntField() {
+        assertClassFailure(InvalidPort.class, "ULTI-TEST-INPROC-016", "port", "int");
+    }
+
+    @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
+            entity = FixtureSettings.class, key = "port", value = "'not a number'"))
+    static class InvalidPort {
+        @Test void mustNotRun() { fail("Class setup accepted an unconvertible value"); }
+    }
+
+    @Test
     void unknownKeyFailsClassSetup() {
-        assertClassFailure(UnknownKey.class, "ULTI-TEST-INPROC-013", "features.misspelling");
+        assertClassFailure(UnknownKey.class, "ULTI-TEST-INPROC-015", "features.misspelling");
     }
 
     @Test
     void wrongYamlTypeFailsClassSetup() {
-        assertClassFailure(WrongType.class, "ULTI-TEST-INPROC-014", "features.greeting");
+        assertClassFailure(WrongType.class, "ULTI-TEST-INPROC-016", "features.greeting");
     }
 
     @Test
@@ -67,7 +119,7 @@ class ConfigAndSQLiteTest {
         var module = new ConfigOverrides.ModuleDefaults(MODULE_NAME, resources);
 
         assertThatThrownBy(() -> ConfigOverrides.stage(dataFolder, Map.of(FixtureModule.class, module), overrides))
-                .hasMessageContaining("ULTI-TEST-INPROC-015");
+                .hasMessageContaining("ULTI-TEST-INPROC-017");
         assertThat(Files.readAllBytes(existing)).containsExactly(operatorContent);
     }
 
@@ -76,32 +128,6 @@ class ConfigAndSQLiteTest {
             assertThat(input).isNotNull();
             return input.readAllBytes();
         }
-    }
-
-    private static void runSuccessfully(Class<?> scenario) {
-        var result = run(scenario);
-        if (!result.getFailures().isEmpty()) {
-            throw new AssertionError("Scenario failed: " + scenario.getSimpleName(), result.getFailures().getFirst().getException());
-        }
-        assertThat(result.getTestsSucceededCount()).isEqualTo(1);
-    }
-
-    private static void assertClassFailure(Class<?> scenario, String code, String key) {
-        var result = run(scenario);
-        assertThat(result.getTestsStartedCount()).isZero();
-        assertThat(result.getFailures()).singleElement().satisfies(failure -> {
-            assertThat(failure.getException()).hasMessageContaining(code).hasMessageContaining(key);
-            try (var page = ConfigOverride.class.getResourceAsStream("/META-INF/ultitools-docs/errors/" + code + ".md")) {
-                assertThat(page).isNotNull();
-            }
-        });
-    }
-
-    private static TestExecutionSummary run(Class<?> scenario) {
-        var listener = new SummaryGeneratingListener();
-        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().selectors(selectClass(scenario)).build(), listener);
-        assertThat(MockBukkit.isMocked()).isFalse();
-        return listener.getSummary();
     }
 
     private static Path useSQLite(FixtureModule module, ServerMock server, String label) throws Exception {
