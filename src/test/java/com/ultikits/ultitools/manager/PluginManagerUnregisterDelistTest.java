@@ -29,6 +29,8 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.context.RegisteredContainerHook;
+import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -99,6 +101,34 @@ class PluginManagerUnregisterDelistTest {
                 .as("an unregistered module must not stay listed as loaded")
                 .doesNotContain(target)
                 .containsExactly(bystander);
+    }
+
+    @Test
+    void unregisterAndFrameworkStopReleaseOnlyTheirModuleHooks() {
+        UltiToolsPlugin first = module("First");
+        UltiToolsPlugin second = module("Second");
+        var firstContext = new SimpleContainer();
+        var secondContext = new SimpleContainer();
+        when(first.getContext()).thenReturn(firstContext);
+        when(second.getContext()).thenReturn(secondContext);
+        PluginListSeeding.add(pluginManager, first);
+        PluginListSeeding.add(pluginManager, second);
+        Thread firstHook = null;
+        Thread secondHook = null;
+        try {
+            firstContext.registerShutdownHook();
+            secondContext.registerShutdownHook();
+            firstHook = RegisteredContainerHook.capture(firstContext);
+            pluginManager.unregister(first);
+            assertThat(Runtime.getRuntime().removeShutdownHook(firstHook)).as("unloaded module").isFalse();
+
+            secondHook = RegisteredContainerHook.capture(secondContext);
+            pluginManager.close();
+            assertThat(Runtime.getRuntime().removeShutdownHook(secondHook)).as("module unloaded at stop").isFalse();
+        } finally {
+            try { RegisteredContainerHook.closeAndRemove(firstContext, firstHook); }
+            finally { RegisteredContainerHook.closeAndRemove(secondContext, secondHook); }
+        }
     }
 
     @Test

@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -95,7 +97,16 @@ public class SimpleContainer {
     private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private SimpleContainer parent;
     private ClassLoader classLoader;
-    private boolean isStarted = false;
+    private volatile boolean isStarted;
+    // Guard registration and the claim on teardown, never bean callbacks or JVM hook removal.
+    private final Object shutdownHookLock = new Object();
+    private @Nullable Thread shutdownHook;
+    /** A callback may itself need the waiting thread, so no caller waits indefinitely for release. */
+    private static final long DEFAULT_CLOSE_WAIT_MILLIS = TimeUnit.SECONDS.toMillis(10);
+    private final long closeWaitMillis;
+    private record ActiveClose(Thread owner, CountDownLatch done) { }
+    private @Nullable ActiveClose activeClose;
+    private boolean closedForShutdownHooks;
     // The 07-21 D-19 diagnostic identifier for this container's own bean-creation phase --
     // independently keyed from ComponentScanner's basePackage-keyed summary. Set (for real) via
     // setDisplayName, wired from PluginManager.assemblePluginContainer.
@@ -111,9 +122,15 @@ public class SimpleContainer {
     }
 
     public SimpleContainer() {
+        this(DEFAULT_CLOSE_WAIT_MILLIS);
+    }
+
+    SimpleContainer(long closeWaitMillis) {
+        this.closeWaitMillis = closeWaitMillis;
     }
 
     public SimpleContainer(SimpleContainer parent) {
+        this();
         this.parent = parent;
     }
 
@@ -772,8 +789,79 @@ public class SimpleContainer {
      * {@code @PreDestroy} runs once per managed singleton <em>instance</em>, not once per name: an object
      * bound under several names (a {@code @Bean(name = {primary, alias})} product, or any other
      * {@link #addSingleton} alias) is released once (C50).
+     * A nested close on the releasing thread returns immediately. Another caller waits up to ten
+     * seconds for this container; if its wait times out or is interrupted, bean release may not
+     * be finished when it returns. An interrupted waiter retains its interrupt status.
      */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Only the registered hook thread may acknowledge its snapshot.
     public void close() {
+        ActiveClose run;
+        Thread hook;
+        boolean owner;
+        synchronized (shutdownHookLock) {
+            owner = activeClose == null;
+            if (owner) {
+                if (closedForShutdownHooks && Thread.currentThread() == shutdownHook) {
+                    // A normal close finished after the JVM had already taken its snapshot of hooks.
+                    shutdownHook = null;
+                    return;
+                }
+                activeClose = new ActiveClose(Thread.currentThread(), new CountDownLatch(1));
+                closedForShutdownHooks = true;
+            }
+            run = activeClose;
+            hook = shutdownHook;
+        }
+        if (!owner) {
+            awaitClose(run);
+            return;
+        }
+        try {
+            closeBeans();
+        } finally {
+            try {
+                if (hook != null) { removeShutdownHook(hook); }
+            } finally {
+                synchronized (shutdownHookLock) {
+                    activeClose = null;
+                    run.done().countDown();
+                }
+            }
+        }
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Ownership and the JVM's registered hook are thread identities.
+    private void awaitClose(ActiveClose run) {
+        Thread caller = Thread.currentThread();
+        if (caller == run.owner()) { return; }
+        try {
+            if (run.done().await(closeWaitMillis, TimeUnit.MILLISECONDS)) { return; }
+        } catch (InterruptedException interrupted) {
+            caller.interrupt();
+        } finally {
+            synchronized (shutdownHookLock) {
+                if (caller == shutdownHook) { shutdownHook = null; }
+            }
+        }
+        LOGGER.warning("Stopped waiting for container close; the container may still be releasing its beans.");
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Only this exact hook can release its own snapshot reference.
+    private void removeShutdownHook(Thread hook) {
+        try {
+            Runtime.getRuntime().removeShutdownHook(hook);
+        } catch (IllegalStateException ignored) {
+            if (hook != Thread.currentThread()) {
+                // The JVM will still call this particular thread. Keep its identity until it arrives.
+                return;
+            }
+        }
+        synchronized (shutdownHookLock) {
+            shutdownHook = null;
+        }
+    }
+
+    private void closeBeans() {
         LOGGER.info("Closing container...");
         
         // Invoke @PreDestroy methods once on each distinct singleton instance (C50)
@@ -955,10 +1043,20 @@ public class SimpleContainer {
     }
 
     /**
-     * Register shutdown hook.
+     * Register one JVM fallback for this container. A request during or after close is ignored;
+     * {@link #close()} removes the fallback. To reuse the container, explicitly {@link #start()}
+     * a new run and register its hook again. A {@link #refresh()} does not start a new run.
      */
     public void registerShutdownHook() {
-        Runtime.getRuntime().addShutdownHook(new Thread(this::close));
+        synchronized (shutdownHookLock) {
+            if (activeClose != null || shutdownHook != null || (closedForShutdownHooks && !isStarted)) {
+                return;
+            }
+            Thread hook = new Thread(this::close);
+            Runtime.getRuntime().addShutdownHook(hook);
+            shutdownHook = hook;
+            closedForShutdownHooks = false;
+        }
     }
 
     /**
