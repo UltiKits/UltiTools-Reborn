@@ -43,16 +43,7 @@ public final class RealServer {
                             List<String> allowedErrors) {
         List<String> rules = List.copyOf(allowedErrors);
         rules.forEach(RealServer::requireAllowedError);
-        try {
-            Path plugins = Files.createDirectories(directory.resolve("plugins"));
-            Files.copy(artifacts.framework(), plugins.resolve("UltiTools-API.jar"));
-            artifacts.stageProject(plugins);
-            ProbeJar.write(plugins);
-            // Only write a new file in the isolated test directory. Never change an existing configuration.
-            Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
-        } catch (IOException failure) {
-            throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
-        }
+        stage(directory, artifacts);
         Path log = directory.resolve("console.log");
         List<String> command = javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
                 "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
@@ -61,6 +52,20 @@ public final class RealServer {
         var builder = new ProcessBuilder(command);
         builder.directory(directory.toFile());
         return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules, artifacts.externalPluginName());
+    }
+
+    static void stage(Path directory, ServerArtifacts artifacts) {
+        try {
+            Path plugins = Files.createDirectories(directory.resolve("plugins"));
+            Files.copy(artifacts.framework(), plugins.resolve("UltiTools-API.jar"));
+            artifacts.stageProject(plugins);
+            ProbeJar.write(plugins);
+            artifacts.stageAdditional(plugins);
+            // Only write a new file in the isolated test directory. Never change an existing configuration.
+            Files.writeString(directory.resolve("server.properties"), "server-ip=127.0.0.1\nserver-port=0\n", CREATE_NEW, WRITE);
+        } catch (IOException failure) {
+            throw ServerDiagnostic.SERVER_IO.failure("Could not stage a new test server in " + directory, failure);
+        }
     }
 
     static List<String> javaCommand(String... arguments) {

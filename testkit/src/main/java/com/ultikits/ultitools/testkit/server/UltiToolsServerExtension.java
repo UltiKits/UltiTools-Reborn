@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.testkit.server;
 
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+import org.junit.platform.commons.support.HierarchyTraversalMode;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.DynamicTestInvocationContext;
@@ -53,6 +56,12 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
     @Override
     public void beforeAll(ExtensionContext context) {
         Class<?> testClass = context.getRequiredTestClass();
+        if (!AnnotationSupport.findAnnotatedMethods(testClass, ConfigureTestBeans.class, HierarchyTraversalMode.TOP_DOWN).isEmpty()) {
+            throw ServerDiagnostic.CONFIGURATION.failure("@ConfigureTestBeans is only supported by in-process tests, not real Paper.");
+        }
+        if (AnnotationSupport.findAnnotation(testClass, UltiToolsTest.class).filter(test -> test.config().length > 0).isPresent()) {
+            throw ServerDiagnostic.CONFIGURATION.failure("@UltiToolsTest(config = ...) is only supported by in-process tests, not real Paper.");
+        }
         var options = AnnotationSupport.findAnnotation(testClass, UltiToolsServerTest.class);
         // An unannotated @Nested class shares the enclosing class's server and report.
         if (options.isEmpty() && context.getParent().flatMap(ExtensionContext::getTestClass).isPresent()) {
@@ -84,7 +93,8 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
         var options = AnnotationSupport.findAnnotation(testClass, UltiToolsServerTest.class);
         var kind = options.map(UltiToolsServerTest::projectKind).orElse(UltiToolsServerTest.ProjectKind.MODULE);
         var artifacts = ServerArtifacts.resolve(testClass.getClassLoader(), projectDirectory,
-                System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY), kind);
+                System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY), kind,
+                options.map(annotation -> List.of(annotation.alsoInstall())).orElseGet(List::of));
         var allowedErrors = options.map(annotation -> List.of(annotation.allowedErrors())).orElseGet(List::of);
         return RealServer.start(runDirectory, artifacts, PaperDownload.defaults().resolve(), startup, allowedErrors);
     }
