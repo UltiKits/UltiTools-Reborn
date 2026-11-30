@@ -12,6 +12,7 @@ import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.when;
  * Restart support, redelivery and failure handling of {@link PowerActionHandler}, plus
  * {@link BukkitPowerExecutor} on MockBukkit's real scheduler.
  */
+@ExtendWith(PanelReceiverStateExtension.class)
 class PowerActionHandlerTest {
 
     private static final String STOP = "fixtures/agent/server.power/valid/stop.json";
@@ -272,11 +274,14 @@ class PowerActionHandlerTest {
     }
 
     private void startServerScheduler() {
+        MockBukkitHelper.ensureCleanState();
         server = MockBukkit.mock();
         Plugin host = MockBukkit.createMockPlugin();
         engine = new PaperSchedulerEngine(host, host.getLogger(), PaperBackend.live(host));
         scheduler = engine.newOwner("UltiTools");
         FrameworkScheduling.install(scheduler);
+        TestHelper.mockUltiToolsInstance();
+        PluginInitiationUtils.startAcceptingPanelMessages();
     }
 
     private List<LogRecord> recordsAtLeast(Level level) {

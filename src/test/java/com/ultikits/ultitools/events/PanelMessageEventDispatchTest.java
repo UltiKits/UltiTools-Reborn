@@ -9,7 +9,6 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,14 +27,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.google.gson.JsonObject;
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
 import com.ultikits.ultitools.utils.PluginInitiationUtils;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -62,6 +62,7 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
  * 同一个扩展点的端到端行为。
  */
 @DisplayName("PanelMessageEvent")
+@ExtendWith(PanelReceiverStateExtension.class)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflection to reach package-private test seams, same pattern as CapabilityGateTracerTest
 class PanelMessageEventDispatchTest {
 
@@ -222,19 +223,17 @@ class PanelMessageEventDispatchTest {
                 lenient().when(ultiTools.getConfig()).thenReturn(emptyConfig());
                 lenient().when(ultiTools.getEventBus()).thenReturn(eventBus);
             });
+            PluginInitiationUtils.startAcceptingPanelMessages();
         }
 
         @AfterEach
-        void tearDown() throws Exception {
+        void tearDown() {
             try {
                 if (engine != null && scheduler != null) { engine.retire(scheduler); }
             } finally {
                 try {
                     if (scheduler != null) { FrameworkScheduling.uninstall(scheduler); }
                     if (eventBus != null) { eventBus.shutdown(); }
-                    Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
-                    instanceField.setAccessible(true);
-                    instanceField.set(null, null);
                 } finally {
                     MockBukkitHelper.safeUnmock();
                 }
@@ -366,19 +365,17 @@ class PanelMessageEventDispatchTest {
                 lenient().when(ultiTools.getConfig()).thenReturn(emptyConfig());
                 lenient().when(ultiTools.getEventBus()).thenReturn(eventBus);
             });
+            PluginInitiationUtils.startAcceptingPanelMessages();
         }
 
         @AfterEach
-        void tearDown() throws Exception {
+        void tearDown() {
             try {
                 if (engine != null && scheduler != null) { engine.retire(scheduler); }
             } finally {
                 try {
                     if (scheduler != null) { FrameworkScheduling.uninstall(scheduler); }
                     if (eventBus != null) { eventBus.shutdown(); }
-                    Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
-                    instanceField.setAccessible(true);
-                    instanceField.set(null, null);
                 } finally {
                     MockBukkitHelper.safeUnmock();
                 }
@@ -488,10 +485,7 @@ class PanelMessageEventDispatchTest {
         }
 
         @AfterEach
-        void tearDown() throws Exception {
-            Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
-            instanceField.setAccessible(true);
-            instanceField.set(null, null);
+        void tearDown() {
             MockBukkitHelper.safeUnmock();
         }
 
@@ -526,14 +520,12 @@ class PanelMessageEventDispatchTest {
                 lenient().when(ultiTools.getConfig()).thenReturn(emptyConfig());
                 lenient().when(ultiTools.getEventBus()).thenReturn(eventBus);
             });
+            PluginInitiationUtils.startAcceptingPanelMessages();
         }
 
         @AfterEach
-        void tearDown() throws Exception {
+        void tearDown() {
             eventBus.shutdown();
-            Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
-            instanceField.setAccessible(true);
-            instanceField.set(null, null);
             MockBukkitHelper.ensureCleanState();
         }
 
