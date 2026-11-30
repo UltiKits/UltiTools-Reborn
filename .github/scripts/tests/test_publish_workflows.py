@@ -168,6 +168,7 @@ class ReleaseValidationTests(unittest.TestCase):
         exempt = {
             ("maven-ci.yml", "test"),  # Verification, no staging or release probes.
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
+            ("maven-ci.yml", "demo-server"),  # Local demo on Paper, no Central staging.
             ("maven-ci.yml", "demo-module"),  # Isolated local install and example verification, no staging.
             ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.
@@ -293,7 +294,7 @@ class ReleaseValidationTests(unittest.TestCase):
                     if str(step.get("uses", "")).startswith("actions/checkout@"):
                         checkouts += 1
                         self.assertEqual((step.get("with") or {}).get("persist-credentials"), "false", path.name)
-        self.assertEqual(checkouts, 10)
+        self.assertEqual(checkouts, 11)
 
     def test_setup_java_uses_canonical_credential_inputs(self):
         expected = {"server-username-env-var": "SONATYPE_USERNAME",
