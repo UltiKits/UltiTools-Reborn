@@ -17,7 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 
+import com.ultikits.ultitools.api.ExternalPluginTypeInjectionTest;
 import fixture.external.AssemblyProbe;
+import fixture.external.AuthorHandlers;
+import fixture.external.AuthorPluginBase;
 import fixture.external.ExternalCommand;
 import fixture.external.ExternalEntry;
 import fixture.external.ExternalFixturePlugin;
@@ -26,7 +29,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 
 @Isolated
 class ExternalPluginJarInProcessTest {
-    enum Setup { WITH_CONFIGURATION, CONTROL_ROLLBACK, CONTROL_RECOVERY }
+    enum Setup { WITH_CONFIGURATION, CONTROL_ROLLBACK, CONTROL_RECOVERY, NO_HANDLERS_JAR, NO_HANDLERS_DIRECTORY }
 
     @Test
     void loadsBundledMessagesAndDiscoversEntitiesFromThePluginJar(@TempDir Path root) throws Exception {
@@ -34,24 +37,45 @@ class ExternalPluginJarInProcessTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The fixture JVM reads the SQLite row after rollback.
     void sameServiceRollsBackWithoutConfiguration(@TempDir Path root) throws Exception {
         runFixture(root, Setup.CONTROL_ROLLBACK);
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The fixture JVM checks the exception fallback.
     void sameServiceHandlesExceptionWithoutConfiguration(@TempDir Path root) throws Exception {
         runFixture(root, Setup.CONTROL_RECOVERY);
     }
 
+    @Test
+    void knownLimitationSuperinterfacesWithoutALocalServiceReceiveUltiTools(@TempDir Path root) {
+        assertAll(() -> runFixture(Files.createDirectory(root.resolve("jar")), Setup.NO_HANDLERS_JAR),
+                () -> runFixture(Files.createDirectory(root.resolve("directory")), Setup.NO_HANDLERS_DIRECTORY));
+    }
+
     private static void runFixture(Path root, Setup setup) throws Exception {
-        Path jar = buildFixtureJar(root.resolve("external.jar"), setup);
+        Path source = buildFixtureJar(root.resolve("external.jar"), setup);
+        if (setup == Setup.NO_HANDLERS_DIRECTORY) {
+            Path directory = Files.createDirectory(root.resolve("classes"));
+            // Copy only the fixture this test just built, preserving its selected set of classes.
+            try (var zip = java.nio.file.FileSystems.newFileSystem(source);
+                 var entries = Files.walk(zip.getPath("/"))) {
+                for (Path entry : entries.filter(Files::isRegularFile).toList()) {
+                    Path target = directory.resolve(zip.getPath("/").relativize(entry).toString());
+                    Files.createDirectories(target.getParent());
+                    Files.copy(entry, target);
+                }
+            }
+            source = directory;
+        }
         Path log = root.resolve("fixture.log");
         // The MockBukkit proxy links against the system classpath. Put the fixture JAR before the
         // compiled test classes in a fresh JVM so it cannot pick the same-named directory copy.
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- JVM and fixture paths are separate arguments, not shell input.
-        Process process = new ProcessBuilder(java, "-cp", jar + File.pathSeparator + classpath,
+        Process process = new ProcessBuilder(java, "-cp", source + File.pathSeparator + classpath,
                 ExternalPluginJarInProcessTest.class.getName(), root.toString(), setup.name())
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         try {
@@ -72,18 +96,30 @@ class ExternalPluginJarInProcessTest {
             assertThat(plugin.getClass().getSuperclass()).isEqualTo(ExternalFixturePlugin.class);
             var generatedSource = plugin.getClass().getProtectionDomain().getCodeSource();
             assertThat(generatedSource == null ? null : generatedSource.getLocation()).isNull();
-            var jarUrl = root.resolve("external.jar").toUri().toURL();
-            assertThat(ExternalFixturePlugin.class.getProtectionDomain().getCodeSource().getLocation()).isEqualTo(jarUrl);
+            Setup setup = Setup.valueOf(args[1]);
+            boolean directory = setup == Setup.NO_HANDLERS_DIRECTORY;
+            var source = root.resolve(directory ? "classes" : "external.jar");
+            var sourceUrl = source.toUri().toURL();
+            assertThat(ExternalFixturePlugin.class.getProtectionDomain().getCodeSource().getLocation()).isEqualTo(sourceUrl);
 
             var packageResource = plugin.getClass().getClassLoader().getResource("fixture/external");
             assertThat(packageResource).isNotNull();
-            assertThat(packageResource.openConnection()).isInstanceOfSatisfying(java.net.JarURLConnection.class,
-                    connection -> assertThat(connection.getJarFileURL()).isEqualTo(jarUrl));
+            if (directory) {
+                assertThat(Path.of(packageResource.toURI())).isEqualTo(source.resolve("fixture/external"));
+            } else {
+                assertThat(packageResource.openConnection()).isInstanceOfSatisfying(java.net.JarURLConnection.class,
+                        connection -> assertThat(connection.getJarFileURL()).isEqualTo(sourceUrl));
+            }
 
-            switch (Setup.valueOf(args[1])) {
+            switch (setup) {
+                case NO_HANDLERS_DIRECTORY, NO_HANDLERS_JAR -> {
+                    ExternalPluginTypeInjectionTest.assertSuperinterfaces(plugin, false);
+                    return;
+                }
                 case CONTROL_ROLLBACK -> { ExternalPluginAssemblyTest.assertRollback(plugin); return; }
                 case CONTROL_RECOVERY -> { ExternalPluginAssemblyTest.assertRecovery(plugin); return; }
                 case WITH_CONFIGURATION -> { /* Verify the complete fixture below. */ }
+                default -> throw new AssertionError("Unhandled fixture setup: " + setup);
             }
             assertAll(() -> {
                 var player = boot.server().addPlayer();
@@ -94,6 +130,8 @@ class ExternalPluginJarInProcessTest {
                     () -> ExternalPluginAssemblyTest.assertRollback(plugin),
                     () -> ExternalPluginAssemblyTest.assertRecovery(plugin),
                     () -> ExternalPluginAssemblyTest.assertInjectedOwners(plugin),
+                    () -> ExternalPluginTypeInjectionTest.assertPluginTypes(plugin),
+                    () -> ExternalPluginTypeInjectionTest.assertSuperinterfaces(plugin, true),
                     () -> ExternalPluginAssemblyTest.assertRegistrationOwners(boot.server(), plugin));
         }
     }
@@ -103,9 +141,13 @@ class ExternalPluginJarInProcessTest {
             // The package itself must be a JAR resource, not the directory later on the classpath.
             out.putNextEntry(new JarEntry("fixture/external/"));
             out.closeEntry();
-            var types = new java.util.ArrayList<>(List.of(ExternalFixturePlugin.class, ExternalCommand.class,
-                    ExternalEntry.class, AssemblyProbe.class, AssemblyProbe.Operations.class, AssemblyProbe.MarkerListener.class));
-            if (setup == Setup.WITH_CONFIGURATION) {
+            var types = new java.util.ArrayList<>(List.of(ExternalFixturePlugin.class, AuthorPluginBase.class,
+                    ExternalCommand.class, ExternalEntry.class, AssemblyProbe.class, AssemblyProbe.Operations.class,
+                    AssemblyProbe.MarkerListener.class));
+            if (setup != Setup.NO_HANDLERS_JAR && setup != Setup.NO_HANDLERS_DIRECTORY) {
+                types.add(AuthorHandlers.class);
+            }
+            if (setup != Setup.CONTROL_ROLLBACK && setup != Setup.CONTROL_RECOVERY) {
                 types.add(AssemblyProbe.EagerConfiguration.class);
             }
             for (var type : types) {

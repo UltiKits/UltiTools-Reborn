@@ -40,6 +40,7 @@ class ExternalPluginsTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The shared helper checks both registration owners.
     void taskAndListenerBelongToExternalPlugin() {
         // This observation disables the plugin. A class-scoped @UltiToolsTest boot would leave
         // subsequent tests disconnected, so give it its own complete lifecycle.

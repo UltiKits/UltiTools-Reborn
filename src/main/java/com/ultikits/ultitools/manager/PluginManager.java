@@ -54,6 +54,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginBase;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -2957,8 +2958,8 @@ public class PluginManager {
     /**
      * Attaches AOP to a plugin container.
      * <p>
-     * Must be called before {@link SimpleContainer#refresh()}: the resolver participates in bean
-     * instantiation, so beans created earlier are never proxied.
+     * Must be called before the first bean can be created, including beans created by the component
+     * scan: the resolver participates in instantiation and cannot retroactively proxy a bean.
      * <p>
      * {@code @ExceptionCatch} and {@code @Transactional} are both wired in this release, on all
      * three backends. {@code DataStore} now exposes the plugin's {@code DataSource} via
@@ -4002,18 +4003,15 @@ public class PluginManager {
         // for module JARs, instead of only the per-bean WARNING createBean logs.
         context.setDisplayName(adapter.getPluginName());
 
-        // Bind the connector before scanning: a JavaPlugin constructor parameter must not resolve
-        // to the parent container's framework plugin (#331). Type bindings use exact class keys.
         JavaPlugin javaPlugin = adapter.getJavaPlugin();
         var runtimeClass = javaPlugin.getClass();
         var sourceClass = CodeSourceLocations.findLocatedClass(runtimeClass);
-        context.registerType(Plugin.class, javaPlugin);
-        context.registerType(JavaPlugin.class, javaPlugin);
-        registerOwnType(context, runtimeClass, javaPlugin);
-        if (sourceClass != null && sourceClass != runtimeClass) {
-            // A generated subclass has no location; its beans name the original main class.
-            registerOwnType(context, sourceClass, javaPlugin);
+        // Include the located main class and any author-defined bases, even under a generated subclass.
+        for (Class<?> type = runtimeClass; PluginBase.class.isAssignableFrom(type); type = type.getSuperclass()) {
+            registerOwnType(context, type, javaPlugin);
         }
+        // Exact bindings precede component lookup. Binding other interfaces would hide the author's services.
+        context.registerType(Plugin.class, javaPlugin);
 
         DataScope scope = null;
         List<Class<?>> ownershipAdded = new ArrayList<>();
@@ -4021,10 +4019,11 @@ public class PluginManager {
         try {
             context.registerShutdownHook();
             scope = createExternalDataScope(adapter, additionalEntities, owner);
+            // A refused holder must not acquire a scope or open storage in another plugin's folder.
             registerExternalScope(adapter.getDataFolder(), scope);
-            attachScopeAndWireAop(context, scope, adapter::setDataScope);
-            // A configuration class may need its own Messages during the scan.
+            // Refuse namespace conflicts before opening storage; scan-created beans may need their own Messages.
             catalogue = registerExternalMessages(adapter, context, parent);
+            attachScopeAndWireAop(context, scope, adapter::setDataScope);
             if (!adapter.getScanPackage().isEmpty()) {
                 context.scanExternalComponents(sourceClass, adapter.getScanPackage());
             }
