@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -41,6 +44,7 @@ import com.ultikits.testfixtures.testassembly.AssemblyModule;
 import com.ultikits.testfixtures.testassembly.AssemblySibling;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.text.internal.TextEngine;
@@ -97,7 +101,15 @@ class TestBeanReplacementBootTest {
             return prepared;
         }, (server, framework, fixtures) -> {
             var manager = framework.getPluginManager();
-            assertThat(registerFixture(manager, fixtures.module())).isTrue();
+            var moduleCandidate = fixtures.moduleType(DisabledGreeting.class);
+            var testOnlyClass = fixtures.moduleType(StandInGreeting.class);
+            try (var candidates = mockStatic(ConditionalRegistrationEvaluator.class, CALLS_REAL_METHODS)) {
+                assertThat(registerFixture(manager, fixtures.module())).isTrue();
+                var context = manager.getPluginList().getFirst().getContext();
+                // Count discovery, not constructions: a second pass could reuse the same singleton.
+                candidates.verify(() -> ConditionalRegistrationEvaluator.shouldRegister(moduleCandidate, context));
+                candidates.verify(() -> ConditionalRegistrationEvaluator.shouldRegister(testOnlyClass, context), never());
+            }
             String message = commandReply(server);
             assertThat(EVENTS).containsExactly("config: stand-in", "service constructor: stand-in",
                     "service initialized: same:stand-in:stand-in:replacement phrase", "registerSelf", "dispatch");
@@ -349,7 +361,8 @@ class TestBeanReplacementBootTest {
         private static final String FIXTURE_PACKAGE = AssemblyComponents.class.getPackageName();
 
         private ModuleFixtureLoader(Path classes, Path testClasses) throws IOException {
-            super(new URL[]{classes.toUri().toURL(), testClasses.toUri().toURL()}, AssemblyComponents.class.getClassLoader());
+            // Test output shadows the package resource, but the entry point is defined by module output.
+            super(new URL[]{testClasses.toUri().toURL(), classes.toUri().toURL()}, AssemblyComponents.class.getClassLoader());
         }
 
         @Override

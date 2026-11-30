@@ -32,6 +32,7 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
@@ -1633,7 +1634,8 @@ public class SimpleContainer {
      * @param basePackages packages to scan
      */
     public void scanComponents(String... basePackages) {
-        scanComponents(null, basePackages);
+        ComponentScanner scanner = new ComponentScanner(this);
+        scanner.scanPackages(basePackages);
     }
 
     /**
@@ -1647,11 +1649,13 @@ public class SimpleContainer {
             return;
         }
         var plan = replacements.isEmpty() ? null : new TestBeanReplacements(this, module.getName(), replacements);
-        scanComponents(plan, basePackages);
-    }
-
-    private void scanComponents(@Nullable TestBeanReplacements replacements, String[] basePackages) {
-        new ComponentScanner(this, replacements).scanPackages(basePackages);
+        var scanner = new ComponentScanner(this, plan);
+        var directory = CodeSourceLocations.directoryOf(module);
+        if (directory == null) {
+            scanner.scanPackages(basePackages);
+        } else {
+            scanner.scanClassDirectory(directory, module.getClassLoader(), basePackages);
+        }
     }
 
     /**
