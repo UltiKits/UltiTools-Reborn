@@ -137,8 +137,8 @@ public final class FinalContractValidator {
             }
         } catch (NoClassDefFoundError | TypeNotPresentException e) {
             LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE,
-                    "Cannot check @Final method contract for " + clazz.getName() + ": " + e.getMessage()
-                            + " is not on the classpath.").render(), e);
+                    "Cannot check @Final method contract for " + clazz.getName() + ": " + Diagnostic.descriptionOf(e)
+                            + " is not on the classpath.").renderWithCause(e), e);
         }
         return violations;
     }

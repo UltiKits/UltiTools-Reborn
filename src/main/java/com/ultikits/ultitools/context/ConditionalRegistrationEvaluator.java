@@ -252,8 +252,8 @@ public final class ConditionalRegistrationEvaluator {
                 messages.add(message);
             } catch (RuntimeException e) {
                 LOGGER.log(Level.WARNING, Diagnostic.fromCause(ErrorCode.CONFIG_LOAD_FAILED,
-                        "@ConditionalOnConfig drift check failed for " + clazz.getName() + ": " + e.getMessage()
-                                + " Skipping this class for this reload.", e).render());
+                        "@ConditionalOnConfig drift check failed for " + clazz.getName() + ": "
+                                + Diagnostic.descriptionOf(e) + " Skipping this class for this reload.", e).render());
             }
         }
         return Collections.unmodifiableList(messages);

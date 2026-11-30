@@ -247,7 +247,7 @@ public class SimpleContainer {
             bean = processor.postProcessBeforeInitialization(bean, name);
         }
         getAutowireCapableBeanFactory().autowireBean(bean);
-        invokePostConstructMethods(bean);
+        invokePostConstructMethods(name, bean);
         for (BeanPostProcessor processor : beanPostProcessors) {
             bean = processor.postProcessAfterInitialization(bean, name);
         }
@@ -1002,6 +1002,7 @@ public class SimpleContainer {
      * @return created bean
      */
     private Object createBean(String name, BeanDefinition definition) {
+        String callbackFailure = null;
         try {
             currentlyCreating.add(name);
             LOGGER.fine("Creating bean: " + name);
@@ -1054,8 +1055,14 @@ public class SimpleContainer {
             // Autowire dependencies (may trigger circular dependency resolution)
             getAutowireCapableBeanFactory().autowireBean(bean);
 
-            // Invoke @PostConstruct methods
-            invokePostConstructMethods(bean);
+            try {
+                invokePostConstructMethods(name, bean);
+            } catch (ContainerException e) {
+                // Only this bean's callback supplies the headline; a failed dependency is logged
+                // in the context of the bean that depended on it below.
+                callbackFailure = Diagnostic.descriptionOf(e);
+                throw e;
+            }
 
             // Apply bean post processors after initialization
             for (BeanPostProcessor processor : beanPostProcessors) {
@@ -1090,8 +1097,9 @@ public class SimpleContainer {
             singletonFactories.remove(name);
             earlySingletonObjects.remove(name);
             ErrorCode code = e.getErrorCode() == null ? ErrorCode.BEAN_CREATION_FAILED : e.getErrorCode();
-            LOGGER.log(Level.SEVERE, new Diagnostic(code,
-                    "Failed to create bean: " + beanSubject(name, definition)).render(), e);
+            String occurrence = callbackFailure == null
+                    ? "Failed to create bean: " + beanSubject(name, definition) : callbackFailure;
+            LOGGER.log(Level.SEVERE, new Diagnostic(code, occurrence).renderWithCause(e), e);
             throw e;
         } catch (LinkageError | TypeNotPresentException e) {
             // Reflection can resolve a signature's types eagerly, or fail when the JVM
@@ -1120,7 +1128,7 @@ public class SimpleContainer {
             String reason = failedInitializer ? "its class's static initializer failed."
                     : "its class references a symbol absent from the classpath.";
             LOGGER.log(Level.WARNING, new Diagnostic(code,
-                    "Skipping bean " + beanSubject(name, definition) + ": " + reason).render(), e);
+                    "Skipping bean " + beanSubject(name, definition) + ": " + reason).renderWithCause(e), e);
             throw e;
         } catch (Exception e) {
             // Clean up caches on failure
@@ -1128,7 +1136,7 @@ public class SimpleContainer {
             earlySingletonObjects.remove(name);
             Diagnostic diagnostic = Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
                     "Failed to create bean: " + beanSubject(name, definition), e);
-            LOGGER.log(Level.SEVERE, diagnostic.render(), e);
+            LOGGER.log(Level.SEVERE, diagnostic.renderWithCause(e), e);
             // GATE-05 group two (08-21): routed to the typed container hierarchy. A
             // ContainerException raised deeper in this method is already caught and rethrown
             // unchanged by the catch (ContainerException e) clause above, so this branch only
@@ -1274,9 +1282,10 @@ public class SimpleContainer {
     /**
      * Invoke methods annotated with @PostConstruct.
      *
+     * @param name the registered bean name
      * @param bean the bean instance
      */
-    private void invokePostConstructMethods(Object bean) {
+    private void invokePostConstructMethods(String name, Object bean) {
         // Walk the hierarchy with override de-duplication. Iterating getDeclaredMethods() level by
         // level fires the callback once per level when an override repeats the annotation, and on
         // an AOP proxy that is the normal case rather than the exception. See issue #190.
@@ -1287,14 +1296,10 @@ public class SimpleContainer {
                     method.invoke(bean);
                     LOGGER.fine("Invoked @PostConstruct method: " + method.getName());
                 } catch (Exception e) {
-                    // GATE-05 group two (08-21): routed to the typed container hierarchy.
-                    // @PostConstruct invocation is part of bean creation, so this uses the same
-                    // BEAN_CREATION_FAILED code createBean's own catch-all uses -- and, once
-                    // typed, this propagates through createBean's catch (ContainerException e)
-                    // rethrow-unchanged clause instead of being wrapped a second time.
                     throw Diagnostic.fromCause(ErrorCode.BEAN_POST_CONSTRUCT_FAILED,
-                            "Failed to invoke @PostConstruct method " + method.getDeclaringClass().getName()
-                                    + "#" + method.getName() + "()", e).asContainerException(e);
+                            "Failed to invoke @PostConstruct method `" + method.getDeclaringClass().getName()
+                                    + "#" + method.getName() + "()` of bean '" + name + "'", e)
+                            .asContainerException(e);
                 }
             }
         }

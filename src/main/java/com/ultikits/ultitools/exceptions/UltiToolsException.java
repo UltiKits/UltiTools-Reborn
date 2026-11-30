@@ -42,7 +42,7 @@ public abstract class UltiToolsException extends RuntimeException {
      * @param cause     the underlying cause
      */
     protected UltiToolsException(ErrorCode errorCode, String message, Throwable cause) {
-        super(message, cause);
+        super(Diagnostic.messageWithCause(errorCode, message, cause), cause);
         this.errorCode = errorCode;
     }
 
@@ -67,7 +67,8 @@ public abstract class UltiToolsException extends RuntimeException {
     }
 
     /**
-     * Gets the formatted error message including the error code.
+     * Gets the formatted error message including the error code. An already formatted
+     * diagnostic is returned unchanged.
      *
      * @return the formatted message
      */
