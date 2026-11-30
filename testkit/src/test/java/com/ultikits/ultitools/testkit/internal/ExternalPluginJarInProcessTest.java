@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -65,7 +66,7 @@ class ExternalPluginJarInProcessTest {
 
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]);
-        try (var boot = FrameworkBoot.start(root.resolve("server"), List.of())) {
+        try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of())) {
             boot.enableExternalPlugins(List.of(ExternalFixturePlugin.class));
             var plugin = (ExternalFixturePlugin) boot.server().getPluginManager().getPlugin("KitExternalFixture");
             assertThat(plugin.getClass().getSuperclass()).isEqualTo(ExternalFixturePlugin.class);
