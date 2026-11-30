@@ -1,0 +1,5 @@
+name: UltiToolsDemo
+main: org.example.ultitools.demo.DemoModule
+version: '1.0.0'
+api-version: 700
+source-language: en

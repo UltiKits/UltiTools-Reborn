@@ -168,6 +168,7 @@ class ReleaseValidationTests(unittest.TestCase):
         exempt = {
             ("maven-ci.yml", "test"),  # Verification, no staging or release probes.
             ("maven-ci.yml", "real-mysql"),  # Disposable database verification, no Central staging.
+            ("maven-ci.yml", "demo-module"),  # Isolated local install and example verification, no staging.
             ("maven-ci.yml", "testkit"),  # Local install and independent verification, no Central staging.
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.
             ("snapshot-publish.yml", "snapshot-publish"),  # Indexed deferral, not a staging ZIP.
@@ -292,7 +293,7 @@ class ReleaseValidationTests(unittest.TestCase):
                     if str(step.get("uses", "")).startswith("actions/checkout@"):
                         checkouts += 1
                         self.assertEqual((step.get("with") or {}).get("persist-credentials"), "false", path.name)
-        self.assertEqual(checkouts, 9)
+        self.assertEqual(checkouts, 10)
 
     def test_setup_java_uses_canonical_credential_inputs(self):
         expected = {"server-username-env-var": "SONATYPE_USERNAME",
@@ -737,7 +738,7 @@ class SnapshotFixture(object):
         scripts.mkdir(parents=True)
         for name in ("ci_changed_paths.py", "check-testkit-version.sh"):
             shutil.copy2(SCRIPTS / name, scripts / name)
-        for path in ("testkit/pom.xml", "src/main/resources/ultitools-libraries.txt"):
+        for path in ("testkit/pom.xml", "examples/demo-module/pom.xml", "src/main/resources/ultitools-libraries.txt"):
             (workspace / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO_ROOT / path, workspace / path)
         self.git("init", "-q")
@@ -760,6 +761,10 @@ class SnapshotFixture(object):
             model = parse_local_pom((REPO_ROOT / path).read_bytes())
             model.find("m:version", POM_NS).text = fixture_version
             (self.root / "workspace" / path).write_bytes(element_tree.tostring(model, encoding="utf-8"))
+        demo_path = self.root / "workspace/examples/demo-module/pom.xml"
+        demo = parse_local_pom((REPO_ROOT / "examples/demo-module/pom.xml").read_bytes())
+        demo.find("m:properties/m:ultitools.version", POM_NS).text = version
+        demo_path.write_bytes(element_tree.tostring(demo, encoding="utf-8"))
         env = fixture_git_env(self.root / "home")
         env.update({"PATH": "%s:%s" % (self.root / "bin", os.environ.get("PATH", "/usr/bin:/bin")),
                "HOME": str(self.root / "home"), "FAKE_LOG": str(self.log), "FAKE_PROJECT_VERSION": version,
