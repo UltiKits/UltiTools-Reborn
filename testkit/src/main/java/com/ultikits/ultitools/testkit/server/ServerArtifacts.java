@@ -19,18 +19,27 @@ import java.util.Set;
 import java.util.zip.ZipFile;
 
 /** Finds Maven's resolved artifacts, rather than guessing from the repository or scanning the build directory. */
-record ServerArtifacts(Path framework, Path project, String externalPluginName) {
+record ServerArtifacts(Path framework, Path project, String externalPluginName, List<AdditionalServerJars.Jar> additional) {
     static final String MODULE_JAR_PROPERTY = "ultitools.test.moduleJar";
     private static final String FRAMEWORK_CLASS = "com/ultikits/ultitools/UltiTools.class";
     private static final String FRAMEWORK_NAME = "UltiTools";
-    private static final String PAPER_DESCRIPTOR = "paper-plugin.yml";
-    private static final String BUKKIT_DESCRIPTOR = "plugin.yml";
+    static final String PAPER_DESCRIPTOR = "paper-plugin.yml";
+    static final String BUKKIT_DESCRIPTOR = "plugin.yml";
 
     ServerArtifacts(Path framework, Path module) {
         this(framework, module, null);
     }
 
+    ServerArtifacts(Path framework, Path project, String externalPluginName) {
+        this(framework, project, externalPluginName, List.of());
+    }
+
     static ServerArtifacts resolve(ClassLoader loader, Path projectDirectory, String projectOverride, ProjectKind kind) {
+        return resolve(loader, projectDirectory, projectOverride, kind, List.of());
+    }
+
+    static ServerArtifacts resolve(ClassLoader loader, Path projectDirectory, String projectOverride, ProjectKind kind,
+                                   List<String> alsoInstall) {
         Path target = projectDirectory.resolve("target").toAbsolutePath().normalize();
         try {
             Set<Path> frameworks = classpathJars(loader, FRAMEWORK_CLASS);
@@ -56,15 +65,50 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName) 
                         || path.startsWith(target.resolve("ultitools-server")));
                 project = only(projects, "built " + role + " under " + target, "No matching Maven Failsafe artifact was selected.");
             }
-            return new ServerArtifacts(framework, project, external ? externalName(project) : null);
+            return new ServerArtifacts(framework, project, external ? externalName(project) : null,
+                    AdditionalServerJars.resolve(loader, projectDirectory, alsoInstall, framework, project));
         } catch (IOException | URISyntaxException | IllegalArgumentException failure) {
             throw ServerDiagnostic.ARTIFACT.failure("Could not locate the runtime JARs: " + failure.getMessage(), failure);
         }
     }
 
     void stageProject(Path plugins) throws IOException {
-        Path destination = externalPluginName == null ? Files.createDirectories(plugins.resolve("UltiTools/plugins")) : plugins;
+        Path destination = installDirectory(plugins, externalPluginName == null);
         Files.copy(project, destination.resolve(project.getFileName()));
+    }
+
+    void stageAdditional(Path plugins) throws IOException {
+        for (var jar : additional) {
+            Path destination = installDirectory(plugins, jar.module());
+            String name = jar.path().getFileName().toString();
+            Path target = destination.resolve(name);
+            // Different artifacts can share a basename. Preserve both without replacing an installed JAR.
+            for (int index = 1; Files.exists(target); index++) {
+                target = destination.resolve("also-install-" + index + "-" + name);
+            }
+            Files.copy(jar.path(), target);
+        }
+    }
+
+    private static Path installDirectory(Path plugins, boolean module) throws IOException {
+        return module ? Files.createDirectories(plugins.resolve("UltiTools/plugins")) : plugins;
+    }
+
+    static boolean hasIdentity(Object descriptor) {
+        return yamlValue(descriptor, "name") instanceof String name && !name.isBlank()
+                && yamlValue(descriptor, "main") instanceof String main && !main.isBlank();
+    }
+
+    static Object readDescriptor(ZipFile jar, String path) throws IOException {
+        var entry = jar.getEntry(path);
+        if (entry == null || entry.isDirectory()) {
+            return null;
+        }
+        var options = new LoaderOptions();
+        options.setAllowDuplicateKeys(false);
+        try (var input = jar.getInputStream(entry)) {
+            return new Yaml(new SafeConstructor(options)).load(input);
+        }
     }
 
     private static String externalName(Path project) throws IOException {
@@ -79,10 +123,8 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName) 
             }
             String descriptor = entry.getName();
             Object content;
-            var options = new LoaderOptions();
-            options.setAllowDuplicateKeys(false);
-            try (var input = jar.getInputStream(entry)) {
-                content = new Yaml(new SafeConstructor(options)).load(input);
+            try {
+                content = readDescriptor(jar, descriptor);
             } catch (YAMLException invalid) {
                 throw ServerDiagnostic.ARTIFACT.failure("Invalid " + descriptor + " in " + project + ": " + invalid.getMessage(), invalid);
             }
@@ -120,11 +162,11 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName) 
         return null;
     }
 
-    private static Object yamlValue(Object node, String key) {
+    static Object yamlValue(Object node, String key) {
         return node instanceof Map<?, ?> map ? map.get(key) : null;
     }
 
-    private static Set<Path> classpathJars(ClassLoader loader, String entry) throws IOException, URISyntaxException {
+    static Set<Path> classpathJars(ClassLoader loader, String entry) throws IOException, URISyntaxException {
         var jars = new LinkedHashSet<Path>();
         var urls = loader.getResources(entry);
         while (urls.hasMoreElements()) {
@@ -142,7 +184,7 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName) 
         return jars;
     }
 
-    private static boolean isJar(Path path) {
+    static boolean isJar(Path path) {
         return Files.isRegularFile(path) && path.getFileName().toString().endsWith(".jar");
     }
 
