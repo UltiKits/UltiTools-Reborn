@@ -55,8 +55,13 @@ class ExternalPluginJarInProcessTest {
             assertThat(plugin.getClass().getSuperclass()).isEqualTo(ExternalFixturePlugin.class);
             var generatedSource = plugin.getClass().getProtectionDomain().getCodeSource();
             assertThat(generatedSource == null ? null : generatedSource.getLocation()).isNull();
-            assertThat(ExternalFixturePlugin.class.getProtectionDomain().getCodeSource().getLocation())
-                    .isEqualTo(root.resolve("external.jar").toUri().toURL());
+            var jarUrl = root.resolve("external.jar").toUri().toURL();
+            assertThat(ExternalFixturePlugin.class.getProtectionDomain().getCodeSource().getLocation()).isEqualTo(jarUrl);
+
+            var packageResource = plugin.getClass().getClassLoader().getResource("fixture/external");
+            assertThat(packageResource).isNotNull();
+            assertThat(packageResource.openConnection()).isInstanceOfSatisfying(java.net.JarURLConnection.class,
+                    connection -> assertThat(connection.getJarFileURL()).isEqualTo(jarUrl));
 
             assertAll(() -> {
                 var player = boot.server().addPlayer();
@@ -69,6 +74,9 @@ class ExternalPluginJarInProcessTest {
 
     private static Path buildFixtureJar(Path jar) throws IOException {
         try (var out = new JarOutputStream(Files.newOutputStream(jar))) {
+            // The package itself must be a JAR resource, not the directory later on the classpath.
+            out.putNextEntry(new JarEntry("fixture/external/"));
+            out.closeEntry();
             for (var type : List.of(ExternalFixturePlugin.class, ExternalCommand.class, ExternalEntry.class)) {
                 String entry = type.getName().replace('.', '/') + ".class";
                 copyResource(out, entry, entry);
