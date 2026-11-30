@@ -571,7 +571,7 @@ class PluginManagerClassScanningTest {
         // no real jar (resolveOwnJarFile returns null for both), and UnrelatedEntity is not
         // recorded to any other plugin in entityOwnership -- neither of validateAdditionalEntity's
         // refusal conditions fires, so this stays accepted exactly as D-19 intends.
-        Set<Class<?>> scanned = invokeScanPluginEntities("ModuleWithAdditionalEntities", ModuleWithAdditionalEntities.class);
+        Set<Class<?>> scanned = pluginManager.scanPluginEntities("ModuleWithAdditionalEntities", ModuleWithAdditionalEntities.class).entities();
 
         assertThat(scanned).contains(UnrelatedEntity.class);
     }
@@ -587,8 +587,8 @@ class PluginManagerClassScanningTest {
         }
         // The test classpath contains @Table fixtures; this module's own directory does not.
         try (URLClassLoader loader = new URLClassLoader(new URL[]{classes.toURI().toURL()}, getClass().getClassLoader())) {
-            Set<Class<?>> scanned = invokeScanPluginEntities("NoEntitiesModule",
-                    loader.loadClass(main).asSubclass(UltiToolsPlugin.class));
+            Set<Class<?>> scanned = pluginManager.scanPluginEntities("NoEntitiesModule",
+                    loader.loadClass(main).asSubclass(UltiToolsPlugin.class)).entities();
 
             assertThat(scanned).isNotNull().isEmpty();
             DataScope scope = DataScope.forExternal("no-entities-plugin", tempDir, scanned);
@@ -625,7 +625,7 @@ class PluginManagerClassScanningTest {
         registerOwnership("VictimModule", UnrelatedEntity.class);
 
         assertThrows(com.ultikits.ultitools.exceptions.PluginModuleException.class,
-                () -> invokeScanPluginEntities("ModuleWithAdditionalEntities", ModuleWithAdditionalEntities.class));
+                () -> pluginManager.scanPluginEntities("ModuleWithAdditionalEntities", ModuleWithAdditionalEntities.class));
     }
 
     @Test
@@ -717,18 +717,6 @@ class PluginManagerClassScanningTest {
                 .findVirtual(PluginManager.class, "scanEntitiesInJar",
                         MethodType.methodType(Set.class, File.class, ClassLoader.class));
         return (Set<Class<?>>) scan.invoke(pluginManager, pluginJar, UltiTools.getJavaPluginClassLoader());
-    }
-
-    @SuppressWarnings("unchecked")
-    private Set<Class<?>> invokeScanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass)
-            throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod("scanPluginEntities", String.class, Class.class);
-        method.setAccessible(true);
-        try {
-            return (Set<Class<?>>) method.invoke(pluginManager, pluginName, pluginClass);
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            throw unwrap(e);
-        }
     }
 
     private void invokeValidateAdditionalEntity(

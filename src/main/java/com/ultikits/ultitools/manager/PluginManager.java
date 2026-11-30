@@ -1986,17 +1986,16 @@ public class PluginManager {
         return entities;
     }
 
-    private Set<Class<?>> scanEntitiesInDirectory(String pluginName, Class<? extends UltiToolsPlugin> entryPoint) {
-        Path directory = CodeSourceLocations.directoryOf(entryPoint);
-        if (directory == null) {
-            return Set.of();
-        }
+    /** Scans only the roots that will be reported if an unclaimed table is refused. */
+    private Set<Class<?>> scanEntitiesInDirectory(String pluginName, Class<? extends UltiToolsPlugin> entryPoint,
+            DataScope.DirectoryScan scan) {
+        Path directory = scan.root();
         Set<Class<?>> entities = new HashSet<>();
         List<String> softDepend = PluginYmlReader.read(entryPoint).getSoftDepend();
         ClassLoader owner = entryPoint.getClassLoader();
         try {
             Set<String> scanned = new HashSet<>();
-            for (String basePackage : getPluginScanPackages(entryPoint)) {
+            for (String basePackage : scan.scanPackages()) {
                 Path subtree = CodeSourceLocations.packageDirectory(directory, basePackage);
                 if (subtree == null || !Files.isDirectory(subtree)) {
                     continue;
@@ -2260,8 +2259,10 @@ public class PluginManager {
         }
     }
 
+    record EntityDiscovery(Set<Class<?>> entities, DataScope.DirectoryScan directory) {}
+
     /**
-     * Builds the entity set a {@link DataScope} for {@code plugin} should carry (D-19): every
+     * Collects the entities for the module's {@link DataScope}: every
      * {@code @Table} class in the module's own JAR or, for a class directory, in the module's
      * scan packages within that directory. Also includes entities declared via
      * {@code @UltiToolsModule#additionalEntities()}. If neither code source can be resolved,
@@ -2280,17 +2281,22 @@ public class PluginManager {
      * @param pluginName  the plugin's own name, for the refusal message and the ownership-conflict
      *                     check
      * @param pluginClass the plugin whose scope is being minted
-     * @return the entity set for that plugin's scope
+     * @return the registered entities and, only for a class directory, the scan that found them
      * @throws PluginModuleException fail-closed, when {@code additionalEntities()} names an entity
      *                                that does not live on this plugin's own classpath (02-14)
      */
-    private Set<Class<?>> scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass) {
+    EntityDiscovery scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass) {
         Set<Class<?>> entities = new HashSet<>();
+        DataScope.DirectoryScan directory = null;
         File jarFile = resolveOwnJarFile(pluginClass);
         if (jarFile != null) {
             entities.addAll(scanEntitiesInJar(jarFile, pluginClass.getClassLoader()));
         } else {
-            entities.addAll(scanEntitiesInDirectory(pluginName, pluginClass));
+            Path root = CodeSourceLocations.directoryOf(pluginClass);
+            if (root != null) {
+                directory = DataScope.DirectoryScan.forModule(root, getPluginScanPackages(pluginClass));
+                entities.addAll(scanEntitiesInDirectory(pluginName, pluginClass, directory));
+            }
         }
         UltiToolsModule module = pluginClass.getAnnotation(UltiToolsModule.class);
         if (module != null) {
@@ -2299,7 +2305,7 @@ public class PluginManager {
                 entities.add(entity);
             }
         }
-        return entities;
+        return new EntityDiscovery(entities, directory);
     }
 
     /**
@@ -2322,7 +2328,7 @@ public class PluginManager {
     DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner) {
         Set<Class<?>> entities = new HashSet<>();
-        DataScope.ExternalDirectory directory = null;
+        DataScope.DirectoryScan directory = null;
         Class<?> declaringClass = adapter.getJavaPlugin().getClass();
         URL source = CodeSourceLocations.findOnSuperclassChain(declaringClass);
         File jarFile = resolveJarFile(source);
@@ -2331,8 +2337,8 @@ public class PluginManager {
         } else if (source != null && "file".equals(source.getProtocol())) {
             Path root = CodeSourceLocations.toFile(source).toPath();
             if (Files.isDirectory(root)) {
-                directory = new DataScope.ExternalDirectory(root.toAbsolutePath().normalize(), adapter.getScanPackage());
-                entities.addAll(scanExternalEntityDirectory(directory.root(), directory.scanPackage(), owner, adapter.getPluginName()));
+                directory = DataScope.DirectoryScan.forExternal(root.toAbsolutePath().normalize(), adapter.getScanPackage());
+                entities.addAll(scanExternalEntityDirectory(directory.root(), directory.scanPackages().getFirst(), owner, adapter.getPluginName()));
             }
         }
         if (additionalEntities != null) {
@@ -3383,7 +3389,8 @@ public class PluginManager {
         // move.
         pluginContext.registerType(UltiToolsPlugin.class, plugin);
 
-        DataScope scope = DataScope.forPlugin(plugin, scanPluginEntities(plugin.getPluginName(), plugin.getClass()));
+        EntityDiscovery discovery = scanPluginEntities(plugin.getPluginName(), plugin.getClass());
+        DataScope scope = DataScope.forPlugin(plugin, discovery.entities(), discovery.directory());
         attachScopeAndWireAop(pluginContext, scope, plugin::setDataScope);
 
         // T-05-24 / D-08: attribute any TabCompletionManager.register(...) call made while the

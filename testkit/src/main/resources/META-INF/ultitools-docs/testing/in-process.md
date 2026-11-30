@@ -230,7 +230,17 @@ operator runs against the framework's default SQLite backend, with files under
 the test class's temporary server root. As on a server, each module gets its
 own SQLite file. Each annotated class starts with empty storage, so two
 classes loading the same module get different files. The extension closes the
-framework and removes the directory after the class finishes.
+framework after the class finishes and tries to remove the directory; cleanup is
+best effort and files can remain.
+
+For a module loaded from a class directory, the framework discovers `@Table`
+entities in that directory under the module's scan packages and their subpackages.
+On a server the module JAR is scanned in full, so a class-directory test can be
+stricter: ULTI-3010 explains when an unclaimed table in the same directory is
+outside those packages. For your own entity, add it to
+`@UltiToolsModule(additionalEntities = {MyEntity.class})` without removing existing
+entries, or move it under a listed scan package. For an ordinary `JavaPlugin`, see
+[External plugins](#external-plugins) for its directory scan and explicit registration.
 
 A class shares its database across test methods (and with nested tests using
 that class's server). Arrange or clear rows through the data API when individual
