@@ -51,8 +51,13 @@ class SplitExternalLayoutTest {
         assertThat(pluginRoot).isEqualTo(testRoot.resolveSibling("split-layout-external/classes"));
         // External containers use the runtime plugin's loader, not the test's loader.
         var runtimeLoader = plugin.getClass().getClassLoader();
+        var sourceLoader = SplitExternalPlugin.class.getClassLoader();
         assertThat(plugin.getClass().getSuperclass()).isSameAs(SplitExternalPlugin.class);
-        assertThat(runtimeLoader).isNotSameAs(SplitExternalPlugin.class.getClassLoader());
+        assertThat(runtimeLoader).isNotSameAs(sourceLoader);
+        assertThat(sourceLoader).isSameAs(getClass().getClassLoader());
+        assertThat(sourceLoader.loadClass(Activity.class.getName())).isSameAs(Activity.class);
+        // Entity discovery asks the runtime loader, which delegates to the same Visit class.
+        assertThat(runtimeLoader.loadClass(Visit.class.getName())).isSameAs(Visit.class);
         var first = runtimeLoader.getResource(packagePath);
         assertThat(first).isNotNull();
         assertThat(Path.of(first.toURI())).isEqualTo(testRoot.resolve(packagePath));
@@ -81,7 +86,7 @@ class SplitExternalLayoutTest {
     }
 
     @Test
-    void deliversTheModuleEvent(ServerMock server) {
+    void deliversTheModuleEvent() {
         var ping = new Activity.Ping();
         UltiToolsAPI.getEventBus().publish(ping);
         assertThat(ping.deliveries).isOne();
