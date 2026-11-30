@@ -282,10 +282,7 @@ class ModuleScanQuietStartTest {
     private void assertFixtureEntityDiscovered(Path source) throws Throwable {
         try (var loader = new URLClassLoader(new URL[]{source.toUri().toURL()}, getClass().getClassLoader())) {
             var module = loader.loadClass(FIXTURE_MAIN).asSubclass(UltiToolsPlugin.class);
-            var scan = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup())
-                    .findVirtual(PluginManager.class, "scanPluginEntities",
-                            MethodType.methodType(Set.class, String.class, Class.class));
-            var entities = (Set<?>) scan.invoke(pluginManager, "FixtureModule", module);
+            var entities = pluginManager.scanPluginEntities("FixtureModule", module).entities();
             assertThat(entities).isEqualTo(Set.of(loader.loadClass(FIXTURE_MAIN + "$Row")));
         }
     }

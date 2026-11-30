@@ -88,6 +88,41 @@ class SplitLayoutTest {
     }
 
     @Test
+    void explainsUnclaimedTableOutsideBothModulePackages() {
+        var entity = fixture.splitdata.OutsideVisit.class;
+        assertThatThrownBy(() -> module.getDataOperator(entity))
+                .isInstanceOfSatisfying(DataAccessException.class, failure -> {
+                    assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED);
+                    assertThat(failure).hasMessage("Entity " + entity.getName() + " is not registered to '"
+                            + module.getPluginName() + "'. In a class directory, automatic discovery covers only "
+                            + "these scan packages and their subpackages: fixture.splitlayout, fixture.sibling. "
+                            + "A module JAR is scanned in full. Add the class to "
+                            + "@UltiToolsModule(additionalEntities = {OutsideVisit.class}), keeping existing entries, "
+                            + "or move the entity under one of the listed scan packages.");
+                });
+    }
+
+    @Test
+    void explicitlyDeclaredTableOutsideBothPackagesRoundTripsThroughSqlite() {
+        var row = new fixture.splitdata.OutsideVisit.DeclaredVisit();
+        row.setId("explicit-visit");
+        var operator = module.getDataOperator(fixture.splitdata.OutsideVisit.DeclaredVisit.class);
+        operator.insert(row);
+        assertThat(operator.getById(row.getId()).getId()).isEqualTo(row.getId());
+    }
+
+    @Test
+    void givesNoPackageAdviceForTableInSeparateTestOutput() {
+        var entity = fixture.externaldata.SiblingEntry.class;
+        assertThat(entity.getProtectionDomain().getCodeSource().getLocation())
+                .isEqualTo(getClass().getProtectionDomain().getCodeSource().getLocation())
+                .isNotEqualTo(SplitLayoutModule.class.getProtectionDomain().getCodeSource().getLocation());
+        assertThatThrownBy(() -> module.getDataOperator(entity)).isInstanceOf(DataAccessException.class)
+                .hasMessage("Entity " + entity.getName() + " is not registered to '" + module.getPluginName()
+                        + "' -- use the owning module's exposed service or the EventBus instead.");
+    }
+
+    @Test
     void onlyGrantsEntityOwnershipForTheModuleOutput() {
         assertThat(module.getDataOperator(SplitLayoutModule.Visit.class)).isNotNull();
         assertThatThrownBy(() -> module.getDataOperator(TestVisit.class))
