@@ -261,6 +261,17 @@ jobs:
         java-version: '25'
         distribution: 'temurin'
 
+    - name: Read Maven version for the cache key
+      id: maven
+      run: |
+        banner=$(mvn -v)
+        version=$(awk '{gsub(/\033\[[0-9;]*m/, "")} $1 == "Apache" && $2 == "Maven" && $3 ~ /^[0-9]/ {print $3; exit}' <<< "$banner")
+        if [[ -z "$version" ]]; then
+          echo "Could not read the Apache Maven version from mvn -v" >&2
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
     - name: Cache third-party Maven artifacts
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -270,8 +281,14 @@ jobs:
           !${{ runner.temp }}/m2/com
           ${{ runner.temp }}/m2/com/*
           !${{ runner.temp }}/m2/com/ultikits
-        key: demo-m2-${{ runner.os }}-temurin-25-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml') }}
-        restore-keys: demo-m2-${{ runner.os }}-temurin-25-
+        key: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml') }}
+        restore-keys: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-
+
+    - name: Clear download records from earlier runs
+      run: |
+        if [[ -d "$RUNNER_TEMP/m2" ]]; then
+          find "$RUNNER_TEMP/m2" -type f -name '*.lastUpdated' -delete
+        fi
 
     - name: Reject restored UltiKits artifacts
       run: |
@@ -322,6 +339,23 @@ jobs:
 
     - name: Remove UltiKits artifacts before cache save
       run: rm -rf -- "$RUNNER_TEMP/m2/com/ultikits"
+
+    - name: Show recorded Maven download errors
+      if: failure()
+      run: |
+        if [[ ! -d "$RUNNER_TEMP/m2" ]]; then
+          echo "No Maven repository was created."
+          exit 0
+        fi
+        cd "$RUNNER_TEMP/m2"
+        # Resolver escapes separators in keys and leaves not-found errors empty.
+        if LC_ALL=C grep -rHE --include='*.lastUpdated' '^([^\\:=#![:space:]]|\\.)+\.error=.+' .; then
+          exit 0
+        elif [[ $? == 1 ]]; then
+          echo "No Maven download error was recorded."
+        else
+          echo "Could not read all Maven download records." >&2
+        fi
 
   release-tooling:
     name: Release tooling regression suites
