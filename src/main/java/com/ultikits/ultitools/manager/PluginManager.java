@@ -1984,14 +1984,14 @@ public class PluginManager {
 
     /**
      * Converts one {@code JarEntry} from {@link #scanEntitiesInJar} into a dotted class name,
-     * or {@code null} when the entry is not a class file the entity scan cares about (a
-     * {@code META-INF} entry, a package annotation descriptor, or a non-class file).
+     * or {@code null} for a package descriptor ({@code package-info.class}), a module descriptor
+     * ({@code module-info.class}), a non-class file, or an entry whose name contains {@code META-INF}.
      *
      * @param entry the jar entry under inspection
      * @return the dotted class name, or null to skip the entry
      */
     private static String classNameForEntityScan(JarEntry entry) {
-        if (!CodeSourceLocations.isNonPackageInfoClassFile(entry.getName()) || entry.getName().contains("META-INF")) {
+        if (!CodeSourceLocations.isCandidateClassFile(entry.getName()) || entry.getName().contains("META-INF")) {
             return null;
         }
         return entry

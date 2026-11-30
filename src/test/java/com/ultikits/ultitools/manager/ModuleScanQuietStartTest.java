@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -43,6 +44,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.context.ComponentScanner;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -192,7 +194,7 @@ class ModuleScanQuietStartTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"module-info.class", "com/example/not-package-info.class"})
+    @ValueSource(strings = {"com/example/1Bad.class", "com/example/not-package-info.class"})
     void otherRejectedEntryNamesStillProduceOneWarning(String entry) throws Throwable {
         File jar = new File(tempDir, "metadata.jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar.toPath()))) {
@@ -242,7 +244,31 @@ class ModuleScanQuietStartTest {
     @ParameterizedTest(name = "entity scan: {0}")
     @ValueSource(strings = {"classes", "fixture.jar"})
     void entityScanIgnoresPackageMetadata(String layout) throws Throwable {
-        Path source = annotatedModule(layout);
+        assertFixtureEntityDiscovered(annotatedModule(layout));
+        assertScanDiagnostics();
+    }
+
+    @Test
+    void jarEntityScanIgnoresModuleDescriptor() throws Throwable {
+        Path jar = jarClasses(classesWithModuleDescriptor(), "modular.jar");
+        try (var archive = new JarFile(jar.toFile())) {
+            assertThat(archive.getJarEntry("module-info.class")).isNotNull();
+        }
+        assertFixtureEntityDiscovered(jar);
+        assertThat(snapshot()).extracting(LogRecord::getMessage)
+                .filteredOn(message -> message.contains("module-info"))
+                .as("records for the compiled module descriptor").isEmpty();
+    }
+
+    @Test
+    void directoryScanOmitsRootModuleDescriptor() throws IOException {
+        Path classes = classesWithModuleDescriptor();
+        try (var names = CodeSourceLocations.classNamesInDirectory(classes, classes)) {
+            assertThat(names).contains(FIXTURE_MAIN + "$Row").doesNotContain("module-info");
+        }
+    }
+
+    private void assertFixtureEntityDiscovered(Path source) throws Throwable {
         try (var loader = new URLClassLoader(new URL[]{source.toUri().toURL()}, getClass().getClassLoader())) {
             var module = loader.loadClass(FIXTURE_MAIN).asSubclass(UltiToolsPlugin.class);
             var scan = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup())
@@ -250,7 +276,6 @@ class ModuleScanQuietStartTest {
                             MethodType.methodType(Set.class, String.class, Class.class));
             var entities = (Set<?>) scan.invoke(pluginManager, "FixtureModule", module);
             assertThat(entities).isEqualTo(Set.of(loader.loadClass(FIXTURE_MAIN + "$Row")));
-            assertScanDiagnostics();
         }
     }
 
@@ -287,7 +312,17 @@ class ModuleScanQuietStartTest {
                 .as("records for the compiled package descriptor").isEmpty();
     }
 
-    /** Compile once per fixture: neither the module classes nor the omitted dependency are on the parent classpath. */
+    private Path classesWithModuleDescriptor() throws IOException {
+        Path classes = annotatedModule("classes");
+        Path descriptor = Files.writeString(tempDir.toPath().resolve("module-info.java"), "module fixture.pkgscan {}");
+        int result = javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null,
+                "-proc:none", "-d", classes.toString(), descriptor.toString());
+        assertThat(result).as("javac module descriptor exit status").isZero();
+        assertThat(classes.resolve("module-info.class")).isRegularFile();
+        return classes;
+    }
+
+    /** Neither the module classes nor the omitted dependency are on the parent classpath. */
     private Path annotatedModule(String layout) throws IOException {
         Path temp = tempDir.toPath();
         Path classes = Files.createDirectory(temp.resolve("classes"));
@@ -315,10 +350,11 @@ class ModuleScanQuietStartTest {
         Files.delete(classes.resolve("fixture/pkgscan/FixtureModule$MissingParent.class"));
         Files.writeString(classes.resolve("plugin.yml"), "name: FixtureModule\nmain: " + FIXTURE_MAIN
                 + "\nversion: 1.0\napi-version: 700\n");
-        if (layout.equals("classes")) {
-            return classes;
-        }
-        Path jar = temp.resolve(layout);
+        return layout.equals("classes") ? classes : jarClasses(classes, layout);
+    }
+
+    private static Path jarClasses(Path classes, String fileName) {
+        Path jar = classes.resolveSibling(fileName);
         int jarResult = java.util.spi.ToolProvider.findFirst("jar").orElseThrow()
                 .run(System.out, System.err, "--create", "--file", jar.toString(), "-C", classes.toString(), ".");
         assertThat(jarResult).as("jar exit status").isZero();
