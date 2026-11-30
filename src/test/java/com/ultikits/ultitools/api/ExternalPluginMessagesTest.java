@@ -2,6 +2,7 @@ package com.ultikits.ultitools.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
@@ -17,6 +18,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.ListenerManager;
@@ -42,6 +44,7 @@ import java.util.jar.JarOutputStream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
@@ -279,6 +282,29 @@ class ExternalPluginMessagesTest {
         assertThat(renderFor(engine.messagesFor("matchingprobe"), Locale.US)).isEqualTo("Hello from the module");
     }
 
+    @ParameterizedTest(name = "namespace refusal before SQLite storage, class directory = {0}")
+    @ValueSource(booleans = {false, true})
+    void refusedNamespaceNeverOpensSqliteStorage(boolean classDirectory) throws Exception {
+        JavaPlugin plugin = plugin("StorageProbe", CATALOGUE, classDirectory);
+        Path folder = plugin.getDataFolder().toPath();
+        var store = new SQLiteDataStore();
+        when(UltiTools.getInstance().getDataStore()).thenReturn(store);
+        engine.publish(moduleCatalogue(plugin.getName()), this);
+        assertThat(folder).doesNotExist();
+        try {
+            assertThatThrownBy(() -> UltiToolsAPI.connect(plugin))
+                    .hasRootCauseMessage("External plugin 'StorageProbe' cannot use message namespace 'storageprobe': "
+                            + "it is already used by module 'StorageProbe'");
+            assertAll(
+                    () -> assertThat(folder).doesNotExist(),
+                    () -> assertThat(folder.resolve("data.db")).doesNotExist(),
+                    () -> assertThat(store).extracting("dataSourceMap")
+                            .asInstanceOf(InstanceOfAssertFactories.MAP).isEmpty());
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
     @Test
     void externalNamespaceCannotBeTakenByAnotherExternalOrALaterModule() throws Exception {
         JavaPlugin owner = plugin("ConflictProbe", CATALOGUE);
@@ -398,6 +424,10 @@ class ExternalPluginMessagesTest {
     }
 
     private JavaPlugin plugin(String name, Map<String, String> resources) throws Exception {
+        return plugin(name, resources, false);
+    }
+
+    private JavaPlugin plugin(String name, Map<String, String> resources, boolean classDirectory) throws Exception {
         Path jar = temporary.resolve(name + ".jar");
         String classEntry = MAIN.replace('.', '/') + ".class";
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar));
@@ -420,7 +450,21 @@ class ExternalPluginMessagesTest {
                 return findClass(MAIN).asSubclass(JavaPlugin.class);
             }
         }
-        FixtureLoader loader = new FixtureLoader(jar.toUri().toURL());
+        Path source = jar;
+        if (classDirectory) {
+            source = temporary.resolve("classes");
+            Path main = source.resolve(classEntry);
+            Files.createDirectories(main.getParent());
+            try (var input = MessagesProbePlugin.class.getResourceAsStream("/" + classEntry)) {
+                Files.copy(input, main);
+            }
+            for (var resource : resources.entrySet()) {
+                Path target = source.resolve(resource.getKey());
+                Files.createDirectories(target.getParent());
+                Files.writeString(target, resource.getValue());
+            }
+        }
+        FixtureLoader loader = new FixtureLoader(source.toUri().toURL());
         loaders.add(loader);
         JavaPlugin plugin = new ObjenesisStd().newInstance(loader.definePlugin());
         PluginDescriptionFile description = new PluginDescriptionFile(name, "1.0.0", MAIN);
