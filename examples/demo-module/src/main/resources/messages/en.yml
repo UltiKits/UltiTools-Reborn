@@ -1,0 +1,3 @@
+greeting:
+  text: '<green><greeting>, <recipient>!</green>'
+  help: 'Usage: /ultidemo greet <recipient>'
