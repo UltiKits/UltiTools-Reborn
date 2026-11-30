@@ -237,6 +237,34 @@
                             </target>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>compile-split-layout-fixture</id>
+                        <phase>process-test-classes</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <skip>${maven.test.skip}</skip>
+                            <target>
+                                <!-- Compile the module separately; never put fixture classes in the kit JAR. -->
+                                <property name="fixture" location="${project.basedir}/src/test/fixtures/split-layout"/>
+                                <property name="fixture.classes" location="${project.build.directory}/split-layout/classes"/>
+                                <mkdir dir="${fixture.classes}"/>
+                                <javac srcdir="${fixture}/src/main/java" destdir="${fixture.classes}"
+                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                       debug="true" includeantruntime="false" classpathref="maven.test.classpath"/>
+                                <copy todir="${fixture.classes}">
+                                    <fileset dir="${fixture}/src/main/resources"/>
+                                </copy>
+                                <javac srcdir="${fixture}/src/test/java" destdir="${project.build.testOutputDirectory}"
+                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                       debug="true" includeantruntime="false">
+                                    <classpath>
+                                        <path refid="maven.test.classpath"/>
+                                        <pathelement location="${fixture.classes}"/>
+                                    </classpath>
+                                </javac>
+                            </target>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>
@@ -244,6 +272,9 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
                 <configuration>
+                    <additionalClasspathElements>
+                        <additionalClasspathElement>${project.build.directory}/split-layout/classes</additionalClasspathElement>
+                    </additionalClasspathElements>
                     <systemPropertyVariables>
                         <externalPluginFixtures>${externalPluginFixtures}</externalPluginFixtures>
                     </systemPropertyVariables>
