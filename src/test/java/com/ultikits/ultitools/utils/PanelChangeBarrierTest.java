@@ -15,10 +15,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Timeout;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -33,15 +33,11 @@ import com.ultikits.ultitools.manager.RemoteActionLog;
  */
 @DisplayName("Shutdown window: onDisable waits for in-flight remote changes before the action log closes")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(PanelReceiverStateExtension.class)
 class PanelChangeBarrierTest {
 
     @BeforeEach
     void setUp() {
-        PluginInitiationUtils.startAcceptingPanelMessages();
-    }
-
-    @AfterEach
-    void tearDown() {
         PluginInitiationUtils.startAcceptingPanelMessages();
     }
 

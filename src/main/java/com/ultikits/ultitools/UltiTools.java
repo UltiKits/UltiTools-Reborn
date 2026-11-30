@@ -431,7 +431,7 @@ public class UltiTools extends JavaPlugin {
             metrics = startMetrics(this, 8652, getLogger());
         }
 
-        boolean loginSuccess = attemptCloudLogin();
+        boolean loginSuccess = !isTestBoot() && attemptCloudLogin();
         if (loginSuccess) {
             // Explicitly arms the cloud-connection state machine. initWebSocket() itself no
             // longer sets this flag -- it is reused by reinitWebSocket, and setting it there
@@ -927,12 +927,14 @@ public class UltiTools extends JavaPlugin {
                         Arg.string("error", String.valueOf(e.getMessage()))));
             }
 
-            // Start the async update check; onDisable stops it (D19-032).
-            updateManager = new UpdateManager(getLogger());
-            updateManager.start(UltiTools.this);
+            if (!isTestBoot()) {
+                // Start the async update check; onDisable stops it (D19-032).
+                updateManager = new UpdateManager(getLogger());
+                updateManager.start(UltiTools.this);
 
-            // Register join listener for OP notifications
-            Bukkit.getPluginManager().registerEvents(new UpdateJoinListener(updateManager), UltiTools.this);
+                // Register join listener for OP notifications
+                Bukkit.getPluginManager().registerEvents(new UpdateJoinListener(updateManager), UltiTools.this);
+            }
         });
     }
 

@@ -30,8 +30,9 @@ import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
+import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
 
-@ExtendWith(MockBukkitHelper.ServerStateExtension.class)
+@ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class})
 class RealFrameworkTestBootTest {
     private static final String FIRST_BOOT_COMPLETER = "@first-boot-fixture";
 
@@ -40,7 +41,6 @@ class RealFrameworkTestBootTest {
         Field frameworkSingleton = field(UltiTools.class, "ultiTools");
         Field completionSingleton = field(TabCompletionManager.class, "instance");
         Field logSingleton = field(LogStreamManager.class, "instance");
-        Object previousFramework = frameworkSingleton.get(null);
         Object previousCompletions = completionSingleton.get(null);
         Object previousLogStream = logSingleton.get(null);
         var previousLedger = ModuleContentLedgers.current();
@@ -71,7 +71,6 @@ class RealFrameworkTestBootTest {
                     () -> assertDoesNotThrow(first.logStream()::shutdown));
         } finally {
             MockBukkitHelper.safeUnmock();
-            frameworkSingleton.set(null, previousFramework);
             completionSingleton.set(null, previousCompletions);
             logSingleton.set(null, previousLogStream);
             ModuleContentLedgers.install(previousLedger);
@@ -135,7 +134,7 @@ class RealFrameworkTestBootTest {
         parent.set(plugins);
     }
 
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Keep the framework singleton and MockBukkit files test-local.
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Isolate framework singletons and MockBukkit's plugin directory.
     private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
         Field field = owner.getDeclaredField(name);
         field.setAccessible(true);
