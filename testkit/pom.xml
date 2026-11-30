@@ -354,15 +354,13 @@
                             </systemPropertyVariables>
                         </configuration>
                     </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-failsafe-plugin</artifactId>
-                <version>3.6.1</version>
-                <executions>
+                    <!-- Tests named *ServerIT start a real server and need the JAR set by their own execution, so the default execution skips them and runs every other *IT. -->
                     <execution>
+                        <id>default</id>
                         <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                        <configuration>
+                            <excludes><exclude>**/*$*</exclude><exclude>**/*ServerIT.java</exclude></excludes>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>
