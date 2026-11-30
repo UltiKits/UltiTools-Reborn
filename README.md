@@ -1,21 +1,140 @@
-<img src="https://github.com/UltiKits/UltiTools-Reborn/assets/62180110/f5e8e7d3-e97d-4d37-a9ab-ba3722dc6faa" width="64" height="64" alt="UltiTools logo">
+<!-- markdownlint-configure-file {"MD013":{"line_length":240,"code_blocks":false,"tables":false},"MD033":{"allowed_elements":["details","summary","table","tr","th","td"]}} -->
+<!-- markdownlint-disable MD033 -->
+<!-- markdownlint-disable-next-line MD041 -->
+<p align="center"><img src="https://github.com/UltiKits/UltiTools-Reborn/assets/62180110/f5e8e7d3-e97d-4d37-a9ab-ba3722dc6faa" width="120" height="120" alt="UltiTools logo"></p>
+<h1 align="center">UltiTools-API</h1>
+<p align="center">UltiTools-API is a Paper plugin framework: write your feature as a module that UltiTools loads, or connect an existing Paper plugin to use its commands, dependency injection, data storage and messages.<br>
+<a href="#write-an-ultitools-module">Write a module</a> · <a href="#already-have-a-paper-plugin">Use it from your own plugin</a></p>
+<p align="center">
+  <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.0.0"><img src="https://img.shields.io/badge/Maven_Central-7.0.0-blue?style=flat-square" alt="Maven Central: 7.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Paper-26.3-blue?style=flat-square" alt="Paper 26.3">
+  <img src="https://img.shields.io/badge/Java-25-orange?style=flat-square" alt="Java 25">
+</p>
+<p align="center">
+  <a href="https://qm.qq.com/q/i5GeDH6a7C"><img src="https://img.shields.io/badge/QQ-Join%20group-EB1923?style=flat-square" alt="Join the QQ group"></a>
+  <a href="https://discord.gg/rXCSNSc"><img src="https://img.shields.io/badge/Discord-Join%20server-5865F2?style=flat-square" alt="Join the Discord server"></a>
+</p>
+<p align="center">
+  <a href="https://dev.ultikits.com/guide/introduction">Docs</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="#quick-start">Quick start</a> ·
+  <a href="https://doc.ultikits.com/en/module/">Modules</a> ·
+  <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0">Download</a>
+</p>
+<!-- markdownlint-enable MD033 -->
 
-# UltiTools-API
+## Why UltiTools?
 
-UltiTools-API is a Minecraft Paper plugin framework for module authors. It handles command and listener registration, dependency injection, configuration, and data storage so you can focus on what your module does.
+Declare commands, data, and services instead of wiring them by hand.
 
-[![Maven Central: 7.0.0](https://img.shields.io/badge/Maven_Central-7.0.0-blue)](https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.0.0)
-[![MIT license](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+| You want to… | Plain Paper | With UltiTools | Module | Plugin |
+| --- | --- | --- | :---: | :---: |
+| Add a command | Build a Brigadier tree and wire checks | [`@CmdMapping`](https://dev.ultikits.com/guide/essentials/cmd-executor) methods become typed subcommands | ✓ | ✓¹ |
+| Store data | Write JDBC or file I/O | One [`@Table` model](https://dev.ultikits.com/guide/essentials/data-storage) and fluent query API for MySQL, SQLite, and JSON² | ✓ | ✓ |
+| Commit writes together | Manage commits and rollbacks | [`@Transactional`](https://dev.ultikits.com/guide/advanced/transactions) on all three backends³ | ✓ | ✓ |
+| Load typed settings | Read YAML keys and validate values | [`@ConfigEntry` fields](https://dev.ultikits.com/guide/advanced/config-validation) generate commented YAML and validate settings⁴ | ✓ | — |
+| Catch declaration mistakes at startup | Write startup checks | Report [invalid command mappings](https://dev.ultikits.com/guide/essentials/cmd-executor#rejected-formats), settings, or module API levels at load time | ✓ | ◐⁵ |
+| Wire services and listeners | Create and pass services around by hand, then register each command and listener | Scan commands and `@EventListener` beans, inject services with [`@Autowired`](https://dev.ultikits.com/guide/advanced/ioc-container), and clean up on unload or disconnect | ✓ | ◐⁶ |
+| Schedule work | Call the Paper scheduler | [`@Scheduled`](https://dev.ultikits.com/guide/advanced/scheduled-tasks) methods with optional config-bound timing | ✓ | ◐⁷ |
+| Localize messages | Set up Adventure translations and fallback | [`Messages`](https://dev.ultikits.com/guide/essentials/messages) for MiniMessage catalogs, fallback, and operator overrides | ✓ | ✓⁸ |
 
-[Developer docs](https://dev.ultikits.com/guide/introduction) · [中文文档](https://dev.ultikits.com/zh/guide/quick-start) · [Download for your server](#for-server-operators)
+**Module**: a JAR loaded by UltiTools. **Plugin**: your own Paper plugin with `depend: [UltiTools]` that calls `UltiToolsAPI.connect(this)`. ✓ supported · ◐ partly supported (see note) · — not available.
 
-## Quick start for module authors
+¹ Both support permissions, sender restrictions, cooldowns, and completion. Plugins cannot use config-bound `@CmdCD` or `manualRegister`; new roots or changed trees connected after startup need `/minecraft:reload` or a restart.
 
-This example targets **UltiTools-API 7.0.0 on Paper 26.3 build 258 with Java 25**. Create an independent Java project and build it with JDK 25, targeting Java 25.
+² The operator selects the backend server-wide; switching does not migrate data, and authors must avoid MySQL table-name collisions.
 
-### 1. Add the dependencies
+³ Only operations joining the same module’s or plugin’s transaction on the same thread commit or roll back together; messages and other side effects are excluded, and concurrent read-modify-write still needs conditional updates or locks.
 
-Add these entries to your `pom.xml`. UltiTools-API comes from Maven Central; Paper API comes from the PaperMC repository. Both are `provided` because the running server supplies them. Do not bundle either one into your module JAR.
+⁴ UltiTools only fills missing keys when safe; a value that violates its constraints stops the module from loading, with field-level reasons, and the operator’s file is not rewritten.
+
+⁵ At `connect`, duplicate paths or unknown completion providers stop the connection; module config and API levels are not checked. Root command label conflicts are logged and reject that command, but the connection still succeeds.
+
+⁶ Plugins scan only the main class’s package and subpackages and keep the `JavaPlugin` lifecycle instead of module hooks.
+
+⁷ Plugins can use literal delays and periods, not config-bound timing; module timing and cooldowns can follow config changes after `/ul reload`.
+
+⁸ With `language: auto`, messages follow the player’s client locale; plugins need a bundled catalog and must call `UltiToolsAPI.reloadMessages(this)` to refresh overrides; `/ul reload` does not refresh them.
+
+**[Write a module](#write-an-ultitools-module)** · **[Use it from your own plugin](#already-have-a-paper-plugin)**
+
+<details><summary>Compare: transfer a balance in one transaction</summary>
+
+Both examples debit one account and credit another with the same amount. They assume the two accounts exist and are distinct, the inputs are validated, and nothing else writes to those accounts at the same time.
+Both omit setup and calling code: the Paper plugin provides a JDBC data source and an existing table;
+the UltiTools module provides a registered `AccountEntity` and calls the injected service. The examples show only the transaction boundary; they are not a complete payment system.
+
+<table><tr><th>Plain JDBC — 29 non-blank Java lines</th><th>UltiTools module — 19 non-blank Java lines</th></tr>
+<tr><td valign="top">
+
+```java
+import java.sql.SQLException;
+import javax.sql.DataSource;
+
+class JdbcTransfer {
+    static void transfer(DataSource source, String from, String to, double amount)
+            throws SQLException {
+        try (var db = source.getConnection()) {
+            db.setAutoCommit(false);
+            try {
+                try (var sql = db.prepareStatement(
+                        "UPDATE account_data SET balance = balance + ? WHERE player_id = ?")) {
+                    sql.setDouble(1, -amount);
+                    sql.setString(2, from);
+                    sql.executeUpdate();
+                    sql.setDouble(1, amount);
+                    sql.setString(2, to);
+                    sql.executeUpdate();
+                }
+                db.commit();
+            } catch (SQLException | RuntimeException failure) {
+                try {
+                    db.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
+            }
+        }
+    }
+}
+```
+
+</td><td valign="top">
+
+```java
+package com.ultikits.docs.transactions;
+
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.annotations.Transactional;
+
+@Service
+public class AccountService {
+    @Autowired private UltiToolsPlugin plugin;
+
+    @Transactional(rollbackFor = IllegalAccessException.class)
+    public void transfer(String from, String to, double amount) throws IllegalAccessException {
+        var accounts = plugin.getDataOperator(AccountEntity.class);
+        var debit = accounts.query().where("player_id").eq(from).first();
+        var credit = accounts.query().where("player_id").eq(to).first();
+        debit.setBalance(debit.getBalance() - amount);
+        credit.setBalance(credit.getBalance() + amount);
+        accounts.update(debit);
+        accounts.update(credit);
+    }
+}
+```
+
+</td></tr></table></details>
+
+## Quick start
+
+Both paths target **UltiTools-API 7.0.0 on Paper 26.3 build 258 with Java 25**. Build with JDK 25, targeting Java 25.
+
+### Add the dependencies
+
+Add these entries to your `pom.xml`. The server supplies both dependencies, so use `provided` and do not bundle them in your JAR.
 
 ```xml
 <repositories>
@@ -24,46 +143,35 @@ Add these entries to your `pom.xml`. UltiTools-API comes from Maven Central; Pap
         <url>https://repo.papermc.io/repository/maven-public/</url>
     </repository>
 </repositories>
-
 <dependencies>
     <dependency>
-        <groupId>com.ultikits</groupId>
-        <artifactId>UltiTools-API</artifactId>
-        <version>7.0.0</version>
-        <scope>provided</scope>
+        <groupId>com.ultikits</groupId><artifactId>UltiTools-API</artifactId>
+        <version>7.0.0</version><scope>provided</scope>
     </dependency>
     <dependency>
-        <groupId>io.papermc.paper</groupId>
-        <artifactId>paper-api</artifactId>
-        <version>26.3.build.258-stable</version>
-        <scope>provided</scope>
+        <groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId>
+        <version>26.3.build.258-stable</version><scope>provided</scope>
     </dependency>
 </dependencies>
 ```
 
-Use a Maven Compiler Plugin that supports `release` and set `<maven.compiler.release>25</maven.compiler.release>` in your POM's `<properties>`.
+Use Maven Compiler Plugin 3.6 or later and set `<maven.compiler.release>25</maven.compiler.release>` in your POM's `<properties>`.
 
-For Gradle, use `compileOnly` with the same two dependencies:
+If your Gradle build applies the `java` plugin, use `compileOnly` with the same two dependencies:
 
 ```groovy
 repositories {
     mavenCentral()
     maven { url = uri('https://repo.papermc.io/repository/maven-public/') }
 }
-
 dependencies {
     compileOnly 'com.ultikits:UltiTools-API:7.0.0'
     compileOnly 'io.papermc.paper:paper-api:26.3.build.258-stable'
 }
-
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(25)
-    }
-}
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 ```
 
-### 2. Write the module
+### Write an UltiTools module
 
 Save this class as `src/main/java/com/example/hello/HelloModule.java`. UltiTools calls `registerSelf()` at startup; this module has no startup work and returns `true` to enable.
 
@@ -93,48 +201,60 @@ api-version: 700
 
 `700` is the integer **UltiTools module API level**, not Paper's `api-version`. An UltiTools module extends `UltiToolsPlugin`, not `JavaPlugin`.
 
-### 3. Build and load it
-
 1. Run `mvn clean package` in your module project and take its JAR from `target/`.
 2. With the server stopped and [UltiTools installed](#for-server-operators), put the module JAR in `plugins/UltiTools/plugins/`. Create the directory if it does not exist yet.
 3. Start the server and run `ul list` from the server console. `HelloModule` should appear in the list.
 
 This example is adapted from the [developer quick start](https://dev.ultikits.com/guide/quick-start), which also walks through project setup.
 
-### Already have a Bukkit plugin?
+### Already have a Paper plugin?
 
-Keep your `JavaPlugin` on supported Paper. In its `plugin.yml`, declare `depend: [UltiTools]`, then call `UltiToolsAPI.connect(this)` from `onEnable()` and `UltiToolsAPI.disconnect(this)` from `onDisable()`. See the [External Plugin API guide](https://dev.ultikits.com/guide/advanced/external-plugin-api) for optional integration and differences from modules.
+Keep your `JavaPlugin` and install its JAR in `plugins/`, not the modules directory. Make these three changes:
+
+1. Add `depend: [UltiTools]` to `plugin.yml`, or add `UltiTools: {load: BEFORE, required: true, join-classpath: true}` under `dependencies.server` in `paper-plugin.yml`.
+2. Call `UltiToolsAPI.connect(this);` in `onEnable()`.
+3. Call `UltiToolsAPI.disconnect(this);` in `onDisable()`.
+
+See the [External Plugin API guide](https://dev.ultikits.com/guide/advanced/external-plugin-api) for the full example and features available only to modules.
 
 ## For server operators
 
 1. Run **Paper 26.3 build 258 with Java 25**.
-2. Download `UltiTools-API-7.0.0.jar` from the [7.0.0 GitHub release](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0), put it in the server's `plugins/` directory, and start the server. The first start needs network access unless the runtime libraries are already cached.
-3. To install a module manually, use a JAR built for 7.0, place it under `plugins/UltiTools/plugins/`, and start the server again. Remove the old copy when replacing a JAR.
+2. Download `UltiTools-API-7.0.0.jar` from the [7.0.0 GitHub release](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0), put it in the server's `plugins/` directory, and start the server.
+   The first start needs network access unless the runtime libraries are already cached.
+3. To install a module from a JAR built for 7.0, stop the server, place it under `plugins/UltiTools/plugins/`, remove any older copy, and start the server.
 
-Use a full restart after changing JARs. `/ul reload` reloads configuration and message overrides, not JARs. UltiTools 7.0.0 targets the exact Paper build above, not a range; plain Spigot is not supported.
+Use a full restart after changing JARs. `/ul reload` reloads framework and module configuration and message overrides, not JARs.
+
+Use [`/upm` module management](https://dev.ultikits.com/guide/advanced/module-versioning#updating-and-uninstalling-on-a-server) to queue installs, updates, or removals for the next restart; if an install or
+update fails to load, UltiTools rolls it back. For optional remote operations, see [panel integration and its capability settings](https://dev.ultikits.com/guide/advanced/panel-integration).
+
+Browse [modules built with UltiTools](https://doc.ultikits.com/en/module/) and check each module’s release for 7.0 support.
 
 ## Explore the API
 
-| If you want to… | Start here |
-| --- | --- |
-| Define annotated commands with Paper's Brigadier command tree | [Commands](https://dev.ultikits.com/guide/essentials/cmd-executor) |
-| Discover and inject services | [Dependency injection](https://dev.ultikits.com/guide/advanced/ioc-container) |
-| Bind YAML to typed settings | [Configuration](https://dev.ultikits.com/guide/essentials/config-file) |
-| Store data in SQLite, MySQL, or JSON | [Data storage](https://dev.ultikits.com/guide/essentials/data-storage) · [Transactions](https://dev.ultikits.com/guide/advanced/transactions) |
-| Schedule work or communicate between modules | [Scheduling](https://dev.ultikits.com/guide/advanced/scheduled-tasks) · [Module EventBus](https://dev.ultikits.com/guide/advanced/module-eventbus) |
-| Build inventory screens or render localized text | [Declarative GUI](https://dev.ultikits.com/guide/advanced/declarative-gui) · [Messages](https://dev.ultikits.com/guide/essentials/messages) |
-
-For method signatures, see the [7.0.0 Javadoc](https://dev.ultikits.com/api/7.0.0/index.html).
+- [Configuration](https://dev.ultikits.com/guide/essentials/config-file) (modules only) · [Messages](https://dev.ultikits.com/guide/essentials/messages)
+- [Scheduling](https://dev.ultikits.com/guide/advanced/scheduled-tasks) · [Module EventBus](https://dev.ultikits.com/guide/advanced/module-eventbus)
+- [Declarative GUI](https://dev.ultikits.com/guide/advanced/declarative-gui) (experimental, for modules) · [7.0.0 Javadoc](https://dev.ultikits.com/api/7.0.0/index.html)
 
 ## Compatibility and upgrades
 
+Use UltiTools 7.0.0 for **Paper 26.3 build 258 with Java 25**; this is an exact target, not a minimum version, and plain Spigot is not supported.
+If you need to load new module JARs without restarting the server, this release is not a fit.
+
+The [public API policy](COMPATIBILITY.md#what-the-version-number-means) gives a named deprecation warning at least one minor version before removal.
+
 Migrating a module from 6.x? Follow [Upgrading from 6.x to 7.0](https://dev.ultikits.com/guide/advanced/upgrading-to-7) and rebuild against the new API. Changing the descriptor alone does not make a 6.x JAR compatible.
 
-See the [compatibility policy](COMPATIBILITY.md) for the support matrix and startup limitations, and the [7.0.0 release notes](https://dev.ultikits.com/guide/release-notes/7.0.0) for what changed in this release.
+See the [support matrix](COMPATIBILITY.md#support-matrix), [startup limitations](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700), and [7.0.0 release notes](https://dev.ultikits.com/guide/release-notes/7.0.0).
+
+## Community
+
+Ask questions in the [QQ group](https://qm.qq.com/q/i5GeDH6a7C) or on [Discord](https://discord.gg/rXCSNSc), and report reproducible bugs in [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues).
 
 ## Contributing
 
-Use [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues) to report reproducible bugs or suggest improvements. Include the framework version, Paper build, and Java version when reporting a bug.
+Include the framework version, Paper build and Java version in bug reports.
 
 To build the released framework from source, check out the `v7.0.0` tag and run `mvn clean package` with JDK 25. The framework JAR is `target/UltiTools-API-7.0.0.jar`.
 
