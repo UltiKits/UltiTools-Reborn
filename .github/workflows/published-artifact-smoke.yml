@@ -1,0 +1,92 @@
+name: Published artifact smoke
+
+on:
+  workflow_run:
+    workflows: [Snapshot Publish]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version to verify (defaults to the root POM version)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # Distinct publications must not evict one another from a single pending slot.
+  group: published-artifact-smoke-${{ github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
+    steps:
+      - name: Check out consumer example
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      # Snapshot Publish can succeed without publishing. Central may already have a newer
+      # snapshot. This SHA identifies the consumer example, not the source of the tested JARs.
+      - name: Select version
+        id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          printf 'Consumer commit: %s\n' "$(git rev-parse HEAD)"
+          version=$REQUESTED_VERSION
+          if [[ -z "$version" ]]; then
+            version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
+          fi
+          number='(0|[1-9][0-9]*)'
+          if ! [[ "$version" =~ ^${number}\.${number}\.${number}(-SNAPSHOT)?$ ]]; then
+            echo '::error::Expected MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-SNAPSHOT.'; exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run && "$version" != *-SNAPSHOT ]]; then
+            echo "::notice::Formal version $version on main; use a manual smoke after release. No artifacts tested."
+            echo 'test=false' >> "$GITHUB_OUTPUT"
+          else
+            printf 'version=%s\ntest=true\n' "$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 25
+        if: steps.version.outputs.test == 'true'
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # Pin the Resolver implementation (1.9.27); the default system Maven varies by machine.
+      - name: Set up consumer Maven
+        if: steps.version.outputs.test == 'true'
+        run: |
+          dir=$(mktemp -d "$RUNNER_TEMP/smoke-maven.XXXXXX")
+          curl -fsSL https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz -o "$dir/maven.tgz"
+          printf '%s  %s\n' 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6 "$dir/maven.tgz" | sha512sum -c -
+          tar -xzf "$dir/maven.tgz" -C "$dir"
+          echo "$dir/apache-maven-3.9.16/bin" >> "$GITHUB_PATH"
+
+      # The demo does not use ultitools-maven-plugin. If that changes, build and install only
+      # that plugin from source first (no plugin snapshots); never install the framework or test kit.
+      - name: Verify published dependencies
+        if: steps.version.outputs.test == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          repo=$(mktemp -d "$RUNNER_TEMP/smoke-repo.XXXXXX")
+          config=$(mktemp -d "$RUNNER_TEMP/smoke-config.XXXXXX")
+          printf '<settings/>\n' > "$config/settings.xml"
+          # Only these non-Central Paper dependencies may resolve through the PaperMC proxy.
+          printf '%s\n' io.papermc.paper com.mojang net.md-5 > "$config/groupId-papermc.txt"
+          mvn -V -B -ntp -U -s "$config/settings.xml" -gs "$config/settings.xml" \
+            -Dmaven.repo.local="$repo" -Daether.remoteRepositoryFilter.groupId=true \
+            -Daether.remoteRepositoryFilter.groupId.basedir="$config" \
+            -Dmaven.javadoc.skip=true -Dmaven.source.skip=true -Dultitools.test.failOnSkip=true \
+            -Dultitools.version="$VERSION" -f examples/demo-module/pom.xml verify
+          python3 -I .github/scripts/check_published_artifacts.py "$repo" "$VERSION"
