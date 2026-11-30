@@ -214,6 +214,9 @@ api-version: 700
 3. 在 `onDisable()` 中调用 `UltiToolsAPI.disconnect(this);`。
 
 完整示例及模块专属功能见[外部插件 API 指南](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api)。
+指南中还给出了[两种描述文件的依赖写法](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api#_2-插件描述文件中的依赖)，
+并说明了[数据与配置文件的位置](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api#数据与配置文件位置)：
+它们都在插件自己的目录 `plugins/<插件名>/` 下，不会放进 UltiTools 的模块目录。
 
 ## 服务器运维
 
