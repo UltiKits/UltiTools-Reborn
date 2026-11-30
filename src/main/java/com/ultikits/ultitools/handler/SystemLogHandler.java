@@ -141,26 +141,30 @@ public class SystemLogHandler extends Handler {
      * Loads configuration from the config file.
      */
     public void loadConfiguration() {
+        UltiTools instance = UltiTools.getInstance();
+        if (instance == null) {
+            return;
+        }
         try {
             // Load the log-level configuration
-            if (UltiTools.getInstance().getConfig().contains("ultipanel.logging.levels")) {
+            if (instance.getConfig().contains("ultipanel.logging.levels")) {
                 enabledLevels.clear();
-                for (String level : UltiTools.getInstance().getConfig().getStringList("ultipanel.logging.levels")) {
+                for (String level : instance.getConfig().getStringList("ultipanel.logging.levels")) {
                     enabledLevels.add(level.toLowerCase());
                 }
                 syncHandlerLevelWithEnabledLevels();
             }
 
             // Load the excluded-logger configuration
-            if (UltiTools.getInstance().getConfig().contains("ultipanel.logging.excluded-loggers")) {
+            if (instance.getConfig().contains("ultipanel.logging.excluded-loggers")) {
                 excludedLoggers.clear();
-                excludedLoggers.addAll(UltiTools.getInstance().getConfig().getStringList("ultipanel.logging.excluded-loggers"));
+                excludedLoggers.addAll(instance.getConfig().getStringList("ultipanel.logging.excluded-loggers"));
             }
             
-            UltiTools.getInstance().getLogger().info(FrameworkMessages.plain(HandlerKeys.PANEL_SYSLOG_CONFIG_LOADED));
+            instance.getLogger().info(FrameworkMessages.plain(HandlerKeys.PANEL_SYSLOG_CONFIG_LOADED));
             
         } catch (Exception e) {
-            UltiTools.getInstance().getLogger().warning(FrameworkMessages.plain(HandlerKeys.PANEL_SYSLOG_CONFIG_LOAD_FAILED, Arg.string("error", String.valueOf(e.getMessage()))));
+            instance.getLogger().warning(FrameworkMessages.plain(HandlerKeys.PANEL_SYSLOG_CONFIG_LOAD_FAILED, Arg.string("error", String.valueOf(e.getMessage()))));
         }
     }
     
