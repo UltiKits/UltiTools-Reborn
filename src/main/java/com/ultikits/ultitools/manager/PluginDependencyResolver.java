@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.PluginDependency;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -264,7 +266,7 @@ public class PluginDependencyResolver {
             }
 
             throw new MissingDependencyException(
-                message,
+                new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR, message).render(),
                 toClassList(survivorSorted, nodes),
                 displaySet(refused, displayNames),
                 displayCycles(cyclePaths, displayNames)
@@ -284,7 +286,8 @@ public class PluginDependencyResolver {
             List<List<String>> cyclePaths = findCyclePaths(remaining, adjacencyList);
 
             throw new CircularDependencyException(
-                CIRCULAR_DEPENDENCY_MESSAGE_PREFIX + displaySet(remaining, displayNames),
+                new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY,
+                        CIRCULAR_DEPENDENCY_MESSAGE_PREFIX + displaySet(remaining, displayNames)).render(),
                 sortedPrefix,
                 displaySet(remaining, displayNames),
                 displayCycles(cyclePaths, displayNames)
@@ -355,12 +358,10 @@ public class PluginDependencyResolver {
         for (Map.Entry<String, List<String>> entry : classesBySimpleName.entrySet()) {
             String simpleName = entry.getKey();
             if (entry.getValue().size() > 1 && referenced.contains(simpleName)) {
-                logger.warning(String.format(
-                    "[UltiTools-API] Multiple modules share the main class simple name '%s': %s. "
-                        + "Dependency resolution will resolve this name to '%s' (the module discovered "
-                        + "last); name the intended module by its plugin.yml name: instead to remove "
-                        + "the ambiguity.",
-                    simpleName, entry.getValue(), aliasMap.get(simpleName)));
+                logger.warning(new Diagnostic(ErrorCode.MODULE_DEPENDENCY_NAME_AMBIGUOUS, String.format(
+                    "Multiple modules share the main class simple name '%s': %s. "
+                        + "Dependency resolution will resolve this name to '%s' (the module discovered last).",
+                    simpleName, entry.getValue(), aliasMap.get(simpleName))).render());
             }
         }
     }
@@ -434,12 +435,11 @@ public class PluginDependencyResolver {
                         + "this alias before any plugin.yml name: is considered"
                     : winnerId.equals(declaringModules.get(0)) ? "the module discovered first"
                         : "the established alias winner, before aliases from recovered modules";
-                logger.warning(String.format(
-                    "[UltiTools-API] Multiple modules declare the same plugin.yml name '%s': "
-                        + "%s. Dependency resolution will resolve this name to '%s' (%s); rename "
-                        + "one module's plugin.yml name: to remove the ambiguity.",
+                logger.warning(new Diagnostic(ErrorCode.MODULE_DEPENDENCY_NAME_AMBIGUOUS, String.format(
+                    "Multiple modules declare the same plugin.yml name '%s': "
+                        + "%s. Dependency resolution will resolve this name to '%s' (%s).",
                     ymlName, declaringModules.stream().map(displayNames::get).collect(Collectors.toList()),
-                    winner, winnerReason));
+                    winner, winnerReason)).render());
             }
         }
     }

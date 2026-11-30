@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.manager.PluginManagerTest.assertDiagnostic;
+
 import org.mockito.ArgumentCaptor;
 import net.kyori.adventure.text.Component;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
@@ -73,6 +75,7 @@ import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.testutil.BindingTimingConfig;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
  * #595: when a reload keeps a config-bound {@code @Scheduled} or {@code @CmdCD} value because the
@@ -243,8 +246,8 @@ class ConfigBindingReloadReportTest {
                 .isEqualTo(1);
         assertThat(partialLogMessages()).singleElement().asString()
                 .contains("Module TimingModule reloaded partially; not reloaded:", "cooldown.wild", "-1", "60");
-        assertThat(reloadLogs).anySatisfy(record -> assertThat(record.getMessage())
-                .contains("@CmdCD bound to", "keeping 60s"));
+        assertThat(reloadLogs).anySatisfy(record -> assertDiagnostic(record.getMessage(),
+                ErrorCode.CONFIG_VALIDATION_FAILED, "@CmdCD", "cooldown.wild", "60"));
         if (all) {
             assertThat(returnedSummary).anySatisfy(line -> assertThat(line)
                     .contains("TimingModule", "cooldown.wild", "-1", "60"));
@@ -595,21 +598,24 @@ class ConfigBindingReloadReportTest {
     }
 
     @Test
-    @DisplayName("Chinese: the per-key console WARNING for a refused @CmdCD value carries no English framework text")
+    @DisplayName("Chinese: the @CmdCD diagnostic retains a translated occurrence description")
     void chineseCooldownRefusalWarningIsTranslated() throws Exception {
         useCatalogue("zh");
         loadCooldownExecutor();
         config.setWildCooldown(-1);
         List<String> warnings = warningsDuring(module::reloadWithReport);
         assertThat(warnings).filteredOn(w -> w.contains("cooldown.wild")).isNotEmpty()
-                .allSatisfy(w -> assertThat(w).contains("整数秒").contains("60")
-                        .doesNotContain("it has value").doesNotContain("after the reload").doesNotContain("a bound")
-                        .doesNotContain("is not updated").doesNotContain("keeping"));
+                .allSatisfy(w -> {
+                    assertDiagnostic(w, ErrorCode.CONFIG_VALIDATION_FAILED, "cooldown.wild", "整数秒", "60");
+                    String occurrence = w.substring(0, w.indexOf("\nHow to fix: "));
+                    assertThat(occurrence).doesNotContain("it has value", "after the reload", "a bound",
+                            "is not updated", "keeping");
+                });
     }
 
     @Test
-    @DisplayName("English: the per-key console WARNINGs keep their existing wording")
-    void englishPerKeyWarningsAreUnchanged() throws Exception {
+    @DisplayName("English: the timer warning is unchanged and the cooldown warning carries a diagnostic")
+    void englishTimerWarningIsUnchangedAndCooldownWarningCarriesDiagnostic() throws Exception {
         useCatalogue("en");
         loadScheduledTask();
         loadCooldownExecutor();
@@ -619,9 +625,8 @@ class ConfigBindingReloadReportTest {
         assertThat(warnings).anySatisfy(w -> assertThat(w).startsWith("[UltiTools-API] TimingModule: ")
                 .endsWith(" is bound to BindingTimingConfig key 'timer.period', which has value 0 after the reload; "
                         + ConfigBindings.TIMER_RULE + "; keeping 5s"));
-        assertThat(warnings).contains("[UltiTools-API] TimingModule: @CmdCD bound to BindingTimingConfig key "
-                + "'cooldown.wild' is not updated: it has value -1 after the reload; " + ConfigBindings.COOLDOWN_RULE
-                + "; keeping 60s");
+        assertThat(warnings).anySatisfy(w -> assertDiagnostic(w, ErrorCode.CONFIG_VALIDATION_FAILED,
+                "TimingModule", "@CmdCD", "BindingTimingConfig", "cooldown.wild", "-1", "60"));
     }
 
     @Test
