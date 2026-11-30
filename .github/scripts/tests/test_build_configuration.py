@@ -29,6 +29,76 @@ def local_tag(element):
     return element
 
 
+DEFAULT_PLUGIN_GROUP = "org.apache.maven.plugins"
+
+
+def tag_name(element):
+    return element.tag.rsplit("}", 1)[-1]
+
+
+def child(element, name):
+    for item in element:
+        if tag_name(item) == name:
+            return item
+    return None
+
+
+def plugin_key(plugin):
+    group = None
+    artifact = None
+    for item in plugin:
+        name = tag_name(item)
+        if name == "groupId":
+            group = (item.text or "").strip()
+        elif name == "artifactId":
+            artifact = (item.text or "").strip()
+    return "%s:%s" % (group or DEFAULT_PLUGIN_GROUP, artifact or "")
+
+
+def _build_plugin_containers(build, prefix):
+    plugins = child(build, "plugins")
+    if plugins is not None:
+        yield prefix + "build/plugins", plugins
+    management = child(build, "pluginManagement")
+    if management is not None:
+        management_plugins = child(management, "plugins")
+        if management_plugins is not None:
+            yield prefix + "build/pluginManagement/plugins", management_plugins
+
+
+def plugin_containers(root):
+    """Yield (section, container) for every place a plugin may be declared."""
+    build = child(root, "build")
+    if build is not None:
+        yield from _build_plugin_containers(build, "")
+    profiles = child(root, "profiles")
+    if profiles is not None:
+        for profile in profiles:
+            if tag_name(profile) != "profile":
+                continue
+            identifier = child(profile, "id")
+            label = "profile '%s': " % ((identifier.text or "").strip() if identifier is not None else "")
+            profile_build = child(profile, "build")
+            if profile_build is not None:
+                yield from _build_plugin_containers(profile_build, label)
+
+
+def duplicate_plugin_declarations(pom_text):
+    """Return [(section, "groupId:artifactId")] for every plugin declared twice in one section."""
+    root = element_tree.fromstring(pom_text)
+    duplicates = []
+    for section, container in plugin_containers(root):
+        seen = set()
+        for plugin in container:
+            if tag_name(plugin) != "plugin":
+                continue
+            key = plugin_key(plugin)
+            if key in seen:
+                duplicates.append((section, key))
+            seen.add(key)
+    return duplicates
+
+
 class BuildConfigurationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="build-configuration-")
@@ -190,6 +260,66 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertTrue((self.root / "target/classes/Product.class").is_file())
         self.assertTrue((self.root / "target/buildtools-classes/com/ultikits/ultitools/buildtools/deprecation/Helper.class").is_file())
         self.assertFalse((self.root / "target/classes/com/ultikits/ultitools/buildtools/deprecation").exists())
+
+
+class DuplicatePluginDeclarationTests(unittest.TestCase):
+    def test_every_tracked_pom_declares_each_plugin_once(self):
+        listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        self.assertEqual(listing.returncode, 0, listing.stdout.decode("utf-8", "replace"))
+        tracked = [name for name in listing.stdout.decode("utf-8").split("\0")
+                   if name == "pom.xml" or name.endswith("/pom.xml")]
+        self.assertTrue(tracked, "git ls-files found no tracked pom.xml")
+        problems = []
+        for relative in tracked:
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            for section, key in duplicate_plugin_declarations(text):
+                problems.append("%s: %s is declared twice in %s" % (relative, key, section))
+        self.assertEqual([], problems, "\n" + "\n".join(problems))
+
+    @staticmethod
+    def pom(build="", profiles=""):
+        return ('<?xml version="1.0"?><project xmlns="http://maven.apache.org/POM/4.0.0">'
+                "%s%s</project>" % (build, profiles))
+
+    def test_duplicate_in_build_plugins(self):
+        pom = self.pom(build="<build><plugins>"
+                       "<plugin><groupId>com.example</groupId><artifactId>alpha</artifactId></plugin>"
+                       "<plugin><groupId>com.example</groupId><artifactId>alpha</artifactId></plugin>"
+                       "</plugins></build>")
+        self.assertEqual([("build/plugins", "com.example:alpha")], duplicate_plugin_declarations(pom))
+
+    def test_duplicate_in_plugin_management(self):
+        pom = self.pom(build="<build><pluginManagement><plugins>"
+                       "<plugin><groupId>com.example</groupId><artifactId>alpha</artifactId></plugin>"
+                       "<plugin><groupId>com.example</groupId><artifactId>alpha</artifactId></plugin>"
+                       "</plugins></pluginManagement></build>")
+        self.assertEqual([("build/pluginManagement/plugins", "com.example:alpha")],
+                         duplicate_plugin_declarations(pom))
+
+    def test_duplicate_in_a_profile(self):
+        pom = self.pom(profiles="<profiles><profile><id>ci</id><build><plugins>"
+                       "<plugin><groupId>com.example</groupId><artifactId>alpha</artifactId></plugin>"
+                       "<plugin><groupId>com.example</groupId><artifactId>alpha</artifactId></plugin>"
+                       "</plugins></build></profile></profiles>")
+        self.assertEqual([("profile 'ci': build/plugins", "com.example:alpha")],
+                         duplicate_plugin_declarations(pom))
+
+    def test_omitted_group_id_means_the_default_group(self):
+        pom = self.pom(build="<build><plugins>"
+                       "<plugin><artifactId>alpha</artifactId></plugin>"
+                       "<plugin><groupId>org.apache.maven.plugins</groupId><artifactId>alpha</artifactId></plugin>"
+                       "</plugins></build>")
+        self.assertEqual([("build/plugins", "org.apache.maven.plugins:alpha")],
+                         duplicate_plugin_declarations(pom))
+
+    def test_plugins_and_plugin_management_may_each_declare_the_plugin(self):
+        pom = self.pom(build="<build><pluginManagement><plugins>"
+                       "<plugin><groupId>com.example</groupId><artifactId>alpha</artifactId></plugin>"
+                       "</plugins></pluginManagement><plugins>"
+                       "<plugin><groupId>com.example</groupId><artifactId>alpha</artifactId></plugin>"
+                       "</plugins></build>")
+        self.assertEqual([], duplicate_plugin_declarations(pom))
 
 
 if __name__ == "__main__":
