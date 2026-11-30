@@ -1,0 +1,40 @@
+package com.ultikits.ultitools.testkit.internal;
+
+/** Diagnostics emitted by the in-process layer. */
+enum InProcessDiagnostic {
+    CONFIGURATION("001", "List at least one module or external plugin class in @UltiToolsTest, without duplicates; do not install a second Bukkit server."),
+    VERSION("002", "Use an ultitools-testkit version on the same major.minor line as UltiTools-API, with one API dependency."),
+    BOOT("003", "Check the exception and bootstrap log. Check each module's plugin.yml, compiled classes and API level."),
+    BOOTSTRAP_CONTENT("004", "Verify bootstrap content on real Paper with @UltiToolsServerTest."),
+    REGISTRATION("005", "Check the module's registration log, its declared dependencies, and the order in @UltiToolsTest."),
+    INJECTION("006", "Use an instance field whose type resolves to one bean in the listed modules; mark genuinely optional fields required = false."),
+    UNIMPLEMENTED("007", "Use a MockBukkit-supported operation or verify this behavior on real Paper."),
+    TEARDOWN("008", "Check the cause for a failure in plugin shutdown or MockBukkit cleanup before rerunning."),
+    EXTERNAL_NOT_CONNECTED("009", "Call UltiToolsAPI.connect(this) in the external plugin's onEnable()."),
+    EXTERNAL_BEFORE_FRAMEWORK("010", "Declare UltiTools as a dependency and call connect from onEnable(), after UltiTools is enabled."),
+    EXTERNAL_LOAD("011", "Check the external plugin's descriptor, main class and startup exception."),
+    EXTERNAL_TEARDOWN("012", "Check the shutdown cause. Do not reconnect to UltiTools during onDisable().");
+
+    private final String code;
+    private final String fix;
+
+    InProcessDiagnostic(String number, String fix) {
+        this.code = "ULTI-TEST-INPROC-" + number;
+        this.fix = fix;
+    }
+
+    String message(String happened) {
+        return "[%s] What happened: %s%nHow to fix: %s%nWhere to read: META-INF/ultitools-docs/errors/%s.md in the test kit JAR."
+                .formatted(code, happened, fix, code);
+    }
+
+    Failure failure(String happened, Throwable cause) {
+        return new Failure(message(happened), cause);
+    }
+
+    static final class Failure extends IllegalStateException {
+        Failure(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}
