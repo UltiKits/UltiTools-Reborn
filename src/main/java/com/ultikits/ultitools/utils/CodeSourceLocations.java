@@ -81,6 +81,11 @@ public final class CodeSourceLocations {
         return subtree.startsWith(codeRoot) ? subtree : null;
     }
 
+    /** Accepts a class file name or slash-separated JAR entry, excluding javac's package annotation descriptor. */
+    public static boolean isNonPackageInfoClassFile(String name) {
+        return name.endsWith(".class") && !name.equals("package-info.class") && !name.endsWith("/package-info.class");
+    }
+
     /**
      * Enumerates binary class names rooted at {@code codeRoot}, visiting only {@code subtree}.
      * The caller closes the returned stream. Names are candidates only: for source-local discovery,
@@ -88,7 +93,7 @@ public final class CodeSourceLocations {
      */
     public static Stream<String> classNamesInDirectory(Path codeRoot, Path subtree) throws IOException {
         return Files.find(subtree, Integer.MAX_VALUE, (path, attrs) ->
-                        attrs.isRegularFile() && path.getFileName().toString().endsWith(".class"))
+                        attrs.isRegularFile() && isNonPackageInfoClassFile(path.getFileName().toString()))
                 .map(codeRoot::relativize)
                 .filter(path -> !path.startsWith("META-INF") && !path.getFileName().toString().equals("module-info.class"))
                 .map(path -> {
