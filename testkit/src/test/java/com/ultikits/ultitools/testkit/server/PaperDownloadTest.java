@@ -126,7 +126,7 @@ class PaperDownloadTest {
             Files.delete(first.resolve("server.properties"));
             Files.delete(first.resolve("plugins/UltiTools-API.jar"));
             Files.delete(first.resolve("plugins").resolve(ProbeJar.FILE_NAME));
-            Files.delete(first.resolve("plugins/UltiTools/plugins").resolve(artifacts.module().getFileName()));
+            Files.delete(first.resolve("plugins/UltiTools/plugins").resolve(artifacts.project().getFileName()));
         }
         startAndStop(second, artifacts, downloader.resolve());
         assertThat(launcher.resolveSibling("bundle/bundle-steps.txt")).hasContent("patch-only\n");
