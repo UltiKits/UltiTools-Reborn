@@ -24,10 +24,12 @@ import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import org.jetbrains.annotations.Nullable;
 
 /** Compiles the annotation model once, never matching strings during normal dispatch. */
 final class CommandTreeCompiler {
@@ -46,16 +48,28 @@ final class CommandTreeCompiler {
             Command<CommandSourceStack> help) {
         CmdExecutor annotation = MergedAnnotationResolver.find(executor.getClass(), CmdExecutor.class);
         if (annotation == null || annotation.alias().length == 0) {
-            throw new CommandCompilationException(executor.getClass().getName() + ": missing @CmdExecutor aliases");
+            throw missingLabels(executor, annotation);
         }
         return compile(executor, description, Arrays.asList(annotation.alias()), annotation.permission(),
                 annotation.requireOp(), invocation, help);
     }
 
+    static CommandCompilationException missingLabels(BaseCommandExecutor executor, @Nullable CmdExecutor annotation) {
+        String executorName = executor.getClass().getName();
+        return annotation == null
+                ? new CommandCompilationException(ErrorCode.COMMAND_EXECUTOR_ANNOTATION_MISSING,
+                        executorName + " is missing @CmdExecutor and no command labels were supplied")
+                : new CommandCompilationException(ErrorCode.COMMAND_LABELS_MISSING,
+                        executorName + " declares no @CmdExecutor labels");
+    }
+
     CompiledCommand compile(BaseCommandExecutor executor, String description, List<String> aliases,
             String permission, boolean requireOp, Invocation invocation, Command<CommandSourceStack> help) {
         rejectDuplicateFormats(executor);
-        if (aliases.isEmpty()) throw new CommandCompilationException(executor.getClass().getName() + ": missing command labels");
+        if (aliases.isEmpty()) {
+            throw new CommandCompilationException(ErrorCode.COMMAND_LABELS_MISSING,
+                    executor.getClass().getName() + " was not supplied any command labels");
+        }
         List<String> labels = aliases.stream().map(s -> s.toLowerCase(Locale.ROOT)).toList();
         Spec root = new Spec(labels.getFirst(), null, null);
         List<Method> methods = new ArrayList<>(executor.getMappings().values());
@@ -92,7 +106,8 @@ final class CommandTreeCompiler {
             Method winner = effective.get(annotation.format());
             // Subclass shadowing stays unchanged; only two effective declarations in one class conflict.
             if (winner != null && !winner.equals(method) && winner.getDeclaringClass().equals(method.getDeclaringClass())) {
-                throw invalid(executor.getClass(), method, annotation.format(), "duplicate path with " + winner.getName());
+                throw invalid(ErrorCode.COMMAND_MAPPING_DUPLICATE_PATH, executor.getClass(), method,
+                        annotation.format(), "duplicate path with " + winner.getName());
             }
         }
     }
@@ -106,9 +121,15 @@ final class CommandTreeCompiler {
             current = addPart(current, owner, method, format, parts, i, parameters, names);
         }
         for (String name : parameters.keySet()) {
-            if (!names.contains(name)) throw invalid(owner, method, format, "@CmdParam " + name + " is absent from format");
+            if (!names.contains(name)) {
+                throw invalid(ErrorCode.COMMAND_PARAMETER_BINDING_MISMATCH, owner, method, format,
+                        "@CmdParam " + name + " is absent from format");
+            }
         }
-        if (current.method != null) throw invalid(owner, method, format, "duplicate path with " + current.method.getName());
+        if (current.method != null) {
+            throw invalid(ErrorCode.COMMAND_MAPPING_DUPLICATE_PATH, owner, method, format,
+                    "duplicate path with " + current.method.getName());
+        }
         current.method = method;
         current.format = format;
     }
@@ -120,16 +141,24 @@ final class CommandTreeCompiler {
             return child(parent, part.toLowerCase(Locale.ROOT), null, owner, method, format);
         }
         boolean greedy = part.endsWith("...>");
-        if (greedy && index != parts.length - 1) throw invalid(owner, method, format, "greedy parameter must be last");
+        if (greedy && index != parts.length - 1) {
+            throw invalid(ErrorCode.COMMAND_GREEDY_POSITION_INVALID, owner, method, format,
+                    "greedy parameter must be last: " + part);
+        }
         String name = part.substring(1, part.length() - (greedy ? 4 : 1));
         Parameter parameter = parameters.get(name);
-        if (parameter == null) throw invalid(owner, method, format, "missing @CmdParam for " + name);
+        if (parameter == null) {
+            throw invalid(ErrorCode.COMMAND_PARAMETER_BINDING_MISMATCH, owner, method, format,
+                    "missing @CmdParam for " + name);
+        }
         names.add(name);
         ArgumentMapping argument;
         try {
             argument = ArgumentMapping.of(parameter.getType(), greedy, nativeTypes);
         } catch (CommandCompilationException failure) {
-            throw invalid(owner, method, format, failure.getMessage());
+            var diagnostic = failure.diagnostic();
+            throw invalid(diagnostic == null ? ErrorCode.COMMAND_ARGUMENT_TYPE_UNMAPPED : diagnostic.code(),
+                    owner, method, format, diagnostic == null ? failure.getMessage() : diagnostic.whatHappened());
         }
         return child(parent, name, argument, owner, method, format);
     }
@@ -139,13 +168,19 @@ final class CommandTreeCompiler {
             for (Spec sibling : parent.children.values()) {
                 if (sibling.argument != null && (!sibling.name.equals(name)
                         || !sibling.argument.signature().equals(argument.signature()))) {
-                    throw invalid(owner, method, format, "competing parameter with " + sibling.firstMethod.getName());
+                    throw invalid(ErrorCode.COMMAND_MAPPING_NODE_CONFLICT, owner, method, format,
+                            "competing parameter '" + name + "' with '" + sibling.name
+                                    + "' in " + sibling.firstMethod.getName());
                 }
             }
         }
         Spec existing = parent.children.get(name);
         if (existing != null) {
-            if ((existing.argument == null) != (argument == null)) throw invalid(owner, method, format, "literal and parameter have the same node name");
+            if ((existing.argument == null) != (argument == null)) {
+                throw invalid(ErrorCode.COMMAND_MAPPING_NODE_CONFLICT, owner, method, format,
+                        "literal and parameter have the same node name '" + name + "' (also in "
+                                + existing.firstMethod.getName() + ")");
+            }
             return existing;
         }
         Spec result = new Spec(name, argument, method);
@@ -176,8 +211,10 @@ final class CommandTreeCompiler {
         for (Spec child : spec.children.values()) {
             builder.then(build(child, invocation, suggestions, owner, path));
             if (child.argument != null && child.argument.greedy()) {
-                if (spec.method != null) throw invalid(spec.method.getDeclaringClass(), child.firstMethod,
-                        child.format, "duplicate executable path for empty greedy arguments with " + spec.method.getName());
+                if (spec.method != null) {
+                    throw invalid(ErrorCode.COMMAND_MAPPING_DUPLICATE_PATH, owner, child.firstMethod,
+                            child.format, "duplicate executable path for empty greedy arguments with " + spec.method.getName());
+                }
                 List<Spec> greedyPath = new ArrayList<>(path);
                 greedyPath.add(child);
                 builder.executes(new MappingCommand(child.method, greedyPath, child.name, invocation));
@@ -218,8 +255,9 @@ final class CommandTreeCompiler {
         out.append(')');
     }
 
-    private static CommandCompilationException invalid(Class<?> owner, Method method, String format, String reason) {
-        return new CommandCompilationException(owner.getName() + "#" + method.getName() + " [" + format + "]: " + reason);
+    private static CommandCompilationException invalid(ErrorCode code, Class<?> owner, Method method,
+            String format, String reason) {
+        return new CommandCompilationException(code, owner.getName() + "#" + method.getName() + " [" + format + "]: " + reason);
     }
 
     record MappingCommand(Method method, List<Spec> path, String empty, Invocation invocation)
