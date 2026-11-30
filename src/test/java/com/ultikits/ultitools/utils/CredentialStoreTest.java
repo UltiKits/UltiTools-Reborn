@@ -803,7 +803,8 @@ class CredentialStoreTest {
         CredentialStore.setOldLocationForTesting(oldFile);
         CredentialStore.setTargetPathForTesting(newFile);
 
-        assertThat(CommonUtils.getUltiToolsUUID()).isEqualTo("current-server-identity");
+        boolean sameIdentity = "current-server-identity".equals(CommonUtils.getUltiToolsUUID());
+        assertThat(sameIdentity).as("the getter returns the current identity").isTrue();
         assertThat(Files.readAllBytes(oldFile)).isEqualTo(oldBefore);
     }
 
@@ -1147,10 +1148,12 @@ class CredentialStoreTest {
 
         String uuid = CommonUtils.getUltiToolsUUID();
 
-        assertThat(uuid).matches("[0-9a-f]{32}");
+        boolean validFormat = uuid != null && uuid.matches("[0-9a-f]{32}");
+        assertThat(validFormat).as("32 lowercase hexadecimal digits").isTrue();
         CredentialStore.ReadResult reread = CredentialStore.read();
         assertThat(reread.isParsed()).isTrue();
-        assertThat(reread.data()).containsEntry("uuid", uuid);
+        boolean sameIdentity = uuid.equals(reread.data().get("uuid"));
+        assertThat(sameIdentity).as("persisted UUID matches the generated one").isTrue();
     }
 
     @Test

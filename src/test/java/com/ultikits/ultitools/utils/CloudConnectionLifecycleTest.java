@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.UltiToolsStartupMessagesTest;
 
 // A watchdog for stuck transports or agent threads, not a timing assertion.
 @Timeout(60)
@@ -497,7 +498,9 @@ class CloudConnectionLifecycleTest {
                     ? "UltiCloud: linked as Survival (server ID " + HandshakeEndToEndTest.SERVER_ID + "); connecting."
                     : "UltiCloud: Not linked. Use /ulticloud login to link this server.");
             assertThat(records.stream().map(LogRecord::getMessage)).noneMatch(line -> line.contains("linked as null"));
-            assertThat(records.stream().map(LogRecord::getMessage)).anyMatch(line -> line.endsWith(UUID));
+            assertThat(records.stream().map(UltiToolsStartupMessagesTest::recordText)
+                    .anyMatch(text -> UltiToolsStartupMessagesTest.containsUuidPart(text, UUID)))
+                    .as("linked and unlinked startup records omit every six-character UUID fragment").isFalse();
             assertThat(updates.constructed()).hasSize(1);
         }
     }

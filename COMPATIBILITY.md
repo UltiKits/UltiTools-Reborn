@@ -1032,6 +1032,11 @@ an instance, `UltiTools.getEnv()`, `UltiTools.getPluginVersion()` and module man
 `IllegalStateException`; a module with a data scope also needs a loaded framework to obtain a data
 operator. `UltiToolsPlugin#getLogger()` still accepts late log messages.
 
+UltiTools no longer prints the server UUID at startup. A server owner's override of `startup.server_uuid`
+in `plugins/UltiTools/messages/<locale>.yml` is no longer printed. UltiTools still creates and saves the
+UUID if it is missing. The warning when it cannot be obtained, login and linking are unchanged.
+Module authors and external plugin developers do not need to change anything.
+
 ## 7.0
 
 - `UltiToolsPlugin#saveConfig(path, type)` threw `NullPointerException` in 6.x if the path was
