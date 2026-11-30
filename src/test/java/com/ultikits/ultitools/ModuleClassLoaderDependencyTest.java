@@ -1,12 +1,15 @@
 package com.ultikits.ultitools;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
@@ -22,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
 import com.ultikits.ultitools.bootstrap.ModuleClassPath;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 
 class ModuleClassLoaderDependencyTest {
@@ -51,10 +55,13 @@ class ModuleClassLoaderDependencyTest {
                 requested.add(name);
                 return "DepTarget".equals(name) ? provider : null;
             });
-            assertThatThrownBy(() -> loader.loadClass("fixture.ProbeMain").getMethod("dependency").invoke(null))
-                    .cause().isInstanceOf(ClassNotFoundException.class)
-                    .hasMessageContaining("If this class belongs to another server plugin, declare the providing plugin").hasMessageContaining("depend or softdepend")
-                    .hasMessageContaining("not guaranteed");
+            InvocationTargetException invocation = assertThrowsExactly(InvocationTargetException.class,
+                    () -> loader.loadClass("fixture.ProbeMain").getMethod("dependency").invoke(null));
+            Throwable unavailable = invocation.getCause();
+            assertThat(unavailable).isExactlyInstanceOf(ClassNotFoundException.class);
+            assertThat(unavailable.getCause()).isExactlyInstanceOf(ClassNotFoundException.class)
+                    .hasMessage("fixture.dep.Api");
+            assertDiagnostic(unavailable.getMessage(), ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE, "fixture.dep.Api");
             assertThat(requested).doesNotContain("DepTarget");
         }
     }
@@ -113,9 +120,10 @@ class ModuleClassLoaderDependencyTest {
     @Test
     void missingOwnMain_hasOnlyConditionalDependencyAdvice() throws Exception {
         try (ModuleClassLoader loader = ModuleClassLoader.create(new URL[0], getClass().getClassLoader())) {
-            assertThatThrownBy(() -> loader.loadClass("fixture.MistypedMain"))
-                    .isInstanceOf(ClassNotFoundException.class)
-                    .hasMessageContaining("If this class belongs to another server plugin");
+            ClassNotFoundException unavailable = assertThrowsExactly(ClassNotFoundException.class,
+                    () -> loader.loadClass("fixture.MistypedMain"));
+            assertThat(unavailable).hasMessageContaining("fixture.MistypedMain")
+                    .hasMessageContaining("if a server plugin provides it");
         }
     }
 

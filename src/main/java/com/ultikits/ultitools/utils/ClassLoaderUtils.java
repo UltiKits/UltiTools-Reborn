@@ -23,11 +23,17 @@ public class ClassLoaderUtils {
      * @throws SecurityException if the class name is null or does not match the expected format
      */
     private static void validateClassName(String className) throws SecurityException {
-        if (className == null || !VALID_CLASS_NAME_PATTERN.matcher(className).matches()) {
+        if (!isValidClassName(className)) {
             throw new SecurityException("Invalid class name format: " + className);
         }
     }
     
+    /** Checks the name format used by the shared loader without attempting to load a class. */
+    @ApiStatus.Internal
+    public static boolean isValidClassName(String name) {
+        return name != null && VALID_CLASS_NAME_PATTERN.matcher(name).matches();
+    }
+
     /**
      * Get the shared loader for framework and module classes, not for external plugin classes.
      *

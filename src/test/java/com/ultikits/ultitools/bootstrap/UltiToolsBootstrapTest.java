@@ -105,10 +105,11 @@ class UltiToolsBootstrapTest {
             verify(logger).info(
                     "[UltiTools] Bootstrap: processed pending module changes; 2 module JAR(s) on the module class path; "
                             + "2 module bootstrap(s) ran, 1 failed.", (Throwable) null);
-            verify(logger).error("[UltiTools] Module 'bad.jar' failed in its bootstrap phase "
-                    + "(fixture.Bad): java.lang.NoClassDefFoundError: fixture failure -- the module is not loaded "
-                    + "at this start. Update rollback is checked during enable; check the enable log before changing any module JARs.",
-                    result.bootstrapFailures().get(failed));
+            var message = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(logger).error(message.capture(), org.mockito.ArgumentMatchers.same(result.bootstrapFailures().get(failed)));
+            com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic(message.getValue(),
+                    com.ultikits.ultitools.exceptions.ErrorCode.MODULE_BOOTSTRAP_FAILED,
+                    "bad.jar", "fixture.Bad", "java.lang.NoClassDefFoundError: fixture failure", "Update rollback is checked during enable");
         }
     }
 

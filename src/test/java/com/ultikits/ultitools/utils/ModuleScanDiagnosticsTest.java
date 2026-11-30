@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
  * Tests for {@link ModuleScanDiagnostics}'s per-module skipped-class accumulator (07-04 D-19).
@@ -137,7 +140,7 @@ class ModuleScanDiagnosticsTest {
 
     @Test
     @DisplayName("Test 2 (single): one skipped class produces exactly one SEVERE record naming the "
-            + "module, the class, and COMPATIBILITY.md")
+            + "module, the class, and the diagnostic documentation")
     void singleSkippedClassProducesOneSevereRecord() {
         String moduleName = "single-module-" + System.nanoTime();
         String className = "com.example.stale.StaleCommand";
@@ -150,8 +153,7 @@ class ModuleScanDiagnosticsTest {
         String message = severe.get(0).getMessage();
         assertTrue(message.contains(moduleName), "the SEVERE message must name the module: " + message);
         assertTrue(message.contains(className), "the SEVERE message must name the skipped class: " + message);
-        assertTrue(message.contains("https://github.com/UltiKits/UltiTools-Reborn/blob/main/COMPATIBILITY.md"),
-                "the SEVERE message must point at a resolvable compatibility URL: " + message);
+        assertDiagnostic(message, ErrorCode.MODULE_CLASSES_SKIPPED, moduleName, className);
     }
 
     @Test
@@ -170,7 +172,6 @@ class ModuleScanDiagnosticsTest {
         assertTrue(message.contains("missing server class org.bukkit.event.player.PlayerInputEvent"), message);
         assertTrue(message.contains("handlers/signatures requiring this class are unavailable on this server"), message);
         assertTrue(message.contains("continued loading without them"), message);
-        assertTrue(message.contains("https://github.com/UltiKits/UltiTools-Reborn/blob/main/COMPATIBILITY.md"), message);
         assertTrue(severe.get(0).getThrown() == null, "summary must not submit a throwable");
     }
 

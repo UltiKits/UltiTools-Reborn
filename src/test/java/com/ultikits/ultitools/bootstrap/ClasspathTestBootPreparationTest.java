@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.bootstrap;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -23,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.utils.ModuleContentLedger;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
@@ -101,8 +103,9 @@ class ClasspathTestBootPreparationTest {
             // Parent-first loading selects the directory's definition even for the JAR's attempt.
             assertThat(result.bootstrapFailures()).containsOnlyKeys(installed);
             Throwable refusal = result.bootstrapFailures().get(installed);
-            assertThat(refusal).isInstanceOf(IllegalStateException.class)
-                    .hasMessage("bootstrapper class is not in this module's JAR");
+            assertThat(refusal).isInstanceOf(IllegalStateException.class);
+            assertDiagnostic(refusal.getMessage(), ErrorCode.MODULE_BOOTSTRAPPER_CLASS_FOREIGN,
+                    installed.getFileName().toString(), HOOK);
             assertThat(result.admission().entries().get(installed).getBootstrapFailure()).isSameAs(refusal);
             assertThat(result.bootstrapsRun()).isEqualTo(2);
             assertThat(result.modulesRequiringRealServer()).containsExactly(PROBE);

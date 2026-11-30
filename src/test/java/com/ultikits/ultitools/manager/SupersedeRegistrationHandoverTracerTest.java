@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.EventPriority;
 import com.ultikits.ultitools.events.ModuleEvent;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 
@@ -216,7 +218,8 @@ class SupersedeRegistrationHandoverTracerTest {
         eventBus.publish(new HandoverEvent());
         assertThat(olderCalls.get()).as("the older copy's subscription is gone").isZero();
         assertThat(newerCalls.get()).isEqualTo(1);
-        assertThat(warnings()).noneSatisfy(message -> assertThat(message).contains("load failed"));
+        assertThat(warnings()).noneSatisfy(message -> assertThat(message)
+                .startsWith("[" + ErrorCode.PLUGIN_LOAD_FAILED.getFormattedCode() + "]"));
     }
 
     @Test
@@ -227,6 +230,7 @@ class SupersedeRegistrationHandoverTracerTest {
         UltiToolsPlugin older = loadOlderCopy(olderCalls);
         UltiToolsPlugin newer = module("2.0.0");
         when(newer.isNewerVersionThan(older)).thenReturn(true);
+        when(newer.getContext()).thenReturn(new SimpleContainer());
         when(newer.registerSelf()).thenAnswer(invocation -> {
             registerAs("v2", newerCalls);
             return false;
@@ -235,6 +239,8 @@ class SupersedeRegistrationHandoverTracerTest {
         boolean loaded = pluginManager.register(newer);
 
         assertOlderCopyWhole(loaded, older, olderCalls, newerCalls);
+        assertThat(warnings()).anySatisfy(message -> assertDiagnostic(message, ErrorCode.PLUGIN_LOAD_FAILED,
+                "Module 'M' (version 2.0.0)", "registerSelf() returned false"));
     }
 
     @Test
@@ -253,6 +259,8 @@ class SupersedeRegistrationHandoverTracerTest {
         boolean loaded = pluginManager.register(newer);
 
         assertOlderCopyWhole(loaded, older, olderCalls, newerCalls);
+        assertThat(warnings()).anySatisfy(message -> assertDiagnostic(message, ErrorCode.PLUGIN_LOAD_FAILED,
+                "Module 'M' failed during registration", "newer copy failed to start"));
     }
 
     @Test
@@ -321,8 +329,6 @@ class SupersedeRegistrationHandoverTracerTest {
         eventBus.publish(new HandoverEvent());
         assertThat(olderCalls.get()).as("the older copy's subscription receives events again").isEqualTo(1);
         assertThat(newerCalls.get()).as("nothing the failed newer copy subscribed stays behind").isZero();
-        assertThat(warnings()).as("the failure is logged as before")
-                .anySatisfy(message -> assertThat(message).contains("M load failed"));
 
         pluginManager.unregister(older);
         assertThat(responders.hasResponder(TYPE)).as("the restored registrations still belong to the older copy")

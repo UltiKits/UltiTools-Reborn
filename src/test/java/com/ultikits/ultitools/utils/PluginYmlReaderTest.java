@@ -1,16 +1,30 @@
 package com.ultikits.ultitools.utils;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import java.io.File;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+
+import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
  * {@link PluginYmlReader#readFromJarFile(File)} tests -- plan 17-30.
@@ -102,11 +116,9 @@ class PluginYmlReaderTest {
     void malformedPluginYmlReturnsEmpty() throws Exception {
         File jar = writePluginYmlJar("name: [this is not closed\n");
 
-        PluginYmlReader.PluginYmlInfo info = PluginYmlReader.readFromJarFile(jar);
-
-        assertThat(info.getName()).isNull();
-        assertThat(info.getMain()).isNull();
-        assertThat(info.getLoadAfter()).isEmpty();
+        LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
+        assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                jar.getName(), "plugin.yml");
     }
 
     @Test
@@ -115,9 +127,41 @@ class PluginYmlReaderTest {
         File jar = new File(tempDir, "corrupt.jar");
         Files.write(jar.toPath(), new byte[]{0x00, 0x01, 0x02, 0x03});
 
-        PluginYmlReader.PluginYmlInfo info = PluginYmlReader.readFromJarFile(jar);
+        LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
+        assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                jar.getName(), "plugin.yml");
+    }
 
-        assertThat(info.getMain()).isNull();
+    @Test
+    void malformedLooseDescriptor_remainsAnUncodedFallback() throws Exception {
+        Path directory = tempDir.toPath().resolve("loose-classes");
+        Path classFile = directory.resolve("fixture/Loose.class");
+        Files.createDirectories(classFile.getParent());
+        Files.write(classFile, BootstrapFixtures.plainClass("fixture.Loose"));
+        Files.writeString(directory.resolve("plugin.yml"), "name: [this is not closed\n");
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {directory.toUri().toURL()}, null)) {
+            Class<?> loose = loader.loadClass("fixture.Loose");
+            LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.read(loose));
+            assertThat(warning.getMessage()).contains("plugin.yml").doesNotContain("[ULTI-", "How to fix:");
+        }
+    }
+
+    private static LogRecord captureEmptyDescriptorWarning(
+            java.util.function.Supplier<PluginYmlReader.PluginYmlInfo> read) {
+        Logger logger = Logger.getLogger(PluginYmlReader.class.getName());
+        Handler handler = mock(Handler.class);
+        logger.addHandler(handler);
+        try {
+            assertThat(read.get()).isSameAs(PluginYmlReader.PluginYmlInfo.EMPTY);
+            ArgumentCaptor<LogRecord> record = ArgumentCaptor.forClass(LogRecord.class);
+            verify(handler).publish(record.capture());
+            LogRecord warning = record.getValue();
+            assertThat(warning.getLevel()).isEqualTo(Level.WARNING);
+            assertThat(warning.getThrown()).isNull();
+            return warning;
+        } finally {
+            logger.removeHandler(handler);
+        }
     }
 
     @Test
