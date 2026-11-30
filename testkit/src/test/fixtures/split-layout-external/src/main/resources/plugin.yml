@@ -1,0 +1,5 @@
+name: SplitExternal
+main: fixture.splitexternal.SplitExternalPlugin
+version: '1.0'
+api-version: '26.3'
+depend: [UltiTools]

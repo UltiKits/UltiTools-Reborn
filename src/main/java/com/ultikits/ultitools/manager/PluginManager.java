@@ -4000,26 +4000,22 @@ public class PluginManager {
         // registerExternal is a third container-assembly path that never goes through that
         // method -- leaving displayName null, which ModuleScanDiagnostics' isBlank guard turns
         // into a silently dropped record AND a suppressed summary. Set before
-        // scanComponents/refresh() so a bean-creation-time linkage failure here produces the
+        // scanning and refresh() so a bean-creation-time linkage failure here produces the
         // same operator-matchable signature documented in compatibility/archive/6.x/records/6.3.0.md
         // for module JARs, instead of only the per-bean WARNING createBean logs.
         context.setDisplayName(adapter.getPluginName());
 
-        // Register the connector's own JavaPlugin so services can inject it via constructor.
-        // Must run BEFORE scanComponents, mirroring initializePlugin's own T-03-27 fix
-        // (:1524): registerType writes the type registry directly and never goes through
-        // registerSingleton, so it is unaffected by full assembly (D-14) and does not need to
-        // move.
-        //
-        // The parent container holds the CORE UltiTools instance under "ultiTools"
-        // (DependenceManagers:34), and UltiTools extends JavaPlugin -- without this
-        // registration a constructor parameter of type JavaPlugin would miss this (empty)
-        // child, walk up, and isInstance-match that core instance instead (SILENT-16, #331).
-        // registerType keys by exact Class, so a constructor parameter declared as the
-        // connector's own concrete class needs a second registration under that class too.
+        // Bind the connector before scanning: a JavaPlugin constructor parameter must not resolve
+        // to the parent container's framework plugin (#331). Type bindings use exact class keys.
         JavaPlugin javaPlugin = adapter.getJavaPlugin();
+        var runtimeClass = javaPlugin.getClass();
+        var sourceClass = CodeSourceLocations.findLocatedClass(runtimeClass);
         context.registerType(JavaPlugin.class, javaPlugin);
-        registerOwnType(context, javaPlugin);
+        registerOwnType(context, runtimeClass, javaPlugin);
+        if (sourceClass != null && sourceClass != runtimeClass) {
+            // A generated subclass has no location; its beans name the original main class.
+            registerOwnType(context, sourceClass, javaPlugin);
+        }
 
         DataScope scope = null;
         List<Class<?>> ownershipAdded = new ArrayList<>();
@@ -4029,7 +4025,7 @@ public class PluginManager {
             // Scanning may instantiate @Configuration beans before refresh().
             catalogue = registerExternalMessages(adapter, context, parent);
             if (!adapter.getScanPackage().isEmpty()) {
-                context.scanComponents(new String[]{adapter.getScanPackage()});
+                context.scanExternalComponents(sourceClass, adapter.getScanPackage());
             }
 
             scope = createExternalDataScope(adapter, additionalEntities, owner);
@@ -4164,25 +4160,9 @@ public class PluginManager {
         return Collections.unmodifiableMap(new LinkedHashMap<>(connectedExternalScanPackages));
     }
 
-    /**
-     * Register an object into {@code context} keyed by its own concrete runtime class, in
-     * addition to whatever declared-type registration the caller has already done. Needed
-     * because {@code SimpleContainer.registerType(Class, T)} keys by exact {@code Class}: a
-     * constructor parameter declared as the connector's own concrete plugin class (rather than
-     * the general {@code JavaPlugin} type) would otherwise never resolve (SILENT-16, #331).
-     * <p>
-     * The unchecked cast is safe: {@code instance.getClass()} is always assignable to itself, so
-     * capturing it as {@code Class<T>} for the same {@code instance} of static type {@code T}
-     * never mismatches at runtime.
-     *
-     * @param context  the container to register into
-     * @param instance the object to register under its own concrete class
-     * @param <T> the object's static type
-     */
-    @SuppressWarnings("unchecked")
-    private static <T> void registerOwnType(SimpleContainer context, T instance) {
-        Class<T> ownType = (Class<T>) instance.getClass();
-        context.registerType(ownType, instance);
+    /** Binds the plugin instance under an exact type from its own class hierarchy. */
+    private static <T> void registerOwnType(SimpleContainer context, Class<T> type, JavaPlugin instance) {
+        context.registerType(type, type.cast(instance));
     }
 
     /**

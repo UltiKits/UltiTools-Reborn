@@ -1649,12 +1649,21 @@ public class SimpleContainer {
             return;
         }
         var plan = replacements.isEmpty() ? null : new TestBeanReplacements(this, module.getName(), replacements);
-        var scanner = new ComponentScanner(this, plan);
-        var directory = CodeSourceLocations.directoryOf(module);
+        scanFromCodeSource(new ComponentScanner(this, plan), module, basePackages);
+    }
+
+    /** Scans the external plugin's package using the class that supplies its code location, if any. */
+    @ApiStatus.Internal
+    public void scanExternalComponents(@Nullable Class<?> sourceClass, String basePackage) {
+        scanFromCodeSource(new ComponentScanner(this), sourceClass, basePackage);
+    }
+
+    private void scanFromCodeSource(ComponentScanner scanner, @Nullable Class<?> sourceClass, String... basePackages) {
+        var directory = sourceClass == null ? null : CodeSourceLocations.directoryOf(sourceClass);
         if (directory == null) {
             scanner.scanPackages(basePackages);
         } else {
-            scanner.scanClassDirectory(directory, module.getClassLoader(), basePackages);
+            scanner.scanClassDirectory(directory, sourceClass.getClassLoader(), basePackages);
         }
     }
 
