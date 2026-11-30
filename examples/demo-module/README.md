@@ -14,8 +14,8 @@ mvn -B -U verify
 ```
 
 The POM resolves the UltiTools artifacts from Central's snapshot repository and
-Paper API from the PaperMC repository. The tests use `@UltiToolsTest` to start
-real UltiTools in MockBukkit; they do not start a Paper server or require EULA
+Paper API from the PaperMC repository. The in-process tests use `@UltiToolsTest`
+to start real UltiTools in MockBukkit without starting Paper or requiring EULA
 acceptance. They cover the following:
 
 - `GreetingService` and `@Autowired`, including the module's typed `greetings.yml`.
@@ -23,6 +23,28 @@ acceptance. They cover the following:
 - Writing and reading a greeting with `DataOperator` on the default SQLite backend.
 - A repeating `@Scheduled` task advanced by simulated server ticks.
 - An auto-registered listener that greets players when they join.
+
+## Real-server test (optional)
+
+Maven Failsafe discovers `DemoServerIT` during `verify`, after packaging the
+module JAR. The test kit starts and stops a temporary Paper server using that
+JAR and the resolved UltiTools-API JAR. It skips the server test by default.
+
+Before opting in, read the [Mojang EULA](https://aka.ms/MinecraftEULA). If you
+personally accept it, set the Maven system property
+`ultitools.test.acceptMojangEula` to `true` or set the environment variable
+`ULTITOOLS_ACCEPT_MOJANG_EULA` to `true` for your run, then run `verify` as above.
+Use `mvn test` to run only the in-process tests.
+
+On Paper, the test checks that UltiTools loads `UltiToolsDemo`, registers
+`ultidemo`, lists the module in `ul list`, and returns the command help from
+`ul help`, with no unexpected server errors. It does not log in as a player or
+run the player-only greeting handler, and it does not test a standalone Paper
+plugin that connects to UltiTools.
+
+When a server test fails, the message can include lines from the server log,
+including that server's UltiTools UUID, so check or mask them before publishing
+build logs.
 
 On a real server, UltiTools loads the built module JAR from
 `plugins/UltiTools/plugins/`; this JAR is not a standalone Paper plugin.

@@ -265,12 +265,7 @@ jobs:
       id: maven
       run: |
         banner=$(mvn -v)
-        version=$(awk '{gsub(/\033\[[0-9;]*m/, "")} $1 == "Apache" && $2 == "Maven" && $3 ~ /^[0-9]/ {print $3; exit}' <<< "$banner")
-        if [[ -z "$version" ]]; then
-          echo "Could not read the Apache Maven version from mvn -v" >&2
-          exit 1
-        fi
-        echo "version=$version" >> "$GITHUB_OUTPUT"
+        bash .github/scripts/demo-cache-version.sh "$banner"
 
     - name: Cache third-party Maven artifacts
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -309,24 +304,7 @@ jobs:
 
     - name: Check installed JARs before demo verification
       run: |
-        cat > "$RUNNER_TEMP/check-demo-jars.sh" <<'SCRIPT'
-        set -eu
-        group="$RUNNER_TEMP/m2/com/ultikits"
-        version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
-        for artifact in UltiTools-API ultitools-testkit; do
-          target=target
-          if [[ "$artifact" == ultitools-testkit ]]; then target=testkit/target; fi
-          jar="$artifact-$version.jar"
-          cmp "$target/$jar" "$group/$artifact/$version/$jar"
-          snapshot=$(find "$group/$artifact" -regextype posix-extended -type f \
-            -regex ".*/$artifact-.+-[0-9]{8}\.[0-9]{6}-[0-9]+(-[^/]*)?\.jar" -print -quit)
-          if [[ -n "$snapshot" ]]; then
-            echo "Unexpected downloaded snapshot: $snapshot" >&2
-            exit 1
-          fi
-        done
-        SCRIPT
-        bash "$RUNNER_TEMP/check-demo-jars.sh"
+        bash .github/scripts/check-demo-jars.sh
 
     - name: Verify the demo as a standalone Maven project
       run: |
@@ -334,8 +312,11 @@ jobs:
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/demo-module/pom.xml verify \
           -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
 
+    - name: Check the real-server test skipped for lack of EULA consent
+      run: python3 -I .github/scripts/check_demo_server.py skipped
+
     - name: Check installed JARs after demo verification
-      run: bash "$RUNNER_TEMP/check-demo-jars.sh"
+      run: bash .github/scripts/check-demo-jars.sh
 
     - name: Remove UltiKits artifacts before cache save
       run: rm -rf -- "$RUNNER_TEMP/m2/com/ultikits"
@@ -356,6 +337,89 @@ jobs:
         else
           echo "Could not read all Maven download records." >&2
         fi
+
+  demo-server:
+    name: Demo module on real Paper
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up JDK 25
+      uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      with:
+        java-version: '25'
+        distribution: 'temurin'
+
+    - name: Read Maven version for the cache key
+      id: maven
+      run: |
+        banner=$(mvn -v)
+        bash .github/scripts/demo-cache-version.sh "$banner"
+
+    - name: Restore third-party Maven artifacts
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # Select siblings, never an ancestor that tar would archive recursively.
+        path: |
+          ${{ runner.temp }}/m2/*
+          !${{ runner.temp }}/m2/com
+          ${{ runner.temp }}/m2/com/*
+          !${{ runner.temp }}/m2/com/ultikits
+        key: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml') }}
+        restore-keys: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-
+
+    - name: Cache verified Paper distribution
+      # Runtime libraries are downloaded again in each fresh server directory.
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/ultitools-testkit/paper/*/*/paper.jar
+          ~/.cache/ultitools-testkit/paper/*/*/paper.sha256
+        key: demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
+
+    - name: Reject restored UltiKits artifacts
+      run: |
+        group="$RUNNER_TEMP/m2/com/ultikits"
+        if [[ -e "$group" || -L "$group" ]]; then
+          echo "Unexpected UltiKits artifacts in restored repository" >&2
+          exit 1
+        fi
+
+    - name: Install this build into the private Maven repository
+      run: |
+        mkdir -p "$RUNNER_TEMP/m2"
+        mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -DskipTests -DskipITs -Dmaven.javadoc.skip=true -Dmaven.source.skip=true install
+        mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f testkit/pom.xml -DskipTests -DskipITs install
+
+    - name: Check installed JARs before demo verification
+      run: |
+        bash .github/scripts/check-demo-jars.sh
+
+    - name: Run the demo server test
+      # The maintainer accepted the Mojang EULA for this repository's CI. Module authors decide for themselves.
+      env:
+        ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
+      run: |
+        set -o pipefail
+        version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
+        set +e
+        mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/demo-module/pom.xml verify \
+          -Dultitools.version="$version" -Dultitools.test.failOnSkip=true 2>&1 | python3 -I .github/scripts/mask_demo_log.py
+        status=("${PIPESTATUS[@]}")
+        if (( status[0] != 0 )); then exit "${status[0]}"; fi
+        exit "${status[1]}"
+
+    - name: Check the real-server test passed and print startup/shutdown milliseconds
+      run: python3 -I .github/scripts/check_demo_server.py ran
+
+    - name: Check installed JARs after demo verification
+      run: bash .github/scripts/check-demo-jars.sh
 
   release-tooling:
     name: Release tooling regression suites
