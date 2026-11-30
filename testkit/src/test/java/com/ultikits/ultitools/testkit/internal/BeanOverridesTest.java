@@ -3,11 +3,15 @@ package com.ultikits.ultitools.testkit.internal;
 import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertClassFailure;
 import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertScenarioSucceeds;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import java.time.Clock;
+import java.util.List;
+
+import org.junit.jupiter.api.Nested;
 
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -21,6 +25,32 @@ import fixture.inprocess.FixtureModule;
 import fixture.inprocess.GreetingService;
 
 class BeanOverridesTest {
+    @Test void nestedClassCannotDeclareReplacementsForTheSharedServer() {
+        assertClassFailure(NestedOwner.class, "ULTI-TEST-INPROC-001", "@ConfigureTestBeans", "@Nested");
+    }
+
+    @UltiToolsTest(FixtureModule.class)
+    static class NestedOwner {
+        @Nested class WithReplacement {
+            @ConfigureTestBeans static void configure(BeanOverrides beans) {
+                fail("Nested callbacks must not run");
+            }
+            @Test void mustNotRun() { fail("Nested test ran"); }
+        }
+    }
+
+    @Test void retainedOverridesCannotBeUsedAfterTheirCallback() {
+        BeanOverrideCollector.collect(RetainsOverrides.class, List.of(FixtureModule.class));
+        assertThatThrownBy(() -> RetainsOverrides.saved.replace(FixtureModule.class, Clock.class, Clock.systemUTC()))
+                .isInstanceOf(InProcessDiagnostic.Failure.class).hasMessageContaining("ULTI-TEST-INPROC-001")
+                .hasMessageContaining("@ConfigureTestBeans");
+    }
+
+    static class RetainsOverrides {
+        static BeanOverrides saved;
+        @ConfigureTestBeans static void configure(BeanOverrides beans) { saved = beans; }
+    }
+
     @Test void dispatchedCommandCallsTheStandIn() {
         assertScenarioSucceeds(ReplacedGreeting.class);
     }

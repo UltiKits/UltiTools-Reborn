@@ -15,7 +15,8 @@ enum InProcessDiagnostic {
     EXTERNAL_LOAD("011", "Check the external plugin's descriptor, main class and startup exception."),
     EXTERNAL_TEARDOWN("012", "Check the shutdown cause. Do not reconnect to UltiTools during onDisable()."),
     CONFIG_KEY("015", "Select a listed module and one key in its bundled YAML or annotated config entity."),
-    CONFIG_VALUE("016", "Supply one YAML value of the setting's expected type; quote strings that look like numbers or booleans."),
+    CONFIG_VALUE("016", "Supply one YAML value of the setting's expected type; quote strings that look like numbers or booleans "
+            + "or contain , [ ] { } # or a colon followed by a space, e.g. value = \"'Welcome {player}'\"."),
     CONFIG_FILES("017", "Check that the module's bundled YAML is readable and the test's temporary directory is writable."),
     PAPER_API_MISSING("018", "Declare io.papermc.paper:paper-api with provided scope and the PaperMC repository as shown in the UltiTools-API README."),
     BEAN_TARGET("019", "Select one matching component or @Bean declaration in the target module; narrow the type if multiple candidates match."),

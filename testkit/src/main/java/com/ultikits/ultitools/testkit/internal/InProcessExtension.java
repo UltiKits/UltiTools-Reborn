@@ -44,6 +44,10 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         var annotation = AnnotationSupport.findAnnotation(context.getRequiredTestClass(), UltiToolsTest.class);
         if (annotation.isEmpty()) {
             // Jupiter inherits the enclosing class's extensions in a @Nested class.
+            if (!BeanOverrideCollector.configureMethods(context.getRequiredTestClass()).isEmpty()) {
+                throw InProcessDiagnostic.CONFIGURATION.failure("A @Nested class shares its enclosing server; declare "
+                        + "@ConfigureTestBeans on the enclosing @UltiToolsTest class instead.", null);
+            }
             return;
         }
         requirePaperApi();

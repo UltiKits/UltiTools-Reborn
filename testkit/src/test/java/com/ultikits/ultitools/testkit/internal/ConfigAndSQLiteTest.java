@@ -42,6 +42,29 @@ class ConfigAndSQLiteTest {
         assertThat(bundledDefaults()).containsExactly(original);
     }
 
+    @Test void quotedPlaceholderStringReachesTheModule() {
+        assertScenarioSucceeds(QuotedPlaceholder.class);
+    }
+
+    @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
+            entity = FixtureSettings.class, key = "greeting", value = "'Welcome {player}'"))
+    static class QuotedPlaceholder {
+        @Autowired private FixtureModule module;
+        @Test void readsPlaceholder() {
+            assertThat(module.getConfig(FixtureSettings.class).getGreeting()).isEqualTo("Welcome {player}");
+        }
+    }
+
+    @Test void invalidPlaceholderExplainsHowToQuoteIt() {
+        assertClassFailure(UnquotedPlaceholder.class, "ULTI-TEST-INPROC-016", "'Welcome {player}'");
+    }
+
+    @UltiToolsTest(value = FixtureModule.class, config = @ConfigOverride(module = FixtureModule.class,
+            entity = FixtureSettings.class, key = "greeting", value = "Welcome {player}"))
+    static class UnquotedPlaceholder {
+        @Test void mustNotRun() { fail("Invalid placeholder was accepted"); }
+    }
+
     @Test
     void integerDefaultDoesNotRestrictADoubleField() {
         assertScenarioSucceeds(FractionalSpeed.class);
