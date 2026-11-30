@@ -59,7 +59,8 @@ def classify(event_name, event, head):
                   or p.startswith((b"src/main/", b"testkit/src/main/")) for p in paths)
     return {"product": product,
             "build": product or any(not plain_documentation(p) for p in paths),
-            "tooling": any(p == b"pom.xml" or p.startswith((b".github/scripts/", b".github/workflows/")) for p in paths)}
+            "tooling": any(p.rsplit(b"/", 1)[-1] == b"pom.xml"
+                           or p.startswith((b".github/scripts/", b".github/workflows/")) for p in paths)}
 
 
 def main():
