@@ -36,6 +36,8 @@
     </developers>
 
     <properties>
+        <!-- Kept aligned with the framework Log4j pin by check-testkit-version.sh. -->
+        <log4j.version>2.26.0</log4j.version>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <additionalServerFixtures>${project.build.directory}/additional-server-fixtures</additionalServerFixtures>
@@ -138,6 +140,13 @@
             <version>3.49.1.0</version>
             <scope>compile</scope>
         </dependency>
+        <!-- Paper supplies Log4j Core on a real server, not on MockBukkit's class path. -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+            <version>${log4j.version}</version>
+            <scope>runtime</scope>
+        </dependency>
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
@@ -167,12 +176,12 @@
         <resources>
             <resource>
                 <directory>src/main/resources</directory>
-                <excludes><exclude>META-INF/ultitools-docs/index.json</exclude></excludes>
+                <excludes><exclude>META-INF/ultitools-docs/index.json</exclude><exclude>com/ultikits/ultitools/testkit/internal/testkit-version.properties</exclude></excludes>
             </resource>
             <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
-                <includes><include>META-INF/ultitools-docs/index.json</include></includes>
+                <includes><include>META-INF/ultitools-docs/index.json</include><include>com/ultikits/ultitools/testkit/internal/testkit-version.properties</include></includes>
             </resource>
         </resources>
         <plugins>
@@ -246,6 +255,34 @@
                             </target>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>compile-split-layout-fixture</id>
+                        <phase>process-test-classes</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <skip>${maven.test.skip}</skip>
+                            <target>
+                                <!-- Compile the module separately; never put fixture classes in the kit JAR. -->
+                                <property name="fixture" location="${project.basedir}/src/test/fixtures/split-layout"/>
+                                <property name="fixture.classes" location="${project.build.directory}/split-layout/classes"/>
+                                <mkdir dir="${fixture.classes}"/>
+                                <javac srcdir="${fixture}/src/main/java" destdir="${fixture.classes}"
+                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                       debug="true" includeantruntime="false" classpathref="maven.test.classpath"/>
+                                <copy todir="${fixture.classes}">
+                                    <fileset dir="${fixture}/src/main/resources"/>
+                                </copy>
+                                <javac srcdir="${fixture}/src/test/java" destdir="${project.build.testOutputDirectory}"
+                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                       debug="true" includeantruntime="false">
+                                    <classpath>
+                                        <path refid="maven.test.classpath"/>
+                                        <pathelement location="${fixture.classes}"/>
+                                    </classpath>
+                                </javac>
+                            </target>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>
@@ -253,6 +290,9 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
                 <configuration>
+                    <additionalClasspathElements>
+                        <additionalClasspathElement>${project.build.directory}/split-layout/classes</additionalClasspathElement>
+                    </additionalClasspathElements>
                     <systemPropertyVariables>
                         <externalPluginFixtures>${externalPluginFixtures}</externalPluginFixtures>
                     </systemPropertyVariables>
@@ -313,6 +353,16 @@
                                 <ultitools.test.moduleJar>${additionalServerFixtures}/dependent.jar</ultitools.test.moduleJar>
                             </systemPropertyVariables>
                         </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
                     </execution>
                 </executions>
             </plugin>

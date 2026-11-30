@@ -1,7 +1,8 @@
 package com.ultikits.ultitools.testkit.server;
 
 /** Keeps the required remediation and the packaged page together for every server diagnostic. */
-enum ServerDiagnostic {
+@org.jetbrains.annotations.ApiStatus.Internal
+public enum ServerDiagnostic {
     EULA("001", "Read https://aka.ms/MinecraftEULA. If you agree, set ultitools.test.acceptMojangEula=true"
             + " or ULTITOOLS_ACCEPT_MOJANG_EULA=true."),
     CONFIGURATION("002", "Check the project kind. Use positive integer timeouts, non-blank single-line assertion inputs, and a public HTTP(S) paperContact URL."),
@@ -41,7 +42,7 @@ enum ServerDiagnostic {
         return "errors/" + code + ".md";
     }
 
-    String message(String happened) {
+    public String message(String happened) {
         return "[%s] What happened: %s%nHow to fix: %s%nWhere to read: META-INF/ultitools-docs/%s in the test kit JAR."
                 .formatted(code, happened, fix, page());
     }
