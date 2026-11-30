@@ -1,11 +1,13 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import java.io.File;
 import java.util.ArrayList;
@@ -93,11 +95,13 @@ class FrameworkManagerMessagesTest {
             var missing = PluginManager.class.getDeclaredMethod("logMissingRequiredPlugins", String.class, List.class);
             missing.setAccessible(true);
             missing.invoke(null, "Probe", List.of("Vault"));
-            assertThat(logs).containsExactly(code.equals("en")
-                    ? "[UltiTools-API] These JAR files all declare the same module main class fixture.Main: a.jar, b.jar. The module's classes load only from a.jar; the other copies are not loaded. Keep only one of them."
-                    : "[UltiTools-API] 以下 JAR 文件都声明了同一个模块主类 fixture.Main：a.jar, b.jar。该模块的类只从 a.jar 加载，其余副本不会加载；请只保留其中一个。",
-                    code.equals("en") ? "[UltiTools-API] Module 'Probe' requires Vault, which is not installed or not enabled; the module is not loaded."
-                    : "[UltiTools-API] 模块 'Probe' 需要 Vault，但它没有安装或没有启用；该模块未加载。");
+            assertThat(logs).hasSize(2);
+            assertDiagnostic(logs.get(0), ErrorCode.MODULE_DUPLICATE_COPY, code.equals("en")
+                    ? "These JAR files all declare the same module main class fixture.Main: a.jar, b.jar. The module's classes load only from a.jar; the other copies are not loaded."
+                    : "以下 JAR 文件都声明了同一个模块主类 fixture.Main：a.jar, b.jar。该模块的类只从 a.jar 加载，其余副本不会加载。");
+            assertDiagnostic(logs.get(1), ErrorCode.PLUGIN_DEPENDENCY_ERROR, code.equals("en")
+                    ? "Module 'Probe' requires Vault, which is not installed or not enabled; the module is not loaded."
+                    : "模块 'Probe' 需要 Vault，但它没有安装或没有启用；该模块未加载。");
         }
     }
 
@@ -112,16 +116,19 @@ class FrameworkManagerMessagesTest {
             var module = mock(UltiToolsPlugin.class);
             when(module.getPluginName()).thenReturn("Probe");
             var method = PluginManager.class.getDeclaredMethod("keepRunning", UltiToolsPlugin.class, ReloadReport.class,
-                    String.class, Integer.class, Map.class, Set.class, String.class);
+                    String.class, Integer.class, Map.class, Set.class, String.class,
+                    ErrorCode.class);
             method.setAccessible(true);
             var report = new ReloadReport();
-            method.invoke(null, module, report, "fixture.Config#cooldown", null, new HashMap<>(), new HashSet<>(), "detail");
+            var error = ErrorCode.CONFIG_VALIDATION_FAILED;
+            method.invoke(null, module, report, "fixture.Config#cooldown", null, new HashMap<>(), new HashSet<>(), "detail", error);
             assertThat(report.getPartialReasons()).containsExactly(code.equals("en")
                     ? "config-bound @CmdCD Config key 'cooldown' was not updated: detail; the running 0s is kept"
                     : "绑定配置的 @CmdCD Config key 'cooldown' 未更新：detail；继续使用运行中的 0 秒");
-            assertThat(logs).containsExactly(code.equals("en")
-                    ? "[UltiTools-API] Probe: @CmdCD bound to Config key 'cooldown' is not updated: detail; keeping 0s"
-                    : "[UltiTools-API] Probe：绑定到 Config key 'cooldown' 的 @CmdCD 未更新：detail；继续使用 0 秒");
+            assertThat(logs).singleElement().satisfies(message ->
+                    assertDiagnostic(message, error, code.equals("en")
+                            ? "Probe: @CmdCD bound to Config key 'cooldown' is not updated: detail; keeping 0s"
+                            : "Probe：绑定到 Config key 'cooldown' 的 @CmdCD 未更新：detail；继续使用 0 秒"));
         }
     }
 

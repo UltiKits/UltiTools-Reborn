@@ -1,10 +1,13 @@
 package com.ultikits.ultitools.exceptions;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Formats an occurrence of an error as a description, a repair, and a documentation reference.
@@ -16,6 +19,8 @@ import java.util.Objects;
  */
 @ApiStatus.Internal
 public record Diagnostic(ErrorCode code, String whatHappened) {
+
+    private static final int MAX_CAUSE_DEPTH = 32;
 
     public Diagnostic {
         Objects.requireNonNull(code, "code");
@@ -54,9 +59,112 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
      * @return the three-part diagnostic
      */
     public String render() {
-        return prefix(code) + whatHappened
-                + "\nHow to fix: " + code.getFixText()
-                + "\nWhere to read: META-INF/ultitools-docs/" + code.getDocumentationPath()
+        return prefix(code) + whatHappened + guidance(code);
+    }
+
+    /** Adds context to a failure without repeating the cause's fix and documentation lines. */
+    public static Diagnostic fromFailure(ErrorCode fallback, String context, Throwable failure) {
+        return findIn(failure, fallback)
+                .map(cause -> new Diagnostic(cause.code(), context + ": " + cause.whatHappened()))
+                .orElseGet(() -> new Diagnostic(fallback, context + ": " + describe(unwrapInvocation(failure))));
+    }
+
+    /**
+     * Recognises a coded cause, but gives a failed direct class lookup the caller's code.
+     * A linkage failure for a referenced class keeps its dependency code instead.
+     */
+    public static Optional<Diagnostic> findIn(Throwable failure, ErrorCode directClassMissCode) {
+        return findIn(failure).map(cause -> {
+            if (failure instanceof ClassNotFoundException
+                    && cause.code() == ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE) {
+                return new Diagnostic(directClassMissCode, cause.whatHappened());
+            }
+            return cause;
+        });
+    }
+
+    /**
+     * Looks through wrappers for a more specific failure. Framework exceptions carry their code
+     * explicitly. The bootstrap and class-loader boundaries must keep their exact JDK exception
+     * types, so there we recognise only a complete diagnostic, not a code mentioned in prose.
+     */
+    public static Optional<Diagnostic> findIn(@Nullable Throwable failure) {
+        Diagnostic selected = null;
+        Throwable current = failure;
+        // Bound traversal even for throwables with cyclic or synthetic cause chains.
+        for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
+            if (current instanceof UltiToolsException coded) {
+                ErrorCode error = coded.getErrorCode();
+                if (error != null && (selected == null || error != ErrorCode.PLUGIN_LOAD_FAILED)) {
+                    String message = describe(coded);
+                    Diagnostic rendered = readRendered(message, error);
+                    selected = rendered == null ? new Diagnostic(error, message) : rendered;
+                }
+            } else if (current.getClass() == IllegalStateException.class
+                    || current.getClass() == ClassNotFoundException.class) {
+                String message = describe(current);
+                if (message.startsWith("[ULTI-")) {
+                    for (ErrorCode error : ErrorCode.values()) {
+                        Diagnostic rendered = readRendered(message, error);
+                        if (rendered != null && (selected == null || error != ErrorCode.PLUGIN_LOAD_FAILED)) {
+                            selected = rendered;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return Optional.ofNullable(selected);
+    }
+
+    private static @Nullable Diagnostic readRendered(String message, ErrorCode error) {
+        String heading = prefix(error);
+        if (!message.startsWith(heading)) {
+            return null;
+        }
+        String guidance = guidance(error);
+        int end = message.length() - guidance.length();
+        if (end <= heading.length() || !message.endsWith(guidance)) {
+            return null;
+        }
+        String occurrence = message.substring(heading.length(), end);
+        return occurrence.isBlank() ? null : new Diagnostic(error, occurrence);
+    }
+
+    private static Throwable unwrapInvocation(Throwable failure) {
+        Throwable cause = failure instanceof InvocationTargetException ? causeOf(failure) : null;
+        return cause == null ? failure : cause;
+    }
+
+    private static @Nullable Throwable causeOf(Throwable failure) {
+        try {
+            return failure.getCause();
+        } catch (VirtualMachineError fatal) {
+            throw fatal;
+        } catch (Throwable unavailable) { // NOPMD - a module exception's accessor can itself fail
+            return null;
+        }
+    }
+
+    private static String describe(Throwable failure) {
+        String message = messageOf(failure);
+        return message == null ? failure.getClass().getName() : message;
+    }
+
+    private static @Nullable String messageOf(Throwable failure) {
+        try {
+            String message = failure.getMessage();
+            return message == null || message.isBlank() ? null : message;
+        } catch (VirtualMachineError fatal) {
+            throw fatal;
+        } catch (Throwable unavailable) { // NOPMD - do not let diagnostics replace the original failure
+            return null;
+        }
+    }
+
+    private static String guidance(ErrorCode error) {
+        return "\nHow to fix: " + error.getFixText()
+                + "\nWhere to read: META-INF/ultitools-docs/" + error.getDocumentationPath()
                 + " in the UltiTools-API JAR";
     }
 }

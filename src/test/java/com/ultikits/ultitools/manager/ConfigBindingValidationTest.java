@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.manager.PluginManagerTest.assertDiagnostic;
+
 import org.junit.jupiter.api.extension.ExtendWith;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -40,6 +42,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -63,6 +67,8 @@ import com.ultikits.ultitools.aop.AopEligibility;
 import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.testutil.BindingTimingConfig;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
@@ -1059,10 +1065,10 @@ class ConfigBindingValidationTest {
     @DisplayName("the reload step is isolated per module and runs only on the main thread")
     class ReloadStepRobustness {
 
-        @Test
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
         @DisplayName("a failing timer half is logged against the module and the cooldown half still runs")
-        @SuppressWarnings("PMD.AvoidThrowingRawExceptionTypes") // the injected failure IS the test
-        void aFailingTimerHalfIsIsolated() throws Exception {
+        void aFailingTimerHalfIsIsolated(boolean typed) throws Exception {
             config.setWildCooldown(60);
             BoundCooldownExecutor executor = new BoundCooldownExecutor();
             SimpleContainer container = containerWith(executor);
@@ -1070,18 +1076,24 @@ class ConfigBindingValidationTest {
             PluginManager.validateConfigBindings(module, container);
             PluginManager pluginManager = new PluginManager();
             TaskManager taskManager = mock(TaskManager.class);
-            doThrow(new RuntimeException("simulated reschedule failure")).when(taskManager)
-                    .rescheduleBound(eq(module), any(ReloadReport.class));
+            RuntimeException failure = typed ? new IllegalStateException("simulated reschedule failure",
+                    ConfigurationException.loadFailed("config/timing.yml", new java.io.IOException("fixture read error")))
+                    : new IllegalStateException("simulated reschedule failure");
+            doThrow(failure).when(taskManager).rescheduleBound(eq(module), any(ReloadReport.class));
             Field field = PluginManager.class.getDeclaredField("taskManager");
             field.setAccessible(true);
             field.set(pluginManager, taskManager);
 
             config.setWildCooldown(30);
-            assertDoesNotThrow(() -> pluginManager.applyReloadedConfigBindings(module));
+            ReloadReport report = new ReloadReport();
+            assertDoesNotThrow(() -> pluginManager.applyReloadedConfigBindings(module, report));
 
             assertEquals(Integer.valueOf(30), ConfigBoundCooldownState.seconds(executor).get(wildKey()));
-            assertTrue(warnings().stream().anyMatch(w -> w.contains("TimingModule") && w.contains("simulated reschedule failure")),
-                    warnings().toString());
+            assertEquals(1, report.getPartialReasons().size());
+            assertMentions(report.getPartialReasons().get(0), "@Scheduled");
+            assertEquals(1, warnings().size(), warnings().toString());
+            assertDiagnostic(warnings().get(0), typed ? ErrorCode.CONFIG_LOAD_FAILED : ErrorCode.CONFIG_ERROR,
+                    "TimingModule", "@Scheduled", typed ? "config/timing.yml" : "simulated reschedule failure");
         }
 
         @Test
@@ -1117,14 +1129,17 @@ class ConfigBindingValidationTest {
             field.set(pluginManager, taskManager);
             config.setWildCooldown(30);
 
-            Thread worker = new Thread(() -> pluginManager.applyReloadedConfigBindings(module), "fw531-off-main");
+            ReloadReport report = new ReloadReport();
+            Thread worker = new Thread(() -> pluginManager.applyReloadedConfigBindings(module, report), "fw531-off-main");
             worker.start();
             worker.join(10_000L);
 
             assertEquals(Integer.valueOf(60), ConfigBoundCooldownState.seconds(executor).get(wildKey()));
             verifyNoInteractions(taskManager);
-            assertTrue(warnings().stream().anyMatch(w -> w.contains("TimingModule") && w.contains("main thread")),
-                    warnings().toString());
+            assertEquals(1, report.getPartialReasons().size());
+            assertEquals(1, warnings().size(), warnings().toString());
+            assertDiagnostic(warnings().get(0), ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
+                    "TimingModule", "fw531-off-main");
         }
     }
 
@@ -1233,7 +1248,34 @@ class ConfigBindingValidationTest {
             assertEquals(Integer.valueOf(60), ConfigBoundCooldownState.seconds(executor).get(wildKey()));
             List<String> warnings = warnings();
             assertEquals(1, warnings.size(), warnings.toString());
-            assertMentions(warnings.get(0), "TimingModule", "cooldown.wild", "value -1", "keeping 60s");
+            assertDiagnostic(warnings.get(0), ErrorCode.CONFIG_VALIDATION_FAILED,
+                    "TimingModule", "cooldown.wild", "-1", "60");
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @DisplayName("an incomplete config reload retains the cooldown and reports the cause or a load-failure fallback")
+        void incompleteCooldownSourceKeepsTheRunningValue(boolean typed) throws Exception {
+            BoundCooldownExecutor executor = loadedExecutor();
+            String path = "config/timing.yml";
+            var failure = new ConfigBindings.ReloadFailedException(path);
+            if (typed) {
+                // The incomplete flag has no cause. Supply one at the existing source boundary
+                // to exercise the path that receives a specific config code, without changing reload state.
+                failure.initCause(ConfigurationException.parseFailed(path, new IllegalArgumentException("fixture parse error")));
+            }
+            ConfigBoundCooldownState.setSources(executor, Map.of(wildKey(), () -> { throw failure; }));
+            ReloadReport report = new ReloadReport();
+
+            new PluginManager().applyReloadedConfigBindings(module, report);
+
+            assertEquals(Integer.valueOf(60), ConfigBoundCooldownState.seconds(executor).get(wildKey()));
+            assertEquals(1, report.getPartialReasons().size());
+            assertMentions(report.getPartialReasons().get(0), "cooldown.wild", path, "60");
+            assertEquals(1, warnings().size(), warnings().toString());
+            String warning = warnings().get(0);
+            assertDiagnostic(warning, typed ? ErrorCode.CONFIG_PARSE_FAILED : ErrorCode.CONFIG_LOAD_FAILED,
+                    "TimingModule", "cooldown.wild", path, "60");
         }
 
         @Test

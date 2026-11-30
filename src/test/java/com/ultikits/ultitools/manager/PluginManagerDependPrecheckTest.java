@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.manager.PluginManagerTest.assertDiagnostic;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -41,6 +43,7 @@ import com.ultikits.testfixtures.dependprecheck.PrecheckProviderService;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
  * #554, real-server acceptance: a module whose {@code plugin.yml} lists a plugin under {@code
@@ -212,7 +215,8 @@ class PluginManagerDependPrecheckTest {
         }
         List<LogRecord> warnings = warningsAndAbove();
         assertThat(warnings).hasSize(1);
-        assertThat(warnings.get(0).getMessage()).contains(MODULE_NAME).contains(REQUIRED_PLUGIN);
+        assertDiagnostic(warnings.get(0).getMessage(), ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+                MODULE_NAME, REQUIRED_PLUGIN);
     }
 
     @Test
@@ -276,7 +280,8 @@ class PluginManagerDependPrecheckTest {
 
         assertThat(PrecheckProbe.INITIALIZED.get()).isEqualTo(1);
         for (LogRecord logRecord : warningsAndAbove()) {
-            assertThat(String.valueOf(logRecord.getMessage())).doesNotContain("requires " + REQUIRED_PLUGIN);
+            assertThat(String.valueOf(logRecord.getMessage()))
+                    .doesNotContain("[ULTI-6003] What happened:", "requires " + REQUIRED_PLUGIN);
         }
     }
 }

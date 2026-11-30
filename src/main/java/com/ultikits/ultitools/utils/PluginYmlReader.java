@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.utils;
 
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -111,7 +113,7 @@ public final class PluginYmlReader {
                 return PluginYmlInfo.EMPTY;
             }
             try (InputStream inputStream = jar.getInputStream(entry)) {
-                return parse(inputStream);
+                return parse(inputStream, jarFile.getName());
             }
         } catch (Exception e) {
             // Codex review, PR #549 round 2 (P2): a SIGNED module jar with a stale or tampered
@@ -122,8 +124,8 @@ public final class PluginYmlReader {
             // subsequent jar's load instead of refusing only this one malformed jar. Matches
             // read(Class)'s own catch-all posture above for the identical reason stated in this
             // class's own javadoc: a single bad archive must never take the whole graph down.
-            LOGGER.log(Level.WARNING, "[UltiTools-API] Unreadable plugin.yml in "
-                + jarFile.getName() + ": " + e.getMessage());
+            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                    "Unreadable plugin.yml in module JAR '" + jarFile.getName() + "': " + e.getMessage()).render());
             return PluginYmlInfo.EMPTY;
         }
     }
@@ -161,6 +163,10 @@ public final class PluginYmlReader {
     }
 
     private static PluginYmlInfo parse(InputStream inputStream) {
+        return parse(inputStream, null);
+    }
+
+    private static PluginYmlInfo parse(InputStream inputStream, String moduleJarName) {
         YamlConfiguration config = new YamlConfiguration();
         try (Reader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
             // Deliberately the instance method, not the static YamlConfiguration.loadConfiguration
@@ -170,7 +176,10 @@ public final class PluginYmlReader {
             // regardless of whether a Bukkit server happens to be mocked in the calling test.
             config.load(reader);
         } catch (IOException | InvalidConfigurationException e) {
-            LOGGER.log(Level.WARNING, "[UltiTools-API] Malformed plugin.yml: " + e.getMessage());
+            String message = moduleJarName == null ? "[UltiTools-API] Malformed plugin.yml: " + e.getMessage()
+                    : new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                            "Malformed plugin.yml in module JAR '" + moduleJarName + "': " + e.getMessage()).render();
+            LOGGER.log(Level.WARNING, message);
             return PluginYmlInfo.EMPTY;
         }
         String name = config.getString("name");
