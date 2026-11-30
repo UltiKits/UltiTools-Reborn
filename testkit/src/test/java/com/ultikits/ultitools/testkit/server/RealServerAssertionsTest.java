@@ -121,11 +121,44 @@ class RealServerAssertionsTest {
         });
     }
 
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the withServer callback.
+    void assertsExternalPluginByDescriptorNameAndReusesGeneralAssertions() throws Exception {
+        withServer("normal", List.of(), "FixtureExternal", server -> {
+            server.assertExternalPluginConnected();
+            server.assertNoErrors();
+            server.assertCommandRegistered("fixture");
+            assertThat(server.console("echo external")).isEqualTo("external\nsecond line");
+            assertThat(server.directory().resolve("plugins/example-module.jar")).exists();
+            assertThat(server.directory().resolve("plugins/UltiTools/plugins/example-module.jar")).doesNotExist();
+        });
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertion runs inside the withServer callback.
+    void reportsWhenExternalPluginIsNotEnabledAndConnected() throws Exception {
+        withServer("normal", List.of(), "Disconnected", server -> assertThatThrownBy(server::assertExternalPluginConnected)
+                .isInstanceOf(AssertionError.class).hasMessageContaining("ULTI-TEST-SERVER-019", "Disconnected", "console.log"));
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertion runs inside the withServer callback.
+    void externalAssertionExplainsWhenAModuleWasConfigured() throws Exception {
+        withServer("normal", List.of(), server -> assertThatThrownBy(server::assertExternalPluginConnected)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("ULTI-TEST-SERVER-002", "EXTERNAL_PLUGIN"));
+    }
+
     private void withServer(String mode, List<String> allowedErrors, Scenario scenario) throws Exception {
+        withServer(mode, allowedErrors, null, scenario);
+    }
+
+    private void withServer(String mode, List<String> allowedErrors, String externalName, Scenario scenario) throws Exception {
         Path fixtures = Files.createDirectory(temp.resolve("fixtures"));
         Path run = Files.createDirectory(temp.resolve("run"));
         Files.writeString(run.resolve("fixture-mode.txt"), mode);
-        RealServer server = RealServer.start(run, ServerFixtures.artifacts(fixtures),
+        var module = ServerFixtures.artifacts(fixtures);
+        var artifacts = new ServerArtifacts(module.framework(), module.project(), externalName);
+        RealServer server = RealServer.start(run, artifacts,
                 ServerFixtures.paperJar(temp.resolve("fake-paper.jar")), TIMEOUT, allowedErrors);
         try {
             scenario.run(server);

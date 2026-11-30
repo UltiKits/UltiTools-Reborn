@@ -43,6 +43,7 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.bootstrap.ModuleClassPath;
 import com.ultikits.ultitools.commands.CloudLoginCommand;
 import com.ultikits.ultitools.commands.PluginInstallCommands;
+import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
@@ -136,7 +137,7 @@ public class UltiTools extends JavaPlugin {
     // block below used to violate this rule around getVersionWrapper() (an accessor method that
     // sat between two fields); that method was removed in 6.3.0 (GEN-04) along with the
     // VersionWrapper cluster it belonged to, so the block is contiguous again as of this change.
-    private static UltiTools ultiTools;
+    private static volatile UltiTools ultiTools;
     @Getter
     private final ListenerManager listenerManager = new ListenerManager();
     @Getter
@@ -277,9 +278,9 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Returns the instance of the UltiTools.
+     * Returns the current UltiTools instance. After a normal disable it is cleared, not retained.
      *
-     * @return the instance of the UltiTools
+     * @return the current instance, or {@code null} before onLoad publishes it and after disable
      */
     public static UltiTools getInstance() {
         return ultiTools;
@@ -289,6 +290,7 @@ public class UltiTools extends JavaPlugin {
      * Gets the version of UltiTools.
      *
      * @return the version of the UltiTools
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static int getPluginVersion() {
         String versionString = getEnv().getString("version");
@@ -318,11 +320,16 @@ public class UltiTools extends JavaPlugin {
      * Retrieves the YAML configuration object containing environment variables.
      *
      * @return the YAML configuration object
+     * @throws IllegalStateException if UltiTools is not loaded
      */
     public static YamlConfiguration getEnv() {
         YamlConfiguration config = new YamlConfiguration();
+        UltiTools instance = getInstance();
+        if (instance == null) {
+            throw new IllegalStateException("UltiTools is not loaded");
+        }
         try {
-            Reader envReader = getInstance().getTextResource("env.yml");
+            Reader envReader = instance.getTextResource("env.yml");
             if (envReader == null) {
                 // GATE-05 group two (08-21): routed to the typed configuration hierarchy.
                 throw new ConfigurationException(ErrorCode.CONFIG_LOAD_FAILED, "env.yml not found in resources!");
@@ -985,6 +992,12 @@ public class UltiTools extends JavaPlugin {
             } catch (IOException e) {
                 getLogger().log(Level.WARNING, "Failed to close module classloader", e);
             }
+        }
+        // Keep the current instance available to all teardown steps above.
+        if (ultiTools == this) {
+            TabCompletionManager.reset();
+            LogStreamManager.reset();
+            ultiTools = null;
         }
     }
 

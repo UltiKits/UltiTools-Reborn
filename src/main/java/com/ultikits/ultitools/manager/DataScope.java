@@ -111,8 +111,10 @@ public final class DataScope {
      */
     public DataAccessException refusalFor(Class<?> dataEntity) {
         String owner = null;
-        if (UltiTools.getInstance() != null && UltiTools.getInstance().getPluginManager() != null) {
-            owner = UltiTools.getInstance().getPluginManager().findOwningPlugin(dataEntity);
+        UltiTools instance = UltiTools.getInstance();
+        PluginManager plugins = instance == null ? null : instance.getPluginManager();
+        if (plugins != null) {
+            owner = plugins.findOwningPlugin(dataEntity);
         }
         String message;
         if (owner != null) {

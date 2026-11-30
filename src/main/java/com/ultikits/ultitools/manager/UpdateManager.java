@@ -224,7 +224,11 @@ public class UpdateManager {
         if (stopped) {
             return;
         }
-        List<UltiToolsPlugin> plugins = UltiTools.getInstance().getPluginManager().getPluginList();
+        UltiTools instance = UltiTools.getInstance();
+        if (instance == null) {
+            return;
+        }
+        List<UltiToolsPlugin> plugins = instance.getPluginManager().getPluginList();
         for (UltiToolsPlugin plugin : plugins) {
             if (stopped) {
                 return;
