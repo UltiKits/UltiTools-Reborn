@@ -239,6 +239,9 @@ jobs:
     - name: Verify standalone test kit
       if: steps.changes.outputs.build == 'true'
       run: mvn -B -f testkit/pom.xml verify
+    - name: Check that every test kit integration test ran
+      if: steps.changes.outputs.build == 'true'
+      run: python3 -I .github/scripts/check_testkit_integration_tests.py
 
   demo-module:
     name: Standalone demo module
