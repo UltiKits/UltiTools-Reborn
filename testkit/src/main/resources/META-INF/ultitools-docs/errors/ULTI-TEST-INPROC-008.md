@@ -10,4 +10,4 @@ Check the cause and associated logs for failures in plugin shutdown or MockBukki
 
 ## Where to read
 
-See [In-process module testing](../testing/in-process.md).
+See [In-process testing](../testing/in-process.md).

@@ -10,4 +10,4 @@ Move the content-dependent check to `@UltiToolsServerTest` using the built modul
 
 ## Where to read
 
-See [In-process module testing](../testing/in-process.md).
+See [In-process testing](../testing/in-process.md).
