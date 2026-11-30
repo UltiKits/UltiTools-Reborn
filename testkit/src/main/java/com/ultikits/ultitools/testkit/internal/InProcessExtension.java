@@ -48,6 +48,7 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             // Jupiter inherits the enclosing class's extensions in a @Nested class.
             return;
         }
+        requirePaperApi();
         var modules = List.of(annotation.get().value());
         if (modules.isEmpty()) {
             throw InProcessDiagnostic.CONFIGURATION.failure("@UltiToolsTest needs at least one module class.", null);
@@ -76,6 +77,18 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
             }
         } catch (UnimplementedOperationException skipped) {
             handleClassSkip(context, skipped);
+        }
+    }
+
+    private static void requirePaperApi() {
+        // Probe without class literals before reflection resolves the ServerMock parameter type.
+        ClassLoader loader = InProcessExtension.class.getClassLoader();
+        try {
+            Class.forName("org.bukkit.Server", false, loader);
+            Class.forName("io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents", false, loader);
+        } catch (ClassNotFoundException missing) {
+            throw InProcessDiagnostic.PAPER_API_MISSING.failure(
+                    "Paper API is missing from the test class path (cannot load " + missing.getMessage() + ").", missing);
         }
     }
 

@@ -2,6 +2,8 @@
 
 The experimental `ultitools-testkit` artifact runs real UltiTools on MockBukkit.
 Declare it in test scope and use it with UltiTools-API on the same major.minor line.
+Keep the module's explicit `provided` Paper API dependency; the test kit does not
+supply it transitively. See [error 009](../errors/ULTI-TEST-INPROC-009.md).
 This layer tests modules, not standalone Paper plugins that connect to UltiTools.
 
 ```java

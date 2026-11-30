@@ -9,7 +9,8 @@ enum InProcessDiagnostic {
     REGISTRATION("005", "Check the module's registration log, its declared dependencies, and the order in @UltiToolsTest."),
     INJECTION("006", "Use an instance field whose type resolves to one bean in the listed modules; mark genuinely optional fields required = false."),
     UNIMPLEMENTED("007", "Use a MockBukkit-supported operation or verify this behavior on real Paper."),
-    TEARDOWN("008", "Check the cause for a failure in plugin shutdown or MockBukkit cleanup before rerunning.");
+    TEARDOWN("008", "Check the cause for a failure in plugin shutdown or MockBukkit cleanup before rerunning."),
+    PAPER_API_MISSING("009", "Declare io.papermc.paper:paper-api with provided scope and the PaperMC repository as shown in the UltiTools-API README.");
 
     private final String code;
     private final String fix;
