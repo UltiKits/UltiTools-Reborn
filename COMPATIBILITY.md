@@ -1026,6 +1026,12 @@ publish a catalogue cannot replace an external catalogue either.
 
 The `UltiTools` main plugin class is no longer `final` but is marked `@ApiStatus.NonExtendable`; subclassing it is unsupported.
 
+After UltiTools finishes disabling normally, `UltiTools.getInstance()` returns `null` instead of the
+stopped plugin. Check for `null` in late module callbacks or external plugin shutdown hooks. Without
+an instance, `UltiTools.getEnv()`, `UltiTools.getPluginVersion()` and module manager accessors throw
+`IllegalStateException`; a module with a data scope also needs a loaded framework to obtain a data
+operator. `UltiToolsPlugin#getLogger()` still accepts late log messages.
+
 ## 7.0
 
 - `UltiToolsPlugin#saveConfig(path, type)` threw `NullPointerException` in 6.x if the path was
