@@ -2,6 +2,7 @@ package com.ultikits.ultitools.testkit.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
 
 import java.io.IOException;
@@ -162,7 +163,7 @@ class ConfigAndSQLiteTest {
             @ConfigOverride(module = FixtureModule.class, file = CONFIG_FILE, key = "features.misspelling", value = "true"))
     static class UnknownKey {
         @Test void mustNotRun() {
-            org.junit.jupiter.api.Assertions.fail("Class setup accepted an unknown key");
+            fail("Class setup accepted an unknown key");
         }
     }
 
@@ -170,7 +171,7 @@ class ConfigAndSQLiteTest {
             @ConfigOverride(module = FixtureModule.class, file = CONFIG_FILE, key = "features.greeting", value = "\"true\""))
     static class WrongType {
         @Test void mustNotRun() {
-            org.junit.jupiter.api.Assertions.fail("Class setup accepted the wrong YAML type");
+            fail("Class setup accepted the wrong YAML type");
         }
     }
 }
