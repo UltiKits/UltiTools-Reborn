@@ -1,0 +1,5 @@
+name: AlsoInstallDependentFixture
+main: example.alsoinstall.plugin.DependentFixturePlugin
+version: '1.0'
+api-version: '26.3'
+depend: [UltiTools, AlsoInstallPlainFixture]

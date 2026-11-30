@@ -1,0 +1,4 @@
+name: AlsoInstallPlainFixture
+main: example.alsoinstall.plugin.PlainFixturePlugin
+version: '1.0'
+api-version: '26.3'
