@@ -1,0 +1,2 @@
+greet:
+  hello: "<green>Hello, <player>!</green>"

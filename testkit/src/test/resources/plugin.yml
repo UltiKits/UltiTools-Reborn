@@ -1,0 +1,6 @@
+name: InProcessFixture
+version: '1.0.0'
+main: fixture.inprocess.FixtureModule
+api-version: 700
+source-language: en
+bootstrapper: fixture.inprocess.FixtureBootstrap

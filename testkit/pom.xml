@@ -136,6 +136,13 @@
             <version>3.49.1.0</version>
             <scope>compile</scope>
         </dependency>
+        <!-- Paper supplies Log4j Core on a real server, not on MockBukkit's class path. -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+            <version>2.25.4</version>
+            <scope>runtime</scope>
+        </dependency>
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
@@ -165,12 +172,12 @@
         <resources>
             <resource>
                 <directory>src/main/resources</directory>
-                <excludes><exclude>META-INF/ultitools-docs/index.json</exclude></excludes>
+                <excludes><exclude>META-INF/ultitools-docs/index.json</exclude><exclude>com/ultikits/ultitools/testkit/internal/testkit-version.properties</exclude></excludes>
             </resource>
             <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
-                <includes><include>META-INF/ultitools-docs/index.json</include></includes>
+                <includes><include>META-INF/ultitools-docs/index.json</include><include>com/ultikits/ultitools/testkit/internal/testkit-version.properties</include></includes>
             </resource>
         </resources>
         <plugins>
@@ -200,6 +207,16 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <goals><goal>integration-test</goal><goal>verify</goal></goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
