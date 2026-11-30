@@ -330,6 +330,29 @@ public class SimpleContainer {
         typeMappings.put(type, instance);
     }
 
+    /** Checks for a pre-scan binding only when validating an in-process replacement. */
+    boolean hasBindingBeforeTestScan(Class<?> type, List<String> names) {
+        return typeMappings.containsKey(type) || typeSuppliers.containsKey(type)
+                || names.stream().anyMatch(name -> singletons.containsKey(name) || suppliers.containsKey(name));
+    }
+
+    /**
+     * Installs a validated, prebuilt stand-in before the in-process scan can create any beans.
+     * Only the test scanner calls this; ordinary registration and lifecycle order are unchanged.
+     * The stand-in is already initialized and is retained as a singleton until context close.
+     */
+    void installTestReplacement(Class<?> type, List<String> names, Object standIn) {
+        for (String name : names) {
+            // Do not leave a concrete-class shortcut for the displaced class when the stand-in
+            // supplies only its requested interface. All aliases reference the same instance.
+            beanDefinitions.remove(name);
+            beanTypes.put(name, standIn.getClass());
+            addSingleton(name, standIn);
+        }
+        typeMappings.put(type, standIn);
+        invalidateResolvedTypeCache();
+    }
+
     /**
      * Register a type supplier.
      *

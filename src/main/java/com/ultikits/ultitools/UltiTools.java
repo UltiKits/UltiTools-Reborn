@@ -145,6 +145,8 @@ public class UltiTools extends JavaPlugin {
     private DependenceManagers dependenceManagers;
     private URLClassLoader ultiToolsClassLoader;
     private final BootstrapResult bootstrap;
+    /** The consumed in-process handover, absent when starting on Paper. */
+    private @Nullable BootstrapResult testModuleBoot;
     /** The bStats instance started by this enable; shut down on disable so its scheduler thread ends. */
     private @Nullable Metrics metrics;
     /**
@@ -471,6 +473,7 @@ public class UltiTools extends JavaPlugin {
         moduleJarAdmission = prepared.admission();
         ultiToolsClassLoader = prepared.classLoader();
         prepared.beginEnable();
+        testModuleBoot = prepared.isTestBoot() ? prepared : null;
     }
 
     private boolean initDependencies() {
@@ -537,7 +540,7 @@ public class UltiTools extends JavaPlugin {
     }
 
     void initPluginModules() {
-        pluginManager = new PluginManager(moduleJarAdmission);
+        pluginManager = testModuleBoot == null ? new PluginManager(moduleJarAdmission) : PluginManager.forTestBoot(testModuleBoot);
         File file = ModuleFileTransactions.modulesFolder(getDataFolder());
         if (!file.exists()) {
             //noinspection ResultOfMethodCallIgnored

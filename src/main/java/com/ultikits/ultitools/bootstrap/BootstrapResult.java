@@ -12,6 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.ModuleClassLoader;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 
@@ -32,6 +33,8 @@ public final class BootstrapResult {
     private final ContributionLedger ledger;
     // Null on Paper; an empty list denotes a test boot not blocked by content channels.
     private final @Nullable List<String> testBootBlockers;
+    /** Only the in-process entry supplies replacements; Paper handovers carry an empty map. */
+    private final Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> testBeanReplacements;
 
     BootstrapResult(@Nullable ModuleFileTransactions transactions, ModuleJarAdmission admission, ModuleClassLoader classLoader,
                     @Nullable IOException classPathFailure, Map<Path, Throwable> failures, int bootstrapsRun,
@@ -42,6 +45,15 @@ public final class BootstrapResult {
     BootstrapResult(@Nullable ModuleFileTransactions transactions, ModuleJarAdmission admission, ModuleClassLoader classLoader,
                     @Nullable IOException classPathFailure, Map<Path, Throwable> failures, int bootstrapsRun,
                     ContributionRegistry contributions, ContributionLedger ledger, @Nullable List<String> testBootBlockers) {
+        this(transactions, admission, classLoader, classPathFailure, failures, bootstrapsRun, contributions, ledger,
+                testBootBlockers, Map.of());
+    }
+
+    /** Carries the immutable replacement snapshot from a successful in-process boot, never from Paper. */
+    BootstrapResult(@Nullable ModuleFileTransactions transactions, ModuleJarAdmission admission, ModuleClassLoader classLoader,
+                    @Nullable IOException classPathFailure, Map<Path, Throwable> failures, int bootstrapsRun,
+                    ContributionRegistry contributions, ContributionLedger ledger, @Nullable List<String> testBootBlockers,
+                    Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> testBeanReplacements) {
         this.transactions = transactions;
         this.admission = admission;
         this.classLoader = classLoader;
@@ -51,6 +63,19 @@ public final class BootstrapResult {
         this.contributions = contributions;
         this.ledger = ledger;
         this.testBootBlockers = testBootBlockers == null ? null : List.copyOf(testBootBlockers);
+        this.testBeanReplacements = testBeanReplacements;
+    }
+
+    /**
+     * Returns the in-process replacement snapshot for exactly this module class, not another
+     * module with the same name. Paper handovers always return an empty map.
+     *
+     * @param module the class being registered
+     * @return the immutable replacement map keyed by dependency type
+     */
+    @ApiStatus.Internal
+    public Map<Class<?>, Object> testBeanReplacements(Class<? extends UltiToolsPlugin> module) {
+        return testBeanReplacements.getOrDefault(module, Map.of());
     }
 
     /** @return whether this handover came from the in-process test boot entry */

@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.file.Files;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 
 import org.bukkit.plugin.java.JavaPlugin;
@@ -14,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.ModuleContentLedger;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
@@ -40,7 +43,7 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
         Logger logger = null;
         try {
             logger = BootstrapLogger.paper(context.getLogger());
-            result = prepare(context, context.getDataDirectory().toFile(), logger, List.of());
+            result = prepare(context, context.getDataDirectory().toFile(), logger, List.of(), Map.of());
         } catch (VirtualMachineError failure) {
             throw failure;
         } catch (Throwable failure) { // NOPMD - a module failure must never abort the framework bootstrap
@@ -91,17 +94,57 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
     @ApiStatus.Internal
     public static BootstrapResult prepareWithoutPaperContext(File dataFolder, Logger logger,
                                                             List<ModuleSource> classPathModules) {
+        return prepareWithoutPaperContext(dataFolder, logger, classPathModules, Map.of());
+    }
+
+    /**
+     * Prepares an in-process boot with bean replacements for explicitly supplied class-path modules.
+     * The replacements are snapshotted before preparation and applied at module registration, after
+     * discovering the real bean definitions and before constructing any of their instances. Paper's
+     * bootstrap cannot supply this map, and ordinary external-plugin connections do not use it.
+     *
+     * @param dataFolder the framework data directory of the isolated test server
+     * @param logger where preparation reports go
+     * @param classPathModules module descriptors paired with their compiled classes directories
+     * @param replacements prebuilt stand-ins keyed by the module main class and then dependency type
+     * @return this test start's handover or its explicit preparation or content-channel block
+     * @throws IllegalArgumentException if a module was not supplied or a stand-in has the wrong type
+     */
+    @ApiStatus.Internal
+    public static BootstrapResult prepareWithoutPaperContext(File dataFolder, Logger logger,
+            List<ModuleSource> classPathModules, Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements) {
         List<ModuleSource> sources = List.copyOf(classPathModules);
         for (ModuleSource source : sources) {
             if (!Files.isDirectory(source.codeRoot())) {
                 throw new IllegalArgumentException("Class-path module code root is not a directory: " + source.codeRoot());
             }
         }
-        return new UltiToolsBootstrap().prepare(null, dataFolder, logger, sources);
+        return new UltiToolsBootstrap().prepare(null, dataFolder, logger, sources, snapshotReplacements(sources, replacements));
+    }
+
+    /** Copies both map levels before the in-process boot starts; Paper does not take this path. */
+    private static Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> snapshotReplacements(
+            List<ModuleSource> sources, Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements) {
+        Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> result = new HashMap<>();
+        replacements.forEach((module, bindings) -> {
+            if (sources.stream().noneMatch(source -> module.getName().equals(source.descriptor().getMain()))) {
+                throw new IllegalArgumentException("No class-path module " + module.getName() + " was supplied for this test boot");
+            }
+            var copy = Map.copyOf(bindings);
+            copy.forEach((type, standIn) -> {
+                if (!type.isInstance(standIn)) {
+                    throw new IllegalArgumentException("Test replacement for " + module.getName() + " needs an instance of "
+                            + type.getName() + ", not " + standIn.getClass().getName());
+                }
+            });
+            result.put(module, copy);
+        });
+        return Map.copyOf(result);
     }
 
     private BootstrapResult prepare(@Nullable BootstrapContext context, File dataFolder, Logger logger,
-                                    List<ModuleSource> classPathModules) {
+                                    List<ModuleSource> classPathModules,
+                                    Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> testBeanReplacements) {
         BootstrapFiles.cleanStaleTemporaries(dataFolder.toPath(), logger);
         ModuleFileTransactions transactions = new ModuleFileTransactions(dataFolder);
         ModuleJarAdmission admission = new ModuleJarAdmission();
@@ -125,7 +168,7 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
             logger.info(String.format("[UltiTools] Bootstrap: processed pending module changes; %d module JAR(s) "
                     + "on the module class path; %d module bootstrap(s) ran, %d failed.", moduleJars, run.attempted, run.failures.size()));
             if (context == null) {
-                return finishTestBoot(transactions, admission, loader, classPathFailure, run, contributions);
+                return finishTestBoot(transactions, admission, loader, classPathFailure, run, contributions, testBeanReplacements);
             }
             ContributionLedger ledger = classPathFailure == null
                     ? installPaperContent(context, dataFolder, admission, contributions, logger)
@@ -142,9 +185,11 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
         }
     }
 
+    /** Transfers replacements only for test boots that reach enable; Paper has a separate handover. */
     private static BootstrapResult finishTestBoot(ModuleFileTransactions transactions, ModuleJarAdmission admission,
                                                   ModuleClassLoader loader, @Nullable IOException classPathFailure,
-                                                  ModuleBootstraps.Run run, ContributionRegistry contributions) {
+                                                  ModuleBootstraps.Run run, ContributionRegistry contributions,
+                                                  Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> testBeanReplacements) {
         IOException directoryFailure = run.classDirectoryFailure;
         // A rejected module needs fixing, not a run on real Paper. Otherwise only
         // sealed declarations from successful hooks count as content blockers.
@@ -161,7 +206,8 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
                     contributions, ContributionLedger.EMPTY, testBootBlockers);
         }
         return new BootstrapResult(transactions, admission, loader, classPathFailure, run.failures, run.attempted,
-                contributions, ContributionLedger.EMPTY, testBootBlockers);
+                contributions, ContributionLedger.EMPTY, testBootBlockers,
+                classPathFailure == null ? testBeanReplacements : Map.of());
     }
 
     private ContributionLedger installPaperContent(BootstrapContext context, File dataFolder,
