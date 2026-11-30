@@ -93,10 +93,11 @@ import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
-import com.ultikits.ultitools.context.ComponentScanner;
+import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
-import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
+import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
@@ -245,6 +246,8 @@ public class PluginManager {
     private final Map<UltiToolsPlugin, List<Runnable>> supersedeHandovers =
             Collections.synchronizedMap(new IdentityHashMap<>());
     private final ModuleJarAdmission moduleJarAdmission;
+    /** Present only on the manager created from an in-process bootstrap handover. */
+    private final @Nullable BootstrapResult testBoot;
     private ClassLoader classLoader;
     @Getter
     private TaskManager taskManager;
@@ -314,7 +317,28 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public PluginManager(ModuleJarAdmission moduleJarAdmission) {
+        this(moduleJarAdmission, null);
+    }
+
+    /** Only the in-process manager carries a test handover; on Paper it is absent. */
+    private PluginManager(ModuleJarAdmission moduleJarAdmission, @Nullable BootstrapResult testBoot) {
         this.moduleJarAdmission = moduleJarAdmission;
+        this.testBoot = testBoot;
+    }
+
+    /**
+     * Creates a manager capable of consuming the in-process replacement snapshot. Paper uses the
+     * admission-only constructor, and a Paper handover cannot create a test manager.
+     *
+     * @param testBoot the handover from in-process bootstrap
+     * @return the module manager for that boot
+     */
+    @ApiStatus.Internal
+    public static PluginManager forTestBoot(BootstrapResult testBoot) {
+        if (!testBoot.isTestBoot()) {
+            throw new IllegalArgumentException("Module bean replacements require an in-process test boot");
+        }
+        return new PluginManager(testBoot.admission(), testBoot);
     }
 
     /**
@@ -506,6 +530,8 @@ public class PluginManager {
         UltiToolsPlugin plugin;
         try {
             plugin = initializePlugin(classLoader, pluginClass);
+        } catch (InvalidTestBeanReplacement invalid) {
+            throw invalid;
         } catch (Exception | Error e) {
             logPluginInitializationFailure(pluginClass, pluginClass.getName(), e);
             return false;
@@ -567,6 +593,7 @@ public class PluginManager {
             if (taskManager != null) { taskManager.cancelAll(plugin); }
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
+            if (e instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
             logPluginInitializationFailure(plugin.getClass(), plugin.getPluginName(), e);
             return false;
         }
@@ -1426,7 +1453,7 @@ public class PluginManager {
         List<BaseCommandExecutor> executors = new ArrayList<>();
         for (String beanName : context.getBeanNamesForType(BaseCommandExecutor.class)) {
             BaseCommandExecutor commandExecutor = context.getBean(beanName, BaseCommandExecutor.class);
-            if (commandExecutor != null) {
+            if (commandExecutor != null && !context.isTestStandIn(commandExecutor)) {
                 executors.add(commandExecutor);
             }
         }
@@ -3242,6 +3269,7 @@ public class PluginManager {
             if (taskManager != null) { taskManager.cancelAll(plugin); }
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
+            if (failure instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
             if (failure instanceof Error) { throw (Error) failure; }
             throw new IllegalStateException("Failed to initialize plugin: " + pluginClass.getName(), failure);
         }
@@ -3365,8 +3393,14 @@ public class PluginManager {
 
             // Trigger component scanning to discover @CmdExecutor, @EventListener, @Service beans
             String[] scanPackages = getPluginScanPackages(pluginClass);
-            if (scanPackages.length > 0) {
-                scanPluginComponents(pluginContext, pluginClass, scanPackages);
+            try {
+                pluginContext.scanModuleComponents(pluginClass, testBoot, scanPackages);
+            } catch (InvalidTestBeanReplacement invalid) {
+                // Validation runs before any component is created, but discovery has recorded
+                // condition decisions. The rejected module will not be unloaded later.
+                ConditionalRegistrationEvaluator.clear(plugin);
+                pluginContext.close();
+                throw invalid;
             }
 
             for (com.ultikits.ultitools.abstracts.AbstractConfigEntity config : configEntities) {
@@ -3436,16 +3470,6 @@ public class PluginManager {
         validateConfigBindings(plugin, pluginContext);
     }
 
-    private static void scanPluginComponents(SimpleContainer context, Class<? extends UltiToolsPlugin> entryPoint,
-            String... packages) {
-        Path directory = CodeSourceLocations.directoryOf(entryPoint);
-        if (directory == null) {
-            context.scanComponents(packages);
-            return;
-        }
-        new ComponentScanner(context).scanClassDirectory(directory, entryPoint.getClassLoader(), packages);
-    }
-
     /**
      * Binds {@code instance} to its own class in {@code context}'s type registry, without assembling
      * it, so {@code getBean(Class)} and by-type {@code @Autowired} resolve it.
@@ -3478,7 +3502,7 @@ public class PluginManager {
     static void validateCommandExecutorContracts(SimpleContainer pluginContext) {
         for (String beanName : pluginContext.getBeanNamesForType(BaseCommandExecutor.class)) {
             BaseCommandExecutor commandExecutor = pluginContext.getBean(beanName, BaseCommandExecutor.class);
-            if (commandExecutor != null) {
+            if (commandExecutor != null && !pluginContext.isTestStandIn(commandExecutor)) {
                 validateCommandExecutorContract(commandExecutor);
             }
         }
