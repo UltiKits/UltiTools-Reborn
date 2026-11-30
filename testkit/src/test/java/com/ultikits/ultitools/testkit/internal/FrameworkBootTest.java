@@ -8,6 +8,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -58,7 +59,7 @@ class FrameworkBootTest {
         }
         try (var loader = new ModuleLoader(jar.toUri().toURL())) {
             var module = loader.loadModule();
-            assertThatThrownBy(() -> FrameworkBoot.start(dir.resolve("server"), List.of(module)))
+            assertThatThrownBy(() -> FrameworkBoot.start(List.of(module), List.of(), Map.of()))
                     .hasMessageContaining("ULTI-TEST-INPROC-001")
                     .hasMessageContaining(moduleName)
                     .hasMessageContaining(jar.toString())

@@ -19,7 +19,15 @@ public enum InProcessDiagnostic {
     EXTERNAL_TEARDOWN("012", "Check the shutdown cause. Do not reconnect to UltiTools during onDisable()."),
     WALL_CLOCK_SCHEDULE("013", "Verify real wall-clock cadence on Paper instead of advancing MockBukkit ticks."),
     MISSING_MESSAGE("014", "Check the key, its namespace, and the owning plugin's bundled catalogue and locale fallbacks."),
-    PAPER_API_MISSING("018", "Declare io.papermc.paper:paper-api with provided scope and the PaperMC repository as shown in the UltiTools-API README.");
+    CONFIG_KEY("015", "Select a listed module and one key in its bundled YAML or annotated config entity."),
+    CONFIG_VALUE("016", "Supply one YAML value of the setting's expected type; quote strings that look like numbers or booleans "
+            + "or contain , [ ] { } # or a colon followed by a space, e.g. value = \"'Welcome {player}'\"."),
+    CONFIG_FILES("017", "Check that the module's bundled YAML is readable and the test's temporary directory is writable."),
+    PAPER_API_MISSING("018", "Declare io.papermc.paper:paper-api with provided scope and the PaperMC repository as shown in the UltiTools-API README."),
+    BEAN_TARGET("019", "Select one matching component or @Bean declaration in the target module; narrow the type if multiple candidates match."),
+    BEAN_DUPLICATE("020", "Keep only one replacement for each module class and dependency type."),
+    BEAN_INSTANCE("021", "Supply a non-null stand-in that is an instance of the requested dependency type."),
+    BEAN_MODULE("022", "Select a module main class listed in @UltiToolsTest; external plugins are not module replacement targets.");
 
     private final String code;
     private final String fix;

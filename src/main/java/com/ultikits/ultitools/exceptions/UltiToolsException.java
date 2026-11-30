@@ -67,7 +67,8 @@ public abstract class UltiToolsException extends RuntimeException {
     }
 
     /**
-     * Gets the formatted error message including the error code.
+     * Gets the formatted error message including the error code. An already formatted
+     * diagnostic is returned unchanged.
      *
      * @return the formatted message
      */

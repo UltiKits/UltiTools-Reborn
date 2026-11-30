@@ -16,11 +16,13 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.ultikits.ultitools.ModuleClassLoader;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
@@ -42,10 +44,15 @@ class ModuleBootstrapsTest {
     }
 
     private void assertBootstrapLog(Throwable cause, ErrorCode code, String jar, String bootstrapper) {
-        assertThat(logs).filteredOn(record -> record.getThrown() == cause).singleElement().satisfies(record -> {
-            assertThat(record.getLevel()).isEqualTo(Level.SEVERE);
-            assertDiagnostic(record.getMessage(), code, jar, bootstrapper);
-        });
+        assertThat(logs).filteredOn(record -> Diagnostic.originalFailure(record.getThrown()) == cause)
+                .singleElement().satisfies(record -> {
+                    assertThat(record.getLevel()).isEqualTo(Level.SEVERE);
+                    assertThat(record.getMessage().lines().findFirst().orElseThrow())
+                            .startsWith("[" + code.getFormattedCode() + "]").contains(jar, bootstrapper);
+                    assertThat(new SimpleFormatter().format(record)).containsOnlyOnce("How to fix:")
+                            .containsOnlyOnce("Where to read:")
+                            .contains("How to fix: " + code.getFixText(), "errors/" + code.getFormattedCode() + ".md");
+                });
     }
 
     @Test
