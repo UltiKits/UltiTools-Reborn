@@ -61,8 +61,12 @@ class PluginManagerFailedContainerCloseTest {
             @Override public void publish(LogRecord record) {
                 if (Level.WARNING.equals(record.getLevel()) && record.getThrown() != null) { warnings.add(record.getThrown()); }
             }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() {
+                // This handler does not buffer records.
+            }
+            @Override public void close() {
+                // This handler holds no resources.
+            }
         });
     }
 

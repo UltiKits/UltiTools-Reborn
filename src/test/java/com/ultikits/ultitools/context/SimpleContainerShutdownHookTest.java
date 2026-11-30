@@ -113,6 +113,7 @@ class SimpleContainerShutdownHookTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the whileClosing callback.
     void concurrentCloseDoesNotDestroyTheSameBeanTwice() throws InterruptedException {
         var container = new SimpleContainer();
         whileClosing(container, bean -> {
@@ -141,6 +142,7 @@ class SimpleContainerShutdownHookTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the whileClosing callback.
     void timedOutCallerWarnsOnceAndLeavesOwnerRunning() throws InterruptedException {
         long limitMillis = 100;
         var container = new SimpleContainer(limitMillis);
@@ -156,6 +158,7 @@ class SimpleContainerShutdownHookTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // Assertions run inside the whileClosing callback.
     void interruptedCallerWarnsOnceAndRestoresInterrupt() throws InterruptedException {
         var container = new SimpleContainer();
         whileClosing(container, bean -> {
