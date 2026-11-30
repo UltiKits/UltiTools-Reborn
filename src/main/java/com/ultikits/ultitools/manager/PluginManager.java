@@ -594,6 +594,7 @@ public class PluginManager {
         } catch (Exception | Error e) {
             if (uiManager != null) { uiManager.unload(plugin); }
             if (taskManager != null) { taskManager.cancelAll(plugin); }
+            closeFailedContainer(plugin, e);
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
             if (e instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
@@ -2814,7 +2815,17 @@ public class PluginManager {
         return true;
     }
 
+    private static void closeFailedContainer(UltiToolsPlugin plugin, Throwable failure) {
+        // An invalid test replacement is refused and closed at the scan site.
+        if (failure instanceof InvalidTestBeanReplacement) { return; }
+        runUnregisterStep(plugin, "close the failed module's container", () -> {
+            SimpleContainer context = plugin.getContext();
+            if (context != null) { context.close(); }
+        });
+    }
+
     private boolean attemptPluginRegistration(UltiToolsPlugin plugin) {
+        boolean closeAttempted = false;
         try {
             boolean registerSelf;
             // #506: what the module registers in registerSelf() is recorded against this instance.
@@ -2845,8 +2856,11 @@ public class PluginManager {
             } else {
                 if (uiManager != null) { uiManager.unload(plugin); }
                 if (taskManager != null) { taskManager.cancelAll(plugin); }
-                try { plugin.getContext().close(); }
-                finally {
+                try {
+                    SimpleContainer context = plugin.getContext();
+                    closeAttempted = true;
+                    context.close();
+                } finally {
                     try { restoreSupersededRegistrations(plugin); }
                     finally { releaseConfigEntities(plugin); }
                 }
@@ -2859,6 +2873,7 @@ public class PluginManager {
             if (!pluginList.contains(plugin)) {
                 if (uiManager != null) { uiManager.unload(plugin); }
                 if (taskManager != null) { taskManager.cancelAll(plugin); }
+                if (!closeAttempted) { closeFailedContainer(plugin, e); }
                 // #562: registerSelf() (or the close after it returned false) threw; the superseded
                 // copies keep running and get their registrations back. A listed copy failed after
                 // the handover was discarded; unregister below releases its registrations.
@@ -3285,6 +3300,7 @@ public class PluginManager {
         } catch (Exception | Error failure) {
             if (uiManager != null) { uiManager.unload(plugin); }
             if (taskManager != null) { taskManager.cancelAll(plugin); }
+            closeFailedContainer(plugin, failure);
             restoreSupersededRegistrations(plugin);
             releaseConfigEntities(plugin);
             if (failure instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
