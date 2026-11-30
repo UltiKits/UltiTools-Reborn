@@ -91,7 +91,6 @@ import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import com.ultikits.ultitools.bootstrap.BootstrapResult;
-import com.ultikits.ultitools.context.ComponentScanner;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
@@ -1450,7 +1449,7 @@ public class PluginManager {
         List<BaseCommandExecutor> executors = new ArrayList<>();
         for (String beanName : context.getBeanNamesForType(BaseCommandExecutor.class)) {
             BaseCommandExecutor commandExecutor = context.getBean(beanName, BaseCommandExecutor.class);
-            if (commandExecutor != null) {
+            if (commandExecutor != null && !context.isTestStandIn(commandExecutor)) {
                 executors.add(commandExecutor);
             }
         }
@@ -3321,18 +3320,14 @@ public class PluginManager {
 
             // Trigger component scanning to discover @CmdExecutor, @EventListener, @Service beans
             String[] scanPackages = getPluginScanPackages(pluginClass);
-            if (testBoot != null) {
-                try {
-                    ComponentScanner.scanTestModule(pluginContext, testBoot, pluginClass, scanPackages);
-                } catch (InvalidTestBeanReplacement invalid) {
-                    // Validation runs before any component is created, but discovery has recorded
-                    // condition decisions. The rejected module will not be unloaded later.
-                    ConditionalRegistrationEvaluator.clear(plugin);
-                    pluginContext.close();
-                    throw invalid;
-                }
-            } else if (scanPackages.length > 0) {
-                pluginContext.scanComponents(scanPackages);
+            try {
+                pluginContext.scanModuleComponents(pluginClass, testBoot, scanPackages);
+            } catch (InvalidTestBeanReplacement invalid) {
+                // Validation runs before any component is created, but discovery has recorded
+                // condition decisions. The rejected module will not be unloaded later.
+                ConditionalRegistrationEvaluator.clear(plugin);
+                pluginContext.close();
+                throw invalid;
             }
 
             for (com.ultikits.ultitools.abstracts.AbstractConfigEntity config : configEntities) {
@@ -3434,7 +3429,7 @@ public class PluginManager {
     static void validateCommandExecutorContracts(SimpleContainer pluginContext) {
         for (String beanName : pluginContext.getBeanNamesForType(BaseCommandExecutor.class)) {
             BaseCommandExecutor commandExecutor = pluginContext.getBean(beanName, BaseCommandExecutor.class);
-            if (commandExecutor != null) {
+            if (commandExecutor != null && !pluginContext.isTestStandIn(commandExecutor)) {
                 validateCommandExecutorContract(commandExecutor);
             }
         }

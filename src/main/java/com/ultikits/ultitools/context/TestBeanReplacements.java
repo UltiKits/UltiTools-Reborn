@@ -2,6 +2,7 @@ package com.ultikits.ultitools.context;
 
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -52,13 +53,14 @@ final class TestBeanReplacements {
         }
         Map<Class<?>, Definition> selected = new LinkedHashMap<>();
         Set<Definition> claimed = new HashSet<>();
-        requests.forEach((type, instance) -> {
-            Definition definition = select(type, instance);
+        var orderedTypes = requests.keySet().stream().sorted(Comparator.comparing(Class::getName)).toList();
+        for (Class<?> type : orderedTypes) {
+            Definition definition = select(type, requests.get(type));
             if (!claimed.add(definition)) {
                 throw invalid(type, "more than one replacement targets " + definition.names());
             }
             selected.put(type, definition);
-        });
+        }
         selected.forEach((type, definition) -> {
             container.installTestReplacement(type, definition.names(), requests.get(type));
             if (definition.factory() != null) {

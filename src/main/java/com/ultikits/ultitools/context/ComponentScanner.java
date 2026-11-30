@@ -23,7 +23,6 @@ import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
-import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ContainerException;
@@ -72,33 +71,10 @@ public class ComponentScanner {
         this(container, null);
     }
 
-    /** The ordinary scanner always has no test replacement plan. */
-    private ComponentScanner(SimpleContainer container, @Nullable TestBeanReplacements testReplacements) {
+    /** The ordinary scanner has no test replacement plan. */
+    ComponentScanner(SimpleContainer container, @Nullable TestBeanReplacements testReplacements) {
         this.container = container;
         this.testReplacements = testReplacements;
-    }
-
-    /**
-     * Scans a module using replacements from its in-process handover. A Paper handover cannot
-     * supply replacements; a test boot with none takes the ordinary scan path.
-     *
-     * @param container the module's fresh child container
-     * @param testBoot the in-process handover
-     * @param module the module main class (matched by class identity)
-     * @param basePackages the module's configured scan packages
-     */
-    @ApiStatus.Internal
-    public static void scanTestModule(SimpleContainer container, BootstrapResult testBoot,
-                                      Class<? extends UltiToolsPlugin> module, String... basePackages) {
-        var replacements = testBoot.testBeanReplacements(module);
-        if (replacements.isEmpty()) {
-            if (basePackages.length > 0) {
-                container.scanComponents(basePackages);
-            }
-            return;
-        }
-        new ComponentScanner(container, new TestBeanReplacements(container, module.getName(), replacements))
-                .scanPackages(basePackages);
     }
 
     /**

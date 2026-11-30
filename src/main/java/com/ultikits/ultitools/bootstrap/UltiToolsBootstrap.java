@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.file.Files;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,12 +104,19 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
      * discovering the real bean definitions and before constructing any of their instances. Paper's
      * bootstrap cannot supply this map, and ordinary external-plugin connections do not use it.
      *
+     * <p>The caller owns each stand-in's initialization and cleanup. The framework binds it as given:
+     * it does not autowire or proxy it, invoke {@code @PostConstruct} or {@code @PreDestroy}, or
+     * automatically register it for scheduling, module events, player-cache cleanup, commands or
+     * Bukkit events. AOP annotations such as {@code @Transactional} and {@code @ExceptionCatch} on
+     * the original type do not apply to the stand-in.
+     *
      * @param dataFolder the framework data directory of the isolated test server
      * @param logger where preparation reports go
      * @param classPathModules module descriptors paired with their compiled classes directories
      * @param replacements prebuilt stand-ins keyed by the module main class and then dependency type
      * @return this test start's handover or its explicit preparation or content-channel block
-     * @throws IllegalArgumentException if a module was not supplied or a stand-in has the wrong type
+     * @throws IllegalArgumentException if a module was not supplied, its replacement map is null,
+     *         or a stand-in is null or has the wrong type
      */
     @ApiStatus.Internal
     public static BootstrapResult prepareWithoutPaperContext(File dataFolder, Logger logger,
@@ -126,20 +134,35 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
     private static Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> snapshotReplacements(
             List<ModuleSource> sources, Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements) {
         Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> result = new HashMap<>();
-        replacements.forEach((module, bindings) -> {
+        var orderedModules = replacements.keySet().stream().sorted(Comparator.comparing(Class::getName)).toList();
+        for (Class<? extends UltiToolsPlugin> module : orderedModules) {
             if (sources.stream().noneMatch(source -> module.getName().equals(source.descriptor().getMain()))) {
                 throw new IllegalArgumentException("No class-path module " + module.getName() + " was supplied for this test boot");
             }
-            var copy = Map.copyOf(bindings);
-            copy.forEach((type, standIn) -> {
-                if (!type.isInstance(standIn)) {
-                    throw new IllegalArgumentException("Test replacement for " + module.getName() + " needs an instance of "
-                            + type.getName() + ", not " + standIn.getClass().getName());
-                }
-            });
-            result.put(module, copy);
-        });
+            result.put(module, snapshotBindings(module, replacements.get(module)));
+        }
         return Map.copyOf(result);
+    }
+
+    private static Map<Class<?>, Object> snapshotBindings(Class<?> module, @Nullable Map<Class<?>, Object> bindings) {
+        if (bindings == null) {
+            throw new IllegalArgumentException("Test replacements for " + module.getName() + " must not be null");
+        }
+        Map<Class<?>, Object> copy = new HashMap<>();
+        var orderedTypes = bindings.keySet().stream().sorted(Comparator.comparing(Class::getName)).toList();
+        for (Class<?> type : orderedTypes) {
+            Object standIn = bindings.get(type);
+            if (standIn == null) {
+                throw new IllegalArgumentException("Test replacement for " + module.getName() + " / " + type.getName()
+                        + " must not be null");
+            }
+            if (!type.isInstance(standIn)) {
+                throw new IllegalArgumentException("Test replacement for " + module.getName() + " needs an instance of "
+                        + type.getName() + ", not " + standIn.getClass().getName());
+            }
+            copy.put(type, standIn);
+        }
+        return Map.copyOf(copy);
     }
 
     private BootstrapResult prepare(@Nullable BootstrapContext context, File dataFolder, Logger logger,
@@ -203,11 +226,11 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
                 throw new UncheckedIOException("Failed to close the aborted test boot's module class loader", failure);
             }
             return new BootstrapResult(null, admission, loader, directoryFailure, run.failures, run.attempted,
-                    contributions, ContributionLedger.EMPTY, testBootBlockers);
+                    contributions, ContributionLedger.EMPTY, new BootstrapResult.TestBootState(testBootBlockers, Map.of()));
         }
         return new BootstrapResult(transactions, admission, loader, classPathFailure, run.failures, run.attempted,
-                contributions, ContributionLedger.EMPTY, testBootBlockers,
-                classPathFailure == null ? testBeanReplacements : Map.of());
+                contributions, ContributionLedger.EMPTY, new BootstrapResult.TestBootState(testBootBlockers,
+                        classPathFailure == null ? testBeanReplacements : Map.of()));
     }
 
     private ContributionLedger installPaperContent(BootstrapContext context, File dataFolder,

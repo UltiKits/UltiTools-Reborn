@@ -1,5 +1,6 @@
 package com.ultikits.testfixtures.testassembly;
 
+import com.ultikits.testfixtures.AssemblyFixtureSupport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 
@@ -7,7 +8,7 @@ import com.ultikits.ultitools.annotations.UltiToolsModule;
 public class AssemblyModule extends UltiToolsPlugin {
     @Override
     public boolean registerSelf() {
-        AssemblyComponents.EVENTS.add("registerSelf");
+        AssemblyFixtureSupport.EVENTS.add("registerSelf");
         return true;
     }
 }

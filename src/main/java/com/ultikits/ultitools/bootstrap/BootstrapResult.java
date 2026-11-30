@@ -31,10 +31,8 @@ public final class BootstrapResult {
     private final int bootstrapsRun;
     private final ContributionRegistry contributions;
     private final ContributionLedger ledger;
-    // Null on Paper; an empty list denotes a test boot not blocked by content channels.
-    private final @Nullable List<String> testBootBlockers;
-    /** Only the in-process entry supplies replacements; Paper handovers carry an empty map. */
-    private final Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> testBeanReplacements;
+    /** Absent on Paper; an empty blockers list denotes an in-process boot without content blockers. */
+    private final @Nullable TestBootState testBoot;
 
     BootstrapResult(@Nullable ModuleFileTransactions transactions, ModuleJarAdmission admission, ModuleClassLoader classLoader,
                     @Nullable IOException classPathFailure, Map<Path, Throwable> failures, int bootstrapsRun,
@@ -44,16 +42,7 @@ public final class BootstrapResult {
 
     BootstrapResult(@Nullable ModuleFileTransactions transactions, ModuleJarAdmission admission, ModuleClassLoader classLoader,
                     @Nullable IOException classPathFailure, Map<Path, Throwable> failures, int bootstrapsRun,
-                    ContributionRegistry contributions, ContributionLedger ledger, @Nullable List<String> testBootBlockers) {
-        this(transactions, admission, classLoader, classPathFailure, failures, bootstrapsRun, contributions, ledger,
-                testBootBlockers, Map.of());
-    }
-
-    /** Carries the immutable replacement snapshot from a successful in-process boot, never from Paper. */
-    BootstrapResult(@Nullable ModuleFileTransactions transactions, ModuleJarAdmission admission, ModuleClassLoader classLoader,
-                    @Nullable IOException classPathFailure, Map<Path, Throwable> failures, int bootstrapsRun,
-                    ContributionRegistry contributions, ContributionLedger ledger, @Nullable List<String> testBootBlockers,
-                    Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> testBeanReplacements) {
+                    ContributionRegistry contributions, ContributionLedger ledger, @Nullable TestBootState testBoot) {
         this.transactions = transactions;
         this.admission = admission;
         this.classLoader = classLoader;
@@ -62,8 +51,14 @@ public final class BootstrapResult {
         this.bootstrapsRun = bootstrapsRun;
         this.contributions = contributions;
         this.ledger = ledger;
-        this.testBootBlockers = testBootBlockers == null ? null : List.copyOf(testBootBlockers);
-        this.testBeanReplacements = testBeanReplacements;
+        this.testBoot = testBoot;
+    }
+
+    /** Test-only preparation results and the already validated replacement snapshot. */
+    record TestBootState(List<String> blockers, Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements) {
+        TestBootState {
+            blockers = List.copyOf(blockers);
+        }
     }
 
     /**
@@ -75,17 +70,17 @@ public final class BootstrapResult {
      */
     @ApiStatus.Internal
     public Map<Class<?>, Object> testBeanReplacements(Class<? extends UltiToolsPlugin> module) {
-        return testBeanReplacements.getOrDefault(module, Map.of());
+        return testBoot == null ? Map.of() : testBoot.replacements().getOrDefault(module, Map.of());
     }
 
     /** @return whether this handover came from the in-process test boot entry */
-    public boolean isTestBoot() { return testBootBlockers != null; }
+    public boolean isTestBoot() { return testBoot != null; }
 
     /**
      * @return the immutable list of modules that must be verified on a real Paper server;
      *         an empty list means no such block, not that preparation otherwise succeeded
      */
-    public List<String> modulesRequiringRealServer() { return testBootBlockers == null ? List.of() : testBootBlockers; }
+    public List<String> modulesRequiringRealServer() { return testBoot == null ? List.of() : testBoot.blockers(); }
 
     // A failed handover must not repeat filesystem work that may itself have caused the failure.
     static BootstrapResult failed(IOException failure) {
