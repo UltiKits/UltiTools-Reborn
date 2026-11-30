@@ -8,6 +8,8 @@ import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 
@@ -70,9 +72,8 @@ public final class ModuleClassLoader extends URLClassLoader {
                     // This dependency does not supply the class; try the next declared dependency.
                 }
             }
-            throw new ClassNotFoundException(name + " is not available to modules. If this class belongs to another server plugin, "
-                    + "declare the providing plugin in the module's plugin.yml depend or softdepend; "
-                    + "visibility of undeclared plugins is not guaranteed.", missing);
+            throw new ClassNotFoundException(new Diagnostic(ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE,
+                    "Class '" + name + "' is not available to modules.").render(), missing);
         }
     }
 

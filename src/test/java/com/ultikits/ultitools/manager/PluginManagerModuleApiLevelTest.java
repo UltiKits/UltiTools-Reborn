@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.manager;
 
+import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -8,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.ultikits.testfixtures.dependprecheck.PrecheckModule;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.PluginDescriptionFile;
@@ -36,10 +38,10 @@ import java.util.stream.Stream;
 /** Admission is checked against JAR metadata before resolving any module class. */
 class PluginManagerModuleApiLevelTest {
     private static final String VERSION = "7.0.0-SNAPSHOT";
-    private static final String KEY = "Module '%s' declares api-version %d, below the minimum %d required by UltiTools-API %s; refusing to load. Install a module rebuilt for the current UltiTools-API; changing api-version alone does not make an old module compatible.";
-    private static final String CHINESE = "模块 '%s' 声明的 api-version 为 %d，低于 UltiTools-API %4$s 要求的最低级别 %3$d；拒绝加载。请安装针对当前 UltiTools-API 重新构建的模块；仅修改 api-version 无法使旧模块兼容。";
-    private static final String INVALID = "Module '%s' has no valid api-version (read: %s); UltiTools-API %s requires an integer api-version of %d or higher -- refusing to load. Install a module rebuilt for the current UltiTools-API.";
-    private static final String INVALID_CHINESE = "模块 '%s' 未声明有效的 api-version（读到的值：%s）；UltiTools-API %s 要求模块声明 %d 或更高的整数；拒绝加载。请安装针对当前 UltiTools-API 重新构建的模块。";
+    private static final String KEY = "Module '%s' declares api-version %d, below the minimum %d required by UltiTools-API %s; refusing to load.";
+    private static final String CHINESE = "模块 '%s' 声明的 api-version 为 %d，低于 UltiTools-API %4$s 要求的最低级别 %3$d；拒绝加载。";
+    private static final String INVALID = "Module '%s' has no valid api-version (read: %s); UltiTools-API %s requires an integer api-version of %d or higher -- refusing to load.";
+    private static final String INVALID_CHINESE = "模块 '%s' 未声明有效的 api-version（读到的值：%s）；UltiTools-API %s 要求模块声明 %d 或更高的整数；拒绝加载。";
 
     @TempDir Path temp;
     private com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport textSupport;
@@ -83,7 +85,8 @@ class PluginManagerModuleApiLevelTest {
         assertThat(logs).singleElement().satisfies(record -> {
             assertThat(record.getLevel()).isEqualTo(java.util.logging.Level.SEVERE);
             assertThat(record.getThrown()).isNull();
-            assertThat(record.getMessage()).isEqualTo("[UltiTools-API] " + String.format(translation, "Legacy.jar", level, 700, VERSION));
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_API_LEVEL_TOO_LOW,
+                    String.format(translation, "Legacy.jar", level, 700, VERSION));
         });
     }
 
@@ -126,8 +129,8 @@ class PluginManagerModuleApiLevelTest {
         assertThat(logs).singleElement().satisfies(record -> {
             assertThat(record.getLevel()).isEqualTo(java.util.logging.Level.SEVERE);
             assertThat(record.getThrown()).isNull();
-            assertThat(record.getMessage()).isEqualTo("[UltiTools-API] " + String.format(
-                    language.equals("en") ? INVALID : INVALID_CHINESE, "Invalid.jar", read, VERSION, 700));
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_API_LEVEL_INVALID,
+                    String.format(language.equals("en") ? INVALID : INVALID_CHINESE, "Invalid.jar", read, VERSION, 700));
         });
     }
 
@@ -150,8 +153,11 @@ class PluginManagerModuleApiLevelTest {
             compatible.setAccessible(true); // NOPMD - test-only reflective call to a private check
             assertThat(compatible.invoke(manager, plugin)).isEqualTo(false);
         }
-        assertThat(logs).singleElement().satisfies(record -> assertThat(record.getMessage())
-                .isEqualTo("[UltiTools-API] Newer701 load failed! UltiTools version is outdated!"));
+        assertThat(logs).singleElement().satisfies(record -> {
+            assertThat(record.getLevel()).isEqualTo(java.util.logging.Level.WARNING);
+            assertThat(record.getThrown()).isNull();
+            assertDiagnostic(record.getMessage(), ErrorCode.MODULE_API_LEVEL_TOO_HIGH, "Newer701", "701", "700");
+        });
     }
 
     @Test

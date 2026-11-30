@@ -303,8 +303,8 @@ public enum ErrorCode {
                     + "dependency available; use the reported cause to identify the missing or incompatible "
                     + "class."),
     MODULE_BOOTSTRAP_FAILED(6013, "Module bootstrap failed",
-            "Read the first bootstrap failure for the named module, correct the bootstrapper "
-                    + "declaration or its failing code, and restart with the compatible rebuilt JAR."),
+            "Correct the bootstrapper declaration or failing code and restart with a compatible JAR. "
+                    + "After a module update, check the enable log for rollback before changing any JARs."),
     MODULE_BOOTSTRAPPER_TYPE_INVALID(6014, "Declared bootstrapper does not implement ModuleBootstrap",
             "Point bootstrapper to a concrete module class that implements ModuleBootstrap, or omit "
                     + "the entry if the module has no early bootstrap hook."),
@@ -315,8 +315,8 @@ public enum ErrorCode {
             "Check the named JAR and the first scan cause, then replace an unreadable archive or "
                     + "supply the dependency required by the entity classes."),
     MODULE_CLASSES_SKIPPED(6017, "Module classes were skipped during scanning",
-            "Read the named skipped classes and their first causes, supply the missing dependencies "
-                    + "or rebuild against the running API, and restart to scan the corrected JAR."),
+            "Correct the named classes' packaging or names, supply missing runtime dependencies, or "
+                    + "rebuild against the running API; then restart to scan the corrected JAR."),
     MODULE_LEGACY_LOAD_ORDER_ACTIVE(6018, "Legacy module order bypasses dependency resolution",
             "Remove -Dultitools.useLegacyPluginLoading=true from the server launch options and "
                     + "correct any dependency errors reported on the next start."),

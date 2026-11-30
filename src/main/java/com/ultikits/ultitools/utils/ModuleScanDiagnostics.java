@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.utils;
 
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -120,9 +122,8 @@ public final class ModuleScanDiagnostics {
         }
         String message = "Module '" + moduleName + "' skipped " + skipped.size()
                 + " class(es) that failed to load during startup and continued loading without "
-                + "them: " + String.join(", ", skipped)
-                + " -- " + COMPATIBILITY_POINTER + ".";
-        DIAGNOSTICS_LOGGER.log(Level.SEVERE, message);
+                + "them: " + String.join(", ", skipped) + ".";
+        DIAGNOSTICS_LOGGER.log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED, message).render());
     }
 
     private static String describeFailure(String className, Throwable cause) {
