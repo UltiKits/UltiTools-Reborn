@@ -1,8 +1,12 @@
 package com.ultikits.ultitools.utils;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Stream;
 
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
@@ -70,5 +74,46 @@ public final class CodeSourceLocations {
             String rawPath = location.getPath();
             return new File(rawPath.isEmpty() || rawPath.startsWith("/") ? rawPath : rawPath.substring(1));
         }
+    }
+
+    /** Returns the defining class directory, or null for a JAR or an unavailable code source. */
+    public static @Nullable Path directoryOf(Class<?> type) {
+        try {
+            var source = type.getProtectionDomain().getCodeSource();
+            URL location = source == null ? null : source.getLocation();
+            if (location == null || !"file".equals(location.getProtocol())) {
+                return null;
+            }
+            File file = toFile(location);
+            return file.isDirectory() ? file.toPath().toAbsolutePath().normalize() : null;
+        } catch (SecurityException denied) {
+            return null;
+        }
+    }
+
+    /**
+     * Resolves a dotted package against a normalized class directory. The returned path need not
+     * exist; component discovery may fall back to another root, whereas entity ownership may not.
+     * Returns null if the requested path would leave the class directory.
+     */
+    public static @Nullable Path packageDirectory(Path codeRoot, String basePackage) {
+        Path subtree = codeRoot.resolve(basePackage.replace('.', '/')).normalize();
+        return subtree.startsWith(codeRoot) ? subtree : null;
+    }
+
+    /**
+     * Enumerates binary class names rooted at {@code codeRoot}, visiting only {@code subtree}.
+     * The caller closes the returned stream. Names are candidates only: for source-local discovery,
+     * compare the resolved class's {@link #directoryOf(Class)} with {@code codeRoot}.
+     */
+    public static Stream<String> classNamesInDirectory(Path codeRoot, Path subtree) throws IOException {
+        return Files.find(subtree, Integer.MAX_VALUE, (path, attrs) ->
+                        attrs.isRegularFile() && path.getFileName().toString().endsWith(".class"))
+                .map(codeRoot::relativize)
+                .filter(path -> !path.startsWith("META-INF") && !path.getFileName().toString().equals("module-info.class"))
+                .map(path -> {
+                    String relative = path.toString();
+                    return relative.substring(0, relative.length() - ".class".length()).replace(File.separatorChar, '.');
+                });
     }
 }

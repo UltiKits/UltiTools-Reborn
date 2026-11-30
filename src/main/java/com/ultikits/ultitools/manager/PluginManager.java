@@ -13,14 +13,14 @@ import com.ultikits.ultitools.ui.UiService;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
 import java.net.URL;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -93,6 +93,7 @@ import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
+import com.ultikits.ultitools.context.ComponentScanner;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
@@ -1950,6 +1951,38 @@ public class PluginManager {
         return entities;
     }
 
+    private Set<Class<?>> scanEntitiesInDirectory(String pluginName, Class<? extends UltiToolsPlugin> entryPoint) {
+        Path directory = CodeSourceLocations.directoryOf(entryPoint);
+        if (directory == null) {
+            return Set.of();
+        }
+        Set<Class<?>> entities = new HashSet<>();
+        List<String> softDepend = PluginYmlReader.read(entryPoint).getSoftDepend();
+        ClassLoader owner = entryPoint.getClassLoader();
+        try {
+            Set<String> scanned = new HashSet<>();
+            for (String basePackage : getPluginScanPackages(entryPoint)) {
+                Path subtree = CodeSourceLocations.packageDirectory(directory, basePackage);
+                if (subtree == null || !Files.isDirectory(subtree)) {
+                    continue;
+                }
+                try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
+                    classNames.filter(scanned::add)
+                            .map(name -> resolveEntityClass(name, pluginName, softDepend, owner))
+                            .flatMap(Optional::stream)
+                            .filter(entity -> isDefinedInDirectory(entity, directory))
+                            .forEach(entities::add);
+                }
+            }
+        } catch (IOException | LinkageError | RuntimeException e) {
+            Bukkit.getLogger().log(Level.SEVERE,
+                    "[UltiTools-API] Failed to scan class directory for entities: " + pluginName, e);
+        } finally {
+            ModuleScanDiagnostics.emitSummary(pluginName);
+        }
+        return entities;
+    }
+
     /**
      * Converts one {@code JarEntry} from {@link #scanEntitiesInJar} into a dotted class name,
      * or {@code null} when the entry is not a class file the entity scan cares about (a
@@ -2193,11 +2226,10 @@ public class PluginManager {
 
     /**
      * Builds the entity set a {@link DataScope} for {@code plugin} should carry (D-19): every
-     * {@code @Table} class found by scanning the module's own jar, plus anything declared via
-     * {@code @UltiToolsModule#additionalEntities()} for entities that legitimately live elsewhere.
-     * Never throws -- a plugin whose jar cannot be resolved (e.g. a directly-constructed test
-     * instance with no real jar) simply gets an entity set built from its declared
-     * {@code additionalEntities()} alone, which is empty by default.
+     * {@code @Table} class in the module's own JAR or, for a class directory, in the module's
+     * scan packages within that directory. Also includes entities declared via
+     * {@code @UltiToolsModule#additionalEntities()}. If neither code source can be resolved,
+     * only the declared {@code additionalEntities()} are considered.
      * <p>
      * Takes the plugin's class rather than an instance -- everything this reads (the JAR's own
      * {@code CodeSource} and the class-level {@code @UltiToolsModule} annotation) is a class-level
@@ -2221,6 +2253,8 @@ public class PluginManager {
         File jarFile = resolveOwnJarFile(pluginClass);
         if (jarFile != null) {
             entities.addAll(scanEntitiesInJar(jarFile, pluginClass.getClassLoader()));
+        } else {
+            entities.addAll(scanEntitiesInDirectory(pluginName, pluginClass));
         }
         UltiToolsModule module = pluginClass.getAnnotation(UltiToolsModule.class);
         if (module != null) {
@@ -2272,20 +2306,18 @@ public class PluginManager {
         return entities;
     }
 
+    private static boolean isDefinedInDirectory(Class<?> entity, Path directory) {
+        return directory.equals(CodeSourceLocations.directoryOf(entity));
+    }
+
     /** Enumerates only this plugin's output directory, never other roots visible to its loader. */
     static Set<Class<?>> scanExternalEntityDirectory(Path root, ClassLoader owner, String pluginName) {
         Set<Class<?>> entities = new HashSet<>();
-        try (var paths = Files.walk(root)) {
-            paths.filter(Files::isRegularFile).map(root::relativize)
-                    .filter(path -> !path.startsWith("META-INF"))
-                    .map(Path::toString).filter(name -> name.endsWith(".class") && !name.endsWith("module-info.class"))
-                    .map(name -> name.substring(0, name.length() - ".class".length()).replace(File.separatorChar, '.'))
-                    .map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
-                    .filter(type -> {
-                        var source = type.getProtectionDomain().getCodeSource();
-                        return source != null && source.getLocation() != null
-                                && root.equals(CodeSourceLocations.toFile(source.getLocation()).toPath());
-                    }).forEach(entities::add);
+        Path directory = root.toAbsolutePath().normalize();
+        try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, directory)) {
+            classNames.map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
+                    .filter(entity -> isDefinedInDirectory(entity, directory))
+                    .forEach(entities::add);
         } catch (IOException | RuntimeException failure) {
             Bukkit.getLogger().log(Level.SEVERE, "Failed to scan entity directory for " + pluginName, failure);
         } finally {
@@ -3332,7 +3364,7 @@ public class PluginManager {
             // Trigger component scanning to discover @CmdExecutor, @EventListener, @Service beans
             String[] scanPackages = getPluginScanPackages(pluginClass);
             if (scanPackages.length > 0) {
-                pluginContext.scanComponents(scanPackages);
+                scanPluginComponents(pluginContext, pluginClass, scanPackages);
             }
 
             for (com.ultikits.ultitools.abstracts.AbstractConfigEntity config : configEntities) {
@@ -3400,6 +3432,16 @@ public class PluginManager {
         // module granularity, before onPluginRegistered() schedules anything or registerBukkit()
         // hands a command to Bukkit. This also resolves each bound @CmdCD into its validator.
         validateConfigBindings(plugin, pluginContext);
+    }
+
+    private static void scanPluginComponents(SimpleContainer context, Class<? extends UltiToolsPlugin> entryPoint,
+            String... packages) {
+        Path directory = CodeSourceLocations.directoryOf(entryPoint);
+        if (directory == null) {
+            context.scanComponents(packages);
+            return;
+        }
+        new ComponentScanner(context).scanClassDirectory(directory, entryPoint.getClassLoader(), packages);
     }
 
     /**
