@@ -43,7 +43,7 @@ implicitly authorize deleting those APIs in 7.0. The [historical 6.x examples an
 explain that release line, not an exception to these five 7.x rules.
 
 中文补充：**7.0.0 是新的公开 API 基线，不与 6.x 比较。** 仅 `7.0.0-SNAPSHOT` 与 `7.0.0` 发布跳过检查。
-自 `7.2.0-SNAPSHOT` 起，`mvn -B clean verify` 会运行 japicmp，以 Maven Central 上已发布的 `7.1.0` 为基线。
+`7.1.0-SNAPSHOT` 起恢复检查，以已发布的 `7.0.0` 为基线；自 `7.2.0-SNAPSHOT` 起，`mvn -B clean verify` 以 Maven Central 上已发布的 `7.1.0` 为基线。
 默认构建测试与废弃登记生成器会拒绝后续版本继续关闭检查或使用低于 7.0.0 的基线；后续正式发布比较此前已发布的基线。
 
 7.x 原样沿用五条规则，但“已发布”从 7.0.0 起算：（1）不改已发布公开 API 的签名；（2）新增参数走重载并保留旧签名；
