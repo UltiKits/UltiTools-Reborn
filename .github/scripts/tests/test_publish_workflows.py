@@ -973,6 +973,16 @@ class SnapshotFixture(object):
         demo_path = self.root / "workspace/examples/demo-module/pom.xml"
         demo = parse_local_pom((REPO_ROOT / "examples/demo-module/pom.xml").read_bytes())
         demo.find("m:properties/m:ultitools.version", POM_NS).text = version
+        repos = demo.find("m:repositories", POM_NS)
+        for repo in repos.findall("m:repository[m:id='central-snapshots']", POM_NS):
+            repos.remove(repo)
+        if version.endswith("-SNAPSHOT"):
+            repos.append(element_tree.fromstring(
+                f'<repository xmlns="{POM_NS["m"]}">'
+                '<id>central-snapshots</id><url>https://central.sonatype.com/repository/maven-snapshots/</url>'
+                '<releases><enabled>false</enabled></releases><snapshots><enabled>true</enabled></snapshots>'
+                '</repository>'
+            ))
         demo_path.write_bytes(element_tree.tostring(demo, encoding="utf-8"))
         env = fixture_git_env(self.root / "home")
         env.update({"PATH": "%s:%s" % (self.root / "bin", os.environ.get("PATH", "/usr/bin:/bin")),
