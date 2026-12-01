@@ -12,9 +12,6 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      # For other Jupiter artifacts, assess new majors with MockBukkit's requirements.
-      - dependency-name: "org.junit.jupiter:*"
-        versions: [">=7"]
       # Real-engine test drivers are bumped by hand together with paper-api.
       - dependency-name: "com.mysql:mysql-connector-j"
       # Test Adventure must match the pinned Paper's bundled version; upgrade with paper-api by hand.
@@ -39,8 +36,8 @@ updates:
       - dependency-name: "io.papermc.paper:paper-api"
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.
       - dependency-name: "org.mockbukkit.mockbukkit:mockbukkit-v26.3"
-      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
-      - dependency-name: "org.junit.jupiter:junit-jupiter-api"
+      # check-testkit-version.sh binds junit-jupiter-api; bump all JUnit artifacts together by hand in both POMs.
+      - dependency-name: "org.junit.jupiter:*"
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.
       - dependency-name: "org.assertj:assertj-core"
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.
@@ -73,8 +70,9 @@ updates:
       - dependency-name: "io.papermc.paper:paper-api"
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.
       - dependency-name: "org.mockbukkit.mockbukkit:mockbukkit-v26.3"
-      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
-      - dependency-name: "org.junit.jupiter:junit-jupiter-api"
+      # check-testkit-version.sh binds junit-jupiter-api; bump all JUnit artifacts together by hand in both POMs.
+      - dependency-name: "org.junit.jupiter:*"
+      - dependency-name: "org.junit.platform:*"
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.
       - dependency-name: "org.assertj:assertj-core"
       # check-testkit-version.sh requires matching versions; bump both POMs by hand.
@@ -93,9 +91,6 @@ updates:
       - dependency-name: "com.zaxxer:HikariCP"
       # check-testkit-version.sh binds this to the project version; bump both POMs by hand.
       - dependency-name: "com.ultikits:UltiTools-API"
-      # Match the framework's JUnit major-version policy.
-      - dependency-name: "org.junit.jupiter:*"
-        versions: [">=7"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
