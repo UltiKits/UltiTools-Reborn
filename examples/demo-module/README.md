@@ -23,6 +23,14 @@ acceptance. They cover the following:
 - Writing and reading a greeting with `DataOperator` on the default SQLite backend.
 - A repeating `@Scheduled` task advanced by simulated server ticks.
 - An auto-registered listener that greets players when they join.
+- A generated `config/notice.yml` with localized comments, a multiline notice,
+  and a repeat count from 1 to 5. `/dnotice` shows the current title and text to
+  a player or the console, including after a reload.
+- A reminder whose delay and period both follow `reminder.seconds`. An invalid
+  interval on reload leaves the previous timing in effect.
+- The player-only `/ultidemo buy` reply when the economy is unavailable. With
+  Vault and an economy provider installed, the command charges 10 units for a
+  premium greeting. The in-process tests do not perform a real withdrawal.
 
 ## Real-server test (optional)
 
