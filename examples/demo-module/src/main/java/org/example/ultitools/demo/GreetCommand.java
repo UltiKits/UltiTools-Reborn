@@ -10,12 +10,26 @@ import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
+import com.ultikits.ultitools.text.Messages;
 
 @CmdExecutor(alias = "ultidemo", description = "Send and record a greeting")
 @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
 public final class GreetCommand extends BaseCommandExecutor {
     @Autowired
     private GreetingService greetings;
+
+    @Autowired
+    private Messages messages;
+
+    @CmdMapping(format = "buy")
+    public void buy(@CmdSender Player player) {
+        String key = switch (NoticePurchase.buy(player)) {
+            case UNAVAILABLE -> "purchase.unavailable";
+            case BOUGHT -> "purchase.bought";
+            case DECLINED -> "purchase.declined";
+        };
+        messages.send(player, messages.key(key));
+    }
 
     @CmdMapping(format = "greet <recipient>")
     public void greet(@CmdSender Player player, @CmdParam("recipient") String recipient) {

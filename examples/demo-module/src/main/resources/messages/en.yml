@@ -1,3 +1,15 @@
 greeting:
   text: '<green><greeting>, <recipient>!</green>'
   help: 'Usage: /ultidemo greet <recipient>'
+notice:
+  title: '<title>'
+  body: '<body>'
+purchase:
+  unavailable: 'Economy unavailable.'
+  bought: '<gold>Enjoy your premium greeting!</gold>'
+  declined: 'Purchase declined.'
+config:
+  seconds: 'Seconds between reminders'
+  title: 'Title shown above the notice'
+  text: 'Text of the notice'
+  repeat: 'How many times to send the notice (1 to 5)'
