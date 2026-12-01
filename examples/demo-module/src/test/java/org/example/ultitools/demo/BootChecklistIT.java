@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ExtendWith(BootChecklistFixtures.class)
 @UltiToolsServerTest(alsoInstall = {BootChecklistFixtures.DIRECTORY + BootChecklistFixtures.COPY, BootChecklistFixtures.PROBE,
         BootChecklistFixtures.DIRECTORY + "first.jar", BootChecklistFixtures.DIRECTORY + "second.jar"})
+@SuppressWarnings("PMD.ClassNamingConventions") // Maven Failsafe selects integration tests by the IT suffix.
 class BootChecklistIT {
     private static final String COPY = BootChecklistFixtures.COPY;
     private static final Pattern WARN = Pattern.compile("^\\[[^\\r\\n]*?(?:WARN|WARNING)]\\s*:\\s*");
@@ -24,6 +25,7 @@ class BootChecklistIT {
     private static final String DEMO = "UltiToolsDemo";
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The check helper asserts the server observations.
     void duplicateJarIsReportedOnceAndListedOnce(RealServer server) throws Exception {
         String original = Path.of(DemoModule.class.getProtectionDomain().getCodeSource().getLocation().toURI())
                 .getFileName().toString();
@@ -43,6 +45,7 @@ class BootChecklistIT {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The check helper asserts the server observations.
     void missingVaultRefusesProbeBeforeConstruction(RealServer server) throws Exception {
         checkMissingVault(Files.readAllLines(server.consoleLog()), server.console("ul list"));
     }
@@ -62,6 +65,7 @@ class BootChecklistIT {
     }
 
     @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The check helper asserts the server observations.
     void ambiguousDescriptorNameWarnsButBothModulesLoad(RealServer server) throws Exception {
         checkAlias(Files.readAllLines(server.consoleLog()));
     }

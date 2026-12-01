@@ -5,15 +5,15 @@ import com.ultikits.ultitools.annotations.UltiToolsModule;
 import net.milkbowl.vault.economy.Economy;
 import java.util.logging.Logger;
 
-/** Its second constructor cannot be resolved without Vault. Admission must precede construction. */
+/** A late refusal leaves the construction marker even when Vault is absent. */
 @UltiToolsModule(scanBasePackages = "org.example.fixtures")
 public final class RequiredPluginProbe extends UltiToolsPlugin {
     public RequiredPluginProbe() {
-        Logger.getLogger(RequiredPluginProbe.class.getName()).info("Q02_REQUIRED_PLUGIN_PROBE_CONSTRUCTED");
-    }
-
-    public RequiredPluginProbe(Economy unused) {
-        this();
+        Logger logger = Logger.getLogger(RequiredPluginProbe.class.getName());
+        logger.info("Q02_REQUIRED_PLUGIN_PROBE_CONSTRUCTED");
+        logger.fine(Economy.class.getName());
+        // Keep the marker independent of the framework setup in the superclass constructor.
+        super();
     }
 
     @Override
