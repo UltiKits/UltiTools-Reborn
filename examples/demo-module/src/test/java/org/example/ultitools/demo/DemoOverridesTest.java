@@ -8,17 +8,15 @@ import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.beans.BeanOverrides;
 import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
-import com.ultikits.ultitools.testkit.config.ConfigOverride;
 
-@UltiToolsTest(value = DemoModule.class, config = @ConfigOverride(
-        module = DemoModule.class, entity = DemoConfig.class, key = "greeting", value = "Howdy"))
+@UltiToolsTest(DemoModule.class)
 class DemoOverridesTest {
+    // The test initializes its stand-in. This one has no module or messages, so we only call heartbeat().
+    // For commands or players, replace a bean you can fully initialize or supply a stand-in for an interface.
     private static final GreetingService STAND_IN = new GreetingService();
 
     @Autowired
     private GreetingService greetings;
-    @Autowired
-    private DemoModule module;
 
     @ConfigureTestBeans
     static void replaceGreetingService(BeanOverrides beans) {
@@ -27,13 +25,9 @@ class DemoOverridesTest {
 
     @Test
     void heartbeatReachesTheReplacementService() {
+        assertThat(greetings).isSameAs(STAND_IN);
         int before = STAND_IN.heartbeatCount();
         greetings.heartbeat();
         assertThat(STAND_IN.heartbeatCount()).isEqualTo(before + 1);
-    }
-
-    @Test
-    void moduleReadsTheOverriddenGreeting() {
-        assertThat(module.getConfig(DemoConfig.class).greeting()).isEqualTo("Howdy");
     }
 }

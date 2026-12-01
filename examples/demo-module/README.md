@@ -19,6 +19,8 @@ to start real UltiTools in MockBukkit without starting Paper or requiring EULA
 acceptance. They cover the following:
 
 - `GreetingService` and `@Autowired`, including the module's typed `greetings.yml`.
+- Replacing `GreetingService` with a test-owned instance using `@ConfigureTestBeans` (modules only).
+- Overriding `greeting` with `@ConfigOverride` and checking the command reply (modules only).
 - `/ultidemo greet <recipient>` and its message from `messages/en.yml`.
 - Writing and reading a greeting with `DataOperator` on the default SQLite backend.
 - A repeating `@Scheduled` task advanced by simulated server ticks.
