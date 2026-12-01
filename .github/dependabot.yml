@@ -25,6 +25,11 @@ updates:
       # Compile-only APIs provided by Paper.
       - dependency-name: "org.apache.logging.log4j:*"
       - dependency-name: "com.google.code.gson:gson"
+      # UltiToolsLoader compiles against Paper's runtime resolver; upgrade by hand with paper-api.
+      - dependency-name: "org.apache.maven.resolver:*"
+      # Version 3 uses Jackson 3 and drops validate(JsonNode); migrate the three schema tests by hand.
+      - dependency-name: "com.networknt:json-schema-validator"
+        versions: [">=3"]
       # Release tooling pin; upgrade only with the retained-artifact publisher.
       - dependency-name: "org.sonatype.central:central-publishing-maven-plugin"
       # Mockito already runs on JDK 25, but a new major needs a reviewed JDK/API baseline.
@@ -44,6 +49,12 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
+      # The framework's lockstep check requires the SQLite driver shipped by Paper.
+      - dependency-name: "org.xerial:sqlite-jdbc"
+      # Paper provides Log4j; keep the test kit at the framework's version.
+      - dependency-name: "org.apache.logging.log4j:*"
+      # MockBukkit must match the framework; update both POMs together by hand.
+      - dependency-name: "org.mockbukkit.mockbukkit:*"
       # Match the framework's JUnit major-version policy.
       - dependency-name: "org.junit.jupiter:*"
         versions: [">=7"]
