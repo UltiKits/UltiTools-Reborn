@@ -218,6 +218,15 @@ api-version: 700
 并说明了[数据与配置文件的位置](https://dev.ultikits.com/zh/guide/advanced/external-plugin-api#数据与配置文件位置)：
 它们都在插件自己的目录 `plugins/<插件名>/` 下，不会放进 UltiTools 的模块目录。
 
+## 开发工具
+
+7.1 快照为模块作者和外部插件开发者提供以下工具：
+
+- **[测试包](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/docs/src/zh/guide/advanced/testing.md)**（实验性）：使用 `com.ultikits:ultitools-testkit` 的 `@UltiToolsTest` 在进程内测试启动和命令，也可以按需启用 `@UltiToolsServerTest`，在 Paper 上测试打包后的 JAR。只有模块测试支持替换 Bean、覆盖启动配置或向测试类字段注入 Bean。
+- **[离线文档](src/main/agent-docs/README.md)**：框架 JAR 的 `META-INF/ultitools-docs/` 内含与该版本对应的参考文档。要提取文档，先在本地安装 `2.1.0-SNAPSHOT` 版 Maven 插件，再运行其 `docs` 目标。
+- **[迁移检查](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/docs/src/zh/guide/advanced/maven-plugin.md)**：运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:check-migration`，按框架 JAR 中随附的 [`compatibility/migrations.json`](compatibility/migrations.json) 规则表检查 Java 主源码和测试源码中的类与注解引用。传入 `-Dultitools.migration.skip=true` 可跳过检查。
+- **[错误码](https://dev.ultikits.com/zh/v7.1.0-SNAPSHOT/guide/reference/errors)**：如果框架消息带有 `[ULTI-3001]` 这样的错误码，可在离线文档中打开同名页面 `errors/ULTI-3001.md`，查看原因和修复方法。
+
 ## 服务器运维
 
 1. 运行 **Paper 26.3 build 258 和 Java 25**。

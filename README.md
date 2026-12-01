@@ -220,6 +220,15 @@ It also shows [both descriptor forms](https://dev.ultikits.com/guide/advanced/ex
 and [where your data and configuration files live](https://dev.ultikits.com/guide/advanced/external-plugin-api#data-and-configuration-locations):
 in your plugin's own folder, `plugins/<plugin name>/`, never in UltiTools' module directories.
 
+## Developer tooling
+
+The 7.1 snapshot offers these tools for both module authors and external plugin developers:
+
+- **[Test kit](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/docs/src/guide/advanced/testing.md)** (experimental): use `com.ultikits:ultitools-testkit` to test startup and commands in-process with `@UltiToolsTest`, or opt into `@UltiToolsServerTest` to test your packaged JAR on Paper. Only module tests can replace beans, override startup configuration, or inject beans into test fields.
+- **[Offline documentation](src/main/agent-docs/README.md):** read the version-matched reference under `META-INF/ultitools-docs/` in the framework JAR. To extract it, install the Maven plugin’s `2.1.0-SNAPSHOT` locally and run its `docs` goal.
+- **[Migration check](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/docs/src/guide/advanced/maven-plugin.md):** run `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:check-migration` to check class and annotation references in main and test Java sources against the framework JAR’s copy of [`compatibility/migrations.json`](compatibility/migrations.json). To skip the check, pass `-Dultitools.migration.skip=true`.
+- **[Error codes](https://dev.ultikits.com/v7.1.0-SNAPSHOT/guide/reference/errors):** when a framework message includes a code such as `[ULTI-3001]`, open `errors/ULTI-3001.md` in the bundle for the cause and fix.
+
 ## For server operators
 
 1. Run **Paper 26.3 build 258 with Java 25**.
