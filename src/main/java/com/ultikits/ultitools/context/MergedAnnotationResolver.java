@@ -53,8 +53,8 @@ import java.util.Set;
  * future cache added here must be instance-scoped and owned by the container/scanner instance
  * that uses it -- never a {@code static} field on this class.
  * <p>
- * This type is {@link ApiStatus.Internal @ApiStatus.Internal}: module authors need
- * {@code @AliasFor} to work, not to call this resolver directly (D-04).
+ * This type is {@link ApiStatus.Internal @ApiStatus.Internal}: use
+ * {@code @AliasFor} rather than calling this resolver directly (D-04).
  *
  * @since 6.3.0
  */

@@ -2,8 +2,9 @@
 
 This bundle ships inside the `UltiTools-API` JAR under
 `META-INF/ultitools-docs/`. It contains framework-maintained reference material
-for module authors and their coding agents, matched to the resolved dependency
-version. The bundled files are available offline directly from the JAR. Find
+for module authors, external plugin developers who use `UltiToolsAPI.connect(this)`,
+and their coding agents. It matches the resolved dependency version.
+The bundled files are available offline directly from the JAR. Find
 the full guide for this version on the
 [UltiTools developer docs site](https://dev.ultikits.com).
 

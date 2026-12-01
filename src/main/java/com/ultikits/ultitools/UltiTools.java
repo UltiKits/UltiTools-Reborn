@@ -98,7 +98,7 @@ import lombok.Setter;
 
 /**
  * UltiTools plugin main class.
- * Module authors should not subclass this class, which is non-final only so test tooling can generate a subclass.
+ * Do not subclass this entry point in a module or external plugin. It is non-final only for test tooling.
  *
  * @author wisdommen, qianmo
  * @version 6.0.7

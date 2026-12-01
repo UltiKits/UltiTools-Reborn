@@ -422,7 +422,7 @@ public final class AopEligibility {
          *
          * @param method    the annotated method
          * @param beanClass the class the proxy would extend
-         * @return actionable instructions for the module author
+         * @return instructions for correcting the annotated class
          */
         abstract String describeViolation(Method method, Class<?> beanClass);
 
@@ -490,7 +490,7 @@ public final class AopEligibility {
         }
 
         /**
-         * @return actionable instructions for the module author
+         * @return instructions for correcting the annotated class
          */
         public String getRemedy() {
             return remedy;

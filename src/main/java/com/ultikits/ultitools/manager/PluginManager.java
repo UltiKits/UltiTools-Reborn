@@ -3007,7 +3007,7 @@ public class PluginManager {
      * produce are all registered with {@code registerSingleton} instead, so none of them can ever be
      * proxied: a ByteBuddy proxy is the bean itself in this framework's design, and it cannot be
      * retrofitted onto an object the caller already constructed. Unlike the first three,
-     * {@code @Configuration} classes and {@code @Bean} methods are written by module authors rather
+     * {@code @Configuration} classes and {@code @Bean} methods are written by application developers rather
      * than the framework. Even with AOP installed before the scan, these preconstructed
      * objects are never proxied because they reach the container through {@code registerSingleton}.
      * <p>
@@ -3157,7 +3157,7 @@ public class PluginManager {
      * registry of these managers -- {@code SQLiteDataStore.transactionManagerFor(DataScope)} /
      * {@code MysqlDataStore.transactionManagerFor(DataScope)} -- and every {@code getOperator}
      * call on that same store resolves a manager through the identical registry before handing an
-     * operator to a module author. Calling that method here, instead of constructing a fresh
+     * operator to its caller. Calling that method here, instead of constructing a fresh
      * {@code new DataSourceTransactionManager(dataSource)}, is what makes the two paths converge
      * on one shared instance: a {@code @Transactional} method that calls {@code
      * DataOperator.insertAll} joins the same transaction the interceptor already opened, rather

@@ -54,7 +54,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * which errs on the side of redacting too much rather than too little, and means one module cannot
  * weaken another module's redaction.
  * <p>
- * Unlike the rest of this package, this class is a stable, public extension point for modules.
+ * Unlike the rest of this package, this class is a stable, public extension point for modules and external plugins.
  *
  * @since 6.3.1
  */

@@ -35,8 +35,7 @@ import com.ultikits.ultitools.UltiTools;
  * committed only through {@link CloudSession#commitCredential(ServerCredential)}.
  * <p>
  * Marked {@link ApiStatus.Internal} -- this class exists to serve {@code CloudLoginCommand}'s three
- * {@code @CmdMapping} methods and is not part of the framework's public API surface for module
- * authors.
+ * {@code @CmdMapping} methods and is not part of the framework's public API.
  */
 @ApiStatus.Internal
 public class CloudAuthManager {

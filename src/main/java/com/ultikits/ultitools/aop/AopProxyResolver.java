@@ -77,7 +77,7 @@ public class AopProxyResolver {
      * Declares an annotation as recognised but unavailable.
      *
      * @param type   the annotation type
-     * @param reason what the module author should know, including where to follow up
+     * @param reason what the caller should know, including where to follow up
      */
     public void addUnavailableAnnotation(Class<? extends Annotation> type, String reason) {
         unavailableAnnotations.put(type, reason);

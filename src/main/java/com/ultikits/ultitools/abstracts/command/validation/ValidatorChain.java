@@ -92,7 +92,7 @@ public final class ValidatorChain {
      * without running the full chain -- calls this too, instead of re-declaring the same one-line
      * condition a second time (WR-02, #413).
      *
-     * This method is framework-internal and is not a supported extension point for module authors.
+     * This method is framework-internal and is not a supported extension point.
      *
      * @param validator the validator to check
      * @param context   the command context

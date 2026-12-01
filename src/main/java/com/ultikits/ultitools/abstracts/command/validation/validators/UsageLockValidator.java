@@ -174,7 +174,7 @@ public class UsageLockValidator implements CommandValidator, PlayerCacheSaver {
      * registration, so the next {@link #validate(CommandContext)} registers it again (case 48).
      * <p>
      * Called by {@code BaseCommandExecutor}'s unload teardown once no other loaded executor that
-     * has dispatched still uses this validator. Not intended for module code: releasing a
+     * has dispatched still uses this validator. For the executor lifecycle only: releasing a
      * validator that a loaded executor still uses stops the quit sweep from reaching it until its
      * next dispatch; the locks it holds are left as they are ({@link #clearAllLocks()} is the
      * teardown's separate step).
