@@ -12,22 +12,20 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      # JUnit 6 updates are allowed; assess new majors with MockBukkit's requirements.
+      # For other Jupiter artifacts, assess new majors with MockBukkit's requirements.
       - dependency-name: "org.junit.jupiter:*"
         versions: [">=7"]
       # Real-engine test drivers are bumped by hand together with paper-api.
       - dependency-name: "com.mysql:mysql-connector-j"
-      - dependency-name: "org.xerial:sqlite-jdbc"
       # Test Adventure must match the pinned Paper's bundled version; upgrade with paper-api by hand.
       - dependency-name: "net.kyori:*"
       # SnakeYAML artifacts are deliberate old-version test fixtures.
       - dependency-name: "org.yaml:snakeyaml"
       # Compile-only APIs provided by Paper.
-      - dependency-name: "org.apache.logging.log4j:*"
       - dependency-name: "com.google.code.gson:gson"
       # UltiToolsLoader compiles against Paper's runtime resolver; upgrade by hand with paper-api.
       - dependency-name: "org.apache.maven.resolver:*"
-      # Version 3 uses Jackson 3 and drops validate(JsonNode); migrate the three schema tests by hand.
+      # Version 3 uses Jackson 3 and drops validate(JsonNode); migrate ContractSchemas, UltiCloudStub and the schema tests by hand.
       - dependency-name: "com.networknt:json-schema-validator"
         versions: [">=3"]
       # Release tooling pin; upgrade only with the retained-artifact publisher.
@@ -35,8 +33,30 @@ updates:
       # Mockito already runs on JDK 25, but a new major needs a reviewed JDK/API baseline.
       - dependency-name: "org.mockito:*"
         versions: [">=6"]
-      # Paper is the runtime baseline; upgrade it manually with framework versions.
+      # check-testkit-version.sh binds this to log4j-core; bump log4j.version in both POMs by hand.
+      - dependency-name: "org.apache.logging.log4j:log4j-api"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
       - dependency-name: "io.papermc.paper:paper-api"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.mockbukkit.mockbukkit:mockbukkit-v26.3"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.junit.jupiter:junit-jupiter-api"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.assertj:assertj-core"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.xerial:sqlite-jdbc"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.apache.logging.log4j:log4j-core"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "commons-dbutils:commons-dbutils"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "org.java-websocket:Java-WebSocket"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "net.bytebuddy:byte-buddy"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "com.sun.mail:javax.mail"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "com.zaxxer:HikariCP"
 
   - package-ecosystem: "maven"
     directory: "/testkit"
@@ -49,12 +69,30 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      # The framework's lockstep check requires the SQLite driver shipped by Paper.
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "io.papermc.paper:paper-api"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.mockbukkit.mockbukkit:mockbukkit-v26.3"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.junit.jupiter:junit-jupiter-api"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.assertj:assertj-core"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
       - dependency-name: "org.xerial:sqlite-jdbc"
-      # Paper provides Log4j; keep the test kit at the framework's version.
-      - dependency-name: "org.apache.logging.log4j:*"
-      # MockBukkit must match the framework; update both POMs together by hand.
-      - dependency-name: "org.mockbukkit.mockbukkit:*"
+      # check-testkit-version.sh requires matching versions; bump both POMs by hand.
+      - dependency-name: "org.apache.logging.log4j:log4j-core"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "commons-dbutils:commons-dbutils"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "org.java-websocket:Java-WebSocket"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "net.bytebuddy:byte-buddy"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "com.sun.mail:javax.mail"
+      # RuntimeLibraryContractTest and check-testkit-version.sh bind this version; bump both POMs and ultitools-libraries.txt by hand.
+      - dependency-name: "com.zaxxer:HikariCP"
+      # check-testkit-version.sh binds this to the project version; bump both POMs by hand.
+      - dependency-name: "com.ultikits:UltiTools-API"
       # Match the framework's JUnit major-version policy.
       - dependency-name: "org.junit.jupiter:*"
         versions: [">=7"]
