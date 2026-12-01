@@ -971,8 +971,21 @@ class SnapshotFixture(object):
             model.find("m:version", POM_NS).text = fixture_version
             (self.root / "workspace" / path).write_bytes(element_tree.tostring(model, encoding="utf-8"))
         demo_path = self.root / "workspace/examples/demo-module/pom.xml"
-        demo = parse_local_pom((REPO_ROOT / "examples/demo-module/pom.xml").read_bytes())
+        demo = parse_local_pom(demo_path.read_bytes())
         demo.find("m:properties/m:ultitools.version", POM_NS).text = version
+        repos = demo.find("m:repositories", POM_NS)
+        if repos is not None:
+            for repo in repos.findall("m:repository[m:id='central-snapshots']", POM_NS):
+                repos.remove(repo)
+        if version.endswith("-SNAPSHOT"):
+            if repos is None:
+                repos = element_tree.SubElement(demo, f'{{{POM_NS["m"]}}}repositories')
+            repos.append(element_tree.fromstring(
+                f'<repository xmlns="{POM_NS["m"]}">'
+                '<id>central-snapshots</id><url>https://central.sonatype.com/repository/maven-snapshots/</url>'
+                '<releases><enabled>false</enabled></releases>'
+                '</repository>'
+            ))
         demo_path.write_bytes(element_tree.tostring(demo, encoding="utf-8"))
         env = fixture_git_env(self.root / "home")
         env.update({"PATH": "%s:%s" % (self.root / "bin", os.environ.get("PATH", "/usr/bin:/bin")),
@@ -1019,6 +1032,20 @@ class SnapshotPublishTests(unittest.TestCase):
         resolved = subprocess.run([BASH, "-c", "command -v mvn"], env=self.fixture.env("1.0.0-SNAPSHOT"),
                                   stdout=subprocess.PIPE).stdout.decode().strip()
         self.assertEqual(resolved, str(Path(self.tmp) / "bin" / "mvn"))
+
+    def test_snapshot_fixture_adds_repository_to_demo_without_repositories(self):
+        path = self.fixture.root / "workspace/examples/demo-module/pom.xml"
+        demo = parse_local_pom(path.read_bytes())
+        for repos in demo.findall("m:repositories", POM_NS):
+            demo.remove(repos)
+        path.write_bytes(element_tree.tostring(demo))
+
+        self.fixture.env("1.0.0-SNAPSHOT")
+        repo = parse_local_pom(path.read_bytes()).find(
+            "m:repositories/m:repository[m:id='central-snapshots']", POM_NS)
+        self.assertIsNotNone(repo)
+        self.assertEqual(repo.findtext("m:releases/m:enabled", namespaces=POM_NS), "false")
+        self.assertIsNone(repo.find("m:snapshots", POM_NS))
 
     def test_snapshot_version_selects_the_deploy(self):
         result = self.fixture.run("6.3.1-SNAPSHOT")

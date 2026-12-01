@@ -13,8 +13,12 @@ With JDK 25 and Maven, run from this directory:
 mvn -B -U verify
 ```
 
-The POM resolves the UltiTools artifacts from Central's snapshot repository and
-Paper API from the PaperMC repository. The in-process tests use `@UltiToolsTest`
+The POM resolves Paper API from the PaperMC repository. When `ultitools.version`
+ends in `-SNAPSHOT`, the POM also declares Central's snapshot repository
+(`central-snapshots`) for the UltiTools artifacts. A released version does not
+need this repository, and this project's version check rejects it in the demo POM.
+
+The in-process tests use `@UltiToolsTest`
 to start real UltiTools in MockBukkit without starting Paper or requiring EULA
 acceptance. They cover the following:
 
@@ -63,6 +67,7 @@ On a real server, UltiTools loads the built module JAR from
 
 ## Using a released framework version
 
-In this project's `pom.xml`, set `<ultitools.version>` to the desired release version and remove the `central-snapshots` repository entry. Keep the PaperMC
-repository and the three dependency declarations. Both UltiTools artifacts then
-resolve from Maven Central's release repository.
+In this project's `pom.xml`, set `<ultitools.version>` to the desired release
+version. If the POM declares `central-snapshots`, remove that repository entry.
+Keep the PaperMC repository and the three dependency declarations. Both UltiTools
+artifacts then resolve from Maven Central's release repository.
