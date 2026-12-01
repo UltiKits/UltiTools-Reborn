@@ -41,7 +41,7 @@ one standing exit to `human-uat-pending`: a row needing the pixel layer while th
   Module fixtures must be built for 7.0 and admitted on
   this baseline unless the row explicitly tests rejection. If a required fixture, service or
   observation channel is unavailable, record `blocked`; a substitute does not prove the row.
-- **Module fixture handover:** For demo rows, hand over the `examples/demo-module` JAR (`UltiToolsDemo`) with source, size and SHA-256. For `ultitools.boot.missing-required-plugin`, separately hand over `RequiredPluginProbe` with source, size and SHA-256. Missing or unverified fixture facts block the corresponding row.
+- **Module fixture handover:** For demo rows, hand over the `examples/demo-module` JAR (`UltiToolsDemo`) with source, size and SHA-256. `UltiToolsDemo` sends its notice title and text to every online player every `reminder.seconds` (default 300) as a scheduled reminder; these lines are not command replies, so exclude them from every reply count and exact-reply check. For `ultitools.boot.missing-required-plugin`, separately hand over `RequiredPluginProbe` with source, size and SHA-256. Missing or unverified fixture facts block the corresponding row.
 - **Unit regression controls:** `unit` marks repository tests, not real Paper UAT. A green unit row
   cannot discharge a `server` obligation; every configuration real-server obligation has its own row.
 - **Delegated-authorization UltiCloud rows (D-27b, corrected by Phase 15 D-01, rewritten for protocol v2 in
