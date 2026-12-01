@@ -221,14 +221,15 @@ api-version: 700
 ## 开发工具
 
 UltiTools-API 7.1.0 为模块作者和外部插件开发者提供以下工具。
+运行 `docs` 或 `check-migration` 前，请先把项目的 `UltiTools-API` 依赖设为 7.1.0 或更高版本。两个目标都读取这个依赖的 JAR。
+7.0.0 及更早版本的 JAR 既不含框架参考文档，也不含迁移规则：`docs` 不会提取框架参考文档，`check-migration` 会直接通过，不检查任何源码。
 
-- **[测试包](https://dev.ultikits.com/zh/guide/advanced/testing)**（实验性）：使用 `com.ultikits:ultitools-testkit` 的 `@UltiToolsTest` 在进程内测试启动和命令。
+- **[测试包](https://dev.ultikits.com/zh/guide/advanced/testing)**（实验性）：使用 `com.ultikits:ultitools-testkit:7.1.0` 的 `@UltiToolsTest` 在进程内测试启动和命令。
   只有模块测试支持替换 Bean、覆盖启动配置或向测试类字段注入 Bean。
   要在 Paper 上测试打包后的 JAR，请将 `@UltiToolsServerTest` 测试类命名为 `*IT`，用 `mvn verify` 交给 Failsafe 运行；除非你接受 Mojang EULA 并设置 `ULTITOOLS_ACCEPT_MOJANG_EULA=true`，否则测试会跳过。
 - **[离线文档](src/main/agent-docs/README.md)**：在项目中运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0:docs`，将框架 JAR 中的参考文档提取到 `target/ultitools-docs/`。
 - **迁移检查（[Maven 插件](https://dev.ultikits.com/zh/guide/advanced/maven-plugin)）**：运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0:check-migration`，
   按框架 JAR 中随附的 [`compatibility/migrations.json`](compatibility/migrations.json) 规则表检查 Java 主源码和测试源码中的类与注解引用。
-  7.0.0 的框架 JAR 不含迁移规则，因此检查即使通过，也可能没有检查任何源码。
   如果已在 POM 中绑定此目标，可传入 `-Dultitools.migration.skip=true` 跳过本次构建的检查。
 - **[错误码](https://dev.ultikits.com/zh/guide/reference/errors)**：如果框架消息带有 `[ULTI-3001]` 这样的错误码，运行 `docs` 后打开 `target/ultitools-docs/errors/ULTI-3001.md` 即可查看原因和修复方法。
 
@@ -237,14 +238,15 @@ UltiTools-API 7.1.0 为模块作者和外部插件开发者提供以下工具。
 1. 运行 **Paper 26.3 build 258 和 Java 25**。
 2. 从 [GitHub 上的 7.1.0 发布页](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.1.0)下载 `UltiTools-API-7.1.0.jar`，放入服务器的 `plugins/` 目录，然后启动服务器。
    除非运行时依赖库已缓存，否则首次启动需要联网。
-3. 若要用兼容的 JAR 安装模块，请先停止服务器，将 JAR 放入 `plugins/UltiTools/plugins/`，移除旧版文件，再启动服务器。
+3. 查看模块 JAR 中的 `plugin.yml`：UltiTools 7.1.0 接受 700 至 710（含两端）的整数 `api-version`。面向 7.0 构建且声明为 700 的模块已经满足这项要求，无须专门发布新版。
+   停止服务器，将 JAR 放入 `plugins/UltiTools/plugins/`，移除旧版文件，再启动服务器。
 
 更换 JAR 后请完整重启。`/ul reload` 只重载框架和模块的配置及消息覆盖，不会重载 JAR。
 
 用 [`/upm` 管理模块](https://dev.ultikits.com/zh/guide/advanced/module-versioning#%E5%9C%A8%E6%9C%8D%E5%8A%A1%E5%99%A8%E4%B8%8A%E6%9B%B4%E6%96%B0%E5%92%8C%E5%8D%B8%E8%BD%BD)，将安装、更新或卸载排队到下次重启；安装或更新后的模块未能加载时，UltiTools 会回滚这次变更。
 若需要远程操作，请查阅[面板集成及其能力设置](https://dev.ultikits.com/zh/guide/advanced/panel-integration)。
 
-浏览[使用 UltiTools 开发的模块列表](https://doc.ultikits.com/module/)，并查看各模块的发布版本是否支持 7.1。
+浏览[使用 UltiTools 开发的模块列表](https://doc.ultikits.com/module/)，并查看模块作者的发布说明，确认是否有其他要求。
 
 ## 探索 API
 

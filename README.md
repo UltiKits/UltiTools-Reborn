@@ -225,14 +225,15 @@ in your plugin's own folder, `plugins/<plugin name>/`, never in UltiTools' modul
 ## Developer tooling
 
 UltiTools-API 7.1.0 offers these tools to both module authors and external plugin developers.
+Before running `docs` or `check-migration`, set your project's `UltiTools-API` dependency to 7.1.0 or later. Both goals read that JAR.
+Earlier JARs, including 7.0.0, contain neither the framework reference nor the migration rules: `docs` extracts no framework reference, and `check-migration` succeeds without checking any source files.
 
-- **[Test kit](https://dev.ultikits.com/guide/advanced/testing)** (experimental): use `com.ultikits:ultitools-testkit` with `@UltiToolsTest` for startup and command tests in-process.
+- **[Test kit](https://dev.ultikits.com/guide/advanced/testing)** (experimental): use `com.ultikits:ultitools-testkit:7.1.0` with `@UltiToolsTest` for startup and command tests in-process.
   Only module tests can replace beans, override startup configuration, or inject beans into test fields.
   To test your packaged JAR on Paper, run `@UltiToolsServerTest` as a Failsafe `*IT` with `mvn verify`; it is skipped unless you accept the Mojang EULA by setting `ULTITOOLS_ACCEPT_MOJANG_EULA=true`.
 - **[Offline documentation](src/main/agent-docs/README.md):** run `mvn com.ultikits:ultitools-maven-plugin:2.1.0:docs` in your project to extract the framework JAR’s reference to `target/ultitools-docs/`.
 - **Migration check ([Maven plugin](https://dev.ultikits.com/guide/advanced/maven-plugin)):** run `mvn com.ultikits:ultitools-maven-plugin:2.1.0:check-migration`
   to check class and annotation references in main and test Java sources against the framework JAR’s copy of [`compatibility/migrations.json`](compatibility/migrations.json).
-  The 7.0.0 framework JAR has no migration rules, so the check can pass without checking any source files.
   If you bind the goal in your POM, pass `-Dultitools.migration.skip=true` to skip it for one build.
 - **[Error codes](https://dev.ultikits.com/guide/reference/errors):** for a framework message such as `[ULTI-3001]`, open `target/ultitools-docs/errors/ULTI-3001.md` after running `docs` to find the cause and fix.
 
@@ -241,14 +242,15 @@ UltiTools-API 7.1.0 offers these tools to both module authors and external plugi
 1. Run **Paper 26.3 build 258 with Java 25**.
 2. Download `UltiTools-API-7.1.0.jar` from the [7.1.0 GitHub release](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.1.0), put it in the server's `plugins/` directory, and start the server.
    The first start needs network access unless the runtime libraries are already cached.
-3. To install a module from a compatible JAR, stop the server, place it under `plugins/UltiTools/plugins/`, remove any older copy, and start the server.
+3. Check the module JAR’s `plugin.yml`: UltiTools 7.1.0 accepts an integer `api-version` from 700 through 710. A 7.0 module declaring 700 does not need a new release just to meet this requirement.
+   Stop the server, place the JAR under `plugins/UltiTools/plugins/`, remove any older copy, and start the server.
 
 Use a full restart after changing JARs. `/ul reload` reloads framework and module configuration and message overrides, not JARs.
 
 Use [`/upm` module management](https://dev.ultikits.com/guide/advanced/module-versioning#updating-and-uninstalling-on-a-server) to queue installs, updates, or removals for the next restart; if an install or
 update fails to load, UltiTools rolls it back. For optional remote operations, see [panel integration and its capability settings](https://dev.ultikits.com/guide/advanced/panel-integration).
 
-Browse [modules built with UltiTools](https://doc.ultikits.com/en/module/) and check each module’s release for 7.1 support.
+Browse [modules built with UltiTools](https://doc.ultikits.com/en/module/) and check the author’s release notes for any additional requirements.
 
 ## Explore the API
 
