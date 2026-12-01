@@ -235,6 +235,25 @@ class UltiCloudUatRowsTest {
             Pattern.compile("^([A-Z][A-Za-z0-9]*)#([A-Za-z_][A-Za-z0-9_]*)(\\([^)]*\\))?$");
     private static final Pattern CELL_SPLIT = Pattern.compile("(?<!\\\\)\\|");
 
+    /**
+     * The UatLinkReceipts fixture's link commands and the one proof each offers, as handover item 7 describes them.
+     * The gateway accepts only proofs the request offered, and delivers only completions whose proof it accepted
+     * ({@code player.link.create} and {@code player.link.created} in the vendored contract's PROTOCOL.md).
+     */
+    static final Map<String, String> FIXTURE_LINK_COMMANDS = Map.of(
+            "create", "web_registration",
+            "createlinked", "linked_web_account");
+
+    private static final Pattern ACCEPTED_PROOFS = Pattern.compile("\"acceptedProofs\":\\[([^\\]]*)\\]");
+    private static final Pattern COMPLETION_PROOF = Pattern.compile("\"proof\":\"([a-z_]+)\"");
+    private static final Pattern COMPLETION_FIXTURE =
+            Pattern.compile("\"type\":\"player\\.link\\.completed\",\"fixture\":\"([a-z-]+)\"");
+    private static final Pattern LINK_COMMAND = Pattern.compile("`uatlink ([a-z]+) <");
+    private static final Pattern CREATED_SEND =
+            Pattern.compile("\"type\":\"player\\.link\\.created\"(?:,\"fixture\":\"([a-z-]+)\")?");
+    private static final Path CREATED_FIXTURES = ROOT.resolve(
+            "src/test/resources/ulticloud-contract/v2/2.2.0/fixtures/agent/player.link.created/valid");
+
     @Test
     void everyListedRowHasItsChecklistAndFeatureRow() throws IOException {
         Map<String, List<Row>> checklist = rows(CHECKLIST);
@@ -263,30 +282,21 @@ class UltiCloudUatRowsTest {
         assertThat(feature).doesNotContain("always refused with `command_blocked`");
     }
 
-    /**
-     * The UatLinkReceipts fixture's link commands and the one proof each offers, as handover item 7 describes them.
-     * The gateway accepts only proofs the request offered, and delivers only completions whose proof it accepted
-     * ({@code player.link.create} and {@code player.link.created} in the vendored contract's PROTOCOL.md).
-     */
-    static final Map<String, String> FIXTURE_LINK_COMMANDS = Map.of(
-            "create", "web_registration",
-            "createlinked", "linked_web_account");
-
-    private static final Pattern ACCEPTED_PROOFS = Pattern.compile("\"acceptedProofs\":\\[([^\\]]*)\\]");
-    private static final Pattern COMPLETION_PROOF = Pattern.compile("\"proof\":\"([a-z_]+)\"");
-    private static final Pattern COMPLETION_FIXTURE =
-            Pattern.compile("\"type\":\"player\\.link\\.completed\",\"fixture\":\"([a-z-]+)\"");
-    private static final Pattern LINK_COMMAND = Pattern.compile("`uatlink ([a-z]+) <");
-    private static final Pattern CREATED_SEND =
-            Pattern.compile("\"type\":\"player\\.link\\.created\"(?:,\"fixture\":\"([a-z-]+)\")?");
-    private static final Path CREATED_FIXTURES = ROOT.resolve(
-            "src/test/resources/ulticloud-contract/v2/2.2.0/fixtures/agent/player.link.created/valid");
-
     @Test
     void stubPlayerLinkRowsSendOnlyCompletionsWhoseProofWasOfferedAndAccepted() throws IOException {
         String text = read(CHECKLIST);
         Map<String, List<Row>> checklist = rows(CHECKLIST);
         List<String> problems = new ArrayList<>();
+        checkFixtureHandover(text, problems);
+        for (String id : List.of("ultitools.cloud.player-link.redelivery-restart",
+                "ultitools.cloud.player-link.redelivery-after-close")) {
+            checkPlayerLinkRow(id, checklist.get(id), problems);
+        }
+        assertThat(problems).as("player-link stub rows: request, created reply and completion proof agree")
+                .isEmpty();
+    }
+
+    private static void checkFixtureHandover(String text, List<String> problems) {
         FIXTURE_LINK_COMMANDS.forEach((command, proof) -> {
             Matcher described = Pattern.compile("`uatlink " + command + " <uuid> <name>`\\s+requests a link with "
                     + "`GameAuth\\.none\\(\\)` and only `" + proof.toUpperCase(Locale.ROOT) + "` offered")
@@ -296,95 +306,121 @@ class UltiCloudUatRowsTest {
                         + proof.toUpperCase(Locale.ROOT));
             }
         });
-        for (String id : List.of("ultitools.cloud.player-link.redelivery-restart",
-                "ultitools.cloud.player-link.redelivery-after-close")) {
-            List<Row> found = checklist.get(id);
-            if (found == null || found.size() != 1 || found.get(0).cells.size() < 3) {
-                problems.add(id + ": expected exactly one checklist row");
-                continue;
+    }
+
+    private static void checkPlayerLinkRow(String id, List<Row> found, List<String> problems) {
+        if (found == null || found.size() != 1 || found.get(0).cells.size() < 3) {
+            problems.add(id + ": expected exactly one checklist row");
+            return;
+        }
+        String steps = found.get(0).cells.get(2);
+        checkCreatedSends(id, steps, problems);
+        Set<String> completionProofs = completionProofs(id, steps, problems);
+        List<List<String>> acceptedLists = acceptedProofs(id, steps, problems);
+        Set<String> commands = linkCommands(id, steps, problems);
+        checkCompletions(id, completionProofs, acceptedLists, commands, problems);
+        checkAcceptedOffers(id, acceptedLists, commands, problems);
+    }
+
+    private static void checkCreatedSends(String id, String steps, List<String> problems) {
+        // Without a fixture key the stub starts from the first valid fixture by name, an error payload whose
+        // `code` the row's keys do not replace, so the frame fails its schema; `url` is the success fixture.
+        Matcher created = CREATED_SEND.matcher(steps);
+        int createdSends = 0;
+        while (created.find()) {
+            createdSends++;
+            String name = created.group(1);
+            if (name == null) {
+                problems.add(id + ": a player.link.created send names no fixture; it must name \"fixture\":\"url\"");
+            } else if (!"url".equals(name)) {
+                problems.add(id + ": a player.link.created send names fixture " + name + ", not url");
+            } else if (!Files.isRegularFile(CREATED_FIXTURES.resolve(name + ".json"))) {
+                problems.add(id + ": no vendored fixture player.link.created/valid/" + name + ".json");
             }
-            String steps = found.get(0).cells.get(2);
-            // Without a fixture key the stub starts from the first valid fixture by name, an error payload whose
-            // `code` the row's keys do not replace, so the frame fails its schema; `url` is the success fixture.
-            Matcher created = CREATED_SEND.matcher(steps);
-            int createdSends = 0;
-            while (created.find()) {
-                createdSends++;
-                String name = created.group(1);
-                if (name == null) {
-                    problems.add(id + ": a player.link.created send names no fixture; it must name \"fixture\":\"url\"");
-                } else if (!"url".equals(name)) {
-                    problems.add(id + ": a player.link.created send names fixture " + name + ", not url");
-                } else if (!Files.isRegularFile(CREATED_FIXTURES.resolve(name + ".json"))) {
-                    problems.add(id + ": no vendored fixture player.link.created/valid/" + name + ".json");
-                }
+        }
+        if (createdSends == 0) {
+            problems.add(id + ": no player.link.created send in Steps");
+        }
+    }
+
+    private static Set<String> completionProofs(String id, String steps, List<String> problems) {
+        Set<String> completionProofs = new TreeSet<>();
+        Matcher proof = COMPLETION_PROOF.matcher(steps);
+        while (proof.find()) {
+            completionProofs.add(proof.group(1));
+        }
+        Matcher fixture = COMPLETION_FIXTURE.matcher(steps);
+        while (fixture.find()) {
+            String fixtureProof = fixture.group(1).replace('-', '_');
+            if (!completionProofs.contains(fixtureProof) || completionProofs.size() != 1) {
+                problems.add(id + ": completion fixture " + fixture.group(1) + " does not match the proofs "
+                        + completionProofs);
             }
-            if (createdSends == 0) {
-                problems.add(id + ": no player.link.created send in Steps");
+        }
+        if (completionProofs.isEmpty()) {
+            problems.add(id + ": no completion proof in Steps");
+        }
+        return completionProofs;
+    }
+
+    private static List<List<String>> acceptedProofs(String id, String steps, List<String> problems) {
+        List<List<String>> acceptedLists = new ArrayList<>();
+        Matcher accepted = ACCEPTED_PROOFS.matcher(steps);
+        while (accepted.find()) {
+            List<String> list = new ArrayList<>();
+            for (String item : accepted.group(1).split(",")) {
+                list.add(item.trim().replace("\"", ""));
             }
-            Set<String> completionProofs = new TreeSet<>();
-            Matcher proof = COMPLETION_PROOF.matcher(steps);
-            while (proof.find()) {
-                completionProofs.add(proof.group(1));
-            }
-            Matcher fixture = COMPLETION_FIXTURE.matcher(steps);
-            while (fixture.find()) {
-                String fixtureProof = fixture.group(1).replace('-', '_');
-                if (!completionProofs.contains(fixtureProof) || completionProofs.size() != 1) {
-                    problems.add(id + ": completion fixture " + fixture.group(1) + " does not match the proofs "
-                            + completionProofs);
-                }
-            }
-            if (completionProofs.isEmpty()) {
-                problems.add(id + ": no completion proof in Steps");
-            }
-            List<List<String>> acceptedLists = new ArrayList<>();
-            Matcher accepted = ACCEPTED_PROOFS.matcher(steps);
-            while (accepted.find()) {
-                List<String> list = new ArrayList<>();
-                for (String item : accepted.group(1).split(",")) {
-                    list.add(item.trim().replace("\"", ""));
-                }
-                acceptedLists.add(list);
-            }
-            if (acceptedLists.isEmpty()) {
-                problems.add(id + ": no player.link.created reply with acceptedProofs in Steps");
-            }
-            Set<String> commands = new TreeSet<>();
-            Matcher command = LINK_COMMAND.matcher(steps);
-            while (command.find()) {
-                commands.add(command.group(1));
-            }
-            if (commands.isEmpty()) {
-                problems.add(id + ": no fixture link command in Steps");
-            }
-            for (String completion : completionProofs) {
-                for (List<String> list : acceptedLists) {
-                    if (!list.contains(completion)) {
-                        problems.add(id + ": completion proof " + completion + " is not among the stub reply's "
-                                + "acceptedProofs " + list);
-                    }
-                }
-                for (String used : commands) {
-                    String offered = FIXTURE_LINK_COMMANDS.get(used);
-                    if (!completion.equals(offered)) {
-                        problems.add(id + ": completion proof " + completion + " is not offered by `uatlink " + used
-                                + "`, which offers " + offered);
-                    }
-                }
-            }
+            acceptedLists.add(list);
+        }
+        if (acceptedLists.isEmpty()) {
+            problems.add(id + ": no player.link.created reply with acceptedProofs in Steps");
+        }
+        return acceptedLists;
+    }
+
+    private static Set<String> linkCommands(String id, String steps, List<String> problems) {
+        Set<String> commands = new TreeSet<>();
+        Matcher command = LINK_COMMAND.matcher(steps);
+        while (command.find()) {
+            commands.add(command.group(1));
+        }
+        if (commands.isEmpty()) {
+            problems.add(id + ": no fixture link command in Steps");
+        }
+        return commands;
+    }
+
+    private static void checkCompletions(String id, Set<String> completionProofs, List<List<String>> acceptedLists,
+                                         Set<String> commands, List<String> problems) {
+        for (String completion : completionProofs) {
             for (List<String> list : acceptedLists) {
-                for (String used : commands) {
-                    String offered = FIXTURE_LINK_COMMANDS.get(used);
-                    if (!list.stream().allMatch(item -> item.equals(offered))) {
-                        problems.add(id + ": acceptedProofs " + list + " name a proof `uatlink " + used
-                                + "` does not offer (" + offered + ")");
-                    }
+                if (!list.contains(completion)) {
+                    problems.add(id + ": completion proof " + completion + " is not among the stub reply's "
+                            + "acceptedProofs " + list);
+                }
+            }
+            for (String used : commands) {
+                String offered = FIXTURE_LINK_COMMANDS.get(used);
+                if (!completion.equals(offered)) {
+                    problems.add(id + ": completion proof " + completion + " is not offered by `uatlink " + used
+                            + "`, which offers " + offered);
                 }
             }
         }
-        assertThat(problems).as("player-link stub rows: request, created reply and completion proof agree")
-                .isEmpty();
+    }
+
+    private static void checkAcceptedOffers(String id, List<List<String>> acceptedLists, Set<String> commands,
+                                            List<String> problems) {
+        for (List<String> list : acceptedLists) {
+            for (String used : commands) {
+                String offered = FIXTURE_LINK_COMMANDS.get(used);
+                if (!list.stream().allMatch(item -> item.equals(offered))) {
+                    problems.add(id + ": acceptedProofs " + list + " name a proof `uatlink " + used
+                            + "` does not offer (" + offered + ")");
+                }
+            }
+        }
     }
 
     @Test
