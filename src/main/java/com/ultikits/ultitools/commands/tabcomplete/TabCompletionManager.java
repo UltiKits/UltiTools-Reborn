@@ -186,7 +186,7 @@ public class TabCompletionManager {
      * <p>
      * Not part of the frozen 6.2.5 singleton shape ({@link #getInstance()}, {@link
      * #register(String, TabCompleter)}, {@link #unregister(String)}) -- new in 6.3.0, intended
-     * for {@code PluginManager}'s own module load/unload sequence, not for module authors.
+     * only for {@code PluginManager}'s module load/unload sequence.
      * <p>
      * Scopes do not nest: a second {@code beginRegistrationScope} call while one is already
      * active simply replaces the current owner. {@code UltiTools}' own module loading is
@@ -306,7 +306,7 @@ public class TabCompletionManager {
      * As in the owner sweeps, a key is removed only while it still holds the registration this call
      * matched, and put back only while it is free: a key registered again in between keeps its new
      * completer, and one WARNING names the key -- a copy never takes over another copy's key.
-     * Intended for {@code PluginManager}, not for module authors.
+     * Intended for {@code PluginManager} only.
      *
      * @param ownerInstance the loaded copy being superseded; {@code null} releases nothing
      * @return the action that restores what this call released

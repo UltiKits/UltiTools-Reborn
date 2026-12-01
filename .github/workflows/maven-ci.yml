@@ -405,7 +405,7 @@ jobs:
         bash .github/scripts/check-demo-jars.sh
 
     - name: Run the demo server test
-      # The maintainer accepted the Mojang EULA for this repository's CI. Module authors decide for themselves.
+      # The maintainer accepted the Mojang EULA for this repository's CI. Developers running server tests in their own projects decide for themselves.
       env:
         ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
       run: |

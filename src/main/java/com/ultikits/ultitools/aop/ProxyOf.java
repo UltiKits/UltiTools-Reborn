@@ -22,8 +22,8 @@ import java.lang.annotation.Target;
  * {@code context.FinalContractValidator} - read this annotation reflectively off a bare
  * {@code Class} object, long after compile time.
  * <p>
- * This annotation is framework-internal bookkeeping attached by {@link ProxyFactory} itself; a
- * module author never writes it directly.
+ * This annotation is framework-internal bookkeeping attached by {@link ProxyFactory} itself;
+ * do not apply it to application classes.
  *
  * @author wisdomme
  * @since 6.3.0

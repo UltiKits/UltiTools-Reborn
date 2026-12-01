@@ -13,7 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
  * {@code CooldownValidator.bindingKey}. The state lives on the {@link BaseCommandExecutor} itself,
  * the exact owner of a binding, so it lives and dies with the executor; a {@code CooldownValidator}
  * shared by several executors holds none of it. This class exists so that the state needs no
- * public method on {@link BaseCommandExecutor}, the class module authors extend.
+ * public method on {@link BaseCommandExecutor}, the base class for annotated command executors.
  * <p>
  * Module code has no reason to use it.
  *

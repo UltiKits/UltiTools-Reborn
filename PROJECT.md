@@ -31,7 +31,7 @@
   Materials, sounds and enchantments use Paper's native APIs. The framework JAR bundles no third-party library.
   Plain Spigot is not supported. The 7.0 baseline is Paper 26.3 build 258 on Java 25. Each framework
   version targets one latest Paper version; older servers are not promised compatibility (see `COMPATIBILITY.md`).
-- **Downstream:** consumer plugin modules declare `com.ultikits:UltiTools-API` at `provided` scope. Bumping
+- **Downstream:** modules and external plugins declare `com.ultikits:UltiTools-API` at `provided` scope. Bumping
   the version here affects every consumer that hard-codes it rather than inheriting a property.
 
 ## Branching Rule
@@ -205,7 +205,7 @@ instruments (see [issue #681](https://github.com/UltiKits/UltiTools-Reborn/issue
 Reading order for an agent starting work here:
 
 1. This `PROJECT.md`
-2. `README.md` — quick start, dependency snippet, module scaffolding
+2. `README.md` — module and external plugin quick starts, dependency snippet
 3. `pom.xml` — published coordinates, shaded JAR layout, plugin configuration
 4. Developer documentation — [dev.ultikits.com](https://dev.ultikits.com)
 5. Issues and discussion — [GitHub Issues](https://github.com/UltiKits/UltiTools-Reborn/issues)

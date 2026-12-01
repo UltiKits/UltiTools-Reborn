@@ -115,7 +115,7 @@ public class ContainerException extends UltiToolsException {
      * Creates an exception for a malformed {@code @AliasFor} declaration -- one that fails one
      * of Spring's documented Implementation Requirements for an explicit meta-annotation alias
      * (D-02). The message always names both the declaring annotation and the offending
-     * attribute, so the module author can act on it without cross-referencing anything else.
+     * attribute, so the developer can act on it without cross-referencing anything else.
      *
      * @param declaringAnnotation the annotation type that declares the malformed {@code @AliasFor}
      * @param attribute           the offending attribute's name

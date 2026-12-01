@@ -17,7 +17,7 @@ import org.jetbrains.annotations.Nullable;
  * catalogue loading and module resource extraction use this same resolver for JAR paths and
  * exploded class directories, including paths with spaces or non-ASCII characters.
  * <p>
- * Internal to the framework; not an API for module authors.
+ * Internal to the framework; not a public API.
  *
  * @since 6.3.0
  */

@@ -11,7 +11,7 @@ If Paper is also absent at compile time, the test may not compile.
 add the PaperMC repository, following the Maven example in the
 [UltiTools-API README](https://github.com/UltiKits/UltiTools-Reborn#readme).
 Use the Paper API version documented for your UltiTools-API version. Do not
-package Paper API in your module. For Gradle, keep `compileOnly` for main sources and
+bundle Paper API in your module or plugin JAR. For Gradle, keep `compileOnly` for main sources and
 add the same Paper API coordinate to `testImplementation` for test compilation and execution.
 
-**Where to read:** [In-process module testing](../testing/in-process.md).
+**Where to read:** [In-process testing](../testing/in-process.md).

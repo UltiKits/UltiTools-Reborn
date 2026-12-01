@@ -241,7 +241,7 @@ public class SimpleContainer {
      * definition, no factory, nothing) -- there is nothing an early-reference mechanism could
      * expose. A's field then either throws (if {@code required = true}) or stays {@code null} (if
      * {@code required = false}); B, registered second, resolves normally since A already exists by
-     * then. This is reachable by an ordinary module author writing two {@code @Bean} methods (or a
+     * then. This is possible when a developer writes two {@code @Bean} methods (or a
      * {@code @Configuration} class and one of its own {@code @Bean} products) that reference each
      * other, since both paths register their product via this method. Workarounds: order the two
      * registrations so the one with the {@code required = true} field is registered second, use

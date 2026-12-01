@@ -180,7 +180,7 @@ compileOnly 'com.ultikits:UltiTools-API:7.0.0'
 flatten-maven-plugin and carries no dependency declarations, so placing UltiTools-API in any scope
 beyond compile time (Maven `compile`, Gradle `implementation`) gains you no transitive dependencies.
 What it does do, if your build has a shade or shadow step, is bundle the framework into
-your module JAR, where it conflicts at runtime with the UltiTools already installed on the server.
+your module or plugin JAR, where it conflicts at runtime with the UltiTools already installed on the server.
 Declare the matching `paper-api` separately for code that uses Paper types.
 
 ## Paper and Java baseline (as of 7.0.0)
@@ -365,7 +365,7 @@ Additional 6.x migration differences:
   permission-gated subcommand answers a sender without that permission with the unknown-command
   reply and help when they type the subcommand's name. Neither business mapping executes; other
   words are still handled by the catch-all argument, so such a command does not fully hide that
-  the name is special. Module authors who need command-name secrecy should not put these two
+  the name is special. Developers who need command-name secrecy should not put these two
   forms at the same level.
   中文补充：**已知限制：**同一层同时有根级任意文字参数与受权限限制的子命令时，无权限发送者
   输入该子命令名会收到未知指令回复与帮助，两种业务都不执行；其他词仍由任意文字参数处理，
@@ -433,13 +433,13 @@ Additional 6.x migration differences:
 玩家在线期间权限变化不会自动刷新客户端命令树，须重新登录或执行 `/minecraft:reload`；执行时仍实时检查权限。
 模块必须重新编译，不能只修改 `api-version`。
 
-**What a module author has to check.**
+**What to check in code that runs or dispatches commands.**
 
 - Code that relied on the one-tick delay — for example a command body that expected the dispatching
   event to have finished first — must schedule that work itself with `runTask`.
 - **Paper's rule for inventory clicks.** An `InventoryClickEvent` handler (including a GUI library's
   `onClick` callback) must not open or close an inventory directly, and must not call
-  `performCommand` or `Bukkit.dispatchCommand` directly either: a module command dispatched there
+  `performCommand` or `Bukkit.dispatchCommand` directly either: an UltiTools command dispatched there
   runs its body — which may open or close an inventory — inside the click event. Defer the call with
   `Bukkit.getScheduler().runTask(...)`.
 - **A body that dispatches another command** runs the nested body on the same thread before its own
@@ -1478,8 +1478,8 @@ only `firstIndex(0)`. Negative counts and areas outside a six-row grid are also 
 
 ## Adventure chat confirmation callbacks (as of 7.0.0)
 
-`ChatCallbackManager` and its hidden `/ultitools_callback` command are removed. Module authors
-who used that manager directly must migrate to Adventure's `ClickEvent.callback` with
+`ChatCallbackManager` and its hidden `/ultitools_callback` command are removed. If you
+used that manager directly, migrate to Adventure's `ClickEvent.callback` with
 `ClickCallback.Options.builder().uses(1).build()` for a one-use callback.
 The framework's own chat confirmation (`Confirm.chat`/`ChatConfirm`) is removed as well; see the section above.
 
@@ -2569,7 +2569,7 @@ this adds no persistence or retry guarantee.
 
 ## Behavioral changes
 
-Some changes leave every method signature untouched yet alter how your module behaves at runtime: a
+Some changes leave every method signature untouched yet alter how a module or external plugin behaves at runtime: a
 method that used to return silently starts throwing, a default value flips, a missing optional
 dependency turns from degraded operation into a failed load. Signature comparison tools cannot detect
 these. This section explains how we handle them.
@@ -3307,7 +3307,7 @@ apply where described below. The scheduling, session and diagnostic guidance her
   The shared-validator lifecycle limits below are documented rather than defended in code.
   Inherited-signature linkage
   failures are isolated to the affected class during scanning; they do not abort the whole
-  component scan. A module author's remedy is given with each.
+  component scan. Each case below includes a workaround.
   - **Executors that share one custom validator chain.** An executor releases the
     `@CmdCD` and `@UsageLimit` validators it dispatched through when its module unloads, and leaves a
     validator alone while another loaded executor that has dispatched still has it in its chain (a
@@ -3544,7 +3544,7 @@ the entries changed since the previous checkpoint, crash-atomically as one set a
 then empties the journal. If a flush fails, the changed entries stay pending and the next flush writes them again;
 the failure is thrown out of the scheduled flush task and appears in the server log.
 
-**What a module author may notice.**
+**What a JSON storage caller may notice.**
 
 - A plain JSON write can wait for a transaction's table lock, for at most 5 seconds.
 - A transaction can fail with a lock-wait or deadlock error and roll back. The framework does not retry it.
@@ -3770,7 +3770,7 @@ In detail:
 - A joined method's `isolation`, `readOnly` and `timeout` are not applied; they belong to the
   transaction that began it.
 
-**What a module author does instead.**
+**How to handle a transaction failure.**
 
 - Let the failure propagate, so the transaction rolls back with the original exception.
 - Put work whose failure the caller survives in a `REQUIRES_NEW` method, which commits or rolls back
@@ -3986,7 +3986,7 @@ The framework connects to `wss://api.ultikits.com/v1/agent` with a per-server cr
 
 | API | Purpose |
 |---|---|
-| `websocket.SensitiveCommandRegistry`, `UltiTools#getSensitiveCommandRegistry()` | A module registers its secret-carrying commands and aliases (`register("login", "l", "register", "reg")`) from its enable hook. Every line, chat message and error report sent to UltiCloud keeps such a command's name and replaces its arguments with `***`; the local console and log files are unchanged, except the framework's own records of a remote-console command (see [Sensitive commands in the remote console's local records](#sensitive-commands-in-the-remote-consoles-local-records-as-of-640)). The framework's own registry holds `ulticloud`, whose `login <code>` form carries a re-pair code; matching ignores a leading `/`, a `namespace:` prefix and case, and there is no unregister. A `player.command` event carries only the normalised command name, registered or not. |
+| `websocket.SensitiveCommandRegistry`, `UltiTools#getSensitiveCommandRegistry()` | A module or external plugin registers its secret-carrying commands and aliases (`register("login", "l", "register", "reg")`) from its enable hook. Every line, chat message and error report sent to UltiCloud keeps such a command's name and replaces its arguments with `***`; the local console and log files are unchanged, except the framework's own records of a remote-console command (see [Sensitive commands in the remote console's local records](#sensitive-commands-in-the-remote-consoles-local-records-as-of-640)). The framework's own registry holds `ulticloud`, whose `login <code>` form carries a re-pair code; matching ignores a leading `/`, a `namespace:` prefix and case, and there is no unregister. A `player.command` event carries only the normalised command name, registered or not. |
 | `websocket.CloudPlayerLinks`, `UltiTools#getCloudPlayerLinks()` | The player-link API that replaces the magic-link calls: `create(...)` returns a one-time link valid for 600 seconds; one module-owned `LinkEventHandler` receives completions and expiries on a framework worker thread; the framework persists each result before it answers the gateway, so a completion redelivered after a restart is answered without calling the module again. `getCloudPlayerLinks()` returns `null` only before the framework has enabled. |
 | `PanelResponderRegistry#ownerModuleOf(String)`, `#ownerModules()` | Read-only views of responder ownership. |
 | `websocket.CloudChannel`, `CloudRequest`, `CloudRequestHandler`, `CloudLimits` | The framework's `@ApiStatus.Internal` request and reply seam. Public only because handlers live in two packages; not for module use, and they may change without notice. |
@@ -4494,7 +4494,7 @@ Server owners are advised to keep up with Paper builds, security builds in parti
 
 ## Feedback
 
-If you disagree with this policy, or your module is affected by an API removed or changed in 7.0 (see the [command](#command-engine-as-of-700), [text](#legacy-text-system-removed-as-of-700),
+If you disagree with this policy, or your module or external plugin is affected by an API removed or changed in 7.0 (see the [command](#command-engine-as-of-700), [text](#legacy-text-system-removed-as-of-700),
 [GUI](#legacy-chest-pages-and-confirmation-widgets-removed-as-of-700), [item and sound](#native-item-and-sound-apis-as-of-700),
 [stored item](#item-descriptions-and-storage-as-of-700), [notification](#notification-service-migration),
 [data store](#removed-data-store-overloads-as-of-650), and [security](#class-name-filter-audit-and-no-op-securitypolicy-methods-removed-as-of-700) migrations), please open a

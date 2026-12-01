@@ -62,7 +62,7 @@ public class SQLiteDataStore implements DataStore {
      * <p>
      * This is the single seam through which BOTH {@link #transactionManagerFor(DataScope)}
      * (called by {@code PluginManager.wireTransactional} for the AOP interceptor) and {@link
-     * #getOperator} (below, for the operators this store hands module authors) resolve a manager
+     * #getOperator} (below, for the operators this store returns to callers) resolve a manager
      * for the same file -- {@code computeIfAbsent} guarantees the second caller to touch a given
      * key gets back the exact instance the first one built, never a second, independent one
      * (T-02-TAM-11: two managers over one file would give a {@code @Transactional} method calling

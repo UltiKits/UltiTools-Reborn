@@ -413,7 +413,7 @@ public class PanelResponderRegistry {
      * and put back only while its type is free: a type another registration claimed in between
      * keeps that registration, and one WARNING names the type and the module that lost it -- a
      * copy never takes over, or keeps, a type another copy holds. Intended for {@code
-     * PluginManager}, not for module authors.
+     * PluginManager} only.
      *
      * @param ownerInstance the loaded copy being superseded; {@code null} releases nothing
      * @return the action that restores what this call released
@@ -458,7 +458,7 @@ public class PanelResponderRegistry {
      * opens this scope while it loads a module -- around its container refresh and its
      * {@code registerSelf()} -- so a responder a module registers while it loads, through {@link
      * #registerResponder(String, Function, String)}, is released with that module instance.
-     * Intended for {@code PluginManager}, not for module authors. Scopes do not nest.
+     * Intended for {@code PluginManager} only. Scopes do not nest.
      *
      * @param owner the module instance being loaded
      * @since 6.3.0
