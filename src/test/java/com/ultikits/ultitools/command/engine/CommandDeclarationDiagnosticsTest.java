@@ -12,7 +12,7 @@ import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Test;
 
 import static com.ultikits.ultitools.exceptions.ErrorCode.*;
-import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertSingleLineDiagnostic;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -22,79 +22,99 @@ class CommandDeclarationDiagnosticsTest {
     private final CommandTreeCompiler compiler = new CommandTreeCompiler(new PaperNativeArgumentTypes());
 
     @Test void compilerReportsMissingExecutorAnnotation() {
-        assertDiagnostic(compileFailure(new Fixture()), COMMAND_EXECUTOR_ANNOTATION_MISSING,
+        assertSingleLineDiagnostic(compileFailure(new Fixture()), COMMAND_EXECUTOR_ANNOTATION_MISSING,
                 Fixture.class.getName(), "@CmdExecutor");
     }
 
     @Test void compilerReportsEmptyAnnotationAliases() {
-        assertDiagnostic(compileFailure(new EmptyAliases()), COMMAND_LABELS_MISSING,
+        assertSingleLineDiagnostic(compileFailure(new EmptyAliases()), COMMAND_LABELS_MISSING,
                 EmptyAliases.class.getName(), "labels");
+        org.assertj.core.api.Assertions.assertThat(COMMAND_LABELS_MISSING.getFixText())
+                .isEqualTo("Declare at least one root label or alias in the command declaration.");
     }
 
     @Test void compilerReportsExplicitEmptyLabels() {
         var failure = assertThrows(CommandCompilationException.class, () -> compiler.compile(new Fixture(), "test",
                 List.of(), "", false, (ctx, method, values) -> 0, ctx -> 0));
-        assertDiagnostic(failure.getMessage(), COMMAND_LABELS_MISSING, Fixture.class.getName(), "labels");
+        assertSingleLineDiagnostic(failure.getMessage(), COMMAND_LABELS_MISSING, Fixture.class.getName(), "labels");
     }
 
     @Test void engineReportsMissingExecutorAnnotation() {
-        assertDiagnostic(engineFailure(new Fixture()), COMMAND_EXECUTOR_ANNOTATION_MISSING,
+        assertSingleLineDiagnostic(engineFailure(new Fixture()), COMMAND_EXECUTOR_ANNOTATION_MISSING,
                 Fixture.class.getName(), "@CmdExecutor");
     }
 
     @Test void engineReportsEmptyAnnotationAliases() {
-        assertDiagnostic(engineFailure(new EmptyAliases()), COMMAND_LABELS_MISSING,
+        assertSingleLineDiagnostic(engineFailure(new EmptyAliases()), COMMAND_LABELS_MISSING,
                 EmptyAliases.class.getName(), "labels");
     }
 
     @Test void reportsNormalizedDuplicatePath() {
-        assertDiagnostic(compileFailure(new NormalizedDuplicate()), COMMAND_MAPPING_DUPLICATE_PATH,
+        assertSingleLineDiagnostic(compileFailure(new NormalizedDuplicate()), COMMAND_MAPPING_DUPLICATE_PATH,
                 NormalizedDuplicate.class.getName() + "#second", "[two words]", "first");
     }
 
     @Test void reportsUnusedMethodParameter() {
-        assertDiagnostic(compileFailure(new UnusedParameter()), COMMAND_PARAMETER_BINDING_MISMATCH,
+        assertSingleLineDiagnostic(compileFailure(new UnusedParameter()), COMMAND_PARAMETER_BINDING_MISMATCH,
                 UnusedParameter.class.getName() + "#run", "[go]", "extra", "absent from format");
     }
 
     @Test void reportsUnboundPlaceholder() {
-        assertDiagnostic(compileFailure(new UnboundPlaceholder()), COMMAND_PARAMETER_BINDING_MISMATCH,
+        assertSingleLineDiagnostic(compileFailure(new UnboundPlaceholder()), COMMAND_PARAMETER_BINDING_MISMATCH,
                 UnboundPlaceholder.class.getName() + "#run", "[go <missing>]", "missing @CmdParam for missing");
     }
 
     @Test void reportsNonterminalGreedyPlaceholder() {
-        assertDiagnostic(compileFailure(new NonterminalGreedy()), COMMAND_GREEDY_POSITION_INVALID,
+        assertSingleLineDiagnostic(compileFailure(new NonterminalGreedy()), COMMAND_GREEDY_POSITION_INVALID,
                 NonterminalGreedy.class.getName() + "#run", "[<input...> more]", "greedy parameter must be last");
     }
 
     @Test void argumentMappingReportsGreedyScalarType() {
         var failure = assertThrows(CommandCompilationException.class,
                 () -> ArgumentMapping.of(int.class, true, new PaperNativeArgumentTypes()));
-        assertDiagnostic(failure.getMessage(), COMMAND_GREEDY_TYPE_INVALID, "int", "String or an array");
+        assertSingleLineDiagnostic(failure.getMessage(), COMMAND_GREEDY_TYPE_INVALID, "int", "String or an array");
     }
 
     @Test void compilerAddsContextWithoutLosingGreedyScalarCode() {
-        assertDiagnostic(compileFailure(new GreedyScalar()), COMMAND_GREEDY_TYPE_INVALID,
+        assertSingleLineDiagnostic(compileFailure(new GreedyScalar()), COMMAND_GREEDY_TYPE_INVALID,
                 GreedyScalar.class.getName() + "#run", "[<input...>]", "int", "String or an array");
     }
 
     @Test void paperAdapterReportsUnmappedJavaType() {
         var failure = assertThrows(CommandCompilationException.class, () -> new PaperNativeArgumentTypes().type(Unmapped.class));
-        assertDiagnostic(failure.getMessage(), COMMAND_ARGUMENT_TYPE_UNMAPPED, Unmapped.class.getName(), "No mapped argument type");
+        assertSingleLineDiagnostic(failure.getMessage(), COMMAND_ARGUMENT_TYPE_UNMAPPED, Unmapped.class.getName(), "No mapped argument type");
     }
 
     @Test void compilerAddsContextWithoutLosingUnmappedTypeCode() {
-        assertDiagnostic(compileFailure(new UnsupportedType()), COMMAND_ARGUMENT_TYPE_UNMAPPED,
+        assertSingleLineDiagnostic(compileFailure(new UnsupportedType()), COMMAND_ARGUMENT_TYPE_UNMAPPED,
                 UnsupportedType.class.getName() + "#run", "[<value>]", Unmapped.class.getName());
     }
 
+    @Test void compilerAddsUnmappedTypeCodeToLegacyAdapterFailure() {
+        var legacyCompiler = new CommandTreeCompiler(type -> { throw new CommandCompilationException("legacy adapter detail"); });
+        var failure = assertThrows(CommandCompilationException.class, () -> legacyCompiler.compile(new UnsupportedType(),
+                "test", (ctx, method, values) -> 0, ctx -> 0));
+        assertSingleLineDiagnostic(failure.getMessage(), COMMAND_ARGUMENT_TYPE_UNMAPPED,
+                UnsupportedType.class.getName() + "#run", "[<value>]", "legacy adapter detail");
+    }
+
+    @Test void sameNameTypeConflictReportsBothTypes() {
+        assertSingleLineDiagnostic(compileFailure(new TypeConflict()), COMMAND_MAPPING_NODE_CONFLICT,
+                "'n' (int)", "'n' (java.lang.String)");
+    }
+
+    @CmdExecutor(alias = "probe") static class TypeConflict extends Fixture {
+        @CmdMapping(format = "go <n> count") public void count(@CmdParam("n") int n) { /* Not dispatched. */ }
+        @CmdMapping(format = "go <n> text") public void text(@CmdParam("n") String n) { /* Not dispatched. */ }
+    }
+
     @Test void reportsLiteralAndParameterNameCollision() {
-        assertDiagnostic(compileFailure(new NodeCollision()), COMMAND_MAPPING_NODE_CONFLICT,
+        assertSingleLineDiagnostic(compileFailure(new NodeCollision()), COMMAND_MAPPING_NODE_CONFLICT,
                 NodeCollision.class.getName() + "#parameter", "[run <item>]", "item", "literal");
     }
 
     @Test void reportsDuplicatePathForEmptyGreedyArguments() {
-        assertDiagnostic(compileFailure(new EmptyGreedyCollision()), COMMAND_MAPPING_DUPLICATE_PATH,
+        assertSingleLineDiagnostic(compileFailure(new EmptyGreedyCollision()), COMMAND_MAPPING_DUPLICATE_PATH,
                 EmptyGreedyCollision.class.getName() + "#greedy", "[go <words...>]", "empty greedy arguments", "plain");
     }
 

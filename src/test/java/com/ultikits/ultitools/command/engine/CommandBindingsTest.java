@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
-import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertSingleLineDiagnostic;
 import static com.ultikits.ultitools.exceptions.ErrorCode.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,7 +54,7 @@ class CommandBindingsTest {
         bindings.onCommands(new RecordingCommands());
         bindings.unbind(owner);
         bindings.bind(owner, "module", owner, command("probe", "two", 2));
-        assertThat(warnings).singleElement().satisfies(message -> assertDiagnostic(message, COMMAND_REGISTRATION_DEFERRED,
+        assertThat(warnings).singleElement().satisfies(message -> assertSingleLineDiagnostic(message, COMMAND_REGISTRATION_DEFERRED,
                 "/probe", "module", Object.class.getName(), "after start-up", "next Paper command lifecycle"));
         RecordingCommands reload = new RecordingCommands();
         bindings.onCommands(reload);
@@ -73,7 +73,7 @@ class CommandBindingsTest {
         RecordingCommands commands = new RecordingCommands();
         bindings.onCommands(commands);
         assertThat(commands.getDispatcher().execute("probe ping", mock(CommandSourceStack.class))).isEqualTo(1);
-        assertThat(messages).singleElement().satisfies(message -> assertDiagnostic(message, COMMAND_LABEL_ALREADY_OWNED,
+        assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message, COMMAND_LABEL_ALREADY_OWNED,
                 "/probe", "first", "second", Object.class.getName(), "rejected"));
     }
 
@@ -128,7 +128,7 @@ class CommandBindingsTest {
 
         bindings.onCommands(registrar);
 
-        assertThat(messages).singleElement().satisfies(message -> assertDiagnostic(message,
+        assertThat(messages).singleElement().satisfies(message -> assertSingleLineDiagnostic(message,
                 COMMAND_LABEL_OCCUPIED_IN_PAPER, "/occupied", "fixture", Object.class.getName(), "not registered by Paper"));
         assertThat(bindings.find("probe")).isNotNull();
     }

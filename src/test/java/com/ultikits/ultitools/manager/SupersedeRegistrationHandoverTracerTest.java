@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.manager;
 
-import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;

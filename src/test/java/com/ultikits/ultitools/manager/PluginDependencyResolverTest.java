@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.manager;
 
-import static com.ultikits.ultitools.exceptions.ModuleDiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;

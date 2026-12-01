@@ -169,11 +169,12 @@ public class CommandManager {
         } catch (CommandCompilationException failure) {
             engine.unregister(owner);
             var diagnostic = failure.diagnostic();
-            ErrorCode code = diagnostic == null ? ErrorCode.COMMAND_ERROR : diagnostic.code();
+            ErrorCode code = diagnostic == null ? ErrorCode.COMMAND_REGISTRATION_FAILED : diagnostic.code();
             String detail = diagnostic == null
                     ? "executor " + executor.getClass().getName() + ": " + failure.getMessage()
                     : diagnostic.whatHappened();
-            String message = new Diagnostic(code, "Cannot register command for " + ownerName + ": " + detail).render();
+            String message = new Diagnostic(code, "Cannot register command for " + ownerName
+                    + "; every command of " + ownerName + " was unregistered: " + detail).render();
             Bukkit.getLogger().severe(message);
             throw new PluginModuleException(code, message, failure);
         }

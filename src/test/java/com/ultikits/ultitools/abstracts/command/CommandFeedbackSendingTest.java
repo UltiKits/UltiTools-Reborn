@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.abstracts.command;
 
-import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertSingleLineDiagnostic;
 import static com.ultikits.ultitools.exceptions.ErrorCode.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,10 +97,14 @@ class CommandFeedbackSendingTest {
             var executor = new Fixture();
             assertThat(CommandTestSupport.dispatch(executor, sender, null, "probe", new String[] {"invalid"})).isTrue();
             assertThat(CommandTestSupport.dispatch(executor, sender, null, "probe", new String[] {"invalid"})).isTrue();
-            verify(CommandRuntime.messages(), times(2)).send(sender, Text.of(CommandKeys.PROCESSING));
-            assertThat(records).filteredOn(record -> Level.WARNING.equals(record.getLevel())).singleElement()
-                    .satisfies(record -> assertDiagnostic(record.getMessage(), COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
-                            Fixture.class.getName() + "#invalid", "not namespaced", "using the default processing message"));
+            assertThat(CommandTestSupport.dispatch(executor, sender, null, "probe", new String[] {"second"})).isTrue();
+            assertThat(CommandTestSupport.dispatch(executor, sender, null, "probe", new String[] {"second"})).isTrue();
+            verify(CommandRuntime.messages(), times(4)).send(sender, Text.of(CommandKeys.PROCESSING));
+            assertThat(records).filteredOn(record -> Level.WARNING.equals(record.getLevel())).satisfiesExactly(
+                    record -> assertSingleLineDiagnostic(record.getMessage(), COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
+                            Fixture.class.getName() + "#invalid", "not namespaced", "using the default processing message"),
+                    record -> assertSingleLineDiagnostic(record.getMessage(), COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
+                            Fixture.class.getName() + "#second", "not namespaced", "using the default processing message"));
         } finally {
             logger.removeHandler(handler);
         }
@@ -123,6 +127,9 @@ class CommandFeedbackSendingTest {
         @AsyncCommand(timeout = 0, processingMessageKey = "not namespaced")
         @CmdMapping(format = "invalid")
         public void invalid() { bodies++; }
+        @AsyncCommand(timeout = 0, processingMessageKey = "not namespaced")
+        @CmdMapping(format = "second")
+        public void second() { bodies++; }
         @Override protected void handleHelp(CommandSender sender) { /* Not exercised. */ }
     }
 }

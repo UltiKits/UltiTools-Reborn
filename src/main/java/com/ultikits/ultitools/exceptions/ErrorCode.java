@@ -198,7 +198,7 @@ public enum ErrorCode {
             "Pass a non-null command executor whose class declares @CmdExecutor with at least one "
                     + "usable label."),
     COMMAND_LABELS_MISSING(4010, "Command has no usable labels",
-            "Declare at least one nonblank root label or alias in the command declaration."),
+            "Declare at least one root label or alias in the command declaration."),
     COMMAND_MAPPING_DUPLICATE_PATH(4011, "Multiple command mappings claim one executable path",
             "Give the conflicting @CmdMapping methods distinct executable paths, including when a "
                     + "trailing greedy parameter receives no input."),
@@ -362,7 +362,10 @@ public enum ErrorCode {
             "Give modules distinct plugin.yml names and refer to the intended module by that name rather "
                     + "than by its ambiguous main class simple name."),
     MODULE_JAR_CLASSPATH_FAILED(6023, "Module JAR could not be added to the classpath",
-            "Check the named JAR and its read access, replace it if needed, and restart.");
+            "Check the named JAR and its read access, replace it if needed, and restart."),
+    COMMAND_REGISTRATION_FAILED(4022, "Command registration failed",
+            "Fix the command tree that the named executor declares, using the cause below; "
+                    + "every command of this owner has been unregistered.");
 
     private final int code;
     private final String defaultMessage;

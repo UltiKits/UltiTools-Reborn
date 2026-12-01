@@ -1,6 +1,6 @@
 package com.ultikits.ultitools.manager;
 
-import static com.ultikits.ultitools.utils.DiagnosticAssertions.assertDiagnostic;
+import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertSingleLineDiagnostic;
 import static com.ultikits.ultitools.exceptions.ErrorCode.*;
 
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
@@ -84,7 +84,7 @@ class CommandCompilationIsolationTest {
             assertThat(registered.getDispatcher().getRoot().getChild("rejected")).isNull();
             assertThat(registered.getDispatcher().getRoot().getChild("earlier")).isNotNull();
             assertThat(records.stream().filter(record -> record.getLevel() == Level.SEVERE).map(LogRecord::getMessage))
-                    .singleElement().satisfies(message -> assertDiagnostic(message, COMMAND_MAPPING_NODE_CONFLICT,
+                    .singleElement().satisfies(message -> assertSingleLineDiagnostic(message, COMMAND_MAPPING_NODE_CONFLICT,
                             "rejected-module", Rejected.class.getName(), "tp <", "competing"));
         } finally {
             Bukkit.getLogger().removeHandler(capture);
@@ -110,13 +110,35 @@ class CommandCompilationIsolationTest {
                     com.ultikits.ultitools.exceptions.PluginModuleException.class,
                     () -> commands.registerAll(module("fixture", context)));
             assertThat(failure.getErrorCode()).isEqualTo(COMMAND_MAPPING_NODE_CONFLICT);
-            assertDiagnostic(failure.getMessage(), COMMAND_MAPPING_NODE_CONFLICT, "fixture",
+            assertSingleLineDiagnostic(failure.getMessage(), COMMAND_MAPPING_NODE_CONFLICT,
+                    "Cannot register command for fixture; every command of fixture was unregistered: ",
                     Rejected.class.getName() + "#player", "[tp <player>]", "competing", "coordinates");
             String prefix = "[" + COMMAND_MAPPING_NODE_CONFLICT.getFormattedCode() + "]";
             assertThat(failure.getMessage()).containsOnlyOnce(prefix);
             assertThat(failure.getFormattedMessage()).containsOnlyOnce(prefix);
             assertThat(failure.toString()).containsOnlyOnce(prefix);
             assertThat(failure.getCause()).isInstanceOf(CommandCompilationException.class);
+        } finally {
+            commands.close();
+        }
+    }
+
+    @Test void legacyTreeFailureUsesRegistrationCodeAndRetainsCause() throws Exception {
+        var commands = new CommandManager();
+        var framework = TestHelper.mockUltiToolsInstance();
+        CommandTestSupport.lifecycle(framework);
+        var cause = new CommandCompilationException("hand-written tree detail");
+        com.ultikits.ultitools.command.BrigadierCommand tree = () -> { throw cause; };
+        var context = new SimpleContainer();
+        context.registerSingleton("tree", tree);
+        try {
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(
+                    com.ultikits.ultitools.exceptions.PluginModuleException.class,
+                    () -> commands.registerAll(module("fixture", context)));
+            assertThat(failure.getCause()).isSameAs(cause);
+            assertThat(failure.getErrorCode().getCode()).isEqualTo(4022);
+            assertSingleLineDiagnostic(failure.getMessage(), failure.getErrorCode(), "Cannot register command for fixture",
+                    "executor " + tree.getClass().getName() + ": hand-written tree detail");
         } finally {
             commands.close();
         }
@@ -134,7 +156,7 @@ class CommandCompilationIsolationTest {
         try {
             commands.registerCoreCommand(new NoAnnotation());
             assertThat(records).filteredOn(record -> record.getLevel() == Level.SEVERE).singleElement()
-                    .satisfies(record -> assertDiagnostic(record.getMessage(), COMMAND_EXECUTOR_ANNOTATION_MISSING,
+                    .satisfies(record -> assertSingleLineDiagnostic(record.getMessage(), COMMAND_EXECUTOR_ANNOTATION_MISSING,
                             NoAnnotation.class.getName(), "@CmdExecutor"));
         } finally {
             Bukkit.getLogger().removeHandler(capture);

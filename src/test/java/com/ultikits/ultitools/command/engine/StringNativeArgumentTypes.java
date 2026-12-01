@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 
@@ -12,6 +13,7 @@ final class StringNativeArgumentTypes implements NativeArgumentTypes {
                 || type.equals(org.bukkit.enchantments.Enchantment.class) || type.equals(org.bukkit.Location.class)) {
             return StringArgumentType.string();
         }
-        throw new CommandCompilationException("No mapped argument type: " + type.getName());
+        throw new CommandCompilationException(ErrorCode.COMMAND_ARGUMENT_TYPE_UNMAPPED,
+                "No mapped argument type: " + type.getName());
     }
 }
