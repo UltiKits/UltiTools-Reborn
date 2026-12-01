@@ -67,6 +67,8 @@
 #   the normal clean verify enforces this through tests and the registry generator.
 #   The transition to 7.1.0-SNAPSHOT restored japicmp with japicmp.skip=false and
 #   japicmp.baseline.version=7.0.0, comparing against the release from Maven Central.
+#   Once Maven Central serves a new release, advance japicmp.baseline.version to that release
+#   and retire exclusions that are no longer needed.
 #
 #   --prerelease              Mark the release as a prerelease.
 #   --notes <text>            Release notes.

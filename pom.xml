@@ -49,13 +49,13 @@
             profile in ~/.m2/settings.xml. Do not hard-code a machine-specific path here.
         -->
         <ultitools.deploy.folder>${project.build.directory}/deploy</ultitools.deploy.folder>
-        <!-- Binary compatibility checking is enabled against 7.0.0, released on Maven Central.
+        <!-- Binary compatibility checking is enabled against 7.1.0, released on Maven Central.
              ReleaseBoundaryInvariant and the default build tests reject a skipped check or a
              pre-7.0.0 baseline after the reset. Advance the baseline to each new release and
              retire exclusions once their recorded removals are no newer than that baseline.
-             二进制兼容性检查已开启，基线是 Maven Central 上已发布的 7.0.0。 -->
+             二进制兼容性检查已开启，基线是 Maven Central 上已发布的 7.1.0。 -->
         <japicmp.skip>false</japicmp.skip>
-        <japicmp.baseline.version>7.0.0</japicmp.baseline.version>
+        <japicmp.baseline.version>7.1.0</japicmp.baseline.version>
     </properties>
 
     <distributionManagement>
@@ -421,16 +421,8 @@
                              missing exclusion, no unrecorded removal) and
                              OverBroadExclusionInvariantTest rejects a whole-class entry for a class
                              that still exists.
-                             The 6.x entries were dropped when the baseline was reset to the
-                             published 7.0.0. ClassLoaderUtils#loadClass(String, ClassLoader) is
-                             listed because it is marked @ApiStatus.Internal: it was never public API
-                             and is outside the compatibility promise and the removal ledger (see
-                             COMPATIBILITY.md), but japicmp does not act on @ApiStatus in this
-                             configuration, so the symbol has to be named here. When removing public
-                             API, add its exact exclusion together with its removal ledger record. -->
+                             When removing public API, add its exact exclusion together with its removal ledger record. -->
                         <excludes>
-                            <!-- Framework-internal since its introduction in 7.0; keep the older overloads checked. -->
-                            <exclude>com.ultikits.ultitools.utils.ClassLoaderUtils#loadClass(java.lang.String,java.lang.ClassLoader)</exclude>
                         </excludes>
                     </parameter>
                 </configuration>
