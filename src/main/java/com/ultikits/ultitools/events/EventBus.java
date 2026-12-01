@@ -214,7 +214,7 @@ public class EventBus {
      * once restores nothing more. A handler recorded against another copy is never released or
      * restored here: only entries recorded against {@code ownerInstance} are matched, whichever
      * copy's code registered them.
-     * Intended for {@code PluginManager}, not for module authors.
+     * Intended for {@code PluginManager} only.
      *
      * @param ownerInstance the loaded copy being superseded; {@code null} releases nothing
      * @return the action that restores what this call released
@@ -279,7 +279,7 @@ public class EventBus {
      * opens this scope while it loads a module -- around the module's container refresh, where
      * {@code @PostConstruct} runs, and around its {@code registerSelf()} -- so that a module's
      * programmatic subscriptions made while it loads are released with that module instance.
-     * Intended for {@code PluginManager}, not for module authors. Scopes do not nest.
+     * Intended for {@code PluginManager} only. Scopes do not nest.
      *
      * @param owner the module instance being loaded
      * @since 6.3.0

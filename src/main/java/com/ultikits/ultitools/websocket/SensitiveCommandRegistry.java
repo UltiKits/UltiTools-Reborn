@@ -39,20 +39,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * <b>The table starts empty</b> when constructed. The framework's own registry
  * ({@code UltiTools#getSensitiveCommandRegistry()}) is built by {@link #withFrameworkCommands()} and, as of 6.4.0,
  * holds the framework's one secret-carrying command, {@code ulticloud} ({@code /ulticloud login <code>} carries a
- * single-use re-pair code). A module that owns a secret-carrying command registers it, and every alias, from its
- * enable hook:
+ * single-use re-pair code). Register each secret-carrying command and all its aliases in the module
+ * hook {@code registerSelf()} or the external plugin hook {@code onEnable()}:
  * <pre>{@code
- * public boolean registerSelf() {
- *     UltiTools.getInstance().getSensitiveCommandRegistry()
- *             .register("login", "l", "register", "reg", "changepassword");
- *     return true;
- * }
+ * UltiTools.getInstance().getSensitiveCommandRegistry()
+ *         .register("login", "l", "register", "reg", "changepassword");
  * }</pre>
  * Registration is safe from any thread, takes effect immediately whether or not the server is
  * linked to UltiCloud, and is idempotent, so registering again after a module reload is harmless.
  * There is deliberately no way to unregister: a name stays redacted until the server restarts,
- * which errs on the side of redacting too much rather than too little, and means one module cannot
- * weaken another module's redaction.
+ * so one caller cannot weaken another caller's redaction.
  * <p>
  * Unlike the rest of this package, this class is a stable, public extension point for modules and external plugins.
  *

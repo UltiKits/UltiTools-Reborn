@@ -3522,7 +3522,7 @@ public class PluginManager {
     }
 
     /**
-     * Refuses to load a module whose {@link BaseCommandExecutor} bean declares {@code @CmdCD} or
+     * Rejects a module or external plugin whose {@link BaseCommandExecutor} bean declares {@code @CmdCD} or
      * {@code @UsageLimit} -- on a {@code @CmdMapping} method or on the executor class itself --
      * while its OWN validator chain (the exact dispatch chain, not a freshly built default one)
      * holds no instance of the corresponding validator type (SILENT-11 / D-01 half 2, D-04).
@@ -3531,10 +3531,8 @@ public class PluginManager {
      * <p>
      * This is a STRUCTURAL check only -- it asks whether the required validator TYPE is present
      * in the chain, never whether a given invocation would actually be blocked. No opt-out exists
-     * (D-04): a declared cooldown or usage limit that cannot be enforced is always a module-author
-     * bug, and Phase 3 D-08's module-granularity isolation -- this refusal alone fails the
-     * offending module, every other module in the same load pass still completes -- is the
-     * accepted escape hatch.
+     * (D-04): a cooldown or usage limit without its validator is an error in the executor.
+     * During module loading, only the offending module is refused; other modules can still load.
      *
      * @param pluginContext the just-assembled, just-{@code refresh()}ed container to scan for
      *                       {@link BaseCommandExecutor} beans
@@ -3641,17 +3639,14 @@ public class PluginManager {
      * D-07's load-time half of {@code @CmdParam.suggest} (05-06 Task 2) -- for {@code method}'s
      * {@code @CmdParam} parameters, a {@code suggest()} value beginning with {@code @} must name a
      * key already registered in {@link TabCompletionManager} at the moment this check runs, i.e.
-     * AFTER the module's own {@code pluginContext.refresh()} (and therefore after any completer the
-     * module registers during its own {@code @PostConstruct}). Called from inside {@link
+     * after the container refresh (and therefore after completers registered in {@code @PostConstruct}). Called from inside {@link
      * #validateCommandExecutorContract(BaseCommandExecutor)}'s existing {@code @CmdMapping} method
      * walk -- not a second pass -- so the two checks' ordering stays in one place (D-01, D-04, D-07).
      * <p>
      * A {@code suggest()} value that does NOT start with {@code @} is out of scope here entirely --
      * including one naming a method that does not exist -- because that case keeps the published
      * i18n hint-text fallback ({@code CmdParam.java}'s javadoc), which D-07 leaves deliberately
-     * unchanged. No opt-out (D-04): an unknown {@code @key} is always a module-author bug, and
-     * module-granularity isolation -- this refusal alone fails the offending module, every other
-     * module in the same load pass still completes -- is the accepted escape hatch.
+     * unchanged. An unknown {@code @key} is an error in the command declaration; there is no opt-out (D-04).
      *
      * @param executorClass the executor class {@code method} belongs to, for the refusal message
      * @param method        the {@code @CmdMapping} method whose parameters are checked

@@ -1,6 +1,6 @@
 # UltiTools-API — Feature Inventory
 
-This document catalogues operator-, player- and module-author-visible functions, commands, content items and
+This document catalogues operator-, player- and developer-visible functions, commands, content items and
 configuration keys in this repository, as read directly from source. It is an internal reference
 for UAT execution and issue reconciliation — the public description of these features lives on
 <https://doc.ultikits.com/>. Update this file in the same pull request as any feature change.

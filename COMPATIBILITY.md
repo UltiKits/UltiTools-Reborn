@@ -433,13 +433,13 @@ Additional 6.x migration differences:
 玩家在线期间权限变化不会自动刷新客户端命令树，须重新登录或执行 `/minecraft:reload`；执行时仍实时检查权限。
 模块必须重新编译，不能只修改 `api-version`。
 
-**What to check in command handlers.**
+**What to check in code that runs or dispatches commands.**
 
 - Code that relied on the one-tick delay — for example a command body that expected the dispatching
   event to have finished first — must schedule that work itself with `runTask`.
 - **Paper's rule for inventory clicks.** An `InventoryClickEvent` handler (including a GUI library's
   `onClick` callback) must not open or close an inventory directly, and must not call
-  `performCommand` or `Bukkit.dispatchCommand` directly either: a module command dispatched there
+  `performCommand` or `Bukkit.dispatchCommand` directly either: an UltiTools command dispatched there
   runs its body — which may open or close an inventory — inside the click event. Defer the call with
   `Bukkit.getScheduler().runTask(...)`.
 - **A body that dispatches another command** runs the nested body on the same thread before its own
