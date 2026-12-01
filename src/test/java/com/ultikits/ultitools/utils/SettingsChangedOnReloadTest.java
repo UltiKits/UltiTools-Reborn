@@ -1,9 +1,14 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -35,6 +40,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.stub.UltiCloudStub;
+import com.ultikits.ultitools.websocket.PanelConnectionLog;
 
 /**
  * Plan 22-22 Task 3 (S-53, contract {@code handshake.ts}, SEMANTICS 20): {@code /ul reload} reports a changed
@@ -60,13 +66,14 @@ class SettingsChangedOnReloadTest {
     private UltiCloudStub.Handle stub;
     private CloudFeatures features;
     private UltiTools plugin;
+    private volatile AgentConnection.Handle firstSocket;
     private final YamlConfiguration config = new YamlConfiguration();
 
     @BeforeEach
     void setUp() throws Exception {
         MockBukkitHelper.ensureCleanState();
         MockBukkit.mock();
-        Path state = temp.resolve("server").resolve(".ultikits");
+        Path state = temp.resolve("server").resolve("fixture-state");
         Files.createDirectories(state);
         final File dataFolder = Files.createDirectories(temp.resolve("server").resolve("plugins").resolve("UltiTools"))
                 .toFile();
@@ -98,6 +105,7 @@ class SettingsChangedOnReloadTest {
         stub = UltiCloudStub.start(UltiCloudStub.Options.defaults().accessLog(temp.resolve("access.log"))
                 .acceptCredential(CREDENTIAL, SERVER_ID));
         CloudSession.setAgentEndpointOverrideForTesting(new URI("ws://127.0.0.1:" + stub.httpPort() + "/v1/agent"));
+        recordFirstSocket();
         CloudTestAccess.storeLinkedCredential("Survival", SERVER_ID);
         features = CloudFeatures.start(CloudFeatures.Bindings.forTesting());
         setField(plugin, "cloudFeatures", features);
@@ -117,6 +125,19 @@ class SettingsChangedOnReloadTest {
         Field field = UltiTools.class.getDeclaredField(name);
         field.setAccessible(true);
         field.set(target, value);
+    }
+
+    private void recordFirstSocket() {
+        var sockets = AgentConnection.realSockets(AgentConnection.CONNECT_TIMEOUT_MS, PanelConnectionLog::log);
+        CloudSession.setAgentRuntimeForTesting(null, (uri, headers, events) -> {
+            var socket = sockets.open(uri, headers, events);
+            if (firstSocket != null) {
+                return socket;
+            }
+            // Record the framework's request, not which peer won the closing handshake.
+            firstSocket = mock(AgentConnection.Handle.class, delegatesTo(socket));
+            return firstSocket;
+        }, null);
     }
 
     private void connect() throws Exception {
@@ -142,7 +163,7 @@ class SettingsChangedOnReloadTest {
         JsonObject payload = stub.gateway().received("settings.changed").get(0).getAsJsonObject("payload");
         assertThat(payload.toString()).isEqualTo("{\"powerActionsEnabled\":true}");
         assertThat(hellos()).as("only a setting changed: no new handshake").isEqualTo(1);
-        assertThat(pluginClosedNormally()).isFalse();
+        verify(firstSocket, never()).closeAttempt(anyInt(), anyString());
 
         plugin.reloadPluginsAndReport();
         Thread.sleep(1000L);
@@ -158,7 +179,7 @@ class SettingsChangedOnReloadTest {
         Thread.sleep(1000L);
         assertThat(stub.gateway().received("settings.changed")).isEmpty();
         assertThat(hellos()).as("unchanged capabilities: the connection stays").isEqualTo(1);
-        assertThat(pluginClosedNormally()).isFalse();
+        verify(firstSocket, never()).closeAttempt(anyInt(), anyString());
     }
 
     @Test
@@ -170,12 +191,9 @@ class SettingsChangedOnReloadTest {
 
         config.set(Capability.LOGS.getConfigPath(), true);
         plugin.reloadPluginsAndReport();
-        await(() -> hellos() == 2, "the second hello");
+        assertReconnected();
         assertThat(helloCapabilities(1)).contains("logs");
-        assertThat(pluginClosedNormally()).as("closed by the plugin with 1000").isTrue();
-        await(() -> CloudAuthManager.status().isConnected(), "reconnected");
-        Thread.sleep(500L);
-        assertThat(stub.gateway().received("settings.changed")).isEmpty();
+        assertThat(stub.gateway().awaitReceived("settings.changed", 1, 500L)).isEmpty();
     }
 
     @Test
@@ -187,9 +205,8 @@ class SettingsChangedOnReloadTest {
 
         config.set(Capability.PLAYER_EVENTS.getConfigPath(), false);
         plugin.reloadPluginsAndReport();
-        await(() -> hellos() == 2, "the second hello");
+        assertReconnected();
         assertThat(helloCapabilities(1)).doesNotContain("events:players", "events:commands");
-        assertThat(pluginClosedNormally()).isTrue();
         assertThat(stub.gateway().received("settings.changed")).isEmpty();
     }
 
@@ -202,12 +219,10 @@ class SettingsChangedOnReloadTest {
         config.set(Capability.LOGS.getConfigPath(), true);
         config.set(Capability.POWER_ACTIONS.getConfigPath(), true);
         plugin.reloadPluginsAndReport();
-        await(() -> hellos() == 2, "the second hello");
+        assertReconnected();
         assertThat(helloCapabilities(1)).contains("logs");
         assertThat(helloPower(1)).isTrue();
-        await(() -> CloudAuthManager.status().isConnected(), "reconnected");
-        Thread.sleep(1000L);
-        assertThat(stub.gateway().received("settings.changed")).isEmpty();
+        assertThat(stub.gateway().awaitReceived("settings.changed", 1, 1000L)).isEmpty();
         assertThat(hellos()).isEqualTo(2);
     }
 
@@ -236,14 +251,17 @@ class SettingsChangedOnReloadTest {
         return names;
     }
 
-    /** @return whether the stub saw the plugin close a connection with 1000 */
-    private boolean pluginClosedNormally() {
-        for (String line : stub.accessLog().lines()) {
-            if (line.contains("WS-CLOSED") && line.contains("code=1000 remote=true")) {
-                return true;
-            }
-        }
-        return false;
+    private void assertReconnected() throws InterruptedException {
+        var hellos = stub.gateway().awaitReceived("hello", 2, 30_000L);
+        assertThat(hellos).as("the second hello").hasSize(2);
+        verify(firstSocket).closeAttempt(1000, "capabilities changed");
+        await(() -> stub.gateway().sent("welcome").size() == 2, "the second welcome");
+        var hello = hellos.get(1);
+        var welcome = stub.gateway().sent("welcome").get(1);
+        assertThat(welcome.get("replyTo")).isEqualTo(hello.get("id"));
+        assertThat(welcome.getAsJsonObject("payload").getAsJsonArray("accepted").asList())
+                .containsExactlyInAnyOrderElementsOf(hello.getAsJsonObject("payload").getAsJsonArray("capabilities").asList());
+        await(() -> CloudAuthManager.status().isConnected(), "reconnected after the second welcome");
     }
 
     @Test
@@ -294,13 +312,11 @@ class SettingsChangedOnReloadTest {
         assertThat(PluginInitiationUtils.resumeSavedCredentialOnStartup()).isTrue();
         PluginInitiationUtils.initWebsocket();
 
-        await(() -> hellos() == 2, "the second hello");
+        assertReconnected();
         assertThat(helloCapabilities(0)).doesNotContain("logs");
         assertThat(helloCapabilities(1)).contains("logs");
-        assertThat(pluginClosedNormally()).isTrue();
-        await(() -> CloudAuthManager.status().isConnected(), "reconnected");
-        Thread.sleep(1000L);
-        assertThat(hellos()).as("the second welcome answers the current set: no further reconnect").isEqualTo(2);
+        assertThat(stub.gateway().awaitReceived("hello", 3, 1000L))
+                .as("the second welcome answers the current set: no further reconnect").hasSize(2);
     }
 
     private static void await(BooleanSupplier condition, String what) throws InterruptedException {
