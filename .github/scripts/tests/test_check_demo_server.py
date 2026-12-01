@@ -11,6 +11,7 @@ import xml.etree.ElementTree as element_tree
 
 SCRIPT = Path(__file__).resolve().parents[1] / "check_demo_server.py"
 CLASS = "org.example.ultitools.demo.DemoServerIT"
+BOOT = "org.example.ultitools.demo.BootChecklistIT"
 EULA = ("[ULTI-TEST-SERVER-001] What happened: Mojang EULA has not been "
         "explicitly accepted; skipping this class.")
 PRIVATE = "made-up-private-report-marker"
@@ -25,6 +26,8 @@ class CheckDemoServerTest(unittest.TestCase):
         self.report = target / "failsafe-reports" / f"TEST-{CLASS}.xml"
         self.report.parent.mkdir(parents=True)
         self.timing = target / "ultitools-server" / CLASS / "run-synthetic" / "results.jsonl"
+        self.boot_report = self.report.with_name(f"TEST-{BOOT}.xml")
+        self.write_boot(None, None, None)
         self.write_timing()
 
     def write_timing(self, **changes):
@@ -35,7 +38,7 @@ class CheckDemoServerTest(unittest.TestCase):
         self.timing.write_text(json.dumps(dict(type="test", status="passed", displayName=PRIVATE))
                                + "\n" + json.dumps(row) + "\n", encoding="utf-8")
 
-    def write_report(self, *outcomes, suite_class=CLASS, case_class=CLASS, reason=EULA, **counts):
+    def write_report(self, *outcomes, suite_class=CLASS, case_class=CLASS, reason=EULA, path=None, **counts):
         attributes = dict(name=suite_class, tests=len(outcomes), failures=outcomes.count("failure"),
                           errors=outcomes.count("error"), skipped=outcomes.count("skipped"))
         attributes.update(counts)
@@ -51,7 +54,10 @@ class CheckDemoServerTest(unittest.TestCase):
                 element_tree.SubElement(case, outcome, message=PRIVATE).text = PRIVATE
             element_tree.SubElement(case, "system-out").text = PRIVATE
             element_tree.SubElement(case, "system-err").text = PRIVATE
-        element_tree.ElementTree(root).write(self.report, encoding="utf-8", xml_declaration=True)
+        element_tree.ElementTree(root).write(path or self.report, encoding="utf-8", xml_declaration=True)
+
+    def write_boot(self, *outcomes):
+        self.write_report(*outcomes, suite_class=BOOT, case_class=BOOT, path=self.boot_report)
 
     def check(self, *args):
         return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], cwd=self.root,
@@ -94,6 +100,15 @@ class CheckDemoServerTest(unittest.TestCase):
 
     def test_ran_rejects_skipped_test(self):
         self.write_report(None, "skipped")
+        self.assert_rejected("ran")
+
+    def test_ran_requires_three_passing_boot_checklist_cases(self):
+        self.write_report(None)
+        for outcomes in ((None, None, "skipped"), (None, None), (None, None, "failure")):
+            with self.subTest(outcomes=outcomes):
+                self.write_boot(*outcomes)
+                self.assert_rejected("ran")
+        self.boot_report.unlink()
         self.assert_rejected("ran")
 
     def test_ran_rejects_failure_without_echoing_report(self):

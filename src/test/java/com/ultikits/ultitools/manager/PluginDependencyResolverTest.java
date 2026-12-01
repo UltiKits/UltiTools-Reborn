@@ -1171,8 +1171,9 @@ class PluginDependencyResolverTest {
                     && record.getMessage().contains("JarModuleTarget")
                     && record.getMessage().contains("JarModuleDuplicateNameA")
                     && record.getMessage().contains("JarModuleDuplicateNameB")
-                    && record.getMessage().lines().findFirst().orElseThrow().lastIndexOf("JarModuleTarget")
-                        > record.getMessage().lines().findFirst().orElseThrow().lastIndexOf("JarModuleDuplicateNameB"));
+                    && record.getMessage().lines().findFirst().orElseThrow()
+                        .contains("will resolve this name to 'JarModuleTarget' "
+                            + "(a module class literally named 'JarModuleTarget'"));
             assertTrue(warnedTheRealWinner,
                 "the alias map's FIRST loop (simple class names) always runs before any "
                     + "plugin.yml name: is considered, so 'JarModuleTarget' -- the class -- wins "

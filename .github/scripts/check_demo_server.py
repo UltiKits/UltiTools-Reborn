@@ -10,20 +10,21 @@ import xml.etree.ElementTree as element_tree
 
 CLASS = "org.example.ultitools.demo.DemoServerIT"
 TARGET = Path("examples/demo-module/target")
-REPORT = TARGET / "failsafe-reports" / f"TEST-{CLASS}.xml"
+BOOT_CLASS = "org.example.ultitools.demo.BootChecklistIT"
 RUNS = TARGET / "ultitools-server" / CLASS
 # The first line of ServerDiagnostic.EULA as used by UltiToolsServerExtension.
 EULA = ("[ULTI-TEST-SERVER-001] What happened: Mojang EULA has not been "
         "explicitly accepted; skipping this class.")
 
 
-def read_cases():
+def read_cases(class_name):
+    report = TARGET / "failsafe-reports" / f"TEST-{class_name}.xml"
     # The report is a local file that this job's Maven run has just written.
     parser = element_tree.XMLParser()  # nosemgrep
-    suite = element_tree.parse(REPORT, parser=parser).getroot()  # nosemgrep
+    suite = element_tree.parse(report, parser=parser).getroot()  # nosemgrep
     cases = suite.findall("testcase")
-    if (suite.tag != "testsuite" or suite.get("name") != CLASS
-            or any(case.get("classname") != CLASS for case in cases)):
+    if (suite.tag != "testsuite" or suite.get("name") != class_name
+            or any(case.get("classname") != class_name for case in cases)):
         raise ValueError
 
     counts = {"tests": len(cases), "failures": 0, "errors": 0, "skipped": 0}
@@ -86,7 +87,9 @@ def main(args):
     if args not in (["ran"], ["skipped"]):
         return fail("Expected ran or skipped mode.")
     try:
-        outcomes = read_cases()
+        outcomes = read_cases(CLASS)
+        if args == ["ran"] and read_cases(BOOT_CLASS) != [None, None, None]:
+            return fail("Expected three passing BootChecklistIT tests without skips.")
     except (OSError, ValueError, element_tree.ParseError, LookupError, RecursionError):
         return fail("Missing, unreadable or invalid Failsafe report.")
     if not outcomes:
