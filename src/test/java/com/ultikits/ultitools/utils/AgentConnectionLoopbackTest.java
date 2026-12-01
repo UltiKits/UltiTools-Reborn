@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -16,6 +17,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -666,6 +669,27 @@ class AgentConnectionLoopbackTest {
         await(() -> recorder.states.contains(AgentConnection.State.BACKOFF), "BACKOFF");
         await(() -> logs.stream().anyMatch(l -> l.contains("failed (HTTP 429 rate_limited)")), "the retry line");
         assertThat(recorder.count("credentialRejected")).isZero();
+    }
+
+    @Test
+    @DisplayName("the peer receives a normal Close frame with the capabilities-change reason")
+    void closeAttemptSendsNormalCloseFrame() throws Exception {
+        record PeerClose(int code, String reason, boolean remote) { }
+        var peerClose = new CompletableFuture<PeerClose>();
+        LoopbackServer server = startServer(new LoopbackServer() {
+            @Override
+            public void onClose(WebSocket conn, int code, String reason, boolean remote) {
+                peerClose.complete(new PeerClose(code, reason, remote));
+            }
+        });
+        AgentSocket socket = new AgentSocket(endpointFor(server.getPort()), Map.of(), 2000,
+                mock(AgentConnection.SocketEvents.class), this::log);
+        assertThat(socket.connectBlocking(WAIT_MS, TimeUnit.MILLISECONDS)).as("socket opened").isTrue();
+
+        socket.closeAttempt(AgentConnection.CLOSE_NORMAL, "capabilities changed");
+
+        assertThat(peerClose.get(WAIT_MS, TimeUnit.MILLISECONDS))
+                .isEqualTo(new PeerClose(1000, "capabilities changed", true));
     }
 
     @Test
