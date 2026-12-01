@@ -220,6 +220,23 @@ It also shows [both descriptor forms](https://dev.ultikits.com/guide/advanced/ex
 and [where your data and configuration files live](https://dev.ultikits.com/guide/advanced/external-plugin-api#data-and-configuration-locations):
 in your plugin's own folder, `plugins/<plugin name>/`, never in UltiTools' module directories.
 
+## Developer tooling
+
+These tools are for both module authors and external plugin developers.
+They require UltiTools-API 7.1.0: for now, use `7.1.0-SNAPSHOT` for the API and test kit and enable snapshots from [Central’s snapshot repository](https://central.sonatype.com/repository/maven-snapshots/).
+The 7.0.0 JAR in Quick start has no `META-INF/ultitools-docs/`, so `check-migration` can pass without checking any source files.
+
+- **[Test kit](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/docs/src/guide/advanced/testing.md)** (experimental): use `com.ultikits:ultitools-testkit` with `@UltiToolsTest` for startup and command tests in-process.
+  Only module tests can replace beans, override startup configuration, or inject beans into test fields.
+  To test your packaged JAR on Paper, run `@UltiToolsServerTest` as a Failsafe `*IT` with `mvn verify`; it is skipped unless you accept the Mojang EULA by setting `ULTITOOLS_ACCEPT_MOJANG_EULA=true`.
+- **[Offline documentation](src/main/agent-docs/README.md):** the Maven plugin’s `2.1.0-SNAPSHOT` is not published yet.
+  For both `docs` and `check-migration`, first run `mvn -DskipTests -Dinvoker.skip=true install` with JDK 25 in the [plugin source checkout](https://github.com/UltiKits/ultitools-maven-plugin).
+  In your project, run `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:docs` to extract the framework JAR’s reference to `target/ultitools-docs/`.
+- **Migration check ([Maven plugin](https://dev.ultikits.com/v7.1.0-SNAPSHOT/guide/advanced/maven-plugin)):** run `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:check-migration`
+  to check class and annotation references in main and test Java sources against the framework JAR’s copy of [`compatibility/migrations.json`](compatibility/migrations.json).
+  If you bind the goal in your POM, pass `-Dultitools.migration.skip=true` to skip it for one build.
+- **[Error codes](https://dev.ultikits.com/v7.1.0-SNAPSHOT/guide/reference/errors):** for a framework message such as `[ULTI-3001]`, open `target/ultitools-docs/errors/ULTI-3001.md` after running `docs` to find the cause and fix.
+
 ## For server operators
 
 1. Run **Paper 26.3 build 258 with Java 25**.
