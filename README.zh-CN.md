@@ -220,11 +220,19 @@ api-version: 700
 
 ## 开发工具
 
-模块作者和外部插件开发者都可以使用这些工具。它们需要 UltiTools-API 7.1.0：目前请将 API 和测试包的版本设为 `7.1.0-SNAPSHOT`，并为 [Central 快照仓库](https://central.sonatype.com/repository/maven-snapshots/)启用快照依赖。快速开始使用的 7.0.0 JAR 不含 `META-INF/ultitools-docs/`，因此 `check-migration` 即使通过，也没有检查任何源码。
+模块作者和外部插件开发者都可以使用这些工具。
+它们需要 UltiTools-API 7.1.0：目前请将 API 和测试包的版本设为 `7.1.0-SNAPSHOT`，并为 [Central 快照仓库](https://central.sonatype.com/repository/maven-snapshots/)启用快照依赖。
+快速开始使用的 7.0.0 JAR 不含 `META-INF/ultitools-docs/`，因此 `check-migration` 即使通过，也没有检查任何源码。
 
-- **[测试包](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/docs/src/zh/guide/advanced/testing.md)**（实验性）：使用 `com.ultikits:ultitools-testkit` 的 `@UltiToolsTest` 在进程内测试启动和命令。只有模块测试支持替换 Bean、覆盖启动配置或向测试类字段注入 Bean。要在 Paper 上测试打包后的 JAR，请将 `@UltiToolsServerTest` 测试类命名为 `*IT`，用 `mvn verify` 交给 Failsafe 运行；除非你接受 Mojang EULA 并设置 `ULTITOOLS_ACCEPT_MOJANG_EULA=true`，否则测试会跳过。
-- **[离线文档](src/main/agent-docs/README.md)**：Maven 插件的 `2.1.0-SNAPSHOT` 版尚未发布。使用 `docs` 或 `check-migration` 前，先在[插件源码目录](https://github.com/UltiKits/ultitools-maven-plugin)中用 JDK 25 运行 `mvn -DskipTests -Dinvoker.skip=true install`。然后回到自己的项目，运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:docs`，将框架 JAR 中的参考文档提取到 `target/ultitools-docs/`。
-- **迁移检查（[Maven 插件](https://dev.ultikits.com/zh/v7.1.0-SNAPSHOT/guide/advanced/maven-plugin)）**：运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:check-migration`，按框架 JAR 中随附的 [`compatibility/migrations.json`](compatibility/migrations.json) 规则表检查 Java 主源码和测试源码中的类与注解引用。如果已在 POM 中绑定此目标，可传入 `-Dultitools.migration.skip=true` 跳过本次构建的检查。
+- **[测试包](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/docs/src/zh/guide/advanced/testing.md)**（实验性）：使用 `com.ultikits:ultitools-testkit` 的 `@UltiToolsTest` 在进程内测试启动和命令。
+  只有模块测试支持替换 Bean、覆盖启动配置或向测试类字段注入 Bean。
+  要在 Paper 上测试打包后的 JAR，请将 `@UltiToolsServerTest` 测试类命名为 `*IT`，用 `mvn verify` 交给 Failsafe 运行；除非你接受 Mojang EULA 并设置 `ULTITOOLS_ACCEPT_MOJANG_EULA=true`，否则测试会跳过。
+- **[离线文档](src/main/agent-docs/README.md)**：Maven 插件的 `2.1.0-SNAPSHOT` 版尚未发布。
+  使用 `docs` 或 `check-migration` 前，先在[插件源码目录](https://github.com/UltiKits/ultitools-maven-plugin)中用 JDK 25 运行 `mvn -DskipTests -Dinvoker.skip=true install`。
+  然后回到自己的项目，运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:docs`，将框架 JAR 中的参考文档提取到 `target/ultitools-docs/`。
+- **迁移检查（[Maven 插件](https://dev.ultikits.com/zh/v7.1.0-SNAPSHOT/guide/advanced/maven-plugin)）**：运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:check-migration`，
+  按框架 JAR 中随附的 [`compatibility/migrations.json`](compatibility/migrations.json) 规则表检查 Java 主源码和测试源码中的类与注解引用。
+  如果已在 POM 中绑定此目标，可传入 `-Dultitools.migration.skip=true` 跳过本次构建的检查。
 - **[错误码](https://dev.ultikits.com/zh/v7.1.0-SNAPSHOT/guide/reference/errors)**：如果框架消息带有 `[ULTI-3001]` 这样的错误码，运行 `docs` 后打开 `target/ultitools-docs/errors/ULTI-3001.md` 即可查看原因和修复方法。
 
 ## 服务器运维
