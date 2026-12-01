@@ -6,7 +6,7 @@
 <p align="center">UltiTools-API 是一个 Paper 插件框架：可以把功能写成由 UltiTools 加载的模块，也可以让现有的 Paper 插件接入，使用它的命令、依赖注入、数据存储和消息。<br>
 <a href="#编写-ultitools-模块">编写模块</a> · <a href="#已有-paper-插件">在自己的插件中使用</a></p>
 <p align="center">
-  <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.0.0"><img src="https://img.shields.io/badge/Maven_Central-7.0.0-blue?style=flat-square" alt="Maven Central: 7.0.0"></a>
+  <a href="https://central.sonatype.com/artifact/com.ultikits/UltiTools-API/7.1.0"><img src="https://img.shields.io/badge/Maven_Central-7.1.0-blue?style=flat-square" alt="Maven Central: 7.1.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT 许可证"></a>
   <img src="https://img.shields.io/badge/Paper-26.3-blue?style=flat-square" alt="Paper 26.3">
   <img src="https://img.shields.io/badge/Java-25-orange?style=flat-square" alt="Java 25">
@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://dev.ultikits.com/zh/guide/introduction">开发文档</a> · <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> ·
   <a href="https://doc.ultikits.com/module/">模块列表</a> ·
-  <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0">下载</a>
+  <a href="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.1.0">下载</a>
 </p>
 <!-- markdownlint-enable MD033 -->
 
@@ -128,7 +128,7 @@ public class AccountService {
 
 ## 快速开始
 
-两种接入方式都面向 **UltiTools-API 7.0.0、Paper 26.3 build 258 和 Java 25**。使用 JDK 25 构建，并将编译目标设为 Java 25。
+两种接入方式都面向 **UltiTools-API 7.1.0、Paper 26.3 build 258 和 Java 25**。使用 JDK 25 构建，并将编译目标设为 Java 25。
 
 ### 添加依赖
 
@@ -144,7 +144,7 @@ public class AccountService {
 <dependencies>
     <dependency>
         <groupId>com.ultikits</groupId><artifactId>UltiTools-API</artifactId>
-        <version>7.0.0</version><scope>provided</scope>
+        <version>7.1.0</version><scope>provided</scope>
     </dependency>
     <dependency>
         <groupId>io.papermc.paper</groupId><artifactId>paper-api</artifactId>
@@ -163,7 +163,7 @@ repositories {
     maven { url = uri('https://repo.papermc.io/repository/maven-public/') }
 }
 dependencies {
-    compileOnly 'com.ultikits:UltiTools-API:7.0.0'
+    compileOnly 'com.ultikits:UltiTools-API:7.1.0'
     compileOnly 'io.papermc.paper:paper-api:26.3.build.258-stable'
 }
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
@@ -220,51 +220,48 @@ api-version: 700
 
 ## 开发工具
 
-模块作者和外部插件开发者都可以使用这些工具。
-它们需要 UltiTools-API 7.1.0：目前请将 API 和测试包的版本设为 `7.1.0-SNAPSHOT`，并为 [Central 快照仓库](https://central.sonatype.com/repository/maven-snapshots/)启用快照依赖。
-快速开始使用的 7.0.0 JAR 不含 `META-INF/ultitools-docs/`，因此 `check-migration` 即使通过，也没有检查任何源码。
+UltiTools-API 7.1.0 为模块作者和外部插件开发者提供以下工具。
 
-- **[测试包](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/docs/src/zh/guide/advanced/testing.md)**（实验性）：使用 `com.ultikits:ultitools-testkit` 的 `@UltiToolsTest` 在进程内测试启动和命令。
+- **[测试包](https://dev.ultikits.com/zh/guide/advanced/testing)**（实验性）：使用 `com.ultikits:ultitools-testkit` 的 `@UltiToolsTest` 在进程内测试启动和命令。
   只有模块测试支持替换 Bean、覆盖启动配置或向测试类字段注入 Bean。
   要在 Paper 上测试打包后的 JAR，请将 `@UltiToolsServerTest` 测试类命名为 `*IT`，用 `mvn verify` 交给 Failsafe 运行；除非你接受 Mojang EULA 并设置 `ULTITOOLS_ACCEPT_MOJANG_EULA=true`，否则测试会跳过。
-- **[离线文档](src/main/agent-docs/README.md)**：Maven 插件的 `2.1.0-SNAPSHOT` 版尚未发布。
-  使用 `docs` 或 `check-migration` 前，先在[插件源码目录](https://github.com/UltiKits/ultitools-maven-plugin)中用 JDK 25 运行 `mvn -DskipTests -Dinvoker.skip=true install`。
-  然后回到自己的项目，运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:docs`，将框架 JAR 中的参考文档提取到 `target/ultitools-docs/`。
-- **迁移检查（[Maven 插件](https://dev.ultikits.com/zh/v7.1.0-SNAPSHOT/guide/advanced/maven-plugin)）**：运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0-SNAPSHOT:check-migration`，
+- **[离线文档](src/main/agent-docs/README.md)**：在项目中运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0:docs`，将框架 JAR 中的参考文档提取到 `target/ultitools-docs/`。
+- **迁移检查（[Maven 插件](https://dev.ultikits.com/zh/guide/advanced/maven-plugin)）**：运行 `mvn com.ultikits:ultitools-maven-plugin:2.1.0:check-migration`，
   按框架 JAR 中随附的 [`compatibility/migrations.json`](compatibility/migrations.json) 规则表检查 Java 主源码和测试源码中的类与注解引用。
+  7.0.0 的框架 JAR 不含迁移规则，因此检查即使通过，也可能没有检查任何源码。
   如果已在 POM 中绑定此目标，可传入 `-Dultitools.migration.skip=true` 跳过本次构建的检查。
-- **[错误码](https://dev.ultikits.com/zh/v7.1.0-SNAPSHOT/guide/reference/errors)**：如果框架消息带有 `[ULTI-3001]` 这样的错误码，运行 `docs` 后打开 `target/ultitools-docs/errors/ULTI-3001.md` 即可查看原因和修复方法。
+- **[错误码](https://dev.ultikits.com/zh/guide/reference/errors)**：如果框架消息带有 `[ULTI-3001]` 这样的错误码，运行 `docs` 后打开 `target/ultitools-docs/errors/ULTI-3001.md` 即可查看原因和修复方法。
 
 ## 服务器运维
 
 1. 运行 **Paper 26.3 build 258 和 Java 25**。
-2. 从 [GitHub 上的 7.0.0 发布页](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.0.0)下载 `UltiTools-API-7.0.0.jar`，放入服务器的 `plugins/` 目录，然后启动服务器。
+2. 从 [GitHub 上的 7.1.0 发布页](https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.1.0)下载 `UltiTools-API-7.1.0.jar`，放入服务器的 `plugins/` 目录，然后启动服务器。
    除非运行时依赖库已缓存，否则首次启动需要联网。
-3. 若要用面向 7.0 构建的 JAR 安装模块，请先停止服务器，将 JAR 放入 `plugins/UltiTools/plugins/`，移除旧版文件，再启动服务器。
+3. 若要用兼容的 JAR 安装模块，请先停止服务器，将 JAR 放入 `plugins/UltiTools/plugins/`，移除旧版文件，再启动服务器。
 
 更换 JAR 后请完整重启。`/ul reload` 只重载框架和模块的配置及消息覆盖，不会重载 JAR。
 
 用 [`/upm` 管理模块](https://dev.ultikits.com/zh/guide/advanced/module-versioning#%E5%9C%A8%E6%9C%8D%E5%8A%A1%E5%99%A8%E4%B8%8A%E6%9B%B4%E6%96%B0%E5%92%8C%E5%8D%B8%E8%BD%BD)，将安装、更新或卸载排队到下次重启；安装或更新后的模块未能加载时，UltiTools 会回滚这次变更。
 若需要远程操作，请查阅[面板集成及其能力设置](https://dev.ultikits.com/zh/guide/advanced/panel-integration)。
 
-浏览[使用 UltiTools 开发的模块列表](https://doc.ultikits.com/module/)，并查看各模块的发布版本是否支持 7.0。
+浏览[使用 UltiTools 开发的模块列表](https://doc.ultikits.com/module/)，并查看各模块的发布版本是否支持 7.1。
 
 ## 探索 API
 
 - [配置文件](https://dev.ultikits.com/zh/guide/essentials/config-file)（仅限模块） · [消息与语言](https://dev.ultikits.com/zh/guide/essentials/messages)
 - [定时任务](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks) · [模块事件总线](https://dev.ultikits.com/zh/guide/advanced/module-eventbus)
-- [声明式 GUI](https://dev.ultikits.com/zh/guide/advanced/declarative-gui)（实验性模块功能） · [7.0.0 Javadoc](https://dev.ultikits.com/api/7.0.0/index.html)
+- [声明式 GUI](https://dev.ultikits.com/zh/guide/advanced/declarative-gui)（实验性模块功能） · [7.1.0 Javadoc](https://dev.ultikits.com/api/7.1.0/index.html)
 
 ## 兼容性与升级
 
-UltiTools 7.0.0 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这是指定版本，不是最低版本，不支持纯 Spigot。
+UltiTools 7.1.0 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这是指定版本，不是最低版本，不支持纯 Spigot。
 如果需要在不重启服务器的情况下加载新的模块 JAR，这一版本并不适合。
 
 [公开 API 政策](COMPATIBILITY.md#what-the-version-number-means)要求至少提前一个次版本，指明将被移除的 API 并发出弃用警告。
 
 要迁移 6.x 模块？请按[从 6.x 升级到 7.0](https://dev.ultikits.com/zh/guide/advanced/upgrading-to-7)的说明操作，并用新 API 重新构建。仅修改描述文件无法让 6.x JAR 兼容。
 
-另请参阅[支持矩阵](COMPATIBILITY.md#support-matrix)、[启动限制](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700)和 [7.0.0 更新说明](https://dev.ultikits.com/zh/guide/release-notes/7.0.0)。
+另请参阅[支持矩阵](COMPATIBILITY.md#support-matrix)、[启动限制](COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700)和 [7.1.0 更新说明](https://dev.ultikits.com/zh/guide/release-notes/7.1.0)。
 
 ## 社区
 
@@ -274,7 +271,7 @@ UltiTools 7.0.0 的目标环境是 **Paper 26.3 build 258 和 Java 25**；这是
 
 报告问题时，请提供框架版本、Paper 构建号和 Java 版本。
 
-要从源代码构建此版本的框架，请检出 `v7.0.0` 标签，并使用 JDK 25 运行 `mvn clean package`。框架 JAR 位于 `target/UltiTools-API-7.0.0.jar`。
+要从源代码构建此版本的框架，请检出 `v7.1.0` 标签，并使用 JDK 25 运行 `mvn clean package`。框架 JAR 位于 `target/UltiTools-API-7.1.0.jar`。
 
 ## 许可证
 

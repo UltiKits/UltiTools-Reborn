@@ -1,6 +1,6 @@
 # Compatibility and Versioning Policy
 
-This guide covers the unreleased UltiTools-API 7.0 line. For compatibility between earlier releases, see
+This guide covers the UltiTools-API 7.x line. For compatibility between earlier releases, see
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700-snapshot)
