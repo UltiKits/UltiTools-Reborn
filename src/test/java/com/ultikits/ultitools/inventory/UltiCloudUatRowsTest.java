@@ -97,7 +97,7 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.credential-rotate",
             "ultitools.cloud.player-link",
             "ultitools.cloud.player-link.redelivery-restart",
-            "ultitools.cloud.player-link.neg-ultilogin-2-0-0",
+            "ultitools.cloud.player-link.neg-pre-7-module",
             "ultitools.cloud.power",
             "ultitools.cloud.power.neg-disabled",
             "ultitools.cloud.power.neg-no-restart-script",
