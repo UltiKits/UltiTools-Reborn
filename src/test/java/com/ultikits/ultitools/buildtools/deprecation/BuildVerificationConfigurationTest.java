@@ -316,19 +316,46 @@ class BuildVerificationConfigurationTest {
                         .isEqualTo(java.util.Arrays.asList("minor", "patch"));
                 List<Map<String, Object>> ignores = (List<Map<String, Object>>) update.get("ignore");
                 if ("/testkit".equals(update.get("directory"))) {
-                    assertThat(ignores).containsExactly(Map.of(
-                            "dependency-name", "org.junit.jupiter:*", "versions", List.of(">=7")));
+                    assertThat(ignores).allSatisfy(rule -> assertThat(rule).containsOnlyKeys("dependency-name"));
+                    assertThat(ignores).extracting(rule -> rule.get("dependency-name"), rule -> rule.get("versions"))
+                            .containsExactly(
+                            tuple("io.papermc.paper:paper-api", null),
+                            tuple("org.mockbukkit.mockbukkit:mockbukkit-v26.3", null),
+                            tuple("org.junit.jupiter:*", null),
+                            tuple("org.junit.platform:*", null),
+                            tuple("org.assertj:assertj-core", null),
+                            tuple("org.xerial:sqlite-jdbc", null),
+                            tuple("org.apache.logging.log4j:log4j-core", null),
+                            tuple("commons-dbutils:commons-dbutils", null),
+                            tuple("org.java-websocket:Java-WebSocket", null),
+                            tuple("net.bytebuddy:byte-buddy", null),
+                            tuple("com.sun.mail:javax.mail", null),
+                            tuple("com.zaxxer:HikariCP", null),
+                            tuple("com.ultikits:UltiTools-API", null));
                     continue;
                 }
-                assertThat(ignores).extracting(rule -> rule.get("dependency-name"))
-                        .containsExactly("org.junit.jupiter:*", "com.mysql:mysql-connector-j", "org.xerial:sqlite-jdbc",
-                                "net.kyori:*", "org.yaml:snakeyaml", "org.apache.logging.log4j:*",
-                                "com.google.code.gson:gson", "org.sonatype.central:central-publishing-maven-plugin",
-                                "org.mockito:*", "io.papermc.paper:paper-api");
-                assertThat(ignores).extracting(rule -> rule.get("versions")).containsExactly(
-                        java.util.Collections.singletonList(">=7"), null, null,
-                        null, null, null, null, null,
-                        java.util.Collections.singletonList(">=6"), null);
+                assertThat(ignores).extracting(rule -> rule.get("dependency-name"), rule -> rule.get("versions"))
+                        .containsExactly(
+                        tuple("com.mysql:mysql-connector-j", null),
+                        tuple("net.kyori:*", null),
+                        tuple("org.yaml:snakeyaml", null),
+                        tuple("com.google.code.gson:gson", null),
+                        tuple("org.apache.maven.resolver:*", null),
+                        tuple("com.networknt:json-schema-validator", List.of(">=3")),
+                        tuple("org.sonatype.central:central-publishing-maven-plugin", null),
+                        tuple("org.mockito:*", List.of(">=6")),
+                        tuple("org.apache.logging.log4j:log4j-api", null),
+                        tuple("io.papermc.paper:paper-api", null),
+                        tuple("org.mockbukkit.mockbukkit:mockbukkit-v26.3", null),
+                        tuple("org.junit.jupiter:*", null),
+                        tuple("org.assertj:assertj-core", null),
+                        tuple("org.xerial:sqlite-jdbc", null),
+                        tuple("org.apache.logging.log4j:log4j-core", null),
+                        tuple("commons-dbutils:commons-dbutils", null),
+                        tuple("org.java-websocket:Java-WebSocket", null),
+                        tuple("net.bytebuddy:byte-buddy", null),
+                        tuple("com.sun.mail:javax.mail", null),
+                        tuple("com.zaxxer:HikariCP", null));
             } else {
                 assertThat(update).doesNotContainKey("open-pull-requests-limit");
             }
