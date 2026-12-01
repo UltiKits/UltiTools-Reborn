@@ -277,6 +277,10 @@ class UltiCloudUatRowsTest {
     private static final Pattern COMPLETION_FIXTURE =
             Pattern.compile("\"type\":\"player\\.link\\.completed\",\"fixture\":\"([a-z-]+)\"");
     private static final Pattern LINK_COMMAND = Pattern.compile("`uatlink ([a-z]+) <");
+    private static final Pattern CREATED_SEND =
+            Pattern.compile("\"type\":\"player\\.link\\.created\"(?:,\"fixture\":\"([a-z-]+)\")?");
+    private static final Path CREATED_FIXTURES = ROOT.resolve(
+            "src/test/resources/ulticloud-contract/v2/2.2.0/fixtures/agent/player.link.created/valid");
 
     @Test
     void stubPlayerLinkRowsSendOnlyCompletionsWhoseProofWasOfferedAndAccepted() throws IOException {
@@ -300,6 +304,24 @@ class UltiCloudUatRowsTest {
                 continue;
             }
             String steps = found.get(0).cells.get(2);
+            // Without a fixture key the stub starts from the first valid fixture by name, an error payload whose
+            // `code` the row's keys do not replace, so the frame fails its schema; `url` is the success fixture.
+            Matcher created = CREATED_SEND.matcher(steps);
+            int createdSends = 0;
+            while (created.find()) {
+                createdSends++;
+                String name = created.group(1);
+                if (name == null) {
+                    problems.add(id + ": a player.link.created send names no fixture; it must name \"fixture\":\"url\"");
+                } else if (!"url".equals(name)) {
+                    problems.add(id + ": a player.link.created send names fixture " + name + ", not url");
+                } else if (!Files.isRegularFile(CREATED_FIXTURES.resolve(name + ".json"))) {
+                    problems.add(id + ": no vendored fixture player.link.created/valid/" + name + ".json");
+                }
+            }
+            if (createdSends == 0) {
+                problems.add(id + ": no player.link.created send in Steps");
+            }
             Set<String> completionProofs = new TreeSet<>();
             Matcher proof = COMPLETION_PROOF.matcher(steps);
             while (proof.find()) {
