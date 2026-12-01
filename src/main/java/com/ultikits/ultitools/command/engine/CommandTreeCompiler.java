@@ -169,8 +169,9 @@ final class CommandTreeCompiler {
                 if (sibling.argument != null && (!sibling.name.equals(name)
                         || !sibling.argument.signature().equals(argument.signature()))) {
                     throw invalid(ErrorCode.COMMAND_MAPPING_NODE_CONFLICT, owner, method, format,
-                            "competing parameter '" + name + "' with '" + sibling.name
-                                    + "' in " + sibling.firstMethod.getName());
+                            "competing parameter " + parameterDescription(name, argument, sibling.name.equals(name))
+                                    + " with " + parameterDescription(sibling.name, sibling.argument, sibling.name.equals(name))
+                                    + " in " + sibling.firstMethod.getName());
                 }
             }
         }
@@ -186,6 +187,11 @@ final class CommandTreeCompiler {
         Spec result = new Spec(name, argument, method);
         parent.children.put(name, result);
         return result;
+    }
+
+    private static String parameterDescription(String name, ArgumentMapping argument, boolean includeType) {
+        return "'" + name + "'" + (includeType ? " (" + argument.javaType().getTypeName()
+                + (argument.greedy() ? ", greedy" : "") + ")" : "");
     }
 
     private static Map<String, Parameter> parameters(Method method) {

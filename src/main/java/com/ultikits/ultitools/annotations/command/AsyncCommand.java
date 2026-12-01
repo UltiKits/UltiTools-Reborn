@@ -56,8 +56,8 @@ public @interface AsyncCommand {
 
     /**
      * Custom message key in {@code "<namespace>:<path>"} form, for example {@code "my-module:busy"}.
-     * The module catalogue supplies its colors. Invalid syntax logs one warning per executor and
-     * value and uses the framework's default processing message.
+     * The module catalogue supplies its colors. Invalid syntax logs one warning per method and invalid
+     * value on each executor and uses the framework's default processing message.
      *
      * @return the namespaced message key, or empty for the default message
      */

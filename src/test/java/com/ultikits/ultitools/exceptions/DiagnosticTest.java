@@ -64,7 +64,7 @@ class DiagnosticTest {
 
         Diagnostic diagnostic = Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize daily-report.jar", outer);
         assertThat(diagnostic.whatHappened()).isEqualTo("Cannot initialize daily-report.jar: " + cause.getMessage());
-        ModuleDiagnosticAssertions.assertDiagnostic(diagnostic.render(), ErrorCode.PLUGIN_LOAD_FAILED,
+        DiagnosticAssertions.assertDiagnostic(diagnostic.render(), ErrorCode.PLUGIN_LOAD_FAILED,
                 "daily-report.jar", cause.getMessage());
     }
 

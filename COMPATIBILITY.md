@@ -483,7 +483,7 @@ them; plain parser details are passed through literally.
 Text-backed failure returns **null** from `getErrorMessage()`; consumers must check `getErrorText()`
 first. The existing String factories remain supported and custom String messages are sent unchanged.
 `@AsyncCommand.processingMessageKey` now takes `<namespace>:<path>`; its colour comes from that
-catalogue. An invalid value warns once per executor/value and uses `ultitools:command.async.processing`.
+catalogue. An invalid value warns once per method and value on each executor (as of 7.1.0) and uses `ultitools:command.async.processing`.
 
 `@RunAsync` and `@AsyncCommand` command bodies remain **framework-owned**, not module-owned.
 They use `Scheduler.async().run`; synchronous bodies run inline on the global tick thread, or
@@ -514,7 +514,7 @@ has its own retirement rules. Cooldown seconds remain plain integers without loc
 仍归模块所有，两个固定英文解析错误不翻译。校验失败先读取 `getErrorText()`；由 Text 构造的
 失败其 `getErrorMessage()` 为 null，旧 String 工厂及自定义字符串回复继续原样支持。
 `processingMessageKey` 改用带命名空间的 `<namespace>:<path>`，颜色由模块目录决定；非法值
-每个执行器／值只警告一次，回退默认“处理中...”键。
+自 7.1.0 起，每个执行器按方法和非法值的组合只警告一次，回退默认“处理中...”键。
 
 异步命令体仍归框架调度器所有，同步命令已在 global tick 线程时立即执行，否则交给 global；
 只有超时提示跟随玩家实体，其他发送者走 global。命令按时结束会取消看门狗，超时只停止等待、
