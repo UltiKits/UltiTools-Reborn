@@ -26,23 +26,6 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 @ExtendWith(NoticeTest.EnglishBootZone.class)
 @UltiToolsTest(DemoModule.class)
 class NoticeTest {
-    // With the default language set to auto, the initial comments depend on the server time zone.
-    // Set it before the isolated mock server boots, not after it has already written the file.
-    static final class EnglishBootZone implements BeforeAllCallback, AfterAllCallback {
-        private TimeZone original;
-
-        @Override
-        public void beforeAll(ExtensionContext context) {
-            original = TimeZone.getDefault();
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
-        }
-
-        @Override
-        public void afterAll(ExtensionContext context) {
-            TimeZone.setDefault(original);
-        }
-    }
-
     private static final String FRESH = """
             reminder:
               # Seconds between reminders
@@ -62,6 +45,23 @@ class NoticeTest {
 
     @Autowired
     private DemoModule module;
+
+    // With the default language set to auto, the initial comments depend on the server time zone.
+    // Set it before the isolated mock server boots, not after it has already written the file.
+    static final class EnglishBootZone implements BeforeAllCallback, AfterAllCallback {
+        private TimeZone original;
+
+        @Override
+        public void beforeAll(ExtensionContext context) {
+            original = TimeZone.getDefault();
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        }
+
+        @Override
+        public void afterAll(ExtensionContext context) {
+            TimeZone.setDefault(original);
+        }
+    }
 
     private Path file() {
         return Path.of(module.getResourceFolderPath(), "config", "notice.yml");
