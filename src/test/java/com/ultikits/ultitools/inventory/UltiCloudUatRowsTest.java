@@ -13,8 +13,10 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -259,6 +261,108 @@ class UltiCloudUatRowsTest {
         String feature = rows(FEATURES).get("ultitools.cloud.command").get(0).cells.get(1);
         assertThat(feature).contains("direct", "indirect", "command output");
         assertThat(feature).doesNotContain("always refused with `command_blocked`");
+    }
+
+    /**
+     * The UatLinkReceipts fixture's link commands and the one proof each offers, as handover item 7 describes them.
+     * The gateway accepts only proofs the request offered, and delivers only completions whose proof it accepted
+     * ({@code player.link.create} and {@code player.link.created} in the vendored contract's PROTOCOL.md).
+     */
+    static final Map<String, String> FIXTURE_LINK_COMMANDS = Map.of(
+            "create", "web_registration",
+            "createlinked", "linked_web_account");
+
+    private static final Pattern ACCEPTED_PROOFS = Pattern.compile("\"acceptedProofs\":\\[([^\\]]*)\\]");
+    private static final Pattern COMPLETION_PROOF = Pattern.compile("\"proof\":\"([a-z_]+)\"");
+    private static final Pattern COMPLETION_FIXTURE =
+            Pattern.compile("\"type\":\"player\\.link\\.completed\",\"fixture\":\"([a-z-]+)\"");
+    private static final Pattern LINK_COMMAND = Pattern.compile("`uatlink ([a-z]+) <");
+
+    @Test
+    void stubPlayerLinkRowsSendOnlyCompletionsWhoseProofWasOfferedAndAccepted() throws IOException {
+        String text = read(CHECKLIST);
+        Map<String, List<Row>> checklist = rows(CHECKLIST);
+        List<String> problems = new ArrayList<>();
+        FIXTURE_LINK_COMMANDS.forEach((command, proof) -> {
+            Matcher described = Pattern.compile("`uatlink " + command + " <uuid> <name>`\\s+requests a link with "
+                    + "`GameAuth\\.none\\(\\)` and only `" + proof.toUpperCase(Locale.ROOT) + "` offered")
+                    .matcher(text);
+            if (!described.find()) {
+                problems.add("handover item 7 does not say that `uatlink " + command + " <uuid> <name>` offers only "
+                        + proof.toUpperCase(Locale.ROOT));
+            }
+        });
+        for (String id : List.of("ultitools.cloud.player-link.redelivery-restart",
+                "ultitools.cloud.player-link.redelivery-after-close")) {
+            List<Row> found = checklist.get(id);
+            if (found == null || found.size() != 1 || found.get(0).cells.size() < 3) {
+                problems.add(id + ": expected exactly one checklist row");
+                continue;
+            }
+            String steps = found.get(0).cells.get(2);
+            Set<String> completionProofs = new TreeSet<>();
+            Matcher proof = COMPLETION_PROOF.matcher(steps);
+            while (proof.find()) {
+                completionProofs.add(proof.group(1));
+            }
+            Matcher fixture = COMPLETION_FIXTURE.matcher(steps);
+            while (fixture.find()) {
+                String fixtureProof = fixture.group(1).replace('-', '_');
+                if (!completionProofs.contains(fixtureProof) || completionProofs.size() != 1) {
+                    problems.add(id + ": completion fixture " + fixture.group(1) + " does not match the proofs "
+                            + completionProofs);
+                }
+            }
+            if (completionProofs.isEmpty()) {
+                problems.add(id + ": no completion proof in Steps");
+            }
+            List<List<String>> acceptedLists = new ArrayList<>();
+            Matcher accepted = ACCEPTED_PROOFS.matcher(steps);
+            while (accepted.find()) {
+                List<String> list = new ArrayList<>();
+                for (String item : accepted.group(1).split(",")) {
+                    list.add(item.trim().replace("\"", ""));
+                }
+                acceptedLists.add(list);
+            }
+            if (acceptedLists.isEmpty()) {
+                problems.add(id + ": no player.link.created reply with acceptedProofs in Steps");
+            }
+            Set<String> commands = new TreeSet<>();
+            Matcher command = LINK_COMMAND.matcher(steps);
+            while (command.find()) {
+                commands.add(command.group(1));
+            }
+            if (commands.isEmpty()) {
+                problems.add(id + ": no fixture link command in Steps");
+            }
+            for (String completion : completionProofs) {
+                for (List<String> list : acceptedLists) {
+                    if (!list.contains(completion)) {
+                        problems.add(id + ": completion proof " + completion + " is not among the stub reply's "
+                                + "acceptedProofs " + list);
+                    }
+                }
+                for (String used : commands) {
+                    String offered = FIXTURE_LINK_COMMANDS.get(used);
+                    if (!completion.equals(offered)) {
+                        problems.add(id + ": completion proof " + completion + " is not offered by `uatlink " + used
+                                + "`, which offers " + offered);
+                    }
+                }
+            }
+            for (List<String> list : acceptedLists) {
+                for (String used : commands) {
+                    String offered = FIXTURE_LINK_COMMANDS.get(used);
+                    if (!list.stream().allMatch(item -> item.equals(offered))) {
+                        problems.add(id + ": acceptedProofs " + list + " name a proof `uatlink " + used
+                                + "` does not offer (" + offered + ")");
+                    }
+                }
+            }
+        }
+        assertThat(problems).as("player-link stub rows: request, created reply and completion proof agree")
+                .isEmpty();
     }
 
     @Test
