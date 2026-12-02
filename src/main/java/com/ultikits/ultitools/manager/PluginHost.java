@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.annotations.ContextEntry;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.annotations.ModuleEventHandler;
@@ -36,7 +37,6 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     Class<?> sourceType();
     ClassLoader classLoader();
     Object ownerToken();
-    Object pluginBean();
     String[] scanPackages();
     Class<?>[] additionalEntities();
 
@@ -45,30 +45,52 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     /** Bind only the host's own class chain and its Plugin or UltiToolsPlugin API, not incidental interfaces. */
     void bindSelf(SimpleContainer context);
 
-    default void bindHostServices(SimpleContainer context, RegistrationLedger ledger) {}
-    default void prepare(RegistrationLedger lifetime) {}
+    default void bindHostServices(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger) {
+        // External plugins use the services of their Bukkit host.
+    }
+    default void prepare(RegistrationLedger lifetime) {
+        // Only modules can replace an already loaded copy.
+    }
     DataScope createDataScope(PluginCodeSource source);
     void attachDataScope(DataScope scope, RegistrationLedger lifetime);
     Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
             RegistrationLedger lifetime);
-    default void beforeScan(SimpleContainer context) {}
+    default void beforeScan(SimpleContainer context) {
+        // Only modules expose constructor-bound configuration to the scan.
+    }
     void scan(SimpleContainer context, PluginCodeSource source);
-    default void afterScan(SimpleContainer context, RegistrationLedger ledger) {}
-    default void afterRefresh(SimpleContainer context, RegistrationLedger lifetime) {}
+    default void afterScan(SimpleContainer context, RegistrationLedger ledger) {
+        // External plugins already own their Bukkit instance and lifecycle.
+    }
+    void afterRefresh(SimpleContainer context, RegistrationLedger lifetime);
     void validateConfig(SimpleContainer context);
-    default boolean activate(RegistrationLedger ledger) throws IOException { return true; }
+    default boolean activate() throws IOException { return true; }
+    default void recordActivationCleanup(RegistrationLedger services, RegistrationLedger afterResources,
+            RegistrationLedger lifetime) {
+        // The framework does not run the Bukkit plugin's disable lifecycle.
+    }
+    default void completeActivation(RegistrationLedger lifetime) {
+        // Only modules hand over registrations from an earlier copy.
+    }
     void registerScheduled(TaskManager tasks, Object bean);
-    default void recordScheduledCleanup(TaskManager tasks, RegistrationLedger ledger) {}
+    default void recordScheduledCleanup(TaskManager tasks, RegistrationLedger ledger) {
+        // Module task cleanup is recorded together with its injected scheduler.
+    }
     void registerEventHandler(EventBus events, Class<? extends ModuleEvent> eventType,
             ModuleEventHandler annotation, Method method, Object bean);
-    void releaseEventHandlers(EventBus events);
     boolean autoRegisterCommands();
     boolean autoRegisterListeners();
     void registerCommands(CommandManager commands, RegistrationLedger ledger);
     void registerListeners(ListenerManager listeners, RegistrationLedger ledger);
-    default void reportResourceRegistration() {}
-    default void publishRegistration(RegistrationLedger ledger) {}
-    default void reportAttachment() {}
+    default void reportResourceRegistration() {
+        // The external host reports a successful connection at the end of attachment.
+    }
+    default void publishRegistration(Runnable releaseExternalCompleters, RegistrationLedger ledger) {
+        // Modules are listed as soon as their activation succeeds.
+    }
+    default void reportAttachment() {
+        // The module host keeps its resource-registration log message.
+    }
 }
 
 @ApiStatus.Internal
@@ -95,7 +117,6 @@ final class ModuleHost implements PluginHost {
     @Override public String version() { return plugin.getVersion(); }
     @Override public File dataFolder() { return UltiTools.getInstance().getDataFolder(); }
     @Override public Object ownerToken() { return plugin; }
-    @Override public Object pluginBean() { return plugin; }
     @Override public String[] scanPackages() { return manager.getPluginScanPackages(sourceType); }
 
     @Override
@@ -117,8 +138,8 @@ final class ModuleHost implements PluginHost {
     }
 
     @Override
-    public void bindHostServices(SimpleContainer context, RegistrationLedger ledger) {
-        manager.bindModuleServices(plugin, context, ledger);
+    public void bindHostServices(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger) {
+        manager.bindModuleServices(plugin, context, services);
         ledger.push(() -> ConditionalRegistrationEvaluator.clear(plugin));
         ledger.push(() -> PluginManager.releasePlayerLinkHandler(plugin));
     }
@@ -138,8 +159,8 @@ final class ModuleHost implements PluginHost {
     @Override
     public Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
             RegistrationLedger lifetime) {
-        plugin.publishMessageCatalogue();
         lifetime.push(plugin::rollbackMessagePublication);
+        plugin.publishMessageCatalogue();
         return null;
     }
 
@@ -192,15 +213,32 @@ final class ModuleHost implements PluginHost {
     @Override public void validateConfig(SimpleContainer context) { PluginManager.validateConfigBindings(plugin, context); }
 
     @Override
-    public boolean activate(RegistrationLedger ledger) throws IOException {
-        if (!HostRegistrationScope.call(this, ledger, plugin::registerSelf)) {
-            return false;
-        }
-        ledger.push(plugin::unregisterSelf);
+    public boolean activate() throws IOException {
+        return plugin.registerSelf();
+    }
+
+    @Override
+    public void recordActivationCleanup(RegistrationLedger services, RegistrationLedger afterResources,
+            RegistrationLedger lifetime) {
+        services.push(() -> {
+            if (plugin.getContext() != null) {
+                CommandRuntime.awaitAsyncCommands(plugin.getContext().getSingletonValues());
+            }
+        });
+        afterResources.push(plugin::unregisterSelf);
+        lifetime.push(() -> {
+            ConfigManager configs = UltiTools.getInstance().getConfigManager();
+            if (configs != null) {
+                configs.saveForShutdown(plugin);
+            }
+        });
+    }
+
+    @Override
+    public void completeActivation(RegistrationLedger lifetime) {
         manager.discardSupersededRegistrations(plugin);
         manager.unregisterSupersededVersions(plugin);
-        manager.listModule(plugin, ledger);
-        return true;
+        manager.listModule(plugin, lifetime);
     }
 
     @Override public void registerScheduled(TaskManager tasks, Object bean) { tasks.registerScheduledMethods(plugin, bean); }
@@ -209,11 +247,6 @@ final class ModuleHost implements PluginHost {
     public void registerEventHandler(EventBus events, Class<? extends ModuleEvent> type,
             ModuleEventHandler annotation, Method method, Object bean) {
         events.register(type, annotation.priority(), annotation.ignoreCancelled(), name(), plugin, method, bean);
-    }
-
-    @Override
-    public void releaseEventHandlers(EventBus events) {
-        events.unregisterByOwnerInstance(plugin);
     }
 
     @Override
@@ -252,7 +285,6 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     @Override public Class<?> sourceType() { return adapter.getJavaPlugin().getClass(); }
     @Override public ClassLoader classLoader() { return adapter.getPluginClassLoader(); }
     @Override public Object ownerToken() { return adapter; }
-    @Override public Object pluginBean() { return adapter.getJavaPlugin(); }
     @Override public String[] scanPackages() { return new String[]{adapter.getScanPackage()}; }
 
     @Override
@@ -315,11 +347,6 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
         events.register(type, annotation.priority(), annotation.ignoreCancelled(), name(), method, bean);
     }
 
-    @Override
-    public void releaseEventHandlers(EventBus events) {
-        events.unregisterByOwnerToken(ownerToken());
-    }
-
     @Override public boolean autoRegisterCommands() { return true; }
     @Override public boolean autoRegisterListeners() { return true; }
     @Override public void registerCommands(CommandManager commands, RegistrationLedger ledger) {
@@ -333,7 +360,9 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     }
 
     @Override
-    public void publishRegistration(RegistrationLedger ledger) { manager.listExternal(adapter, ledger); }
+    public void publishRegistration(Runnable releaseExternalCompleters, RegistrationLedger ledger) {
+        manager.listExternal(adapter, releaseExternalCompleters, ledger);
+    }
 
     @Override
     public void reportAttachment() {

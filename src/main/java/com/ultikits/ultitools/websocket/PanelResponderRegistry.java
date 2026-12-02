@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.websocket;
 
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -17,6 +18,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.logging.Logger;
 
@@ -29,7 +31,6 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.manager.PluginManager;
-import com.ultikits.ultitools.manager.HostRegistrationScope;
 import com.ultikits.ultitools.utils.ModuleIds;
 import com.ultikits.ultitools.utils.PluginInitiationUtils;
 
@@ -344,15 +345,28 @@ public class PanelResponderRegistry {
         if (PluginInitiationUtils.isFrameworkOwnedType(messageType)) {
             throw PluginModuleException.responderTypeOwnedByFramework(messageType);
         }
-        Object recordedOwner = ownerInstance != null ? ownerInstance : currentRegistrationOwner();
+        if (PluginManager.recordScopedRegistration(MethodHandles.lookup(), (owner, token) -> {
+            var entry = addResponder(messageType, responder, ownerModule, ownerInstance != null ? ownerInstance : token);
+            return () -> responders.remove(messageType, entry);
+        }, null)) {
+            return;
+        }
+        Object recordedOwner = ownerInstance != null ? ownerInstance : registrationScopeOwner.get();
         if (recordedOwner == null) {
             recordedOwner = listedCopyNamed(ownerModule);
         }
-        ResponderEntry entry = new ResponderEntry(responder, ownerModule, recordedOwner);
+        addResponder(messageType, responder, ownerModule, recordedOwner);
+    }
+
+    private ResponderEntry addResponder(String messageType,
+            Function<JsonObject, ? extends CompletableFuture<? extends JsonElement>> responder,
+            String ownerModule, Object recordedOwner) {
+        var entry = new ResponderEntry(responder, ownerModule, recordedOwner);
         ResponderEntry existing = responders.putIfAbsent(messageType, entry);
         if (existing != null) {
             throw PluginModuleException.responderTypeAlreadyOwned(messageType, existing.ownerModule);
         }
+        return entry;
     }
 
     /**
@@ -393,15 +407,25 @@ public class PanelResponderRegistry {
      * @since 6.3.0
      */
     public void unregisterByOwnerInstance(UltiToolsPlugin ownerInstance) {
-        unregisterByOwnerToken(ownerInstance);
-    }
-
-    @ApiStatus.Internal
-    public void unregisterByOwnerToken(Object ownerInstance) {
         if (ownerInstance == null) {
             return;
         }
+        removeRespondersByOwner(ownerInstance);
+    }
+
+    private void removeRespondersByOwner(Object ownerInstance) {
         responders.values().removeIf(entry -> entry.ownerInstance == ownerInstance);
+    }
+
+    private Object captureRegistrationOwner() {
+        var owner = new AtomicReference<>();
+        if (PluginManager.recordScopedRegistration(MethodHandles.lookup(), (name, token) -> {
+            owner.set(token);
+            return () -> removeRespondersByOwner(token);
+        }, null)) {
+            return owner.get();
+        }
+        return registrationScopeOwner.get();
     }
 
     /**
@@ -484,11 +508,6 @@ public class PanelResponderRegistry {
      */
     public void endRegistrationScope() {
         registrationScopeOwner.remove();
-    }
-
-    private Object currentRegistrationOwner() {
-        var scope = HostRegistrationScope.current();
-        return scope == null ? registrationScopeOwner.get() : scope.token();
     }
 
     /**
@@ -837,7 +856,7 @@ public class PanelResponderRegistry {
             this.outcome = outcome;
             this.workEnded = workEnded;
             this.admittingLoader = Thread.currentThread().getContextClassLoader();
-            this.admittingScope = currentRegistrationOwner();
+            this.admittingScope = captureRegistrationOwner();
         }
 
         @Override

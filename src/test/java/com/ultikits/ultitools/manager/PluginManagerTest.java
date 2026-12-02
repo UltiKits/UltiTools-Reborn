@@ -1015,7 +1015,7 @@ class PluginManagerTest {
             UltiToolsPlugin newer = modules("Dup", "com.example.Dup", "2.0.0", CURRENT_API_VERSION);
             when(newer.isNewerVersionThan(older)).thenReturn(true);
             when(newer.registerSelf()).thenReturn(false);
-            var refusedContext = org.mockito.ArgumentCaptor.forClass(SimpleContainer.class);
+            var refusedContext = ArgumentCaptor.forClass(SimpleContainer.class);
             doAnswer(call -> {
                 call.<SimpleContainer>getArgument(0).registerSingleton("rollbackProbe", new Object());
                 return null;

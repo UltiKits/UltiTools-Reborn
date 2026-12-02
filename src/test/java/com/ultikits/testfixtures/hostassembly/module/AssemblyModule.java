@@ -14,20 +14,35 @@ import java.util.List;
 @UltiToolsModule(additionalEntities = UnwindOwnedEntity.class)
 @EnableAutoRegister
 public class AssemblyModule extends UltiToolsPlugin {
+    private static AssemblyModule instance;
     public Runnable activate = () -> {};
+    public Runnable deactivate = () -> {};
     public Runnable configure = () -> {};
     public Runnable beforeConfigure = () -> {};
     public Object product = new Object();
 
     public AssemblyModule(Path folder) {
-        super("AssemblyModule", "1.0.0", List.of(), List.of(), 0,
+        this(folder, "1.0.0");
+    }
+
+    public AssemblyModule(Path folder, String version) {
+        super("AssemblyModule", version, List.of(), List.of(), 0,
                 AssemblyModule.class.getName(), folder.toString());
+    }
+
+    public static AssemblyModule current() {
+        return instance;
     }
 
     @Override
     public boolean registerSelf() {
         activate.run();
         return true;
+    }
+
+    @Override
+    protected void onUnregister() {
+        deactivate.run();
     }
 
     @Configuration

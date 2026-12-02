@@ -25,7 +25,10 @@ final class HostAssembly {
     private final PluginHost host;
     private final SimpleContainer context;
     private final RegistrationLedger ledger = new RegistrationLedger();
+    private final RegistrationLedger moduleServices = new RegistrationLedger();
+    private final RegistrationLedger afterResources = new RegistrationLedger();
     private final RegistrationLedger lifetime = new RegistrationLedger();
+    private final HostRegistrationScope registrationScope;
     private final Consumer<Step> checkpoint;
     private Runnable writeMessageReferences;
     private boolean assembled;
@@ -38,8 +41,9 @@ final class HostAssembly {
         this.host = host;
         this.context = context;
         this.checkpoint = checkpoint;
+        this.registrationScope = new HostRegistrationScope(host, ledger);
         if (context != null) {
-            ledger.push(context::close);
+            afterResources.push(context::close);
         }
     }
 
@@ -48,9 +52,9 @@ final class HostAssembly {
         lifetime.push(() -> PluginManager.releaseConfigEntities(module.plugin()));
         lifetime.push(() -> host.manager().restoreSupersededRegistrations(module.plugin()));
         lifetime.push(module.plugin()::rollbackMessagePublication);
-        host.manager().recordModuleServices(module.plugin(), ledger);
+        host.manager().recordModuleServices(module.plugin(), moduleServices);
         ledger.push(() -> PluginManager.releasePlayerLinkHandler(module.plugin()));
-        recordScopedRegistrations();
+        recordLegacyModuleRegistrations(module);
     }
 
     boolean attach() {
@@ -69,12 +73,11 @@ final class HostAssembly {
             context.setParent(parent);
             context.setClassLoader(host.classLoader());
             context.setDisplayName(host.name());
-            context.setPluginHostBean(host.pluginBean());
             context.registerShutdownHook();
             checkpoint.accept(Step.CONTAINER);
             host.bindSelf(context);
             checkpoint.accept(Step.SELF_BINDINGS);
-            host.bindHostServices(context, ledger);
+            host.bindHostServices(context, moduleServices, ledger);
             checkpoint.accept(Step.HOST_SERVICES);
             var source = host.codeSource();
             var scope = host.createDataScope(source);
@@ -86,8 +89,7 @@ final class HostAssembly {
             checkpoint.accept(Step.MESSAGES);
             PluginManager.wireAop(context, scope);
             checkpoint.accept(Step.AOP);
-            recordScopedRegistrations();
-            HostRegistrationScope.call(host, ledger, () -> {
+            registrationScope.call(() -> {
                 checkpoint.accept(Step.REGISTRATION_SCOPE);
                 host.beforeScan(context);
                 checkpoint.accept(Step.BEFORE_SCAN);
@@ -114,23 +116,23 @@ final class HostAssembly {
         }
     }
 
-    void recordScopedRegistrations() {
+    private void recordLegacyModuleRegistrations(ModuleHost module) {
         var framework = UltiTools.getInstance();
         var events = framework.getEventBus();
         var responders = framework.getPanelResponderRegistry();
-        ledger.push(() -> TabCompletionManager.getInstance().unregisterByOwnerToken(host.ownerToken()));
+        ledger.push(() -> TabCompletionManager.getInstance().unregisterByOwnerInstance(module.plugin()));
         if (events != null) {
-            ledger.push(() -> host.releaseEventHandlers(events));
+            ledger.push(() -> events.unregisterByOwnerInstance(module.plugin()));
         }
         if (responders != null) {
-            ledger.push(() -> responders.unregisterByOwnerToken(host.ownerToken()));
+            ledger.push(() -> responders.unregisterByOwnerInstance(module.plugin()));
         }
     }
 
     @SneakyThrows
     boolean activate() {
         try {
-            if (!host.activate(ledger)) {
+            if (!registrationScope.call(host::activate)) {
                 var refusal = new IllegalStateException("registerSelf() returned false");
                 unwind(refusal);
                 if (refusal.getSuppressed().length != 0) {
@@ -138,10 +140,15 @@ final class HostAssembly {
                 }
                 return false;
             }
+            host.recordActivationCleanup(moduleServices, afterResources, lifetime);
+            host.completeActivation(lifetime);
             checkpoint.accept(Step.ACTIVATE);
-            registerResources();
-            registerBukkit();
-            host.publishRegistration(ledger);
+            registrationScope.call(() -> {
+                registerResources();
+                registerBukkit();
+                return null;
+            });
+            host.publishRegistration(registrationScope.releaseExternalCompleters(), ledger);
             checkpoint.accept(Step.PUBLISH);
             if (writeMessageReferences != null) {
                 writeMessageReferences.run();
@@ -177,7 +184,7 @@ final class HostAssembly {
         checkpoint.accept(Step.CACHES);
         EventBus events = UltiTools.getInstance().getEventBus();
         if (events != null) {
-            HostRegistrationScope.call(host, ledger, () -> {
+            registrationScope.call(() -> {
                 for (Object bean : beans) {
                     registerModuleEventHandlers(events, bean);
                 }
@@ -219,7 +226,9 @@ final class HostAssembly {
 
     /** Release registrations, then destroy beans while their data and messages are still available. */
     private void unwind(Throwable failure) {
+        moduleServices.unwind(failure);
         ledger.unwind(failure);
+        afterResources.unwind(failure);
         lifetime.unwind(failure);
     }
 }

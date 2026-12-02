@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands.tabcomplete;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
@@ -12,10 +13,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
-import com.ultikits.ultitools.manager.HostRegistrationScope;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.command.CmdParam;
+import com.ultikits.ultitools.manager.PluginManager;
 
 /**
  * Central manager for tab completion functionality.
@@ -154,14 +155,14 @@ public class TabCompletionManager {
         if (key == null || completer == null) {
             throw new IllegalArgumentException("Key and completer must not be null");
         }
-        var scope = HostRegistrationScope.current();
-        var registration = scope == null
-                ? new Registration(completer, currentOwner.get(), currentOwnerInstance.get())
-                : new Registration(completer, scope.name(), scope.token());
-        var previous = completers.put(key, registration);
-        if (scope != null) {
-            scope.onRollback(() -> completers.computeIfPresent(key,
-                    (registeredKey, current) -> current == registration ? previous : current));
+        boolean scoped = PluginManager.recordScopedRegistration(MethodHandles.lookup(), (owner, token) -> {
+            var registration = new Registration(completer, owner, token);
+            var previous = completers.put(key, registration);
+            return () -> completers.computeIfPresent(key,
+                    (registeredKey, current) -> current == registration ? previous : current);
+        }, this::unregisterByOwnerToken);
+        if (!scoped) {
+            completers.put(key, new Registration(completer, currentOwner.get(), currentOwnerInstance.get()));
         }
     }
 
@@ -290,8 +291,7 @@ public class TabCompletionManager {
         return unregisterByOwnerToken(ownerInstance);
     }
 
-    @ApiStatus.Internal
-    public int unregisterByOwnerToken(Object ownerInstance) {
+    private int unregisterByOwnerToken(Object ownerInstance) {
         if (ownerInstance == null) {
             return 0;
         }

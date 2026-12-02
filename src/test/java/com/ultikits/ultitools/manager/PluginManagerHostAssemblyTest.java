@@ -3,7 +3,9 @@ package com.ultikits.ultitools.manager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -12,11 +14,13 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.gson.JsonObject;
 import com.ultikits.testfixtures.externalscan.ScanLifecyclePlugin;
 import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
 import com.ultikits.testfixtures.hostassembly.external.AssemblyPlugin;
 import com.ultikits.testfixtures.hostassembly.module.AssemblyModule;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.PlayerCache;
@@ -25,24 +29,34 @@ import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.entities.HandlerEntry;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.text.LocaleResolver;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.internal.CatalogueLoader;
+import com.ultikits.ultitools.text.internal.TextEngine;
+import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.Arrays;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
@@ -128,6 +142,7 @@ class PluginManagerHostAssemblyTest {
     @AfterEach
     void tearDown() throws Exception {
         TabCompletionManager.getInstance().unregister(COMPLETER);
+        setField(AssemblyModule.class, null, "instance", null);
         events.shutdown();
         responders.shutdown();
         frameworkStatic.close();
@@ -154,7 +169,11 @@ class PluginManagerHostAssemblyTest {
                 UltiToolsAPI.connect(outer, ENTITY);
             }
             String owner = module ? moduleHost.getPluginName() : outer.getName();
-            assertThat(refusal.get()).hasCauseInstanceOf(PluginModuleException.class);
+            assertThat(refusal.get()).hasCauseInstanceOf(PluginModuleException.class)
+                    .cause().isInstanceOfSatisfying(PluginModuleException.class, failure -> {
+                        assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED);
+                        assertThat(failure.getMessage()).contains(owner, ENTITY.getName());
+                    });
             assertThat(manager.findOwningPlugin(ENTITY)).isEqualTo(owner);
             assertThat(UltiToolsAPI.isConnected(inner)).isFalse();
         } finally {
@@ -165,6 +184,233 @@ class PluginManagerHostAssemblyTest {
                 UltiToolsAPI.disconnect(outer);
             }
         }
+    }
+
+    @Test
+    void reservationRefusesAnOwnerThatClaimedTheEntityAfterDiscovery() {
+        var outer = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var adapter = new ExternalPluginAdapter(outer);
+        var context = new SimpleContainer();
+        var inner = MockBukkit.loadSimple(ScanLifecyclePlugin.class);
+        var assembly = new HostAssembly(new ExternalHost(manager, adapter, new Class<?>[]{ENTITY}), context, step -> {
+            if (step == HostAssembly.Step.DISCOVER_ENTITIES) {
+                UltiToolsAPI.connect(inner, ENTITY);
+            }
+        });
+
+        try {
+            assertThat(catchThrowable(assembly::attach)).isInstanceOfSatisfying(PluginModuleException.class, failure -> {
+                assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.PLUGIN_LOAD_FAILED);
+                assertThat(failure.getMessage()).contains(outer.getName(), inner.getName(), ENTITY.getName());
+            });
+            assertThat(UltiToolsAPI.isConnected(inner)).isTrue();
+            assertThat(manager.findOwningPlugin(ENTITY)).isEqualTo(inner.getName());
+            assertThat(adapter.getDataScope()).isNull();
+        } finally {
+            UltiToolsAPI.disconnect(inner);
+        }
+    }
+
+    @Test
+    void rollbackKeepsHostScopeAndOwnerOperationsOutOfPublicApi() {
+        assertThat(Modifier.isPublic(HostRegistrationScope.class.getModifiers())).isFalse();
+        for (Class<?> type : List.of(EventBus.class, TabCompletionManager.class, PanelResponderRegistry.class,
+                SimpleContainer.class, HandlerEntry.class)) {
+            assertThat(Arrays.stream(type.getDeclaredMethods()).filter(method -> Modifier.isPublic(method.getModifiers()))
+                    .map(java.lang.reflect.Method::getName)).doesNotContain("unregisterByOwnerToken", "getOwnerToken",
+                    "setPluginHostBean");
+        }
+        assertThat(HandlerEntry.class.getConstructors())
+                .noneMatch(constructor -> constructor.getParameterCount() > 4
+                        && constructor.getParameterTypes()[4] == Object.class);
+    }
+
+    @Test
+    void authorLookupCannotReadHostOwnershipOrAppendRollbackWork() throws IllegalAccessException {
+        var module = new AssemblyModule(folder);
+        var original = MethodHandles.lookup();
+        var teleported = MethodHandles.privateLookupIn(EventBus.class, original);
+        var invoked = new AtomicBoolean();
+        module.activate = () -> {
+            for (var lookup : List.of(original, teleported)) {
+                assertThat(catchThrowable(() -> PluginManager.recordScopedRegistration(lookup, (owner, token) -> {
+                    invoked.set(true);
+                    return () -> invoked.set(true);
+                }, null))).isInstanceOf(IllegalArgumentException.class);
+            }
+        };
+        assertThat(manager.register(module)).isTrue();
+        try {
+            assertThat(invoked).isFalse();
+        } finally {
+            manager.unregister(module);
+        }
+    }
+
+    @Test
+    void activatedModuleDrainsAndStopsResourcesBeforeItsUnregisterHook() throws Exception {
+        var module = new AssemblyModule(folder);
+        var order = new ArrayList<String>();
+        var ui = mock(UiManager.class);
+        when(ui.serviceFor(module)).thenReturn(mock(UiService.class));
+        setManagerField("uiManager", ui);
+        module.activate = () -> events.subscribe(CheckpointEvent.class, event -> order.add("event"));
+        module.deactivate = () -> {
+            events.publish(new CheckpointEvent());
+            order.add("unregister");
+        };
+        var configs = UltiTools.getInstance().getConfigManager();
+        doAnswer(call -> order.add("ui")).when(ui).unload(module);
+        doAnswer(call -> order.add("tasks")).when(tasks).cancelAll(module);
+        doAnswer(call -> order.add("commands")).when(commands).unregisterAll(module);
+        doAnswer(call -> order.add("listeners")).when(listeners).unregisterAll(module);
+        doAnswer(call -> order.add("save")).when(configs).saveForShutdown(module);
+        doAnswer(call -> order.add("release")).when(configs).unregisterAll(module);
+        var failure = new IllegalStateException("command registration failed after activation");
+        doThrow(failure).when(commands).registerAll(module);
+
+        try (var runtime = mockStatic(CommandRuntime.class, CALLS_REAL_METHODS)) {
+            runtime.when(() -> CommandRuntime.awaitAsyncCommands(any())).thenAnswer(call -> order.add("drain"));
+            assertThat(manager.register(module)).isFalse();
+        }
+        assertThat(order).containsExactly("drain", "ui", "tasks", "unregister", "commands", "listeners", "save", "release");
+    }
+
+    @Test
+    void moduleRollsBackCatalogueWhenReferenceWritingThrowsAfterPublication() throws Exception {
+        var module = new AssemblyModule(folder);
+        try (var engine = new TextEngine(mock(LocaleResolver.class), Logger.getAnonymousLogger())) {
+            String namespace = MessageKey.namespaceFor(module.getPluginName());
+            var prepared = engine.prepare(namespace, module.getPluginName(), null, folder, "en");
+            setField(UltiToolsPlugin.class, module, "textEngine", engine);
+            setField(UltiToolsPlugin.class, module, "preparedMessages", prepared);
+            var loader = spy(new CatalogueLoader());
+            setField(TextEngine.class, engine, "loader", loader);
+            var failure = new IllegalStateException("reference write failed");
+            doThrow(failure).when(loader).writeReferences(same(prepared.loaded()), same(folder));
+
+            assertThat(manager.register(module)).isFalse();
+            verify(loader).writeReferences(same(prepared.loaded()), same(folder));
+            engine.publishExternal(prepared).withdraw();
+        }
+    }
+
+    @Test
+    void failedModuleActivationRestoresPreviousCopyAfterPartialAuthorRegistrations() {
+        var completions = TabCompletionManager.getInstance();
+        com.ultikits.ultitools.commands.tabcomplete.TabCompleter oldCompleter = completion -> List.of("old");
+        var old = new AssemblyModule(folder);
+        String responderType = "host-assembly.module";
+        var oldEvent = new AtomicBoolean();
+        old.configure = () -> {
+            completions.register(COMPLETER, oldCompleter);
+            events.subscribe(CheckpointEvent.class, event -> oldEvent.set(true));
+            responders.registerResponder(responderType, CompletableFuture::completedFuture, old.getPluginName());
+        };
+        assertThat(manager.register(old)).isTrue();
+        try {
+            var incoming = new AssemblyModule(folder, "2.0.0");
+            var callbackRan = new AtomicBoolean();
+            var incomingEvent = new AtomicBoolean();
+            incoming.activate = () -> {
+                assertThat(AssemblyModule.current()).isSameAs(incoming);
+                assertThat(completions.getCompleter(COMPLETER)).isNull();
+                assertThat(responders.hasResponder(responderType)).isFalse();
+                events.publish(new CheckpointEvent());
+                assertThat(oldEvent).isFalse();
+                completions.register(COMPLETER, completion -> List.of("new"));
+                events.subscribe(CheckpointEvent.class, event -> incomingEvent.set(true));
+                responders.registerResponder(responderType, request -> CompletableFuture.failedFuture(
+                        new IllegalStateException("incoming responder must not survive")), incoming.getPluginName());
+                callbackRan.set(true);
+                throw new IllegalStateException("failed partway through the activation step");
+            };
+
+            assertThat(manager.register(incoming)).isFalse();
+            assertThat(callbackRan).isTrue();
+            assertThat(AssemblyModule.current()).isSameAs(old);
+            assertThat(manager.getPluginList()).containsExactly(old);
+            assertThat(manager.findOwningPlugin(ENTITY)).isEqualTo(old.getPluginName());
+            assertThat(completions.getCompleter(COMPLETER)).isSameAs(oldCompleter);
+            events.publish(new CheckpointEvent());
+            assertThat(oldEvent).isTrue();
+            assertThat(incomingEvent).isFalse();
+            assertThat(responders.hasResponder(responderType)).isTrue();
+            assertThat(responders.dispatch(responderType, new JsonObject(), "restored").join()).isEqualTo(new JsonObject());
+            verify(UltiTools.getInstance().getConfigManager()).unregisterAll(incoming);
+            verify(UltiTools.getInstance().getConfigManager(), never()).unregisterAll(old);
+        } finally {
+            manager.unregister(old);
+        }
+    }
+
+    @Test
+    void failedExternalScanRestoresOverwrittenRegistrationAndReleasesOthers() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var completions = TabCompletionManager.getInstance();
+        com.ultikits.ultitools.commands.tabcomplete.TabCompleter existing = completion -> List.of("existing");
+        completions.register(COMPLETER, existing);
+        var eventReceived = new AtomicBoolean();
+        var failure = new IllegalStateException("failed partway through the scan step");
+        String responderType = "host-assembly.external";
+        String workerType = responderType + ".worker";
+        plugin.beforeConfigure = () -> {
+            completions.register(COMPLETER, completion -> List.of("replacement"));
+            events.subscribe(CheckpointEvent.class, event -> eventReceived.set(true));
+            responders.registerResponder(responderType, request -> {
+                responders.registerResponder(workerType, CompletableFuture::completedFuture, plugin.getName());
+                return CompletableFuture.completedFuture(request);
+            }, plugin.getName());
+            responders.dispatch(responderType, new JsonObject(), "during-scan").join();
+            assertThat(responders.hasResponder(workerType)).isTrue();
+            throw failure;
+        };
+
+        try {
+            assertThat(catchThrowable(() -> UltiToolsAPI.connect(plugin, ENTITY))).hasRootCause(failure);
+            assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+        assertThat(completions.getCompleter(COMPLETER)).isSameAs(existing);
+        events.publish(new CheckpointEvent());
+        assertThat(eventReceived).isFalse();
+        assertThat(responders.hasResponder(responderType)).isFalse();
+        assertThat(responders.hasResponder(workerType)).isFalse();
+        assertThat(manager.findOwningPlugin(ENTITY)).isNull();
+        assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isNull();
+    }
+
+    @Test
+    void nestedAttachmentRestoresOuterScopeWithoutRollingBackTheInnerHost() {
+        var outer = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var inner = MockBukkit.loadSimple(ScanLifecyclePlugin.class);
+        var completions = TabCompletionManager.getInstance();
+        String innerCompleter = COMPLETER + ".inner";
+        var failure = new IllegalStateException("outer attachment failed");
+        inner.duringScan = () -> completions.register(innerCompleter, completion -> List.of("inner"));
+        outer.beforeConfigure = () -> {
+            UltiToolsAPI.connect(inner);
+            completions.register(COMPLETER, completion -> List.of("outer"));
+            throw failure;
+        };
+
+        try {
+            assertThat(catchThrowable(() -> UltiToolsAPI.connect(outer))).hasRootCause(failure);
+            assertThat(completions.getCompleter(COMPLETER)).isNull();
+            assertThat(completions.getCompleter(innerCompleter)).isNotNull();
+        } finally {
+            UltiToolsAPI.disconnect(outer);
+            UltiToolsAPI.disconnect(inner);
+        }
+        assertThat(completions.getCompleter(innerCompleter)).isNull();
+    }
+
+    private static void setField(Class<?> declaringClass, Object receiver, String name, Object value)
+            throws ReflectiveOperationException {
+        Field field = declaringClass.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(receiver, value);
     }
 
     @ParameterizedTest
@@ -220,7 +466,9 @@ class PluginManagerHostAssemblyTest {
 
     @EventListener
     public static class StandInListener implements Listener {
-        @EventHandler public void onJoin(PlayerJoinEvent event) {}
+        @EventHandler public void onJoin(PlayerJoinEvent event) {
+            // Only registration matters to this test.
+        }
     }
 
     @Test
@@ -261,8 +509,7 @@ class PluginManagerHostAssemblyTest {
         var failing = spy(manager);
         when(UltiTools.getInstance().getPluginManager()).thenReturn(failing);
         var diagnostic = new PluginModuleException(ErrorCode.INVALID_ARGUMENT, "first line\nprivate detail");
-        doThrow(diagnostic).when(failing).registerExternal(org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any());
+        doThrow(diagnostic).when(failing).registerExternal(any(), any());
         assertThat(catchThrowable(() -> UltiToolsAPI.connect(plugin)))
                 .hasMessageContaining(ErrorCode.INVALID_ARGUMENT.getFormattedCode()).hasMessageContaining("first line")
                 .hasMessageNotContaining("private detail").hasCause(diagnostic);
@@ -342,14 +589,18 @@ class PluginManagerHostAssemblyTest {
         assertThat(manager.getPluginList()).isEmpty();
         assertThat(manager.getConnectedExternalScanPackages()).isEmpty();
         assertResourceRollback(failedStep, modulePlugin, adapter, module ? modulePlugin.product : fixture.product);
-        if (module) {
+        assertScopeRollback(modulePlugin, adapter);
+    }
+
+    private void assertScopeRollback(AssemblyModule modulePlugin, ExternalPluginAdapter adapter) throws Exception {
+        if (modulePlugin != null) {
             var dataScope = UltiToolsPlugin.class.getDeclaredField("dataScope");
             dataScope.setAccessible(true);
             assertThat(dataScope.get(modulePlugin)).isNull();
         } else {
             assertThat(adapter.getDataScope()).isNull();
             assertThat(adapter.getContext()).isNull();
-            assertThat(manager.findScopeForDataFolder(fixture.getDataFolder())).isNull();
+            assertThat(manager.findScopeForDataFolder(adapter.getDataFolder())).isNull();
         }
     }
 

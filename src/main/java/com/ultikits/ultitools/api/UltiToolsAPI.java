@@ -87,12 +87,10 @@ public final class UltiToolsAPI {
         try {
             instance.getPluginManager().registerExternal(adapter, additionalEntities);
             adapter.setConnected(true);
-        } catch (Exception e) {
-            String reason = e instanceof UltiToolsException diagnostic
-                    ? diagnostic.getFormattedMessage() : e.getMessage();
-            String firstLine = reason == null ? "" : reason.lines().findFirst().orElse("");
-            throw new IllegalStateException("Failed to connect plugin " + plugin.getName() + " to UltiTools"
-                    + (firstLine.isBlank() ? "" : ": " + firstLine), e);
+        } catch (UltiToolsException diagnostic) {
+            throw connectionFailure(plugin, diagnostic.getFormattedMessage(), diagnostic);
+        } catch (Exception failure) {
+            throw connectionFailure(plugin, failure.getMessage(), failure);
         } finally {
             if (!adapter.isConnected()) {
                 adapters.remove(plugin, adapter);
@@ -100,6 +98,12 @@ public final class UltiToolsAPI {
         }
         Bukkit.getLogger().log(Level.INFO,
                 "[UltiTools-API] External plugin connected: " + plugin.getName() + " v" + adapter.getVersion());
+    }
+
+    private static IllegalStateException connectionFailure(JavaPlugin plugin, String reason, Exception cause) {
+        String firstLine = reason == null ? "" : reason.lines().findFirst().orElse("");
+        return new IllegalStateException("Failed to connect plugin " + plugin.getName() + " to UltiTools"
+                + (firstLine.isBlank() ? "" : ": " + firstLine), cause);
     }
 
     /**

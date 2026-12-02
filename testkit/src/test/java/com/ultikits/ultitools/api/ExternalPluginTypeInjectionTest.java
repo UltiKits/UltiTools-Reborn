@@ -3,6 +3,7 @@ package com.ultikits.ultitools.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import fixture.external.AuthorHandlers;
@@ -58,6 +59,7 @@ public class ExternalPluginTypeInjectionTest {
                     () -> assertThat(context.getBean(CommandExecutor.class)).isNull(),
                     () -> assertThat(context.getBean(TabExecutor.class)).isNull(),
                     () -> assertThat(context.getBean(TabCompleter.class)).isNull());
+            assertRecipients(plugin, UltiTools.getInstance(), LifecycleEventOwner.class, Namespaced.class);
             return;
         }
         assertRecipients(plugin, component, CommandExecutor.class,

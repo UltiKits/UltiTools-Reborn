@@ -14,6 +14,7 @@ import com.ultikits.ultitools.ui.UiService;
 import java.io.File;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
+import java.lang.invoke.MethodHandles.Lookup;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -35,6 +36,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -275,7 +278,7 @@ public class PluginManager {
      * {@link #getConnectedExternalScanPackages()} by economy attribution, which otherwise could not
      * name a caller that is not a module.
      */
-    private final Map<String, String> connectedExternalScanPackages = new ConcurrentHashMap<>();
+    private final Map<String, ExternalRegistration> externalRegistrations = new ConcurrentHashMap<>();
 
     /**
      * The framework-owned types whose {@link com.ultikits.ultitools.annotations.Scheduled} methods
@@ -3071,6 +3074,23 @@ public class PluginManager {
         }
     }
 
+    /**
+     * Internal bridge for registries whose public registration methods can run during host assembly.
+     * An original lookup from the registry itself is required; no scope or ledger escapes the call.
+     */
+    @ApiStatus.Internal
+    public static boolean recordScopedRegistration(Lookup registry, BiFunction<String, Object, Runnable> registration,
+            @Nullable Consumer<Object> clearExternalCompleters) {
+        Class<?> caller = registry.lookupClass();
+        boolean registryCaller = caller == TabCompletionManager.class || caller == EventBus.class
+                || caller == PanelResponderRegistry.class;
+        if (!registryCaller || (registry.lookupModes() & Lookup.ORIGINAL) == 0
+                || (clearExternalCompleters != null && caller != TabCompletionManager.class)) {
+            throw new IllegalArgumentException("Host registration requires an original framework registry lookup");
+        }
+        return HostRegistrationScope.record(registration, clearExternalCompleters);
+    }
+
     private void endModuleUiSessions(UltiToolsPlugin plugin) {
         if (uiManager != null) { uiManager.unload(plugin); }
     }
@@ -3567,12 +3587,14 @@ public class PluginManager {
         assembly.attach();
     }
 
-    void listExternal(ExternalPluginAdapter adapter, RegistrationLedger ledger) {
+    private record ExternalRegistration(String scanPackage, Runnable releaseCompleters) {}
+
+    void listExternal(ExternalPluginAdapter adapter, Runnable releaseCompleters, RegistrationLedger ledger) {
         String name = adapter.getPluginName();
-        String scanPackage = adapter.getScanPackage();
-        String previous = connectedExternalScanPackages.put(name, scanPackage);
-        ledger.push(() -> connectedExternalScanPackages.computeIfPresent(name,
-                (key, registered) -> registered == scanPackage ? previous : registered));
+        var registration = new ExternalRegistration(adapter.getScanPackage(), releaseCompleters);
+        var previous = externalRegistrations.put(name, registration);
+        ledger.push(() -> externalRegistrations.computeIfPresent(name,
+                (key, registered) -> registered == registration ? previous : registered));
     }
 
     @Nullable TextEngine.ExternalCatalogue registerExternalMessages(ExternalPluginAdapter adapter,
@@ -3618,7 +3640,9 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public Map<String, String> getConnectedExternalScanPackages() {
-        return Collections.unmodifiableMap(new LinkedHashMap<>(connectedExternalScanPackages));
+        Map<String, String> scanPackages = new LinkedHashMap<>();
+        externalRegistrations.forEach((name, registration) -> scanPackages.put(name, registration.scanPackage()));
+        return Collections.unmodifiableMap(scanPackages);
     }
 
     /** Reserves the entity claims that are not already owned and records how to release them. */
@@ -3657,8 +3681,10 @@ public class PluginManager {
 
     private void unregisterExternalResources(ExternalPluginAdapter adapter) {
         String pluginName = adapter.getPluginName();
-        connectedExternalScanPackages.remove(pluginName);
-        TabCompletionManager.getInstance().unregisterByOwnerToken(adapter);
+        var registration = externalRegistrations.remove(pluginName);
+        if (registration != null && registration.releaseCompleters() != null) {
+            registration.releaseCompleters().run();
+        }
 
         // Cancel @Scheduled tasks
         if (taskManager != null) {

@@ -1,35 +1,45 @@
 package com.ultikits.ultitools.manager;
 
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import org.jetbrains.annotations.ApiStatus;
 
 /** The current loading host, shared by registries that accept author registrations. */
 @ApiStatus.Internal
-public final class HostRegistrationScope {
+final class HostRegistrationScope {
     private static final ScopedValue<HostRegistrationScope> CURRENT = ScopedValue.newInstance();
     private final String name;
     private final Object token;
     private final RegistrationLedger ledger;
+    private final Thread assemblyThread = Thread.currentThread();
+    private Runnable releaseExternalCompleters;
 
-    private HostRegistrationScope(PluginHost host, RegistrationLedger ledger) {
+    HostRegistrationScope(PluginHost host, RegistrationLedger ledger) {
         this.name = host.name();
         this.token = host.ownerToken();
         this.ledger = ledger;
     }
 
-    public String name() { return name; }
-
-    public Object token() { return token; }
-
-    public void onRollback(Runnable reverseOperation) {
-        ledger.push(reverseOperation);
+    Runnable releaseExternalCompleters() {
+        return releaseExternalCompleters;
     }
 
-    public static HostRegistrationScope current() {
-        return CURRENT.isBound() ? CURRENT.get() : null;
+    static boolean record(BiFunction<String, Object, Runnable> registration, Consumer<Object> clearCompleters) {
+        if (!CURRENT.isBound() || CURRENT.get().assemblyThread != Thread.currentThread()) {
+            return false;
+        }
+        var scope = CURRENT.get();
+        scope.ledger.push(registration.apply(scope.name, scope.token));
+        if (clearCompleters != null && scope.releaseExternalCompleters == null
+                && scope.token instanceof ExternalPluginAdapter) {
+            Object token = scope.token;
+            scope.releaseExternalCompleters = () -> clearCompleters.accept(token);
+        }
+        return true;
     }
 
-    static <T, X extends Throwable> T call(PluginHost host, RegistrationLedger ledger,
-            ScopedValue.CallableOp<T, X> operation) throws X {
-        return ScopedValue.where(CURRENT, new HostRegistrationScope(host, ledger)).call(operation);
+    <T, X extends Throwable> T call(ScopedValue.CallableOp<T, X> operation) throws X {
+        return ScopedValue.where(CURRENT, this).call(operation);
     }
 }

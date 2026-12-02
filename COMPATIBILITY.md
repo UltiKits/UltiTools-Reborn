@@ -1034,6 +1034,10 @@ publish a catalogue cannot replace an external catalogue either.
   component in the host's container. Missing optional dependencies stay absent; required ones
   fail rather than receiving the framework's Bukkit plugin through the parent container.
   Injection of the host by its supported plugin types still works.
+- **Known limitation:** This local-only lookup applies only to those three command interfaces.
+  Without an assignable local component, `LifecycleEventOwner` and `Namespaced` can still resolve
+  to the framework plugin in an external host. Inject `Plugin` or your plugin's main class to
+  select your own instance.
 - External plugin initializers can register tab completers; those registrations now belong to the
   connection and are released on disconnect. In-process test listener stand-ins are not
   registered with Bukkit on either load path.
