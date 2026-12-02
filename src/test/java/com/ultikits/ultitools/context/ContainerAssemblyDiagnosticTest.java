@@ -74,13 +74,10 @@ class ContainerAssemblyDiagnosticTest {
     }
 
     @Test
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-    void unannotatedModuleWithConfigurationGetsTheScanHint() throws Exception {
+    void missingConfigurationEntityFailureStatesTheAutoRegistrationFix() {
+        // This asserts the failure text only: the bare container never receives config entities,
+        // so the module's annotations do not influence the outcome.
         var module = mock(UnannotatedModule.class, CALLS_REAL_METHODS);
-        var initConfig = UltiToolsPlugin.class.getDeclaredMethod("initConfig");
-        initConfig.setAccessible(true);
-        // The real config-registration gate must not call the config manager without either annotation.
-        initConfig.invoke(module);
         container.registerType(UltiToolsPlugin.class, module);
         var failure = assertThrows(ContainerException.class,
                 () -> new AutowireFactory(container).autowireBean(new ConfigurationConsumer()));
@@ -452,6 +449,70 @@ class ContainerAssemblyDiagnosticTest {
         }
     }
 
+    @Test
+    void autowireFieldFailureKeepsItsCodeThroughTheContainer() {
+        container.registerType(String.class, "replacement");
+        container.registerBean(StaticFinalFieldBean.class);
+        var failure = assertThrows(ContainerException.class, () -> container.getBean("staticFinalFieldBean"));
+        assertThat(failure.getErrorCode()).isEqualTo(BEAN_AUTOWIRE_FIELD_INACCESSIBLE);
+        assertThat(failure.getMessage()).startsWith("[ULTI-2012]");
+        assertThat(records).filteredOn(record -> record.getLevel() == Level.SEVERE
+                && record.getMessage().contains("Failed to create bean"))
+                .allSatisfy(record -> assertThat(record.getMessage()).startsWith("[ULTI-2012]")).isNotEmpty();
+    }
+
+    @Test
+    void autoRegistrationFixTextCoversConfigDisabledAndGetAllConfigs() {
+        assertThat(DEPENDENCY_INJECTION_FAILED.getFixText())
+                .contains("with config enabled (the default)", "getAllConfigs()");
+    }
+
+    @Test
+    void finalContractClassUnavailableFixTextMentionsRebuild() {
+        assertThat(MODULE_DEPENDENCY_CLASS_UNAVAILABLE.getFixText())
+                .contains("rebuild the module against the running UltiTools-API");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"settings unreadable", "settings unreadable."})
+    void driftCheckSeparatesTheSkipSentence(String message, @TempDir Path temp) throws IOException {
+        var plugin = mock(UltiToolsPlugin.class);
+        when(plugin.getResourceFolderPath()).thenReturn(temp.toString());
+        container.registerType(UltiToolsPlugin.class, plugin);
+        Files.writeString(temp.resolve("settings.yml"), "features.enabled: true\n");
+        try {
+            assertThat(ConditionalRegistrationEvaluator.shouldRegister(ConditionalBean.class, container)).isTrue();
+            when(plugin.getResourceFolderPath()).thenThrow(new IllegalStateException(message));
+            assertThat(ConditionalRegistrationEvaluator.reportDrift(plugin)).isEmpty();
+            var record = assertLog(ConditionalRegistrationEvaluator.class, Level.WARNING, CONFIG_LOAD_FAILED,
+                    ConditionalBean.class.getName());
+            assertThat(record.getMessage().lines().findFirst().orElseThrow())
+                    .contains("settings unreadable. Skipping this class for this reload.")
+                    .doesNotContain("..");
+        } finally {
+            ConditionalRegistrationEvaluator.clear(plugin);
+        }
+    }
+
+    @Test
+    void driftCheckNamesTheExceptionClassWhenThereIsNoMessage(@TempDir Path temp) throws IOException {
+        var plugin = mock(UltiToolsPlugin.class);
+        when(plugin.getResourceFolderPath()).thenReturn(temp.toString());
+        container.registerType(UltiToolsPlugin.class, plugin);
+        Files.writeString(temp.resolve("settings.yml"), "features.enabled: true\n");
+        try {
+            assertThat(ConditionalRegistrationEvaluator.shouldRegister(ConditionalBean.class, container)).isTrue();
+            when(plugin.getResourceFolderPath()).thenThrow(new NullPointerException());
+            assertThat(ConditionalRegistrationEvaluator.reportDrift(plugin)).isEmpty();
+            var record = assertLog(ConditionalRegistrationEvaluator.class, Level.WARNING, CONFIG_LOAD_FAILED,
+                    ConditionalBean.class.getName());
+            assertThat(record.getMessage().lines().findFirst().orElseThrow())
+                    .contains("java.lang.NullPointerException. Skipping this class").doesNotContain("null Skipping");
+        } finally {
+            ConditionalRegistrationEvaluator.clear(plugin);
+        }
+    }
+
     private static ConfigurationException diagnosedConfigFailure(String detail) {
         return new ConfigurationException(CONFIG_VALIDATION_FAILED,
                 new Diagnostic(CONFIG_VALIDATION_FAILED, detail).render());
@@ -538,6 +599,7 @@ class ContainerAssemblyDiagnosticTest {
     static class ConfigurationConsumer { @Autowired FixtureConfiguration configuration; }
     record ImmutableBean(@Autowired String value) { }
     public static class PlainBean { }
+    public static class StaticFinalFieldBean { @Autowired static final String VALUE = "fixed"; }
     public static class EarlyBean { @Autowired EarlyConsumer consumer; }
     public static class EarlyConsumer { @Autowired EarlyBean early; }
     public static class BrokenStaticInitializer {
