@@ -138,7 +138,7 @@ class PluginManagerAutoRegisterAliasTest {
         mockCommandManager = mock(CommandManager.class);
         mockListenerManager = mock(ListenerManager.class);
         TestHelper.mockUltiToolsInstance(ultiTools -> {
-            ModuleRegistrationFixture.framework(ultiTools, new java.io.File("."));
+            ModuleRegistrationFixture.framework(ultiTools, new File("."));
             when(ultiTools.getCommandManager()).thenReturn(mockCommandManager);
             when(ultiTools.getListenerManager()).thenReturn(mockListenerManager);
         });
