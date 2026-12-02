@@ -253,14 +253,13 @@ public class PluginManager {
     private PlayerCacheManager playerCacheManager;
 
     /**
-     * Entity class -&gt; owning plugin name, populated every time a {@link DataScope} is minted
-     * (both internal modules and external plugins). Lets a refusal built by {@link
-     * DataScope#refusalFor(Class)} say "belongs to module X" instead of only "not registered to
-     * you" -- D-15 requires the two to be distinguishable. First registration wins; a genuine
-     * collision has never been observed across this project's 21 {@code @Table} classes / 17
-     * repositories, so this is a defensive tie-break, not a load-bearing one.
+     * Entity class -&gt; owning plugin name and its number of reserved scopes. Same-name
+     * module versions can overlap during replacement; the last scope releases the class key.
+     * {@link DataScope#refusalFor(Class)} uses the name to identify the owner of a conflicting claim.
      */
-    private final Map<Class<?>, String> entityOwnership = new ConcurrentHashMap<>();
+    private final Map<Class<?>, EntityClaim> entityOwnership = new ConcurrentHashMap<>();
+
+    private record EntityClaim(String pluginName, int scopes) {}
 
     /**
      * External plugin data folder (canonical path) -&gt; the {@link DataScope} minted for it,
@@ -2230,7 +2229,7 @@ public class PluginManager {
      *       own plugin loading, independent of whether that plugin has called
      *       {@code UltiToolsAPI.connect(...)} yet) -- structurally confirmed as belonging to a
      *       different plugin, refuse. This is what closes the first-registration-wins window
-     *       {@link #entityOwnership}'s {@code putIfAbsent} semantics alone cannot: it does not
+     *       the ownership registry alone cannot: it does not
      *       depend on which plugin happened to register first, only on which jar actually defines
      *       the class.</li>
      *   <li>Anything else -- {@code entityClass} lives outside the declarer's own jar but is not
@@ -2355,7 +2354,8 @@ public class PluginManager {
      * @return the owning plugin's name, or {@code null} if no loaded scope owns it
      */
     public String findOwningPlugin(Class<?> entityClass) {
-        return entityOwnership.get(entityClass);
+        EntityClaim claim = entityOwnership.get(entityClass);
+        return claim == null ? null : claim.pluginName();
     }
 
     /**
@@ -3503,16 +3503,22 @@ public class PluginManager {
         return Collections.unmodifiableMap(scanPackages);
     }
 
-    /** Reserves the entity claims that are not already owned and records how to release them. */
+    /** Retains this scope's entity claims and records how to release its share of them. */
     void reserveEntityOwnership(DataScope scope, RegistrationLedger ledger) {
         for (Class<?> entity : scope.getOwnedEntities()) {
-            String owner = entityOwnership.putIfAbsent(entity, scope.getPluginName());
-            if (owner == null) {
-                ledger.pushForRollback(() -> entityOwnership.remove(entity, scope.getPluginName()));
-            } else if (!owner.equals(scope.getPluginName())) {
-                throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
-                        additionalEntityRefusalMessage(scope.getPluginName(), entity, owner));
-            }
+            String pluginName = Objects.requireNonNull(scope.getPluginName());
+            entityOwnership.compute(entity, (type, claim) -> {
+                if (claim == null) {
+                    return new EntityClaim(pluginName, 1);
+                }
+                if (!claim.pluginName().equals(pluginName)) {
+                    throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                            additionalEntityRefusalMessage(pluginName, type, claim.pluginName()));
+                }
+                return new EntityClaim(pluginName, claim.scopes() + 1);
+            });
+            ledger.push(() -> entityOwnership.computeIfPresent(entity, (type, claim) ->
+                    claim.scopes() == 1 ? null : new EntityClaim(claim.pluginName(), claim.scopes() - 1)));
         }
     }
 

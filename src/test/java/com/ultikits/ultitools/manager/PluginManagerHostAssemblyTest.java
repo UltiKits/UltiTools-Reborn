@@ -26,6 +26,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.PlayerCache;
 import com.ultikits.ultitools.annotations.PreDestroy;
+import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.RunAsync;
 import com.ultikits.ultitools.aop.ProxyOf;
@@ -69,6 +70,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
+import net.bytebuddy.ByteBuddy;
+import net.bytebuddy.description.annotation.AnnotationDescription;
+import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.command.CommandExecutor;
@@ -250,6 +254,49 @@ class PluginManagerHostAssemblyTest {
         }
 
         @Override protected void handleHelp(CommandSender sender) { /* Not used by the mapped command. */ }
+    }
+
+    @Test
+    void disconnectReleasesEntityKeysAndLetsAnotherPluginClaimTheSharedEntity() throws Exception {
+        var owner = MockBukkit.loadSimple(ScanLifecyclePlugin.class);
+        var loader = owner.getClass().getClassLoader();
+        Class<?> owned;
+        try (var type = new ByteBuddy().subclass(Object.class).name("fixture.DetachOwnedEntity")
+                .annotateType(AnnotationDescription.Builder.ofType(Table.class).define("value", "detach_owned").build())
+                .make()) {
+            owned = type.load(loader, ClassLoadingStrategy.Default.INJECTION).getLoaded();
+        }
+        assertThat(owned.getClassLoader()).isSameAs(loader);
+        Field registry = PluginManager.class.getDeclaredField("entityOwnership");
+        registry.setAccessible(true);
+        var entities = ((Map<?, ?>) registry.get(manager)).keySet();
+        UltiToolsAPI.connect(owner, ENTITY, owned);
+        assertThat(entities).anyMatch(owned::equals).anyMatch(ENTITY::equals);
+        assertThat(manager.findOwningPlugin(ENTITY)).isEqualTo(owner.getName());
+        UltiToolsAPI.disconnect(owner);
+        assertThat(entities).noneMatch(key -> ((Class<?>) key).getClassLoader() == loader);
+        var newcomer = MockBukkit.loadSimple(AssemblyPlugin.class);
+        try {
+            UltiToolsAPI.connect(newcomer, ENTITY);
+            assertThat(manager.findOwningPlugin(ENTITY)).isEqualTo(newcomer.getName());
+        } finally {
+            UltiToolsAPI.disconnect(newcomer);
+        }
+    }
+
+    @Test
+    void unloadingThePreviousModuleVersionKeepsTheReplacementEntityClaim() {
+        var original = new AssemblyModule(folder);
+        var replacement = new AssemblyModule(folder, "2.0.0");
+        try {
+            assertThat(manager.register(original)).isTrue();
+            assertThat(manager.register(replacement)).isTrue();
+            assertThat(manager.getPluginList()).containsExactly(replacement);
+            assertThat(manager.findOwningPlugin(ENTITY)).isEqualTo(replacement.getPluginName());
+        } finally {
+            manager.close();
+        }
+        assertThat(manager.findOwningPlugin(ENTITY)).isNull();
     }
 
     @ParameterizedTest

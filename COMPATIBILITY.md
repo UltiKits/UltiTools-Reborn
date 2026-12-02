@@ -1028,8 +1028,11 @@ publish a catalogue cannot replace an external catalogue either.
 ### Module and external plugin loading
 
 - A host reserves its `@Table` entity ownership before constructing components. A nested
-  `connect` cannot take an entity already claimed by the loading host. A failed load releases only
-  the ownership it acquired; successful unload ownership rules are unchanged by this change.
+  `connect` cannot take an entity already claimed by the loading host. A failed load, module
+  unload, or external-plugin disconnect releases that scope's claim. A shared-library entity can
+  be claimed by another plugin once the last scope of its previous owner is gone. Unloading the
+  previous version of a module does not release the replacement's claim. An entity defined by
+  another plugin's own JAR is still subject to the same ownership checks.
 - For by-type `CommandExecutor`, `TabExecutor` and `TabCompleter` injection, declare an author
   component in the host's container. Missing optional dependencies stay absent; required ones
   fail rather than receiving the framework's Bukkit plugin through the parent container.
