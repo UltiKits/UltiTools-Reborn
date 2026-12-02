@@ -192,7 +192,7 @@ public class PluginManager {
 
     /**
      * The loaded modules, in load order. Only this manager changes it: a module is listed by
-     * {@link #onPluginRegistered} and delisted by {@link #unregister(UltiToolsPlugin)}.
+     * {@link #listModule(UltiToolsPlugin)} and delisted by {@link #unregister(UltiToolsPlugin)}.
      * <p>
      * A {@link CopyOnWriteArrayList} because it is read from other threads (the asynchronous
      * {@code /upm list}, the economy facade's module attribution) while the main thread loads and

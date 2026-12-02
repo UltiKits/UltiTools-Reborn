@@ -367,19 +367,35 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     @Override public boolean autoRegisterCommands() { return true; }
     @Override public boolean autoRegisterListeners() { return true; }
     @Override public void registerCommands(CommandManager commands, RegistrationLedger ledger) {
-        ledger.push(() -> commands.unregisterAllExternal(name()));
+        recordCommandCleanup(commands, ledger);
         commands.registerAllExternal(adapter);
     }
 
     @Override public void registerListeners(ListenerManager listeners, RegistrationLedger ledger) {
-        ledger.push(() -> listeners.unregisterAllExternal(name()));
+        recordListenerCleanup(listeners, ledger);
         listeners.registerAllExternal(adapter);
+    }
+
+    private void recordCommandCleanup(CommandManager commands, RegistrationLedger ledger) {
+        if (commands != null) {
+            ledger.push(() -> commands.unregisterAllExternal(name()));
+        }
+    }
+
+    private void recordListenerCleanup(ListenerManager listeners, RegistrationLedger ledger) {
+        if (listeners != null) {
+            ledger.push(() -> listeners.unregisterAllExternal(name()));
+        }
     }
 
     @Override
     public void recordRegistryCleanup(RegistrationLedger ledger) {
-        var events = UltiTools.getInstance().getEventBus();
-        var responders = UltiTools.getInstance().getPanelResponderRegistry();
+        var framework = UltiTools.getInstance();
+        if (framework == null) {
+            return;
+        }
+        var events = framework.getEventBus();
+        var responders = framework.getPanelResponderRegistry();
         if (events != null) {
             ledger.pushForDetach(() -> events.unregisterAll(name()));
         }
@@ -393,6 +409,17 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
             RegistrationLedger lifetime) {
         lifetime.push(adapter::withdrawMessages);
         lifetime.push(() -> adapter.setContext(null));
+        var tasks = manager.getTaskManager();
+        if (tasks != null) {
+            recordScheduledCleanup(tasks, services);
+        }
+        manager.recordCacheCleanup(context, ledger);
+        recordRegistryCleanup(ledger);
+        var framework = UltiTools.getInstance();
+        if (framework != null) {
+            recordCommandCleanup(framework.getCommandManager(), ledger);
+            recordListenerCleanup(framework.getListenerManager(), ledger);
+        }
     }
 
     @Override
