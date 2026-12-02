@@ -39,6 +39,7 @@ public enum ErrorCode {
             "Register the missing dependency in the module's container. For scanned components, use "
                     + "@Service/@Component and check scanBasePackages. For configuration classes declared with @ConfigEntity "
                     + "and other auto-registration, put @UltiToolsModule or @EnableAutoRegister on the module main class "
+                    + "with config enabled (the default), or return the entity from getAllConfigs(), "
                     + "and include the class in the scan. Let the container assemble the owning object, and use "
                     + "@Autowired(required = false) only for optional fields."),
     DUPLICATE_BEAN(2004, "Duplicate bean definition",
@@ -321,7 +322,7 @@ public enum ErrorCode {
     MODULE_DEPENDENCY_CLASS_UNAVAILABLE(6019, "Class is not available to modules",
             "Make the required class available at runtime; if a server plugin provides it, install "
                     + "the plugin and declare it in the module plugin.yml under depend or softdepend as "
-                    + "appropriate."),
+                    + "appropriate, or rebuild the module against the running UltiTools-API."),
 
     // Additional WARNING-level diagnostics reserved after the initial inventory.
     BEAN_CONTEXT_ENTRY_CREATION_FAILED(2013, "Module context entry could not be registered",
