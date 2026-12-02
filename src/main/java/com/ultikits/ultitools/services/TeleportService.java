@@ -24,6 +24,8 @@ public interface TeleportService extends BaseService {
 
     /**
      * Delay teleport player.
+     * The framework's implementation replaces any pending countdown for the same player
+     * without showing a failure title for the replaced countdown.
      *
      * @param player   player
      * @param location location

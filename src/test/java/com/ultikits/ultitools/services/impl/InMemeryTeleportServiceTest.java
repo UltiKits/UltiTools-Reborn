@@ -186,6 +186,35 @@ class InMemeryTeleportServiceTest {
     }
 
     @Test
+    void secondDelayedTeleportSilentlyReplacesPendingCountdown() {
+        var player = spy(server.addPlayer());
+        var original = player.getLocation();
+        var firstTarget = original.clone().add(100, 0, 100);
+        var secondTarget = original.clone().add(200, 0, 200);
+        var countdown = captureCountdown(player);
+
+        teleportService.delayTeleport(player, firstTarget, 1);
+        var firstCountdown = countdown.get();
+        server.getScheduler().performTicks(1);
+        org.mockito.Mockito.clearInvocations(player);
+
+        new InMemeryTeleportService().delayTeleport(player, secondTarget, 2);
+        server.getScheduler().performTicks(61);
+
+        var titles = org.mockito.ArgumentCaptor.forClass(net.kyori.adventure.title.Title.class);
+        verify(player, times(3)).showTitle(titles.capture());
+        assertThat(titles.getAllValues()).extracting(title ->
+                com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport.plain(title.title()))
+                .containsExactly("Teleporting...", "Teleporting...", "Teleport Succeed!");
+        verify(player, times(0)).teleport(firstTarget);
+        verify(player).teleport(secondTarget);
+        assertThat(firstCountdown.state()).isEqualTo(TaskState.CANCELLED);
+        assertThat(countdown.get().state()).isEqualTo(TaskState.CANCELLED);
+        assertThat(player.getLocation()).isEqualTo(secondTarget);
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(original);
+    }
+
+    @Test
     void movementCheckRunsOnTheGlobalContextAndCancelsTheTeleport() {
         PlayerMock player = server.addPlayer();
         Location original = player.getLocation();
