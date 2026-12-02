@@ -7,6 +7,8 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import lombok.SneakyThrows;
@@ -45,7 +47,7 @@ final class HostAssembly {
         this.checkpoint = checkpoint;
         this.registrationScope = new HostRegistrationScope(host, ledger);
         if (context != null) {
-            afterResources.push(context::close);
+            afterResources.push("close the container", context::close);
         }
     }
 
@@ -84,7 +86,7 @@ final class HostAssembly {
             var source = host.codeSource();
             var scope = host.createDataScope(source);
             checkpoint.accept(Step.DISCOVER_ENTITIES);
-            host.manager().reserveEntityOwnership(scope, lifetime);
+            host.manager().reserveEntityOwnership(scope, lifetime.forStep("release entity ownership"));
             host.attachDataScope(scope, lifetime);
             checkpoint.accept(Step.RESERVE_ENTITIES);
             writeMessageReferences = host.publishMessages(context, parent, source, lifetime);
@@ -140,7 +142,7 @@ final class HostAssembly {
             });
             Runnable releaseCompleters = registrationScope.releaseExternalCompleters();
             if (releaseCompleters != null) {
-                ledger.pushForDetach(releaseCompleters);
+                ledger.pushForDetach("unregister tab-completion completers", releaseCompleters);
             }
             checkpoint.accept(Step.PUBLISH);
             if (writeMessageReferences != null) {
@@ -173,7 +175,7 @@ final class HostAssembly {
         var caches = host.manager().getPlayerCacheManager();
         if (caches != null) {
             for (Object bean : beans) {
-                ledger.push(() -> caches.unregisterBean(bean));
+                ledger.push("unregister player caches", () -> caches.unregisterBean(bean));
                 caches.registerBean(bean);
             }
         }
@@ -242,12 +244,15 @@ final class HostAssembly {
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     void detach() {
         Throwable summary = new IllegalStateException("Host teardown had failures");
-        RegistrationLedger.attempt(summary, this::drainCommands);
-        moduleServices.unwind(summary, true);
-        ledger.unwind(summary, true);
-        Throwable hookFailure = activation.unwind(summary, true);
-        Throwable closeFailure = afterResources.unwind(summary, true);
-        lifetime.unwind(summary, true);
+        List<String> failedSteps = new ArrayList<>();
+        if (RegistrationLedger.attempt(summary, this::drainCommands) != null) {
+            failedSteps.add("wait for async commands");
+        }
+        moduleServices.unwind(summary, failedSteps);
+        ledger.unwind(summary, failedSteps);
+        Throwable hookFailure = activation.unwind(summary, failedSteps);
+        Throwable closeFailure = afterResources.unwind(summary, failedSteps);
+        lifetime.unwind(summary, failedSteps);
 
         Throwable[] failures = summary.getSuppressed();
         if (failures.length == 0) {
@@ -255,7 +260,8 @@ final class HostAssembly {
         }
         Throwable primary = host instanceof ExternalHost ? failures[0] : hookFailure != null ? hookFailure : closeFailure;
         if (primary == null) {
-            PluginManager.logPluginUnregistrationFailure(host.name(), summary);
+            PluginManager.logPluginUnregistrationFailure(host.name() + " (" + String.join(", ", failedSteps) + ")",
+                    summary);
             return;
         }
         for (Throwable failure : failures) {

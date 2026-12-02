@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 import java.util.Objects;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -10,33 +11,51 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 final class RegistrationLedger {
 
-    private record Undo(Runnable rollback, Runnable detach) {}
+    private record Undo(String step, Runnable rollback, Runnable detach) {}
 
-    private final Deque<Undo> reverseOperations = new ArrayDeque<>();
+    private final Deque<Undo> reverseOperations;
+    private final String step;
 
-    void push(Runnable reverseOperation) {
-        push(reverseOperation, reverseOperation);
+    RegistrationLedger() {
+        this(new ArrayDeque<>(), "reverse registration");
     }
 
-    void push(Runnable rollback, Runnable detach) {
-        reverseOperations.push(new Undo(rollback, detach));
+    private RegistrationLedger(Deque<Undo> reverseOperations, String step) {
+        this.reverseOperations = reverseOperations;
+        this.step = step;
+    }
+
+    RegistrationLedger forStep(String step) {
+        return new RegistrationLedger(reverseOperations, step);
+    }
+
+    void push(Runnable reverseOperation) {
+        push(step, reverseOperation);
+    }
+
+    void push(String step, Runnable reverseOperation) {
+        push(step, reverseOperation, reverseOperation);
+    }
+
+    void push(String step, Runnable rollback, Runnable detach) {
+        reverseOperations.push(new Undo(Objects.requireNonNull(step), rollback, detach));
     }
 
     void pushForRollback(Runnable operation) {
-        push(operation, null);
+        reverseOperations.push(new Undo(null, operation, null));
     }
 
-    void pushForDetach(Runnable operation) {
-        push(null, operation);
+    void pushForDetach(String step, Runnable operation) {
+        push(step, null, operation);
     }
 
     /** Discard rollback-only references once attachment has succeeded. */
     void commit() {
         int pending = reverseOperations.size();
         for (int index = 0; index < pending; index++) {
-            Runnable detach = reverseOperations.removeFirst().detach();
-            if (detach != null) {
-                reverseOperations.addLast(new Undo(null, detach));
+            Undo undo = reverseOperations.removeFirst();
+            if (undo.detach() != null) {
+                reverseOperations.addLast(new Undo(undo.step(), null, undo.detach()));
             }
         }
     }
@@ -45,17 +64,21 @@ final class RegistrationLedger {
      * Drains the ledger in reverse order, preserving the original failure as the primary cause.
      */
     void unwind(Throwable cause) {
-        unwind(cause, false);
+        unwind(cause, null);
     }
 
-    Throwable unwind(Throwable cause, boolean detaching) {
+    Throwable unwind(Throwable cause, List<String> failedDetachSteps) {
         Objects.requireNonNull(cause);
+        boolean detaching = failedDetachSteps != null;
         Throwable first = null;
         Undo undo;
         while ((undo = reverseOperations.pollFirst()) != null) {
             var operation = detaching ? undo.detach() : undo.rollback();
             if (operation != null) {
                 Throwable failure = attempt(cause, operation);
+                if (failure != null && detaching) {
+                    failedDetachSteps.add(undo.step());
+                }
                 if (first == null) {
                     first = failure;
                 }

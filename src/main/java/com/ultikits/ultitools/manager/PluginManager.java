@@ -57,6 +57,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
+import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -270,17 +271,23 @@ public class PluginManager {
      */
     private final Map<String, DataScope> externalScopesByFolder = new ConcurrentHashMap<>();
 
-    private final Map<Object, HostAssembly> attachedHosts = Collections.synchronizedMap(new IdentityHashMap<>());
+    private final Map<UltiToolsPlugin, HostAssembly> attachedModules =
+            Collections.synchronizedMap(new IdentityHashMap<>());
+
+    /** An empty value marks a claimed detach without retaining the external plugin or its class loader. */
+    private final Map<ExternalPluginAdapter, Optional<HostAssembly>> externalHosts =
+            Collections.synchronizedMap(new MapMaker().weakKeys().makeMap());
 
     void rememberAssembly(HostAssembly assembly) {
-        attachedHosts.put(assembly.host().ownerToken(), assembly);
+        switch (assembly.host()) {
+            case ModuleHost module -> attachedModules.put(module.plugin(), assembly);
+            case ExternalHost external -> externalHosts.put(external.adapter(), Optional.of(assembly));
+        }
     }
 
-    private List<ExternalPluginAdapter> externalAdapters() {
-        synchronized (attachedHosts) {
-            return attachedHosts.values().stream().map(HostAssembly::host)
-                    .filter(ExternalHost.class::isInstance).map(ExternalHost.class::cast)
-                    .map(ExternalHost::adapter).toList();
+    private List<HostAssembly> externalAssemblies() {
+        synchronized (externalHosts) {
+            return externalHosts.values().stream().flatMap(Optional::stream).toList();
         }
     }
 
@@ -869,7 +876,7 @@ public class PluginManager {
      *                       Nothing is written either way (17-65; review round 1 R65-I5)
      */
     private void unregister(UltiToolsPlugin plugin, boolean nameStillInUse, boolean reportUnsaved) {
-        HostAssembly assembly = attachedHosts.remove(plugin);
+        HostAssembly assembly = attachedModules.remove(plugin);
         if (assembly == null) {
             assembly = new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext());
             assembly.recordManualCleanup();
@@ -879,17 +886,17 @@ public class PluginManager {
     }
 
     void recordModuleRegistryCleanup(UltiToolsPlugin plugin, BooleanSupplier nameStillInUse, RegistrationLedger ledger) {
-        ledger.pushForDetach(() -> releasePanelResponders(plugin, nameStillInUse.getAsBoolean()));
-        ledger.pushForDetach(() -> releaseEventHandlers(plugin, nameStillInUse.getAsBoolean()));
-        ledger.pushForDetach(() -> releaseCompleters(plugin, nameStillInUse.getAsBoolean()));
+        ledger.pushForDetach("unregister panel responders", () -> releasePanelResponders(plugin, nameStillInUse.getAsBoolean()));
+        ledger.pushForDetach("unregister EventBus handlers", () -> releaseEventHandlers(plugin, nameStillInUse.getAsBoolean()));
+        ledger.pushForDetach("unregister tab-completion completers", () -> releaseCompleters(plugin, nameStillInUse.getAsBoolean()));
     }
 
     void recordCacheCleanup(SimpleContainer context, RegistrationLedger ledger) {
         if (playerCacheManager != null && context != null) {
             RegistrationLedger beans = new RegistrationLedger();
-            ledger.push(() -> {
+            ledger.push("unregister player caches", () -> {
                 for (Object bean : context.getSingletonValues()) {
-                    beans.push(() -> playerCacheManager.unregisterBean(bean));
+                    beans.push("unregister player caches", () -> playerCacheManager.unregisterBean(bean));
                 }
                 var summary = new IllegalStateException("Could not release manually registered caches");
                 beans.unwind(summary);
@@ -987,18 +994,19 @@ public class PluginManager {
         if (uiManager != null) {
             closeStep("framework UI", uiManager::beginShutdown);
         }
-        for (ExternalPluginAdapter adapter : externalAdapters()) {
+        for (HostAssembly assembly : externalAssemblies()) {
+            ExternalPluginAdapter adapter = ((ExternalHost) assembly.host()).adapter();
             closeStep(adapter.getPluginName(), () -> {
                 if (UltiToolsAPI.isConnected(adapter.getJavaPlugin())) {
                     UltiToolsAPI.disconnect(adapter.getJavaPlugin());
                 } else {
-                    unregisterExternal(adapter);
+                    unregisterExternal(adapter, assembly);
                 }
             });
         }
         Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Unregistering all plugins...");
         for (UltiToolsPlugin plugin : new ArrayList<>(pluginList)) {
-            closeStep(plugin.getClass().getName(), () -> unregister(plugin));
+            closeStep(plugin.getPluginName(), () -> unregister(plugin));
         }
         pluginList.clear();
         pluginClassList.clear();
@@ -2954,10 +2962,10 @@ public class PluginManager {
 
     void recordModuleServices(UltiToolsPlugin plugin, RegistrationLedger ledger) {
         if (taskManager != null) {
-            ledger.push(() -> cancelModuleTasks(plugin));
+            ledger.push("cancel scheduled tasks", () -> cancelModuleTasks(plugin));
         }
         if (uiManager != null) {
-            ledger.push(() -> endModuleUiSessions(plugin));
+            ledger.push("end UI sessions", () -> endModuleUiSessions(plugin));
         }
     }
 
@@ -2975,7 +2983,8 @@ public class PluginManager {
                 || (clearExternalCompleters != null && caller != TabCompletionManager.class)) {
             throw new IllegalArgumentException("Host registration requires an original framework registry lookup");
         }
-        return HostRegistrationScope.record(registration, clearExternalCompleters);
+        return HostRegistrationScope.record("undo scoped " + caller.getSimpleName() + " registration",
+                registration, clearExternalCompleters);
     }
 
     private void endModuleUiSessions(UltiToolsPlugin plugin) {
@@ -3267,7 +3276,7 @@ public class PluginManager {
                 instanceField.setAccessible(true); // NOPMD - required for plugin instance injection
                 Object previous = instanceField.get(null);
                 instanceField.set(null, plugin);
-                ledger.push(() -> restoreStaticInstance(instanceField, plugin, previous),
+                ledger.push("clear the static module instance", () -> restoreStaticInstance(instanceField, plugin, previous),
                         () -> restoreStaticInstance(instanceField, plugin, null));
             }
         } catch (NoSuchFieldException ignored) {
@@ -3482,7 +3491,7 @@ public class PluginManager {
         }
         var catalogue = engine.publishExternal(prepared);
         adapter.setMessageCatalogue(catalogue);
-        lifetime.push(adapter::withdrawMessages);
+        lifetime.push("withdraw the message catalogue", adapter::withdrawMessages);
         context.registerSingleton(Messages.class.getName(), engine.messagesFor(namespace));
         return catalogue;
     }
@@ -3499,7 +3508,10 @@ public class PluginManager {
     @ApiStatus.Internal
     public Map<String, String> getConnectedExternalScanPackages() {
         Map<String, String> scanPackages = new LinkedHashMap<>();
-        externalAdapters().forEach(adapter -> scanPackages.put(adapter.getPluginName(), adapter.getScanPackage()));
+        for (HostAssembly assembly : externalAssemblies()) {
+            ExternalPluginAdapter adapter = ((ExternalHost) assembly.host()).adapter();
+            scanPackages.put(adapter.getPluginName(), adapter.getScanPackage());
+        }
         return Collections.unmodifiableMap(scanPackages);
     }
 
@@ -3524,7 +3536,7 @@ public class PluginManager {
 
     void registerExternalScope(File folder, DataScope scope, RegistrationLedger ledger) {
         registerExternalScope(folder, scope);
-        ledger.push(() -> externalScopesByFolder.computeIfPresent(canonicalPath(folder),
+        ledger.push("unregister the data scope", () -> externalScopesByFolder.computeIfPresent(canonicalPath(folder),
                 (key, registered) -> registered == scope ? null : registered));
     }
 
@@ -3536,7 +3548,24 @@ public class PluginManager {
      * @since 6.2.2
      */
     public void unregisterExternal(ExternalPluginAdapter adapter) {
-        HostAssembly assembly = attachedHosts.remove(adapter);
+        unregisterExternal(adapter, null);
+    }
+
+    private void unregisterExternal(ExternalPluginAdapter adapter, @Nullable HostAssembly expected) {
+        HostAssembly assembly;
+        synchronized (externalHosts) {
+            Optional<HostAssembly> state = externalHosts.get(adapter);
+            if (state != null && state.isEmpty()) {
+                return;
+            }
+            assembly = state == null ? null : state.orElseThrow();
+            if (expected != null && assembly != expected) {
+                return;
+            }
+            if (assembly != null) {
+                externalHosts.put(adapter, Optional.empty());
+            }
+        }
         if (assembly == null) {
             assembly = new HostAssembly(new ExternalHost(this, adapter, new Class<?>[0]), adapter.getContext());
             assembly.recordManualCleanup();

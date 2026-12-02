@@ -1,8 +1,10 @@
 package com.ultikits.ultitools.manager;
 
+import static java.util.logging.Level.WARNING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
@@ -44,6 +46,7 @@ import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
+import com.ultikits.ultitools.testutil.LoggedLines;
 import com.ultikits.ultitools.text.LocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.internal.CatalogueLoader;
@@ -65,6 +68,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -198,6 +202,135 @@ class PluginManagerHostAssemblyTest {
         assertThat(UltiToolsAPI.isConnected(failing)).isFalse();
         assertThat(UltiToolsAPI.isConnected(healthy)).isFalse();
         verify(tasks).cancelAllCore();
+    }
+
+    @Test
+    void unloadClearsStaticInstanceAndScopeWithoutClearingTheReplacement() throws Exception {
+        var original = new AssemblyModule(folder);
+        var replacement = new AssemblyModule(folder, "2.0.0");
+        var scope = UltiToolsPlugin.class.getDeclaredField("dataScope");
+        scope.setAccessible(true);
+        try {
+            assertThat(manager.register(original)).isTrue();
+            assertThat(AssemblyModule.current()).isSameAs(original);
+            assertThat(scope.get(original)).isNotNull();
+            assertThat(manager.register(replacement)).isTrue();
+            assertThat(AssemblyModule.current()).isSameAs(replacement);
+            assertThat(scope.get(original)).isNull();
+            assertThat(scope.get(replacement)).isNotNull();
+
+            manager.unregister(replacement);
+
+            assertThat(AssemblyModule.current()).isNull();
+            assertThat(scope.get(replacement)).isNull();
+        } finally {
+            manager.close();
+        }
+    }
+
+    @Test
+    void closeLogsModuleFailureByModuleName() {
+        var module = new AssemblyModule(folder);
+        var failure = new IllegalStateException("unregister hook failed");
+        module.deactivate = () -> { throw failure; };
+        assertThat(manager.register(module)).isTrue();
+
+        var logger = mock(Logger.class);
+        try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            manager.close();
+        }
+
+        verify(logger).log(WARNING,
+                "[UltiTools-API] Failed to unregister plugin " + module.getPluginName() + ": unregister hook failed",
+                failure);
+    }
+
+    @Test
+    void detachLogsTheNamesOfNonThrowingCleanupFailures() {
+        var module = new AssemblyModule(folder);
+        assertThat(manager.register(module)).isTrue();
+        var taskFailure = new IllegalStateException("failed");
+        var cacheFailure = new IllegalStateException("failed");
+        doThrow(taskFailure).when(tasks).cancelAll(module);
+        doThrow(cacheFailure).when(caches).unregisterBean(module.product);
+
+        var logger = mock(Logger.class);
+        try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            manager.unregister(module);
+        }
+
+        assertThat(LoggedLines.at(logger, WARNING)).anySatisfy(line -> assertThat(line)
+                .contains(module.getPluginName(), "cancel scheduled tasks", "unregister player caches"));
+        var reported = org.mockito.ArgumentCaptor.forClass(Throwable.class);
+        verify(logger).log(eq(WARNING), any(String.class), reported.capture());
+        assertThat(reported.getValue().getSuppressed()).containsExactly(taskFailure, cacheFailure);
+        assertThat(manager.getPluginList()).isEmpty();
+    }
+
+    @Test
+    void shutdownDoesNotRepeatDetachWhenDisconnectHasOnlyRemovedTheApiEntry() throws Exception {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        UltiToolsAPI.connect(plugin);
+        var entryRemoved = new CountDownLatch(1);
+        var resumeDisconnect = new CountDownLatch(1);
+        when(UltiTools.getInstance().getPluginManager()).thenAnswer(call -> {
+            entryRemoved.countDown();
+            assertThat(resumeDisconnect.await(5, TimeUnit.SECONDS)).isTrue();
+            return manager;
+        });
+
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var disconnected = worker.submit(() -> UltiToolsAPI.disconnect(plugin));
+            try {
+                assertThat(entryRemoved.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
+                manager.close();
+            } finally {
+                resumeDisconnect.countDown();
+            }
+            disconnected.get(5, TimeUnit.SECONDS);
+        }
+
+        verify(tasks).cancelAllExternal(plugin.getName());
+        verify(commands).unregisterAllExternal(plugin.getName());
+    }
+
+    @Test
+    void staleShutdownSnapshotDoesNotRepeatAnInFlightDetach() throws Exception {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        UltiToolsAPI.connect(plugin);
+        var detachStarted = new CountDownLatch(1);
+        var resumeDetach = new CountDownLatch(1);
+        var first = new AtomicBoolean(true);
+        doAnswer(call -> {
+            if (first.getAndSet(false)) {
+                detachStarted.countDown();
+                assertThat(resumeDetach.await(5, TimeUnit.SECONDS)).isTrue();
+            }
+            return null;
+        }).when(tasks).cancelAllExternal(plugin.getName());
+
+        try (var worker = Executors.newSingleThreadExecutor();
+                var api = mockStatic(UltiToolsAPI.class, CALLS_REAL_METHODS)) {
+            var disconnected = new AtomicReference<Future<?>>();
+            api.when(() -> UltiToolsAPI.isConnected(plugin)).thenAnswer(call -> {
+                disconnected.set(worker.submit(() -> UltiToolsAPI.disconnect(plugin)));
+                assertThat(detachStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                return call.callRealMethod();
+            });
+            try {
+                manager.close();
+            } finally {
+                resumeDetach.countDown();
+            }
+            assertThat(disconnected.get()).isNotNull();
+            disconnected.get().get(5, TimeUnit.SECONDS);
+        }
+
+        verify(tasks).cancelAllExternal(plugin.getName());
+        verify(commands).unregisterAllExternal(plugin.getName());
     }
 
     @Test

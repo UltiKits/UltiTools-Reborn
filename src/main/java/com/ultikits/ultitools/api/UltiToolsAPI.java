@@ -121,10 +121,10 @@ public final class UltiToolsAPI {
             var plugins = instance == null ? null : instance.getPluginManager();
             if (plugins != null) {
                 plugins.unregisterExternal(adapter);
+            } else {
+                adapter.withdrawMessages();
             }
         } finally {
-            // Also releases the publication if the framework manager is already gone.
-            adapter.withdrawMessages();
             adapter.setConnected(false);
             try {
                 Bukkit.getLogger().log(Level.INFO,

@@ -1051,6 +1051,9 @@ publish a catalogue cannot replace an external catalogue either.
 - A failed load rolls back framework registrations without discarding the original failure.
   Cleanup failures are suppressed on that failure. Arbitrary side effects in plugin code are
   not transactional. Normal unload and shutdown order are unchanged by this change.
+- Unloading a module clears its data scope and clears the conventional static `instance` field
+  if it still points to that module. A `getInstance()` accessor that returns this field now returns
+  `null` after unload. A same-name replacement keeps its own instance and data scope.
 - Modules still use `@EnableAutoRegister` to control command and listener discovery.
   External plugins still auto-register both; `@EnableAutoRegister` on a `JavaPlugin` does not
   change that policy. Per-command and per-listener `manualRegister` flags still work.

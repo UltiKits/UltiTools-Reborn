@@ -131,8 +131,8 @@ final class ModuleHost implements PluginHost {
 
     @Override
     public void prepare(RegistrationLedger lifetime) {
-        lifetime.push(() -> manager.delistModule(plugin));
-        lifetime.push(() -> PluginManager.releaseConfigEntities(plugin));
+        lifetime.push("delist the module", () -> manager.delistModule(plugin));
+        lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
         lifetime.pushForRollback(() -> manager.restoreSupersededRegistrations(plugin));
         manager.releaseSupersededRegistrations(plugin);
     }
@@ -146,8 +146,8 @@ final class ModuleHost implements PluginHost {
     @Override
     public void bindHostServices(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger) {
         manager.bindModuleServices(plugin, context, services);
-        ledger.push(() -> ConditionalRegistrationEvaluator.clear(plugin));
-        ledger.push(() -> PluginManager.releasePlayerLinkHandler(plugin));
+        ledger.push("clear conditional registration decisions", () -> ConditionalRegistrationEvaluator.clear(plugin));
+        ledger.push("release player-link handler", () -> PluginManager.releasePlayerLinkHandler(plugin));
     }
 
     @Override
@@ -158,14 +158,14 @@ final class ModuleHost implements PluginHost {
 
     @Override
     public void attachDataScope(DataScope scope, RegistrationLedger lifetime) {
-        lifetime.push(() -> plugin.setDataScope(null));
+        lifetime.push("clear the data scope", () -> plugin.setDataScope(null));
         plugin.setDataScope(scope);
     }
 
     @Override
     public Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
             RegistrationLedger lifetime) {
-        lifetime.push(plugin::rollbackMessagePublication);
+        lifetime.push("withdraw the message catalogue", plugin::rollbackMessagePublication);
         plugin.publishMessageCatalogue();
         return null;
     }
@@ -225,8 +225,8 @@ final class ModuleHost implements PluginHost {
 
     @Override
     public void recordActivationCleanup(RegistrationLedger activation, RegistrationLedger lifetime) {
-        activation.push(plugin::unregisterSelf);
-        lifetime.push(() -> {
+        activation.push("unregister the module", plugin::unregisterSelf);
+        lifetime.push("report unsaved configuration", () -> {
             ConfigManager configs = UltiTools.getInstance().getConfigManager();
             if (reportUnsaved && configs != null) {
                 configs.saveForShutdown(plugin);
@@ -242,12 +242,12 @@ final class ModuleHost implements PluginHost {
     @Override
     public void recordManualCleanup(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger,
             RegistrationLedger lifetime) {
-        lifetime.push(() -> manager.delistModule(plugin));
-        lifetime.push(() -> PluginManager.releaseConfigEntities(plugin));
+        lifetime.push("delist the module", () -> manager.delistModule(plugin));
+        lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
         manager.recordModuleServices(plugin, services);
         manager.recordCacheCleanup(context, ledger);
-        ledger.push(() -> ConditionalRegistrationEvaluator.clear(plugin));
-        ledger.push(() -> PluginManager.releasePlayerLinkHandler(plugin));
+        ledger.push("clear conditional registration decisions", () -> ConditionalRegistrationEvaluator.clear(plugin));
+        ledger.push("release player-link handler", () -> PluginManager.releasePlayerLinkHandler(plugin));
         recordRegistryCleanup(ledger);
     }
 
@@ -325,7 +325,7 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     @Override
     public void attachDataScope(DataScope scope, RegistrationLedger lifetime) {
         manager.registerExternalScope(dataFolder(), scope, lifetime);
-        lifetime.push(() -> adapter.setDataScope(null));
+        lifetime.push("clear the data scope", () -> adapter.setDataScope(null));
         adapter.setDataScope(scope);
     }
 
@@ -346,7 +346,7 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
 
     @Override
     public void afterRefresh(SimpleContainer context, RegistrationLedger lifetime) {
-        lifetime.push(() -> adapter.setContext(null));
+        lifetime.push("clear the context", () -> adapter.setContext(null));
         adapter.setContext(context);
     }
 
@@ -355,7 +355,7 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
 
     @Override
     public void recordScheduledCleanup(TaskManager tasks, RegistrationLedger ledger) {
-        ledger.push(() -> tasks.cancelAllExternal(name()));
+        ledger.push("cancel scheduled tasks", () -> tasks.cancelAllExternal(name()));
     }
 
     @Override
@@ -378,13 +378,13 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
 
     private void recordCommandCleanup(CommandManager commands, RegistrationLedger ledger) {
         if (commands != null) {
-            ledger.push(() -> commands.unregisterAllExternal(name()));
+            ledger.push("unregister commands", () -> commands.unregisterAllExternal(name()));
         }
     }
 
     private void recordListenerCleanup(ListenerManager listeners, RegistrationLedger ledger) {
         if (listeners != null) {
-            ledger.push(() -> listeners.unregisterAllExternal(name()));
+            ledger.push("unregister listeners", () -> listeners.unregisterAllExternal(name()));
         }
     }
 
@@ -397,18 +397,18 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
         var events = framework.getEventBus();
         var responders = framework.getPanelResponderRegistry();
         if (events != null) {
-            ledger.pushForDetach(() -> events.unregisterAll(name()));
+            ledger.pushForDetach("unregister EventBus handlers", () -> events.unregisterAll(name()));
         }
         if (responders != null) {
-            ledger.pushForDetach(() -> responders.unregisterAll(name()));
+            ledger.pushForDetach("unregister panel responders", () -> responders.unregisterAll(name()));
         }
     }
 
     @Override
     public void recordManualCleanup(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger,
             RegistrationLedger lifetime) {
-        lifetime.push(adapter::withdrawMessages);
-        lifetime.push(() -> adapter.setContext(null));
+        lifetime.push("withdraw the message catalogue", adapter::withdrawMessages);
+        lifetime.push("clear the context", () -> adapter.setContext(null));
         var tasks = manager.getTaskManager();
         if (tasks != null) {
             recordScheduledCleanup(tasks, services);
