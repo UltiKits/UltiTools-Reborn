@@ -8,6 +8,7 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import fixture.sibling.SiblingService;
+import fixture.siblingscan.NestedSiblingService;
 import org.junit.jupiter.api.Test;
 
 @UltiToolsTest(SplitLayoutModule.class)
@@ -21,5 +22,14 @@ class SplitLayoutUndeclaredTest {
         assertThatThrownBy(() -> module.getDataOperator(SiblingService.SiblingVisit.class))
                 .isInstanceOfSatisfying(DataAccessException.class,
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.ENTITY_NOT_OWNED));
+    }
+
+    @Test
+    void doesNotScanUndeclaredSiblingOutputFromModuleConfiguration() {
+        var context = module.getContext();
+
+        context.processConfigurationClass(SplitLayoutModule.Startup.class);
+
+        assertThat(context.getBeanNamesForType(NestedSiblingService.class)).isEmpty();
     }
 }

@@ -94,6 +94,7 @@ public class SimpleContainer {
     private final Set<Object> assembledConfigurations = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     // Test-owned objects remain visible to dependency lookup, never to managed lifecycle work.
     private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+    private List<PluginCodeSource> testModuleScanSources = List.of();
     private SimpleContainer parent;
     private ClassLoader classLoader;
     private volatile boolean isStarted;
@@ -1764,7 +1765,9 @@ public class SimpleContainer {
                         .filter(extra -> !extra.path().equals(source.path())).forEach(sources::add);
             }
         }
-        new ComponentScanner(this, plan).scanSources(sources, module.getClassLoader(),
+        var scanSources = List.copyOf(sources);
+        testModuleScanSources = scanSources.size() > 1 ? scanSources : List.of();
+        new ComponentScanner(this, plan).scanSources(scanSources, module.getClassLoader(),
                 scanOwnerName(module.getName()), basePackages);
     }
 
@@ -1798,6 +1801,9 @@ public class SimpleContainer {
      * is additive across {@code value()}, {@code basePackages()} and the packages named by
      * {@code basePackageClasses()} -- in that declaration order, with duplicates collapsed to
      * their first occurrence (GEN-06) -- not a first-match choice among them.
+     * <p>
+     * A configuration class from an in-process test module's declared scan sources can scan all
+     * of those sources. Otherwise, only the configuration class's own code source is scanned.
      *
      * @param configClass configuration class
      */
@@ -1821,8 +1827,12 @@ public class SimpleContainer {
             // Default to the package of the configuration class, exactly as before.
             basePackages.add(configClass.getPackage().getName());
         }
-        var source = PluginCodeSource.resolve(configClass);
-        new ComponentScanner(this).scanSources(source == null ? List.of() : List.of(source), configClass.getClassLoader(),
+        var sources = testModuleScanSources;
+        if (sources.stream().noneMatch(source -> source.defines(configClass))) {
+            var source = PluginCodeSource.resolve(configClass);
+            sources = source == null ? List.of() : List.of(source);
+        }
+        new ComponentScanner(this).scanSources(sources, configClass.getClassLoader(),
                 scanOwnerName(configClass.getName()), basePackages.toArray(String[]::new));
     }
 

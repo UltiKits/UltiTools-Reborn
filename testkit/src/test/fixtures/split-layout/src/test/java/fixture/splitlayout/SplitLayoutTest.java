@@ -8,6 +8,8 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import fixture.sibling.SiblingService;
+import fixture.siblingscan.NestedSiblingService;
+import fixture.splitdata.OutsideVisit.NestedModuleService;
 import net.kyori.adventure.text.Component;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.api.Test;
@@ -67,6 +69,26 @@ class SplitLayoutTest {
         assertThat(siblingRoot.getParent().getFileName().toString()).isEqualTo("split-layout-sibling");
         assertThat(module.getContext().getBean(marker)).isNotNull();
         assertThat(module.getDataOperator(SiblingService.SiblingVisit.class)).isNotNull();
+    }
+
+    @Test
+    void scansDeclaredSiblingOutputFromModuleConfiguration() {
+        var context = module.getContext();
+        assertThat(context.getBeanNamesForType(NestedSiblingService.class)).isEmpty();
+
+        context.processConfigurationClass(SplitLayoutModule.Startup.class);
+
+        assertThat(context.getBean(NestedSiblingService.class)).isNotNull();
+    }
+
+    @Test
+    void scansModuleOutputFromDeclaredSiblingConfiguration() {
+        var context = module.getContext();
+        assertThat(context.getBeanNamesForType(NestedModuleService.class)).isEmpty();
+
+        context.processConfigurationClass(SiblingService.SiblingConfiguration.class);
+
+        assertThat(context.getBean(NestedModuleService.class)).isNotNull();
     }
 
     @Test

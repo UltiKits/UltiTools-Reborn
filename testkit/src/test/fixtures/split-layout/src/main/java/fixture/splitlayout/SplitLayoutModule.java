@@ -4,6 +4,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.ComponentScan;
 import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.Transactional;
@@ -16,6 +17,7 @@ import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import fixture.sibling.SiblingService;
+import fixture.siblingscan.NestedSiblingService;
 import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -32,6 +34,7 @@ public class SplitLayoutModule extends UltiToolsPlugin {
     }
 
     @Configuration
+    @ComponentScan(basePackageClasses = NestedSiblingService.class)
     public static class Startup {
         @Autowired public Writes writes;
         @Autowired public Plugin owner;
