@@ -53,16 +53,18 @@ class CommandCompilationIsolationTest {
         CommandManager commands = new CommandManager();
         ListenerManager listeners = mock(ListenerManager.class);
         var framework = TestHelper.mockUltiToolsInstance(plugin -> {
+            ModuleRegistrationFixture.framework(plugin, new java.io.File("."));
             when(plugin.getCommandManager()).thenReturn(commands);
             when(plugin.getListenerManager()).thenReturn(listeners);
             when(plugin.getEventBus()).thenReturn(mock(EventBus.class));
         });
         var lifecycle = CommandTestSupport.lifecycle(framework);
         var manager = new PluginManager();
-        SimpleContainer failedContext = spy(new SimpleContainer());
-        failedContext.registerSingleton("first", new Earlier());
-        failedContext.registerSingleton("rejected", new Rejected());
-        Module failed = module("rejected-module", failedContext);
+        Module failed = module("rejected-module", null);
+        ModuleRegistrationFixture.configureContainer(failed, context -> {
+            context.registerSingleton("first", new Earlier());
+            context.registerSingleton("rejected", new Rejected());
+        });
         Module good = module("good-module", new SimpleContainer());
         List<LogRecord> records = new ArrayList<>();
         Handler capture = new Handler() {
@@ -72,13 +74,13 @@ class CommandCompilationIsolationTest {
         };
         Bukkit.getLogger().addHandler(capture);
         try {
-            assertThat(activate(manager, failed)).isFalse();
-            assertThat(activate(manager, good)).isTrue();
+            assertThat(ModuleRegistrationFixture.register(manager, failed)).isFalse();
+            assertThat(ModuleRegistrationFixture.register(manager, good)).isTrue();
             commands.registerCoreCommand(new Earlier());
             assertThat(manager.getPluginList()).contains(good).doesNotContain(failed);
             assertThat(commands.getPluginByLabel("rejected")).isNull();
             assertThat(commands.getPluginByLabel("earlier")).isNull();
-            verify(failedContext).close();
+            assertThat(failed.getContext().getSingletonValues()).isEmpty();
             verify(listeners).unregisterAll(failed);
             var registered = lifecycle.fire();
             assertThat(registered.getDispatcher().getRoot().getChild("rejected")).isNull();
@@ -167,22 +169,19 @@ class CommandCompilationIsolationTest {
         @Override protected void handleHelp(CommandSender sender) { /* Not dispatched. */ }
     }
 
-    private static boolean activate(PluginManager manager, UltiToolsPlugin module) throws Throwable {
-        var method = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup()).findVirtual(
-                PluginManager.class, "attemptPluginRegistration", MethodType.methodType(boolean.class, UltiToolsPlugin.class));
-        return (boolean) method.invoke(manager, module);
-    }
-
     private static Module module(String name, SimpleContainer context) throws IOException {
         Module module = mock(Module.class);
         when(module.getPluginName()).thenReturn(name);
-        when(module.getContext()).thenReturn(context);
+        when(module.getMainClass()).thenReturn(name);
+        if (context != null) {
+            when(module.getContext()).thenReturn(context);
+        }
         when(module.registerSelf()).thenReturn(true);
         doCallRealMethod().when(module).unregisterSelf();
         return module;
     }
 
-    @EnableAutoRegister
+    @com.ultikits.ultitools.annotations.UltiToolsModule(scanBasePackages = "example.command.empty")
     abstract static class Module extends UltiToolsPlugin { }
 
     @CmdExecutor(alias = "earlier") static class Earlier extends BaseCommandExecutor {

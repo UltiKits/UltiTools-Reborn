@@ -13,7 +13,6 @@ import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 import java.io.InputStream;
-import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -72,6 +71,7 @@ class ConfigSupersededCopyOrderingTest {
         MockBukkitHelper.ensureCleanState(); MockBukkit.mock(); MockBukkit.createMockPlugin();
         configs = new ConfigManager(); plugins = new PluginManager();
         TestHelper.mockUltiToolsInstance(core -> {
+            ModuleRegistrationFixture.framework(core, directory.toFile());
             lenient().when(core.getConfigManager()).thenReturn(configs);
             lenient().when(core.getDataFolder()).thenReturn(directory.toFile());
             lenient().when(core.getConfig()).thenReturn(new YamlConfiguration());
@@ -140,7 +140,8 @@ class ConfigSupersededCopyOrderingTest {
             UltiToolsPlugin prior = (UltiToolsPlugin) type.getDeclaredConstructor().newInstance();
             assertThat(configs.getAllConfigEntities(prior)).isNotEmpty();
             Probe.fail = true;
-            assertThatThrownBy(() -> initialize(type)).hasRootCauseMessage("injected subclass constructor failure");
+            initialize(type);
+            assertThat(warnings).anySatisfy(text -> assertThat(text).contains("injected subclass constructor failure"));
             assertThat(configs.getAllConfigEntities(Probe.constructedOwner)).isNull();
             assertThat(configs.getAllConfigEntities(prior)).isNotEmpty();
             assertThat(configs.getAllConfigEntities(old)).containsValue(entity);
@@ -156,13 +157,13 @@ class ConfigSupersededCopyOrderingTest {
     @Test void throwingActivationReleasesOnlyIncomingRegistry() throws Exception {
         UltiToolsPlugin incoming = mock(UltiToolsPlugin.class);
         lenient().when(incoming.getPluginName()).thenReturn("RefusedActivation");
-        lenient().when(incoming.getContext()).thenReturn(new SimpleContainer());
+        lenient().when(incoming.getMainClass()).thenReturn("example.RefusedActivation");
         lenient().when(incoming.getResourceFolderPath()).thenReturn(directory.toString());
         ConfigFileStubs.stubConfigFolder(incoming, directory.toFile());
         configs.register(incoming, new Values("copy.yml"));
         when(incoming.registerSelf()).thenThrow(new IllegalStateException("activation refusal"));
-        Method method = PluginManager.class.getDeclaredMethod("attemptPluginRegistration", UltiToolsPlugin.class);
-        method.setAccessible(true); assertThat(method.invoke(plugins, incoming)).isEqualTo(false);
+        assertThat(ModuleRegistrationFixture.register(plugins, incoming)).isFalse();
+        verify(incoming).registerSelf();
         assertThat(configs.getAllConfigEntities(incoming)).isNull();
         assertThat(configs.getAllConfigEntities(old)).containsValue(entity);
     }
@@ -172,22 +173,19 @@ class ConfigSupersededCopyOrderingTest {
         lenient().when(incoming.getMainClass()).thenReturn("example.Main");
         lenient().when(incoming.getVersion()).thenReturn("2.0.0");
         when(incoming.isNewerVersionThan(old)).thenReturn(true);
-        when(incoming.getContext()).thenReturn(new SimpleContainer());
         when(incoming.registerSelf()).thenReturn(accepted);
         lenient().when(incoming.getResourceFolderPath()).thenReturn(directory.toString());
         ConfigFileStubs.stubConfigFolder(incoming, directory.toFile());
         configs.register(incoming, new Values("copy.yml"));
-        Method method = PluginManager.class.getDeclaredMethod("attemptPluginRegistration", UltiToolsPlugin.class);
-        method.setAccessible(true); assertThat(method.invoke(plugins, incoming)).isEqualTo(accepted);
+        assertThat(ModuleRegistrationFixture.register(plugins, incoming)).isEqualTo(accepted);
+        verify(incoming).registerSelf();
         return incoming;
     }
     private void initialize(Class<?> type) throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod("initializePlugin", ClassLoader.class, Class.class);
-        method.setAccessible(true);
         try (org.mockito.MockedStatic<com.ultikits.ultitools.UltiTools> core =
                 mockStatic(com.ultikits.ultitools.UltiTools.class, CALLS_REAL_METHODS)) {
             core.when(com.ultikits.ultitools.UltiTools::getPluginVersion).thenReturn(630);
-            method.invoke(plugins, type.getClassLoader(), type);
+            assertThat(plugins.register(type.asSubclass(UltiToolsPlugin.class))).isFalse();
         }
     }
     private URLClassLoader incomingJar(boolean identity) throws Exception {

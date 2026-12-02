@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
@@ -393,10 +394,26 @@ class ExternalPluginMessagesTest {
             doThrow(error).when(listeners).unregisterAllExternal(second.getName());
         }
 
-        assertThatThrownBy(manager::close).isSameAs(error);
+        assertThatCode(manager::close).doesNotThrowAnyException();
         assertThat(error.getSuppressed()).isEmpty();
         assertThat(firstMessages.isDefined(firstMessages.key("greeting"), Locale.ENGLISH)).isFalse();
         assertThat(secondMessages.isDefined(secondMessages.key("greeting"), Locale.ENGLISH)).isFalse();
+        assertThat(UltiToolsAPI.isConnected(first)).isFalse();
+        assertThat(UltiToolsAPI.isConnected(second)).isFalse();
+    }
+
+    @Test
+    void disconnectAllStillThrowsAfterAttemptingBothPlugins() throws Exception {
+        JavaPlugin first = plugin("FirstProbe", CATALOGUE);
+        JavaPlugin second = plugin("SecondProbe", CATALOGUE);
+        UltiToolsAPI.connect(first);
+        UltiToolsAPI.connect(second);
+        var failure = new IllegalStateException("both listener teardowns failed");
+        doThrow(failure).when(listeners).unregisterAllExternal(first.getName());
+        doThrow(failure).when(listeners).unregisterAllExternal(second.getName());
+
+        assertThatThrownBy(UltiToolsAPI::disconnectAll).isSameAs(failure);
+        assertThat(failure.getSuppressed()).isEmpty();
         assertThat(UltiToolsAPI.isConnected(first)).isFalse();
         assertThat(UltiToolsAPI.isConnected(second)).isFalse();
     }

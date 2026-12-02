@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.ultikits.testfixtures.registersingletonordering.OrderingFixtureModule;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.testfixtures.registersingletonordering.OrderingFixtureService;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -576,6 +577,10 @@ class RegisterSingletonAssemblyTest {
             lenient().when(mockUltiTools.getDataStore()).thenReturn(jsonStore);
             lenient().when(mockUltiTools.getDependenceManagers()).thenReturn(mockDependenceManagers);
             lenient().when(mockUltiTools.getConfigManager()).thenReturn(mock(ConfigManager.class));
+            lenient().when(mockUltiTools.getCommandManager())
+                    .thenReturn(mock(com.ultikits.ultitools.manager.CommandManager.class));
+            lenient().when(mockUltiTools.getListenerManager())
+                    .thenReturn(mock(com.ultikits.ultitools.manager.ListenerManager.class));
             // UltiToolsPlugin's no-arg constructor reads getConfig().getString("language")
             // (Bukkit's own JavaPlugin.getConfig(), unstubbed on a full mock returns null and
             // NPEs) -- an empty YamlConfiguration is enough; a missing "language" key just falls
@@ -584,16 +589,6 @@ class RegisterSingletonAssemblyTest {
                     .thenReturn(new org.bukkit.configuration.file.YamlConfiguration());
 
             PluginManager pluginManager = new PluginManager();
-            // Plan 07-14 (GEN-04) removed the deprecated with-args initializePlugin(ClassLoader,
-            // Class, Object...) overload; this call always passed an empty constructorArgs array,
-            // which that overload's own javadoc documented as routing straight through to the
-            // two-argument overload anyway (SILENT-17) -- retargeting the reflection changes
-            // nothing about what this test observes.
-            Method initializePlugin = PluginManager.class.getDeclaredMethod(
-                    "initializePlugin", ClassLoader.class, Class.class);
-            initializePlugin.setAccessible(true);
-
-            Object plugin;
             // passesCompatibilityGates -> UltiTools.getPluginVersion() -> getEnv() reads env.yml
             // through getInstance().getTextResource(String), which is protected on Bukkit's own
             // JavaPlugin and cannot be stubbed from this package -- so the STATIC call site is
@@ -604,17 +599,16 @@ class RegisterSingletonAssemblyTest {
                 ultiToolsStatic.when(UltiTools::getInstance).thenReturn(mockUltiTools);
                 ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
 
-                plugin = initializePlugin.invoke(pluginManager, loader, pluginClass);
+                assertTrue(pluginManager.register(pluginClass.asSubclass(UltiToolsPlugin.class)));
+                var plugin = pluginManager.getPluginList().getFirst();
+                try {
+                    Field serviceField = pluginClass.getDeclaredField("service");
+                    serviceField.setAccessible(true);
+                    assertNotNull(serviceField.get(plugin), "the module's own @Autowired field must be populated");
+                } finally {
+                    pluginManager.unregister(plugin);
+                }
             }
-
-            assertNotNull(plugin, "initializePlugin must not refuse this module");
-            Field serviceField = pluginClass.getDeclaredField("service");
-            serviceField.setAccessible(true);
-            assertNotNull(serviceField.get(plugin),
-                    "the module main class's own @Autowired field must be populated -- inert "
-                            + "case: asserting only that initializePlugin returned non-null passes "
-                            + "even if the field is null, which is the pre-6.3.0 defect this "
-                            + "milestone exists to delete");
         }
     }
 }

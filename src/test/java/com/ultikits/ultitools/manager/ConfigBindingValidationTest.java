@@ -1153,23 +1153,24 @@ class ConfigBindingValidationTest {
         @DisplayName("the offending module fails assembly while a sibling module's assembly still completes")
         void offendingModuleFailsAssemblyWhileSiblingStillCompletes() throws Exception {
             PluginManager pluginManager = new PluginManager();
-            Method assemble = PluginManager.class.getDeclaredMethod("assemblePluginContainer",
-                    SimpleContainer.class, UltiToolsPlugin.class, Class.class, ClassLoader.class);
-            assemble.setAccessible(true);
             ClassLoader loader = getClass().getClassLoader();
 
             config.setPeriodSeconds(0);
             SimpleContainer badContainer = containerWith(new ValidScheduledBean());
-            InvocationTargetException wrapped = assertThrows(InvocationTargetException.class,
-                    () -> assemble.invoke(pluginManager, badContainer, module, ModuleFixture.class, loader));
-            assertTrue(wrapped.getCause() instanceof UltiToolsException, String.valueOf(wrapped.getCause()));
-            assertMentions(wrapped.getCause().getMessage(), "timer.period", "value 0");
+            UltiToolsException failure = assertThrows(UltiToolsException.class, () -> new HostAssembly(
+                    new ModuleHost(pluginManager, module, ModuleFixture.class, loader), badContainer).assemble());
+            assertMentions(failure.getMessage(), "timer.period", "value 0");
 
             UltiToolsPlugin sibling = mock(ModuleFixture.class);
             when(sibling.getPluginName()).thenReturn("SiblingModule");
             SimpleContainer goodContainer = containerWith(new LiteralOnlyBean(), new LiteralCooldownExecutor());
-            assertDoesNotThrow(() -> assemble.invoke(pluginManager, goodContainer, sibling, ModuleFixture.class, loader));
-            assertTrue(goodContainer.getBeanNamesForType(BaseCommandExecutor.class).length > 0);
+            try {
+                assertDoesNotThrow(() -> new HostAssembly(
+                        new ModuleHost(pluginManager, sibling, ModuleFixture.class, loader), goodContainer).assemble());
+                assertTrue(goodContainer.getBeanNamesForType(BaseCommandExecutor.class).length > 0);
+            } finally {
+                goodContainer.close();
+            }
         }
     }
 

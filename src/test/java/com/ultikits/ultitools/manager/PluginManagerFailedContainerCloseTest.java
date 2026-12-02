@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -10,7 +11,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Handler;
@@ -48,8 +48,7 @@ class PluginManagerFailedContainerCloseTest {
     @BeforeEach
     void setUp(@TempDir File folder) {
         var host = mock(UltiTools.class);
-        var dependencies = mock(DependenceManagers.class);
-        when(host.getDependenceManagers()).thenReturn(dependencies);
+        ModuleRegistrationFixture.framework(host, folder);
         when(host.getConfigManager()).thenReturn(configs);
         when(host.getDataFolder()).thenReturn(folder);
         framework = mockStatic(UltiTools.class);
@@ -150,42 +149,45 @@ class PluginManagerFailedContainerCloseTest {
         return plugin;
     }
 
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Exercise the same post-assembly entry as both public overloads.
-    private boolean attempt(Fixture plugin) throws ReflectiveOperationException {
-        Method method = PluginManager.class.getDeclaredMethod("attemptPluginRegistration", UltiToolsPlugin.class);
-        method.setAccessible(true);
-        return (boolean) method.invoke(manager, plugin);
+    private HostAssembly assembly(Fixture plugin, SimpleContainer child) {
+        return new HostAssembly(new ModuleHost(manager, plugin, Fixture.class, Fixture.class.getClassLoader()), child);
     }
 
     @Test
-    void throwingRegisterSelfReleasesUnlistedModuleAndReportsOriginalFailure() throws ReflectiveOperationException {
-        Fixture plugin = assembledModule(new SimpleContainer());
-        when(plugin.registerSelf()).thenThrow(failure);
-        assertThat(attempt(plugin)).isFalse();
+    void throwingRegisterSelfReleasesUnlistedModuleAndReportsOriginalFailure() throws Exception {
+        Fixture plugin = mock(Fixture.class);
+        when(plugin.getPluginName()).thenReturn("Fixture");
+        ModuleRegistrationFixture.configureContainer(plugin, child -> context = child);
+        when(plugin.registerSelf()).thenAnswer(call -> {
+            hook = RegisteredContainerHook.capture(context);
+            context.registerSingleton("saved", bean);
+            throw failure;
+        });
+        assertThat(manager.register(plugin)).isFalse();
         assertThat(warnings).contains(failure);
         verify(configs).unregisterAll(plugin);
         assertReleased();
     }
 
     @Test
-    void failingRollbackCloseDoesNotHideRegisterSelfFailureOrSkipCleanup() throws ReflectiveOperationException {
+    void failingRollbackCloseDoesNotHideRegisterSelfFailureOrSkipCleanup() throws Exception {
         var child = new ThrowingClose();
         Fixture plugin = assembledModule(child);
         when(plugin.registerSelf()).thenThrow(failure);
-        assertThat(attempt(plugin)).isFalse();
-        assertThat(warnings).contains(closeFailure, failure);
+        assertThat(catchThrowable(assembly(plugin, child)::attach)).isSameAs(failure);
+        assertThat(failure.getSuppressed()).containsExactly(closeFailure);
         assertThat(child.attempts).isOne();
         verify(configs).unregisterAll(plugin);
         assertReleased();
     }
 
     @Test
-    void falseRegisterSelfDoesNotRetryAThrowingClose() throws ReflectiveOperationException {
+    void falseRegisterSelfDoesNotRetryAThrowingClose() throws Exception {
         var child = new ThrowingClose();
         Fixture plugin = assembledModule(child);
         when(plugin.registerSelf()).thenReturn(false);
-        assertThat(attempt(plugin)).isFalse();
-        assertThat(warnings).contains(closeFailure);
+        assertThat(catchThrowable(assembly(plugin, child)::attach)).hasMessage("registerSelf() returned false")
+                .hasSuppressedException(closeFailure);
         assertThat(child.attempts).as("the refusal path already tried close").isOne();
         assertReleased();
     }

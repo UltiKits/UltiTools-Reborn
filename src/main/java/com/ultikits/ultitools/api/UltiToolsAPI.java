@@ -254,7 +254,7 @@ public final class UltiToolsAPI {
     }
 
     /**
-     * Disconnect all external plugins. Called during UltiTools shutdown.
+     * Disconnect all external plugins, rethrowing the first failure after all attempts finish.
      *
      * @since 6.2.2
      */

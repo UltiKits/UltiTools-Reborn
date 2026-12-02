@@ -25,7 +25,6 @@ import com.ultikits.ultitools.scheduling.TaskState;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
@@ -120,6 +119,8 @@ class ModuleSchedulerInjectionTest {
         when(host.getLogger()).thenReturn(Logger.getAnonymousLogger());
         when(host.getDataStore()).thenReturn(mock(DataStore.class, CALLS_REAL_METHODS));
         when(host.getConfigManager()).thenReturn(mock(ConfigManager.class));
+        when(host.getCommandManager()).thenReturn(mock(com.ultikits.ultitools.manager.CommandManager.class));
+        when(host.getListenerManager()).thenReturn(mock(com.ultikits.ultitools.manager.ListenerManager.class));
         DependenceManagers dependencies = mock(DependenceManagers.class);
         SimpleContainer parent = new SimpleContainer();
         JavaPlugin paperPlugin = MockBukkit.createMockPlugin();
@@ -162,13 +163,10 @@ class ModuleSchedulerInjectionTest {
         Module module = mock(Module.class);
         when(module.getPluginName()).thenReturn(name);
         when(module.getMainClass()).thenReturn(Module.class.getName());
+        when(module.registerSelf()).thenReturn(true);
         doCallRealMethod().when(module).setContext(any(SimpleContainer.class));
         when(module.getContext()).thenCallRealMethod();
-        SimpleContainer child = new SimpleContainer();
-        Method assemble = PluginManager.class.getDeclaredMethod("assemblePluginContainer", SimpleContainer.class,
-                UltiToolsPlugin.class, Class.class, ClassLoader.class);
-        assemble.setAccessible(true);
-        assemble.invoke(manager, child, module, Module.class, getClass().getClassLoader());
+        assertThat(manager.register(module)).isTrue();
         return module;
     }
 }

@@ -26,8 +26,18 @@ public class AssemblyModule extends UltiToolsPlugin {
     }
 
     public AssemblyModule(Path folder, String version) {
-        super("AssemblyModule", version, List.of(), List.of(), 0,
+        this(folder, version, "AssemblyModule");
+    }
+
+    private AssemblyModule(Path folder, String version, String name) {
+        super(name, version, List.of(), List.of(), 0,
                 AssemblyModule.class.getName(), folder.toString());
+    }
+
+    public static final class SecondModule extends AssemblyModule {
+        public SecondModule(Path folder) {
+            super(folder, "1.0.0", "SecondModule");
+        }
     }
 
     public static AssemblyModule current() {

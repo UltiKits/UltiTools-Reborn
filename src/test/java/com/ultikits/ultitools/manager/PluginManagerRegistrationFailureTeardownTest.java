@@ -13,7 +13,6 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
@@ -26,6 +25,8 @@ import org.mockito.MockedStatic;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.PreDestroy;
+import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
@@ -63,6 +64,7 @@ class PluginManagerRegistrationFailureTeardownTest {
         EventBus eventBus = mock(EventBus.class);
         PanelResponderRegistry panelResponderRegistry = mock(PanelResponderRegistry.class);
         TestHelper.mockUltiToolsInstance(ultiTools -> {
+            ModuleRegistrationFixture.framework(ultiTools, mockHostPlugin.getDataFolder());
             when(ultiTools.getListenerManager()).thenReturn(listenerManager);
             when(ultiTools.getEventBus()).thenReturn(eventBus);
             when(ultiTools.getPanelResponderRegistry()).thenReturn(panelResponderRegistry);
@@ -89,16 +91,21 @@ class PluginManagerRegistrationFailureTeardownTest {
         field.set(target, value);
     }
 
-    private static boolean invokeAttemptPluginRegistration(PluginManager pm, UltiToolsPlugin plugin) throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod("attemptPluginRegistration", UltiToolsPlugin.class);
-        method.setAccessible(true);
-        return (boolean) method.invoke(pm, plugin);
+    @UltiToolsModule(scanBasePackages = "example.teardown.empty")
+    abstract static class FailingModule extends UltiToolsPlugin { /* Test module identity. */ }
+
+    static class DestroyProbe {
+        int calls;
+        @PreDestroy void destroy() { calls++; }
     }
 
-    private UltiToolsPlugin failingModuleWithTwoScheduledMethodsBean(SimpleContainer context) throws Exception {
-        UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
+    private UltiToolsPlugin failingModuleWithTwoScheduledMethodsBean(DestroyProbe probe) throws Exception {
+        UltiToolsPlugin plugin = mock(FailingModule.class);
         when(plugin.registerSelf()).thenReturn(true);
-        when(plugin.getContext()).thenReturn(context);
+        ModuleRegistrationFixture.configureContainer(plugin, context -> {
+            context.registerSingleton("scheduled", new TaskManagerTest.TwoScheduledMethodsBean());
+            context.registerSingleton("destroyProbe", probe);
+        });
         when(plugin.getPluginName()).thenReturn("FailingModule");
         when(plugin.getMainClass()).thenReturn("com.example.FailingModule");
         return plugin;
@@ -119,12 +126,10 @@ class PluginManagerRegistrationFailureTeardownTest {
                     .thenThrow(new RuntimeException(
                             "simulated: host plugin became disabled mid-registration"));
 
-            SimpleContainer context = new SimpleContainer();
-            context.registerSingleton("bean", new TaskManagerTest.TwoScheduledMethodsBean());
+            var probe = new DestroyProbe();
+            UltiToolsPlugin plugin = failingModuleWithTwoScheduledMethodsBean(probe);
 
-            UltiToolsPlugin plugin = failingModuleWithTwoScheduledMethodsBean(context);
-
-            boolean result = invokeAttemptPluginRegistration(pluginManager, plugin);
+            boolean result = ModuleRegistrationFixture.register(pluginManager, plugin);
 
             assertFalse(result,
                     "attemptPluginRegistration must itself catch the mid-scan exception and "
@@ -138,6 +143,7 @@ class PluginManagerRegistrationFailureTeardownTest {
                             + "itself ultimately fails");
             verify(firstTask).cancel();
             verify(plugin).unregisterSelf();
+            assertEquals(1, probe.calls);
         }
     }
 
@@ -154,13 +160,8 @@ class PluginManagerRegistrationFailureTeardownTest {
                     .thenReturn(mock(ScheduledTask.class))
                     .thenThrow(new RuntimeException("simulated: host plugin became disabled mid-registration"));
 
-            SimpleContainer realContext = new SimpleContainer();
-            realContext.registerSingleton("bean", new TaskManagerTest.TwoScheduledMethodsBean());
-            // Spy so close() can be verified -- unregister()'s own final statement, which never
-            // runs if an earlier step (unregisterSelf() below) throws first.
-            SimpleContainer context = org.mockito.Mockito.spy(realContext);
-
-            UltiToolsPlugin plugin = failingModuleWithTwoScheduledMethodsBean(context);
+            var probe = new DestroyProbe();
+            UltiToolsPlugin plugin = failingModuleWithTwoScheduledMethodsBean(probe);
             // unregisterSelf() itself throwing is the concrete "unregister() can itself throw"
             // case the review named -- this must not surface as a SECOND uncaught exception out
             // of attemptPluginRegistration.
@@ -168,7 +169,7 @@ class PluginManagerRegistrationFailureTeardownTest {
                     .when(plugin).unregisterSelf();
 
             boolean result = assertDoesNotThrowAndReturn(
-                    () -> invokeAttemptPluginRegistration(pluginManager, plugin));
+                    () -> ModuleRegistrationFixture.register(pluginManager, plugin));
 
             assertFalse(result);
             assertFalse(pluginManager.getPluginList().contains(plugin),
@@ -185,7 +186,8 @@ class PluginManagerRegistrationFailureTeardownTest {
             // double-closing the container -- see PluginManager.attemptPluginRegistration()'s catch
             // block javadoc). The contract this test asserts is unchanged: unregister() itself
             // throwing during teardown must not skip closing the container, exactly once.
-            verify(context).close();
+            assertEquals(1, probe.calls);
+            org.assertj.core.api.Assertions.assertThat(plugin.getContext().getSingletonValues()).isEmpty();
         }
     }
 

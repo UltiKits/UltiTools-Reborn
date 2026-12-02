@@ -30,7 +30,12 @@ final class HostRegistrationScope {
             return false;
         }
         var scope = CURRENT.get();
-        scope.ledger.push(registration.apply(scope.name, scope.token));
+        Runnable undo = registration.apply(scope.name, scope.token);
+        if (clearCompleters == null) {
+            scope.ledger.push(undo);
+        } else {
+            scope.ledger.pushForRollback(undo);
+        }
         if (clearCompleters != null && scope.releaseExternalCompleters == null
                 && scope.token instanceof ExternalPluginAdapter) {
             Object token = scope.token;

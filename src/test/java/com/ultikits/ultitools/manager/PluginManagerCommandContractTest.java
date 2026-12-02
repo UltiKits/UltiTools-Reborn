@@ -392,9 +392,6 @@ class PluginManagerCommandContractTest {
             try {
                 PluginManager pluginManager = new PluginManager();
 
-                Method assemble = PluginManager.class.getDeclaredMethod("assemblePluginContainer",
-                        SimpleContainer.class, UltiToolsPlugin.class, Class.class, ClassLoader.class);
-                assemble.setAccessible(true);
                 ClassLoader loader = getClass().getClassLoader();
 
                 UltiToolsPlugin badPlugin = mock(ModuleFixture.class);
@@ -402,20 +399,22 @@ class PluginManagerCommandContractTest {
                 SimpleContainer badContainer = new SimpleContainer();
                 badContainer.registerSingleton("bad", new MissingCooldownValidatorExecutor(emptyChain()));
 
-                InvocationTargetException wrapped = assertThrows(InvocationTargetException.class,
-                        () -> assemble.invoke(pluginManager, badContainer, badPlugin, ModuleFixture.class, loader));
-                assertTrue(wrapped.getCause() instanceof PluginModuleException,
-                        "the refusal must propagate out of assemblePluginContainer as a PluginModuleException");
+                assertThrows(PluginModuleException.class, () -> new HostAssembly(
+                        new ModuleHost(pluginManager, badPlugin, ModuleFixture.class, loader), badContainer).assemble());
 
                 UltiToolsPlugin goodPlugin = mock(ModuleFixture.class);
                 when(goodPlugin.getPluginName()).thenReturn("good-module");
                 SimpleContainer goodContainer = new SimpleContainer();
                 goodContainer.registerSingleton("good", new ValidDefaultChainExecutor());
 
-                assertDoesNotThrow(
-                        () -> assemble.invoke(pluginManager, goodContainer, goodPlugin, ModuleFixture.class, loader));
-                assertTrue(Arrays.asList(goodContainer.getBeanNamesForType(BaseCommandExecutor.class)).contains("good"),
-                        "the surviving module's command executor bean must still be present after assembly");
+                try {
+                    assertDoesNotThrow(() -> new HostAssembly(
+                            new ModuleHost(pluginManager, goodPlugin, ModuleFixture.class, loader), goodContainer).assemble());
+                    assertTrue(Arrays.asList(goodContainer.getBeanNamesForType(BaseCommandExecutor.class)).contains("good"),
+                            "the surviving module's command executor bean must still be present after assembly");
+                } finally {
+                    goodContainer.close();
+                }
             } finally {
                 instanceField.set(null, null);
             }

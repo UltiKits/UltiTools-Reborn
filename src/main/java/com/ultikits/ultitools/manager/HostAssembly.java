@@ -1,8 +1,8 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.annotations.ModuleEventHandler;
-import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
@@ -13,7 +13,7 @@ import lombok.SneakyThrows;
 import org.bukkit.Bukkit;
 import org.jetbrains.annotations.ApiStatus;
 
-/** Owns the order of both module and external plugin registration. */
+/** Owns attachment and its inverse for both kinds of host. */
 @ApiStatus.Internal
 final class HostAssembly {
     enum Step {
@@ -26,15 +26,17 @@ final class HostAssembly {
     private final SimpleContainer context;
     private final RegistrationLedger ledger = new RegistrationLedger();
     private final RegistrationLedger moduleServices = new RegistrationLedger();
+    private final RegistrationLedger activation = new RegistrationLedger();
     private final RegistrationLedger afterResources = new RegistrationLedger();
     private final RegistrationLedger lifetime = new RegistrationLedger();
     private final HostRegistrationScope registrationScope;
     private final Consumer<Step> checkpoint;
     private Runnable writeMessageReferences;
     private boolean assembled;
+    private boolean activated;
 
     HostAssembly(PluginHost host, SimpleContainer context) {
-        this(host, context, step -> {});
+        this(host, context, step -> { /* No assembly checkpoints outside tests. */ });
     }
 
     HostAssembly(PluginHost host, SimpleContainer context, Consumer<Step> checkpoint) {
@@ -47,14 +49,13 @@ final class HostAssembly {
         }
     }
 
-    void resumeModuleAssembly() {
-        var module = (ModuleHost) host;
-        lifetime.push(() -> PluginManager.releaseConfigEntities(module.plugin()));
-        lifetime.push(() -> host.manager().restoreSupersededRegistrations(module.plugin()));
-        lifetime.push(module.plugin()::rollbackMessagePublication);
-        host.manager().recordModuleServices(module.plugin(), moduleServices);
-        ledger.push(() -> PluginManager.releasePlayerLinkHandler(module.plugin()));
-        recordLegacyModuleRegistrations(module);
+    PluginHost host() {
+        return host;
+    }
+
+    void recordManualCleanup() {
+        host.recordManualCleanup(context, moduleServices, ledger, lifetime);
+        host.recordActivationCleanup(activation, lifetime);
     }
 
     boolean attach() {
@@ -78,6 +79,7 @@ final class HostAssembly {
             host.bindSelf(context);
             checkpoint.accept(Step.SELF_BINDINGS);
             host.bindHostServices(context, moduleServices, ledger);
+            host.recordRegistryCleanup(ledger);
             checkpoint.accept(Step.HOST_SERVICES);
             var source = host.codeSource();
             var scope = host.createDataScope(source);
@@ -116,19 +118,6 @@ final class HostAssembly {
         }
     }
 
-    private void recordLegacyModuleRegistrations(ModuleHost module) {
-        var framework = UltiTools.getInstance();
-        var events = framework.getEventBus();
-        var responders = framework.getPanelResponderRegistry();
-        ledger.push(() -> TabCompletionManager.getInstance().unregisterByOwnerInstance(module.plugin()));
-        if (events != null) {
-            ledger.push(() -> events.unregisterByOwnerInstance(module.plugin()));
-        }
-        if (responders != null) {
-            ledger.push(() -> responders.unregisterByOwnerInstance(module.plugin()));
-        }
-    }
-
     @SneakyThrows
     boolean activate() {
         try {
@@ -140,7 +129,8 @@ final class HostAssembly {
                 }
                 return false;
             }
-            host.recordActivationCleanup(moduleServices, afterResources, lifetime);
+            activated = true;
+            host.recordActivationCleanup(activation, lifetime);
             host.completeActivation(lifetime);
             checkpoint.accept(Step.ACTIVATE);
             registrationScope.call(() -> {
@@ -148,20 +138,26 @@ final class HostAssembly {
                 registerBukkit();
                 return null;
             });
-            host.publishRegistration(registrationScope.releaseExternalCompleters(), ledger);
+            Runnable releaseCompleters = registrationScope.releaseExternalCompleters();
+            if (releaseCompleters != null) {
+                ledger.pushForDetach(releaseCompleters);
+            }
             checkpoint.accept(Step.PUBLISH);
             if (writeMessageReferences != null) {
                 writeMessageReferences.run();
             }
             host.reportAttachment();
-            return true;
         } catch (Exception | Error failure) {
             unwind(failure);
             throw failure;
         }
+        ledger.commit();
+        lifetime.commit();
+        host.manager().rememberAssembly(this);
+        return true;
     }
 
-    void registerResources() {
+    private void registerResources() {
         if (context == null) {
             return;
         }
@@ -212,7 +208,7 @@ final class HostAssembly {
         }
     }
 
-    void registerBukkit() {
+    private void registerBukkit() {
         var framework = UltiTools.getInstance();
         if (host.autoRegisterCommands()) {
             host.registerCommands(framework.getCommandManager(), ledger);
@@ -226,9 +222,47 @@ final class HostAssembly {
 
     /** Release registrations, then destroy beans while their data and messages are still available. */
     private void unwind(Throwable failure) {
+        if (activated && host instanceof ModuleHost) {
+            RegistrationLedger.attempt(failure, this::drainCommands);
+        }
         moduleServices.unwind(failure);
         ledger.unwind(failure);
+        activation.unwind(failure);
         afterResources.unwind(failure);
         lifetime.unwind(failure);
+    }
+
+    private void drainCommands() {
+        if (context != null) {
+            CommandRuntime.awaitAsyncCommands(context.getSingletonValues());
+        }
+    }
+
+    @SneakyThrows
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    void detach() {
+        Throwable summary = new IllegalStateException("Host teardown had failures");
+        RegistrationLedger.attempt(summary, this::drainCommands);
+        moduleServices.unwind(summary, true);
+        ledger.unwind(summary, true);
+        Throwable hookFailure = activation.unwind(summary, true);
+        Throwable closeFailure = afterResources.unwind(summary, true);
+        lifetime.unwind(summary, true);
+
+        Throwable[] failures = summary.getSuppressed();
+        if (failures.length == 0) {
+            return;
+        }
+        Throwable primary = host instanceof ExternalHost ? failures[0] : hookFailure != null ? hookFailure : closeFailure;
+        if (primary == null) {
+            PluginManager.logPluginUnregistrationFailure(host.name(), summary);
+            return;
+        }
+        for (Throwable failure : failures) {
+            if (failure != primary) {
+                primary.addSuppressed(failure);
+            }
+        }
+        throw primary;
     }
 }
