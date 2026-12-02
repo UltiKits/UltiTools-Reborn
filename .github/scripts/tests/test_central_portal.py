@@ -158,6 +158,7 @@ class FinishTests(unittest.TestCase):
         portal = FakePortal({FRAMEWORK_ID: "PENDING"})
         code, stderr = self.finish(portal, {"UltiTools-API": log})
         self.assertEqual(code, 1)
+        self.assertIn("the upload log does not say how the deployment will be published", stderr)
         self.assertEqual(portal.sent("POST"), [])
         self.assertEqual(portal.sent("DELETE"), [FRAMEWORK_ID])
 
