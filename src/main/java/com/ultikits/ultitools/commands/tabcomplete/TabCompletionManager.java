@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands.tabcomplete;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.command.CmdParam;
+import com.ultikits.ultitools.manager.PluginManager;
 
 /**
  * Central manager for tab completion functionality.
@@ -153,7 +155,15 @@ public class TabCompletionManager {
         if (key == null || completer == null) {
             throw new IllegalArgumentException("Key and completer must not be null");
         }
-        completers.put(key, new Registration(completer, currentOwner.get(), currentOwnerInstance.get()));
+        boolean scoped = PluginManager.recordScopedRegistration(MethodHandles.lookup(), (owner, token) -> {
+            var registration = new Registration(completer, owner, token);
+            var previous = completers.put(key, registration);
+            return () -> completers.computeIfPresent(key,
+                    (registeredKey, current) -> current == registration ? previous : current);
+        }, this::unregisterByOwnerToken);
+        if (!scoped) {
+            completers.put(key, new Registration(completer, currentOwner.get(), currentOwnerInstance.get()));
+        }
     }
 
     /**
@@ -278,6 +288,10 @@ public class TabCompletionManager {
      * @since 6.3.0
      */
     public int unregisterByOwnerInstance(UltiToolsPlugin ownerInstance) {
+        return unregisterByOwnerToken(ownerInstance);
+    }
+
+    private int unregisterByOwnerToken(Object ownerInstance) {
         if (ownerInstance == null) {
             return 0;
         }
@@ -491,9 +505,9 @@ public class TabCompletionManager {
     private static final class Registration {
         private final TabCompleter completer;
         private final String owner;
-        private final UltiToolsPlugin ownerInstance;
+        private final Object ownerInstance;
 
-        private Registration(TabCompleter completer, String owner, UltiToolsPlugin ownerInstance) {
+        private Registration(TabCompleter completer, String owner, Object ownerInstance) {
             this.completer = completer;
             this.owner = owner;
             this.ownerInstance = ownerInstance;

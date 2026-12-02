@@ -1015,8 +1015,11 @@ class PluginManagerTest {
             UltiToolsPlugin newer = modules("Dup", "com.example.Dup", "2.0.0", CURRENT_API_VERSION);
             when(newer.isNewerVersionThan(older)).thenReturn(true);
             when(newer.registerSelf()).thenReturn(false);
-            SimpleContainer refusedContext = mock(SimpleContainer.class);
-            when(newer.getContext()).thenReturn(refusedContext);
+            var refusedContext = ArgumentCaptor.forClass(SimpleContainer.class);
+            doAnswer(call -> {
+                call.<SimpleContainer>getArgument(0).registerSingleton("rollbackProbe", new Object());
+                return null;
+            }).when(newer).setContext(refusedContext.capture());
             PluginListSeeding.add(pluginManager, older);
 
             boolean result = pluginManager.register(newer);
@@ -1024,7 +1027,7 @@ class PluginManagerTest {
             assertThat(result).isFalse();
             verify(older, never()).unregisterSelf();
             assertThat(pluginManager.getPluginList()).containsExactly(older);
-            verify(refusedContext).close();
+            assertThat(refusedContext.getValue().getSingletonValues()).isEmpty();
             assertDiagnostic(warnings(), ErrorCode.PLUGIN_LOAD_FAILED, "Dup", "2.0.0");
         }
 

@@ -5,11 +5,13 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
+import com.ultikits.ultitools.context.SimpleContainer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
  * Listener manager.
@@ -39,15 +41,19 @@ public class ListenerManager {
      * @param plugin UltiTools plugin instance
      */
     public void registerAll(UltiToolsPlugin plugin) {
+        registerBeans(plugin.getContext(), listener -> registerListener(plugin, listener));
+    }
+
+    private void registerBeans(SimpleContainer context, Consumer<Listener> registration) {
+        if (context == null) return;
         Set<Listener> handled = Collections.newSetFromMap(new IdentityHashMap<>());
-        var context = plugin.getContext();
         for (String listenerBean : context.getBeanNamesForType(Listener.class)) {
             Listener listener = context.getBean(listenerBean, Listener.class);
             if (listener == null || context.isTestStandIn(listener)) continue;
             if (!handled.add(listener)) continue; // same instance under another name (C50)
             EventListener annotation = MergedAnnotationResolver.find(listener.getClass(), EventListener.class);
             if (annotation == null || annotation.manualRegister()) continue;
-            registerListener(plugin, listener);
+            registration.accept(listener);
         }
     }
 
@@ -109,17 +115,10 @@ public class ListenerManager {
      * @since 6.2.2
      */
     public void registerAllExternal(ExternalPluginAdapter adapter) {
-        if (adapter.getContext() == null) return;
-        Set<Listener> handled = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (String listenerBean : adapter.getContext().getBeanNamesForType(Listener.class)) {
-            Listener listener = adapter.getContext().getBean(listenerBean, Listener.class);
-            if (listener == null) continue;
-            if (!handled.add(listener)) continue; // same instance under another name (C50)
-            EventListener annotation = MergedAnnotationResolver.find(listener.getClass(), EventListener.class);
-            if (annotation == null || annotation.manualRegister()) continue;
+        registerBeans(adapter.getContext(), listener -> {
             Bukkit.getServer().getPluginManager().registerEvents(listener, UltiTools.getInstance());
             externalListenerMap.computeIfAbsent(adapter.getPluginName(), k -> new ArrayList<>()).add(listener);
-        }
+        });
     }
 
     /**

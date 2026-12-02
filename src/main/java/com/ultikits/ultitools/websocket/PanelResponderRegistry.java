@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.websocket;
 
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -17,6 +18,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.logging.Logger;
 
@@ -194,7 +196,7 @@ public class PanelResponderRegistry {
      * {@code registerSelf()} runs, and recorded on every responder registered meanwhile without an
      * explicit owner instance.
      */
-    private final ThreadLocal<UltiToolsPlugin> registrationScopeOwner = new ThreadLocal<>();
+    private final ThreadLocal<Object> registrationScopeOwner = new ThreadLocal<>();
 
     /**
      * Creates a registry with the shipped deadline ({@link #RESPONDER_TIMEOUT_MILLIS}) and worker
@@ -343,15 +345,28 @@ public class PanelResponderRegistry {
         if (PluginInitiationUtils.isFrameworkOwnedType(messageType)) {
             throw PluginModuleException.responderTypeOwnedByFramework(messageType);
         }
-        UltiToolsPlugin recordedOwner = ownerInstance != null ? ownerInstance : registrationScopeOwner.get();
+        if (PluginManager.recordScopedRegistration(MethodHandles.lookup(), (owner, token) -> {
+            var entry = addResponder(messageType, responder, ownerModule, ownerInstance != null ? ownerInstance : token);
+            return () -> responders.remove(messageType, entry);
+        }, null)) {
+            return;
+        }
+        Object recordedOwner = ownerInstance != null ? ownerInstance : registrationScopeOwner.get();
         if (recordedOwner == null) {
             recordedOwner = listedCopyNamed(ownerModule);
         }
-        ResponderEntry entry = new ResponderEntry(responder, ownerModule, recordedOwner);
+        addResponder(messageType, responder, ownerModule, recordedOwner);
+    }
+
+    private ResponderEntry addResponder(String messageType,
+            Function<JsonObject, ? extends CompletableFuture<? extends JsonElement>> responder,
+            String ownerModule, Object recordedOwner) {
+        var entry = new ResponderEntry(responder, ownerModule, recordedOwner);
         ResponderEntry existing = responders.putIfAbsent(messageType, entry);
         if (existing != null) {
             throw PluginModuleException.responderTypeAlreadyOwned(messageType, existing.ownerModule);
         }
+        return entry;
     }
 
     /**
@@ -395,7 +410,22 @@ public class PanelResponderRegistry {
         if (ownerInstance == null) {
             return;
         }
+        removeRespondersByOwner(ownerInstance);
+    }
+
+    private void removeRespondersByOwner(Object ownerInstance) {
         responders.values().removeIf(entry -> entry.ownerInstance == ownerInstance);
+    }
+
+    private Object captureRegistrationOwner() {
+        var owner = new AtomicReference<>();
+        if (PluginManager.recordScopedRegistration(MethodHandles.lookup(), (name, token) -> {
+            owner.set(token);
+            return () -> removeRespondersByOwner(token);
+        }, null)) {
+            return owner.get();
+        }
+        return registrationScopeOwner.get();
     }
 
     /**
@@ -571,7 +601,8 @@ public class PanelResponderRegistry {
 
     /** The identifier of an entry's module; see {@link #moduleIdentifierOf(String)}. */
     private static String identifierOf(ResponderEntry entry) {
-        UltiToolsPlugin owner = entry.ownerInstance != null ? entry.ownerInstance : listedCopyNamed(entry.ownerModule);
+        UltiToolsPlugin owner = entry.ownerInstance instanceof UltiToolsPlugin module ? module
+                : entry.ownerInstance == null ? listedCopyNamed(entry.ownerModule) : null;
         String id = ModuleIds.of(owner);
         return id != null ? id : ModuleIds.of(entry.ownerModule);
     }
@@ -787,10 +818,10 @@ public class PanelResponderRegistry {
     private static final class ResponderEntry {
         private final Function<JsonObject, ? extends CompletableFuture<? extends JsonElement>> responder;
         private final String ownerModule;
-        private final UltiToolsPlugin ownerInstance;
+        private final Object ownerInstance;
 
         private ResponderEntry(Function<JsonObject, ? extends CompletableFuture<? extends JsonElement>> responder,
-                String ownerModule, UltiToolsPlugin ownerInstance) {
+                String ownerModule, Object ownerInstance) {
             this.responder = responder;
             this.ownerModule = ownerModule;
             this.ownerInstance = ownerInstance;
@@ -809,7 +840,7 @@ public class PanelResponderRegistry {
         /** The admitting thread's context class loader, installed for the call. */
         private final ClassLoader admittingLoader;
         /** This registry's registration scope on the admitting thread, possibly {@code null}. */
-        private final UltiToolsPlugin admittingScope;
+        private final Object admittingScope;
         private volatile ScheduledFuture<?> deadline;
         /** Runs once when the module's work ends; see {@link #dispatch(String, JsonObject, String, Runnable)}. */
         private final Runnable workEnded;
@@ -825,7 +856,7 @@ public class PanelResponderRegistry {
             this.outcome = outcome;
             this.workEnded = workEnded;
             this.admittingLoader = Thread.currentThread().getContextClassLoader();
-            this.admittingScope = registrationScopeOwner.get();
+            this.admittingScope = captureRegistrationOwner();
         }
 
         @Override
@@ -897,7 +928,7 @@ public class PanelResponderRegistry {
             CompletableFuture<? extends JsonElement> responderFuture;
             Thread worker = Thread.currentThread();
             ClassLoader savedLoader = worker.getContextClassLoader();
-            UltiToolsPlugin savedScope = registrationScopeOwner.get();
+            Object savedScope = registrationScopeOwner.get();
             worker.setContextClassLoader(admittingLoader);
             installScope(admittingScope);
             try {
@@ -920,7 +951,7 @@ public class PanelResponderRegistry {
         }
 
         /** Sets this registry's registration scope on the current thread; {@code null} removes it. */
-        private void installScope(UltiToolsPlugin scope) {
+        private void installScope(Object scope) {
             if (scope != null) {
                 registrationScopeOwner.set(scope);
             } else {

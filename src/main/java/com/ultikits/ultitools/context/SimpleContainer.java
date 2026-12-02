@@ -38,6 +38,10 @@ import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.command.TabExecutor;
+import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -556,13 +560,18 @@ public class SimpleContainer {
         // its own creation until the stack overflowed. Spring does the same:
         // DefaultListableBeanFactory.findAutowireCandidates records a not-yet-created candidate's
         // type and instantiates only the one it selects.
+        boolean commandCallback = type == CommandExecutor.class || type == TabCompleter.class || type == TabExecutor.class;
+        Object host = commandCallback ? typeMappings.getOrDefault(UltiToolsPlugin.class, typeMappings.get(Plugin.class)) : null;
         List<ByTypeCandidate> candidates = describeCandidates(type);
+        if (host != null) {
+            candidates.removeIf(candidate -> candidate.instance == host);
+        }
 
         if (candidates.isEmpty()) {
             // Total miss in this container -- only now is the parent consulted, so a child that
             // has any candidates (even an ambiguous pair that goes on to throw) never falls
             // through to a parent's unrelated bean (D-13).
-            if (parent != null) {
+            if (parent != null && host == null) {
                 return parent.getBean(type);
             }
             return null;

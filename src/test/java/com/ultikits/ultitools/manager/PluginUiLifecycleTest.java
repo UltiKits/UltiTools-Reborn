@@ -190,6 +190,9 @@ class PluginUiLifecycleTest {
         UiSession<?> rejected = issued.show(server.addPlayer(), Confirm.builder(Text.plain("Late")).build());
         assertThat(rejected.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
         assertThat(plugins.getPluginList()).doesNotContain(module);
+        InOrder order = inOrder(ui, tasks);
+        order.verify(ui).unload(module);
+        order.verify(tasks).cancelAll(module);
     }
 
     @Test
@@ -203,18 +206,12 @@ class PluginUiLifecycleTest {
     }
 
     @Test
-    void eachTaskCancellationSiteHasAnEarlierUiUnloadInTheSameCleanupPath() throws Exception {
+    void moduleCleanupHasOneUiAndTaskCancellationImplementationEach() throws Exception {
         String source = Files.readString(Path.of("src/main/java/com/ultikits/ultitools/manager/PluginManager.java"));
         String tasks = "taskManager.cancelAll(plugin)";
         String unload = "uiManager.unload(plugin)";
-        assertThat(source.split(Pattern.quote(tasks), -1)).hasSize(6);
-        assertThat(source.split(Pattern.quote(unload), -1)).hasSize(6);
-        int start = 0;
-        for (int index = 0; index < 5; index++) {
-            int cancelAt = source.indexOf(tasks, start);
-            assertThat(source.substring(start, cancelAt)).contains(unload);
-            start = cancelAt + tasks.length();
-        }
+        assertThat(source.split(Pattern.quote(tasks), -1)).hasSize(2);
+        assertThat(source.split(Pattern.quote(unload), -1)).hasSize(2);
     }
 
     private UiSession<?> copySession(String name, String viewer) {

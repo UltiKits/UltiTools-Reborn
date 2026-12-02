@@ -227,10 +227,14 @@ class ExternalPluginRefusalUnwindTest {
         TASKS, CACHE, EVENTS, COMMANDS, LISTENERS
     }
 
+    public static class RegistrationEvent extends ModuleEvent {}
+
     public static class EventBean {
+        private int deliveries;
+
         @ModuleEventHandler
-        public void onEvent(ModuleEvent event) {
-            // Registration alone is exercised; the test never dispatches an event.
+        public void onEvent(RegistrationEvent event) {
+            deliveries++;
         }
     }
 
@@ -241,7 +245,7 @@ class ExternalPluginRefusalUnwindTest {
         PluginManager pluginManager = newPluginManager();
         TaskManager tasks = mock(TaskManager.class);
         PlayerCacheManager cache = mock(PlayerCacheManager.class);
-        EventBus events = mock(EventBus.class);
+        EventBus events = spy(new EventBus());
         CommandManager commands = UltiTools.getInstance().getCommandManager();
         ListenerManager listeners = mock(ListenerManager.class);
         when(UltiTools.getInstance().getEventBus()).thenReturn(events);
@@ -299,9 +303,8 @@ class ExternalPluginRefusalUnwindTest {
         if (stage.ordinal() >= RegistrationStage.CACHE.ordinal()) {
             verify(cache, org.mockito.Mockito.atLeastOnce()).unregisterBean(any());
         }
-        if (stage.ordinal() >= RegistrationStage.EVENTS.ordinal()) {
-            verify(events).unregisterAll(name);
-        }
+        events.publish(new RegistrationEvent());
+        assertThat(eventBean.deliveries).isZero();
         if (stage.ordinal() >= RegistrationStage.COMMANDS.ordinal()) {
             verify(commands).unregisterAllExternal(name);
         }
@@ -313,7 +316,10 @@ class ExternalPluginRefusalUnwindTest {
         assertThat(pluginManager.findScopeForDataFolder(plugin.getDataFolder())).isSameAs(adapter.getDataScope());
         assertThat(pluginManager.findOwningPlugin(UnwindOwnedEntity.class)).isEqualTo(name);
         assertThat(pluginManager.getConnectedExternalScanPackages()).containsKey(name);
+        events.publish(new RegistrationEvent());
+        assertThat(eventBean.deliveries).isEqualTo(1);
         pluginManager.unregisterExternal(adapter);
+        events.shutdown();
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.events;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,6 +15,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -94,9 +96,8 @@ public class EventBus {
                          boolean ignoreCancelled, String ownerModule, UltiToolsPlugin ownerInstance,
                          Method method, Object instance) {
         method.setAccessible(true); // NOPMD - required for handler invocation
-        HandlerEntry entry = new HandlerEntry(eventType, priority, ignoreCancelled, ownerModule,
-                ownerInstanceOrScope(ownerInstance, ownerModule), method, instance);
-        handlers.computeIfAbsent(eventType, k -> new CopyOnWriteArrayList<>()).add(entry);
+        addHandler(eventType, ownerModule, ownerInstance,
+                owner -> new HandlerEntry(eventType, priority, ignoreCancelled, ownerModule, owner, method, instance));
     }
 
     /**
@@ -146,27 +147,57 @@ public class EventBus {
     public <T extends ModuleEvent> Subscription subscribe(Class<T> eventType, EventPriority priority,
                                                            boolean ignoreCancelled, String ownerModule,
                                                            UltiToolsPlugin ownerInstance, Consumer<T> consumer) {
-        HandlerEntry entry = new HandlerEntry(eventType, priority, ignoreCancelled, ownerModule,
-                ownerInstanceOrScope(ownerInstance, ownerModule), (Consumer<? extends ModuleEvent>) consumer);
-        handlers.computeIfAbsent(eventType, k -> new CopyOnWriteArrayList<>()).add(entry);
-
-        AtomicBoolean active = new AtomicBoolean(true);
+        var removal = addHandler(eventType, ownerModule, ownerInstance,
+                owner -> new HandlerEntry(eventType, priority, ignoreCancelled, ownerModule, owner, consumer));
         return new Subscription() {
             @Override
             public void unsubscribe() {
-                if (active.compareAndSet(true, false)) {
-                    CopyOnWriteArrayList<HandlerEntry> list = handlers.get(eventType);
-                    if (list != null) {
-                        list.remove(entry);
-                    }
-                }
+                removal.run();
             }
 
             @Override
             public boolean isActive() {
-                return active.get();
+                return removal.active.get();
             }
         };
+    }
+
+    private HandlerRemoval addHandler(Class<? extends ModuleEvent> eventType, String ownerModule,
+            UltiToolsPlugin explicitOwner, Function<UltiToolsPlugin, HandlerEntry> createEntry) {
+        var removal = new HandlerRemoval(eventType);
+        if (!PluginManager.recordScopedRegistration(MethodHandles.lookup(), (owner, token) -> {
+            UltiToolsPlugin module = token instanceof UltiToolsPlugin scoped ? scoped : null;
+            removal.add(createEntry.apply(explicitOwner != null ? explicitOwner : module));
+            return removal;
+        }, null)) {
+            removal.add(createEntry.apply(ownerInstanceOrScope(explicitOwner, ownerModule)));
+        }
+        return removal;
+    }
+
+    private final class HandlerRemoval implements Runnable {
+        private final Class<? extends ModuleEvent> eventType;
+        private final AtomicBoolean active = new AtomicBoolean(true);
+        private HandlerEntry entry;
+
+        private HandlerRemoval(Class<? extends ModuleEvent> eventType) {
+            this.eventType = eventType;
+        }
+
+        private void add(HandlerEntry entry) {
+            this.entry = entry;
+            handlers.computeIfAbsent(eventType, type -> new CopyOnWriteArrayList<>()).add(entry);
+        }
+
+        @Override
+        public void run() {
+            if (active.compareAndSet(true, false)) {
+                var list = handlers.get(eventType);
+                if (list != null) {
+                    list.remove(entry);
+                }
+            }
+        }
     }
 
     /**

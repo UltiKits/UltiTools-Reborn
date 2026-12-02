@@ -1025,13 +1025,40 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.2
 
+### Module and external plugin loading
+
+- A host reserves its `@Table` entity ownership before constructing components. A nested
+  `connect` cannot take an entity already claimed by the loading host. A failed load releases only
+  the ownership it acquired; successful unload ownership rules are unchanged by this change.
+- For by-type `CommandExecutor`, `TabExecutor` and `TabCompleter` injection, declare an author
+  component in the host's container. Missing optional dependencies stay absent; required ones
+  fail rather than receiving the framework's Bukkit plugin through the parent container.
+  Injection of the host by its supported plugin types still works.
+- **Known limitation:** This local-only lookup applies only to those three command interfaces.
+  Without an assignable local component, `LifecycleEventOwner` and `Namespaced` can still resolve
+  to the framework plugin in an external host. Inject `Plugin` or your plugin's main class to
+  select your own instance.
+- External plugin initializers can register tab completers; those registrations now belong to the
+  connection and are released on disconnect. In-process test listener stand-ins are not
+  registered with Bukkit on either load path.
+- An invalid `@PlayerCache` shape or missing `PlayerCacheSaver` refuses a module before
+  `registerSelf()` and an external plugin before automatic registration. The saver diagnostic
+  names the author's class instead of a generated proxy. A failed `connect` retains its cause
+  and adds the first line of its diagnostic (including its `ULTI-` code when available).
+- A failed load rolls back framework registrations without discarding the original failure.
+  Cleanup failures are suppressed on that failure. Arbitrary side effects in plugin code are
+  not transactional. Normal unload and shutdown order are unchanged by this change.
+- Modules still use `@EnableAutoRegister` to control command and listener discovery.
+  External plugins still auto-register both; `@EnableAutoRegister` on a `JavaPlugin` does not
+  change that policy. Per-command and per-listener `manualRegister` flags still work.
+
 ### Automatic discovery stays inside the plugin's own code source
 
 An UltiTools module or connected external plugin discovers components and `@Table` entities only
 in its own JAR or compiled class directory. JARs do not need explicit package directory entries.
 If the class loader resolves a same-named class from another location, the scan skips and logs it.
 JAR entity discovery still covers the whole JAR; in a class directory, it uses the plugin's scan
-packages. Explicit `additionalEntities` declarations and their ownership checks are unchanged.
+packages. Explicit `additionalEntities` declarations are still supported.
 
 A component scan package configured through `scanBasePackages` or `@ComponentScan` with no
 classes in the plugin's own code source is skipped with one `WARNING` naming the package and
