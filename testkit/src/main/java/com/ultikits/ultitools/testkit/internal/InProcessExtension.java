@@ -66,7 +66,8 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
         }
         var replacements = BeanOverrideCollector.collect(context.getRequiredTestClass(), modules);
         try {
-            FrameworkBoot boot = FrameworkBoot.start(modules, List.of(annotation.get().config()), replacements);
+            FrameworkBoot boot = FrameworkBoot.start(modules, List.of(annotation.get().config()), replacements,
+                    List.of(annotation.get().additionalModuleCodeSources()));
             Session session = null;
             try {
                 var registeredModules = boot.register(modules);

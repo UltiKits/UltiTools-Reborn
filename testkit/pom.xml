@@ -255,6 +255,15 @@
                         <configuration>
                             <skip>${maven.test.skip}</skip>
                             <target>
+                                <property name="split.sibling.classes" location="${project.build.directory}/split-layout-sibling/classes"/>
+                                <mkdir dir="${split.sibling.classes}"/>
+                                <javac srcdir="src/test/fixtures/split-layout/src/sibling/java" destdir="${split.sibling.classes}"
+                                       release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
+                                       debug="true" includeantruntime="false" classpathref="maven.test.classpath"/>
+                                <path id="split.fixture.classpath">
+                                    <path refid="maven.test.classpath"/>
+                                    <pathelement location="${split.sibling.classes}"/>
+                                </path>
                                 <!-- Keep each plugin's classes separate from the tests and out of the kit JAR. -->
                                 <macrodef name="compile-split-fixture">
                                     <attribute name="name"/>
@@ -266,7 +275,7 @@
                                         <mkdir dir="${fixture.classes}"/>
                                         <javac srcdir="${fixture}/src/main/java" destdir="${fixture.classes}"
                                                release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
-                                               debug="true" includeantruntime="false" classpathref="maven.test.classpath"/>
+                                               debug="true" includeantruntime="false" classpathref="split.fixture.classpath"/>
                                         <copy todir="${fixture.classes}">
                                             <fileset dir="${fixture}/src/main/resources"/>
                                         </copy>
@@ -274,7 +283,7 @@
                                                release="${maven.compiler.release}" encoding="${project.build.sourceEncoding}"
                                                debug="true" includeantruntime="false">
                                             <classpath>
-                                                <path refid="maven.test.classpath"/>
+                                                <path refid="split.fixture.classpath"/>
                                                 <pathelement location="${fixture.classes}"/>
                                             </classpath>
                                         </javac>
@@ -293,6 +302,7 @@
                 <version>3.6.1</version>
                 <configuration>
                     <additionalClasspathElements>
+                        <additionalClasspathElement>${project.build.directory}/split-layout-sibling/classes</additionalClasspathElement>
                         <additionalClasspathElement>${project.build.directory}/split-layout/classes</additionalClasspathElement>
                         <additionalClasspathElement>${project.build.directory}/split-layout-external/classes</additionalClasspathElement>
                     </additionalClasspathElements>

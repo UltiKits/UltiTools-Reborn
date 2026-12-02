@@ -46,6 +46,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.context.ComponentScanner;
+import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
@@ -247,9 +248,9 @@ class ModuleScanQuietStartTest {
         Object mainClass = load.invoke(pluginManager, moduleLoader, moduleJar);
         assertThat(mainClass).as("control: %s's main class was found", moduleJar.getName()).isEqualTo(CleanPlugin.class);
 
-        MethodHandle scan = lookup.findVirtual(PluginManager.class, "scanEntitiesInJar",
-                MethodType.methodType(Set.class, File.class, ClassLoader.class));
-        scan.invoke(pluginManager, moduleJar, moduleLoader);
+        MethodHandle scan = lookup.findStatic(PluginManager.class, "scanEntitiesInJar",
+                MethodType.methodType(Set.class, PluginCodeSource.class, ClassLoader.class));
+        scan.invoke(PluginCodeSource.fromPath(moduleJar.toPath()), moduleLoader);
     }
 
     @ParameterizedTest(name = "entity scan: {0}")

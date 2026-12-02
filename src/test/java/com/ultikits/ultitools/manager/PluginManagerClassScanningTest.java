@@ -47,6 +47,7 @@ import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.IPlugin;
@@ -382,25 +383,25 @@ class PluginManagerClassScanningTest {
     }
 
     /**
-     * Loads exactly one named class from its own URLs first, delegating everything else to
+     * Loads selected classes from its own URLs first, delegating everything else to
      * {@code parent} -- otherwise a {@code URLClassLoader}'s default parent-first delegation would
-     * resolve {@code childFirstName} against the parent's copy (whose code source is {@code
+     * resolve their names against the parent's copy (whose code source is {@code
      * target/test-classes}, not either fabricated jar this test builds), the same trap
      * {@code PluginDependencyResolverTest}'s own copy of this class documents.
      */
     private static final class ChildFirstClassLoader extends URLClassLoader {
-        private final String childFirstName;
+        private final Set<String> childFirstNames;
 
-        ChildFirstClassLoader(URL[] urls, ClassLoader parent, String childFirstName) {
+        ChildFirstClassLoader(URL[] urls, ClassLoader parent, String... childFirstNames) {
             super(urls, parent);
-            this.childFirstName = childFirstName;
+            this.childFirstNames = Set.of(childFirstNames);
         }
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             synchronized (getClassLoadingLock(name)) {
                 Class<?> loaded = findLoadedClass(name);
-                if (loaded == null && childFirstName.equals(name)) {
+                if (loaded == null && childFirstNames.contains(name)) {
                     loaded = findClass(name);
                 }
                 if (loaded == null) {
@@ -483,7 +484,8 @@ class PluginManagerClassScanningTest {
     void malformedEntityEntryIsSkippedWithoutDroppingValidPeers() throws Throwable {
         File jar = createJar("has-valid-entity.jar", "fixture.Invalid-Name", EntityA.class);
 
-        assertThat(invokeScanEntitiesInJar(jar)).containsExactly(EntityA.class);
+        assertThat(invokeScanEntitiesInJar(jar, EntityA.class.getName())).extracting(Class::getName)
+                .containsExactly(EntityA.class.getName());
         assertThat(logsNaming(Level.WARNING, "fixture.Invalid-Name")).singleElement().satisfies(record -> {
             assertThat(record.getThrown()).isNull();
             assertDiagnostic(record.getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED, jar.getName(), "fixture.Invalid-Name");
@@ -493,15 +495,14 @@ class PluginManagerClassScanningTest {
     @Test
     @DisplayName("扫描应只收集本 JAR 中携带 @Table 的类，忽略非 @Table 类")
     void shouldScanTableAnnotatedClassesAndOnlyThoseInThisJar() throws Throwable {
-        File pluginJar = createJar("entity-plugin.jar", EntityA.class, EntityB.class, PlainPlugin.class);
+        File pluginJar = createJar("entity-plugin.jar", EntityA.class, EntityB.class, PlainPlugin.class, UnrelatedEntity.class);
 
-        Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar);
+        Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar, EntityA.class.getName(), EntityB.class.getName());
 
-        assertThat(scanned).containsExactlyInAnyOrder(EntityA.class, EntityB.class);
+        assertThat(scanned).extracting(Class::getName).containsExactlyInAnyOrder(EntityA.class.getName(), EntityB.class.getName());
 
         DataScope scope = DataScope.forExternal("entity-plugin", tempDir, scanned);
-        assertThat(scope.owns(EntityA.class)).isTrue();
-        assertThat(scope.owns(EntityB.class)).isTrue();
+        assertThat(scanned).allMatch(scope::owns);
         assertThat(scope.owns(UnrelatedEntity.class)).isFalse();
     }
 
@@ -519,7 +520,8 @@ class PluginManagerClassScanningTest {
         // A resolves from root; B's duplicate delegates to test-classes. UnrelatedEntity is only there.
         try (var loader = new ChildFirstClassLoader(new URL[]{root.toUri().toURL()},
                 getClass().getClassLoader(), EntityA.class.getName())) {
-            assertThat(PluginManager.scanExternalEntityDirectory(root, EntityA.class.getPackageName(), loader, "directory-fixture"))
+            assertThat(PluginManager.scanExternalEntityDirectory(PluginCodeSource.fromPath(root),
+                    EntityA.class.getPackageName(), loader, "directory-fixture"))
                     .containsExactly(loader.loadClass(EntityA.class.getName()));
         }
     }
@@ -712,11 +714,14 @@ class PluginManagerClassScanningTest {
     }
 
     @SuppressWarnings("unchecked")
-    private Set<Class<?>> invokeScanEntitiesInJar(File pluginJar) throws Throwable {
+    private Set<Class<?>> invokeScanEntitiesInJar(File pluginJar, String... childFirstNames) throws Throwable {
         MethodHandle scan = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup())
-                .findVirtual(PluginManager.class, "scanEntitiesInJar",
-                        MethodType.methodType(Set.class, File.class, ClassLoader.class));
-        return (Set<Class<?>>) scan.invoke(pluginManager, pluginJar, UltiTools.getJavaPluginClassLoader());
+                .findStatic(PluginManager.class, "scanEntitiesInJar",
+                        MethodType.methodType(Set.class, PluginCodeSource.class, ClassLoader.class));
+        try (var loader = new ChildFirstClassLoader(new URL[]{pluginJar.toURI().toURL()},
+                UltiTools.getJavaPluginClassLoader(), childFirstNames)) {
+            return (Set<Class<?>>) scan.invoke(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
+        }
     }
 
     private void invokeValidateAdditionalEntity(

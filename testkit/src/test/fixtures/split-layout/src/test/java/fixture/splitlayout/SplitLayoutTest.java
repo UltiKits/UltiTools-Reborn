@@ -18,7 +18,8 @@ import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@UltiToolsTest(SplitLayoutModule.class)
+@UltiToolsTest(value = SplitLayoutModule.class, additionalModuleCodeSources =
+        @UltiToolsTest.ModuleCodeSource(module = SplitLayoutModule.class, marker = SiblingService.class))
 class SplitLayoutTest {
     @Autowired private SplitLayoutModule module;
 
@@ -61,8 +62,11 @@ class SplitLayoutTest {
     void discoversTheMarkerPackageFromASiblingOutput() throws Exception {
         var marker = SiblingService.class;
         var entryRoot = Path.of(SplitLayoutModule.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        var siblingRoot = Path.of(marker.getProtectionDomain().getCodeSource().getLocation().toURI());
         assertThat(entryRoot.resolve(marker.getPackageName().replace('.', '/'))).doesNotExist();
+        assertThat(siblingRoot.getParent().getFileName().toString()).isEqualTo("split-layout-sibling");
         assertThat(module.getContext().getBean(marker)).isNotNull();
+        assertThat(module.getDataOperator(SiblingService.SiblingVisit.class)).isNotNull();
     }
 
     @Test

@@ -34,7 +34,6 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
@@ -1745,27 +1744,47 @@ public class SimpleContainer {
      */
     public void scanModuleComponents(Class<? extends UltiToolsPlugin> module, @Nullable BootstrapResult testBoot,
                                      String... basePackages) {
+        scanModuleComponentsFromSource(module, testBoot, PluginCodeSource.resolve(module), basePackages);
+    }
+
+    /** Scans the same resolved code source as module entity discovery. */
+    @ApiStatus.Internal
+    public void scanModuleComponentsFromSource(Class<? extends UltiToolsPlugin> module, @Nullable BootstrapResult testBoot,
+            @Nullable PluginCodeSource source, String... basePackages) {
         var replacements = testBoot == null ? Map.<Class<?>, Object>of() : testBoot.testBeanReplacements(module);
         if (basePackages.length == 0 && replacements.isEmpty()) {
             return;
         }
         var plan = replacements.isEmpty() ? null : new TestBeanReplacements(this, module.getName(), replacements);
-        scanFromCodeSource(new ComponentScanner(this, plan), module, basePackages);
+        var sources = new ArrayList<PluginCodeSource>();
+        if (source != null) {
+            sources.add(source);
+            if (testBoot != null && source.isDirectory()) {
+                testBoot.testModuleCodeSources(module).stream()
+                        .filter(extra -> !extra.path().equals(source.path())).forEach(sources::add);
+            }
+        }
+        new ComponentScanner(this, plan).scanSources(sources, module.getClassLoader(),
+                scanOwnerName(module.getName()), basePackages);
     }
 
     /** Scans the external plugin's package using the class that supplies its code location, if any. */
     @ApiStatus.Internal
     public void scanExternalComponents(@Nullable Class<?> sourceClass, String basePackage) {
-        scanFromCodeSource(new ComponentScanner(this), sourceClass, basePackage);
+        var source = sourceClass == null ? null : PluginCodeSource.resolve(sourceClass);
+        var owner = sourceClass == null ? getClassLoader() : sourceClass.getClassLoader();
+        scanExternalComponentsFromSource(source, owner, basePackage);
     }
 
-    private void scanFromCodeSource(ComponentScanner scanner, @Nullable Class<?> sourceClass, String... basePackages) {
-        var directory = sourceClass == null ? null : CodeSourceLocations.directoryOf(sourceClass);
-        if (directory == null) {
-            scanner.scanPackages(basePackages);
-        } else {
-            scanner.scanClassDirectory(directory, sourceClass.getClassLoader(), basePackages);
-        }
+    /** Scans the same resolved code source as external plugin entity discovery. */
+    @ApiStatus.Internal
+    public void scanExternalComponentsFromSource(@Nullable PluginCodeSource source, ClassLoader owner, String basePackage) {
+        new ComponentScanner(this).scanSources(source == null ? List.of() : List.of(source), owner,
+                scanOwnerName("external plugin"), basePackage);
+    }
+
+    private String scanOwnerName(String fallback) {
+        return displayName == null ? fallback : displayName;
     }
 
     /**
@@ -1802,8 +1821,9 @@ public class SimpleContainer {
             // Default to the package of the configuration class, exactly as before.
             basePackages.add(configClass.getPackage().getName());
         }
-        ComponentScanner scanner = new ComponentScanner(this);
-        scanner.scanPackages(basePackages.toArray(new String[0]));
+        var source = PluginCodeSource.resolve(configClass);
+        new ComponentScanner(this).scanSources(source == null ? List.of() : List.of(source), configClass.getClassLoader(),
+                scanOwnerName(configClass.getName()), basePackages.toArray(String[]::new));
     }
 
     /**

@@ -1023,6 +1023,41 @@ publish a catalogue cannot replace an external catalogue either.
 `/ul reload` 不刷新外部覆盖；插件须调用 `UltiToolsAPI.reloadMessages(this)`。拒绝连接时不写消息参考副本；断开连接不删除消息文件。
 消息命名空间已被框架、模块或另一个外部目录占用时，连接被拒绝；外部目录先发布时，后加载的标准模块也不能占用它。
 
+## 7.2
+
+### Automatic discovery stays inside the plugin's own code source
+
+An UltiTools module or connected external plugin discovers components and `@Table` entities only
+in its own JAR or compiled class directory. JARs do not need explicit package directory entries.
+If the class loader resolves a same-named class from another location, the scan skips and logs it.
+JAR entity discovery still covers the whole JAR; in a class directory, it uses the plugin's scan
+packages. Explicit `additionalEntities` declarations and their ownership checks are unchanged.
+
+A component scan package configured through `scanBasePackages` or `@ComponentScan` with no
+classes in the plugin's own code source is skipped with one `WARNING` naming the package and
+plugin. No other class-path root is searched. Scans do not follow symbolic links to package
+directories within a compiled class directory.
+
+**In-process test kit migration:** `@UltiToolsTest` no longer falls back to sibling compiler
+outputs. If your build packages a sibling output into your module's JAR, identify that directory
+by one of its classes and assign it to that module in the test:
+
+```java
+@UltiToolsTest(value = MyModule.class, additionalModuleCodeSources =
+    @UltiToolsTest.ModuleCodeSource(module = MyModule.class, marker = SiblingOutputMarker.class))
+```
+
+Keep the module's package declarations. The added directory is searched for both components and
+entities within those packages; do not declare a dependency JAR or your test classes as module code.
+
+**自动发现只看自身代码来源。** 模块和连接的外部插件只从自己的 JAR 或编译输出目录发现组件与
+`@Table` 实体。JAR 不需要包目录条目；类加载器若选中其他位置的同名类，扫描会跳过并记日志。
+实体发现仍扫描整个 JAR；编译输出目录仍按扫描包查找。显式实体声明及其归属验证不变。
+`scanBasePackages` 或 `@ComponentScan` 指定的包如果在自身来源没有类，会记录一条点名插件和包的
+`WARNING` 并跳过，不会到其他类路径目录查找，也不会跟随编译输出里的包目录符号链接。
+进程内测试原先隐式使用兄弟输出目录的，若该输出会打入模块 JAR，按上例显式声明，保留原扫描包；
+不要把依赖 JAR 或测试类目录声明为模块代码。
+
 ## 7.1
 
 **External plugins: which plugin gets injected?** From 7.1.0, if you call `UltiToolsAPI.connect(this)`,
