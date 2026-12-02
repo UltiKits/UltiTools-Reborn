@@ -7,8 +7,10 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.doReturn;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -18,8 +20,11 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,16 +33,19 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.item.impl.ItemServices;
 import com.ultikits.ultitools.scheduling.ManualScheduler;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
+import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.text.FixedLocaleResolver;
 import com.ultikits.ultitools.text.InMemoryMessages;
 import com.ultikits.ultitools.text.Messages;
@@ -83,6 +91,37 @@ class DependenceManagersTest {
     @AfterEach
     void tearDown() throws Exception {
         mocks.close();
+    }
+
+    @Test
+    void coreServiceFailureRetiresSchedulerAndRethrowsOriginalFailure(@TempDir Path dataFolder) {
+        UltiTools plugin = mock(UltiTools.class);
+        when(plugin.getLogger()).thenReturn(mockLogger);
+        when(plugin.getDataFolder()).thenReturn(dataFolder.toFile());
+        when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        PaperBackend backend = mock(PaperBackend.class);
+        ScheduledTask pendingReport = mock(ScheduledTask.class);
+        when(backend.global(any(), anyLong())).thenReturn(pendingReport);
+        IllegalStateException failure = new IllegalStateException("Item service registration failed");
+        AtomicReference<Scheduler> installedOwner = new AtomicReference<>();
+
+        try (MockedStatic<PaperBackend> backends = mockStatic(PaperBackend.class);
+             MockedStatic<ItemServices> itemServices = mockStatic(ItemServices.class)) {
+            backends.when(() -> PaperBackend.live(plugin)).thenReturn(backend);
+            itemServices.when(() -> ItemServices.register(any(SimpleContainer.class))).thenAnswer(invocation -> {
+                installedOwner.set(FrameworkScheduling.scheduler());
+                throw failure;
+            });
+
+            assertThatThrownBy(() -> new DependenceManagers(plugin, getClass().getClassLoader())).isSameAs(failure);
+            assertThatThrownBy(FrameworkScheduling::scheduler).isInstanceOf(IllegalStateException.class);
+            verify(pendingReport).cancel();
+        } finally {
+            Scheduler owner = installedOwner.get();
+            if (owner != null) {
+                FrameworkScheduling.uninstall(owner);
+            }
+        }
     }
 
     @Nested

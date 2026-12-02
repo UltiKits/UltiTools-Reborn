@@ -49,19 +49,26 @@ public final class TextEngine implements AutoCloseable {
 
     /** Creates an engine over the current locale configuration. */
     public TextEngine(LocaleResolver resolver, Logger logger) {
-        this.resolver = Objects.requireNonNull(resolver, "resolver");
-        this.logger = Objects.requireNonNull(logger, "logger");
-        this.renderer = new MessageRenderer(this::catalogue, resolver, logger);
-        this.translator = new UltiToolsTranslator(this, renderer);
-        GlobalTranslator.translator().addSource(translator);
+        this(resolver, logger, null);
     }
 
     /** Creates and publishes the framework catalogue at startup. */
     public TextEngine(LocaleResolver resolver, Logger logger, @Nullable URL codeSource, Path overrideDirectory) {
-        this(resolver, logger);
-        CatalogueLoader.Loaded loaded = loader.withOverrides(
-                loader.load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH, codeSource), overrideDirectory);
-        publish(new Prepared("UltiTools framework", codeSource, overrideDirectory, loaded), this);
+        this(resolver, logger, new FrameworkCatalogueSource(codeSource, overrideDirectory));
+    }
+
+    private TextEngine(LocaleResolver resolver, Logger logger, @Nullable FrameworkCatalogueSource source) {
+        this.resolver = Objects.requireNonNull(resolver, "resolver");
+        this.logger = Objects.requireNonNull(logger, "logger");
+        this.renderer = new MessageRenderer(this::catalogue, resolver, logger);
+        this.translator = new UltiToolsTranslator(this, renderer);
+        if (source != null) {
+            CatalogueLoader.Loaded loaded = loader.withOverrides(
+                    loader.load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH, source.codeSource()),
+                    source.overrideDirectory());
+            publish(new Prepared("UltiTools framework", source.codeSource(), source.overrideDirectory(), loaded), this);
+        }
+        GlobalTranslator.translator().addSource(translator);
     }
 
     UltiToolsTranslator translator() { return translator; }
@@ -318,6 +325,8 @@ public final class TextEngine implements AutoCloseable {
         GlobalTranslator.translator().removeSource(translator);
         published.clear();
     }
+
+    private record FrameworkCatalogueSource(@Nullable URL codeSource, Path overrideDirectory) { }
 
     private record Published(Object owner, String pluginName, Catalogue catalogue, @Nullable Prepared prepared,
             @Nullable Published previous) {
