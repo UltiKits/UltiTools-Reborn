@@ -43,6 +43,7 @@ public class InMemeryTeleportService implements TeleportService {
 
     @PlayerCache
     private final static Map<UUID, Location> inMemoryLocationRecord = new ConcurrentHashMap<>();
+    private static final Map<UUID, TaskHandle> activeCountdowns = new ConcurrentHashMap<>();
     private static volatile boolean schedulerInitialized = false;
 
     /**
@@ -152,25 +153,29 @@ public class InMemeryTeleportService implements TeleportService {
     public void delayTeleport(Player player, Location location, int delay) {
         ensurePlayerCacheRegistered();
         initScheduler();
-        teleportingPlayers.put(player.getUniqueId(), true);
+        UUID playerUUID = player.getUniqueId();
         Chunk chunk = location.getChunk();
         if (!chunk.isLoaded()) {
             chunk.load();
         }
-        FrameworkScheduling.scheduler().entity(player).runRepeating(
+        TaskHandle countdown = FrameworkScheduling.scheduler().entity(player).runRepeating(
                 Duration.ZERO, Ticks.of(10), new Consumer<TaskHandle>() {
                     private float time = delay;
 
                     @Override
                     public void accept(TaskHandle handle) {
+                        if (activeCountdowns.get(playerUUID) != handle) {
+                            handle.cancel();
+                            return;
+                        }
                         DelayTeleportResult result = null;
                         try {
                             result = processDelayTeleportTick(player, location, time);
                             time = result.remainingTime;
                         } finally {
                             // A failed tick must not repeat, especially after teleport() has already moved the player.
-                            if (result == null) {
-                                teleportingPlayers.replace(player.getUniqueId(), false);
+                            if (result == null && activeCountdowns.get(playerUUID) == handle) {
+                                teleportingPlayers.replace(playerUUID, false);
                             }
                             if (result == null || result.shouldCancel) {
                                 handle.cancel();
@@ -178,6 +183,13 @@ public class InMemeryTeleportService implements TeleportService {
                         }
                     }
                 });
+        TaskHandle previous = activeCountdowns.put(playerUUID, countdown);
+        if (previous != null) {
+            locationMap.remove(playerUUID);
+            previous.cancel();
+        }
+        teleportingPlayers.put(playerUUID, true);
+        countdown.completion().whenComplete((ignored, failure) -> activeCountdowns.remove(playerUUID, countdown));
     }
 
     /**
@@ -210,12 +222,12 @@ public class InMemeryTeleportService implements TeleportService {
             return new DelayTeleportResult(true, time);
         }
         if (time == 0) {
+            teleportingPlayers.put(player.getUniqueId(), false);
             inMemoryLocationRecord.put(player.getUniqueId(), player.getLocation());
             player.teleport(location);
             player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 1, 0);
             player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_SUCCESS_TITLE, player),
                     Component.empty(), times(10, 50, 20)));
-            teleportingPlayers.put(player.getUniqueId(), false);
             return new DelayTeleportResult(true, time);
         }
         if ((time / 0.5 % 2) == 0) {
