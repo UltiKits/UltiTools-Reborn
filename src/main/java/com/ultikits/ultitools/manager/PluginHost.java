@@ -1,0 +1,342 @@
+package com.ultikits.ultitools.manager;
+
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.ContextEntry;
+import com.ultikits.ultitools.annotations.EnableAutoRegister;
+import com.ultikits.ultitools.annotations.ModuleEventHandler;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
+import com.ultikits.ultitools.context.MergedAnnotationResolver;
+import com.ultikits.ultitools.context.PluginCodeSource;
+import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.events.EventBus;
+import com.ultikits.ultitools.events.ModuleEvent;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.logging.Level;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginBase;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.jetbrains.annotations.ApiStatus;
+
+/** A module or an external plugin participating in the same assembly. */
+@ApiStatus.Internal
+sealed interface PluginHost permits ModuleHost, ExternalHost {
+    PluginManager manager();
+    String name();
+    String version();
+    File dataFolder();
+    Class<?> sourceType();
+    ClassLoader classLoader();
+    Object ownerToken();
+    Object pluginBean();
+    String[] scanPackages();
+    Class<?>[] additionalEntities();
+
+    default PluginCodeSource codeSource() { return PluginCodeSource.resolve(sourceType()); }
+
+    /** Bind only the host's own class chain and its Plugin or UltiToolsPlugin API, not incidental interfaces. */
+    void bindSelf(SimpleContainer context);
+
+    default void bindHostServices(SimpleContainer context, RegistrationLedger ledger) {}
+    default void prepare(RegistrationLedger lifetime) {}
+    DataScope createDataScope(PluginCodeSource source);
+    void attachDataScope(DataScope scope, RegistrationLedger lifetime);
+    Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
+            RegistrationLedger lifetime);
+    default void beforeScan(SimpleContainer context) {}
+    void scan(SimpleContainer context, PluginCodeSource source);
+    default void afterScan(SimpleContainer context, RegistrationLedger ledger) {}
+    default void afterRefresh(SimpleContainer context, RegistrationLedger lifetime) {}
+    void validateConfig(SimpleContainer context);
+    default boolean activate(RegistrationLedger ledger) throws IOException { return true; }
+    void registerScheduled(TaskManager tasks, Object bean);
+    default void recordScheduledCleanup(TaskManager tasks, RegistrationLedger ledger) {}
+    void registerEventHandler(EventBus events, Class<? extends ModuleEvent> eventType,
+            ModuleEventHandler annotation, Method method, Object bean);
+    void releaseEventHandlers(EventBus events);
+    boolean autoRegisterCommands();
+    boolean autoRegisterListeners();
+    void registerCommands(CommandManager commands, RegistrationLedger ledger);
+    void registerListeners(ListenerManager listeners, RegistrationLedger ledger);
+    default void reportResourceRegistration() {}
+    default void publishRegistration(RegistrationLedger ledger) {}
+    default void reportAttachment() {}
+}
+
+@ApiStatus.Internal
+final class ModuleHost implements PluginHost {
+    private final PluginManager manager;
+    private final UltiToolsPlugin plugin;
+    private final Class<? extends UltiToolsPlugin> sourceType;
+    private final ClassLoader classLoader;
+    private List<AbstractConfigEntity> configEntities = List.of();
+
+    ModuleHost(PluginManager manager, UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> sourceType,
+            ClassLoader classLoader) {
+        this.manager = manager;
+        this.plugin = plugin;
+        this.sourceType = sourceType;
+        this.classLoader = classLoader;
+    }
+
+    UltiToolsPlugin plugin() { return plugin; }
+    @Override public PluginManager manager() { return manager; }
+    @Override public Class<? extends UltiToolsPlugin> sourceType() { return sourceType; }
+    @Override public ClassLoader classLoader() { return classLoader; }
+    @Override public String name() { return plugin.getPluginName(); }
+    @Override public String version() { return plugin.getVersion(); }
+    @Override public File dataFolder() { return UltiTools.getInstance().getDataFolder(); }
+    @Override public Object ownerToken() { return plugin; }
+    @Override public Object pluginBean() { return plugin; }
+    @Override public String[] scanPackages() { return manager.getPluginScanPackages(sourceType); }
+
+    @Override
+    public Class<?>[] additionalEntities() {
+        return PluginManager.additionalModuleEntities(sourceType);
+    }
+
+    @Override
+    public void prepare(RegistrationLedger lifetime) {
+        lifetime.push(() -> PluginManager.releaseConfigEntities(plugin));
+        lifetime.push(() -> manager.restoreSupersededRegistrations(plugin));
+        manager.releaseSupersededRegistrations(plugin);
+    }
+
+    @Override
+    public void bindSelf(SimpleContainer context) {
+        context.registerType(UltiToolsPlugin.class, plugin);
+        plugin.setContext(context);
+    }
+
+    @Override
+    public void bindHostServices(SimpleContainer context, RegistrationLedger ledger) {
+        manager.bindModuleServices(plugin, context, ledger);
+        ledger.push(() -> ConditionalRegistrationEvaluator.clear(plugin));
+        ledger.push(() -> PluginManager.releasePlayerLinkHandler(plugin));
+    }
+
+    @Override
+    public DataScope createDataScope(PluginCodeSource source) {
+        var discovery = manager.scanPluginEntities(name(), sourceType, source, additionalEntities());
+        return new DataScope(name(), dataFolder(), discovery.entities(), discovery.directory());
+    }
+
+    @Override
+    public void attachDataScope(DataScope scope, RegistrationLedger lifetime) {
+        lifetime.push(() -> plugin.setDataScope(null));
+        plugin.setDataScope(scope);
+    }
+
+    @Override
+    public Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
+            RegistrationLedger lifetime) {
+        plugin.publishMessageCatalogue();
+        lifetime.push(plugin::rollbackMessagePublication);
+        return null;
+    }
+
+    @Override
+    public void beforeScan(SimpleContainer context) {
+        var configManager = UltiTools.getInstance().getConfigManager();
+        var configMap = configManager == null ? null : configManager.getAllConfigEntities(plugin);
+        configEntities = configMap == null ? List.of() : List.copyOf(configMap.values());
+        for (var config : configEntities) {
+            registerConfigType(context, config);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> void registerConfigType(SimpleContainer context, T config) {
+        context.registerType((Class<T>) config.getClass(), config);
+    }
+
+    @Override
+    public void scan(SimpleContainer context, PluginCodeSource source) {
+        context.scanModuleComponentsFromSource(sourceType, manager.testBoot(), source, scanPackages());
+    }
+
+    @Override
+    public void afterScan(SimpleContainer context, RegistrationLedger ledger) {
+        for (var config : configEntities) {
+            String name = config.getClass().getSimpleName();
+            context.registerSingleton(Character.toLowerCase(name.charAt(0)) + name.substring(1), config);
+        }
+        context.getBeanFactory().registerSingleton(sourceType.getSimpleName(), plugin);
+        manager.setPluginStaticInstance(sourceType, plugin, ledger);
+    }
+
+    @Override
+    public void afterRefresh(SimpleContainer context, RegistrationLedger lifetime) {
+        ContextEntry entry = sourceType.getAnnotation(ContextEntry.class);
+        if (entry == null) {
+            return;
+        }
+        Class<?> type = entry.value();
+        try {
+            context.getBeanFactory().registerSingleton(type.getSimpleName(), type.getDeclaredConstructor().newInstance());
+        } catch (Exception failure) {
+            Bukkit.getLogger().log(Level.WARNING, Diagnostic.fromFailure(ErrorCode.BEAN_CONTEXT_ENTRY_CREATION_FAILED,
+                    "Module '" + name() + "' could not create @ContextEntry " + type.getName(), failure).render());
+        }
+        context.getAutowireCapableBeanFactory().autowireBean(plugin);
+    }
+
+    @Override public void validateConfig(SimpleContainer context) { PluginManager.validateConfigBindings(plugin, context); }
+
+    @Override
+    public boolean activate(RegistrationLedger ledger) throws IOException {
+        if (!HostRegistrationScope.call(this, ledger, plugin::registerSelf)) {
+            return false;
+        }
+        ledger.push(plugin::unregisterSelf);
+        manager.discardSupersededRegistrations(plugin);
+        manager.unregisterSupersededVersions(plugin);
+        manager.listModule(plugin, ledger);
+        return true;
+    }
+
+    @Override public void registerScheduled(TaskManager tasks, Object bean) { tasks.registerScheduledMethods(plugin, bean); }
+
+    @Override
+    public void registerEventHandler(EventBus events, Class<? extends ModuleEvent> type,
+            ModuleEventHandler annotation, Method method, Object bean) {
+        events.register(type, annotation.priority(), annotation.ignoreCancelled(), name(), plugin, method, bean);
+    }
+
+    @Override
+    public void releaseEventHandlers(EventBus events) {
+        events.unregisterByOwnerInstance(plugin);
+    }
+
+    @Override
+    public boolean autoRegisterCommands() {
+        EnableAutoRegister auto = MergedAnnotationResolver.find(sourceType, EnableAutoRegister.class);
+        return auto != null && auto.cmdExecutor();
+    }
+
+    @Override
+    public boolean autoRegisterListeners() {
+        EnableAutoRegister auto = MergedAnnotationResolver.find(sourceType, EnableAutoRegister.class);
+        return auto != null && auto.eventListener();
+    }
+
+    /** Module activation already records unregisterSelf(), which releases commands and listeners. */
+    @Override public void registerCommands(CommandManager commands, RegistrationLedger ledger) {
+        commands.registerAll(plugin);
+    }
+
+    @Override public void registerListeners(ListenerManager listeners, RegistrationLedger ledger) {
+        listeners.registerAll(plugin);
+    }
+
+    @Override
+    public void reportResourceRegistration() {
+        Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] " + name() + " loaded! Version: " + version() + ".");
+    }
+}
+
+@ApiStatus.Internal
+record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities)
+        implements PluginHost {
+    @Override public String name() { return adapter.getPluginName(); }
+    @Override public String version() { return adapter.getVersion(); }
+    @Override public File dataFolder() { return adapter.getDataFolder(); }
+    @Override public Class<?> sourceType() { return adapter.getJavaPlugin().getClass(); }
+    @Override public ClassLoader classLoader() { return adapter.getPluginClassLoader(); }
+    @Override public Object ownerToken() { return adapter; }
+    @Override public Object pluginBean() { return adapter.getJavaPlugin(); }
+    @Override public String[] scanPackages() { return new String[]{adapter.getScanPackage()}; }
+
+    @Override
+    public void bindSelf(SimpleContainer context) {
+        JavaPlugin plugin = adapter.getJavaPlugin();
+        for (Class<?> type = sourceType(); PluginBase.class.isAssignableFrom(type); type = type.getSuperclass()) {
+            bindType(context, type, plugin);
+        }
+        context.registerType(Plugin.class, plugin);
+    }
+
+    private static <T> void bindType(SimpleContainer context, Class<T> type, JavaPlugin plugin) {
+        context.registerType(type, type.cast(plugin));
+    }
+
+    @Override
+    public DataScope createDataScope(PluginCodeSource source) {
+        return manager.createExternalDataScope(adapter, additionalEntities, classLoader(), source);
+    }
+
+    @Override
+    public void attachDataScope(DataScope scope, RegistrationLedger lifetime) {
+        manager.registerExternalScope(dataFolder(), scope, lifetime);
+        lifetime.push(() -> adapter.setDataScope(null));
+        adapter.setDataScope(scope);
+    }
+
+    @Override
+    public Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
+            RegistrationLedger lifetime) {
+        var catalogue = manager.registerExternalMessages(adapter, context, parent, source, lifetime);
+        return catalogue == null ? null : catalogue::writeReferences;
+    }
+
+    @Override
+    public void scan(SimpleContainer context, PluginCodeSource source) {
+        String[] packages = scanPackages();
+        if (!packages[0].isEmpty()) {
+            context.scanExternalComponentsFromSource(source, classLoader(), packages[0]);
+        }
+    }
+
+    @Override
+    public void afterRefresh(SimpleContainer context, RegistrationLedger lifetime) {
+        lifetime.push(() -> adapter.setContext(null));
+        adapter.setContext(context);
+    }
+
+    @Override public void validateConfig(SimpleContainer context) { PluginManager.refuseConfigBindingsOutsideModules(context); }
+    @Override public void registerScheduled(TaskManager tasks, Object bean) { tasks.registerScheduledMethodsExternal(name(), bean); }
+
+    @Override
+    public void recordScheduledCleanup(TaskManager tasks, RegistrationLedger ledger) {
+        ledger.push(() -> tasks.cancelAllExternal(name()));
+    }
+
+    @Override
+    public void registerEventHandler(EventBus events, Class<? extends ModuleEvent> type,
+            ModuleEventHandler annotation, Method method, Object bean) {
+        events.register(type, annotation.priority(), annotation.ignoreCancelled(), name(), method, bean);
+    }
+
+    @Override
+    public void releaseEventHandlers(EventBus events) {
+        events.unregisterByOwnerToken(ownerToken());
+    }
+
+    @Override public boolean autoRegisterCommands() { return true; }
+    @Override public boolean autoRegisterListeners() { return true; }
+    @Override public void registerCommands(CommandManager commands, RegistrationLedger ledger) {
+        ledger.push(() -> commands.unregisterAllExternal(name()));
+        commands.registerAllExternal(adapter);
+    }
+
+    @Override public void registerListeners(ListenerManager listeners, RegistrationLedger ledger) {
+        ledger.push(() -> listeners.unregisterAllExternal(name()));
+        listeners.registerAllExternal(adapter);
+    }
+
+    @Override
+    public void publishRegistration(RegistrationLedger ledger) { manager.listExternal(adapter, ledger); }
+
+    @Override
+    public void reportAttachment() {
+        Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] External plugin registered: " + name() + " v" + version());
+    }
+}

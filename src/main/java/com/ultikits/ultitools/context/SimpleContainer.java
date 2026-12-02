@@ -38,6 +38,9 @@ import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.command.TabExecutor;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -96,6 +99,7 @@ public class SimpleContainer {
     private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private List<PluginCodeSource> testModuleScanSources = List.of();
     private SimpleContainer parent;
+    private Object pluginHostBean;
     private ClassLoader classLoader;
     private volatile boolean isStarted;
     // Guard registration and the claim on teardown, never bean callbacks or JVM hook removal.
@@ -556,13 +560,18 @@ public class SimpleContainer {
         // its own creation until the stack overflowed. Spring does the same:
         // DefaultListableBeanFactory.findAutowireCandidates records a not-yet-created candidate's
         // type and instantiates only the one it selects.
+        boolean localCommandCallback = pluginHostBean != null && (type == CommandExecutor.class
+                || type == TabCompleter.class || type == TabExecutor.class);
         List<ByTypeCandidate> candidates = describeCandidates(type);
+        if (localCommandCallback) {
+            candidates.removeIf(candidate -> candidate.instance == pluginHostBean);
+        }
 
         if (candidates.isEmpty()) {
             // Total miss in this container -- only now is the parent consulted, so a child that
             // has any candidates (even an ambiguous pair that goes on to throw) never falls
             // through to a parent's unrelated bean (D-13).
-            if (parent != null) {
+            if (parent != null && !localCommandCallback) {
                 return parent.getBean(type);
             }
             return null;
@@ -889,6 +898,7 @@ public class SimpleContainer {
         // exactly the kind of reference every other Class/instance-keyed collection above is
         // cleared to stop pinning after a plugin unloads.
         resolvedTypeCache.clear();
+        pluginHostBean = null;
         // 07-23: release the failed-bean memo too -- instance-scoped bookkeeping, cleared exactly
         // like every other per-container structure above.
         unresolvableBeans.clear();
@@ -1066,6 +1076,12 @@ public class SimpleContainer {
      */
     public void setParent(SimpleContainer parent) {
         this.parent = parent;
+    }
+
+    /** Keeps command callback lookup local to the author's beans, not the host or framework plugin. */
+    @ApiStatus.Internal
+    public void setPluginHostBean(Object pluginHostBean) {
+        this.pluginHostBean = pluginHostBean;
     }
 
     /**

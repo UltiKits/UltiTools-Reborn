@@ -11,6 +11,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.events.EventBus;
+import com.ultikits.ultitools.exceptions.UltiToolsException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 
 /**
@@ -87,7 +88,11 @@ public final class UltiToolsAPI {
             instance.getPluginManager().registerExternal(adapter, additionalEntities);
             adapter.setConnected(true);
         } catch (Exception e) {
-            throw new IllegalStateException("Failed to connect plugin " + plugin.getName() + " to UltiTools", e);
+            String reason = e instanceof UltiToolsException diagnostic
+                    ? diagnostic.getFormattedMessage() : e.getMessage();
+            String firstLine = reason == null ? "" : reason.lines().findFirst().orElse("");
+            throw new IllegalStateException("Failed to connect plugin " + plugin.getName() + " to UltiTools"
+                    + (firstLine.isBlank() ? "" : ": " + firstLine), e);
         } finally {
             if (!adapter.isConnected()) {
                 adapters.remove(plugin, adapter);

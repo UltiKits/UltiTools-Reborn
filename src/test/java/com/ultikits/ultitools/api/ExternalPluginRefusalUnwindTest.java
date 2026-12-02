@@ -300,7 +300,7 @@ class ExternalPluginRefusalUnwindTest {
             verify(cache, org.mockito.Mockito.atLeastOnce()).unregisterBean(any());
         }
         if (stage.ordinal() >= RegistrationStage.EVENTS.ordinal()) {
-            verify(events).unregisterAll(name);
+            verify(events).unregisterByOwnerToken(adapter);
         }
         if (stage.ordinal() >= RegistrationStage.COMMANDS.ordinal()) {
             verify(commands).unregisterAllExternal(name);

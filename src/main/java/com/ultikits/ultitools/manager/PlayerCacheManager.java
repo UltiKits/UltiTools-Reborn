@@ -19,6 +19,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import org.jetbrains.annotations.ApiStatus;
+import com.ultikits.ultitools.aop.ProxyFactory;
 
 /**
  * Manages automatic cleanup of @PlayerCache-annotated fields when players quit.
@@ -144,6 +145,17 @@ public class PlayerCacheManager {
         if (isTracked(bean)) {
             return;
         }
+        List<TrackedField> fields = describeFields(bean);
+        if (!fields.isEmpty()) {
+            trackedBeans.add(new TrackedBean(bean, fields));
+        }
+    }
+
+    void validateBean(Object bean) {
+        describeFields(bean);
+    }
+
+    private static List<TrackedField> describeFields(Object bean) {
         List<TrackedField> fields = new ArrayList<>();
         // Walk the class hierarchy: getDeclaredFields() skips inherited fields, so a
         // @PlayerCache field on a superclass was never tracked. This also covers beans that
@@ -166,15 +178,13 @@ public class PlayerCacheManager {
                 throw new PluginModuleException(ErrorCode.INVALID_ARGUMENT,
                         "@PlayerCache field '" + field.getName() + "' declared on "
                                 + field.getDeclaringClass().getName() + " requests saveBeforeRemove = true, "
-                                + "but bean " + bean.getClass().getName()
+                                + "but bean " + ProxyFactory.unwrap(bean.getClass()).getName()
                                 + " does not implement PlayerCacheSaver");
             }
             field.setAccessible(true); // NOPMD
             fields.add(new TrackedField(field, annotation.saveBeforeRemove(), shape));
         }
-        if (!fields.isEmpty()) {
-            trackedBeans.add(new TrackedBean(bean, fields));
-        }
+        return fields;
     }
 
     private boolean isTracked(Object bean) {

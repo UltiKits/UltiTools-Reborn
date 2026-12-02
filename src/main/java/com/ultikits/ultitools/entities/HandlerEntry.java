@@ -27,7 +27,11 @@ public class HandlerEntry implements Comparable<HandlerEntry> {
      *
      * @since 6.3.0
      */
-    private final UltiToolsPlugin ownerInstance;
+    private final Object ownerToken;
+
+    public UltiToolsPlugin getOwnerInstance() {
+        return ownerToken instanceof UltiToolsPlugin module ? module : null;
+    }
 
     // Annotation-based handler
     private final Method method;
@@ -61,11 +65,18 @@ public class HandlerEntry implements Comparable<HandlerEntry> {
     public HandlerEntry(Class<? extends ModuleEvent> eventType, EventPriority priority,
                         boolean ignoreCancelled, String ownerModule, UltiToolsPlugin ownerInstance,
                         Method method, Object instance) {
+        this(eventType, priority, ignoreCancelled, ownerModule, (Object) ownerInstance, method, instance);
+    }
+
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public HandlerEntry(Class<? extends ModuleEvent> eventType, EventPriority priority,
+                        boolean ignoreCancelled, String ownerModule, Object ownerToken,
+                        Method method, Object instance) {
         this.eventType = eventType;
         this.priority = priority;
         this.ignoreCancelled = ignoreCancelled;
         this.ownerModule = ownerModule;
-        this.ownerInstance = ownerInstance;
+        this.ownerToken = ownerToken;
         this.method = method;
         this.instance = instance;
         this.consumer = null;
@@ -94,11 +105,18 @@ public class HandlerEntry implements Comparable<HandlerEntry> {
     public HandlerEntry(Class<? extends ModuleEvent> eventType, EventPriority priority,
                         boolean ignoreCancelled, String ownerModule, UltiToolsPlugin ownerInstance,
                         Consumer<? extends ModuleEvent> consumer) {
+        this(eventType, priority, ignoreCancelled, ownerModule, (Object) ownerInstance, consumer);
+    }
+
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public HandlerEntry(Class<? extends ModuleEvent> eventType, EventPriority priority,
+                        boolean ignoreCancelled, String ownerModule, Object ownerToken,
+                        Consumer<? extends ModuleEvent> consumer) {
         this.eventType = eventType;
         this.priority = priority;
         this.ignoreCancelled = ignoreCancelled;
         this.ownerModule = ownerModule;
-        this.ownerInstance = ownerInstance;
+        this.ownerToken = ownerToken;
         this.method = null;
         this.instance = null;
         this.consumer = consumer;

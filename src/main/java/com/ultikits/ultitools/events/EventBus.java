@@ -24,6 +24,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.entities.HandlerEntry;
 import com.ultikits.ultitools.entities.Subscription;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.manager.HostRegistrationScope;
 
 /**
  * Central event bus for inter-module communication.
@@ -193,11 +194,16 @@ public class EventBus {
      * @since 6.3.0
      */
     public void unregisterByOwnerInstance(UltiToolsPlugin ownerInstance) {
+        unregisterByOwnerToken(ownerInstance);
+    }
+
+    @ApiStatus.Internal
+    public void unregisterByOwnerToken(Object ownerInstance) {
         if (ownerInstance == null) {
             return;
         }
         for (CopyOnWriteArrayList<HandlerEntry> list : handlers.values()) {
-            list.removeIf(entry -> entry.getOwnerInstance() == ownerInstance);
+            list.removeIf(entry -> entry.getOwnerToken() == ownerInstance);
         }
     }
 
@@ -306,9 +312,13 @@ public class EventBus {
      * module the framework is loading on this thread; otherwise the copy listed as loaded under
      * {@code ownerModule} (#562 item 1); otherwise none.
      */
-    private UltiToolsPlugin ownerInstanceOrScope(UltiToolsPlugin ownerInstance, String ownerModule) {
+    private Object ownerInstanceOrScope(UltiToolsPlugin ownerInstance, String ownerModule) {
         if (ownerInstance != null) {
             return ownerInstance;
+        }
+        var scope = HostRegistrationScope.current();
+        if (scope != null) {
+            return scope.token();
         }
         UltiToolsPlugin scoped = registrationScopeOwner.get();
         if (scoped != null || ownerModule == null) {

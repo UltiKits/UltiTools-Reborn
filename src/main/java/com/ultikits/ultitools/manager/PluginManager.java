@@ -35,7 +35,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -50,7 +49,6 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.PluginBase;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -65,10 +63,7 @@ import com.ultikits.ultitools.abstracts.command.validation.CommandValidator;
 import com.ultikits.ultitools.abstracts.command.validation.validators.CooldownValidator;
 import com.ultikits.ultitools.abstracts.command.validation.validators.UsageLockValidator;
 import com.ultikits.ultitools.annotations.ComponentScan;
-import com.ultikits.ultitools.annotations.ContextEntry;
-import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
-import com.ultikits.ultitools.annotations.ModuleEventHandler;
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
@@ -88,7 +83,6 @@ import com.ultikits.ultitools.commands.tabcomplete.MethodInvocationCompleter;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.events.EventBus;
-import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import com.ultikits.ultitools.bootstrap.BootstrapResult;
@@ -531,19 +525,12 @@ public class PluginManager {
     private boolean registerClass(Class<? extends UltiToolsPlugin> pluginClass) {
         UltiToolsPlugin plugin;
         try {
-            plugin = initializePlugin(classLoader, pluginClass);
-        } catch (InvalidTestBeanReplacement invalid) {
-            throw invalid;
-        } catch (Exception | Error e) {
-            logPluginInitializationFailure(pluginClass, pluginClass.getName(), e);
+            plugin = constructPlugin(pluginClass);
+        } catch (Exception | Error failure) {
+            logPluginInitializationFailure(pluginClass, pluginClass.getName(), failure);
             return false;
         }
-        // null means the compatibility gate refused it; the refusal reason has already been
-        // logged, so don't wrap it in another generic error here.
-        if (plugin == null) {
-            return false;
-        }
-        return attemptPluginRegistration(plugin);
+        return registerModule(plugin, pluginClass, classLoader, true);
     }
 
     /**
@@ -570,37 +557,32 @@ public class PluginManager {
             releaseConfigEntities(plugin);
             return false;
         }
-        // The gate runs first: this path's instance is caller-supplied and the container hasn't
-        // been built yet, so if it's refused, not a single bean gets constructed. See issue #184.
-        if (!passesCompatibilityGates(plugin)) {
-            releaseConfigEntities(plugin);
-            return false;
-        }
+        return registerModule(plugin, plugin.getClass(), classLoader, false);
+    }
+
+    private boolean registerModule(UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> type, ClassLoader loader,
+            boolean constructedHere) {
+        var assembly = new HostAssembly(new ModuleHost(this, plugin, type, loader), new SimpleContainer());
         try {
-            // Publish only after the gates accept the candidate, before its beans are assembled.
-            plugin.publishMessageCatalogue();
-            // WIRE-05/WIRE-06: this path now assembles through the exact same method
-            // initializePlugin does -- see its javadoc for the full instruction sequence. The
-            // only remaining difference between the two entry points is where the plugin
-            // instance comes from (handed in here vs. reflectively constructed there); the
-            // registerBukkit flag fork plan 04-08 removed made registerBukkit itself identical
-            // on both paths too.
-            SimpleContainer pluginContext = new SimpleContainer();
-            // #562: the copies this one supersedes give up their registrations before it builds
-            // its container and registers; restored below if it does not load.
-            releaseSupersededRegistrations(plugin);
-            assemblePluginContainer(pluginContext, plugin, plugin.getClass(), classLoader);
-        } catch (Exception | Error e) {
-            if (uiManager != null) { uiManager.unload(plugin); }
-            if (taskManager != null) { taskManager.cancelAll(plugin); }
-            closeFailedContainer(plugin, e);
-            restoreSupersededRegistrations(plugin);
-            releaseConfigEntities(plugin);
-            if (e instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
-            logPluginInitializationFailure(plugin.getClass(), plugin.getPluginName(), e);
+            if (!passesCompatibilityGates(plugin)) {
+                releaseConfigEntities(plugin);
+                return false;
+            }
+            return logModuleRefusal(plugin, assembly.attach());
+        } catch (InvalidTestBeanReplacement invalid) {
+            throw invalid;
+        } catch (Exception | Error failure) {
+            if (assembly.isAssembled()) {
+                logModuleRegistrationFailure(plugin, failure);
+            } else if (constructedHere) {
+                logPluginInitializationFailure(type, type.getName(),
+                        failure instanceof Error ? failure : moduleAssemblyFailure(type, failure));
+            } else {
+                logPluginInitializationFailure(type, plugin.getPluginName(), failure);
+            }
+            logSuppressedCleanup(failure);
             return false;
         }
-        return attemptPluginRegistration(plugin);
     }
 
     /**
@@ -891,14 +873,8 @@ public class PluginManager {
                 CommandRuntime.awaitAsyncCommands(plugin.getContext().getSingletonValues());
             }
         });
-        runUnregisterStep(plugin, "end UI sessions", () -> {
-            if (uiManager != null) { uiManager.unload(plugin); }
-        });
-        runUnregisterStep(plugin, "cancel @Scheduled tasks", () -> {
-            if (taskManager != null) {
-                taskManager.cancelAll(plugin);
-            }
-        });
+        runUnregisterStep(plugin, "end UI sessions", () -> endModuleUiSessions(plugin));
+        runUnregisterStep(plugin, "cancel @Scheduled tasks", () -> cancelModuleTasks(plugin));
         // Unregister @PlayerCache beans before context closes
         runUnregisterStep(plugin, "unregister @PlayerCache beans", () -> {
             if (playerCacheManager != null && plugin.getContext() != null) {
@@ -1027,7 +1003,7 @@ public class PluginManager {
      * Removes the player-link handler {@code plugin} set, if it is the owner (plan 22-21). Null-safe while the
      * framework has no instance or no player-link API yet (an enable that failed before creating it).
      */
-    private static void releasePlayerLinkHandler(UltiToolsPlugin plugin) {
+    static void releasePlayerLinkHandler(UltiToolsPlugin plugin) {
         UltiTools framework = UltiTools.getInstance();
         if (framework == null) {
             return;
@@ -1035,46 +1011,6 @@ public class PluginManager {
         CloudPlayerLinks links = framework.getCloudPlayerLinks();
         if (links != null) {
             links.removeHandler(plugin);
-        }
-    }
-
-    /**
-     * Opens, on this thread, the registration scopes of the three registries a module files
-     * registrations in by name -- tab-completion completers, EventBus handlers, panel responders --
-     * so that what the module registers while the framework loads it (its container refresh and its
-     * {@code registerSelf()}) is recorded against this instance (#506; Codex review of #564, round
-     * 3). Always paired with {@link #endLoadScopes()} in a {@code finally}.
-     */
-    private static void beginLoadScopes(UltiToolsPlugin plugin) {
-        TabCompletionManager.getInstance().beginRegistrationScope(plugin.getPluginName(), plugin);
-        UltiTools framework = UltiTools.getInstance();
-        if (framework == null) {
-            return;
-        }
-        EventBus eventBus = framework.getEventBus();
-        if (eventBus != null) {
-            eventBus.beginRegistrationScope(plugin);
-        }
-        PanelResponderRegistry panelResponderRegistry = framework.getPanelResponderRegistry();
-        if (panelResponderRegistry != null) {
-            panelResponderRegistry.beginRegistrationScope(plugin);
-        }
-    }
-
-    /** Closes the scopes {@link #beginLoadScopes(UltiToolsPlugin)} opened on this thread. */
-    private static void endLoadScopes() {
-        TabCompletionManager.getInstance().endRegistrationScope();
-        UltiTools framework = UltiTools.getInstance();
-        if (framework == null) {
-            return;
-        }
-        EventBus eventBus = framework.getEventBus();
-        if (eventBus != null) {
-            eventBus.endRegistrationScope();
-        }
-        PanelResponderRegistry panelResponderRegistry = framework.getPanelResponderRegistry();
-        if (panelResponderRegistry != null) {
-            panelResponderRegistry.endRegistrationScope();
         }
     }
 
@@ -2234,11 +2170,12 @@ public class PluginManager {
      *                                that does not live on this plugin's own classpath (02-14)
      */
     EntityDiscovery scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass) {
-        return scanPluginEntities(pluginName, pluginClass, PluginCodeSource.resolve(pluginClass));
+        return scanPluginEntities(pluginName, pluginClass, PluginCodeSource.resolve(pluginClass),
+                additionalModuleEntities(pluginClass));
     }
 
-    private EntityDiscovery scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass,
-            @Nullable PluginCodeSource source) {
+    EntityDiscovery scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass,
+            @Nullable PluginCodeSource source, Class<?>[] additionalEntities) {
         Set<Class<?>> entities = new HashSet<>();
         DataScope.DirectoryScan directory = null;
         File jarFile = null;
@@ -2259,14 +2196,16 @@ public class PluginManager {
             jarFile = source.path().toFile();
             entities.addAll(scanEntitiesInJar(source, owner));
         }
-        UltiToolsModule module = pluginClass.getAnnotation(UltiToolsModule.class);
-        if (module != null) {
-            for (Class<?> entity : module.additionalEntities()) {
-                validateAdditionalEntity(pluginName, pluginClass, jarFile, entity);
-                entities.add(entity);
-            }
+        for (Class<?> entity : additionalEntities) {
+            validateAdditionalEntity(pluginName, pluginClass, jarFile, entity);
+            entities.add(entity);
         }
         return new EntityDiscovery(entities, directory);
+    }
+
+    static Class<?>[] additionalModuleEntities(Class<? extends UltiToolsPlugin> pluginClass) {
+        UltiToolsModule module = pluginClass.getAnnotation(UltiToolsModule.class);
+        return module == null ? new Class<?>[0] : module.additionalEntities();
     }
 
     /**
@@ -2292,7 +2231,7 @@ public class PluginManager {
                 PluginCodeSource.resolve(adapter.getJavaPlugin().getClass()));
     }
 
-    private DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
+    DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner, @Nullable PluginCodeSource source) {
         Set<Class<?>> entities = new HashSet<>();
         DataScope.DirectoryScan directory = null;
@@ -2466,20 +2405,6 @@ public class PluginManager {
     }
 
     /**
-     * Records {@code scope}'s owned entities in {@link #entityOwnership}, so a later ownership
-     * refusal (D-15) can name the actual owning module instead of only saying "not registered to
-     * you". Called every time a {@link DataScope} is minted, for both internal modules and
-     * external plugins.
-     *
-     * @param scope the scope just minted
-     */
-    private void registerEntityOwnership(DataScope scope) {
-        for (Class<?> entity : scope.getOwnedEntities()) {
-            entityOwnership.putIfAbsent(entity, scope.getPluginName());
-        }
-    }
-
-    /**
      * Looks up which loaded plugin owns {@code entityClass}, per {@link #entityOwnership}.
      *
      * @param entityClass the entity class to look up
@@ -2639,7 +2564,7 @@ public class PluginManager {
      * under that name at the time, which during a replacement is the old copy (see {@link
      * #findRegistrationOwner(String)}).
      */
-    private void unregisterSupersededVersions(UltiToolsPlugin plugin) {
+    void unregisterSupersededVersions(UltiToolsPlugin plugin) {
         for (UltiToolsPlugin existing : pluginList) {
             if (!existing.getMainClass().equals(plugin.getMainClass())) {
                 continue;
@@ -2703,7 +2628,7 @@ public class PluginManager {
      * #restoreSupersededRegistrations(UltiToolsPlugin)}. Registrations filed under a module name only
      * are not touched: they belong to whichever copy is listed under that name.
      */
-    private void releaseSupersededRegistrations(UltiToolsPlugin incoming) {
+    void releaseSupersededRegistrations(UltiToolsPlugin incoming) {
         List<UltiToolsPlugin> superseded = copiesSupersededBy(incoming);
         if (superseded.isEmpty()) {
             return;
@@ -2728,29 +2653,12 @@ public class PluginManager {
      * {@code incoming} activated: the registrations released from the copies it supersedes stay
      * released, and those copies are unloaded next (#562).
      */
-    private void discardSupersededRegistrations(UltiToolsPlugin incoming) {
+    void discardSupersededRegistrations(UltiToolsPlugin incoming) {
         supersedeHandovers.remove(incoming);
     }
 
-    /**
-     * {@code incoming} failed to load: first releases every registration recorded against {@code
-     * incoming} itself in the three registries -- what it registered during its container refresh
-     * and {@code registerSelf()} must not stay behind, answering from its closed container -- then,
-     * when it was superseding loaded copies, gives them back the registrations released before its
-     * container refresh (#562). Those copies were never unloaded, so they keep running as before.
-     * Each step is isolated: a failure is logged and the next step still runs. Safe to call more
-     * than once and for a copy that superseded nothing.
-     */
-    private void restoreSupersededRegistrations(UltiToolsPlugin incoming) {
-        incoming.rollbackMessagePublication();
-        runUnregisterStep(incoming, "release the failed copy's tab-completion completers",
-                () -> releaseCompleters(incoming, true));
-        runUnregisterStep(incoming, "release the failed copy's EventBus handlers",
-                () -> releaseEventHandlers(incoming, true));
-        runUnregisterStep(incoming, "release the failed copy's panel message responders",
-                () -> releasePanelResponders(incoming, true));
-        runUnregisterStep(incoming, "release the failed copy's player-link handler",
-                () -> releasePlayerLinkHandler(incoming));
+    /** Restores the registrations relinquished by still-loaded copies before a failed handover. */
+    void restoreSupersededRegistrations(UltiToolsPlugin incoming) {
         List<Runnable> restores = supersedeHandovers.remove(incoming);
         if (restores == null) {
             return;
@@ -2773,155 +2681,50 @@ public class PluginManager {
         return true;
     }
 
-    private static void closeFailedContainer(UltiToolsPlugin plugin, Throwable failure) {
-        // An invalid test replacement is refused and closed at the scan site.
-        if (failure instanceof InvalidTestBeanReplacement) { return; }
-        runUnregisterStep(plugin, "close the failed module's container", () -> {
-            SimpleContainer context = plugin.getContext();
-            if (context != null) { context.close(); }
-        });
-    }
-
     private boolean attemptPluginRegistration(UltiToolsPlugin plugin) {
-        boolean closeAttempted = false;
+        var assembly = new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext());
+        assembly.resumeModuleAssembly();
         try {
-            boolean registerSelf;
-            // #506: what the module registers in registerSelf() is recorded against this instance.
-            beginLoadScopes(plugin);
-            try {
-                registerSelf = plugin.registerSelf();
-            } finally {
-                endLoadScopes();
-            }
-            if (registerSelf) {
-                // Unloading the old version can only happen here: the container being built does
-                // not mean the module is alive -- registerSelf() returning true is the step where
-                // the module declares itself successfully activated. Doing it earlier means that
-                // when registerSelf() returns false or throws, the old version has already been
-                // unloaded and the new version's context gets closed too -- leaving the module
-                // with neither version, while it was originally running fine.
-                //
-                // The new copy has not registered its command trees yet. Keep that final
-                // registration inside this failure boundary so a compiler refusal tears down
-                // the listed module through the same existing unload path.
-                //
-                // #562: the superseded copies' registrations, released before this copy's
-                // container refresh, stay released -- the copies are unloaded next.
-                discardSupersededRegistrations(plugin);
-                unregisterSupersededVersions(plugin);
-                onPluginRegistered(plugin);
-                registerBukkit(plugin);
-            } else {
-                if (uiManager != null) { uiManager.unload(plugin); }
-                if (taskManager != null) { taskManager.cancelAll(plugin); }
-                try {
-                    SimpleContainer context = plugin.getContext();
-                    closeAttempted = true;
-                    context.close();
-                } finally {
-                    try { restoreSupersededRegistrations(plugin); }
-                    finally { releaseConfigEntities(plugin); }
-                }
-                Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_LOAD_FAILED,
-                        "Module '" + plugin.getPluginName() + "' (version " + plugin.getVersion()
-                                + ") did not load because registerSelf() returned false.").render());
-            }
-            return registerSelf;
-        } catch (Exception | Error e) {
-            if (!pluginList.contains(plugin)) {
-                if (uiManager != null) { uiManager.unload(plugin); }
-                if (taskManager != null) { taskManager.cancelAll(plugin); }
-                if (!closeAttempted) { closeFailedContainer(plugin, e); }
-                // #562: registerSelf() (or the close after it returned false) threw; the superseded
-                // copies keep running and get their registrations back. A listed copy failed after
-                // the handover was discarded; unregister below releases its registrations.
-                restoreSupersededRegistrations(plugin);
-            }
-            Diagnostic failure = Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
-                    "Module '" + plugin.getPluginName() + "' failed during registration", e);
-            failure.log(Bukkit.getLogger(), Level.WARNING, e);
-            Bukkit.getLogger().log(Level.WARNING, "Module '" + plugin.getPluginName()
-                    + "' was not loaded; see the preceding registration diagnostic.");
-            // WR-02 (#410): onPluginRegistered() may have already run pluginList.add(plugin)
-            // and recorded some of this module's beans' @Scheduled tasks (correctly, per
-            // TaskManager's own #410 fix) before a LATER bean's own scheduling call threw.
-            // registerSelf() already returned true to reach onPluginRegistered() at all, so
-            // calling unregisterSelf() below is never "on a module that never finished
-            // registerSelf()" -- only a module whose OWN activation already succeeded, but
-            // whose framework-side post-registration bookkeeping failed partway, reaches here.
-            // unregister(plugin) itself is wrapped separately: it must not let a SECOND
-            // exception escape this handler. It delists the plugin in its own finally block
-            // (#507), so the plugin does not stay in pluginList either way.
-            if (pluginList.contains(plugin)) {
-                try {
-                    unregister(plugin);
-                } catch (Exception | Error unregisterFailure) {
-                    Bukkit.getLogger().log(Level.WARNING, unregisterFailure, String::new);
-                    Bukkit.getLogger().log(Level.WARNING, String.format(
-                            "[UltiTools-API] %s failed to unregister cleanly after a failed load!",
-                            plugin.getPluginName()));
-                    // #457's unregister() now closes the context in a finally (see its
-                    // javadoc), so it has already run -- successfully or not -- by the time
-                    // this catch block is reached, regardless of what inside unregister()
-                    // threw. A second, independent close here (PR #478 round 1's original
-                    // fallback, needed only against #457's pre-merge unregister(), which
-                    // closed as its own final statement with nothing guaranteeing that ran
-                    // if an earlier step threw) is redundant on the merged contract and would
-                    // double-close instead. #478's own intent -- the container closes exactly
-                    // once even when unregister() itself throws during this teardown -- is
-                    // still met, now by #457's finally, and is still asserted by this same
-                    // test class's unregisterFailureDuringTeardownIsHandledAndPluginStillRemoved.
-                }
-            }
-            releaseConfigEntities(plugin);
+            return logModuleRefusal(plugin, assembly.activate());
+        } catch (Exception | Error failure) {
+            logModuleRegistrationFailure(plugin, failure);
+            logSuppressedCleanup(failure);
             return false;
         }
     }
 
-    private void onPluginRegistered(UltiToolsPlugin plugin) {
-        pluginList.add(plugin);
-        if (taskManager != null && plugin.getContext() != null) {
-            for (Object bean : plugin.getContext().getSingletonValues()) {
-                taskManager.registerScheduledMethods(plugin, bean);
-            }
+    private static boolean logModuleRefusal(UltiToolsPlugin plugin, boolean active) {
+        if (!active) {
+            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_LOAD_FAILED,
+                    "Module '" + plugin.getPluginName() + "' (version " + plugin.getVersion()
+                            + ") did not load because registerSelf() returned false.").render());
         }
-        if (playerCacheManager != null && plugin.getContext() != null) {
-            for (Object bean : plugin.getContext().getSingletonValues()) {
-                playerCacheManager.registerBean(bean);
-            }
-        }
-        // Register @ModuleEventHandler methods with EventBus
-        EventBus eventBus = UltiTools.getInstance().getEventBus();
-        if (eventBus != null && plugin.getContext() != null) {
-            for (Object bean : plugin.getContext().getSingletonValues()) {
-                registerModuleEventHandlers(eventBus, plugin, bean);
-            }
-        }
-        Bukkit.getLogger().log(Level.INFO,
-                String.format("[UltiTools-API] %s loaded! Version: %s.", plugin.getPluginName(), plugin.getVersion()));
+        return active;
     }
 
-    /**
-     * Scan a bean for @ModuleEventHandler methods and register them with the EventBus.
-     */
-    private void registerModuleEventHandlers(EventBus eventBus, UltiToolsPlugin plugin, Object bean) {
-        for (Method method : bean.getClass().getMethods()) {
-            ModuleEventHandler annotation = method.getAnnotation(ModuleEventHandler.class);
-            if (annotation == null) {
-                continue;
-            }
-            Class<?>[] params = method.getParameterTypes();
-            if (params.length != 1 || !ModuleEvent.class.isAssignableFrom(params[0])) {
-                Bukkit.getLogger().log(Level.WARNING,
-                        String.format("[UltiTools-API] Invalid @ModuleEventHandler: %s#%s — must have exactly 1 ModuleEvent parameter",
-                                bean.getClass().getName(), method.getName()));
-                continue;
-            }
-            @SuppressWarnings("unchecked")
-            Class<? extends ModuleEvent> eventType = (Class<? extends ModuleEvent>) params[0];
-            eventBus.register(eventType, annotation.priority(), annotation.ignoreCancelled(),
-                    plugin.getPluginName(), plugin, method, bean);
+    private static void logModuleRegistrationFailure(UltiToolsPlugin plugin, Throwable failure) {
+        Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
+                "Module '" + plugin.getPluginName() + "' failed during registration", failure)
+                .log(Bukkit.getLogger(), Level.WARNING, failure);
+        Bukkit.getLogger().log(Level.WARNING, "Module '" + plugin.getPluginName()
+                + "' was not loaded; see the preceding registration diagnostic.");
+    }
+
+    private static void logSuppressedCleanup(Throwable failure) {
+        for (Throwable cleanup : failure.getSuppressed()) {
+            Bukkit.getLogger().log(Level.WARNING, cleanup, () -> "A failed registration could not be fully rolled back.");
         }
+    }
+
+    void listModule(UltiToolsPlugin plugin, RegistrationLedger ledger) {
+        pluginList.add(plugin);
+        ledger.push(() -> pluginList.remove(plugin));
+    }
+
+    private void onPluginRegistered(UltiToolsPlugin plugin) {
+        listModule(plugin, new RegistrationLedger());
+        new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext())
+                .registerResources();
     }
 
     /**
@@ -3177,20 +2980,23 @@ public class PluginManager {
                 Transactional.class, transactionInterceptor, 100, transactionalCache));
     }
 
-    private static void releaseConfigEntities(UltiToolsPlugin plugin) {
+    static void releaseConfigEntities(UltiToolsPlugin plugin) {
         ConfigManager configs = UltiTools.getInstance().getConfigManager();
         if (configs != null) { configs.unregisterAll(plugin); }
     }
 
     /**
-     * Initialize module using its default (zero-argument) constructor. This is the live,
-     * undeprecated construction path -- {@link #register(Class)} calls it directly.
+     * Initialize a module through the container assembly stage without activating it.
      *
      * @param classLoader Class loader
      * @param pluginClass Plugin class
      * @return the initialized module, or {@code null} if a compatibility gate rejected it
      */
     private UltiToolsPlugin initializePlugin(ClassLoader classLoader, Class<? extends UltiToolsPlugin> pluginClass) {
+        return finishInitializingPlugin(classLoader, pluginClass, constructPlugin(pluginClass));
+    }
+
+    private UltiToolsPlugin constructPlugin(Class<? extends UltiToolsPlugin> pluginClass) {
         // No configuration of an older loaded copy is saved first: a replacement is not an operator's request to write
         // (maintainer decision 2026-10-04). The newer copy reads the files as they are; once it is active, the older
         // copy's never-saved keys are named once as dropped (unregisterSupersededVersions).
@@ -3212,264 +3018,65 @@ public class PluginManager {
             throw new IllegalStateException(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
                     "Failed to initialize plugin " + pluginClass.getName(), failure).render(), failure);
         }
-        return finishInitializingPlugin(classLoader, pluginClass, plugin);
+        return plugin;
     }
 
-    /**
-     * Run the construction-independent second half after {@code initializePlugin} completes
-     * construction: the compatibility gate, then container assembly.
-     *
-     * @param classLoader Class loader to attach to the assembled container
-     * @param pluginClass Plugin class
-     * @param plugin      the already-constructed plugin instance
-     * @return the initialized module, or {@code null} if a compatibility gate rejected it
-     */
-    private UltiToolsPlugin finishInitializingPlugin(ClassLoader classLoader, Class<? extends UltiToolsPlugin> pluginClass, UltiToolsPlugin plugin) {
-        // The gate runs before the container is built. The metadata it reads is already in place
-        // once the instance is constructed, while checking only after refresh() would mean an
-        // incompatible bean graph runs first -- exactly where it would blow up. See
-        // passesCompatibilityGates.
+    private UltiToolsPlugin finishInitializingPlugin(ClassLoader loader, Class<? extends UltiToolsPlugin> type,
+            UltiToolsPlugin plugin) {
         if (!passesCompatibilityGates(plugin)) {
             releaseConfigEntities(plugin);
             return null;
         }
-
-        SimpleContainer pluginContext = new SimpleContainer();
         try {
-            // Publish the snapshot prepared during construction only after the gates accept this
-            // candidate. Rejected candidates leave the published message catalogue untouched.
-            plugin.publishMessageCatalogue();
-            // WIRE-05: both entry points build their container through this one shared
-            // assembly method now -- see its own javadoc for the full instruction sequence and
-            // why setContext() runs first. Pass THIS method's own `classLoader` PARAMETER, not
-            // the PluginManager field of the same name -- initializePlugin's parameter shadows
-            // the field precisely so a caller (register(Class, ...), or a test invoking this
-            // method reflectively with its own loader) can hand in a different loader than
-            // whatever the field currently holds; losing that distinction during the WIRE-05
-            // extraction silently dropped every reflectively-injected test loader back to the
-            // field's default null.
-            // #562: the copies this one supersedes give up their registrations before it builds
-            // its container and registers; restored below, or in attemptPluginRegistration, if it
-            // does not load.
-            releaseSupersededRegistrations(plugin);
-            assemblePluginContainer(pluginContext, plugin, pluginClass, classLoader);
+            assemblePluginContainer(new SimpleContainer(), plugin, type, loader);
             return plugin;
-        } catch (Exception | Error failure) {
-            if (uiManager != null) { uiManager.unload(plugin); }
-            if (taskManager != null) { taskManager.cancelAll(plugin); }
-            closeFailedContainer(plugin, failure);
-            restoreSupersededRegistrations(plugin);
-            releaseConfigEntities(plugin);
-            if (failure instanceof InvalidTestBeanReplacement invalid) { throw invalid; }
-            if (failure instanceof Error) { throw (Error) failure; }
-            throw new IllegalStateException(Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
-                    "Failed to initialize plugin " + pluginClass.getName(), failure).render(), failure);
+        } catch (InvalidTestBeanReplacement invalid) {
+            throw invalid;
+        } catch (RuntimeException failure) {
+            throw moduleAssemblyFailure(type, failure);
         }
     }
 
-    /**
-     * Assemble a plugin's container. Both {@link #register(UltiToolsPlugin)} and {@link
-     * #initializePlugin} route through this one method, so a capability added to either path is
-     * never silently missing from the other (WIRE-05, WIRE-06, #203/#326).
-     * <p>
-     * First-assembly order (decision P-06):
-     * <ol>
-     *   <li>container setup: {@code setContext}, display name, parent, shutdown hook, class
-     *       loader;</li>
-     *   <li>{@code registerType(UltiToolsPlugin)}, which the component scan's conditional
-     *       evaluation reads;</li>
-     *   <li>mint the {@link DataScope} and hand it to the plugin, then {@link #wireAop};</li>
-     *   <li>open the load scopes and, inside them: the config entities made resolvable by type,
-     *       the component scan, the config entities assembled and registered by name, the
-     *       plugin's own singleton registration, the static instance field, the global
-     *       entity-ownership record, {@code refresh()}, and {@code @ContextEntry} bean
-     *       registration with {@code autowireBean}; then close the load scopes;</li>
-     *   <li>the command-executor contract and config-binding validations.</li>
-     * </ol>
-     * Module config entities are resolvable by type before scanning so that a configuration
-     * class or {@code @Bean} product created during the scan can inject them. A config entity itself is assembled (autowired,
-     * {@code @PostConstruct}) only after the scan, once every definition of the module exists, so
-     * it can inject the module's own services, as it could in 6.2.5. A
-     * registration made outside the load scopes, the {@code @ContextEntry} bean's included, would
-     * not be released with this module instance (C62). The static
-     * instance field and the global entity-ownership record keep their place after the scan and
-     * the plugin singleton and before {@code refresh()}, so the window in which a refused module
-     * leaves them behind is not widened.
-     *
-     * @param pluginContext a freshly created, not-yet-refreshed container
-     * @param plugin        the plugin instance
-     * @param pluginClass   the plugin's class
-     * @param loader        the classloader to attach to {@code pluginContext} -- deliberately a
-     *        parameter rather than reading the {@code PluginManager.classLoader} field directly,
-     *        so {@code initializePlugin} can pass ITS OWN {@code classLoader} parameter (which
-     *        may differ from the field, e.g. under test) exactly as it did before this method
-     *        was extracted
-     */
-    private void assemblePluginContainer(SimpleContainer pluginContext, UltiToolsPlugin plugin,
-            Class<? extends UltiToolsPlugin> pluginClass, ClassLoader loader) {
-        // setContext runs BEFORE refresh() -- and before every other step below -- matching
-        // register(UltiToolsPlugin)'s pre-existing behaviour (WIRE-05 Task 1 decision). A
-        // @PostConstruct method invoked below (registerSingleton assembles unconditionally,
-        // D-14) that calls plugin.getContext() must see a valid container, not null.
-        // initializePlugin previously set this AFTER refresh(), so every @PostConstruct method
-        // on that path silently observed a null context.
-        plugin.setContext(pluginContext);
+    private static IllegalStateException moduleAssemblyFailure(Class<?> type, Throwable failure) {
+        return new IllegalStateException(
+                Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
+                        "Failed to initialize plugin " + type.getName(), failure).render(), failure);
+    }
 
-        // 07-21 D-19: the per-container diagnostic identifier for
-        // SimpleContainer.preInstantiateSingletons' own SEVERE summary -- set before
-        // scanComponents/refresh() run, so both register(Class) (via initializePlugin) and
-        // register(UltiToolsPlugin) get it for free through this one shared method.
-        pluginContext.setDisplayName(plugin.getPluginName());
+    private void assemblePluginContainer(SimpleContainer context, UltiToolsPlugin plugin,
+            Class<? extends UltiToolsPlugin> type, ClassLoader loader) {
+        new HostAssembly(new ModuleHost(this, plugin, type, loader), context).assemble();
+    }
 
-        pluginContext.setParent(UltiTools.getInstance().getDependenceManagers().getContext());
+    BootstrapResult testBoot() {
+        return testBoot;
+    }
+
+    void bindModuleServices(UltiToolsPlugin plugin, SimpleContainer context, RegistrationLedger ledger) {
+        recordModuleServices(plugin, ledger);
         if (taskManager != null) {
-            pluginContext.registerType(Scheduler.class, taskManager.schedulerFor(plugin));
+            context.registerType(Scheduler.class, taskManager.schedulerFor(plugin));
         }
         if (uiManager != null) {
-            pluginContext.registerType(UiService.class, uiManager.serviceFor(plugin));
+            context.registerType(UiService.class, uiManager.serviceFor(plugin));
         }
-        pluginContext.registerShutdownHook();
-        pluginContext.setClassLoader(loader);
-
-        // Register plugin as UltiToolsPlugin type so services can inject it via constructor.
-        // This registerType call must run BEFORE scanComponents: ConditionalRegistrationEvaluator
-        // (03-04) resolves the plugin via getBean(UltiToolsPlugin.class) during the scan.
-        // registerType writes the type registry directly and never goes through
-        // registerSingleton, so it is unaffected by full assembly (D-14) and does not need to
-        // move.
-        pluginContext.registerType(UltiToolsPlugin.class, plugin);
-
-        var source = PluginCodeSource.resolve(pluginClass);
-        EntityDiscovery discovery = scanPluginEntities(plugin.getPluginName(), pluginClass, source);
-        DataScope scope = DataScope.forPlugin(plugin, discovery.entities(), discovery.directory());
-        attachScopeAndWireAop(pluginContext, scope, plugin::setDataScope);
-
-        // T-05-24 / D-08: attribute any TabCompletionManager.register(...) call made while the
-        // framework assembles this module -- from the @PostConstruct of a config entity, a
-        // configuration class, a @Bean product, the plugin itself, any bean refresh() creates or
-        // the @ContextEntry bean -- to this plugin, so unregister(UltiToolsPlugin) can sweep it on
-        // unload without pinning the module's ClassLoader. ClassLoader-derived ownership does not
-        // work here: every internal module shares ONE URLClassLoader (see init(ClassLoader) and
-        // validateAdditionalEntity's identical D-19 finding above) -- an explicit scope is the
-        // only mechanism that still separates two modules' completers.
-        // #506: the instance as well as the name, so unloading a superseded copy of this module
-        // later releases this copy's registrations and not its replacement's. The same scope, in
-        // all three registries, is opened around registerSelf() in attemptPluginRegistration.
-        beginLoadScopes(plugin);
-        try {
-            // Config entities, in two steps around the scan. Before it, each is resolvable by its
-            // own type (registerType assembles nothing), so a configuration class or @Bean product
-            // the scan creates can inject it (C09). After it, each is fully assembled and
-            // registered by name, so its own @Autowired fields can name the module's scanned
-            // services, whose definitions exist only once the scan has run (6.2.5 registered config
-            // entities after the scan, and such a module loaded there).
-            java.util.Map<String, com.ultikits.ultitools.abstracts.AbstractConfigEntity> configMap =
-                UltiTools.getInstance().getConfigManager().getAllConfigEntities(plugin);
-            List<com.ultikits.ultitools.abstracts.AbstractConfigEntity> configEntities = configMap == null
-                    ? Collections.<com.ultikits.ultitools.abstracts.AbstractConfigEntity>emptyList()
-                    : new ArrayList<>(configMap.values());
-            for (com.ultikits.ultitools.abstracts.AbstractConfigEntity config : configEntities) {
-                registerByOwnType(pluginContext, config);
-            }
-
-            // Trigger component scanning to discover @CmdExecutor, @EventListener, @Service beans
-            String[] scanPackages = getPluginScanPackages(pluginClass);
-            try {
-                pluginContext.scanModuleComponentsFromSource(pluginClass, testBoot, source, scanPackages);
-            } catch (InvalidTestBeanReplacement invalid) {
-                // Validation runs before any component is created, but discovery has recorded
-                // condition decisions. The rejected module will not be unloaded later.
-                ConditionalRegistrationEvaluator.clear(plugin);
-                pluginContext.close();
-                throw invalid;
-            }
-
-            for (com.ultikits.ultitools.abstracts.AbstractConfigEntity config : configEntities) {
-                String beanName = config.getClass().getSimpleName();
-                beanName = Character.toLowerCase(beanName.charAt(0)) + beanName.substring(1);
-                pluginContext.registerSingleton(beanName, config);
-            }
-
-            // Register the plugin instance itself by name AFTER scanComponents, not before:
-            // registerSingleton now fully assembles its argument unconditionally (D-14), so
-            // registering the plugin instance before any @Service bean exists would attempt to
-            // autowire it against an empty bean graph -- an unresolvable
-            // @Autowired(required = true) field on the plugin's own class would then throw,
-            // turning a working module into one that cannot load. This is the exact ordering bug
-            // T-03-27 fixed in initializePlugin and WR-03 fixed in register(UltiToolsPlugin) --
-            // now a single call site fixes both.
-            pluginContext.getBeanFactory().registerSingleton(pluginClass.getSimpleName(), plugin);
-
-            // Set the static instance field before refresh() so @PostConstruct methods of the
-            // beans refresh() creates can call Xxx.getInstance().getDataOperator() etc. It and the
-            // global entity-ownership record below keep their place after the scan and the plugin
-            // singleton and before refresh() (P-06): moving them earlier would widen the window
-            // in which a refused module leaves them behind.
-            setPluginStaticInstance(pluginClass, plugin);
-            registerEntityOwnership(scope);
-
-            pluginContext.refresh();
-
-            // @ContextEntry handling (WIRE-06): read after refresh() -- registerSingleton
-            // already fully assembles its argument unconditionally (D-14), so there is nothing
-            // left for a second refresh() to do; the refresh() just above already
-            // pre-instantiated every non-lazy singleton definition this container knows about.
-            // Still inside the load scopes (C62): what the context entry's @PostConstruct
-            // registers is recorded against this module instance, so a refusal or an unload
-            // releases it.
-            if (pluginClass.isAnnotationPresent(ContextEntry.class)) {
-                ContextEntry contextEntry = pluginClass.getAnnotation(ContextEntry.class);
-                Class<?> clazz = contextEntry.value();
-                // Register the context entry class as a bean
-                try {
-                    Object contextBean = clazz.getDeclaredConstructor().newInstance();
-                    pluginContext.getBeanFactory().registerSingleton(clazz.getSimpleName(), contextBean);
-                } catch (Exception e) {
-                    Bukkit.getLogger().log(
-                            Level.WARNING,
-                            Diagnostic.fromFailure(ErrorCode.BEAN_CONTEXT_ENTRY_CREATION_FAILED,
-                                    "Module '" + plugin.getPluginName() + "' could not create @ContextEntry "
-                                            + clazz.getName(), e).render()
-                    );
-                }
-                pluginContext.getAutowireCapableBeanFactory().autowireBean(plugin);
-            }
-        } finally {
-            endLoadScopes();
-        }
-
-        // SILENT-11 half 2 (D-01, D-04): every CommandExecutor bean this container just fully
-        // assembled -- autowired, @PostConstruct'd, refresh()'d -- is checked here, before
-        // registerBukkit() ever hands one to Bukkit's CommandMap. See
-        // validateCommandExecutorContracts's own javadoc for the fail-closed contract; both
-        // callers of assemblePluginContainer already wrap it in a try/catch that routes any
-        // PluginModuleException through logPluginInitializationFailure, so this refusal is
-        // module-granular for free -- no new try/catch is added here.
-        validateCommandExecutorContracts(pluginContext);
-
-        // #531: config-bound @Scheduled/@CmdCD are checked at the same point and with the same
-        // module granularity, before onPluginRegistered() schedules anything or registerBukkit()
-        // hands a command to Bukkit. This also resolves each bound @CmdCD into its validator.
-        validateConfigBindings(plugin, pluginContext);
     }
 
-    /**
-     * P-06: call before the first component can be created, including dependencies of a
-     * configuration class during scanning. A resolver cannot retrofit a proxy onto an existing
-     * singleton, and a component's initializer may already ask its owner for a data operator.
-     */
-    private static void attachScopeAndWireAop(SimpleContainer context, DataScope scope, Consumer<DataScope> attach) {
-        attach.accept(scope);
-        wireAop(context, scope);
+    void recordModuleServices(UltiToolsPlugin plugin, RegistrationLedger ledger) {
+        if (taskManager != null) {
+            ledger.push(() -> cancelModuleTasks(plugin));
+        }
+        if (uiManager != null) {
+            ledger.push(() -> endModuleUiSessions(plugin));
+        }
     }
 
-    /**
-     * Binds {@code instance} to its own class in {@code context}'s type registry, without assembling
-     * it, so {@code getBean(Class)} and by-type {@code @Autowired} resolve it.
-     */
-    @SuppressWarnings("unchecked")
-    private static <T> void registerByOwnType(SimpleContainer context, T instance) {
-        context.registerType((Class<T>) instance.getClass(), instance);
+    private void endModuleUiSessions(UltiToolsPlugin plugin) {
+        if (uiManager != null) { uiManager.unload(plugin); }
+    }
+
+    private void cancelModuleTasks(UltiToolsPlugin plugin) {
+        if (taskManager != null) { taskManager.cancelAll(plugin); }
     }
 
     /**
@@ -3753,18 +3360,10 @@ public class PluginManager {
      * @param plugin UltiTools module instance
      */
     private void registerBukkit(UltiToolsPlugin plugin) {
-        EnableAutoRegister annotation = MergedAnnotationResolver.find(plugin.getClass(), EnableAutoRegister.class);
-        if (annotation == null) {
-            return;
-        }
-        if (annotation.cmdExecutor()) {
-            UltiTools.getInstance().getCommandManager().registerAll(plugin);
-        }
-        if (annotation.eventListener()) {
-            UltiTools.getInstance().getListenerManager().registerAll(plugin);
-        }
+        new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext())
+                .registerBukkit();
     }
-    
+
     /**
      * Set the static instance field on a plugin class before @PostConstruct runs.
      * Most modules follow the pattern: private static XxxPlugin instance;
@@ -3773,18 +3372,30 @@ public class PluginManager {
      * @param pluginClass the plugin class
      * @param plugin      the plugin instance
      */
-    private void setPluginStaticInstance(Class<? extends UltiToolsPlugin> pluginClass, UltiToolsPlugin plugin) {
+    void setPluginStaticInstance(Class<? extends UltiToolsPlugin> pluginClass, UltiToolsPlugin plugin,
+            RegistrationLedger ledger) {
         try {
             java.lang.reflect.Field instanceField = pluginClass.getDeclaredField("instance");
             if (Modifier.isStatic(instanceField.getModifiers())) {
                 instanceField.setAccessible(true); // NOPMD - required for plugin instance injection
+                Object previous = instanceField.get(null);
                 instanceField.set(null, plugin);
+                ledger.push(() -> restoreStaticInstance(instanceField, plugin, previous));
             }
         } catch (NoSuchFieldException ignored) {
-            // Not all plugins have a static instance field — this is fine
-        } catch (Exception e) {
+        } catch (Exception failure) {
             Bukkit.getLogger().log(Level.FINE,
-                "[UltiTools-API] Could not pre-set static instance for " + pluginClass.getName());
+                    "[UltiTools-API] Could not pre-set static instance for " + pluginClass.getName());
+        }
+    }
+
+    private static void restoreStaticInstance(java.lang.reflect.Field field, UltiToolsPlugin plugin, Object previous) {
+        try {
+            if (field.get(null) == plugin) {
+                field.set(null, previous);
+            }
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException(failure);
         }
     }
 
@@ -3952,90 +3563,31 @@ public class PluginManager {
      * @since 6.3.0
      */
     public void registerExternal(ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
-        // 1. Create child IoC container
-        SimpleContainer context = new SimpleContainer();
-        SimpleContainer parent = UltiTools.getInstance().getDependenceManagers().getContext();
-        context.setParent(parent);
-        ClassLoader owner = adapter.getPluginClassLoader();
-        context.setClassLoader(owner);
-
-        // 07-fix: the per-container diagnostic identifier for
-        // SimpleContainer.preInstantiateSingletons' own SEVERE summary (07-21 D-19).
-        // assemblePluginContainer sets it at :1577 for both UltiToolsPlugin load paths, but
-        // registerExternal is a third container-assembly path that never goes through that
-        // method -- leaving displayName null, which ModuleScanDiagnostics' isBlank guard turns
-        // into a silently dropped record AND a suppressed summary. Set before
-        // scanning and refresh() so a bean-creation-time linkage failure here produces the
-        // same operator-matchable signature documented in compatibility/archive/6.x/records/6.3.0.md
-        // for module JARs, instead of only the per-bean WARNING createBean logs.
-        context.setDisplayName(adapter.getPluginName());
-
-        JavaPlugin javaPlugin = adapter.getJavaPlugin();
-        var runtimeClass = javaPlugin.getClass();
-        var source = PluginCodeSource.resolve(runtimeClass);
-        // Include the located main class and any author-defined bases, even under a generated subclass.
-        for (Class<?> type = runtimeClass; PluginBase.class.isAssignableFrom(type); type = type.getSuperclass()) {
-            registerOwnType(context, type, javaPlugin);
-        }
-        // Exact bindings precede component lookup. Binding other interfaces would hide the author's services.
-        context.registerType(Plugin.class, javaPlugin);
-
-        DataScope scope = null;
-        List<Class<?>> ownershipAdded = new ArrayList<>();
-        TextEngine.ExternalCatalogue catalogue;
-        try {
-            context.registerShutdownHook();
-            scope = createExternalDataScope(adapter, additionalEntities, owner, source);
-            // A refused holder must not acquire a scope or open storage in another plugin's folder.
-            registerExternalScope(adapter.getDataFolder(), scope);
-            // Refuse namespace conflicts before opening storage; scan-created beans may need their own Messages.
-            catalogue = registerExternalMessages(adapter, context, parent);
-            attachScopeAndWireAop(context, scope, adapter::setDataScope);
-            if (!adapter.getScanPackage().isEmpty()) {
-                context.scanExternalComponentsFromSource(source, owner, adapter.getScanPackage());
-            }
-
-            // Data access uses the attached scope; publish global ownership only after a successful scan.
-            recordNewEntityOwnership(scope, ownershipAdded);
-            context.refresh();
-            adapter.setContext(context);
-
-            // The External Plugin API's own registration path never reached
-            // validateCommandExecutorContracts -- register(UltiToolsPlugin)/initializePlugin already
-            // enforce it (assemblePluginContainer's own last line), but registerExternal is a
-            // separate, parallel container-assembly path that built its own SimpleContainer and
-            // skipped straight to task/listener/command registration. Placed here -- immediately
-            // after refresh(), before ANY Bukkit-facing side effect (task scheduling, @PlayerCache
-            // registration, EventBus wiring, command/listener registration) -- mirroring the internal
-            // path's placement as the last step of container assembly, so a refusal leaves no partial
-            // registration on either path (fail-closed, module-granularity isolation, D-01/D-04).
-            validateCommandExecutorContracts(context);
-            // #531: an external plugin has no module config registry, so a config binding cannot
-            // resolve; refuse it here, before any side effect, rather than mid-scheduling.
-            refuseConfigBindingsOutsideModules(context);
-            registerExternalResources(adapter, context);
-        } catch (RuntimeException | Error refused) {
-            unwindRefusedExternal(adapter, context, scope, ownershipAdded, refused);
-            throw refused;
-        }
-
-        String pluginName = adapter.getPluginName();
-        connectedExternalScanPackages.put(pluginName, adapter.getScanPackage());
-
-        if (catalogue != null) {
-            catalogue.writeReferences();
-        }
-        Bukkit.getLogger().log(Level.INFO,
-                "[UltiTools-API] External plugin registered: " + pluginName + " v" + adapter.getVersion());
+        var assembly = new HostAssembly(new ExternalHost(this, adapter, additionalEntities), new SimpleContainer());
+        assembly.attach();
     }
 
-    private @Nullable TextEngine.ExternalCatalogue registerExternalMessages(ExternalPluginAdapter adapter,
-            SimpleContainer context, @Nullable SimpleContainer parent) {
+    void listExternal(ExternalPluginAdapter adapter, RegistrationLedger ledger) {
+        String name = adapter.getPluginName();
+        String scanPackage = adapter.getScanPackage();
+        String previous = connectedExternalScanPackages.put(name, scanPackage);
+        ledger.push(() -> connectedExternalScanPackages.computeIfPresent(name,
+                (key, registered) -> registered == scanPackage ? previous : registered));
+    }
+
+    @Nullable TextEngine.ExternalCatalogue registerExternalMessages(ExternalPluginAdapter adapter,
+            SimpleContainer context, @Nullable SimpleContainer parent, @Nullable PluginCodeSource source,
+            RegistrationLedger lifetime) {
         TextEngine engine = parent == null ? null : parent.getBean(TextEngine.class);
         if (engine == null) {
             return null;
         }
-        var location = CodeSourceLocations.findOnSuperclassChain(adapter.getJavaPlugin().getClass());
+        URL location;
+        try {
+            location = source == null ? null : source.path().toUri().toURL();
+        } catch (java.net.MalformedURLException invalidSource) {
+            throw new IllegalStateException(invalidSource);
+        }
         var prepared = engine.prepareExternal(adapter.getPluginName(), location,
                 adapter.getDataFolder().toPath().resolve("messages"));
         if (prepared == null) {
@@ -4050,62 +3602,9 @@ public class PluginManager {
         }
         var catalogue = engine.publishExternal(prepared);
         adapter.setMessageCatalogue(catalogue);
+        lifetime.push(adapter::withdrawMessages);
         context.registerSingleton(Messages.class.getName(), engine.messagesFor(namespace));
         return catalogue;
-    }
-
-    /**
-     * Registers Bukkit-facing resources only after container validation. Each inverse is recorded
-     * before its registration starts, so a partially completed failing stage is undone as well.
-     * Cleanup runs in reverse order, before the caller closes the container and releases ownership.
-     * A cleanup failure is attached to the original exception rather than hiding it or skipping
-     * the remaining inverses. This stage writes no configuration or messages; the caller writes
-     * catalogue reference copies only after registration succeeds.
-     */
-    private void registerExternalResources(ExternalPluginAdapter adapter, SimpleContainer context) {
-        String pluginName = adapter.getPluginName();
-        List<Runnable> rollback = new ArrayList<>();
-        try {
-            if (taskManager != null) {
-                rollback.add(() -> taskManager.cancelAllExternal(pluginName));
-                for (Object bean : context.getSingletonValues()) {
-                    taskManager.registerScheduledMethodsExternal(pluginName, bean);
-                }
-            }
-
-            if (playerCacheManager != null) {
-                for (Object bean : context.getSingletonValues()) {
-                    rollback.add(() -> playerCacheManager.unregisterBean(bean));
-                    playerCacheManager.registerBean(bean);
-                }
-            }
-
-            EventBus eventBus = UltiTools.getInstance().getEventBus();
-            if (eventBus != null) {
-                rollback.add(() -> eventBus.unregisterAll(pluginName));
-                for (Object bean : context.getSingletonValues()) {
-                    registerModuleEventHandlersExternal(eventBus, pluginName, bean);
-                }
-            }
-
-            CommandManager commands = UltiTools.getInstance().getCommandManager();
-            rollback.add(() -> commands.unregisterAllExternal(pluginName));
-            commands.registerAllExternal(adapter);
-            ListenerManager listeners = UltiTools.getInstance().getListenerManager();
-            rollback.add(() -> listeners.unregisterAllExternal(pluginName));
-            listeners.registerAllExternal(adapter);
-        } catch (RuntimeException | Error failed) {
-            for (int index = rollback.size() - 1; index >= 0; index--) {
-                try {
-                    rollback.get(index).run();
-                } catch (RuntimeException | Error cleanupFailure) {
-                    if (cleanupFailure != failed) {
-                        failed.addSuppressed(cleanupFailure);
-                    }
-                }
-            }
-            throw failed;
-        }
     }
 
     /**
@@ -4122,53 +3621,23 @@ public class PluginManager {
         return Collections.unmodifiableMap(new LinkedHashMap<>(connectedExternalScanPackages));
     }
 
-    /** Binds the plugin instance under an exact type from its own class hierarchy. */
-    private static <T> void registerOwnType(SimpleContainer context, Class<T> type, JavaPlugin instance) {
-        context.registerType(type, type.cast(instance));
-    }
-
-    /**
-     * Records {@code scope}'s owned entities in {@link #entityOwnership} where no owner is recorded
-     * yet, adding each entity it recorded to {@code added} -- the records a refused registration may
-     * undo (#537, gate 1). Adds to the caller's list as it goes, so an exception midway still leaves
-     * the caller knowing what was recorded.
-     */
-    private void recordNewEntityOwnership(DataScope scope, List<Class<?>> added) {
+    /** Reserves the entity claims that are not already owned and records how to release them. */
+    void reserveEntityOwnership(DataScope scope, RegistrationLedger ledger) {
         for (Class<?> entity : scope.getOwnedEntities()) {
-            if (entityOwnership.putIfAbsent(entity, scope.getPluginName()) == null) {
-                added.add(entity);
+            String owner = entityOwnership.putIfAbsent(entity, scope.getPluginName());
+            if (owner == null) {
+                ledger.push(() -> entityOwnership.remove(entity, scope.getPluginName()));
+            } else if (!owner.equals(scope.getPluginName())) {
+                throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                        additionalEntityRefusalMessage(scope.getPluginName(), entity, owner));
             }
         }
     }
 
-    /**
-     * Releases only this attempt's container, message publication and data ownership. No message
-     * files have been written. A scope or ownership record already held by another attempt is left alone.
-     */
-    private void unwindRefusedExternal(ExternalPluginAdapter adapter, SimpleContainer context, @Nullable DataScope scope,
-            List<Class<?>> ownershipAdded, Throwable refused) {
-        try {
-            context.close();
-        } catch (RuntimeException | Error closeFailure) {
-            try {
-                refused.addSuppressed(closeFailure);
-            } catch (IllegalArgumentException ignored) {
-                // Throwable rejects only the same exception instance here.
-            }
-        }
-        adapter.withdrawMessages();
-        adapter.setContext(null);
-        adapter.setDataScope(null);
-        if (scope == null) {
-            return; // Refused before any data scope or entity ownership was registered.
-        }
-        for (Class<?> entity : ownershipAdded) {
-            entityOwnership.remove(entity, scope.getPluginName());
-        }
-        // By identity, not remove(key, value): DataScope's equals compares plugin name and folder,
-        // so a live registration of the same plugin would compare equal and be removed with it.
-        externalScopesByFolder.computeIfPresent(canonicalPath(adapter.getDataFolder()),
-                (folder, registered) -> registered == scope ? null : registered);
+    void registerExternalScope(File folder, DataScope scope, RegistrationLedger ledger) {
+        registerExternalScope(folder, scope);
+        ledger.push(() -> externalScopesByFolder.computeIfPresent(canonicalPath(folder),
+                (key, registered) -> registered == scope ? null : registered));
     }
 
     /**
@@ -4189,6 +3658,7 @@ public class PluginManager {
     private void unregisterExternalResources(ExternalPluginAdapter adapter) {
         String pluginName = adapter.getPluginName();
         connectedExternalScanPackages.remove(pluginName);
+        TabCompletionManager.getInstance().unregisterByOwnerToken(adapter);
 
         // Cancel @Scheduled tasks
         if (taskManager != null) {
@@ -4239,26 +3709,4 @@ public class PluginManager {
                 "[UltiTools-API] External plugin unregistered: " + pluginName);
     }
 
-    /**
-     * Scan a bean for @ModuleEventHandler methods and register them with EventBus for an external plugin.
-     */
-    private void registerModuleEventHandlersExternal(EventBus eventBus, String pluginName, Object bean) {
-        for (Method method : bean.getClass().getMethods()) {
-            ModuleEventHandler annotation = method.getAnnotation(ModuleEventHandler.class);
-            if (annotation == null) {
-                continue;
-            }
-            Class<?>[] params = method.getParameterTypes();
-            if (params.length != 1 || !ModuleEvent.class.isAssignableFrom(params[0])) {
-                Bukkit.getLogger().log(Level.WARNING,
-                        String.format("[UltiTools-API] Invalid @ModuleEventHandler: %s#%s — must have exactly 1 ModuleEvent parameter",
-                                bean.getClass().getName(), method.getName()));
-                continue;
-            }
-            @SuppressWarnings("unchecked")
-            Class<? extends ModuleEvent> eventType = (Class<? extends ModuleEvent>) params[0];
-            eventBus.register(eventType, annotation.priority(), annotation.ignoreCancelled(),
-                    pluginName, method, bean);
-        }
-    }
 }

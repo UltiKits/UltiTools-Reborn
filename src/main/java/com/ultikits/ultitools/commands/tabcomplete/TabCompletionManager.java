@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
+import com.ultikits.ultitools.manager.HostRegistrationScope;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.command.CmdParam;
@@ -153,7 +154,15 @@ public class TabCompletionManager {
         if (key == null || completer == null) {
             throw new IllegalArgumentException("Key and completer must not be null");
         }
-        completers.put(key, new Registration(completer, currentOwner.get(), currentOwnerInstance.get()));
+        var scope = HostRegistrationScope.current();
+        var registration = scope == null
+                ? new Registration(completer, currentOwner.get(), currentOwnerInstance.get())
+                : new Registration(completer, scope.name(), scope.token());
+        var previous = completers.put(key, registration);
+        if (scope != null) {
+            scope.onRollback(() -> completers.computeIfPresent(key,
+                    (registeredKey, current) -> current == registration ? previous : current));
+        }
     }
 
     /**
@@ -278,6 +287,11 @@ public class TabCompletionManager {
      * @since 6.3.0
      */
     public int unregisterByOwnerInstance(UltiToolsPlugin ownerInstance) {
+        return unregisterByOwnerToken(ownerInstance);
+    }
+
+    @ApiStatus.Internal
+    public int unregisterByOwnerToken(Object ownerInstance) {
         if (ownerInstance == null) {
             return 0;
         }
@@ -491,9 +505,9 @@ public class TabCompletionManager {
     private static final class Registration {
         private final TabCompleter completer;
         private final String owner;
-        private final UltiToolsPlugin ownerInstance;
+        private final Object ownerInstance;
 
-        private Registration(TabCompleter completer, String owner, UltiToolsPlugin ownerInstance) {
+        private Registration(TabCompleter completer, String owner, Object ownerInstance) {
             this.completer = completer;
             this.owner = owner;
             this.ownerInstance = ownerInstance;

@@ -3,7 +3,6 @@ package com.ultikits.ultitools.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import fixture.external.AuthorHandlers;
@@ -53,10 +52,15 @@ public class ExternalPluginTypeInjectionTest {
         if (withService) {
             assertThat(component).as("the author's scanned service").isNotNull();
         } else {
-            // Known limitation: without a local candidate these interfaces fall back to UltiTools.
             assertThat(component).isNull();
+            var context = UltiToolsAPI.getAdapter(plugin).getContext();
+            assertAll(
+                    () -> assertThat(context.getBean(CommandExecutor.class)).isNull(),
+                    () -> assertThat(context.getBean(TabExecutor.class)).isNull(),
+                    () -> assertThat(context.getBean(TabCompleter.class)).isNull());
+            return;
         }
-        assertRecipients(plugin, withService ? component : UltiTools.getInstance(), CommandExecutor.class,
+        assertRecipients(plugin, component, CommandExecutor.class,
                 TabExecutor.class, TabCompleter.class, LifecycleEventOwner.class, Namespaced.class);
     }
 
