@@ -692,10 +692,11 @@
                 <artifactId>central-publishing-maven-plugin</artifactId>
                 <version>0.9.0</version>
                 <extensions>true</extensions>
+                <!-- No autoPublish or waitUntil here: a POM value overrides the -D options of the command
+                     that uploads, so the release workflow could not keep its upload user-managed (#1165).
+                     The publishing command alone decides; release_artifacts.py refuses a POM that sets them. -->
                 <configuration>
                     <publishingServerId>ultikits-sonatype</publishingServerId>
-                    <autoPublish>true</autoPublish>
-                    <waitUntil>published</waitUntil>
                 </configuration>
             </plugin>
             <plugin>
