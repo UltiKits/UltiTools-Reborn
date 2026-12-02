@@ -2,6 +2,9 @@ package com.ultikits.ultitools.text.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.text.MessageKey;
@@ -13,7 +16,10 @@ import java.util.Locale;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.stream.StreamSupport;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.translation.GlobalTranslator;
+import net.kyori.adventure.translation.Translator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +44,28 @@ class TextEngineLifecycleTest {
 
     @AfterEach
     void tearDown() { engine.close(); }
+
+    @Test
+    void frameworkCatalogueFailureDoesNotRegisterTranslator() throws Exception {
+        var source = source("failed-framework-catalogue", "greeting: Hello\nbad: [invalid]\n").toUri().toURL();
+        Logger logger = mock(Logger.class);
+        IllegalStateException failure = new IllegalStateException("Catalogue diagnostic failed");
+        doThrow(failure).when(logger).warning(anyString());
+        var resolver = new ConfiguredLocaleResolver(() -> "auto", () -> "zh", logger);
+        GlobalTranslator global = GlobalTranslator.translator();
+        List<Translator> previousSources = new ArrayList<>();
+        global.sources().forEach(previousSources::add);
+
+        try {
+            assertThatThrownBy(() -> new TextEngine(resolver, logger, source, temporary.resolve("overrides")))
+                    .isSameAs(failure);
+            assertThat(global.sources()).allMatch(previousSources::contains).hasSameSizeAs(previousSources);
+        } finally {
+            StreamSupport.stream(global.sources().spliterator(), false)
+                    .filter(sourceTranslator -> !previousSources.contains(sourceTranslator))
+                    .toList().forEach(global::removeSource);
+        }
+    }
 
     @Test
     void prepare_isReadOnlyAndDefersDiagnosticsUntilPublish() throws Exception {
