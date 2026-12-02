@@ -25,12 +25,18 @@ final class HostRegistrationScope {
         return releaseExternalCompleters;
     }
 
-    static boolean record(BiFunction<String, Object, Runnable> registration, Consumer<Object> clearCompleters) {
+    static boolean record(String step, BiFunction<String, Object, Runnable> registration,
+            Consumer<Object> clearCompleters) {
         if (!CURRENT.isBound() || CURRENT.get().assemblyThread != Thread.currentThread()) {
             return false;
         }
         var scope = CURRENT.get();
-        scope.ledger.push(registration.apply(scope.name, scope.token));
+        Runnable undo = registration.apply(scope.name, scope.token);
+        if (clearCompleters == null) {
+            scope.ledger.push(step, undo);
+        } else {
+            scope.ledger.pushForRollback(undo);
+        }
         if (clearCompleters != null && scope.releaseExternalCompleters == null
                 && scope.token instanceof ExternalPluginAdapter) {
             Object token = scope.token;

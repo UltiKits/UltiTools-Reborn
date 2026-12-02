@@ -37,6 +37,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.jar.JarFile;
@@ -56,11 +57,11 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
+import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
-import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.ConfigBoundCooldownState;
 import com.ultikits.ultitools.abstracts.command.validation.CommandValidator;
 import com.ultikits.ultitools.abstracts.command.validation.validators.CooldownValidator;
@@ -192,7 +193,7 @@ public class PluginManager {
 
     /**
      * The loaded modules, in load order. Only this manager changes it: a module is listed by
-     * {@link #onPluginRegistered} and delisted by {@link #unregister(UltiToolsPlugin)}.
+     * {@link #listModule(UltiToolsPlugin)} and delisted by {@link #unregister(UltiToolsPlugin)}.
      * <p>
      * A {@link CopyOnWriteArrayList} because it is read from other threads (the asynchronous
      * {@code /upm list}, the economy facade's module attribution) while the main thread loads and
@@ -253,14 +254,13 @@ public class PluginManager {
     private PlayerCacheManager playerCacheManager;
 
     /**
-     * Entity class -&gt; owning plugin name, populated every time a {@link DataScope} is minted
-     * (both internal modules and external plugins). Lets a refusal built by {@link
-     * DataScope#refusalFor(Class)} say "belongs to module X" instead of only "not registered to
-     * you" -- D-15 requires the two to be distinguishable. First registration wins; a genuine
-     * collision has never been observed across this project's 21 {@code @Table} classes / 17
-     * repositories, so this is a defensive tie-break, not a load-bearing one.
+     * Entity class -&gt; owning plugin name and its number of reserved scopes. Same-name
+     * module versions can overlap during replacement; the last scope releases the class key.
+     * {@link DataScope#refusalFor(Class)} uses the name to identify the owner of a conflicting claim.
      */
-    private final Map<Class<?>, String> entityOwnership = new ConcurrentHashMap<>();
+    private final Map<Class<?>, EntityClaim> entityOwnership = new ConcurrentHashMap<>();
+
+    private record EntityClaim(String pluginName, int scopes) {}
 
     /**
      * External plugin data folder (canonical path) -&gt; the {@link DataScope} minted for it,
@@ -271,14 +271,25 @@ public class PluginManager {
      */
     private final Map<String, DataScope> externalScopesByFolder = new ConcurrentHashMap<>();
 
-    /**
-     * Connected External Plugin API consumers, plugin name to scan package (#462): added when
-     * {@link #registerExternal(ExternalPluginAdapter, Class[])} completes, removed by
-     * {@link #unregisterExternal(ExternalPluginAdapter)}. Read through
-     * {@link #getConnectedExternalScanPackages()} by economy attribution, which otherwise could not
-     * name a caller that is not a module.
-     */
-    private final Map<String, ExternalRegistration> externalRegistrations = new ConcurrentHashMap<>();
+    private final Map<UltiToolsPlugin, HostAssembly> attachedModules =
+            Collections.synchronizedMap(new IdentityHashMap<>());
+
+    /** An empty value marks a claimed detach without retaining the external plugin or its class loader. */
+    private final Map<ExternalPluginAdapter, Optional<HostAssembly>> externalHosts =
+            Collections.synchronizedMap(new MapMaker().weakKeys().makeMap());
+
+    void rememberAssembly(HostAssembly assembly) {
+        switch (assembly.host()) {
+            case ModuleHost module -> attachedModules.put(module.plugin(), assembly);
+            case ExternalHost external -> externalHosts.put(external.adapter(), Optional.of(assembly));
+        }
+    }
+
+    private List<HostAssembly> externalAssemblies() {
+        synchronized (externalHosts) {
+            return externalHosts.values().stream().flatMap(Optional::stream).toList();
+        }
+    }
 
     /**
      * The framework-owned types whose {@link com.ultikits.ultitools.annotations.Scheduled} methods
@@ -865,97 +876,34 @@ public class PluginManager {
      *                       Nothing is written either way (17-65; review round 1 R65-I5)
      */
     private void unregister(UltiToolsPlugin plugin, boolean nameStillInUse, boolean reportUnsaved) {
-        // Each registry-cleanup step below is isolated from every other step's failure
-        // (Codex review on #457, round 4: "Run all registry cleanup after an earlier
-        // failure") -- an Error from one owner registry (e.g. TaskManager.cancelAll() not
-        // catching a BukkitTask.cancel() Error) must not skip any other registry's own
-        // cleanup. A step's own failure is logged via runUnregisterStep, not rethrown, so it
-        // cannot mask a later step's failure either.
-        runUnregisterStep(plugin, "wait for async commands", () -> {
-            if (plugin.getContext() != null) {
-                CommandRuntime.awaitAsyncCommands(plugin.getContext().getSingletonValues());
-            }
-        });
-        runUnregisterStep(plugin, "end UI sessions", () -> endModuleUiSessions(plugin));
-        runUnregisterStep(plugin, "cancel @Scheduled tasks", () -> cancelModuleTasks(plugin));
-        // Unregister @PlayerCache beans before context closes
-        runUnregisterStep(plugin, "unregister @PlayerCache beans", () -> {
-            if (playerCacheManager != null && plugin.getContext() != null) {
-                for (Object bean : plugin.getContext().getSingletonValues()) {
-                    playerCacheManager.unregisterBean(bean);
+        HostAssembly assembly = attachedModules.remove(plugin);
+        if (assembly == null) {
+            assembly = new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext());
+            assembly.recordManualCleanup();
+        }
+        ((ModuleHost) assembly.host()).configureDetach(nameStillInUse, reportUnsaved);
+        assembly.detach();
+    }
+
+    void recordModuleRegistryCleanup(UltiToolsPlugin plugin, BooleanSupplier nameStillInUse, RegistrationLedger ledger) {
+        ledger.pushForDetach("unregister panel responders", () -> releasePanelResponders(plugin, nameStillInUse.getAsBoolean()));
+        ledger.pushForDetach("unregister EventBus handlers", () -> releaseEventHandlers(plugin, nameStillInUse.getAsBoolean()));
+        ledger.pushForDetach("unregister tab-completion completers", () -> releaseCompleters(plugin, nameStillInUse.getAsBoolean()));
+    }
+
+    void recordCacheCleanup(SimpleContainer context, RegistrationLedger ledger) {
+        if (playerCacheManager != null && context != null) {
+            RegistrationLedger beans = new RegistrationLedger();
+            ledger.push("unregister player caches", () -> {
+                for (Object bean : context.getSingletonValues()) {
+                    beans.push("unregister player caches", () -> playerCacheManager.unregisterBean(bean));
                 }
-            }
-        });
-        // Bulk-unregister this module's tab-completion completers so the singleton does not
-        // pin the module's ClassLoader after unload (T-05-24 / D-08). A module that registered
-        // nothing is a no-op (unregisterByOwner(null) and unregisterByOwner("unknown-name") both
-        // return 0 and throw nothing).
-        runUnregisterStep(plugin, "unregister tab-completion completers",
-                () -> releaseCompleters(plugin, nameStillInUse));
-        // Unregister @ModuleEventHandler handlers from EventBus
-        runUnregisterStep(plugin, "unregister EventBus handlers",
-                () -> releaseEventHandlers(plugin, nameStillInUse));
-        // Unregister this module's panel message responders (WIRE-16, D-26/D-27, Plan 06-08
-        // Task 3) — mirrors the EventBus release immediately above; a responder left behind by
-        // an unloaded module would go on answering panel requests with code whose classloader
-        // is gone.
-        runUnregisterStep(plugin, "unregister panel message responders",
-                () -> releasePanelResponders(plugin, nameStillInUse));
-        // Plan 22-21 (S-60, UltiLogin R4): the module's player-link handler goes with it, so no link completion
-        // reaches code whose class loader is gone. Removed by instance only; another module's handler stays.
-        runUnregisterStep(plugin, "release player-link handler", () -> releasePlayerLinkHandler(plugin));
-        // Release this module's recorded @ConditionalOnConfig scan-time decisions (#392,
-        // D-01). The record holds Class<?> references and would otherwise pin the module's
-        // ClassLoader after unload, exactly like the TabCompletionManager / EventBus /
-        // PanelResponderRegistry releases immediately above.
-        runUnregisterStep(plugin, "clear @ConditionalOnConfig scan-time decisions",
-                () -> ConditionalRegistrationEvaluator.clear(plugin));
-        try {
-            // Listener unregistration happens inside unregisterSelf() itself, AFTER
-            // onUnregister() (D-02) -- do not also unregister listeners here. Calling it
-            // directly at this point ran onUnregister() with the module's own listeners
-            // already torn down, contradicting that hook's own javadoc guarantee, and
-            // unregistered listeners twice per unregister (harmless but redundant).
-            //
-            // Unlike the best-effort registry bookkeeping above, this step's own failure is
-            // NOT swallowed: a module's onUnregister() throwing is a real defect the caller
-            // needs to see (Codex review on #457, round 1: "a throwing hook is surfaced to
-            // the caller, not swallowed"). unregisterSelf() itself already runs every one of
-            // its own three steps regardless of an earlier one's failure, and collects rather
-            // than discards any later failure via addSuppressed() (see its javadoc, and issue
-            // #484).
-            plugin.unregisterSelf();
-        } finally {
-            // unregister() is reachable with an instance the caller constructed directly,
-            // which never went through PluginManager.register(...) and so never received a
-            // container (SILENT-19, #338). Guard the close the same way the steps above do,
-            // and run it even if unregisterSelf() itself throws (Codex review on #457, round
-            // 2: "Close the module context when its unload hook throws").
-            try {
-                if (plugin.getContext() != null) {
-                    plugin.getContext().close();
+                var summary = new IllegalStateException("Could not release manually registered caches");
+                beans.unwind(summary);
+                if (summary.getSuppressed().length != 0) {
+                    throw summary;
                 }
-            } finally {
-                try {
-                    try {
-                        if (reportUnsaved) {
-                            runUnregisterStep(plugin, "report unsaved configuration", () -> {
-                                ConfigManager configs = UltiTools.getInstance().getConfigManager();
-                                if (configs != null) { configs.saveForShutdown(plugin); }
-                            });
-                        }
-                    } finally {
-                        runUnregisterStep(plugin, "release configuration entities", () -> {
-                            ConfigManager configs = UltiTools.getInstance().getConfigManager();
-                            if (configs != null) { configs.unregisterAll(plugin); }
-                        });
-                    }
-                } finally {
-                    // #507: the delisting lives here, not at each caller. By identity: two copies of
-                    // one module share a name and may be equal to nothing but themselves.
-                    pluginList.removeIf(listed -> listed == plugin);
-                }
-            }
+            });
         }
     }
 
@@ -1040,38 +988,38 @@ public class PluginManager {
     }
 
     /**
-     * Unregister all plugins.
+     * Unregister all plugins, logging each host's teardown failure without skipping other hosts.
      */
     public void close() {
-        if (uiManager != null) { uiManager.beginShutdown(); }
-        // No configuration is written at server stop (maintainer decision 2026-10-04): each module's never-saved
-        // configuration changes are named once during its unload below, just before its entities are released.
-        // Disconnect all external plugins first
-        UltiToolsAPI.disconnectAll();
-
+        if (uiManager != null) {
+            closeStep("framework UI", uiManager::beginShutdown);
+        }
+        for (HostAssembly assembly : externalAssemblies()) {
+            ExternalPluginAdapter adapter = ((ExternalHost) assembly.host()).adapter();
+            closeStep(adapter.getPluginName(), () -> {
+                if (UltiToolsAPI.isConnected(adapter.getJavaPlugin())) {
+                    UltiToolsAPI.disconnect(adapter.getJavaPlugin());
+                } else {
+                    unregisterExternal(adapter, assembly);
+                }
+            });
+        }
         Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Unregistering all plugins...");
-        // A snapshot: unregister() delists each module as it goes (#507).
         for (UltiToolsPlugin plugin : new ArrayList<>(pluginList)) {
-            // One module's unregister() (ultimately its own onUnregister()) throwing must
-            // not cascade into every subsequent module's own command/listener/EventBus/
-            // PanelResponderRegistry unregistration, nor skip pluginList.clear()/
-            // taskManager.cancelAllCore() below, nor propagate out of close() into
-            // UltiTools.onDisable() and skip its final configuration report.
-            // This mirrors the register() convention above.
-            try {
-                unregister(plugin, isNameInUseByAnotherLoadedCopy(plugin), true);
-            } catch (Exception | Error e) {
-                logPluginUnregistrationFailure(plugin.getPluginName(), e);
-            }
+            closeStep(plugin.getPluginName(), () -> unregister(plugin));
         }
         pluginList.clear();
         pluginClassList.clear();
-
-        // Framework-owned tasks are keyed on no plugin, so the unregister loop above does not
-        // reach them. A repeating task left running here survives /reload and the next onEnable
-        // schedules a second copy against the same object.
         if (taskManager != null) {
-            taskManager.cancelAllCore();
+            closeStep("framework tasks", taskManager::cancelAllCore);
+        }
+    }
+
+    private static void closeStep(String name, Runnable cleanup) {
+        try {
+            cleanup.run();
+        } catch (Throwable failure) {
+            logPluginUnregistrationFailure(name, failure);
         }
     }
 
@@ -2289,7 +2237,7 @@ public class PluginManager {
      *       own plugin loading, independent of whether that plugin has called
      *       {@code UltiToolsAPI.connect(...)} yet) -- structurally confirmed as belonging to a
      *       different plugin, refuse. This is what closes the first-registration-wins window
-     *       {@link #entityOwnership}'s {@code putIfAbsent} semantics alone cannot: it does not
+     *       the ownership registry alone cannot: it does not
      *       depend on which plugin happened to register first, only on which jar actually defines
      *       the class.</li>
      *   <li>Anything else -- {@code entityClass} lives outside the declarer's own jar but is not
@@ -2414,7 +2362,8 @@ public class PluginManager {
      * @return the owning plugin's name, or {@code null} if no loaded scope owns it
      */
     public String findOwningPlugin(Class<?> entityClass) {
-        return entityOwnership.get(entityClass);
+        EntityClaim claim = entityOwnership.get(entityClass);
+        return claim == null ? null : claim.pluginName();
     }
 
     /**
@@ -2464,17 +2413,6 @@ public class PluginManager {
         return externalScopesByFolder.get(canonicalPath(dataFolder));
     }
 
-    /**
-     * Removes a data folder's registered external plugin scope (02-14 Task 2), so a subsequent
-     * {@link #registerExternal(ExternalPluginAdapter, Class[])} for the same folder -- a legitimate
-     * reconnect -- is not refused by {@link #registerExternalScope}'s displacement guard as if it
-     * were a different plugin still holding the folder.
-     *
-     * @param dataFolder the folder whose registration should be cleared
-     */
-    private void unregisterExternalScope(File dataFolder) {
-        externalScopesByFolder.remove(canonicalPath(dataFolder));
-    }
 
     private static String canonicalPath(File folder) {
         try {
@@ -2542,8 +2480,7 @@ public class PluginManager {
      * Each old copy's unload is isolated (#528): a failure thrown by its unload hook is logged
      * against that copy's name and version and does not abort the incoming registration. The
      * isolation is {@link #close()}'s: every {@code Exception} or {@code Error} counts. Rethrowing an
-     * {@code Error} here would not abort anything cleanly -- {@code attemptPluginRegistration}'s own
-     * handler would take it, blame the incoming version and leave neither copy listed.
+     * {@code Error} here would blame the incoming version and leave neither copy listed.
      * <p>
      * <b>May only be called after the new module's {@code registerSelf()} returns true</b> -- not
      * "after the container is built". The two are one step apart: the container being built only
@@ -2684,17 +2621,6 @@ public class PluginManager {
         return true;
     }
 
-    private boolean attemptPluginRegistration(UltiToolsPlugin plugin) {
-        var assembly = new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext());
-        assembly.resumeModuleAssembly();
-        try {
-            return logModuleRefusal(plugin, assembly.activate());
-        } catch (Exception | Error failure) {
-            logModuleRegistrationFailure(plugin, failure);
-            logSuppressedCleanup(failure);
-            return false;
-        }
-    }
 
     private static boolean logModuleRefusal(UltiToolsPlugin plugin, boolean active) {
         if (!active) {
@@ -2719,16 +2645,14 @@ public class PluginManager {
         }
     }
 
-    void listModule(UltiToolsPlugin plugin, RegistrationLedger ledger) {
+    void listModule(UltiToolsPlugin plugin) {
         pluginList.add(plugin);
-        ledger.push(() -> pluginList.remove(plugin));
     }
 
-    private void onPluginRegistered(UltiToolsPlugin plugin) {
-        listModule(plugin, new RegistrationLedger());
-        new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext())
-                .registerResources();
+    void delistModule(UltiToolsPlugin plugin) {
+        pluginList.removeIf(listed -> listed == plugin);
     }
+
 
     /**
      * Attaches AOP to a plugin container.
@@ -2988,16 +2912,6 @@ public class PluginManager {
         if (configs != null) { configs.unregisterAll(plugin); }
     }
 
-    /**
-     * Initialize a module through the container assembly stage without activating it.
-     *
-     * @param classLoader Class loader
-     * @param pluginClass Plugin class
-     * @return the initialized module, or {@code null} if a compatibility gate rejected it
-     */
-    private UltiToolsPlugin initializePlugin(ClassLoader classLoader, Class<? extends UltiToolsPlugin> pluginClass) {
-        return finishInitializingPlugin(classLoader, pluginClass, constructPlugin(pluginClass));
-    }
 
     private UltiToolsPlugin constructPlugin(Class<? extends UltiToolsPlugin> pluginClass) {
         // No configuration of an older loaded copy is saved first: a replacement is not an operator's request to write
@@ -3024,21 +2938,6 @@ public class PluginManager {
         return plugin;
     }
 
-    private UltiToolsPlugin finishInitializingPlugin(ClassLoader loader, Class<? extends UltiToolsPlugin> type,
-            UltiToolsPlugin plugin) {
-        if (!passesCompatibilityGates(plugin)) {
-            releaseConfigEntities(plugin);
-            return null;
-        }
-        try {
-            assemblePluginContainer(new SimpleContainer(), plugin, type, loader);
-            return plugin;
-        } catch (InvalidTestBeanReplacement invalid) {
-            throw invalid;
-        } catch (RuntimeException failure) {
-            throw moduleAssemblyFailure(type, failure);
-        }
-    }
 
     private static IllegalStateException moduleAssemblyFailure(Class<?> type, Throwable failure) {
         return new IllegalStateException(
@@ -3046,10 +2945,6 @@ public class PluginManager {
                         "Failed to initialize plugin " + type.getName(), failure).render(), failure);
     }
 
-    private void assemblePluginContainer(SimpleContainer context, UltiToolsPlugin plugin,
-            Class<? extends UltiToolsPlugin> type, ClassLoader loader) {
-        new HostAssembly(new ModuleHost(this, plugin, type, loader), context).assemble();
-    }
 
     BootstrapResult testBoot() {
         return testBoot;
@@ -3067,10 +2962,10 @@ public class PluginManager {
 
     void recordModuleServices(UltiToolsPlugin plugin, RegistrationLedger ledger) {
         if (taskManager != null) {
-            ledger.push(() -> cancelModuleTasks(plugin));
+            ledger.push("cancel scheduled tasks", () -> cancelModuleTasks(plugin));
         }
         if (uiManager != null) {
-            ledger.push(() -> endModuleUiSessions(plugin));
+            ledger.push("end UI sessions", () -> endModuleUiSessions(plugin));
         }
     }
 
@@ -3088,7 +2983,8 @@ public class PluginManager {
                 || (clearExternalCompleters != null && caller != TabCompletionManager.class)) {
             throw new IllegalArgumentException("Host registration requires an original framework registry lookup");
         }
-        return HostRegistrationScope.record(registration, clearExternalCompleters);
+        return HostRegistrationScope.record("undo scoped " + caller.getSimpleName() + " registration",
+                registration, clearExternalCompleters);
     }
 
     private void endModuleUiSessions(UltiToolsPlugin plugin) {
@@ -3363,26 +3259,6 @@ public class PluginManager {
         return builder.append(")").toString();
     }
 
-    /**
-     * Register bukkit commands or listeners.
-     * <p>
-     * Both registration entry points ({@link #register(Class)} and {@link
-     * #register(UltiToolsPlugin)}) now resolve commands and listeners as beans from the module's
-     * own container -- there is no longer a package-scanning branch here. {@code manualRegister()}
-     * and {@code @ConditionalOnConfig} are therefore honoured identically no matter which entry
-     * point loaded the module (WIRE-05 differences #6-#9, plan 04-08), and a command class
-     * extending the current {@link com.ultikits.ultitools.abstracts.command.BaseCommandExecutor}
-     * can no longer reach {@link CommandManager}'s legacy, casting {@code registerAll(UltiToolsPlugin,
-     * String)} overload on either path (issue #272). The package-scanning overloads on {@link
-     * CommandManager} and {@link ListenerManager} are retained -- both {@code @Deprecated(forRemoval
-     * = true)} -- for downstream callers only.
-     *
-     * @param plugin UltiTools module instance
-     */
-    private void registerBukkit(UltiToolsPlugin plugin) {
-        new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext())
-                .registerBukkit();
-    }
 
     /**
      * Set the static instance field on a plugin class before @PostConstruct runs.
@@ -3400,7 +3276,8 @@ public class PluginManager {
                 instanceField.setAccessible(true); // NOPMD - required for plugin instance injection
                 Object previous = instanceField.get(null);
                 instanceField.set(null, plugin);
-                ledger.push(() -> restoreStaticInstance(instanceField, plugin, previous));
+                ledger.push("clear the static module instance", () -> restoreStaticInstance(instanceField, plugin, previous),
+                        () -> restoreStaticInstance(instanceField, plugin, null));
             }
         } catch (NoSuchFieldException ignored) {
         } catch (Exception failure) {
@@ -3587,16 +3464,6 @@ public class PluginManager {
         assembly.attach();
     }
 
-    private record ExternalRegistration(String scanPackage, Runnable releaseCompleters) {}
-
-    void listExternal(ExternalPluginAdapter adapter, Runnable releaseCompleters, RegistrationLedger ledger) {
-        String name = adapter.getPluginName();
-        var registration = new ExternalRegistration(adapter.getScanPackage(), releaseCompleters);
-        var previous = externalRegistrations.put(name, registration);
-        ledger.push(() -> externalRegistrations.computeIfPresent(name,
-                (key, registered) -> registered == registration ? previous : registered));
-    }
-
     @Nullable TextEngine.ExternalCatalogue registerExternalMessages(ExternalPluginAdapter adapter,
             SimpleContainer context, @Nullable SimpleContainer parent, @Nullable PluginCodeSource source,
             RegistrationLedger lifetime) {
@@ -3624,7 +3491,7 @@ public class PluginManager {
         }
         var catalogue = engine.publishExternal(prepared);
         adapter.setMessageCatalogue(catalogue);
-        lifetime.push(adapter::withdrawMessages);
+        lifetime.push("withdraw the message catalogue", adapter::withdrawMessages);
         context.registerSingleton(Messages.class.getName(), engine.messagesFor(namespace));
         return catalogue;
     }
@@ -3641,26 +3508,35 @@ public class PluginManager {
     @ApiStatus.Internal
     public Map<String, String> getConnectedExternalScanPackages() {
         Map<String, String> scanPackages = new LinkedHashMap<>();
-        externalRegistrations.forEach((name, registration) -> scanPackages.put(name, registration.scanPackage()));
+        for (HostAssembly assembly : externalAssemblies()) {
+            ExternalPluginAdapter adapter = ((ExternalHost) assembly.host()).adapter();
+            scanPackages.put(adapter.getPluginName(), adapter.getScanPackage());
+        }
         return Collections.unmodifiableMap(scanPackages);
     }
 
-    /** Reserves the entity claims that are not already owned and records how to release them. */
+    /** Retains this scope's entity claims and records how to release its share of them. */
     void reserveEntityOwnership(DataScope scope, RegistrationLedger ledger) {
         for (Class<?> entity : scope.getOwnedEntities()) {
-            String owner = entityOwnership.putIfAbsent(entity, scope.getPluginName());
-            if (owner == null) {
-                ledger.push(() -> entityOwnership.remove(entity, scope.getPluginName()));
-            } else if (!owner.equals(scope.getPluginName())) {
-                throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
-                        additionalEntityRefusalMessage(scope.getPluginName(), entity, owner));
-            }
+            String pluginName = Objects.requireNonNull(scope.getPluginName());
+            entityOwnership.compute(entity, (type, claim) -> {
+                if (claim == null) {
+                    return new EntityClaim(pluginName, 1);
+                }
+                if (!claim.pluginName().equals(pluginName)) {
+                    throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                            additionalEntityRefusalMessage(pluginName, type, claim.pluginName()));
+                }
+                return new EntityClaim(pluginName, claim.scopes() + 1);
+            });
+            ledger.push(() -> entityOwnership.computeIfPresent(entity, (type, claim) ->
+                    claim.scopes() == 1 ? null : new EntityClaim(claim.pluginName(), claim.scopes() - 1)));
         }
     }
 
     void registerExternalScope(File folder, DataScope scope, RegistrationLedger ledger) {
         registerExternalScope(folder, scope);
-        ledger.push(() -> externalScopesByFolder.computeIfPresent(canonicalPath(folder),
+        ledger.push("unregister the data scope", () -> externalScopesByFolder.computeIfPresent(canonicalPath(folder),
                 (key, registered) -> registered == scope ? null : registered));
     }
 
@@ -3672,67 +3548,30 @@ public class PluginManager {
      * @since 6.2.2
      */
     public void unregisterExternal(ExternalPluginAdapter adapter) {
-        try {
-            unregisterExternalResources(adapter);
-        } finally {
-            adapter.withdrawMessages();
-        }
+        unregisterExternal(adapter, null);
     }
 
-    private void unregisterExternalResources(ExternalPluginAdapter adapter) {
-        String pluginName = adapter.getPluginName();
-        var registration = externalRegistrations.remove(pluginName);
-        if (registration != null && registration.releaseCompleters() != null) {
-            registration.releaseCompleters().run();
-        }
-
-        // Cancel @Scheduled tasks
-        if (taskManager != null) {
-            taskManager.cancelAllExternal(pluginName);
-        }
-
-        // Unregister @PlayerCache beans
-        if (playerCacheManager != null && adapter.getContext() != null) {
-            for (Object bean : adapter.getContext().getSingletonValues()) {
-                playerCacheManager.unregisterBean(bean);
+    private void unregisterExternal(ExternalPluginAdapter adapter, @Nullable HostAssembly expected) {
+        HostAssembly assembly;
+        synchronized (externalHosts) {
+            Optional<HostAssembly> state = externalHosts.get(adapter);
+            if (state != null && state.isEmpty()) {
+                return;
+            }
+            assembly = state == null ? null : state.orElseThrow();
+            if (expected != null && assembly != expected) {
+                return;
+            }
+            if (assembly != null) {
+                externalHosts.put(adapter, Optional.empty());
             }
         }
-
-        // Unregister @ModuleEventHandler from EventBus
-        EventBus eventBus = UltiTools.getInstance().getEventBus();
-        if (eventBus != null) {
-            eventBus.unregisterAll(pluginName);
+        if (assembly == null) {
+            assembly = new HostAssembly(new ExternalHost(this, adapter, new Class<?>[0]), adapter.getContext());
+            assembly.recordManualCleanup();
         }
-
-        // Unregister this external plugin's panel message responders (WIRE-16, D-26/D-27, Plan
-        // 06-08 Task 3) — the second of the two existing unload call sites; EventBus.unregisterAll
-        // itself is called from both, and a responder left behind here would go on answering panel
-        // requests with code whose classloader is gone, exactly like the in-process path above.
-        PanelResponderRegistry panelResponderRegistry = UltiTools.getInstance().getPanelResponderRegistry();
-        if (panelResponderRegistry != null) {
-            panelResponderRegistry.unregisterAll(pluginName);
-        }
-
-        // Unregister commands and listeners
-        UltiTools.getInstance().getCommandManager().unregisterAllExternal(pluginName);
-        UltiTools.getInstance().getListenerManager().unregisterAllExternal(pluginName);
-
-        // Close IoC container
-        if (adapter.getContext() != null) {
-            adapter.getContext().close();
-            adapter.setContext(null);
-        }
-
-        // Clear the folder->scope registration (02-14 Task 2) so a fresh registerExternal(...) for
-        // the same folder -- a legitimate reconnect -- is not refused by registerExternalScope's
-        // displacement guard as if the folder were still held by a different plugin. This was
-        // previously left behind entirely (a second, disclosed finding beyond the displacement
-        // guard itself): unregisterExternal never removed the entry, so findScopeForDataFolder
-        // kept resolving a disconnected plugin's stale scope indefinitely.
-        unregisterExternalScope(adapter.getDataFolder());
-
-        Bukkit.getLogger().log(Level.INFO,
-                "[UltiTools-API] External plugin unregistered: " + pluginName);
+        assembly.detach();
+        Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] External plugin unregistered: " + adapter.getPluginName());
     }
 
 }

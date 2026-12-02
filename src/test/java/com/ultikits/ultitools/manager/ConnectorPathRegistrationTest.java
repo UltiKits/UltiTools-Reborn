@@ -45,7 +45,8 @@ class ConnectorPathRegistrationTest {
     private PluginManager pluginManager;
     private final AtomicReference<LifecycleEventHandler<ReloadableRegistrarEvent<Commands>>> handler = new AtomicReference<>();
 
-    @UltiToolsModule abstract static class ModuleFixture extends UltiToolsPlugin { /* Mock module identity. */ }
+    @UltiToolsModule(scanBasePackages = "example.connector.empty")
+    abstract static class ModuleFixture extends UltiToolsPlugin { /* Mock module identity. */ }
     @CmdExecutor(alias = LABEL, permission = "test.connectorpath.base")
     static class BaseCommandFixture extends BaseCommandExecutor {
         @Override protected void handleHelp(CommandSender sender) { sender.sendMessage("base command help"); }
@@ -62,6 +63,7 @@ class ConnectorPathRegistrationTest {
         }).when(lifecycle).registerEventHandler(eq(LifecycleEvents.COMMANDS), any());
         CommandManager manager = new CommandManager();
         TestHelper.mockUltiToolsInstance(plugin -> {
+            ModuleRegistrationFixture.framework(plugin, new java.io.File("."));
             when(plugin.getCommandManager()).thenReturn(manager);
             when(plugin.getListenerManager()).thenReturn(mock(ListenerManager.class));
             when(plugin.getLifecycleManager()).thenReturn(lifecycle);
@@ -71,9 +73,9 @@ class ConnectorPathRegistrationTest {
     @AfterEach void tearDown() { MockBukkitHelper.safeUnmock(); }
 
     @Test void aBaseCommandRegistersThroughTheConnectorAndExecutesAfterTheCommandsEvent() throws Exception {
-        SimpleContainer container = new SimpleContainer();
-        container.registerSingleton("command", new BaseCommandFixture());
-        UltiToolsPlugin module = module(container);
+        UltiToolsPlugin module = module();
+        ModuleRegistrationFixture.configureContainer(module,
+                context -> context.registerSingleton("command", new BaseCommandFixture()));
         assertDoesNotThrow(() -> register(module));
         var commands = fireCommands();
         assertThat(commands.getDispatcher().getRoot().getChild(LABEL)).isNotNull();
@@ -86,21 +88,20 @@ class ConnectorPathRegistrationTest {
     }
 
     @Test void anEmptyContainerRegistersNothingWithoutThrowing() {
-        assertDoesNotThrow(() -> register(module(new SimpleContainer())));
+        assertDoesNotThrow(() -> register(module()));
         assertThat(handler.get()).isNull();
     }
 
-    private UltiToolsPlugin module(SimpleContainer container) {
+    private UltiToolsPlugin module() throws java.io.IOException {
         var module = mock(ModuleFixture.class);
-        when(module.getContext()).thenReturn(container);
+        ModuleRegistrationFixture.configureContainer(module, context -> { /* No user beans by default. */ });
         when(module.getPluginName()).thenReturn("module");
+        when(module.registerSelf()).thenReturn(true);
         return module;
     }
 
-    private void register(UltiToolsPlugin module) throws Throwable {
-        var method = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup()).findVirtual(
-                PluginManager.class, "registerBukkit", MethodType.methodType(void.class, UltiToolsPlugin.class));
-        method.invoke(pluginManager, module);
+    private void register(UltiToolsPlugin module) {
+        assertThat(ModuleRegistrationFixture.register(pluginManager, module)).isTrue();
     }
 
     private RecordingCommands fireCommands() {

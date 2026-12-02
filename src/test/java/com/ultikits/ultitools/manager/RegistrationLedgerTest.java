@@ -13,9 +13,9 @@ class RegistrationLedgerTest {
     void unwindsInReverseRegistrationOrderOnlyOnce() {
         RegistrationLedger ledger = new RegistrationLedger();
         List<String> cleanup = new ArrayList<>();
-        ledger.push(() -> cleanup.add("first"));
-        ledger.push(() -> cleanup.add("second"));
-        ledger.push(() -> cleanup.add("third"));
+        ledger.push("first", () -> cleanup.add("first"));
+        ledger.push("second", () -> cleanup.add("second"));
+        ledger.push("third", () -> cleanup.add("third"));
         Throwable cause = new IllegalStateException("attach failed");
 
         ledger.unwind(cause);
@@ -32,9 +32,9 @@ class RegistrationLedgerTest {
         var cause = new IllegalStateException("attach failed");
         var first = new IllegalArgumentException("first cleanup failed");
         var last = new AssertionError("last cleanup failed");
-        ledger.push(() -> { throw first; });
-        ledger.push(() -> cleanup.add("reached"));
-        ledger.push(() -> { throw last; });
+        ledger.push("first", () -> { throw first; });
+        ledger.push("reached", () -> cleanup.add("reached"));
+        ledger.push("last", () -> { throw last; });
 
         ledger.unwind(cause);
 
@@ -47,8 +47,8 @@ class RegistrationLedgerTest {
         RegistrationLedger ledger = new RegistrationLedger();
         List<String> cleanup = new ArrayList<>();
         var cause = new IllegalStateException("attach failed");
-        ledger.push(() -> cleanup.add("remaining"));
-        ledger.push(() -> { throw cause; });
+        ledger.push("remaining", () -> cleanup.add("remaining"));
+        ledger.push("cause", () -> { throw cause; });
 
         ledger.unwind(cause);
 
@@ -61,7 +61,7 @@ class RegistrationLedgerTest {
         RegistrationLedger ledger = new RegistrationLedger();
         var cause = new EqualFailure();
         var cleanupFailure = new EqualFailure();
-        ledger.push(() -> { throw cleanupFailure; });
+        ledger.push("cleanup", () -> { throw cleanupFailure; });
 
         ledger.unwind(cause);
 

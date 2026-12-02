@@ -171,6 +171,8 @@ class PluginManagerContainerIsolationTest {
         lenient().when(mockUltiTools.getDataStore()).thenReturn(dataStore);
         lenient().when(mockUltiTools.getDependenceManagers()).thenReturn(mockDependenceManagers);
         lenient().when(mockUltiTools.getConfigManager()).thenReturn(mock(ConfigManager.class));
+        lenient().when(mockUltiTools.getCommandManager()).thenReturn(mock(CommandManager.class));
+        lenient().when(mockUltiTools.getListenerManager()).thenReturn(mock(ListenerManager.class));
         lenient().when(mockUltiTools.getConfig())
                 .thenReturn(new org.bukkit.configuration.file.YamlConfiguration());
         return mockUltiTools;
@@ -184,19 +186,9 @@ class PluginManagerContainerIsolationTest {
         return pluginManager;
     }
 
-    /**
-     * Plan 07-14 (GEN-04) removed the deprecated with-args initializePlugin(ClassLoader, Class,
-     * Object...) overload; every call site here always passed an empty constructorArgs array,
-     * which that overload's own javadoc documented as routing straight through to the
-     * two-argument overload anyway (SILENT-17) -- retargeting the reflection changes nothing
-     * about what this test class observes.
-     */
-    private Object invokeInitializePlugin(PluginManager pluginManager, ClassLoader loader, Class<?> pluginClass)
-            throws Exception {
-        Method initializePlugin = PluginManager.class.getDeclaredMethod(
-                "initializePlugin", ClassLoader.class, Class.class);
-        initializePlugin.setAccessible(true);
-        return initializePlugin.invoke(pluginManager, loader, pluginClass);
+    private Object registerFixture(PluginManager pluginManager, Class<?> pluginClass) {
+        org.junit.jupiter.api.Assertions.assertTrue(pluginManager.register(pluginClass.asSubclass(UltiToolsPlugin.class)));
+        return pluginManager.getPluginList().getLast();
     }
 
     private List<String> beanNames(SimpleContainer container) {
@@ -224,8 +216,8 @@ class PluginManagerContainerIsolationTest {
                 statics.when(UltiTools::getInstance).thenReturn(mockUltiTools);
                 statics.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
                 PluginManager manager = newPluginManagerWithLoader(loader);
-                UltiToolsPlugin first = (UltiToolsPlugin) invokeInitializePlugin(manager, loader, sorted.get(0));
-                UltiToolsPlugin second = (UltiToolsPlugin) invokeInitializePlugin(manager, loader, sorted.get(1));
+                UltiToolsPlugin first = (UltiToolsPlugin) registerFixture(manager, sorted.get(0));
+                UltiToolsPlugin second = (UltiToolsPlugin) registerFixture(manager, sorted.get(1));
                 assertThat(first).isNotNull();
                 assertThat(second).isNotNull();
                 try {
@@ -284,7 +276,7 @@ class PluginManagerContainerIsolationTest {
                 try (MockedStatic<UltiTools> statics = mockStatic(UltiTools.class, CALLS_REAL_METHODS)) {
                     statics.when(UltiTools::getInstance).thenReturn(jarPathUltiTools);
                     statics.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
-                    return (UltiToolsPlugin) invokeInitializePlugin(jarPathManager, loader, pluginClass);
+                    return (UltiToolsPlugin) registerFixture(jarPathManager, pluginClass);
                 }
             };
             Callable<UltiToolsPlugin> registerTask = () -> {
@@ -387,11 +379,9 @@ class PluginManagerContainerIsolationTest {
                 statics.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
 
                 // A first, fully assembled...
-                alphaPlugin = (UltiToolsPlugin) invokeInitializePlugin(
-                        newPluginManagerWithLoader(alphaLoader), alphaLoader, alphaClass);
+                alphaPlugin = (UltiToolsPlugin) registerFixture(newPluginManagerWithLoader(alphaLoader), alphaClass);
                 // ...then B, whose @PostConstruct snapshots what it can see mid-assembly.
-                betaPlugin = (UltiToolsPlugin) invokeInitializePlugin(
-                        newPluginManagerWithLoader(betaLoader), betaLoader, betaClass);
+                betaPlugin = (UltiToolsPlugin) registerFixture(newPluginManagerWithLoader(betaLoader), betaClass);
             }
 
             assertThat(alphaPlugin).as("module A must assemble").isNotNull();

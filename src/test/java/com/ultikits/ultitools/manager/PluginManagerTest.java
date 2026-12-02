@@ -698,7 +698,10 @@ class PluginManagerTest {
 
     @com.ultikits.ultitools.annotations.UltiToolsModule(scanBasePackages = "fixture.contextentry")
     @ContextEntry(NoDefaultContextBean.class)
-    abstract static class MissingContextConstructorModule extends UltiToolsPlugin { }
+    static class MissingContextConstructorModule extends UltiToolsPlugin {
+        @Override public boolean registerSelf() { return true; }
+        @Override protected void onUnregister() { /* No resources owned by the fixture. */ }
+    }
 
     public static class NoDefaultContextBean {
         public NoDefaultContextBean(String ignored) { }
@@ -706,7 +709,10 @@ class PluginManagerTest {
 
     @com.ultikits.ultitools.annotations.UltiToolsModule(scanBasePackages = "fixture.contextentry")
     @ContextEntry(TypedRefusalContextBean.class)
-    abstract static class TypedContextRefusalModule extends UltiToolsPlugin { }
+    static class TypedContextRefusalModule extends UltiToolsPlugin {
+        @Override public boolean registerSelf() { return true; }
+        @Override protected void onUnregister() { /* No resources owned by the fixture. */ }
+    }
 
     public static class TypedRefusalContextBean {
         public TypedRefusalContextBean() {
@@ -745,6 +751,8 @@ class PluginManagerTest {
             lenient().when(dependenceManagers.getContext()).thenReturn(new SimpleContainer());
             lenient().when(ultiTools.getDependenceManagers()).thenReturn(dependenceManagers);
             lenient().when(ultiTools.getLogger()).thenReturn(mockLogger);
+            lenient().when(ultiTools.getCommandManager()).thenReturn(mock(CommandManager.class));
+            lenient().when(ultiTools.getListenerManager()).thenReturn(mock(ListenerManager.class));
 
             // wireAop (02-01) now resolves a DataSource through UltiTools.getInstance().getDataStore()
             // for the @Transactional advisor. This suite is about the compatibility gate, not
@@ -755,7 +763,7 @@ class PluginManagerTest {
             DataStore dataStore = mock(DataStore.class, Answers.CALLS_REAL_METHODS);
             lenient().when(ultiTools.getDataStore()).thenReturn(dataStore);
 
-            // register(UltiToolsPlugin) now assembles through the shared assemblePluginContainer
+            // register(UltiToolsPlugin) assembles through the shared HostAssembly
             // method (WIRE-05, 04-07), which reads UltiTools.getInstance().getConfigManager() for
             // config-entity beans -- a bare mock's unstubbed getConfigManager() returns null,
             // which would NPE on .getAllConfigEntities(plugin). None of these tests care about
@@ -819,16 +827,13 @@ class PluginManagerTest {
 
         @ParameterizedTest
         @ValueSource(booleans = {false, true})
-        @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // public registration catches this private wrapper
         void constructorFailureKeepsReflectionCauseAndReportsDiagnostic(boolean typed) throws Exception {
             Class<? extends UltiToolsPlugin> moduleClass = typed
                     ? TypedConstructorRefusalModule.class : ConstructorRefusalModule.class;
             Throwable cause = typed ? TypedConstructorRefusalModule.FAILURE : ConstructorRefusalModule.FAILURE;
-            Method initialize = PluginManager.class.getDeclaredMethod("initializePlugin", ClassLoader.class, Class.class);
-            initialize.setAccessible(true);
-
-            Throwable failure = assertThrows(InvocationTargetException.class,
-                    () -> initialize.invoke(pluginManager, moduleClass.getClassLoader(), moduleClass)).getCause();
+            assertThat(pluginManager.register(moduleClass)).isFalse();
+            Throwable failure = bukkitLogs.stream().map(LogRecord::getThrown).filter(java.util.Objects::nonNull)
+                    .findFirst().orElseThrow();
 
             assertThat(failure).isExactlyInstanceOf(IllegalStateException.class);
             assertThat(failure.getCause()).isExactlyInstanceOf(InvocationTargetException.class);
@@ -839,20 +844,20 @@ class PluginManagerTest {
 
         @ParameterizedTest
         @ValueSource(booleans = {false, true})
-        @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // public registration catches this private wrapper
         void assemblyFailureKeepsDirectCauseAndReportsDiagnostic(boolean typed) throws Exception {
-            Class<UltiToolsPlugin> moduleClass = UltiToolsPlugin.class;
-            UltiToolsPlugin plugin = modules("FixtureModule", moduleClass.getName(), "1.0.0", CURRENT_API_VERSION);
+            Class<MissingContextConstructorModule> moduleClass = MissingContextConstructorModule.class;
             RuntimeException cause = typed
                     ? new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, "fixture.yml")
                     : new IllegalArgumentException("fixture assembly failure");
-            doThrow(cause).when(plugin).publishMessageCatalogue();
-            Method finish = PluginManager.class.getDeclaredMethod("finishInitializingPlugin",
-                    ClassLoader.class, Class.class, UltiToolsPlugin.class);
-            finish.setAccessible(true);
-
-            Throwable failure = assertThrows(InvocationTargetException.class,
-                    () -> finish.invoke(pluginManager, moduleClass.getClassLoader(), moduleClass, plugin)).getCause();
+            try (var construction = org.mockito.Mockito.mockConstruction(moduleClass, (plugin, ignored) -> {
+                when(plugin.getPluginName()).thenReturn("FixtureModule");
+                doThrow(cause).when(plugin).publishMessageCatalogue();
+            })) {
+                assertThat(pluginManager.register(moduleClass)).isFalse();
+                assertThat(construction.constructed()).hasSize(1);
+            }
+            Throwable failure = bukkitLogs.stream().map(LogRecord::getThrown).filter(java.util.Objects::nonNull)
+                    .findFirst().orElseThrow();
 
             assertThat(failure).isExactlyInstanceOf(IllegalStateException.class);
             assertThat(failure.getCause()).isSameAs(cause);
@@ -862,19 +867,20 @@ class PluginManagerTest {
 
         @ParameterizedTest
         @ValueSource(booleans = {false, true})
-        @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // pass fixture class explicitly, without constructing its base
         void contextEntryFailureWarnsAndAssemblyContinues(boolean typed) throws Exception {
             Class<? extends UltiToolsPlugin> moduleClass = typed
                     ? TypedContextRefusalModule.class : MissingContextConstructorModule.class;
             Class<?> beanClass = typed ? TypedRefusalContextBean.class : NoDefaultContextBean.class;
-            UltiToolsPlugin plugin = modules("FixtureModule", moduleClass.getName(), "1.0.0", CURRENT_API_VERSION);
-            Method finish = PluginManager.class.getDeclaredMethod("finishInitializingPlugin",
-                    ClassLoader.class, Class.class, UltiToolsPlugin.class);
-            finish.setAccessible(true);
-
-            assertThat(finish.invoke(pluginManager, moduleClass.getClassLoader(), moduleClass, plugin)).isSameAs(plugin);
-            assertDiagnostic(warnings(), typed ? ErrorCode.BEAN_CREATION_FAILED
-                    : ErrorCode.BEAN_CONTEXT_ENTRY_CREATION_FAILED, beanClass.getName());
+            var plugin = mock(moduleClass);
+            when(plugin.getPluginName()).thenReturn("FixtureModule");
+            when(plugin.registerSelf()).thenReturn(true);
+            try {
+                assertThat(pluginManager.register(plugin)).isTrue();
+                assertDiagnostic(warnings(), typed ? ErrorCode.BEAN_CREATION_FAILED
+                        : ErrorCode.BEAN_CONTEXT_ENTRY_CREATION_FAILED, beanClass.getName());
+            } finally {
+                pluginManager.unregister(plugin);
+            }
         }
 
         @Test

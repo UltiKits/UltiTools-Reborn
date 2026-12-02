@@ -9,6 +9,7 @@ import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +33,7 @@ class ConfigRegistryReleaseTest {
         MockBukkitHelper.ensureCleanState(); MockBukkit.mock(); MockBukkit.createMockPlugin();
         configs = new ConfigManager(); plugins = new PluginManager();
         TestHelper.mockUltiToolsInstance(core -> {
+            ModuleRegistrationFixture.framework(core, directory.toFile());
             lenient().when(core.getConfigManager()).thenReturn(configs);
             lenient().when(core.getCommandManager()).thenReturn(mock(CommandManager.class));
             lenient().when(core.getListenerManager()).thenReturn(mock(ListenerManager.class));
@@ -125,13 +127,12 @@ class ConfigRegistryReleaseTest {
     }
 
     @Test
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Exercise the existing private activation boundary without unrelated bootstrap.
     void failedActivationPreDestroyDoesNotAddSave() throws Exception {
         HookOwner hook = callbackOwner(false, true); hook.checkInitialSave = false;
         PluginListSeeding.clear(plugins); when(hook.registerSelf()).thenReturn(false);
-        java.lang.reflect.Method activation = PluginManager.class.getDeclaredMethod("attemptPluginRegistration", UltiToolsPlugin.class);
-        activation.setAccessible(true);
-        assertThat(activation.invoke(plugins, hook)).isEqualTo(false);
+        ModuleRegistrationFixture.configureContainer(hook, context -> context.registerSingleton("destroyer", hook.bean));
+        assertThat(ModuleRegistrationFixture.register(plugins, hook)).isFalse();
+        verify(hook).registerSelf();
         assertThat(hook.bean.ran).isTrue(); assertThat(hook.ran).isFalse();
         assertThat(disk()).contains("value: disk");
         assertThat(configs.getAllConfigEntities(hook)).isNull();
@@ -254,6 +255,7 @@ class ConfigRegistryReleaseTest {
         PluginListSeeding.add(plugins, hook); return hook;
     }
 
+    @UltiToolsModule(scanBasePackages = "fixture.configrelease")
     abstract static class HookOwner extends UltiToolsPlugin {
         Values value;
         ConfigManager registry; Path path; boolean throwing; boolean ran; boolean checkInitialSave; DestroyBean bean;

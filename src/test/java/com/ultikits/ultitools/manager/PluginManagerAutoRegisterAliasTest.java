@@ -48,7 +48,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * End-to-end proof that {@code @UltiToolsModule}'s {@code cmdExecutor}/{@code eventListener}
- * {@code @AliasFor} switches actually reach {@link PluginManager#registerBukkit}'s registration
+ * {@code @AliasFor} switches actually reach {@link PluginManager#register(UltiToolsPlugin)}'s registration
  * decision, now that it resolves {@code @EnableAutoRegister} through
  * {@link com.ultikits.ultitools.context.MergedAnnotationResolver} instead of
  * {@link com.ultikits.ultitools.utils.AnnotationUtils#findAnnotation} (WIRE-08).
@@ -78,11 +78,11 @@ class PluginManagerAutoRegisterAliasTest {
     private ListenerManager mockListenerManager;
     private ServerMock server;
 
-    @UltiToolsModule
+    @UltiToolsModule(scanBasePackages = "fixture.autoregister")
     abstract static class DefaultModuleFixture extends UltiToolsPlugin {
     }
 
-    @UltiToolsModule(cmdExecutor = false)
+    @UltiToolsModule(cmdExecutor = false, scanBasePackages = "fixture.autoregister")
     abstract static class CmdExecutorDisabledFixture extends UltiToolsPlugin {
     }
 
@@ -104,7 +104,7 @@ class PluginManagerAutoRegisterAliasTest {
     abstract static class ModuleThenDirectScanModuleFixture extends UltiToolsPlugin {
     }
 
-    @UltiToolsModule
+    @UltiToolsModule(scanBasePackages = "fixture.autoregister")
     @EnableAutoRegister(cmdExecutor = false)
     abstract static class ModuleThenDirectSwitchModuleFixture extends UltiToolsPlugin {
     }
@@ -119,13 +119,13 @@ class PluginManagerAutoRegisterAliasTest {
     abstract static class BothScanDirectFirstModuleFixture extends UltiToolsPlugin {
     }
 
-    @UltiToolsModule(cmdExecutor = false)
+    @UltiToolsModule(cmdExecutor = false, scanBasePackages = "fixture.autoregister")
     @EnableAutoRegister
     abstract static class BothSwitchModuleFirstModuleFixture extends UltiToolsPlugin {
     }
 
     @EnableAutoRegister
-    @UltiToolsModule(cmdExecutor = false)
+    @UltiToolsModule(cmdExecutor = false, scanBasePackages = "fixture.autoregister")
     abstract static class BothSwitchDirectFirstModuleFixture extends UltiToolsPlugin {
     }
 
@@ -138,6 +138,7 @@ class PluginManagerAutoRegisterAliasTest {
         mockCommandManager = mock(CommandManager.class);
         mockListenerManager = mock(ListenerManager.class);
         TestHelper.mockUltiToolsInstance(ultiTools -> {
+            ModuleRegistrationFixture.framework(ultiTools, new File("."));
             when(ultiTools.getCommandManager()).thenReturn(mockCommandManager);
             when(ultiTools.getListenerManager()).thenReturn(mockListenerManager);
         });
@@ -147,13 +148,17 @@ class PluginManagerAutoRegisterAliasTest {
 
     @AfterEach
     void tearDown() {
+        pluginManager.close();
         MockBukkitHelper.safeUnmock();
     }
 
-    private void invokeRegisterBukkit(UltiToolsPlugin plugin) throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod("registerBukkit", UltiToolsPlugin.class);
-        method.setAccessible(true);
-        method.invoke(pluginManager, plugin);
+    private void registerFixture(UltiToolsPlugin plugin) throws java.io.IOException {
+        org.mockito.Mockito.doCallRealMethod().when(plugin).setContext(any(SimpleContainer.class));
+        when(plugin.getContext()).thenCallRealMethod();
+        when(plugin.getPluginName()).thenReturn(plugin.getClass().getSimpleName());
+        when(plugin.getMainClass()).thenReturn(plugin.getClass().getName());
+        when(plugin.registerSelf()).thenReturn(true);
+        Assertions.assertTrue(ModuleRegistrationFixture.register(pluginManager, plugin));
     }
 
     @Test
@@ -161,7 +166,7 @@ class PluginManagerAutoRegisterAliasTest {
     void defaultModuleRegistersCommands() throws Exception {
         UltiToolsPlugin plugin = mock(DefaultModuleFixture.class);
 
-        invokeRegisterBukkit(plugin);
+        registerFixture(plugin);
 
         verify(mockCommandManager, times(1)).registerAll(plugin);
     }
@@ -171,7 +176,7 @@ class PluginManagerAutoRegisterAliasTest {
     void cmdExecutorDisabledModuleNeverReachesCommandManager() throws Exception {
         UltiToolsPlugin plugin = mock(CmdExecutorDisabledFixture.class);
 
-        invokeRegisterBukkit(plugin);
+        registerFixture(plugin);
 
         verify(mockCommandManager, never()).registerAll(plugin);
     }
@@ -186,8 +191,8 @@ class PluginManagerAutoRegisterAliasTest {
         UltiToolsPlugin defaultPlugin = mock(DefaultModuleFixture.class);
         UltiToolsPlugin disabledPlugin = mock(CmdExecutorDisabledFixture.class);
 
-        invokeRegisterBukkit(defaultPlugin);
-        invokeRegisterBukkit(disabledPlugin);
+        registerFixture(defaultPlugin);
+        registerFixture(disabledPlugin);
 
         long defaultCount = org.mockito.Mockito.mockingDetails(mockCommandManager).getInvocations().stream()
                 .filter(invocation -> "registerAll".equals(invocation.getMethod().getName())
@@ -227,11 +232,11 @@ class PluginManagerAutoRegisterAliasTest {
         }
 
         @Test
-        @DisplayName("registerBukkit: @UltiToolsModule then @EnableAutoRegister(cmdExecutor = false) never registers commands")
+        @DisplayName("register: @UltiToolsModule then @EnableAutoRegister(cmdExecutor = false) never registers commands")
         void registerBukkitHonoursDirectSwitchDeclaredAfterModule() throws Exception {
             UltiToolsPlugin plugin = mock(ModuleThenDirectSwitchModuleFixture.class);
 
-            invokeRegisterBukkit(plugin);
+            registerFixture(plugin);
 
             verify(mockCommandManager, never()).registerAll(plugin);
         }
@@ -253,11 +258,11 @@ class PluginManagerAutoRegisterAliasTest {
         }
 
         @Test
-        @DisplayName("registerBukkit: both declared, @UltiToolsModule(cmdExecutor = false) first, the direct default registers commands")
+        @DisplayName("register: both declared, @UltiToolsModule(cmdExecutor = false) first, the direct default registers commands")
         void bothDeclaredModuleFirstRegistersCommands() throws Exception {
             UltiToolsPlugin plugin = mock(BothSwitchModuleFirstModuleFixture.class);
 
-            invokeRegisterBukkit(plugin);
+            registerFixture(plugin);
 
             verify(mockCommandManager, times(1)).registerAll(plugin);
         }
@@ -267,7 +272,7 @@ class PluginManagerAutoRegisterAliasTest {
         void bothDeclaredDirectFirstRegistersCommands() throws Exception {
             UltiToolsPlugin plugin = mock(BothSwitchDirectFirstModuleFixture.class);
 
-            invokeRegisterBukkit(plugin);
+            registerFixture(plugin);
 
             verify(mockCommandManager, times(1)).registerAll(plugin);
         }
@@ -287,7 +292,7 @@ class PluginManagerAutoRegisterAliasTest {
      * <p>
      * {@code registerBukkit} now has a single one-argument signature reached identically from
      * both {@code register(Class)} and {@code register(UltiToolsPlugin)} -- these tests reuse the
-     * outer class's {@link #invokeRegisterBukkit(UltiToolsPlugin)} helper over a REAL {@link
+     * outer class's {@link #registerFixture(UltiToolsPlugin)} helper over a REAL {@link
      * SimpleContainer} and REAL {@link ListenerManager}/{@link CommandManager} (not mocks), so the
      * assertions exercise the actual gating logic rather than a routing stub.
      */
@@ -309,20 +314,15 @@ class PluginManagerAutoRegisterAliasTest {
         @DisplayName("a manualRegister=true listener is skipped when the module is loaded through register(UltiToolsPlugin)")
         void manualRegisterListenerSkipped_onRegisterInstancePath() throws Exception {
             UltiToolsPlugin plugin = mock(ManualRegisterListenerModuleFixture.class);
-            SimpleContainer container = new SimpleContainer();
-            container.registerType(UltiToolsPlugin.class, plugin);
-            when(plugin.getContext()).thenReturn(container);
-            container.scanComponents("com.ultikits.testfixtures.manualregisterlistener");
-            container.refresh();
-
             ListenerManager realListenerManager = new ListenerManager();
             TestHelper.mockUltiToolsInstance(ultiTools -> {
+                ModuleRegistrationFixture.framework(ultiTools, new File("."));
                 when(ultiTools.getListenerManager()).thenReturn(realListenerManager);
                 when(ultiTools.getCommandManager()).thenReturn(mockCommandManager);
             });
 
             try {
-                invokeRegisterBukkit(plugin);
+                registerFixture(plugin);
 
                 List<Listener> registered = registeredListenersFor(realListenerManager, plugin);
                 assertThat(registered)
@@ -336,7 +336,7 @@ class PluginManagerAutoRegisterAliasTest {
                                 + "from the whole scan/registration path being broken")
                         .isEqualTo("AutoRegisterListenerFixture");
             } finally {
-                container.close();
+                pluginManager.close();
             }
         }
 
@@ -357,22 +357,17 @@ class PluginManagerAutoRegisterAliasTest {
             UltiToolsPlugin plugin = mock(ConditionalCommandModuleFixture.class);
             when(plugin.getResourceFolderPath()).thenReturn(tempDir.getAbsolutePath());
 
-            SimpleContainer container = new SimpleContainer();
-            container.registerType(UltiToolsPlugin.class, plugin);
-            when(plugin.getContext()).thenReturn(container);
-            container.scanComponents("com.ultikits.testfixtures.conditionalcommand");
-            container.refresh();
-
             CommandManager realCommandManager = new CommandManager();
 
             try {
                 TestHelper.mockUltiToolsInstance(ultiTools -> {
+                    ModuleRegistrationFixture.framework(ultiTools, tempDir);
                     when(ultiTools.getCommandManager()).thenReturn(realCommandManager);
                     when(ultiTools.getListenerManager()).thenReturn(mockListenerManager);
                     when(ultiTools.getLifecycleManager()).thenReturn(lifecycle);
                 });
 
-                Assertions.assertDoesNotThrow(() -> invokeRegisterBukkit(plugin),
+                Assertions.assertDoesNotThrow(() -> registerFixture(plugin),
                         "a @CmdExecutor extending BaseCommandExecutor must never reach the legacy "
                                 + "AbstractCommandExecutor cast on the connector path (difference "
                                 + "#9; AbstractCommandExecutor itself was removed in 6.3.0)");
@@ -391,7 +386,7 @@ class PluginManagerAutoRegisterAliasTest {
                                 + "gate working from the whole scan/registration path being broken")
                         .isNotNull();
             } finally {
-                container.close();
+                pluginManager.close();
             }
         }
     }

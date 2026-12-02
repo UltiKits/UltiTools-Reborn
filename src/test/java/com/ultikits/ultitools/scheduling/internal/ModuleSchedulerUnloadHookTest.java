@@ -25,7 +25,6 @@ import com.ultikits.ultitools.manager.TaskManager;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
@@ -82,12 +81,15 @@ class ModuleSchedulerUnloadHookTest {
         when(host.getLogger()).thenReturn(Logger.getAnonymousLogger());
         when(host.getDataStore()).thenReturn(mock(DataStore.class, CALLS_REAL_METHODS));
         when(host.getConfigManager()).thenReturn(mock(ConfigManager.class));
+        when(host.getCommandManager()).thenReturn(mock(CommandManager.class));
+        when(host.getListenerManager()).thenReturn(mock(ListenerManager.class));
         DependenceManagers dependencies = mock(DependenceManagers.class);
         parent = new SimpleContainer();
         when(dependencies.getContext()).thenReturn(parent);
         when(host.getDependenceManagers()).thenReturn(dependencies);
         singleton = mockStatic(UltiTools.class);
         singleton.when(UltiTools::getInstance).thenReturn(host);
+        singleton.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
         manager = new PluginManager();
         Field field = PluginManager.class.getDeclaredField("taskManager");
         field.setAccessible(true);
@@ -137,19 +139,12 @@ class ModuleSchedulerUnloadHookTest {
         HookModule module = mock(HookModule.class);
         when(module.getPluginName()).thenReturn("unload-hooks");
         when(module.getMainClass()).thenReturn(HookModule.class.getName());
-        when(module.getCommandManager()).thenReturn(mock(CommandManager.class));
-        when(module.getListenerManager()).thenReturn(mock(ListenerManager.class));
+        when(module.registerSelf()).thenReturn(true);
         doCallRealMethod().when(module).setContext(any(SimpleContainer.class));
         when(module.getContext()).thenCallRealMethod();
         doCallRealMethod().when(module).unregisterSelf();
         doCallRealMethod().when(module).onUnregister();
-        Method assemble = PluginManager.class.getDeclaredMethod("assemblePluginContainer", SimpleContainer.class,
-                UltiToolsPlugin.class, Class.class, ClassLoader.class);
-        assemble.setAccessible(true);
-        assemble.invoke(manager, new SimpleContainer(), module, HookModule.class, getClass().getClassLoader());
-        Method registered = PluginManager.class.getDeclaredMethod("onPluginRegistered", UltiToolsPlugin.class);
-        registered.setAccessible(true);
-        registered.invoke(manager, module);
+        assertThat(manager.register(module)).isTrue();
         return module;
     }
 }

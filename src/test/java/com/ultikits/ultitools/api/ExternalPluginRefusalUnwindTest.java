@@ -119,8 +119,9 @@ class ExternalPluginRefusalUnwindTest {
     }
 
     private static long ownershipRecordsOf(PluginManager pluginManager, String pluginName) throws Exception {
-        Map<Object, String> ownership = registry(pluginManager, "entityOwnership");
-        return ownership.values().stream().filter(pluginName::equals).count();
+        Map<Object, ?> ownership = registry(pluginManager, "entityOwnership");
+        return ownership.keySet().stream().map(Class.class::cast).map(pluginManager::findOwningPlugin)
+                .filter(pluginName::equals).count();
     }
 
     private void assertRefusalLeftNothingAndCorrectedConnectionSucceeds(PluginManager pluginManager,

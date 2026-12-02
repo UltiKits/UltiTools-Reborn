@@ -113,7 +113,7 @@ public class SimpleContainer {
     private boolean closedForShutdownHooks;
     // The 07-21 D-19 diagnostic identifier for this container's own bean-creation phase --
     // independently keyed from ComponentScanner's basePackage-keyed summary. Set (for real) via
-    // setDisplayName, wired from PluginManager.assemblePluginContainer.
+    // setDisplayName, wired during host assembly.
     private String displayName;
     /**
      * Resolves which class to instantiate for a bean. Null means AOP is not wired for this

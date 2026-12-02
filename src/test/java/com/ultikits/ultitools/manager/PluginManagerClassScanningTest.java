@@ -676,7 +676,7 @@ class PluginManagerClassScanningTest {
 
     @Test
     @DisplayName("02-14: 附加实体的 jar 是另一个已发现模块自身的 jar 时应被结构性拒绝，即使尚未有任何所有权登记"
-            + "（防先手窗口——entityOwnership 的 putIfAbsent 语义单独无法关闭这个窗口）")
+            + "（防先手窗口——仅靠 entityOwnership 无法关闭这个窗口）")
     void additionalEntityStructurallyBelongingToAnotherDiscoveredModuleShouldBeRefusedEvenWithoutPriorOwnershipRecord()
             throws Exception {
         // Real, already-on-disk jars from the test's own Maven dependencies stand in for "the
@@ -744,15 +744,12 @@ class PluginManagerClassScanningTest {
     }
 
     /**
-     * Directly populates {@code PluginManager.entityOwnership} (bypassing DataScope minting
-     * entirely) so a test can assert the registry-conflict branch of {@code
+     * Reserves ownership without a full registration so a test can assert the registry-conflict branch of {@code
      * validateAdditionalEntity} without needing a full, real plugin registration for the "owner".
      */
-    @SuppressWarnings("unchecked")
-    private void registerOwnership(String owner, Class<?> entity) throws Exception {
-        Field field = PluginManager.class.getDeclaredField("entityOwnership");
-        field.setAccessible(true);
-        ((java.util.Map<Class<?>, String>) field.get(pluginManager)).put(entity, owner);
+    private void registerOwnership(String owner, Class<?> entity) {
+        var scope = DataScope.forExternal(owner, tempDir, Set.of(entity));
+        pluginManager.reserveEntityOwnership(scope, new RegistrationLedger());
     }
 
     /**

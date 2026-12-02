@@ -43,7 +43,7 @@ import com.ultikits.ultitools.context.SimpleContainer;
 
 /**
  * WIRE-05/WIRE-06 (#203/#326): {@code PluginManager.register(UltiToolsPlugin)} and {@code
- * PluginManager.initializePlugin} now build their container through one shared assembly method,
+ * PluginManager.register(Class)} now build their container through one shared assembly method,
  * so a capability added to one entry point can no longer be silently missing from the other.
  * <p>
  * Reuses the jar-backed-{@code CodeSource} classloader trick {@code
@@ -169,6 +169,8 @@ class PluginManagerRegistrationParityTest {
         lenient().when(mockUltiTools.getDataStore()).thenReturn(dataStore);
         lenient().when(mockUltiTools.getDependenceManagers()).thenReturn(mockDependenceManagers);
         lenient().when(mockUltiTools.getConfigManager()).thenReturn(configManager);
+        lenient().when(mockUltiTools.getCommandManager()).thenReturn(mock(CommandManager.class));
+        lenient().when(mockUltiTools.getListenerManager()).thenReturn(mock(ListenerManager.class));
         // UltiToolsPlugin's no-arg constructor reads getConfig().getString("language") (Bukkit's
         // own JavaPlugin.getConfig(), unstubbed on a full mock returns null and NPEs) -- an empty
         // YamlConfiguration is enough; a missing "language" key just falls through to the {}
@@ -186,20 +188,9 @@ class PluginManagerRegistrationParityTest {
         return pluginManager;
     }
 
-    /**
-     * Invokes the private {@code initializePlugin(ClassLoader, Class)} reflectively. Plan 07-14
-     * (GEN-04) removed the deprecated with-args {@code initializePlugin(ClassLoader, Class,
-     * Object...)} overload this helper used to target; every call site here always passed an
-     * empty {@code constructorArgs} array, which that overload's own javadoc documented as being
-     * routed straight through to this two-argument overload anyway (SILENT-17) -- so retargeting
-     * the reflection here changes nothing about what this test class observes.
-     */
-    private Object invokeInitializePlugin(PluginManager pluginManager, ClassLoader loader, Class<?> pluginClass)
-            throws Exception {
-        Method initializePlugin = PluginManager.class.getDeclaredMethod(
-                "initializePlugin", ClassLoader.class, Class.class);
-        initializePlugin.setAccessible(true);
-        return initializePlugin.invoke(pluginManager, loader, pluginClass);
+    private Object registerFixture(PluginManager pluginManager, Class<?> pluginClass) {
+        assertTrue(pluginManager.register(pluginClass.asSubclass(UltiToolsPlugin.class)));
+        return pluginManager.getPluginList().getFirst();
     }
 
     private Set<String> beanNames(SimpleContainer container) {
@@ -222,7 +213,7 @@ class PluginManagerRegistrationParityTest {
     class PostConstructContextTests {
 
         @Test
-        @DisplayName("initializePlugin: getContext() is non-null when @PostConstruct runs")
+        @DisplayName("register(Class): getContext() is non-null when @PostConstruct runs")
         void initializePlugin_postConstructObservesNonNullContext() throws Exception {
             File jar = buildFixtureJar("parity-fixture.jar", "ParityFixtureModule",
                     Class.forName(FIXTURE_PACKAGE + "ParityFixtureModule"),
@@ -240,10 +231,10 @@ class PluginManagerRegistrationParityTest {
                 ultiToolsStatic.when(UltiTools::getInstance).thenReturn(mockUltiTools);
                 ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
 
-                plugin = invokeInitializePlugin(pluginManager, loader, pluginClass);
+                plugin = registerFixture(pluginManager, pluginClass);
             }
 
-            assertNotNull(plugin, "initializePlugin must not refuse this module");
+            assertNotNull(plugin, "register(Class) must not refuse this module");
             Method wasContextNonNull = pluginClass.getMethod("wasContextNonNullDuringPostConstruct");
             assertTrue((Boolean) wasContextNonNull.invoke(plugin),
                     "the module's own @PostConstruct method must observe getContext() != null -- "
@@ -288,11 +279,11 @@ class PluginManagerRegistrationParityTest {
                 // inside this mockStatic block, same as initializePlugin's own internal
                 // construction on the other side of this comparison.
                 registerInstancePlugin = pluginClass.getDeclaredConstructor().newInstance();
-                jarPathPlugin = invokeInitializePlugin(jarPathManager, loader, pluginClass);
+                jarPathPlugin = registerFixture(jarPathManager, pluginClass);
                 registerResult = registerInstanceManager.register((UltiToolsPlugin) registerInstancePlugin);
             }
 
-            assertNotNull(jarPathPlugin, "initializePlugin must not refuse this module");
+            assertNotNull(jarPathPlugin, "register(Class) must not refuse this module");
             assertTrue(registerResult, "register(UltiToolsPlugin) must not refuse this module");
 
             SimpleContainer jarPathContainer = ((UltiToolsPlugin) jarPathPlugin).getContext();
@@ -323,10 +314,10 @@ class PluginManagerRegistrationParityTest {
                 ultiToolsStatic.when(UltiTools::getInstance).thenReturn(mockUltiTools);
                 ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
 
-                plugin = invokeInitializePlugin(pluginManager, loader, pluginClass);
+                plugin = registerFixture(pluginManager, pluginClass);
             }
 
-            assertNotNull(plugin, "initializePlugin must not refuse this module");
+            assertNotNull(plugin, "register(Class) must not refuse this module");
             SimpleContainer container = ((UltiToolsPlugin) plugin).getContext();
             assertNotNull(container.getBean("ParityContextBean"),
                     "@ContextEntry's target class must be registered as a bean on the JAR load "
@@ -433,10 +424,10 @@ class PluginManagerRegistrationParityTest {
                 Object registerInstancePlugin = pluginClassB.getDeclaredConstructor().newInstance();
 
                 Object jarPathPlugin = assertDoesNotThrow(
-                        () -> invokeInitializePlugin(jarPathManager, loaderA, pluginClassA),
+                        () -> registerFixture(jarPathManager, pluginClassA),
                         "an unconstructable @ContextEntry target must not fail the whole "
                                 + "assembly on the JAR load path");
-                assertNotNull(jarPathPlugin, "initializePlugin must not refuse this module");
+                assertNotNull(jarPathPlugin, "register(Class) must not refuse this module");
 
                 boolean registerResult = assertDoesNotThrow(
                         () -> registerInstanceManager.register((UltiToolsPlugin) registerInstancePlugin),
@@ -454,7 +445,7 @@ class PluginManagerRegistrationParityTest {
     class IdempotencyTests {
 
         @Test
-        @DisplayName("two initializePlugin assemblies of the same class produce equal bean-name sets")
+        @DisplayName("two register(Class) assemblies of the same class produce equal bean-name sets")
         void assemblingSameClassTwice_yieldsEqualBeanNameSets() throws Exception {
             File jar = buildFixtureJar("parity-fixture-idempotent.jar", "ParityFixtureModule",
                     Class.forName(FIXTURE_PACKAGE + "ParityFixtureModule"),
@@ -477,8 +468,8 @@ class PluginManagerRegistrationParityTest {
                 ultiToolsStatic.when(UltiTools::getInstance).thenReturn(mockUltiTools);
                 ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
 
-                pluginA = invokeInitializePlugin(managerA, loaderA, pluginClassA);
-                pluginB = invokeInitializePlugin(managerB, loaderB, pluginClassB);
+                pluginA = registerFixture(managerA, pluginClassA);
+                pluginB = registerFixture(managerB, pluginClassB);
             }
 
             assertNotNull(pluginA);
@@ -516,8 +507,8 @@ class PluginManagerRegistrationParityTest {
                 ultiToolsStatic.when(UltiTools::getInstance).thenReturn(mockUltiTools);
                 ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
 
-                pluginA = invokeInitializePlugin(managerA, loaderA, pluginClassA);
-                pluginB = invokeInitializePlugin(managerB, loaderB, pluginClassB);
+                pluginA = registerFixture(managerA, pluginClassA);
+                pluginB = registerFixture(managerB, pluginClassB);
             }
 
             SimpleContainer containerA = ((UltiToolsPlugin) pluginA).getContext();

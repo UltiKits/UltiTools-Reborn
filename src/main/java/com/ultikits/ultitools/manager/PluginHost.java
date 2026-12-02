@@ -3,7 +3,6 @@ package com.ultikits.ultitools.manager;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.annotations.ContextEntry;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.annotations.ModuleEventHandler;
@@ -65,10 +64,12 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     void afterRefresh(SimpleContainer context, RegistrationLedger lifetime);
     void validateConfig(SimpleContainer context);
     default boolean activate() throws IOException { return true; }
-    default void recordActivationCleanup(RegistrationLedger services, RegistrationLedger afterResources,
-            RegistrationLedger lifetime) {
+    default void recordActivationCleanup(RegistrationLedger activation, RegistrationLedger lifetime) {
         // The framework does not run the Bukkit plugin's disable lifecycle.
     }
+    void recordRegistryCleanup(RegistrationLedger ledger);
+    void recordManualCleanup(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger,
+            RegistrationLedger lifetime);
     default void completeActivation(RegistrationLedger lifetime) {
         // Only modules hand over registrations from an earlier copy.
     }
@@ -85,9 +86,6 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     default void reportResourceRegistration() {
         // The external host reports a successful connection at the end of attachment.
     }
-    default void publishRegistration(Runnable releaseExternalCompleters, RegistrationLedger ledger) {
-        // Modules are listed as soon as their activation succeeds.
-    }
     default void reportAttachment() {
         // The module host keeps its resource-registration log message.
     }
@@ -99,6 +97,8 @@ final class ModuleHost implements PluginHost {
     private final UltiToolsPlugin plugin;
     private final Class<? extends UltiToolsPlugin> sourceType;
     private final ClassLoader classLoader;
+    private boolean nameStillInUse;
+    private boolean reportUnsaved = true;
     private List<AbstractConfigEntity> configEntities = List.of();
 
     ModuleHost(PluginManager manager, UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> sourceType,
@@ -110,6 +110,11 @@ final class ModuleHost implements PluginHost {
     }
 
     UltiToolsPlugin plugin() { return plugin; }
+
+    void configureDetach(boolean sharedName, boolean warnUnsaved) {
+        nameStillInUse = sharedName;
+        reportUnsaved = warnUnsaved;
+    }
     @Override public PluginManager manager() { return manager; }
     @Override public Class<? extends UltiToolsPlugin> sourceType() { return sourceType; }
     @Override public ClassLoader classLoader() { return classLoader; }
@@ -126,8 +131,9 @@ final class ModuleHost implements PluginHost {
 
     @Override
     public void prepare(RegistrationLedger lifetime) {
-        lifetime.push(() -> PluginManager.releaseConfigEntities(plugin));
-        lifetime.push(() -> manager.restoreSupersededRegistrations(plugin));
+        lifetime.push("delist the module", () -> manager.delistModule(plugin));
+        lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
+        lifetime.pushForRollback(() -> manager.restoreSupersededRegistrations(plugin));
         manager.releaseSupersededRegistrations(plugin);
     }
 
@@ -140,8 +146,8 @@ final class ModuleHost implements PluginHost {
     @Override
     public void bindHostServices(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger) {
         manager.bindModuleServices(plugin, context, services);
-        ledger.push(() -> ConditionalRegistrationEvaluator.clear(plugin));
-        ledger.push(() -> PluginManager.releasePlayerLinkHandler(plugin));
+        ledger.push("clear conditional registration decisions", () -> ConditionalRegistrationEvaluator.clear(plugin));
+        ledger.push("release player-link handler", () -> PluginManager.releasePlayerLinkHandler(plugin));
     }
 
     @Override
@@ -152,14 +158,14 @@ final class ModuleHost implements PluginHost {
 
     @Override
     public void attachDataScope(DataScope scope, RegistrationLedger lifetime) {
-        lifetime.push(() -> plugin.setDataScope(null));
+        lifetime.push("clear the data scope", () -> plugin.setDataScope(null));
         plugin.setDataScope(scope);
     }
 
     @Override
     public Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
             RegistrationLedger lifetime) {
-        lifetime.push(plugin::rollbackMessagePublication);
+        lifetime.push("withdraw the message catalogue", plugin::rollbackMessagePublication);
         plugin.publishMessageCatalogue();
         return null;
     }
@@ -218,27 +224,38 @@ final class ModuleHost implements PluginHost {
     }
 
     @Override
-    public void recordActivationCleanup(RegistrationLedger services, RegistrationLedger afterResources,
-            RegistrationLedger lifetime) {
-        services.push(() -> {
-            if (plugin.getContext() != null) {
-                CommandRuntime.awaitAsyncCommands(plugin.getContext().getSingletonValues());
-            }
-        });
-        afterResources.push(plugin::unregisterSelf);
-        lifetime.push(() -> {
+    public void recordActivationCleanup(RegistrationLedger activation, RegistrationLedger lifetime) {
+        activation.push("unregister the module", plugin::unregisterSelf);
+        lifetime.push("report unsaved configuration", () -> {
             ConfigManager configs = UltiTools.getInstance().getConfigManager();
-            if (configs != null) {
+            if (reportUnsaved && configs != null) {
                 configs.saveForShutdown(plugin);
             }
         });
     }
 
     @Override
+    public void recordRegistryCleanup(RegistrationLedger ledger) {
+        manager.recordModuleRegistryCleanup(plugin, () -> nameStillInUse, ledger);
+    }
+
+    @Override
+    public void recordManualCleanup(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger,
+            RegistrationLedger lifetime) {
+        lifetime.push("delist the module", () -> manager.delistModule(plugin));
+        lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
+        manager.recordModuleServices(plugin, services);
+        manager.recordCacheCleanup(context, ledger);
+        ledger.push("clear conditional registration decisions", () -> ConditionalRegistrationEvaluator.clear(plugin));
+        ledger.push("release player-link handler", () -> PluginManager.releasePlayerLinkHandler(plugin));
+        recordRegistryCleanup(ledger);
+    }
+
+    @Override
     public void completeActivation(RegistrationLedger lifetime) {
         manager.discardSupersededRegistrations(plugin);
         manager.unregisterSupersededVersions(plugin);
-        manager.listModule(plugin, lifetime);
+        manager.listModule(plugin);
     }
 
     @Override public void registerScheduled(TaskManager tasks, Object bean) { tasks.registerScheduledMethods(plugin, bean); }
@@ -308,7 +325,7 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     @Override
     public void attachDataScope(DataScope scope, RegistrationLedger lifetime) {
         manager.registerExternalScope(dataFolder(), scope, lifetime);
-        lifetime.push(() -> adapter.setDataScope(null));
+        lifetime.push("clear the data scope", () -> adapter.setDataScope(null));
         adapter.setDataScope(scope);
     }
 
@@ -329,7 +346,7 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
 
     @Override
     public void afterRefresh(SimpleContainer context, RegistrationLedger lifetime) {
-        lifetime.push(() -> adapter.setContext(null));
+        lifetime.push("clear the context", () -> adapter.setContext(null));
         adapter.setContext(context);
     }
 
@@ -338,7 +355,7 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
 
     @Override
     public void recordScheduledCleanup(TaskManager tasks, RegistrationLedger ledger) {
-        ledger.push(() -> tasks.cancelAllExternal(name()));
+        ledger.push("cancel scheduled tasks", () -> tasks.cancelAllExternal(name()));
     }
 
     @Override
@@ -350,18 +367,59 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     @Override public boolean autoRegisterCommands() { return true; }
     @Override public boolean autoRegisterListeners() { return true; }
     @Override public void registerCommands(CommandManager commands, RegistrationLedger ledger) {
-        ledger.push(() -> commands.unregisterAllExternal(name()));
+        recordCommandCleanup(commands, ledger);
         commands.registerAllExternal(adapter);
     }
 
     @Override public void registerListeners(ListenerManager listeners, RegistrationLedger ledger) {
-        ledger.push(() -> listeners.unregisterAllExternal(name()));
+        recordListenerCleanup(listeners, ledger);
         listeners.registerAllExternal(adapter);
     }
 
+    private void recordCommandCleanup(CommandManager commands, RegistrationLedger ledger) {
+        if (commands != null) {
+            ledger.push("unregister commands", () -> commands.unregisterAllExternal(name()));
+        }
+    }
+
+    private void recordListenerCleanup(ListenerManager listeners, RegistrationLedger ledger) {
+        if (listeners != null) {
+            ledger.push("unregister listeners", () -> listeners.unregisterAllExternal(name()));
+        }
+    }
+
     @Override
-    public void publishRegistration(Runnable releaseExternalCompleters, RegistrationLedger ledger) {
-        manager.listExternal(adapter, releaseExternalCompleters, ledger);
+    public void recordRegistryCleanup(RegistrationLedger ledger) {
+        var framework = UltiTools.getInstance();
+        if (framework == null) {
+            return;
+        }
+        var events = framework.getEventBus();
+        var responders = framework.getPanelResponderRegistry();
+        if (events != null) {
+            ledger.pushForDetach("unregister EventBus handlers", () -> events.unregisterAll(name()));
+        }
+        if (responders != null) {
+            ledger.pushForDetach("unregister panel responders", () -> responders.unregisterAll(name()));
+        }
+    }
+
+    @Override
+    public void recordManualCleanup(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger,
+            RegistrationLedger lifetime) {
+        lifetime.push("withdraw the message catalogue", adapter::withdrawMessages);
+        lifetime.push("clear the context", () -> adapter.setContext(null));
+        var tasks = manager.getTaskManager();
+        if (tasks != null) {
+            recordScheduledCleanup(tasks, services);
+        }
+        manager.recordCacheCleanup(context, ledger);
+        recordRegistryCleanup(ledger);
+        var framework = UltiTools.getInstance();
+        if (framework != null) {
+            recordCommandCleanup(framework.getCommandManager(), ledger);
+            recordListenerCleanup(framework.getListenerManager(), ledger);
+        }
     }
 
     @Override
