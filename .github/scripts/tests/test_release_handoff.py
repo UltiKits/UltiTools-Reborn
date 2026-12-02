@@ -972,6 +972,85 @@ class TracerHandoffTests(HandoffTestCase):
                 self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
                 self.assertFalse(self.retain.exists())
 
+    def commit_and_push(self, path, data, message):
+        (self.fx.work / path).write_bytes(data)
+        self.fx.git_raw("add", path)
+        self.fx.git_raw("commit", "-q", "-m", message)
+        self.fx.git_raw("push", "-q", "origin", "main")
+
+    def test_prepare_rejects_a_source_pom_that_decides_the_central_publishing_mode(self):
+        # #1165: an explicit POM value beats the workflow's -DautoPublish=false -DwaitUntil=uploaded.
+        pom = self.fx.work / "pom.xml"
+        original = pom.read_bytes()
+        publisher = (b"<groupId>org.sonatype.central</groupId>"
+                     b"<artifactId>central-publishing-maven-plugin</artifactId><version>0.9.0</version>")
+        variants = {
+            "plugin-autoPublish": b"<build><plugins><plugin>" + publisher
+            + b"<configuration><autoPublish>true</autoPublish></configuration></plugin></plugins></build>",
+            "plugin-waitUntil": b"<build><plugins><plugin>" + publisher
+            + b"<configuration><waitUntil>published</waitUntil></configuration></plugin></plugins></build>",
+            "management-deprecated-wait": b"<build><pluginManagement><plugins><plugin>" + publisher
+            + b"<configuration><waitForPublishCompletion>true</waitForPublishCompletion></configuration>"
+            b"</plugin></plugins></pluginManagement></build>",
+            "execution": b"<build><plugins><plugin>" + publisher + b"<executions><execution><id>x</id>"
+            b"<configuration><autoPublish>true</autoPublish></configuration></execution></executions>"
+            b"</plugin></plugins></build>",
+            "profile": b"<profiles><profile><id>p</id><build><plugins><plugin>" + publisher
+            + b"<configuration><autoPublish>true</autoPublish></configuration></plugin></plugins></build>"
+            b"</profile></profiles>",
+            "property-default": b"<properties><autoPublish>true</autoPublish></properties>",
+        }
+        for name, block in variants.items():
+            with self.subTest(variant=name):
+                self.commit_and_push("pom.xml", original.replace(b"</project>", block + b"</project>"), name)
+                self.retain = self.fx.root / ("retained-mode-" + name)
+                self.fx.log.write_text("")
+                result = self.prepare()
+                self.assert_blocked_without_writes(result, "publisher_mode_in_pom")
+                self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
+                self.assertFalse(self.retain.exists())
+
+    def test_prepare_accepts_a_publisher_that_leaves_the_mode_to_the_caller(self):
+        pom = self.fx.work / "pom.xml"
+        block = (b"<build><plugins><plugin><groupId>org.sonatype.central</groupId>"
+                 b"<artifactId>central-publishing-maven-plugin</artifactId><version>0.9.0</version>"
+                 b"<extensions>true</extensions><configuration><publishingServerId>ultikits-sonatype"
+                 b"</publishingServerId></configuration></plugin></plugins></build>")
+        self.commit_and_push("pom.xml", pom.read_bytes().replace(b"</project>", block + b"</project>"), "publisher")
+        self.prepared()
+
+    def test_prepare_rejects_a_snapshot_repository_in_the_testkit_pom(self):
+        # #1160: the raw test kit POM is what Central serves, so it must not advertise a snapshot repository.
+        pom = self.fx.work / "testkit/pom.xml"
+        original = pom.read_bytes()
+        repository = (b"<repository><id>%s</id><url>%s</url>%s</repository>")
+        variants = {
+            "central-snapshots-id": repository % (b"central-snapshots", b"https://example.invalid/m2", b""),
+            "snapshot-url": repository % (b"other", b"https://central.sonatype.com/repository/maven-snapshots/", b""),
+            "releases-disabled": repository % (b"other", b"https://example.invalid/m2",
+                                               b"<releases><enabled>false</enabled></releases>"),
+        }
+        for name, entry in variants.items():
+            for section in ("repositories", "pluginRepositories", "profile"):
+                with self.subTest(variant=name, section=section):
+                    if section == "profile":
+                        block = b"<profiles><profile><id>p</id><repositories>" + entry + \
+                            b"</repositories></profile></profiles>"
+                    else:
+                        tag = b"repository" if section == "repositories" else b"pluginRepository"
+                        block = b"<%s>%s</%s>" % (section.encode(), entry.replace(b"repository>", tag + b">"),
+                                                  section.encode())
+                    changed = re.sub(rb"(?s)\s*<repositories>.*?</repositories>", b"", original, count=1)
+                    changed = changed.replace(b"</project>", block + b"</project>")
+                    self.commit_and_push("testkit/pom.xml", changed, "%s in %s" % (name, section))
+                    self.retain = self.fx.root / ("retained-repo-%s-%s" % (name, section))
+                    self.fx.log.write_text("")
+                    result = self.prepare()
+                    self.assert_blocked_without_writes(result, "pom_snapshot_repository")
+                    self.assertIn("testkit/pom.xml", result.stdout.decode())
+                    self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
+                    self.assertFalse(self.retain.exists())
+
     def test_default_invocation_refuses_to_build_and_publish(self):
         result = self.fx.run_release("--yes")
         self.assertNotEqual(result.returncode, 0)
