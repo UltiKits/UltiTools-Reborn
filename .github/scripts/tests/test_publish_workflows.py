@@ -2402,9 +2402,33 @@ sys.exit(96)
 
 FAKE_MVN_PUBLISH = r'''#!{python} -I
 import json, os, shutil, subprocess, sys, time, uuid
+import xml.etree.ElementTree as element_tree
 from pathlib import Path
 argv = sys.argv[1:]
 state = Path(os.environ["FAKE_STATE"])
+MODE = ("autoPublish", "waitUntil", "waitForPublishCompletion")
+
+
+def publisher_mode(pom, props):
+    """Maven's precedence for the publisher's mode: an explicit project POM value beats -D (#1165)."""
+    mode = {"autoPublish": "false", "waitUntil": "validated", "waitForPublishCompletion": "false"}
+    root = element_tree.parse(pom).getroot()
+    name = lambda element: element.tag.split("}", 1)[-1]
+    model = dict((name(child), (child.text or "").strip()) for properties in root
+                 if name(properties) == "properties" for child in properties)
+    mode.update((key, model[key]) for key in MODE if key in model)
+    mode.update((key, props[key]) for key in MODE if key in props)
+    for plugin in root.iter():
+        fields = dict((name(child), (child.text or "").strip()) for child in plugin)
+        if name(plugin) != "plugin" or fields.get("artifactId") != "central-publishing-maven-plugin":
+            continue
+        for configuration in plugin.iter():
+            if name(configuration) == "configuration":
+                for child in configuration:
+                    value = (child.text or "").strip()
+                    if name(child) in MODE:
+                        mode[name(child)] = props.get(value[2:-1], value) if value.startswith("${") else value
+    return mode
 
 
 def log(entry):
@@ -2419,10 +2443,12 @@ if args in (["-v"], ["--version"]):
     print("Apache Maven 3.9.9 (fixture)")
     print("Maven home: " + os.environ["REAL_MAVEN_HOME"])
     sys.exit(0)
-goals, props, rest = [], {}, list(args)
+goals, props, rest, project_pom = [], {}, list(args), None
 while rest:
     item = rest.pop(0)
-    if item in ("-f", "--file", "-s", "--settings"):
+    if item in ("-f", "--file"):
+        project_pom = rest.pop(0)
+    elif item in ("-s", "--settings"):
         rest.pop(0)
     elif item.startswith("-D") and "=" in item:
         key, value = item[2:].split("=", 1)
@@ -2464,31 +2490,35 @@ if goals == ["org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish
     registrar = Path(props["retainedArtifacts.properties"]).read_text(encoding="ascii").splitlines()
     artifact, = (line.split("=", 1)[1] for line in registrar if line.startswith("artifact_id="))
     live = state / "portal-published" / artifact
-    user_managed = props.get("autoPublish") == "false"
+    mode = publisher_mode(project_pom, props)
+    # The real publisher switches to automatic publishing for either of these settings.
+    user_managed = mode["autoPublish"] == "false" and mode["waitForPublishCompletion"] == "false"
     log({"tool": "portal", "operation": "upload", "artifact": artifact,
          "publishingType": "USER_MANAGED" if user_managed else "AUTOMATIC"})
-    if live.exists() or (not user_managed and artifact in (
-            os.environ.get("FAKE_CENTRAL_VALIDATION_FAIL"), os.environ.get("FAKE_CENTRAL_PUBLISH_REFUSED"))):
+    if live.exists():
         sys.exit("simulated Central refusal for " + artifact)
-    if user_managed:
-        assert props.get("waitUntil") == "uploaded", args
-        deployment_id = str(uuid.uuid4())
-        deployment = state / "central-deployments" / deployment_id
-        payloads = deployment / "payloads"
-        payloads.mkdir(parents=True)
-        (deployment / "artifact").write_text(artifact)
-        (deployment / "state").write_text("PENDING")
-        print("[INFO] Deployment %s has been uploaded. To finish publishing visit "
-              "https://central.sonatype.com/publishing/deployments" % deployment_id)
-    else:
-        payloads = state / "central-published"
-        payloads.mkdir(exist_ok=True)
-        live.touch()
+    deployment_id = str(uuid.uuid4())
+    deployment = state / "central-deployments" / deployment_id
+    payloads = deployment / "payloads"
+    payloads.mkdir(parents=True)
+    (deployment / "artifact").write_text(artifact)
+    (deployment / "state").write_text("PENDING")
+    if not user_managed:
+        (deployment / "automatic").touch()
     for line in Path(props["retainedArtifacts.properties"]).read_text(encoding="ascii").splitlines():
         key, _, value = line.partition("=")
         if key.startswith("artifact.") and key.endswith(".file"):
             shutil.copyfile(value, str(payloads / Path(value).name))
-    sys.exit(0)
+    print("[INFO] Uploaded bundle successfully, deployment name: Deployment, deploymentId: %s. Deployment will %s"
+          % (deployment_id, "require manual publishing" if user_managed else "publish automatically"))
+    wait = "published" if mode["waitForPublishCompletion"] == "true" else mode["waitUntil"]
+    if wait == "uploaded":
+        print("[INFO] Deployment %s has been uploaded. To finish publishing visit "
+              "https://central.sonatype.com/publishing/deployments" % deployment_id)
+        sys.exit(0)
+    # The fake Portal advances only when polled by the workflow, so a publisher that waits here times out.
+    print("[ERROR] Polling for %s timed out before the deployment completed" % deployment_id)
+    sys.exit(1)
 log({"tool": "mvn-forbidden", "argv": argv})
 sys.stderr.write("fake mvn: a lifecycle build or unmodelled goal is forbidden in publication: %r\n" % argv)
 sys.exit(97)
@@ -2561,8 +2591,10 @@ def route_portal(request):
             for payload in (deployment / "payloads").iterdir():
                 shutil.copyfile(payload, destination / payload.name)
             (published / artifact).touch()
-        status_path.write_text({"PENDING": "VALIDATING", "VALIDATING": "VALIDATED",
-                                "PUBLISHING": "PUBLISHED"}.get(status, status))
+        following = {"PENDING": "VALIDATING", "VALIDATING": "VALIDATED", "PUBLISHING": "PUBLISHED"}.get(status, status)
+        if status == "VALIDATED" and (deployment / "automatic").exists():
+            following = "PUBLISHING"
+        status_path.write_text(following)
         return 200, json.dumps({"deploymentId": deployment_id, "deploymentState": status}).encode("ascii")
     if method == "POST":
         log({"tool": "portal", "operation": "publish", "artifact": artifact})
