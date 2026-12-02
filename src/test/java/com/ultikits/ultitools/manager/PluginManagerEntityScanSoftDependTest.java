@@ -2,11 +2,9 @@ package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -41,8 +39,8 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
 import org.mockito.Mockito;
 
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -67,7 +65,6 @@ class PluginManagerEntityScanSoftDependTest {
     @TempDir
     File tempDir;
 
-    private PluginManager pluginManager;
     private final List<LogRecord> bukkitLogs = new ArrayList<>();
     private final List<LogRecord> diagnosticsLogs = new ArrayList<>();
     private Handler bukkitCaptureHandler;
@@ -80,7 +77,6 @@ class PluginManagerEntityScanSoftDependTest {
         MockBukkit.mock();
         MockBukkit.createMockPlugin();
         TestHelper.mockUltiToolsInstance();
-        pluginManager = new PluginManager();
 
         // FINE-level per-class detail is logged directly on Bukkit's own logger by
         // PluginManager#resolveEntityClass -- the ambient level must be widened or FINE records
@@ -148,17 +144,15 @@ class PluginManagerEntityScanSoftDependTest {
                 Collections.singletonList("FakePlaceholderAPI"),
                 WorkingEntity.class, EntityScanExpansionStandIn.class);
 
-        URLClassLoader loader = new SelectivelyMissingClassLoader(
+        try (var loader = new SelectivelyMissingClassLoader(pluginJar.toURI().toURL(),
                 Thread.currentThread().getContextClassLoader(),
                 EntityScanExpansionStandIn.class.getName(),
-                AbsentPluginApiType.class.getName());
-        injectUltiToolsClassLoader(loader);
-        try {
-            Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar);
+                AbsentPluginApiType.class.getName())) {
+            Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar, loader);
 
             assertThat(scanned)
                     .as("the module's own working entity must still be discovered -- the module loads")
-                    .containsExactly(WorkingEntity.class);
+                    .containsExactly(loader.loadClass(WorkingEntity.class.getName()));
 
             assertThat(diagnosticsLogs)
                     .as("must NOT appear in ModuleScanDiagnostics' per-module SEVERE summary at all")
@@ -171,9 +165,6 @@ class PluginManagerEntityScanSoftDependTest {
                             && r.getMessage() != null
                             && r.getMessage().contains(EntityScanExpansionStandIn.class.getName())
                             && r.getMessage().toLowerCase(Locale.ROOT).contains("soft-dependency"));
-        } finally {
-            injectUltiToolsClassLoader(null);
-            loader.close();
         }
     }
 
@@ -185,15 +176,13 @@ class PluginManagerEntityScanSoftDependTest {
                 Collections.emptyList(),
                 WorkingEntity.class, EntityScanExpansionStandIn.class);
 
-        URLClassLoader loader = new SelectivelyMissingClassLoader(
+        try (var loader = new SelectivelyMissingClassLoader(pluginJar.toURI().toURL(),
                 Thread.currentThread().getContextClassLoader(),
                 EntityScanExpansionStandIn.class.getName(),
-                AbsentPluginApiType.class.getName());
-        injectUltiToolsClassLoader(loader);
-        try {
-            Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar);
+                AbsentPluginApiType.class.getName())) {
+            Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar, loader);
 
-            assertThat(scanned).containsExactly(WorkingEntity.class);
+            assertThat(scanned).containsExactly(loader.loadClass(WorkingEntity.class.getName()));
             assertThat(diagnosticsLogs)
                     .as("a module that never declared this plugin as optional cannot silently opt out "
                             + "of the diagnostic")
@@ -201,9 +190,6 @@ class PluginManagerEntityScanSoftDependTest {
                             && r.getMessage() != null
                             && r.getMessage().contains(pluginJar.getName())
                             && r.getMessage().contains(EntityScanExpansionStandIn.class.getName()));
-        } finally {
-            injectUltiToolsClassLoader(null);
-            loader.close();
         }
     }
 
@@ -215,22 +201,17 @@ class PluginManagerEntityScanSoftDependTest {
                 Collections.emptyList(),
                 WorkingEntity.class, ModuleOwnBrokenReferenceStandIn.class);
 
-        URLClassLoader loader = new SelectivelyMissingClassLoader(
+        try (var loader = new SelectivelyMissingClassLoader(pluginJar.toURI().toURL(),
                 Thread.currentThread().getContextClassLoader(),
                 ModuleOwnBrokenReferenceStandIn.class.getName(),
-                UnrelatedRemovedApiType.class.getName());
-        injectUltiToolsClassLoader(loader);
-        try {
-            Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar);
+                UnrelatedRemovedApiType.class.getName())) {
+            Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar, loader);
 
-            assertThat(scanned).containsExactly(WorkingEntity.class);
+            assertThat(scanned).containsExactly(loader.loadClass(WorkingEntity.class.getName()));
             assertThat(diagnosticsLogs).anyMatch(r -> Level.SEVERE.equals(r.getLevel())
                     && r.getMessage() != null
                     && r.getMessage().contains(pluginJar.getName())
                     && r.getMessage().contains(ModuleOwnBrokenReferenceStandIn.class.getName()));
-        } finally {
-            injectUltiToolsClassLoader(null);
-            loader.close();
         }
     }
 
@@ -242,24 +223,19 @@ class PluginManagerEntityScanSoftDependTest {
                 Collections.emptyList(),
                 WorkingEntity.class, TableEntityWithRemovedDependency.class);
 
-        URLClassLoader loader = new SelectivelyMissingClassLoader(
+        try (var loader = new SelectivelyMissingClassLoader(pluginJar.toURI().toURL(),
                 Thread.currentThread().getContextClassLoader(),
                 TableEntityWithRemovedDependency.class.getName(),
-                UnrelatedRemovedApiType.class.getName());
-        injectUltiToolsClassLoader(loader);
-        try {
-            Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar);
+                UnrelatedRemovedApiType.class.getName())) {
+            Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar, loader);
 
             assertThat(scanned)
                     .as("the broken entity must never be silently revived into the scan result")
-                    .containsExactly(WorkingEntity.class);
+                    .containsExactly(loader.loadClass(WorkingEntity.class.getName()));
             assertThat(diagnosticsLogs).anyMatch(r -> Level.SEVERE.equals(r.getLevel())
                     && r.getMessage() != null
                     && r.getMessage().contains(pluginJar.getName())
                     && r.getMessage().contains(TableEntityWithRemovedDependency.class.getName()));
-        } finally {
-            injectUltiToolsClassLoader(null);
-            loader.close();
         }
     }
 
@@ -336,11 +312,11 @@ class PluginManagerEntityScanSoftDependTest {
     // ---- reflection helpers -------------------------------------------------------------------
 
     @SuppressWarnings("unchecked")
-    private Set<Class<?>> invokeScanEntitiesInJar(File pluginJar) throws Throwable {
+    private static Set<Class<?>> invokeScanEntitiesInJar(File pluginJar, ClassLoader loader) throws Throwable {
         MethodHandle scan = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup())
-                .findVirtual(PluginManager.class, "scanEntitiesInJar",
-                        MethodType.methodType(Set.class, File.class, ClassLoader.class));
-        return (Set<Class<?>>) scan.invoke(pluginManager, pluginJar, UltiTools.getJavaPluginClassLoader());
+                .findStatic(PluginManager.class, "scanEntitiesInJar",
+                        MethodType.methodType(Set.class, PluginCodeSource.class, ClassLoader.class));
+        return (Set<Class<?>>) scan.invoke(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
     }
 
     private boolean invokeIsAbsentSoftDependClasspathGap(Throwable failure, List<String> softDepend)
@@ -357,28 +333,12 @@ class PluginManagerEntityScanSoftDependTest {
         return (String) method.invoke(null, failure);
     }
 
-    /**
-     * Sets (or, with {@code null}, clears) {@code UltiTools}'s private {@code ultiToolsClassLoader}
-     * field directly on the mock {@code @BeforeEach} published -- see
-     * {@code PluginManagerClassScanningTest}'s copy of this same helper for why a real field write
-     * is required rather than a stubbable method.
-     */
-    private void injectUltiToolsClassLoader(URLClassLoader loader) throws Exception {
-        Field field = UltiTools.class.getDeclaredField("ultiToolsClassLoader");
-        field.setAccessible(true);
-        field.set(UltiTools.getInstance(), loader);
-    }
-
     // ---- jar construction ----------------------------------------------------------------------
 
     /**
      * Builds a module jar carrying a minimal {@code plugin.yml} (a placeholder {@code main:}, never
-     * loaded by {@code scanEntitiesInJar}) with the given {@code softdepend:} list, plus one empty
-     * placeholder entry per class -- {@code scanEntitiesInJar} only needs the entry's *name* to
-     * discover a class exists; the bytes actually loaded come from wherever {@code
-     * ClassLoaderUtils.loadClass} resolves the name (the injected {@link SelectivelyMissingClassLoader}
-     * below), never from this jar's own physical content, matching the established caveat in {@code
-     * PluginManagerClassScanningTest#writeClassEntry}'s javadoc.
+     * loaded by {@code scanEntitiesInJar}) with the given {@code softdepend:} list and real class
+     * entries. The loader defines them from this JAR with its selected dependency absent.
      */
     private File createModuleJarWithSoftDepend(String jarName, List<String> softDepend, Class<?>... entries)
             throws IOException {
@@ -394,7 +354,11 @@ class PluginManagerEntityScanSoftDependTest {
             output.write(yml.toString().getBytes(StandardCharsets.UTF_8));
             output.closeEntry();
             for (Class<?> entry : entries) {
-                output.putNextEntry(new JarEntry(entry.getName().replace('.', '/') + ".class"));
+                String resource = entry.getName().replace('.', '/') + ".class";
+                output.putNextEntry(new JarEntry(resource));
+                try (InputStream bytes = entry.getResourceAsStream("/" + resource)) {
+                    bytes.transferTo(output);
+                }
                 output.closeEntry();
             }
         }
@@ -427,8 +391,8 @@ class PluginManagerEntityScanSoftDependTest {
     }
 
     /**
-     * A {@link URLClassLoader} that defines exactly one named class itself (child-first, via its
-     * own real compiled bytecode read off the ambient classpath) so that class's own defining
+     * A {@link URLClassLoader} that defines the working entity and one broken class from the JAR
+     * (child-first) so that the broken class's own defining
      * loader is genuinely {@code this} loader -- required so the JVM resolves that class's
      * superclass symbol through {@code this} loader too, per the standard defining-loader
      * resolution rule -- and treats one other named class as unconditionally absent, regardless of
@@ -446,8 +410,8 @@ class PluginManagerEntityScanSoftDependTest {
         private final String childFirstClassName;
         private final String missingClassName;
 
-        SelectivelyMissingClassLoader(ClassLoader parent, String childFirstClassName, String missingClassName) {
-            super(new URL[0], parent);
+        SelectivelyMissingClassLoader(URL jar, ClassLoader parent, String childFirstClassName, String missingClassName) {
+            super(new URL[] {jar}, parent);
             this.childFirstClassName = childFirstClassName;
             this.missingClassName = missingClassName;
         }
@@ -459,7 +423,7 @@ class PluginManagerEntityScanSoftDependTest {
                     throw new ClassNotFoundException("simulated absence: " + name);
                 }
                 Class<?> loaded = findLoadedClass(name);
-                if (loaded == null && childFirstClassName.equals(name)) {
+                if (loaded == null && (childFirstClassName.equals(name) || WorkingEntity.class.getName().equals(name))) {
                     loaded = findClass(name);
                 }
                 if (loaded == null) {
@@ -472,27 +436,5 @@ class PluginManagerEntityScanSoftDependTest {
             }
         }
 
-        @Override
-        protected Class<?> findClass(String name) throws ClassNotFoundException {
-            if (!childFirstClassName.equals(name)) {
-                return super.findClass(name);
-            }
-            String resource = name.replace('.', '/') + ".class";
-            try (InputStream input = getParent().getResourceAsStream(resource)) {
-                if (input == null) {
-                    throw new ClassNotFoundException(name);
-                }
-                byte[] buffer = new byte[4096];
-                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    bytes.write(buffer, 0, read);
-                }
-                byte[] classBytes = bytes.toByteArray();
-                return defineClass(name, classBytes, 0, classBytes.length);
-            } catch (IOException e) {
-                throw new ClassNotFoundException(name, e);
-            }
-        }
     }
 }

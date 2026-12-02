@@ -31,6 +31,7 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.bootstrap.ModuleSource;
 import com.ultikits.ultitools.bootstrap.UltiToolsBootstrap;
 import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
+import com.ultikits.ultitools.testkit.UltiToolsTest.ModuleCodeSource;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ServerRoot;
@@ -47,6 +48,12 @@ final class FrameworkBoot implements AutoCloseable {
 
     static FrameworkBoot start(List<Class<? extends UltiToolsPlugin>> modules, List<ConfigOverride> overrides,
                                Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements) {
+        return start(modules, overrides, replacements, List.of());
+    }
+
+    static FrameworkBoot start(List<Class<? extends UltiToolsPlugin>> modules, List<ConfigOverride> overrides,
+                               Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements,
+                               List<ModuleCodeSource> additionalCodeSources) {
         PluginDescriptionFile description = checkedDescription();
         if (MockBukkit.isMocked() || Bukkit.getServer() != null) {
             throw InProcessDiagnostic.CONFIGURATION.failure("A Bukkit server is already active in this JVM.", null);
@@ -56,6 +63,7 @@ final class FrameworkBoot implements AutoCloseable {
             requireKitRegistryMapping(MockBukkit.class.getResource("/" + REGISTRY_MAPPING), codeSource(FrameworkBoot.class));
             var sources = new ArrayList<ModuleSource>();
             var defaults = new LinkedHashMap<Class<? extends UltiToolsPlugin>, ConfigOverrides.ModuleDefaults>();
+            var additionalRoots = additionalModuleRoots(modules, additionalCodeSources);
             for (var module : modules) {
                 Path source = moduleDirectory(module);
                 var descriptor = PluginYmlReader.read(module);
@@ -70,7 +78,7 @@ final class FrameworkBoot implements AutoCloseable {
             boot.root = ServerRoot.overrideForTestBoot(serverRoot);
             File dataFolder = new File(serverRoot, description.getName() + "-" + description.getVersion());
             boot.bootstrap = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder,
-                    Logger.getLogger("UltiTools-testkit"), sources, replacements);
+                    Logger.getLogger("UltiTools-testkit"), sources, replacements, additionalRoots);
             if (boot.bootstrap.classPathFailure() != null) {
                 throw InProcessDiagnostic.BOOT.failure("Framework bootstrap rejected the test class path.",
                         boot.bootstrap.classPathFailure());
@@ -100,6 +108,27 @@ final class FrameworkBoot implements AutoCloseable {
             boot.closeAfter(failure);
             throw failure;
         }
+    }
+
+    private static Map<Class<? extends UltiToolsPlugin>, List<Path>> additionalModuleRoots(
+            List<Class<? extends UltiToolsPlugin>> modules, List<ModuleCodeSource> declarations)
+            throws IOException, URISyntaxException {
+        var roots = new LinkedHashMap<Class<? extends UltiToolsPlugin>, List<Path>>();
+        for (var declaration : declarations) {
+            var module = declaration.module();
+            if (!modules.contains(module)) {
+                throw InProcessDiagnostic.CONFIGURATION.failure(
+                        "Additional code source declared for unlisted module " + module.getName() + ".", null);
+            }
+            Path root = codeSource(declaration.marker());
+            if (!Files.isDirectory(root)) {
+                throw InProcessDiagnostic.CONFIGURATION.failure(
+                        "Additional code source marker " + declaration.marker().getName()
+                                + " must be defined in a compiled class directory, not " + root + ".", null);
+            }
+            roots.computeIfAbsent(module, ignored -> new ArrayList<>()).add(root);
+        }
+        return roots;
     }
 
     static void requireKitRegistryMapping(URL selected, Path kitSource) throws IOException, URISyntaxException {

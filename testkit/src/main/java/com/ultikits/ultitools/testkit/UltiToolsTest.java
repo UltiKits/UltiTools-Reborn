@@ -46,4 +46,24 @@ public @interface UltiToolsTest {
 
     /** @return settings applied before the listed modules load, never to an existing server */
     ConfigOverride[] config() default {};
+
+    /**
+     * Declares additional compiled class directories whose contents are packaged into a listed
+     * module's production JAR. Only the module's configured scan packages are searched for
+     * components and entities. Undeclared sibling outputs are never searched.
+     *
+     * @return additional directories, identified by a class defined in each directory
+     */
+    ModuleCodeSource[] additionalModuleCodeSources() default {};
+
+    /** Assigns a sibling class directory to one module in this test, not to the entire class path. */
+    @Target({})
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface ModuleCodeSource {
+        /** @return the owning module, also listed in {@link UltiToolsTest#value()} */
+        Class<? extends UltiToolsPlugin> module();
+
+        /** @return a class defined in the extra compiled directory, not a dependency JAR or a test output */
+        Class<?> marker();
+    }
 }

@@ -5,12 +5,13 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.JarURLConnection;
 import java.net.URL;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -91,20 +92,26 @@ public class ComponentScanner {
     }
 
     /**
-     * Prefer the entry point's own output for each requested package. Only a package absent there
-     * uses ordinary class-loader lookup; a second copy of a present package is never merged in.
+     * Scans the requested packages in the entry point's own class directory only.
      *
      * @param root the entry point's defining class directory
      * @param owner loader that defines the entry point and resolves classes in that directory
      * @param basePackages packages to discover before assembling their configuration classes
      */
     public void scanClassDirectory(Path root, ClassLoader owner, String... basePackages) {
-        scanPackages(new ClassDirectory(root.toAbsolutePath().normalize(), owner), basePackages);
+        var source = PluginCodeSource.fromPath(root);
+        scanSources(source == null || !source.isDirectory() ? List.of() : List.of(source), owner,
+                root.toString(), basePackages);
     }
 
-    private record ClassDirectory(Path root, ClassLoader loader) {}
+    void scanSources(List<PluginCodeSource> sources, ClassLoader owner, String pluginName, String... basePackages) {
+        scanPackages(new SourceScope(sources, owner, pluginName, new HashSet<>()), basePackages);
+    }
 
-    private void scanPackages(@Nullable ClassDirectory source, String... basePackages) {
+    private record SourceScope(List<PluginCodeSource> sources, ClassLoader loader, String pluginName,
+                               Set<String> reportedShadows) {}
+
+    private void scanPackages(@Nullable SourceScope scope, String... basePackages) {
         List<Class<?>> configurationClasses = new ArrayList<>();
         // The package each configuration class was discovered in, by index: its diagnostics name.
         List<String> configurationPackages = new ArrayList<>();
@@ -112,7 +119,7 @@ public class ComponentScanner {
         try {
             for (String basePackage : basePackages) {
                 discovered.add(basePackage);
-                discoverPackage(basePackage, configurationClasses, source);
+                discoverPackage(basePackage, configurationClasses, scope);
                 while (configurationPackages.size() < configurationClasses.size()) {
                     configurationPackages.add(basePackage);
                 }
@@ -148,21 +155,13 @@ public class ComponentScanner {
      *
      * @param basePackage          package to scan
      * @param configurationClasses collects the configuration classes found, in discovery order
-     * @param source the defining directory, or null to retain class-loader resource lookup
+     * @param scope the plugin's code sources, or null to retain class-loader resource lookup
      */
-    private void discoverPackage(String basePackage, List<Class<?>> configurationClasses, @Nullable ClassDirectory source) {
+    private void discoverPackage(String basePackage, List<Class<?>> configurationClasses, @Nullable SourceScope scope) {
         try {
-            if (source != null) {
-                Path directory = CodeSourceLocations.packageDirectory(source.root(), basePackage);
-                if (directory == null) {
-                    return;
-                }
-                if (Files.isDirectory(directory)) {
-                    discoverDirectoryPackage(directory, basePackage, configurationClasses, source);
-                    return;
-                }
-                LOGGER.fine(() -> "Package " + basePackage + " is absent from " + source.root()
-                        + "; using class-loader lookup");
+            if (scope != null) {
+                discoverSourcePackage(basePackage, configurationClasses, scope);
+                return;
             }
             ClassLoader classLoader = container.getClassLoader() != null ?
                 container.getClassLoader() : UltiTools.getJavaPluginClassLoader();
@@ -201,21 +200,30 @@ public class ComponentScanner {
         // so a configuration class skipped there is counted in the same one summary.
     }
 
-    private void discoverDirectoryPackage(Path directory, String basePackage, List<Class<?>> configurationClasses,
-            ClassDirectory source) throws IOException {
-        try (var classNames = CodeSourceLocations.classNamesInDirectory(source.root(), directory)) {
-            classNames.forEachOrdered(className -> {
+    private void discoverSourcePackage(String basePackage, List<Class<?>> configurationClasses,
+            SourceScope scope) throws IOException {
+        boolean foundClasses = false;
+        for (PluginCodeSource source : scope.sources()) {
+            List<String> classNames = source.classNames(basePackage);
+            foundClasses |= !classNames.isEmpty();
+            for (String className : classNames) {
                 try {
-                    Class<?> clazz = source.loader().loadClass(className);
-                    // A same-named class may have been defined by an earlier class-path root.
-                    if (source.root().equals(CodeSourceLocations.directoryOf(clazz))) {
+                    Class<?> clazz = scope.loader().loadClass(className);
+                    if (source.defines(clazz)) {
                         processClass(clazz, configurationClasses);
+                    } else if (scope.reportedShadows().add(className)) {
+                        LOGGER.warning(() -> "Plugin '" + scope.pluginName() + "' skipped scanned class " + className
+                                + ": it is shadowed by a definition outside " + source.path() + ".");
                     }
                 } catch (ClassNotFoundException | LinkageError e) {
                     ModuleScanDiagnostics.recordSkippedClass(basePackage, className, e);
                     logSkippedClass(basePackage, className, e);
                 }
-            });
+            }
+        }
+        if (!foundClasses) {
+            LOGGER.warning(() -> "Plugin '" + scope.pluginName() + "' has no classes in scan package '"
+                    + basePackage + "' in its own code sources; the package was skipped.");
         }
     }
 

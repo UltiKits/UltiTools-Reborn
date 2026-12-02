@@ -1,0 +1,278 @@
+package com.ultikits.ultitools.manager;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
+import javax.tools.ToolProvider;
+
+import org.bukkit.plugin.java.JavaPlugin;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.ultikits.ultitools.ModuleClassLoader;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.context.ComponentScanner;
+import com.ultikits.ultitools.context.SimpleContainer;
+
+class PluginOwnSourceScanTest {
+    private static final String SHARED = "sourcefixture.shared";
+    private static final String FIRST = SHARED + ".First";
+    private static final String SECOND = SHARED + ".Second";
+    private static final String FOREIGN = "sourcefixture.foreign";
+
+    @TempDir
+    Path temp;
+
+    @Test
+    void samePackageModulesOnOneLoaderDiscoverOnlyTheirOwnComponents() throws Exception {
+        Path first = jar("first", true, module(FIRST, SHARED), service(SHARED + ".FirstService"));
+        Path second = jar("second", true, module(SECOND, SHARED), service(SHARED + ".SecondService"));
+        try (var loader = loader(first, second);
+             var firstContext = container(loader, "First"); var secondContext = container(loader, "Second")) {
+            assertThat(loader.getResource(SHARED.replace('.', '/')).toString()).contains("first.jar");
+            scanModule(firstContext, loader, FIRST, SHARED);
+            scanModule(secondContext, loader, SECOND, SHARED);
+
+            assertThat(firstContext.getBeanNamesForType(loader.loadClass(SHARED + ".FirstService"))).hasSize(1);
+            assertThat(firstContext.getBeanNamesForType(loader.loadClass(SHARED + ".SecondService"))).isEmpty();
+            assertThat(secondContext.getBeanNamesForType(loader.loadClass(SHARED + ".FirstService"))).isEmpty();
+            assertThat(secondContext.getBeanNamesForType(loader.loadClass(SHARED + ".SecondService"))).hasSize(1);
+        }
+    }
+
+    @Test
+    void moduleDiscoversItsComponentsWhenANestedPackageJarComesFirst() throws Exception {
+        String nested = SHARED + ".extra";
+        Path first = jar("nested", true, module(nested + ".First", nested), service(nested + ".NestedService"));
+        Path second = jar("outer", true, module(SECOND, SHARED), service(SHARED + ".OuterService"));
+        try (var loader = loader(first, second); var context = container(loader, "Second")) {
+            assertThat(loader.getResource(SHARED.replace('.', '/')).toString()).contains("nested.jar");
+            scanModule(context, loader, SECOND, SHARED);
+
+            assertThat(context.getBeanNamesForType(loader.loadClass(SHARED + ".OuterService"))).hasSize(1);
+            assertThat(context.getBeanNamesForType(loader.loadClass(nested + ".NestedService"))).isEmpty();
+        }
+    }
+
+    @Test
+    void moduleJarWithoutDirectoryEntriesRunsComponentPostConstruct() throws Exception {
+        Path jar = jar("no-dirs", false, module(FIRST, SHARED), service(SHARED + ".Lifecycle"));
+        try (var loader = loader(jar); var context = container(loader, "First")) {
+            assertThat(loader.getResource(SHARED.replace('.', '/'))).isNull();
+            scanModule(context, loader, FIRST, SHARED);
+
+            assertStarted(context, loader);
+        }
+    }
+
+    @Test
+    void externalPluginJarWithoutDirectoryEntriesRunsComponentPostConstruct() throws Exception {
+        Path jar = jar("no-dirs", false, source(FIRST, "", "extends org.bukkit.plugin.java.JavaPlugin", ""),
+                service(SHARED + ".Lifecycle"));
+        try (var loader = loader(jar); var context = container(loader, "External")) {
+            assertThat(loader.getResource(SHARED.replace('.', '/'))).isNull();
+            context.scanExternalComponents(loader.loadClass(FIRST).asSubclass(JavaPlugin.class), SHARED);
+            context.refresh();
+
+            assertStarted(context, loader);
+        }
+    }
+
+    @Test
+    void configurationComponentScanDoesNotCrossItsDefiningJar() throws Exception {
+        Path foreign = jar("foreign", true, service(SHARED + ".ForeignService"));
+        var config = source("sourcefixture.config.Config", "@Configuration @ComponentScan(\"" + SHARED + "\")", "", "");
+        Path own = jar("own", true, config, service(SHARED + ".OwnService"));
+        try (var loader = loader(foreign, own); var context = container(loader, "Configured")) {
+            context.processConfigurationClass(loader.loadClass(config.name()));
+            context.refresh();
+
+            assertThat(context.getBeanNamesForType(loader.loadClass(SHARED + ".OwnService"))).hasSize(1);
+            assertThat(context.getBeanNamesForType(loader.loadClass(SHARED + ".ForeignService"))).isEmpty();
+        }
+    }
+
+    @Test
+    void moduleComponentAndEntityDiscoveryAgreeOnTheDefiningDirectory() throws Exception {
+        var ownType = source(SHARED + ".OwnRow", "@Service @Table(\"own\")", "", "");
+        var foreignType = source(FOREIGN + ".ForeignRow", "@Service @Table(\"foreign\")", "", "");
+        Path own = compile("own", module(FIRST, SHARED, FOREIGN), ownType);
+        Path foreign = compile("foreign", foreignType);
+        try (var loader = loader(own, foreign); var context = container(loader, "First")) {
+            var module = loader.loadClass(FIRST).asSubclass(UltiToolsPlugin.class);
+            var owned = loader.loadClass(ownType.name());
+            var unowned = loader.loadClass(foreignType.name());
+            var entities = new PluginManager().scanPluginEntities("First", module).entities();
+            assertThat(entities).containsExactly(owned);
+
+            scanModule(context, loader, FIRST, SHARED, FOREIGN);
+
+            assertThat(context.getBeanNamesForType(owned)).hasSize(1);
+            assertThat(context.getBeanNamesForType(unowned)).isEmpty();
+        }
+    }
+
+    @Test
+    void warnsOnceWhenAJarComponentIsShadowed() throws Exception {
+        var component = service(SHARED + ".Shadowed");
+        assertShadowed(jar("first", true, component), jar("second", true, module(SECOND, SHARED), component), component);
+    }
+
+    @Test
+    void warnsOnceWhenADirectoryComponentIsShadowed() throws Exception {
+        var component = service(SHARED + ".Shadowed");
+        assertShadowed(compile("first", component), compile("second", module(SECOND, SHARED), component), component);
+    }
+
+    @Test
+    void warnsOnceForAMissingModulePackageWithoutFallingBack() throws Exception {
+        Path foreign = jar("foreign", true, service(FOREIGN + ".ForeignService"));
+        Path own = jar("own", true, module(FIRST, FOREIGN));
+        try (var loader = loader(foreign, own); var context = container(loader, "First"); var logs = new ScanLogs()) {
+            assertThat(loader.getResource(FOREIGN.replace('.', '/'))).isNotNull();
+            scanModule(context, loader, FIRST, FOREIGN);
+
+            logs.assertOneWarning("First", FOREIGN);
+            assertThat(context.getBeanNamesForType(loader.loadClass(FOREIGN + ".ForeignService"))).isEmpty();
+        }
+    }
+
+    private void assertShadowed(Path first, Path second, Source component) throws Exception {
+        try (var loader = loader(first, second); var context = container(loader, "Second"); var logs = new ScanLogs()) {
+            Class<?> selected = loader.loadClass(component.name());
+            assertThat(selected.getProtectionDomain().getCodeSource().getLocation()).isEqualTo(first.toUri().toURL());
+            scanModule(context, loader, SECOND, SHARED);
+
+            logs.assertOneWarning("Second", component.name());
+            assertThat(context.getBeanNamesForType(selected)).isEmpty();
+        }
+    }
+
+    private static void assertStarted(SimpleContainer context, ClassLoader loader) throws Exception {
+        var type = loader.loadClass(SHARED + ".Lifecycle");
+        Object bean = context.getBean(type);
+        assertThat(bean).isNotNull();
+        assertThat(type.getField("started").getBoolean(bean)).isTrue();
+    }
+
+    private static void scanModule(SimpleContainer context, ClassLoader loader, String main, String... packages)
+            throws ClassNotFoundException {
+        context.scanModuleComponents(loader.loadClass(main).asSubclass(UltiToolsPlugin.class), null, packages);
+        context.refresh();
+    }
+
+    private static TestContainer container(ClassLoader loader, String name) {
+        var context = new TestContainer();
+        context.setClassLoader(loader);
+        context.setDisplayName(name);
+        return context;
+    }
+
+    private ModuleClassLoader loader(Path... roots) throws IOException {
+        URL[] urls = new URL[roots.length];
+        for (int index = 0; index < roots.length; index++) {
+            urls[index] = roots[index].toUri().toURL();
+        }
+        return ModuleClassLoader.create(urls, getClass().getClassLoader());
+    }
+
+    private Path jar(String name, boolean includeDirectories, Source... sources) throws IOException {
+        Path classes = compile(name, sources);
+        Path artifact = temp.resolve(name + ".jar");
+        Set<String> directories = new LinkedHashSet<>();
+        try (var output = new JarOutputStream(Files.newOutputStream(artifact))) {
+            for (Source fixture : sources) {
+                String entry = fixture.name().replace('.', '/') + ".class";
+                if (includeDirectories) {
+                    for (int slash = entry.indexOf('/'); slash >= 0; slash = entry.indexOf('/', slash + 1)) {
+                        String directory = entry.substring(0, slash + 1);
+                        if (directories.add(directory)) {
+                            output.putNextEntry(new JarEntry(directory));
+                            output.closeEntry();
+                        }
+                    }
+                }
+                output.putNextEntry(new JarEntry(entry));
+                Files.copy(classes.resolve(entry), output);
+                output.closeEntry();
+            }
+        }
+        return artifact;
+    }
+
+    private Path compile(String name, Source... sources) throws IOException {
+        Path classes = Files.createDirectory(temp.resolve(name));
+        Path sourceRoot = Files.createDirectory(temp.resolve(name + "-src"));
+        List<String> args = new ArrayList<>(List.of("-proc:none", "-classpath", System.getProperty("java.class.path"),
+                "-d", classes.toString()));
+        for (Source fixture : sources) {
+            Path file = sourceRoot.resolve(fixture.name().replace('.', '/') + ".java");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, fixture.text());
+            args.add(file.toString());
+        }
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new))).isZero();
+        return classes;
+    }
+
+    private static Source module(String name, String... packages) {
+        return source(name, "@UltiToolsModule(scanBasePackages = {\"" + String.join("\", \"", packages) + "\"})",
+                "extends com.ultikits.ultitools.abstracts.UltiToolsPlugin", """
+                @Override public boolean registerSelf() { return true; }
+                """);
+    }
+
+    private static Source service(String name) {
+        return source(name, "@Service", "", """
+                public boolean started;
+                @PostConstruct public void start() { started = true; }
+                """);
+    }
+
+    private static Source source(String name, String annotations, String parent, String body) {
+        int separator = name.lastIndexOf('.');
+        return new Source(name, """
+                package %s;
+                import com.ultikits.ultitools.annotations.*;
+                %s public class %s %s { %s }
+                """.formatted(name.substring(0, separator), annotations, name.substring(separator + 1), parent, body));
+    }
+
+    private record Source(String name, String text) {}
+
+    private static final class TestContainer extends SimpleContainer implements AutoCloseable {}
+
+    private static final class ScanLogs extends Handler implements AutoCloseable {
+        private final Logger logger = Logger.getLogger(ComponentScanner.class.getName());
+        private final List<LogRecord> records = new ArrayList<>();
+
+        private ScanLogs() {
+            logger.addHandler(this);
+        }
+
+        private void assertOneWarning(String owner, String name) {
+            assertThat(records).filteredOn(record -> record.getLevel() == Level.WARNING)
+                    .extracting(LogRecord::getMessage).singleElement().asString().contains(owner, name);
+        }
+
+        @Override public void publish(LogRecord record) { records.add(record); }
+        @Override public void flush() {
+            // Records are added directly to the in-memory list, so there is nothing to flush.
+        }
+        @Override public void close() { logger.removeHandler(this); }
+    }
+}

@@ -429,48 +429,74 @@ class ExternalPluginMessagesTest {
 
     private JavaPlugin plugin(String name, Map<String, String> resources, boolean classDirectory) throws Exception {
         Path jar = temporary.resolve(name + ".jar");
-        String classEntry = MAIN.replace('.', '/') + ".class";
-        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar));
-             var mainClass = MessagesProbePlugin.class.getResourceAsStream("/" + classEntry)) {
-            output.putNextEntry(new JarEntry(classEntry));
-            mainClass.transferTo(output);
-            output.closeEntry();
+        var classes = List.of(MAIN, MessagesProbePlugin.ProbeConfiguration.class.getName());
+        writeFixtureJar(jar, classes, resources);
+        Path source = classDirectory ? writeFixtureDirectory(classes, resources) : jar;
+        class FixtureLoader extends URLClassLoader {
+            FixtureLoader(URL source) {
+                super(new URL[]{source}, ExternalPluginMessagesTest.class.getClassLoader());
+            }
+
+            @Override
+            protected Class<?> loadClass(String type, boolean resolve) throws ClassNotFoundException {
+                if (!classes.contains(type)) {
+                    return super.loadClass(type, resolve);
+                }
+                synchronized (getClassLoadingLock(type)) {
+                    Class<?> loaded = findLoadedClass(type);
+                    if (loaded == null) {
+                        loaded = findClass(type);
+                    }
+                    if (resolve) {
+                        resolveClass(loaded);
+                    }
+                    return loaded;
+                }
+            }
+        }
+        FixtureLoader loader = new FixtureLoader(source.toUri().toURL());
+        loaders.add(loader);
+        JavaPlugin plugin = new ObjenesisStd().newInstance(loader.loadClass(MAIN).asSubclass(JavaPlugin.class));
+        PluginDescriptionFile description = new PluginDescriptionFile(name, "1.0.0", MAIN);
+        PluginDescriptionFile legacy = resources.containsKey("paper-plugin.yml") ? null : description;
+        plugin.init(mock(Server.class), legacy, temporary.resolve(name).toFile(), jar.toFile(), loader,
+                description, Logger.getAnonymousLogger());
+        return plugin;
+    }
+
+    private static void writeFixtureJar(Path jar, List<String> classes, Map<String, String> resources) throws IOException {
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            for (String type : classes) {
+                String entry = type.replace('.', '/') + ".class";
+                output.putNextEntry(new JarEntry(entry));
+                try (var input = MessagesProbePlugin.class.getResourceAsStream("/" + entry)) {
+                    input.transferTo(output);
+                }
+                output.closeEntry();
+            }
             for (var resource : resources.entrySet()) {
                 output.putNextEntry(new JarEntry(resource.getKey()));
                 output.write(resource.getValue().getBytes(StandardCharsets.UTF_8));
                 output.closeEntry();
             }
         }
-        class FixtureLoader extends URLClassLoader {
-            FixtureLoader(URL source) {
-                super(new URL[]{source}, ExternalPluginMessagesTest.class.getClassLoader());
-            }
+    }
 
-            Class<? extends JavaPlugin> definePlugin() throws ClassNotFoundException {
-                return findClass(MAIN).asSubclass(JavaPlugin.class);
+    private Path writeFixtureDirectory(List<String> classes, Map<String, String> resources) throws IOException {
+        Path source = temporary.resolve("classes");
+        for (String type : classes) {
+            String entry = type.replace('.', '/') + ".class";
+            Path target = source.resolve(entry);
+            Files.createDirectories(target.getParent());
+            try (var input = MessagesProbePlugin.class.getResourceAsStream("/" + entry)) {
+                Files.copy(input, target);
             }
         }
-        Path source = jar;
-        if (classDirectory) {
-            source = temporary.resolve("classes");
-            Path main = source.resolve(classEntry);
-            Files.createDirectories(main.getParent());
-            try (var input = MessagesProbePlugin.class.getResourceAsStream("/" + classEntry)) {
-                Files.copy(input, main);
-            }
-            for (var resource : resources.entrySet()) {
-                Path target = source.resolve(resource.getKey());
-                Files.createDirectories(target.getParent());
-                Files.writeString(target, resource.getValue());
-            }
+        for (var resource : resources.entrySet()) {
+            Path target = source.resolve(resource.getKey());
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, resource.getValue());
         }
-        FixtureLoader loader = new FixtureLoader(source.toUri().toURL());
-        loaders.add(loader);
-        JavaPlugin plugin = new ObjenesisStd().newInstance(loader.definePlugin());
-        PluginDescriptionFile description = new PluginDescriptionFile(name, "1.0.0", MAIN);
-        PluginDescriptionFile legacy = resources.containsKey("paper-plugin.yml") ? null : description;
-        plugin.init(mock(Server.class), legacy, temporary.resolve(name).toFile(), jar.toFile(), loader,
-                description, Logger.getAnonymousLogger());
-        return plugin;
+        return source;
     }
 }

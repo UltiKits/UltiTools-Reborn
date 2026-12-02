@@ -40,13 +40,26 @@ public final class PluginCodeSource {
      */
     public static @Nullable PluginCodeSource resolve(Class<?> runtimeClass) {
         Path path = localPath(CodeSourceLocations.findOnSuperclassChain(runtimeClass));
-        if (path == null) {
-            return null;
-        }
+        return path == null ? null : fromPath(path);
+    }
+
+    /** Resolves an explicit local scan root, without consulting a class loader. */
+    public static @Nullable PluginCodeSource fromPath(Path root) {
+        Path path = root.toAbsolutePath().normalize();
         if (Files.isDirectory(path)) {
             return new PluginCodeSource(path, true);
         }
         return Files.isRegularFile(path) ? new PluginCodeSource(path, false) : null;
+    }
+
+    /** @return the normalized location of this source */
+    public Path path() {
+        return path;
+    }
+
+    /** @return whether this source is a compiled class directory rather than a JAR */
+    public boolean isDirectory() {
+        return directory;
     }
 
     /**

@@ -34,7 +34,6 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
@@ -95,6 +94,7 @@ public class SimpleContainer {
     private final Set<Object> assembledConfigurations = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     // Test-owned objects remain visible to dependency lookup, never to managed lifecycle work.
     private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+    private List<PluginCodeSource> testModuleScanSources = List.of();
     private SimpleContainer parent;
     private ClassLoader classLoader;
     private volatile boolean isStarted;
@@ -1745,27 +1745,49 @@ public class SimpleContainer {
      */
     public void scanModuleComponents(Class<? extends UltiToolsPlugin> module, @Nullable BootstrapResult testBoot,
                                      String... basePackages) {
+        scanModuleComponentsFromSource(module, testBoot, PluginCodeSource.resolve(module), basePackages);
+    }
+
+    /** Scans the same resolved code source as module entity discovery. */
+    @ApiStatus.Internal
+    public void scanModuleComponentsFromSource(Class<? extends UltiToolsPlugin> module, @Nullable BootstrapResult testBoot,
+            @Nullable PluginCodeSource source, String... basePackages) {
         var replacements = testBoot == null ? Map.<Class<?>, Object>of() : testBoot.testBeanReplacements(module);
         if (basePackages.length == 0 && replacements.isEmpty()) {
             return;
         }
         var plan = replacements.isEmpty() ? null : new TestBeanReplacements(this, module.getName(), replacements);
-        scanFromCodeSource(new ComponentScanner(this, plan), module, basePackages);
+        var sources = new ArrayList<PluginCodeSource>();
+        if (source != null) {
+            sources.add(source);
+            if (testBoot != null && source.isDirectory()) {
+                testBoot.testModuleCodeSources(module).stream()
+                        .filter(extra -> !extra.path().equals(source.path())).forEach(sources::add);
+            }
+        }
+        var scanSources = List.copyOf(sources);
+        testModuleScanSources = scanSources.size() > 1 ? scanSources : List.of();
+        new ComponentScanner(this, plan).scanSources(scanSources, module.getClassLoader(),
+                scanOwnerName(module.getName()), basePackages);
     }
 
     /** Scans the external plugin's package using the class that supplies its code location, if any. */
     @ApiStatus.Internal
     public void scanExternalComponents(@Nullable Class<?> sourceClass, String basePackage) {
-        scanFromCodeSource(new ComponentScanner(this), sourceClass, basePackage);
+        var source = sourceClass == null ? null : PluginCodeSource.resolve(sourceClass);
+        var owner = sourceClass == null ? getClassLoader() : sourceClass.getClassLoader();
+        scanExternalComponentsFromSource(source, owner, basePackage);
     }
 
-    private void scanFromCodeSource(ComponentScanner scanner, @Nullable Class<?> sourceClass, String... basePackages) {
-        var directory = sourceClass == null ? null : CodeSourceLocations.directoryOf(sourceClass);
-        if (directory == null) {
-            scanner.scanPackages(basePackages);
-        } else {
-            scanner.scanClassDirectory(directory, sourceClass.getClassLoader(), basePackages);
-        }
+    /** Scans the same resolved code source as external plugin entity discovery. */
+    @ApiStatus.Internal
+    public void scanExternalComponentsFromSource(@Nullable PluginCodeSource source, ClassLoader owner, String basePackage) {
+        new ComponentScanner(this).scanSources(source == null ? List.of() : List.of(source), owner,
+                scanOwnerName("external plugin"), basePackage);
+    }
+
+    private String scanOwnerName(String fallback) {
+        return displayName == null ? fallback : displayName;
     }
 
     /**
@@ -1779,6 +1801,9 @@ public class SimpleContainer {
      * is additive across {@code value()}, {@code basePackages()} and the packages named by
      * {@code basePackageClasses()} -- in that declaration order, with duplicates collapsed to
      * their first occurrence (GEN-06) -- not a first-match choice among them.
+     * <p>
+     * A configuration class from an in-process test module's declared scan sources can scan all
+     * of those sources. Otherwise, only the configuration class's own code source is scanned.
      *
      * @param configClass configuration class
      */
@@ -1802,8 +1827,13 @@ public class SimpleContainer {
             // Default to the package of the configuration class, exactly as before.
             basePackages.add(configClass.getPackage().getName());
         }
-        ComponentScanner scanner = new ComponentScanner(this);
-        scanner.scanPackages(basePackages.toArray(new String[0]));
+        var sources = testModuleScanSources;
+        if (sources.stream().noneMatch(source -> source.defines(configClass))) {
+            var source = PluginCodeSource.resolve(configClass);
+            sources = source == null ? List.of() : List.of(source);
+        }
+        new ComponentScanner(this).scanSources(sources, configClass.getClassLoader(),
+                scanOwnerName(configClass.getName()), basePackages.toArray(String[]::new));
     }
 
     /**

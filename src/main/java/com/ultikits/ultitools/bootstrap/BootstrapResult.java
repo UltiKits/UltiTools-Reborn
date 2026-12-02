@@ -13,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 
@@ -54,8 +55,9 @@ public final class BootstrapResult {
         this.testBoot = testBoot;
     }
 
-    /** Test-only preparation results and the already validated replacement snapshot. */
-    record TestBootState(List<String> blockers, Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements) {
+    /** Test-only preparation results and validated test configuration. */
+    record TestBootState(List<String> blockers, Map<Class<? extends UltiToolsPlugin>, Map<Class<?>, Object>> replacements,
+                         Map<Class<? extends UltiToolsPlugin>, List<PluginCodeSource>> additionalModuleCodeSources) {
         TestBootState {
             blockers = List.copyOf(blockers);
         }
@@ -71,6 +73,12 @@ public final class BootstrapResult {
     @ApiStatus.Internal
     public Map<Class<?>, Object> testBeanReplacements(Class<? extends UltiToolsPlugin> module) {
         return testBoot == null ? Map.of() : testBoot.replacements().getOrDefault(module, Map.of());
+    }
+
+    /** @return the additional class directories explicitly declared for this module's test boot */
+    @ApiStatus.Internal
+    public List<PluginCodeSource> testModuleCodeSources(Class<? extends UltiToolsPlugin> module) {
+        return testBoot == null ? List.of() : testBoot.additionalModuleCodeSources().getOrDefault(module, List.of());
     }
 
     /** @return whether this handover came from the in-process test boot entry */

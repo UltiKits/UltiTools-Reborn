@@ -13,8 +13,6 @@ import com.ultikits.ultitools.ui.UiService;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -24,7 +22,6 @@ import java.net.URL;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -40,7 +37,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
@@ -99,6 +95,7 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
+import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -1938,79 +1935,43 @@ public class PluginManager {
      * needs a decision on whether an entity scan may also skip classes outside a declared scan
      * root, which plan 17-30 does not make.
      *
-     * @param pluginJar the module's or external plugin's own jar file
+     * @param source the module's or external plugin's own JAR code source
      * @param owner the class loader of the owner of the jar
      * @return every {@code @Table}-annotated class found, never null
      */
-    private Set<Class<?>> scanEntitiesInJar(File pluginJar, ClassLoader owner) {
-        Set<Class<?>> entities = new HashSet<>();
-        if (pluginJar == null || !pluginJar.isFile()) {
-            return entities;
-        }
-        // UltiEconomy#20: read directly from the jar, not from any already-loaded plugin
-        // instance -- scanEntitiesInJar runs during module discovery, the same "no instance yet"
-        // constraint PluginYmlReader.readFromJarFile's own javadoc describes for loadPluginMainClass.
-        List<String> softDepend = PluginYmlReader.readFromJarFile(pluginJar).getSoftDepend();
-        try (JarFile jarFile = new JarFile(pluginJar)) {
-            Enumeration<JarEntry> entryEnumeration = jarFile.entries();
-            Set<String> scannedClasses = new HashSet<>();
-            boolean warnedOverCap = false;
-
-            while (entryEnumeration.hasMoreElements()) {
-                JarEntry entry = entryEnumeration.nextElement();
-                String className = classNameForEntityScan(entry);
-                if (className == null || !scannedClasses.add(className)) {
-                    continue;
-                }
-
-                if (!warnedOverCap && scannedClasses.size() > 1000) {
-                    warnedOverCap = true;
-                    Bukkit.getLogger().log(Level.WARNING,
-                        "[UltiTools-API] Entity scan of " + pluginJar.getName() + " has passed 1000 "
-                            + "classes -- the scan continues to completion (the cap is reported here, "
-                            + "not enforced, so no entity is silently dropped).");
-                }
-
-                resolveEntityClass(className, pluginJar.getName(), softDepend, owner).ifPresent(entities::add);
-            }
-        } catch (IOException | LinkageError | RuntimeException e) {
-            new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
-                    "Failed to scan module JAR '" + pluginJar.getName() + "' for entities: " + Diagnostic.descriptionOf(e))
-                    .log(Bukkit.getLogger(), Level.SEVERE, e);
-        } finally {
-            // D-19: fires after the entity scan loop finishes, whether it completed normally or
-            // the jar itself could not be read -- exactly once per call, naming pluginJar as the
-            // module.
-            ModuleScanDiagnostics.emitSummary(pluginJar.getName());
-        }
-        return entities;
+    private static Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner) {
+        File jar = source.path().toFile();
+        return scanEntities(source, List.of(""), owner, jar.getName(), PluginYmlReader.readFromJarFile(jar).getSoftDepend());
     }
 
-    /** Scans only the roots that will be reported if an unclaimed table is refused. */
-    private Set<Class<?>> scanEntitiesInDirectory(String pluginName, Class<? extends UltiToolsPlugin> entryPoint,
-            DataScope.DirectoryScan scan) {
-        Path directory = scan.root();
+    private static Set<Class<?>> scanEntities(PluginCodeSource source, List<String> scanPackages,
+            ClassLoader owner, String pluginName, List<String> softDepend) {
         Set<Class<?>> entities = new HashSet<>();
-        List<String> softDepend = PluginYmlReader.read(entryPoint).getSoftDepend();
-        ClassLoader owner = entryPoint.getClassLoader();
         try {
             Set<String> scanned = new HashSet<>();
-            for (String basePackage : scan.scanPackages()) {
-                Path subtree = CodeSourceLocations.packageDirectory(directory, basePackage);
-                if (subtree == null || !Files.isDirectory(subtree)) {
-                    continue;
-                }
-                try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
-                    classNames.filter(scanned::add)
-                            .map(name -> resolveEntityClass(name, pluginName, softDepend, owner))
-                            .flatMap(Optional::stream)
-                            .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
-                            .forEach(entities::add);
+            for (String basePackage : scanPackages) {
+                for (String className : source.classNames(basePackage)) {
+                    if (!scanned.add(className)) {
+                        continue;
+                    }
+                    if (!source.isDirectory() && scanned.size() == 1001) {
+                        Bukkit.getLogger().log(Level.WARNING,
+                                "[UltiTools-API] Entity scan of " + pluginName + " has passed 1000 "
+                                    + "classes -- the scan continues to completion (the cap is reported here, "
+                                    + "not enforced, so no entity is silently dropped).");
+                    }
+                    resolveEntityClass(className, pluginName, softDepend, owner, source).ifPresent(entities::add);
                 }
             }
         } catch (IOException | LinkageError | RuntimeException e) {
-            Bukkit.getLogger().log(Level.SEVERE,
-                    "[UltiTools-API] Failed to scan class directory for entities: " + pluginName, e);
+            if (source.isDirectory()) {
+                Bukkit.getLogger().log(Level.SEVERE,
+                        "[UltiTools-API] Failed to scan class directory for entities: " + pluginName, e);
+            } else {
+                new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
+                        "Failed to scan module JAR '" + pluginName + "' for entities: " + Diagnostic.descriptionOf(e))
+                        .log(Bukkit.getLogger(), Level.SEVERE, e);
+            }
         } finally {
             ModuleScanDiagnostics.emitSummary(pluginName);
         }
@@ -2018,27 +1979,8 @@ public class PluginManager {
     }
 
     /**
-     * Converts one {@code JarEntry} from {@link #scanEntitiesInJar} into a dotted class name,
-     * or {@code null} for a package descriptor ({@code package-info.class}), a module descriptor
-     * ({@code module-info.class}), a non-class file, or an entry whose name contains {@code META-INF}.
-     *
-     * @param entry the jar entry under inspection
-     * @return the dotted class name, or null to skip the entry
-     */
-    private static String classNameForEntityScan(JarEntry entry) {
-        if (!CodeSourceLocations.isCandidateClassFile(entry.getName()) || entry.getName().contains("META-INF")) {
-            return null;
-        }
-        return entry
-                .getName()
-                .replace('/', '.')
-                .replace(".class", "");
-    }
-
-    /**
-     * Loads {@code className} and returns it wrapped in an {@code Optional} when it carries
-     * {@code @Table}, for {@link #scanEntitiesInJar}'s per-entry step. Never throws: a class that
-     * cannot be loaded, or is loaded but is not an entity, both resolve to {@code Optional.empty()}.
+     * Loads an entity candidate without initializing it. Only a {@code @Table} class defined by
+     * the source being scanned is eligible for automatic registration.
      *
      * @param className  the dotted class name to load
      * @param moduleName the D-19 diagnostic identifier for the enclosing {@link
@@ -2047,12 +1989,18 @@ public class PluginManager {
      * @param softDepend the scanning module's own declared {@code plugin.yml} {@code softdepend:}
      *                   list (UltiEconomy#20); may be empty, never {@code null}
      * @param owner the loader to use when resolving the class name
+     * @param source the source being scanned
      * @return the loaded class if it is a {@code @Table} entity, otherwise empty
      */
     private static Optional<Class<?>> resolveEntityClass(
-            String className, String moduleName, List<String> softDepend, ClassLoader owner) {
+            String className, String moduleName, List<String> softDepend, ClassLoader owner, PluginCodeSource source) {
         try {
             Class<?> aClass = ClassLoaderUtils.loadClass(className, owner);
+            if (!source.defines(aClass)) {
+                Bukkit.getLogger().fine(() -> "Entity scan of '" + moduleName + "' skipped " + className
+                        + ": it is shadowed by a definition outside " + source.path() + ".");
+                return Optional.empty();
+            }
             if (aClass.isAnnotationPresent(Table.class)) {
                 return Optional.of(aClass);
             }
@@ -2286,17 +2234,30 @@ public class PluginManager {
      *                                that does not live on this plugin's own classpath (02-14)
      */
     EntityDiscovery scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass) {
+        return scanPluginEntities(pluginName, pluginClass, PluginCodeSource.resolve(pluginClass));
+    }
+
+    private EntityDiscovery scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass,
+            @Nullable PluginCodeSource source) {
         Set<Class<?>> entities = new HashSet<>();
         DataScope.DirectoryScan directory = null;
-        File jarFile = resolveOwnJarFile(pluginClass);
-        if (jarFile != null) {
-            entities.addAll(scanEntitiesInJar(jarFile, pluginClass.getClassLoader()));
-        } else {
-            Path root = CodeSourceLocations.directoryOf(pluginClass);
-            if (root != null) {
-                directory = DataScope.DirectoryScan.forModule(root, getPluginScanPackages(pluginClass));
-                entities.addAll(scanEntitiesInDirectory(pluginName, pluginClass, directory));
+        File jarFile = null;
+        ClassLoader owner = pluginClass.getClassLoader();
+        if (source != null && source.isDirectory()) {
+            directory = DataScope.DirectoryScan.forModule(source.path(), getPluginScanPackages(pluginClass));
+            List<String> packages = directory.scanPackages();
+            List<String> softDepend = PluginYmlReader.read(pluginClass).getSoftDepend();
+            entities.addAll(scanEntities(source, packages, owner, pluginName, softDepend));
+            if (testBoot != null) {
+                for (PluginCodeSource extra : testBoot.testModuleCodeSources(pluginClass)) {
+                    if (!extra.path().equals(source.path())) {
+                        entities.addAll(scanEntities(extra, packages, owner, pluginName, softDepend));
+                    }
+                }
             }
+        } else if (source != null) {
+            jarFile = source.path().toFile();
+            entities.addAll(scanEntitiesInJar(source, owner));
         }
         UltiToolsModule module = pluginClass.getAnnotation(UltiToolsModule.class);
         if (module != null) {
@@ -2327,19 +2288,22 @@ public class PluginManager {
      */
     DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner) {
+        return createExternalDataScope(adapter, additionalEntities, owner,
+                PluginCodeSource.resolve(adapter.getJavaPlugin().getClass()));
+    }
+
+    private DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
+            ClassLoader owner, @Nullable PluginCodeSource source) {
         Set<Class<?>> entities = new HashSet<>();
         DataScope.DirectoryScan directory = null;
         Class<?> declaringClass = adapter.getJavaPlugin().getClass();
-        URL source = CodeSourceLocations.findOnSuperclassChain(declaringClass);
-        File jarFile = resolveJarFile(source);
-        if (jarFile != null) {
-            entities.addAll(scanEntitiesInJar(jarFile, owner));
-        } else if (source != null && "file".equals(source.getProtocol())) {
-            Path root = CodeSourceLocations.toFile(source).toPath();
-            if (Files.isDirectory(root)) {
-                directory = DataScope.DirectoryScan.forExternal(root.toAbsolutePath().normalize(), adapter.getScanPackage());
-                entities.addAll(scanExternalEntityDirectory(directory.root(), directory.scanPackages().getFirst(), owner, adapter.getPluginName()));
-            }
+        File jarFile = null;
+        if (source != null && source.isDirectory()) {
+            directory = DataScope.DirectoryScan.forExternal(source.path(), adapter.getScanPackage());
+            entities.addAll(scanExternalEntityDirectory(source, adapter.getScanPackage(), owner, adapter.getPluginName()));
+        } else if (source != null) {
+            jarFile = source.path().toFile();
+            entities.addAll(scanEntitiesInJar(source, owner));
         }
         if (additionalEntities != null) {
             for (Class<?> entity : additionalEntities) {
@@ -2351,23 +2315,9 @@ public class PluginManager {
     }
 
     /** Restricts discovery to the plugin's package even when plugins share one class directory. */
-    static Set<Class<?>> scanExternalEntityDirectory(Path root, String scanPackage, ClassLoader owner, String pluginName) {
-        Set<Class<?>> entities = new HashSet<>();
-        Path directory = root.toAbsolutePath().normalize();
-        Path subtree = CodeSourceLocations.packageDirectory(directory, scanPackage);
-        if (subtree == null || !Files.isDirectory(subtree)) {
-            return entities;
-        }
-        try (var classNames = CodeSourceLocations.classNamesInDirectory(directory, subtree)) {
-            classNames.map(name -> resolveEntityClass(name, pluginName, List.of(), owner)).flatMap(Optional::stream)
-                    .filter(entity -> CodeSourceLocations.isDefinedInDirectory(entity, directory))
-                    .forEach(entities::add);
-        } catch (IOException | RuntimeException failure) {
-            Bukkit.getLogger().log(Level.SEVERE, "Failed to scan entity directory for " + pluginName, failure);
-        } finally {
-            ModuleScanDiagnostics.emitSummary(pluginName);
-        }
-        return entities;
+    static Set<Class<?>> scanExternalEntityDirectory(PluginCodeSource source, String scanPackage, ClassLoader owner,
+            String pluginName) {
+        return scanEntities(source, List.of(scanPackage), owner, pluginName, List.of());
     }
 
     /**
@@ -3389,7 +3339,8 @@ public class PluginManager {
         // move.
         pluginContext.registerType(UltiToolsPlugin.class, plugin);
 
-        EntityDiscovery discovery = scanPluginEntities(plugin.getPluginName(), plugin.getClass());
+        var source = PluginCodeSource.resolve(pluginClass);
+        EntityDiscovery discovery = scanPluginEntities(plugin.getPluginName(), pluginClass, source);
         DataScope scope = DataScope.forPlugin(plugin, discovery.entities(), discovery.directory());
         attachScopeAndWireAop(pluginContext, scope, plugin::setDataScope);
 
@@ -3424,7 +3375,7 @@ public class PluginManager {
             // Trigger component scanning to discover @CmdExecutor, @EventListener, @Service beans
             String[] scanPackages = getPluginScanPackages(pluginClass);
             try {
-                pluginContext.scanModuleComponents(pluginClass, testBoot, scanPackages);
+                pluginContext.scanModuleComponentsFromSource(pluginClass, testBoot, source, scanPackages);
             } catch (InvalidTestBeanReplacement invalid) {
                 // Validation runs before any component is created, but discovery has recorded
                 // condition decisions. The rejected module will not be unloaded later.
@@ -4021,7 +3972,7 @@ public class PluginManager {
 
         JavaPlugin javaPlugin = adapter.getJavaPlugin();
         var runtimeClass = javaPlugin.getClass();
-        var sourceClass = CodeSourceLocations.findLocatedClass(runtimeClass);
+        var source = PluginCodeSource.resolve(runtimeClass);
         // Include the located main class and any author-defined bases, even under a generated subclass.
         for (Class<?> type = runtimeClass; PluginBase.class.isAssignableFrom(type); type = type.getSuperclass()) {
             registerOwnType(context, type, javaPlugin);
@@ -4034,14 +3985,14 @@ public class PluginManager {
         TextEngine.ExternalCatalogue catalogue;
         try {
             context.registerShutdownHook();
-            scope = createExternalDataScope(adapter, additionalEntities, owner);
+            scope = createExternalDataScope(adapter, additionalEntities, owner, source);
             // A refused holder must not acquire a scope or open storage in another plugin's folder.
             registerExternalScope(adapter.getDataFolder(), scope);
             // Refuse namespace conflicts before opening storage; scan-created beans may need their own Messages.
             catalogue = registerExternalMessages(adapter, context, parent);
             attachScopeAndWireAop(context, scope, adapter::setDataScope);
             if (!adapter.getScanPackage().isEmpty()) {
-                context.scanExternalComponents(sourceClass, adapter.getScanPackage());
+                context.scanExternalComponentsFromSource(source, owner, adapter.getScanPackage());
             }
 
             // Data access uses the attached scope; publish global ownership only after a successful scan.
