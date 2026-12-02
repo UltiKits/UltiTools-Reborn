@@ -259,7 +259,8 @@ public class ComponentScanner {
                         // clause - the same union scanDirectory uses below, so the same missing
                         // class behaves identically on both scan modes. D-19 escalates the
                         // diagnostics without overturning D-25/D-26's skip-and-continue: the
-                        // WARNING stays exactly as it was, and this class is also accumulated so
+                        // WARNING is still logged, now as a coded diagnostic with fix and docs lines,
+                        // and this class is also accumulated so
                         // scanPackages' finally block can emit one loud, named summary for the
                         // whole module once its scan finishes.
                         ModuleScanDiagnostics.recordSkippedClass(basePackage, className, e);

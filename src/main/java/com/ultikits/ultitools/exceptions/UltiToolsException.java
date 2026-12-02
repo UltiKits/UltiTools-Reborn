@@ -67,8 +67,10 @@ public abstract class UltiToolsException extends RuntimeException {
     }
 
     /**
-     * Gets the formatted error message including the error code. An already formatted
-     * diagnostic is returned unchanged.
+     * Gets the formatted error message including the error code. A message that is already a
+     * rendered diagnostic for this exception's code (such as one stored by
+     * {@code Diagnostic#asContainerException}) is returned unchanged; any other message gets the
+     * {@code [ULTI-nnnn]} prefix.
      *
      * @return the formatted message
      */

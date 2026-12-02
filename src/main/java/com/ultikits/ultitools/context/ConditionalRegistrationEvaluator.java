@@ -255,8 +255,10 @@ public final class ConditionalRegistrationEvaluator {
                 Diagnostic rendered = Diagnostic.readRendered(e.getMessage());
                 Diagnostic diagnostic = rendered == null ? Diagnostic.fromFailure(ErrorCode.CONFIG_LOAD_FAILED, headline, e)
                         : new Diagnostic(rendered.code(), headline + ": " + rendered.whatHappened());
+                String detail = diagnostic.whatHappened();
+                String separator = detail.endsWith(".") ? " " : ". ";
                 LOGGER.log(Level.WARNING, new Diagnostic(diagnostic.code(),
-                        diagnostic.whatHappened() + " Skipping this class for this reload.").render());
+                        detail + separator + "Skipping this class for this reload.").render());
             }
         }
         return Collections.unmodifiableList(messages);

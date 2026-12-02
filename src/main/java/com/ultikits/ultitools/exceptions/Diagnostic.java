@@ -16,7 +16,9 @@ import java.util.logging.Logger;
 
 /**
  * Formats an occurrence of an error as a description, a repair, and a documentation reference.
- * Exception messages are retained verbatim; repeated guidance is removed only when displayed.
+ * {@link #asContainerException} stores the rendered text as the exception message, and
+ * {@code UltiToolsException#getFormattedMessage} returns such a rendered message unchanged.
+ * Repeated guidance in a nested cause is removed only when displayed.
  *
  * @param code the error code for this occurrence
  * @param whatHappened the caller's description of the failure, including the concrete subjects
@@ -44,6 +46,12 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
                 // Each area's x000 code is its generic fallback, not a more specific diagnosis.
                 if (code != null && code.getCode() % 1000 != 0) {
                     return new Diagnostic(code, whatHappened);
+                }
+            } else if (current.getClass() == IllegalStateException.class) {
+                // Some boundaries must keep a JDK exception type, so they carry the code in the message.
+                Diagnostic rendered = readRendered(messageOf(current));
+                if (rendered != null && rendered.code().getCode() % 1000 != 0) {
+                    return new Diagnostic(rendered.code(), whatHappened);
                 }
             }
         }
