@@ -332,6 +332,10 @@ def check_publication_shape(root, problems):
     check_publication_build([child for child in root if local_name(child) == "build"][0], problems)
 
 
+def child_text(element, name):
+    return next(((child.text or "").strip() for child in element if local_name(child) == name), "")
+
+
 def check_testkit_publication_metadata(root, problems):
     """The raw test kit POM needs Central metadata, not the framework's flattened shape."""
     required = ("name", "description", "url", "licenses/license/name", "developers/developer/name",
@@ -340,6 +344,39 @@ def check_testkit_publication_metadata(root, problems):
         parts = field.split("/")
         if not any((node.text or "").strip() for node in root.findall("/".join("{*}" + part for part in parts))):
             problems.add("pom_central_metadata", "test kit POM needs nonblank " + "/".join(f"<{part}>" for part in parts))
+    # Central serves this POM unchanged, so it must not advertise a development-only repository (#1160). This
+    # is the demo module's release rule, applied anywhere a repository can be declared, profiles included.
+    repositories = [entry for section in root.iter() if local_name(section) in ("repositories", "pluginRepositories")
+                    for entry in section]
+    for repository in repositories:
+        releases = next((child for child in repository if local_name(child) == "releases"), None)
+        if child_text(repository, "id") == "central-snapshots" or "snapshot" in child_text(repository, "url").lower() \
+                or (releases is not None and child_text(releases, "enabled") == "false"):
+            problems.add("pom_snapshot_repository", "a released test kit POM must not declare the snapshot "
+                         "repository %r" % (child_text(repository, "id") or child_text(repository, "url")))
+
+
+# Maven gives an explicit POM value precedence over a -D user property, so a mode written in a POM silently
+# overrides the publishing commands' -DautoPublish=false -DwaitUntil=uploaded (#1165). The caller decides.
+PUBLISHER_MODE_PARAMETERS = ("autoPublish", "waitUntil", "waitForPublishCompletion")
+
+
+def check_publisher_mode(root, problems):
+    """A source POM must leave the Central publisher's publishing mode to the command that uploads."""
+    found = set()
+    for element in root.iter():
+        if local_name(element) == "properties":
+            found.update(local_name(child) for child in element if local_name(child) in PUBLISHER_MODE_PARAMETERS)
+        if local_name(element) != "plugin" or (child_text(element, "groupId"), child_text(element, "artifactId")) \
+                != PUBLICATION_BUILD_PLUGIN:
+            continue
+        for configuration in element.iter():
+            if local_name(configuration) == "configuration":
+                found.update(local_name(child) for child in configuration
+                             if local_name(child) in PUBLISHER_MODE_PARAMETERS)
+    if found:
+        problems.add("publisher_mode_in_pom", "the POM sets %s; the publishing command alone must choose how "
+                     "Central publishes, because a POM value overrides its -D options" % ", ".join(sorted(found)))
 
 
 def inspect_pom(data, version, problems, publication=False, *, testkit_metadata=False):
@@ -628,6 +665,16 @@ def checked_source_pom(checkout, head, problems, pom=FRAMEWORK_POM):
     working = read_regular(Path(checkout) / pom, problems, pom)
     if working is not None and blob != working:
         problems.add("pom_not_source_bytes", "the working %s differs from %s" % (pom, head))
+    if b"<!DOCTYPE" not in blob and b"<!ENTITY" not in blob:
+        try:
+            root = parse_release_xml(blob)
+        except element_tree.ParseError:
+            root = None  # The callers that read the model report the unreadable POM.
+        if root is not None:
+            local = Problems()
+            check_publisher_mode(root, local)
+            for code, detail in local.items:
+                problems.add(code, "%s: %s" % (pom, detail))
     return blob
 
 

@@ -17,9 +17,15 @@ from pathlib import Path
 
 BASE = "https://central.sonatype.com/api/v1/publisher/"
 STATES = {"PENDING", "VALIDATING", "VALIDATED", "PUBLISHING", "PUBLISHED", "FAILED"}
-# The pinned publisher's waitUntil=uploaded acknowledgement. Do not act on an ambiguous ID.
-UPLOAD_ACK = re.compile(r"^\[INFO\] Deployment ([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})"
-                        r" has been uploaded\. To finish publishing visit "
+DEPLOYMENT_ID = r"([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})"
+# The pinned publisher (0.9.0) logs this after every successful upload, whatever autoPublish and waitUntil
+# are, and it is the only line that says how the deployment will be published.
+UPLOADED = re.compile(r"^\[INFO\] Uploaded bundle successfully, deployment name: .*, deploymentId: "
+                      + DEPLOYMENT_ID + r"\. Deployment will (require manual publishing|publish automatically)\s*$",
+                      re.MULTILINE)
+MANUAL = "require manual publishing"
+# Its waitUntil=uploaded acknowledgement names the same deployment. Do not act on an ambiguous ID.
+UPLOAD_ACK = re.compile(r"^\[INFO\] Deployment " + DEPLOYMENT_ID + r" has been uploaded\. To finish publishing visit "
                         r"https://central\.sonatype\.com/publishing/deployments\s*$", re.MULTILINE)
 ANSI_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -114,15 +120,26 @@ def finish(portal, args):
     upload_failed = args.upload_failed
     for artifact in args.artifact:
         try:
-            log = (args.logs / f"central-{artifact}.log").read_text(encoding="utf-8", errors="replace")
-            ids = UPLOAD_ACK.findall(ANSI_COLOR.sub("", log))
+            log = ANSI_COLOR.sub("", (args.logs / f"central-{artifact}.log").read_text(encoding="utf-8",
+                                                                                      errors="replace"))
         except OSError:
-            ids = []
+            log = ""
+        uploads = UPLOADED.findall(log)
+        ids = sorted({deployment_id for deployment_id, _ in uploads} | set(UPLOAD_ACK.findall(log)))
         if len(ids) != 1 or ids[0] in deployments.values():
-            error(f"{artifact}: expected one unique Central deployment ID; inspect the upload log and Portal")
+            found = f" (found {', '.join(ids)})" if ids else ""
+            error(f"{artifact}: expected one unique Central deployment ID{found}; inspect the upload log and Portal")
             upload_failed = True
-        else:
-            deployments[artifact] = ids[0]
+            continue
+        deployments[artifact] = ids[0]
+        # Only user-managed deployments may wait for the others; anything else is dropped with them.
+        if not uploads:
+            error(f"{artifact} ({ids[0]}): the upload log does not say how the deployment will be published")
+            upload_failed = True
+        elif any(mode != MANUAL for _, mode in uploads):
+            error(f"{artifact} ({ids[0]}) was uploaded for automatic publishing; every release deployment must "
+                  "require manual publishing")
+            upload_failed = True
 
     validated = wait_for(portal, deployments, "VALIDATED", args.wait_seconds)
     if upload_failed or any(validated.get(artifact) != "VALIDATED" for artifact in deployments):
@@ -130,6 +147,8 @@ def finish(portal, args):
         for artifact, deployment_id in deployments.items():
             # Never try to drop a deployment we have observed publishing or already published.
             if validated.get(artifact) in ("PUBLISHING", "PUBLISHED"):
+                error(f"{artifact} ({deployment_id}) is {validated[artifact]} and cannot be dropped; "
+                      "inspect it in the Portal")
                 continue
             try:
                 portal.request("DELETE", f"deployment/{deployment_id}", 204)
