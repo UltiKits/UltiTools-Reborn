@@ -55,4 +55,28 @@ class RegistrationLedgerTest {
         assertThat(cleanup).containsExactly("remaining");
         assertThat(cause.getSuppressed()).isEmpty();
     }
+
+    @Test
+    void attachesDistinctCleanupFailureEvenWhenItEqualsTheCause() {
+        RegistrationLedger ledger = new RegistrationLedger();
+        var cause = new EqualFailure();
+        var cleanupFailure = new EqualFailure();
+        ledger.push(() -> { throw cleanupFailure; });
+
+        ledger.unwind(cause);
+
+        assertThat(cause.getSuppressed()).singleElement().isSameAs(cleanupFailure);
+    }
+
+    private static final class EqualFailure extends RuntimeException {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof EqualFailure;
+        }
+
+        @Override
+        public int hashCode() {
+            return EqualFailure.class.hashCode();
+        }
+    }
 }

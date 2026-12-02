@@ -16,7 +16,11 @@ final class RegistrationLedger {
         reverseOperations.push(reverseOperation);
     }
 
-    /** Drains the ledger in reverse order, preserving the original failure as the primary cause. */
+    /**
+     * Drains the ledger in reverse order, preserving the original failure as the primary cause.
+     * If an operation rethrows that failure, {@link Throwable#addSuppressed(Throwable)} rejects
+     * the self-suppression and the ledger continues unwinding.
+     */
     void unwind(Throwable cause) {
         Objects.requireNonNull(cause);
         Runnable operation;
@@ -24,8 +28,9 @@ final class RegistrationLedger {
             try {
                 operation.run();
             } catch (Throwable cleanupFailure) {
-                if (cleanupFailure != cause) {
+                try {
                     cause.addSuppressed(cleanupFailure);
+                } catch (IllegalArgumentException ignored) {
                 }
             }
         }
