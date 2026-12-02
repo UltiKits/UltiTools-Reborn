@@ -270,7 +270,9 @@ class PluginOwnSourceScanTest {
         }
 
         @Override public void publish(LogRecord record) { records.add(record); }
-        @Override public void flush() {}
+        @Override public void flush() {
+            // Records are added directly to the in-memory list, so there is nothing to flush.
+        }
         @Override public void close() { logger.removeHandler(this); }
     }
 }

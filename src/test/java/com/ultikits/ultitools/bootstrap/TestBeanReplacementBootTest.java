@@ -211,6 +211,26 @@ class TestBeanReplacementBootTest {
                 .hasMessageContainingAll(AssemblyModule.class.getName(), "must not be null");
     }
 
+    @Test
+    void additionalCodeRootThatIsNotADirectoryIsRefusedBeforeBoot() throws IOException {
+        var source = validationSource();
+        Path file = Files.createFile(root.resolve("additional.jar"));
+        assertThatThrownBy(() -> UltiToolsBootstrap.prepareWithoutPaperContext(root.resolve("plugins/UltiTools").toFile(),
+                Logger.getAnonymousLogger(), List.of(source), Map.of(), Map.of(AssemblyModule.class, List.of(file))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Additional test code root for " + AssemblyModule.class.getName()
+                        + " is not a directory: " + file.toAbsolutePath().normalize());
+    }
+
+    @Test
+    void additionalCodeRootForAnUnsuppliedModuleIsRefusedBeforeBoot() {
+        var source = validationSource();
+        assertThatThrownBy(() -> UltiToolsBootstrap.prepareWithoutPaperContext(root.resolve("plugins/UltiTools").toFile(),
+                Logger.getAnonymousLogger(), List.of(source), Map.of(), Map.of(AssemblySibling.class, List.of(root))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("No class-path module " + AssemblySibling.class.getName() + " was supplied for this test boot");
+    }
+
     private ModuleSource validationSource() {
         var descriptor = mock(PluginYmlReader.PluginYmlInfo.class);
         when(descriptor.getMain()).thenReturn(AssemblyModule.class.getName());

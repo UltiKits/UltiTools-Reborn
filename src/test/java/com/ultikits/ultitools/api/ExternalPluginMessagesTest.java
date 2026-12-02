@@ -430,21 +430,8 @@ class ExternalPluginMessagesTest {
     private JavaPlugin plugin(String name, Map<String, String> resources, boolean classDirectory) throws Exception {
         Path jar = temporary.resolve(name + ".jar");
         var classes = List.of(MAIN, MessagesProbePlugin.ProbeConfiguration.class.getName());
-        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
-            for (String type : classes) {
-                String entry = type.replace('.', '/') + ".class";
-                output.putNextEntry(new JarEntry(entry));
-                try (var input = MessagesProbePlugin.class.getResourceAsStream("/" + entry)) {
-                    input.transferTo(output);
-                }
-                output.closeEntry();
-            }
-            for (var resource : resources.entrySet()) {
-                output.putNextEntry(new JarEntry(resource.getKey()));
-                output.write(resource.getValue().getBytes(StandardCharsets.UTF_8));
-                output.closeEntry();
-            }
-        }
+        writeFixtureJar(jar, classes, resources);
+        Path source = classDirectory ? writeFixtureDirectory(classes, resources) : jar;
         class FixtureLoader extends URLClassLoader {
             FixtureLoader(URL source) {
                 super(new URL[]{source}, ExternalPluginMessagesTest.class.getClassLoader());
@@ -467,23 +454,6 @@ class ExternalPluginMessagesTest {
                 }
             }
         }
-        Path source = jar;
-        if (classDirectory) {
-            source = temporary.resolve("classes");
-            for (String type : classes) {
-                String entry = type.replace('.', '/') + ".class";
-                Path target = source.resolve(entry);
-                Files.createDirectories(target.getParent());
-                try (var input = MessagesProbePlugin.class.getResourceAsStream("/" + entry)) {
-                    Files.copy(input, target);
-                }
-            }
-            for (var resource : resources.entrySet()) {
-                Path target = source.resolve(resource.getKey());
-                Files.createDirectories(target.getParent());
-                Files.writeString(target, resource.getValue());
-            }
-        }
         FixtureLoader loader = new FixtureLoader(source.toUri().toURL());
         loaders.add(loader);
         JavaPlugin plugin = new ObjenesisStd().newInstance(loader.loadClass(MAIN).asSubclass(JavaPlugin.class));
@@ -492,5 +462,41 @@ class ExternalPluginMessagesTest {
         plugin.init(mock(Server.class), legacy, temporary.resolve(name).toFile(), jar.toFile(), loader,
                 description, Logger.getAnonymousLogger());
         return plugin;
+    }
+
+    private static void writeFixtureJar(Path jar, List<String> classes, Map<String, String> resources) throws IOException {
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
+            for (String type : classes) {
+                String entry = type.replace('.', '/') + ".class";
+                output.putNextEntry(new JarEntry(entry));
+                try (var input = MessagesProbePlugin.class.getResourceAsStream("/" + entry)) {
+                    input.transferTo(output);
+                }
+                output.closeEntry();
+            }
+            for (var resource : resources.entrySet()) {
+                output.putNextEntry(new JarEntry(resource.getKey()));
+                output.write(resource.getValue().getBytes(StandardCharsets.UTF_8));
+                output.closeEntry();
+            }
+        }
+    }
+
+    private Path writeFixtureDirectory(List<String> classes, Map<String, String> resources) throws IOException {
+        Path source = temporary.resolve("classes");
+        for (String type : classes) {
+            String entry = type.replace('.', '/') + ".class";
+            Path target = source.resolve(entry);
+            Files.createDirectories(target.getParent());
+            try (var input = MessagesProbePlugin.class.getResourceAsStream("/" + entry)) {
+                Files.copy(input, target);
+            }
+        }
+        for (var resource : resources.entrySet()) {
+            Path target = source.resolve(resource.getKey());
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, resource.getValue());
+        }
+        return source;
     }
 }
