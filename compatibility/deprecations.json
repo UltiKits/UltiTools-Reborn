@@ -8,5 +8,14 @@
     "forRemoval": false,
     "replacement": "as of 6.3.0 this writes nothing; persist changes with AbstractConfigEntity#save() or AbstractConfigEntity#saveOperatorChange(String...) when they are made",
     "status": "DEPRECATED"
+  },
+  {
+    "key": "com.ultikits.ultitools.utils.PackageScanUtils",
+    "className": "com.ultikits.ultitools.utils.PackageScanUtils",
+    "kind": "CLASS",
+    "since": "7.2.0",
+    "forRemoval": false,
+    "replacement": "No public replacement. The framework discovers configuration from the module's own JAR automatically.",
+    "status": "DEPRECATED"
   }
 ]

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -32,7 +33,6 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ConfigManager;
-import com.ultikits.ultitools.utils.PackageScanUtils;
 import com.ultikits.ultitools.utils.TestHelper;
 
 class ConverterDiscoveryTest {
@@ -67,7 +67,7 @@ class ConverterDiscoveryTest {
 
     @Test
     void allPackagesConvertersExistBeforeFirstEntityConstructor() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(ValidConverter.class, GoodConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(ValidConverter.class, GoodConfig.class)) {
             ConfigManager manager = new ConfigManager();
             manager.registerAll(plugin, new String[]{FIRST, SECOND}, getClass().getClassLoader());
             assertThat(constructed).isTrue();
@@ -80,7 +80,7 @@ class ConverterDiscoveryTest {
 
     @Test
     void missingTypeRefusesBeforeConstructorOrFileCreation() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, BadConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, BadConfig.class)) {
             var failure = org.junit.jupiter.api.Assertions.assertThrowsExactly(ConfigurationException.class, () -> new ConfigManager().registerAll(plugin,
                     new String[]{FIRST, SECOND}, getClass().getClassLoader()));
             assertDiagnostic(ErrorCode.CONFIG_CONVERTER_MISSING, failure);
@@ -95,7 +95,7 @@ class ConverterDiscoveryTest {
 
     @Test
     void converterRequiresPublicNoArgumentConstructorAndPreparationIsAtomic() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(PrivateConverter.class, null)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(PrivateConverter.class, null)) {
             var failure = org.junit.jupiter.api.Assertions.assertThrowsExactly(ConfigurationException.class, () -> ConverterRegistry.prepareModule(plugin,
                     new String[]{FIRST, SECOND}, getClass().getClassLoader()));
             assertDiagnostic(ErrorCode.CONFIG_CONVERTER_DECLARATION_INVALID, failure);
@@ -108,7 +108,7 @@ class ConverterDiscoveryTest {
 
     @Test
     void annotatedClassMustImplementConverterInterface() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(NotAConverter.class, null)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(NotAConverter.class, null)) {
             var failure = org.junit.jupiter.api.Assertions.assertThrowsExactly(ConfigurationException.class,
                     () -> ConverterRegistry.prepareModule(plugin, new String[]{SECOND}, getClass().getClassLoader()));
             assertDiagnostic(ErrorCode.CONFIG_CONVERTER_DECLARATION_INVALID, failure);
@@ -133,8 +133,8 @@ class ConverterDiscoveryTest {
 
     @Test
     void duplicateExactTypeFailsNamingBothClassesWithoutPublishingRegistry() {
-        try (MockedStatic<PackageScanUtils> scanner = mockStatic(PackageScanUtils.class)) {
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(any(), anyString(), any()))
+        try (MockedStatic<ConfigSourceScan> scanner = mockStatic(ConfigSourceScan.class)) {
+            scanner.when(() -> ConfigSourceScan.scanAnnotatedClasses(any(), anyString(), any(), any()))
                     .thenAnswer(call -> call.getArgument(0) == ConfigConverterFor.class
                             ? new HashSet<>(java.util.Arrays.asList(ValidConverter.class, DuplicateConverter.class))
                             : Collections.emptySet());
@@ -151,7 +151,7 @@ class ConverterDiscoveryTest {
     @Test
     void directRegistrationChecksBeforeInit() throws Exception {
         BadConfig config = new BadConfig("config/bad.yml");
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, null)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, null)) {
             assertThatThrownBy(() -> new ConfigManager().register(plugin, config))
                     .isInstanceOf(ConfigurationException.class)
                     .hasMessageContaining(Value.class.getName());
@@ -161,7 +161,7 @@ class ConverterDiscoveryTest {
 
     @Test
     void connectorConstructorChecksTypesBeforeLanguageOrResourceExtraction() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, BadConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, BadConfig.class)) {
             assertThatThrownBy(() -> new Connector(directory.toString()))
                     .isInstanceOf(ConfigurationException.class)
                     .hasMessageContaining(Value.class.getName());
@@ -172,8 +172,8 @@ class ConverterDiscoveryTest {
 
     @Test
     void disabledAutoRegistrationIgnoresUnusedEntitiesButDiscoversConverters() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(ValidConverter.class, BadConfig.class)) {
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(any(), anyString(), any()))
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(ValidConverter.class, BadConfig.class)) {
+            scanner.when(() -> ConfigSourceScan.scanAnnotatedClasses(any(), anyString(), any(), any()))
                     .thenAnswer(call -> call.getArgument(0) == ConfigConverterFor.class
                             ? Collections.singleton(ValidConverter.class) : Collections.singleton(BadConfig.class));
             ManualConnector connector = new ManualConnector(directory.toString());
@@ -185,7 +185,7 @@ class ConverterDiscoveryTest {
 
     @Test
     void absentAutoAnnotationIgnoresUnusedEntitiesAtOriginalManualCallPoint() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, BadConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, BadConfig.class)) {
             assertThatCode(() -> new UnannotatedConnector(directory.toString())).doesNotThrowAnyException();
             assertThat(constructed).isFalse();
             assertThat(manualCalls).isEqualTo(1);
@@ -194,9 +194,9 @@ class ConverterDiscoveryTest {
 
     @Test
     void cachedDiscoveryDoesNotBypassExplicitManualWholeBatchValidation() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, null)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, null)) {
             ConverterRegistry.prepareModule(plugin, new String[]{FIRST, SECOND}, getClass().getClassLoader());
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(any(), anyString(), any()))
+            scanner.when(() -> ConfigSourceScan.scanAnnotatedClasses(any(), anyString(), any(), any()))
                     .thenAnswer(call -> call.getArgument(0) != ConfigEntity.class ? Collections.emptySet()
                             : FIRST.equals(call.getArgument(1)) ? Collections.singleton(PlainConfig.class)
                             : Collections.singleton(BadConfig.class));
@@ -211,7 +211,7 @@ class ConverterDiscoveryTest {
     @Test
     void directRegistrationValidatesOnlyActualEntityNotUnusedScanClasses() throws Exception {
         PlainConfig selected = new PlainConfig("config/plain.yml");
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, BadConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, BadConfig.class)) {
             ConfigManager manager = new ConfigManager();
             manager.register(plugin, selected);
             assertThat(manager.getAllConfigEntities(plugin)).containsEntry("config/plain.yml", selected);
@@ -220,7 +220,7 @@ class ConverterDiscoveryTest {
 
     @Test
     void emptyConfigAnnotationIsStillIgnoredWithoutValidatingItsFields() {
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, EmptyConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, EmptyConfig.class)) {
             ConfigManager manager = new ConfigManager();
             assertThatCode(() -> manager.registerAll(plugin, FIRST, getClass().getClassLoader()))
                     .doesNotThrowAnyException();
@@ -232,14 +232,14 @@ class ConverterDiscoveryTest {
     @Test
     void repeatedRegistrationScansEachSelectedPackageOnlyOnce() {
         ClassLoader loader = getClass().getClassLoader();
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, PlainConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, PlainConfig.class)) {
             ConfigManager manager = new ConfigManager();
             manager.registerAll(plugin, new String[]{FIRST, SECOND}, loader);
             manager.registerAll(plugin, new String[]{FIRST, SECOND}, loader);
             assertThat(manager.getAllConfigEntities(plugin)).containsKey("config/plain.yml");
-            scanner.verify(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, loader),
+            scanner.verify(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(loader), any()),
                     org.mockito.Mockito.times(1));
-            scanner.verify(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, SECOND, loader),
+            scanner.verify(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(SECOND), eq(loader), any()),
                     org.mockito.Mockito.times(1));
         }
     }
@@ -247,7 +247,7 @@ class ConverterDiscoveryTest {
     @Test
     void cachedSelectionsAreDefensiveAndSurviveConverterPackageExpansion() {
         ClassLoader loader = getClass().getClassLoader();
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, PlainConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, PlainConfig.class)) {
             Set<Class<?>> selected = ConverterRegistry.prepareSelectedConfigs(plugin, new String[]{FIRST}, loader);
             selected.clear();
             ConverterRegistry.prepareModule(plugin, new String[]{FIRST, SECOND}, loader);
@@ -255,9 +255,9 @@ class ConverterDiscoveryTest {
                     .containsExactly(PlainConfig.class);
             assertThat(ConverterRegistry.prepareSelectedConfigs(plugin, new String[]{SECOND}, loader)).isEmpty();
             assertThat(ConverterRegistry.prepareSelectedConfigs(plugin, new String[]{SECOND}, loader)).isEmpty();
-            scanner.verify(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, loader),
+            scanner.verify(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(loader), any()),
                     org.mockito.Mockito.times(1));
-            scanner.verify(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, SECOND, loader),
+            scanner.verify(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(SECOND), eq(loader), any()),
                     org.mockito.Mockito.times(1));
         }
     }
@@ -265,13 +265,13 @@ class ConverterDiscoveryTest {
     @Test
     void cachedInvalidEntityStillRefusesEverySelectedBatch() {
         ClassLoader loader = getClass().getClassLoader();
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, BadConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, BadConfig.class)) {
             for (int attempt = 0; attempt < 2; attempt++) {
                 assertThatThrownBy(() -> ConverterRegistry.prepareSelectedConfigs(plugin, new String[]{FIRST}, loader))
                         .isInstanceOf(ConfigurationException.class).hasMessageContaining(Value.class.getName());
             }
             assertThat(constructed).isFalse();
-            scanner.verify(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, loader),
+            scanner.verify(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(loader), any()),
                     org.mockito.Mockito.times(1));
         }
     }
@@ -279,13 +279,13 @@ class ConverterDiscoveryTest {
     @Test
     void cachedEntityIsRevalidatedAgainstExpandedConverterRegistry() {
         ClassLoader loader = getClass().getClassLoader();
-        try (MockedStatic<PackageScanUtils> scanner = scanner(ValidConverter.class, BadConfig.class)) {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(ValidConverter.class, BadConfig.class)) {
             assertThatThrownBy(() -> ConverterRegistry.prepareSelectedConfigs(plugin, new String[]{FIRST}, loader))
                     .isInstanceOf(ConfigurationException.class).hasMessageContaining(Value.class.getName());
             ConverterRegistry.prepareModule(plugin, new String[]{FIRST, SECOND}, loader);
             assertThat(ConverterRegistry.prepareSelectedConfigs(plugin, new String[]{FIRST}, loader))
                     .containsExactly(BadConfig.class);
-            scanner.verify(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, loader),
+            scanner.verify(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(loader), any()),
                     org.mockito.Mockito.times(1));
         }
     }
@@ -296,10 +296,10 @@ class ConverterDiscoveryTest {
         ClassLoader secondLoader = new ClassLoader(firstLoader) { };
         UltiToolsPlugin other = mock(UltiToolsPlugin.class);
         org.mockito.Mockito.when(other.getPluginName()).thenReturn("OtherModule");
-        try (MockedStatic<PackageScanUtils> scanner = mockStatic(PackageScanUtils.class)) {
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, firstLoader))
+        try (MockedStatic<ConfigSourceScan> scanner = mockStatic(ConfigSourceScan.class)) {
+            scanner.when(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(firstLoader), any()))
                     .thenReturn(Collections.singleton(PlainConfig.class));
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, secondLoader))
+            scanner.when(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(secondLoader), any()))
                     .thenReturn(Collections.singleton(GoodConfig.class));
             assertThat(ConverterRegistry.prepareSelectedConfigs(plugin, new String[]{FIRST}, firstLoader))
                     .containsExactly(PlainConfig.class);
@@ -307,9 +307,9 @@ class ConverterDiscoveryTest {
                     .containsExactly(GoodConfig.class);
             assertThat(ConverterRegistry.prepareSelectedConfigs(other, new String[]{FIRST}, firstLoader))
                     .containsExactly(PlainConfig.class);
-            scanner.verify(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, firstLoader),
+            scanner.verify(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(firstLoader), any()),
                     org.mockito.Mockito.times(2));
-            scanner.verify(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, secondLoader),
+            scanner.verify(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(secondLoader), any()),
                     org.mockito.Mockito.times(1));
         }
     }
@@ -317,8 +317,8 @@ class ConverterDiscoveryTest {
     @Test
     void failedSelectedScanCanBeRetried() {
         ClassLoader loader = getClass().getClassLoader();
-        try (MockedStatic<PackageScanUtils> scanner = scanner(null, PlainConfig.class)) {
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, FIRST, loader))
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(null, PlainConfig.class)) {
+            scanner.when(() -> ConfigSourceScan.scanAnnotatedClasses(eq(ConfigEntity.class), eq(FIRST), eq(loader), any()))
                     .thenThrow(new IllegalStateException("scan failed"))
                     .thenReturn(Collections.singleton(PlainConfig.class));
             assertThatThrownBy(() -> ConverterRegistry.prepareSelectedConfigs(plugin, new String[]{FIRST}, loader))
@@ -328,9 +328,9 @@ class ConverterDiscoveryTest {
         }
     }
 
-    private MockedStatic<PackageScanUtils> scanner(Class<?> converter, Class<?> entity) {
-        MockedStatic<PackageScanUtils> scanner = mockStatic(PackageScanUtils.class);
-        scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(any(), anyString(), any()))
+    private MockedStatic<ConfigSourceScan> scanner(Class<?> converter, Class<?> entity) {
+        MockedStatic<ConfigSourceScan> scanner = mockStatic(ConfigSourceScan.class);
+        scanner.when(() -> ConfigSourceScan.scanAnnotatedClasses(any(), anyString(), any(), any()))
                 .thenAnswer(call -> {
                     Class<? extends Annotation> annotation = call.getArgument(0);
                     String scannedPackage = call.getArgument(1);

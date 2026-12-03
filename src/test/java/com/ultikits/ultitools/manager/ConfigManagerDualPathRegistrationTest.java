@@ -63,7 +63,7 @@ class ConfigManagerDualPathRegistrationTest {
         Files.write(resourceFolder.resolve(CONFIG_PATH),
                 "threshold: 42".getBytes(StandardCharsets.UTF_8));
 
-        plugin = mock(UltiToolsPlugin.class);
+        plugin = mock(ConfigScanTestModule.class);
         lenient().when(plugin.getPluginName()).thenReturn("DualPathModule");
         lenient().when(plugin.getResourceFolderPath()).thenReturn(resourceFolder.toString());
         // getConfigFolder()/getConfigFile(String) are package-protected in

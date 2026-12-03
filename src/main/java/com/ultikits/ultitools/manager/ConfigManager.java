@@ -13,6 +13,7 @@ import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import java.io.File;
@@ -240,25 +241,27 @@ public class ConfigManager {
     }
 
     /**
-     * Register all config entities in the specified package.
+     * Register the config entities in the specified package found in the module's own code source.
      *
      * @param plugin      UltiTools module
      * @param packageName Package name
-     * @param classLoader Class loader
+     * @param classLoader Class loader for resolving candidates, not a source of scan roots
      */
     public void registerAll(UltiToolsPlugin plugin, String packageName, ClassLoader classLoader) {
         if (!permitsConfigThread(plugin, "registerAll")) { return; }
         beginBatch(plugin);
         boolean accepted = false;
         try { registerAllImmediate(plugin, packageName, classLoader); accepted = true; }
-        finally { endBatch(accepted); }
+        finally {
+            endBatch(accepted);
+            ModuleScanDiagnostics.emitSummary(plugin.getPluginName());
+        }
     }
 
     private void registerAllImmediate(UltiToolsPlugin plugin, String packageName, ClassLoader classLoader) {
         Set<Class<?>> classes = ConverterRegistry.prepareSelectedConfigs(
                 plugin, new String[]{packageName}, classLoader);
-        // #358 Part 1: a package can carry more than one @ConfigEntity class, and
-        // PackageScanUtils.scanAnnotatedClasses returns them in an unspecified (HashSet) order.
+        // #358 Part 1: a package can carry more than one @ConfigEntity class in unspecified scan order.
         // A validation refusal on any one of them must not leave a sibling that already
         // registered successfully stranded in pluginConfigMap for a module that is about to be
         // refused as a whole - snapshot what this plugin held before this scan and roll back to
@@ -269,12 +272,10 @@ public class ConfigManager {
             try {
                 AbstractConfigEntity configEntity;
                 try {
-                    configEntity =
-                            (AbstractConfigEntity) clazz.getDeclaredConstructor(String.class).newInstance(path);
-                } catch (NoSuchMethodException e) {
-                    // Try no-arg constructor (class may hardcode path via super() call)
-                    configEntity =
-                            (AbstractConfigEntity) clazz.getDeclaredConstructor().newInstance();
+                    configEntity = instantiateScannedConfig(clazz, path);
+                } catch (LinkageError failure) {
+                    ModuleScanDiagnostics.recordSkippedClass(plugin.getPluginName(), clazz.getName(), failure);
+                    continue;
                 }
                 register(plugin, configEntity);
             } catch (InstantiationException |
@@ -309,27 +310,27 @@ public class ConfigManager {
         }
     }
 
+    private static AbstractConfigEntity instantiateScannedConfig(Class<?> configClass, String path)
+            throws InstantiationException, InvocationTargetException, IllegalAccessException, NoSuchMethodException {
+        try {
+            return (AbstractConfigEntity) configClass.getDeclaredConstructor(String.class).newInstance(path);
+        } catch (NoSuchMethodException missingPathConstructor) {
+            return (AbstractConfigEntity) configClass.getDeclaredConstructor().newInstance();
+        }
+    }
+
     /**
-     * Registers every {@code @ConfigEntity} class found across MULTIPLE scan packages for one
-     * plugin, as ONE atomic batch (CR-01, #358 Part 1 gate-1 finding).
+     * Registers {@code @ConfigEntity} classes from the module's own code source across multiple
+     * scan packages as one atomic batch (CR-01, #358 Part 1 gate-1 finding).
      * <p>
-     * {@code UltiToolsPlugin.initConfig()} calls {@link #registerAll(UltiToolsPlugin, String,
-     * ClassLoader)} once per surviving entry of {@code DependencyUtils.getPluginPackages(plugin)}
-     * - and #362's de-duplication only collapses NESTED scan packages, so two unrelated sibling
-     * packages (declared via {@code @ComponentScan(basePackages = {...})} or {@code
-     * @UltiToolsModule(scanBasePackages = {...})}) both survive and are scanned in two SEPARATE
-     * calls. Each single-package call's own snapshot/rollback is correctly scoped to not disturb
-     * a PRIOR call's successful work - which means a refusal on the SECOND package left the
-     * FIRST package's already-committed entries stranded, because neither call's snapshot ever
-     * captured "before this plugin's whole scan", only "before this one call". This overload
-     * snapshots once, before any package in {@code packageNames} is scanned, and rolls back to
-     * that ONE snapshot if any package's scan refuses - so a plugin whose scan packages span more
-     * than one package registers all of them, or none.
+     * A sequence of single-package calls would leave previously committed registrations in place
+     * if a later package failed. This overload rolls back the whole batch, including writes
+     * buffered during initialization, if any package fails.
      *
      * @param plugin       UltiTools module
      * @param packageNames every package name to scan, in the order {@code
      *                     DependencyUtils.getPluginPackages} returns them
-     * @param classLoader  Class loader
+     * @param classLoader  Class loader for resolving candidates, not a source of scan roots
      */
     public void registerAll(UltiToolsPlugin plugin, String[] packageNames, ClassLoader classLoader) {
         if (!permitsConfigThread(plugin, "registerAll")) { return; }

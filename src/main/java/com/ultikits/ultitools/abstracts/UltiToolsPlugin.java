@@ -350,7 +350,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             // registered entries stranded. See ConfigManager#registerAll(UltiToolsPlugin,
             // String[], ClassLoader)'s own javadoc for the full reasoning.
             getConfigManager().registerAll(
-                    this, DependencyUtils.getPluginPackages(this), UltiTools.getJavaPluginClassLoader()
+                    this, DependencyUtils.getPluginPackages(this), getClass().getClassLoader()
             );
             // D-06: diff getAllConfigs() against what package-scan auto-registration actually
             // registered. Runs only on this branch - on the config = false branch below,
@@ -382,8 +382,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * per file inside it, and registers nothing for an empty directory, so the unexpanded path is
      * never a registered key. Such an override entity counts as found when its class is among the
      * config classes package-scan auto-registration selected - the same
-     * {@link ConverterRegistry#prepareSelectedConfigs} selection over the same scan packages and
-     * class loader {@link #initConfig()} hands to {@code ConfigManager#registerAll}. An entity class
+     * {@link ConverterRegistry#prepareSelectedConfigs} selection over the same scan packages in
+     * this module's code source that {@link #initConfig()} uses. An entity class
      * the scan did not select is still refused. This method only reads registrations, the selected
      * classes and whether a path is a directory; it never writes or creates a configuration file.
      *
@@ -411,7 +411,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             if (namesConfigDirectory(path)) {
                 if (selectedByScan == null) {
                     selectedByScan = ConverterRegistry.prepareSelectedConfigs(this,
-                            DependencyUtils.getPluginPackages(this), UltiTools.getJavaPluginClassLoader());
+                            DependencyUtils.getPluginPackages(this), getClass().getClassLoader());
                 }
                 if (selectedByScan.contains(entity.getClass())) {
                     continue;

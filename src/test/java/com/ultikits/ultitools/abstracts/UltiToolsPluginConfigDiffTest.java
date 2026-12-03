@@ -42,7 +42,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
@@ -237,7 +236,7 @@ class UltiToolsPluginConfigDiffTest {
 
         private void verifySelectedWithAutoRegistrationScan(MockedStatic<ConverterRegistry> registry) {
             String[] packages = DependencyUtils.getPluginPackages(plugin);
-            ClassLoader loader = UltiTools.getJavaPluginClassLoader();
+            ClassLoader loader = plugin.getClass().getClassLoader();
             registry.verify(() -> ConverterRegistry.prepareSelectedConfigs(eq(plugin), aryEq(packages), eq(loader)));
         }
 

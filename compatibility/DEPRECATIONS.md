@@ -15,4 +15,5 @@ None.
 | Member | Since | Scheduled removal | Replacement |
 |---|---|---|---|
 | `com.ultikits.ultitools.manager.ConfigManager#saveAll()` | 6.3.0 | - | as of 6.3.0 this writes nothing; persist changes with AbstractConfigEntity#save() or AbstractConfigEntity#saveOperatorChange(String...) when they are made |
+| `com.ultikits.ultitools.utils.PackageScanUtils` | 7.2.0 | - | No public replacement. The framework discovers configuration from the module's own JAR automatically. |
 
