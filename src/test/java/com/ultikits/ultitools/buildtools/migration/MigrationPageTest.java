@@ -46,6 +46,6 @@ class MigrationPageTest {
         assertThat(HEADING_WITH_BLANK_LINES.matcher(page).results().count())
                 .isEqualTo(HEADING.matcher(page).results().count());
         assertThat(page).doesNotContain("<a ", "<!--", "&lt;", "&gt;")
-                .contains("`messages/<locale>.yml`");
+                .contains("`messages/<locale>.yml`", "in module or plugin source");
     }
 }

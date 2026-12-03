@@ -1181,6 +1181,7 @@ publish a catalogue cannot replace an external catalogue either.
 - Modules still use `@EnableAutoRegister` to control command and listener discovery.
   External plugins still auto-register both; `@EnableAutoRegister` on a `JavaPlugin` does not
   change that policy. Per-command and per-listener `manualRegister` flags still work.
+- Operator-facing entity scan summaries now distinguish modules from external plugins.
 
 ### Automatic discovery stays inside the plugin's own code source
 

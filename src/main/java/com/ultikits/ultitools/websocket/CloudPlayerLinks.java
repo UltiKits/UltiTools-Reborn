@@ -36,10 +36,10 @@ import java.util.concurrent.CompletableFuture;
  * {@link LinkCreation#expiresAt()} has passed without any event is the module's to treat as expired.</p>
  *
  * <p><b>Creation failures.</b> {@link Failure#LINK_NOT_PERMITTED} means the gateway refused to issue
- * a link because the server is suspended, the owner disabled player links, or the game identity is
- * banned. {@link Failure#RATE_LIMITED} means the gateway's rate limit was hit and the module may
- * offer a retry. {@link Failure#TIMED_OUT} and {@link Failure#NOT_CONNECTED} mean the request never
- * produced an answer.</p>
+ * a link because the server is suspended, the owner disabled player links, the game identity is
+ * banned, or none of the offered proofs is acceptable for the reported game authentication.
+ * {@link Failure#RATE_LIMITED} means the gateway's rate limit was hit and the module may offer a retry.
+ * {@link Failure#TIMED_OUT} and {@link Failure#NOT_CONNECTED} mean the request never produced an answer.</p>
  *
  * <p><b>Threading.</b> Every call is non-blocking, including {@link #create} from the server's
  * primary thread. The registered {@link LinkEventHandler} is always called on a framework worker
@@ -259,7 +259,10 @@ public final class CloudPlayerLinks {
         NOT_CONNECTED,
         /** The gateway rate-limited the request; a later attempt may succeed. */
         RATE_LIMITED,
-        /** The gateway refuses to issue links: server suspended, links disabled, or identity banned. */
+        /**
+         * The gateway refuses to issue links: server suspended, links disabled, identity banned,
+         * or none of the offered proofs is acceptable for the reported game authentication.
+         */
         LINK_NOT_PERMITTED,
         /** The gateway did not answer within 30 seconds. */
         TIMED_OUT,
