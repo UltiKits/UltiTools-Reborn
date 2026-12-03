@@ -23,6 +23,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * @author wisdomme
@@ -30,6 +31,7 @@ import java.util.logging.Level;
  */
 public class ConfigManager {
 
+    private static final Logger LOGGER = Logger.getLogger(ConfigManager.class.getName());
     private final Map<Object, Map<String, AbstractConfigEntity>> pluginConfigMap = new IdentityHashMap<>();
     private final ThreadLocal<InitializationBatch> initializationBatch = new ThreadLocal<>();
 
@@ -268,12 +270,11 @@ public class ConfigManager {
             try {
                 AbstractConfigEntity configEntity;
                 try {
-                    configEntity =
-                            (AbstractConfigEntity) clazz.getDeclaredConstructor(String.class).newInstance(path);
-                } catch (NoSuchMethodException e) {
-                    // Try no-arg constructor (class may hardcode path via super() call)
-                    configEntity =
-                            (AbstractConfigEntity) clazz.getDeclaredConstructor().newInstance();
+                    configEntity = instantiateScannedConfig(clazz, path);
+                } catch (LinkageError failure) {
+                    LOGGER.log(Level.WARNING, "Module '" + plugin.getPluginName() + "' skipped configuration class "
+                            + clazz.getName() + ": initialization failed.", failure);
+                    continue;
                 }
                 register(plugin, configEntity);
             } catch (InstantiationException |
@@ -305,6 +306,15 @@ public class ConfigManager {
                 rollBackRegisteredEntities(plugin, registeredBeforeThisCall);
                 throw e;
             }
+        }
+    }
+
+    private static AbstractConfigEntity instantiateScannedConfig(Class<?> configClass, String path)
+            throws InstantiationException, InvocationTargetException, IllegalAccessException, NoSuchMethodException {
+        try {
+            return (AbstractConfigEntity) configClass.getDeclaredConstructor(String.class).newInstance(path);
+        } catch (NoSuchMethodException missingPathConstructor) {
+            return (AbstractConfigEntity) configClass.getDeclaredConstructor().newInstance();
         }
     }
 

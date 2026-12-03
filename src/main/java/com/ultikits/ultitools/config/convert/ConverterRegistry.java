@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.bukkit.configuration.serialization.ConfigurationSerializable;
 import org.bukkit.configuration.serialization.ConfigurationSerialization;
@@ -56,6 +58,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  */
 @ApiStatus.Internal
 public final class ConverterRegistry {
+    private static final Logger LOGGER = Logger.getLogger(ConverterRegistry.class.getName());
     private static final Map<Object, Prepared> OWNERS = new MapMaker().weakKeys().makeMap();
     private static final ConverterRegistry FRAMEWORK = createFramework();
     private final ConverterRegistry parent;
@@ -172,7 +175,7 @@ public final class ConverterRegistry {
             }
             List<Class<?>> ordered = new ArrayList<>(converterClasses);
             ordered.sort(java.util.Comparator.comparing(Class::getName));
-            for (Class<?> converterClass : ordered) { candidate.discover(converterClass); }
+            for (Class<?> converterClass : ordered) { candidate.discover(owner, converterClass); }
             candidate.sealed = true;
             OWNERS.put(key, new Prepared(candidate, union,
                     previous == null ? new IdentityHashMap<>() : previous.configClasses));
@@ -210,20 +213,25 @@ public final class ConverterRegistry {
         return selected;
     }
 
-    private void discover(Class<?> converterClass) {
+    private void discover(ConfigOwner owner, Class<?> converterClass) {
         ConfigConverterFor annotation = converterClass.getAnnotation(ConfigConverterFor.class);
         ErrorCode code = ErrorCode.CONFIG_CONVERTER_DECLARATION_INVALID;
         if (!ConfigConverter.class.isAssignableFrom(converterClass)) {
             throw new ConfigurationException(code, new Diagnostic(code,
                     "Config converter " + converterClass.getName() + " must implement ConfigConverter").render());
         }
+        ConfigConverter<?> converter;
         try {
-            ConfigConverter<?> converter = (ConfigConverter<?>) converterClass.getConstructor().newInstance();
-            register(annotation.value(), converter, annotation.exact());
+            converter = (ConfigConverter<?>) converterClass.getConstructor().newInstance();
         } catch (ReflectiveOperationException e) {
             throw new ConfigurationException(code, new Diagnostic(code, "Could not construct config converter "
                     + converterClass.getName() + " using its public no-argument constructor").render(), e);
+        } catch (LinkageError failure) {
+            LOGGER.log(Level.WARNING, "Module '" + owner.name() + "' skipped configuration converter "
+                    + converterClass.getName() + ": initialization failed.", failure);
+            return;
         }
+        register(annotation.value(), converter, annotation.exact());
     }
 
     /**

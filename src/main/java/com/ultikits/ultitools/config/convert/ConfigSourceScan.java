@@ -43,7 +43,7 @@ final class ConfigSourceScan {
             String packageName, ClassLoader loader, PluginCodeSource source, String name) {
         try {
             Class<?> candidate = loader.loadClass(name);
-            if (source.defines(candidate) && Class.forName(name, true, loader).isAnnotationPresent(annotation)) {
+            if (source.defines(candidate) && candidate.isAnnotationPresent(annotation)) {
                 classes.add(candidate);
             }
         } catch (ClassNotFoundException | LinkageError failure) {

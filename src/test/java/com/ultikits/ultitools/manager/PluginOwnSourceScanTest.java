@@ -112,8 +112,23 @@ class PluginOwnSourceScanTest {
                 public BrokenConfig(String path) { super(path); }
                 """);
         Path first = jar("first", true, configModule(FIRST), broken, config("FirstConfig", "first.yml"));
-        try (var loader = loader(first)) {
+        try (var loader = loader(first); var logs = new ScanLogs(ConfigManager.class)) {
             assertModuleConfigs(loader, FIRST, "first.yml", "broken.yml");
+            logs.assertOneWarning("First", SHARED + ".BrokenConfig");
+        }
+    }
+
+    @Test
+    void moduleStillSkipsAConverterWhoseStaticInitializationFails() throws Exception {
+        var broken = converter("BrokenConverter", "java.time.Duration", "parse",
+                "private static final int BROKEN = Integer.parseInt(\"unavailable\");");
+        Path first = jar("first", true, configModule(FIRST), broken,
+                converter("FirstConverter", "java.net.URI", "create"));
+        try (var loader = loader(first); var logs = new ScanLogs(ConverterRegistry.class)) {
+            var module = instantiateConfigModule(loader, new ConfigManager(), FIRST, temp.resolve("first-configs"));
+            assertThat(ConverterRegistry.forModule(module).registeredTypes()).contains(URI.class)
+                    .doesNotContain(Duration.class);
+            logs.assertOneWarning("First", SHARED + ".BrokenConverter");
         }
     }
 
@@ -359,15 +374,20 @@ class PluginOwnSourceScanTest {
     }
 
     private static Source converter(String simple, String type, String factory) {
+        return converter(simple, type, factory, "");
+    }
+
+    private static Source converter(String simple, String type, String factory, String members) {
         return new Source(SHARED + "." + simple, """
                 package %s;
                 import com.ultikits.ultitools.config.convert.*;
                 @ConfigConverterFor(%s.class)
                 public class %s implements ConfigConverter<%s> {
+                    %s
                     public Object toPlain(%s value, ConversionContext context) { return value.toString(); }
                     public %s fromPlain(Object plain, ConversionContext context) { return %s.%s(plain.toString()); }
                 }
-                """.formatted(SHARED, type, simple, type, type, type, type, factory));
+                """.formatted(SHARED, type, simple, type, members, type, type, type, factory));
     }
 
     private static Source service(String name) {
@@ -391,10 +411,15 @@ class PluginOwnSourceScanTest {
     private static final class TestContainer extends SimpleContainer implements AutoCloseable {}
 
     private static final class ScanLogs extends Handler implements AutoCloseable {
-        private final Logger logger = Logger.getLogger(ComponentScanner.class.getName());
+        private final Logger logger;
         private final List<LogRecord> records = new ArrayList<>();
 
         private ScanLogs() {
+            this(ComponentScanner.class);
+        }
+
+        private ScanLogs(Class<?> logSource) {
+            logger = Logger.getLogger(logSource.getName());
             logger.addHandler(this);
         }
 
