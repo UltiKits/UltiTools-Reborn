@@ -7,9 +7,11 @@ import static org.mockito.Mockito.*;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,6 +24,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 import org.bukkit.Bukkit;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -107,7 +110,7 @@ class FrameworkManagerMessagesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
-    void missingRunningCooldownIsReportedAsZero(String code) throws Exception {
+    void missingRunningCooldownIsReportedAsZero(String code, @TempDir Path configDirectory) throws Exception {
         List<String> logs = new ArrayList<>();
         try (var support = new CommandMessageTestSupport(code);
              var scope = FrameworkMessages.overrideForTests(support.messages(), Locale.forLanguageTag(code));
@@ -115,13 +118,14 @@ class FrameworkManagerMessagesTest {
             bukkit.when(Bukkit::getLogger).thenReturn(logger(logs));
             var module = mock(UltiToolsPlugin.class);
             when(module.getPluginName()).thenReturn("Probe");
-            var method = PluginManager.class.getDeclaredMethod("keepRunning", UltiToolsPlugin.class, ReloadReport.class,
+            var owner = ConfigOwner.forModule(module, path -> configDirectory.resolve(path).toFile());
+            var method = PluginManager.class.getDeclaredMethod("keepRunning", ConfigOwner.class, ReloadReport.class,
                     String.class, Integer.class, Map.class, Set.class, String.class,
                     ErrorCode.class);
             method.setAccessible(true);
             var report = new ReloadReport();
             var error = ErrorCode.CONFIG_VALIDATION_FAILED;
-            method.invoke(null, module, report, "fixture.Config#cooldown", null, new HashMap<>(), new HashSet<>(), "detail", error);
+            method.invoke(null, owner, report, "fixture.Config#cooldown", null, new HashMap<>(), new HashSet<>(), "detail", error);
             assertThat(report.getPartialReasons()).containsExactly(code.equals("en")
                     ? "config-bound @CmdCD Config key 'cooldown' was not updated: detail; the running 0s is kept"
                     : "绑定配置的 @CmdCD Config key 'cooldown' 未更新：detail；继续使用运行中的 0 秒");
