@@ -8,6 +8,7 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -166,11 +167,12 @@ class ExternalTypedConfigTest {
 
         assertThat(configs.getAllConfigEntitiesForOwner(owner(adapter))).isNull();
         assertThat(LoggedLines.at(frameworkLogger, Level.WARNING)).anySatisfy(line ->
-                assertThat(line).contains("ULTI-5025", "plugin 'ExternalConfigProbe'", "settings.yml", "seconds"));
+                assertThat(line).contains("ULTI-5025", "plugin 'ExternalConfigProbe'", "settings.yml",
+                        "as the plugin is disconnected: 'seconds'"));
         assertThat(Files.readString(folder.resolve("settings.yml"))).contains("seconds: 5");
         UltiToolsAPI.connect(plugin);
         var attached = ArgumentCaptor.forClass(ExternalPluginAdapter.class);
-        verify(commands, org.mockito.Mockito.times(2)).registerAllExternal(attached.capture());
+        verify(commands, times(2)).registerAllExternal(attached.capture());
         assertThat(settings(attached.getValue())).isNotSameAs(first);
     }
 
@@ -212,14 +214,14 @@ class ExternalTypedConfigTest {
     @Test
     void configurationDiscoveryDoesNotResolveCodeSourceWhileCreatingTheHost() throws Exception {
         loadProbe(List.of());
-        var adapter = new ExternalPluginAdapter(plugin);
         try (var sources = mockStatic(PluginCodeSource.class, CALLS_REAL_METHODS)) {
+            var adapter = new ExternalPluginAdapter(plugin);
             var host = new ExternalHost(manager, adapter, new Class<?>[0]);
             sources.verifyNoInteractions();
             var assembly = new HostAssembly(host, new SimpleContainer());
             assertThat(assembly.attach()).isTrue();
             try {
-                sources.verify(() -> PluginCodeSource.resolve(plugin.getClass()));
+                sources.verify(() -> PluginCodeSource.resolve(plugin.getClass()), times(1));
                 assertThat(configs.getAllConfigEntitiesForOwner(owner(adapter))).containsKey("settings.yml");
             } finally {
                 manager.unregisterExternal(adapter);

@@ -1049,6 +1049,7 @@ publish a catalogue cannot replace an external catalogue either.
   settings from field defaults; it does not copy bundled YAML. Call `saveResource` before
   `connect` if the plugin requires a bundled template. A validation refusal does not write any
   files in the configuration batch; disconnect reports unsaved changes and does not save them.
+  Call `UltiToolsAPI.disconnect(this)` on the server thread; off-thread disconnect does not release configuration entities.
 - `@ConditionalOnConfig` on external plugin components no longer registers by default. It reads
   the named file relative to the plugin's data folder at connect, using the same rules as a module.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.

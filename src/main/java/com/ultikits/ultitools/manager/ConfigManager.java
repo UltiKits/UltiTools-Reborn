@@ -609,6 +609,7 @@ public class ConfigManager {
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // one entity's failure must not stop the others' reports
     private void reportUnsaved(ConfigOwner owner, Map<String, AbstractConfigEntity> configMap) {
+        String lifecycleEnd = owner.key() instanceof UltiToolsPlugin ? "unloaded" : "disconnected";
         for (AbstractConfigEntity config : configMap.values()) {
             try {
                 synchronized (config) {
@@ -626,7 +627,7 @@ public class ConfigManager {
                     UltiTools.getInstance().getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_UNSAVED_CHANGES_DROPPED,
                             "Configuration file '" + file.getAbsolutePath() + "' holds " + owner.kindLabel() + " '" + owner.name()
                                     + "' changes that were never saved; they are not written and are dropped as the"
-                                    + " " + owner.kindLabel() + " is unloaded: " + String.join(", ", keys)).render());
+                                    + " " + owner.kindLabel() + " is " + lifecycleEnd + ": " + String.join(", ", keys)).render());
                 }
             } catch (RuntimeException e) {
                 UltiTools.getInstance().getLogger().log(Level.WARNING,

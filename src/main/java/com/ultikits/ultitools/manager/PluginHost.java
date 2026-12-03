@@ -22,7 +22,6 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.Optional;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
@@ -297,7 +296,7 @@ final class ExternalHost implements PluginHost {
     @Override public File dataFolder() { return adapter.getDataFolder(); }
     @Override public Class<?> sourceType() { return adapter.getJavaPlugin().getClass(); }
     @Override public ClassLoader classLoader() { return adapter.getPluginClassLoader(); }
-    @Override public Object ownerToken() { return adapter; }
+    @Override public ExternalPluginAdapter ownerToken() { return adapter; }
     @Override public String[] scanPackages() { return new String[]{adapter.getScanPackage()}; }
 
     @Override
@@ -335,8 +334,7 @@ final class ExternalHost implements PluginHost {
 
     @Override
     public void beforeScan(SimpleContainer context, PluginCodeSource source, RegistrationLedger lifetime) {
-        var texts = Optional.ofNullable(configTexts);
-        var owner = ConfigOwner.forPlugin(ownerToken(), name(), dataFolder(), () -> texts, () -> source);
+        var owner = ConfigOwner.forExternal(ownerToken(), configTexts, source);
         lifetime.push("clear conditional registration decisions", context.bindConditionalConfigOwner(owner));
         var configs = UltiTools.getInstance().getConfigManager();
         if (configs != null && !adapter.getScanPackage().isEmpty()) {

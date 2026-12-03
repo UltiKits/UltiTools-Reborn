@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.config;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.text.internal.ModuleTexts;
 import org.jetbrains.annotations.ApiStatus;
@@ -45,14 +46,15 @@ public final class ConfigOwner {
 
     /** Builds a view over the host's existing token and configuration directory. Does not attach the host. */
     static ConfigOwner forPlugin(Object token, String name, File folder, Supplier<Optional<ModuleTexts>> texts) {
-        return forPlugin(token, name, folder, texts, () -> null);
+        return new ConfigOwner(token, "plugin", () -> name, () -> folder, texts,
+                path -> new File(folder, path), () -> null);
     }
 
-    /** Adapts an external host without resolving its discovery source during owner construction. */
-    public static ConfigOwner forPlugin(Object token, String name, File folder, Supplier<Optional<ModuleTexts>> texts,
-            Supplier<PluginCodeSource> codeSource) {
-        return new ConfigOwner(token, "plugin", () -> name, () -> folder, texts,
-                path -> new File(folder, path), codeSource);
+    /** Uses the external host's adapter identity and the source already resolved by assembly. */
+    public static ConfigOwner forExternal(ExternalPluginAdapter adapter, @Nullable ModuleTexts texts,
+            @Nullable PluginCodeSource source) {
+        return new ConfigOwner(adapter, "plugin", adapter::getPluginName, adapter::getDataFolder,
+                () -> Optional.ofNullable(texts), path -> new File(adapter.getDataFolder(), path), () -> source);
     }
 
     public Object key() { return key; }
