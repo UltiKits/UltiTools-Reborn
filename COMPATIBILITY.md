@@ -1054,7 +1054,9 @@ publish a catalogue cannot replace an external catalogue either.
 - `@ConditionalOnConfig` on external plugin components no longer registers by default. It reads
   the named file relative to the plugin's data folder at connect, using the same rules as a module.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
-  External config-backed `@Scheduled` and `@CmdCD` are still refused.
+- External plugins can bind `@Scheduled` timings and `@CmdCD` cooldowns to an entry on their own
+  registered configuration entity. Invalid bindings or out-of-range values refuse `connect` without
+  changing configuration files. Only modules must declare a module API level.
 
 ### External plugin reloads
 
@@ -1062,6 +1064,11 @@ publish a catalogue cannot replace an external catalogue either.
   configuration and message overrides. It reports separate counts and names failures without
   stopping the next host. A configuration that fails validation keeps its running values;
   listeners on it are not notified, and that plugin's message overrides are not refreshed in that run.
+- `/ul reload`, `/ul reload <name>` and `UltiToolsAPI.reload(this)` also refresh external plugin
+  bindings. A valid timing change reschedules the task on the plugin's own scheduler; a valid
+  cooldown change applies to new invocations without changing already-running cooldowns. A refused
+  binding value keeps the previous behavior and the reload is reported as partial. Disconnecting
+  retires the scheduler, including any bound tasks.
 - `/ul reload <name>` also accepts a connected external plugin name, ignoring case, and completion
   includes those names. If a module and external plugin share a name, the command still selects the
   module; use the full reload or the plugin's API entry point to reload that external plugin.

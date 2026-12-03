@@ -491,8 +491,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
     
     /**
      * Fails the command closed for a config-bound {@code @CmdCD} this validator never had resolved
-     * -- reachable only when a {@code CooldownValidator} is added after the module loaded, or an
-     * executor is registered outside the module loader. Treating it as "no cooldown" would be a
+     * -- reachable when an executor is registered outside its host's assembly. Treating it as "no cooldown" would be a
      * silent no-op, and throwing would escape typed dispatch as the platform's generic internal
      * error; instead the player gets the same message shape as a failed command, and the cause is
      * logged at SEVERE and sent to the error report collector like any other command failure
@@ -503,8 +502,8 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
         IllegalStateException cause = new IllegalStateException("@CmdCD on "
                 + method.getDeclaringClass().getSimpleName() + "." + method.getName() + " is bound to "
                 + cmdCD.config().getSimpleName() + " key '" + cmdCD.key() + "', but the framework never resolved "
-                + "that binding for this CooldownValidator; bound cooldowns are resolved when an UltiTools module "
-                + "loads, so a validator added later cannot enforce one");
+                + "that binding for this CooldownValidator; bound cooldowns are resolved when the owning module loads "
+                + "or the external plugin connects");
         LOGGER.log(Level.SEVERE, cause.getMessage(), cause);
         reportUnresolvedBinding(context, cause);
         return ValidationResult.failure(Text.of(CommandKeys.EXECUTION_FAILED, Arg.string("error", cause.getMessage())),

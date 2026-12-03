@@ -12,8 +12,8 @@ import java.lang.annotation.Target;
  * <p>
  * The annotated method must be {@code void} and take no parameters.
  * It must be inside a {@code @Service} or other managed bean.
- * {@link com.ultikits.ultitools.manager.TaskManager} runs tasks on the module's own Scheduler;
- * tasks end when the module unloads. It walks the class hierarchy when scanning for
+ * {@link com.ultikits.ultitools.manager.TaskManager} runs tasks on the owning host's scheduler;
+ * tasks end when the module unloads or the external plugin disconnects. It walks the class hierarchy when scanning for
  * {@code @Scheduled} methods, so an annotated method is still found on a ByteBuddy AOP proxy of
  * the declaring bean, and a method declared on a superclass of the bean -- an abstract base
  * service -- is scheduled too (as of 6.3.0, #532; before, only the bean class's own declared
@@ -39,9 +39,9 @@ import java.lang.annotation.Target;
  *
  * <h2>Binding the timing to a config key (6.3.0)</h2>
  * Instead of a literal, {@link #periodKey()} and {@link #delayKey()} can name a
- * {@code @ConfigEntry} path on the module's own config entity, given by {@link #config()}. The
+ * {@code @ConfigEntry} path on the host's own config entity, given by {@link #config()}. The
  * value is read in <b>seconds</b> and multiplied by 20 for ticks, so an operator can tune the
- * interval without a second, hand-written scheduler in the module:
+ * interval without a second, hand-written scheduler:
  * <pre>{@code
  * @Scheduled(config = EconomyConfig.class, periodKey = "interest.interval", delayKey = "interest.interval")
  * public void distributeInterest() { ... }
@@ -49,9 +49,9 @@ import java.lang.annotation.Target;
  * <ul>
  *   <li><b>The default lives only in the config field</b> ({@code private int interestInterval = 1800;}).
  *       Leave the literal it replaces unset: {@code period} with {@code periodKey}, {@code delay}
- *       with {@code delayKey}. Setting both refuses the module at load.</li>
- *   <li><b>Checked at load.</b> The module alone is refused, naming the key and the value, when the
- *       config class is not registered exactly once for the module (a directory
+ *       with {@code delayKey}. Setting both refuses the host at load or connect.</li>
+ *   <li><b>Checked at load or connect.</b> Only the declaring host is refused, naming the key and the value, when the
+ *       config class is not registered exactly once for that host (a directory
  *       {@code @ConfigEntity} cannot be bound), the key matches no {@code @ConfigEntry} path, the
  *       field is not an {@code int}, {@code long}, {@code Integer} or {@code Long}, or the value is
  *       below 1 second, {@code null} or above {@code Integer.MAX_VALUE / 20} seconds (about 3.4
@@ -82,9 +82,11 @@ import java.lang.annotation.Target;
  *       or later under load; the period and reload phase are measured between triggers, not between
  *       worker starts or completions.
  *       Reload leaves already-dispatched work alone. Slow bodies may overlap, as with literal async
- *       tasks, and must not use thread-unsafe Bukkit APIs. Module unload cancels the trigger and
+ *       tasks, and must not use thread-unsafe Bukkit APIs. Unload or disconnect cancels the trigger and
  *       pending workers; a body already running may finish. Literal async tasks are unchanged.</li>
- *   <li><b>Modules only.</b> A binding on an External Plugin API bean is refused.</li>
+ *   <li><b>External plugins (7.2.0).</b> Bind to a configuration entity registered by
+ *       {@code UltiToolsAPI.connect(this)}. {@code UltiToolsAPI.reload(this)} refreshes the binding just
+ *       like {@code /ul reload}. The module API level does not apply to external plugins.</li>
  *   <li><b>Declare {@code api-version: 630}</b> in the module's {@code plugin.yml}. An older
  *       framework does not know these elements and silently ignores them -- the method would then
  *       run once at load instead of on the configured interval -- so the floor is what makes it
@@ -125,7 +127,7 @@ public @interface Scheduled {
 
     /**
      * Config entity class whose {@code @ConfigEntry} keys {@link #periodKey()} and
-     * {@link #delayKey()} name. It must be registered exactly once for the module, and the value
+     * {@link #delayKey()} name. It must be registered exactly once for the host, and the value
      * is read from that same instance, which {@code /ul reload} reloads in place. Default:
      * {@link AbstractConfigEntity} itself, meaning unbound. See "Binding the timing to a config
      * key" above.

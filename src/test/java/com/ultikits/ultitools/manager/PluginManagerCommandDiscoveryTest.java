@@ -3,6 +3,8 @@ package com.ultikits.ultitools.manager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Path;
+import java.util.function.Consumer;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +18,7 @@ import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.UsageLimit;
+import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
@@ -29,27 +32,25 @@ class PluginManagerCommandDiscoveryTest {
     @AfterEach void tearDown() { MockBukkitHelper.safeUnmock(); }
 
     @Test void missingCooldownValidatorIsStillRefused() {
-        assertRejected(new MissingCooldown(), false, "CmdCD");
+        assertRejected(new MissingCooldown(), PluginManager::validateCommandExecutorContracts, "CmdCD");
     }
     @Test void missingUsageLockValidatorIsStillRefused() {
-        assertRejected(new MissingLock(), false, "UsageLimit");
+        assertRejected(new MissingLock(), PluginManager::validateCommandExecutorContracts, "UsageLimit");
     }
     @Test void unknownNamedCompleterIsStillRefused() {
-        assertRejected(new UnknownCompleter(), false, "@cmd1-not-registered");
+        assertRejected(new UnknownCompleter(), PluginManager::validateCommandExecutorContracts, "@cmd1-not-registered");
     }
-    @Test void externalConfigBindingIsStillRefused() {
-        assertRejected(new BoundExternal(), true, "external plugins");
+    @Test void malformedExternalConfigBindingIsRefused() {
+        var owner = ConfigOwnerStubs.plugin(new Object(), "Probe", Path.of("."));
+        assertRejected(new BoundExternal(), context -> PluginManager.validateConfigBindings(owner, context), "but no config class");
     }
 
-    private static void assertRejected(BaseCommandExecutor executor, boolean external, String reason) {
+    private static void assertRejected(BaseCommandExecutor executor, Consumer<SimpleContainer> validate, String reason) {
         SimpleContainer container = new SimpleContainer();
         container.registerSingleton("executor", executor);
         assertThat(container.getBeanNamesForType(BaseCommandExecutor.class)).containsExactly("executor");
         assertThat(container.getBean("executor", BaseCommandExecutor.class)).isSameAs(executor);
-        assertThatThrownBy(() -> {
-            if (external) PluginManager.refuseConfigBindingsOutsideModules(container);
-            else PluginManager.validateCommandExecutorContracts(container);
-        }).isInstanceOf(PluginModuleException.class).hasMessageContaining(reason);
+        assertThatThrownBy(() -> validate.accept(container)).isInstanceOf(PluginModuleException.class).hasMessageContaining(reason);
     }
 
     @CmdExecutor(alias = "probe-cooldown") static class MissingCooldown extends BaseCommandExecutor {

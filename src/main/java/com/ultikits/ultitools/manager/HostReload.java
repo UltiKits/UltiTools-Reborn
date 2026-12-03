@@ -78,6 +78,10 @@ final class HostReload {
             }
         } else {
             configs.reloadConfigsForOwner(owner);
+            PluginManager manager = UltiToolsPlugin.getPluginManager();
+            if (manager != null) {
+                manager.applyReloadedConfigBindings(owner, report);
+            }
         }
         reloadMessages.run();
         if (module != null) {

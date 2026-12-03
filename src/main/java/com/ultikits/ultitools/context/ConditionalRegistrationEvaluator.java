@@ -19,6 +19,7 @@ import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.manager.ConfigManager;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -135,7 +136,7 @@ public final class ConditionalRegistrationEvaluator {
             return true;
         }
 
-        boolean decision = evaluate(owner, condition);
+        boolean decision = evaluate(owner, condition, true);
         record(owner.key(), clazz, decision);
         return decision;
     }
@@ -148,17 +149,13 @@ public final class ConditionalRegistrationEvaluator {
      *
      * @param owner     the resolved, non-null configuration owner
      * @param condition the class's {@code @ConditionalOnConfig} annotation
+     * @param startup whether to read a deferred external initialization before publication
      * @return true if the condition currently evaluates to "register"
      */
-    private static boolean evaluate(ConfigOwner owner, ConditionalOnConfig condition) {
-        // Load the referenced config file from the plugin's config folder
+    private static boolean evaluate(ConfigOwner owner, ConditionalOnConfig condition, boolean startup) {
         File configFile = new File(owner.configFolder(), condition.value());
-        if (!configFile.exists()) {
-            // Config file doesn't exist yet — feature disabled
-            return condition.negate();
-        }
-
-        boolean value = readBoolean(configFile, condition);
+        ConfigDocument prepared = startup ? ConfigManager.previewExternalInitialization(owner, condition.value()) : null;
+        boolean value = prepared != null ? readBoolean(configFile, condition, prepared) : readBoolean(configFile, condition);
         return condition.negate() ? !value : value;
     }
 
@@ -179,7 +176,10 @@ public final class ConditionalRegistrationEvaluator {
         if (loaded.state() != ConfigLoadResult.State.LOADED) {
             return false;
         }
-        ConfigDocument document = loaded.document();
+        return readBoolean(configFile, condition, loaded.document());
+    }
+
+    private static boolean readBoolean(File configFile, ConditionalOnConfig condition, ConfigDocument document) {
         List<List<String>> readings = document.readings(condition.path());
         if (readings.size() > 1) {
             throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, "Configuration file '"
@@ -249,7 +249,7 @@ public final class ConditionalRegistrationEvaluator {
                     // record must not crash a reload over it) — nothing to compare against.
                     continue;
                 }
-                boolean currentDecision = evaluate(owner, condition);
+                boolean currentDecision = evaluate(owner, condition, false);
                 if (currentDecision == recordedDecision) {
                     continue;
                 }

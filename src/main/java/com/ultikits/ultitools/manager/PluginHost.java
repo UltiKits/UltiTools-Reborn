@@ -280,6 +280,7 @@ final class ExternalHost implements PluginHost {
     private final ExternalPluginAdapter adapter;
     private final Class<?>[] additionalEntities;
     private ModuleTexts configTexts;
+    private ConfigOwner configOwner;
     private List<AbstractConfigEntity> configEntities = List.of();
 
     ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
@@ -335,13 +336,15 @@ final class ExternalHost implements PluginHost {
     @Override
     public void beforeScan(SimpleContainer context, PluginCodeSource source, RegistrationLedger lifetime) {
         var owner = ConfigOwner.forExternal(ownerToken(), configTexts, source);
+        configOwner = owner;
         lifetime.push("clear conditional registration decisions", context.bindConditionalConfigOwner(owner));
         var configs = UltiTools.getInstance().getConfigManager();
         if (configs != null && !adapter.getScanPackage().isEmpty()) {
             lifetime.push("release configuration discovery", () -> ConverterRegistry.releaseForOwner(owner));
             lifetime.push("release configuration entities", () -> configs.unregisterAllForOwner(owner));
             lifetime.pushForDetach("report unsaved configuration", () -> configs.reportUnsavedForOwner(owner));
-            configEntities = configs.registerAllForOwner(owner, scanPackages(), classLoader());
+            configEntities = configs.prepareExternalConfigs(owner, scanPackages(), classLoader());
+            lifetime.pushForRollback(() -> configEntities.forEach(AbstractConfigEntity::discardInitializationWrite));
             ConfigManager.bindConfigTypes(context, configEntities);
         }
     }
@@ -365,7 +368,14 @@ final class ExternalHost implements PluginHost {
         adapter.setContext(context);
     }
 
-    @Override public void validateConfig(SimpleContainer context) { PluginManager.refuseConfigBindingsOutsideModules(context); }
+    @Override public void validateConfig(SimpleContainer context) { PluginManager.validateConfigBindings(configOwner, context); }
+
+    @Override
+    public boolean activate() {
+        ConfigManager.flushInitializationWrites(configEntities);
+        return true;
+    }
+
     @Override
     public void registerScheduled(TaskManager tasks, Object bean) {
         tasks.registerScheduledMethods(ownerToken(), name(), bean);

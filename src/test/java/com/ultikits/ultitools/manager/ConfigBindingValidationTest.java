@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.logging.Handler;
@@ -65,6 +66,8 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.aop.AopEligibility;
 import com.ultikits.ultitools.aop.ProxyFactory;
+import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -1176,30 +1179,29 @@ class ConfigBindingValidationTest {
         }
     }
 
-    // === Outside modules ===
-
     @Nested
-    @DisplayName("an external plugin cannot use a binding")
-    class OutsideModules {
+    @DisplayName("bindings in an external plugin use its own configuration")
+    class ExternalBindings {
+        private final ConfigOwner owner = ConfigOwnerStubs.plugin(new Object(), "ExternalTiming", Path.of("."));
 
         @Test
-        @DisplayName("a bound @Scheduled in an external plugin's container is refused")
-        void boundScheduledInExternalContainerIsRefused() {
+        void externalScheduledBindingRequiresItsOwnRegisteredConfig() {
             SimpleContainer container = containerWith(new ValidScheduledBean());
 
             UltiToolsException refused = assertThrows(UltiToolsException.class,
-                    () -> PluginManager.refuseConfigBindingsOutsideModules(container));
-            assertMentions(refused.getMessage(), "ValidScheduledBean.tick");
+                    () -> PluginManager.validateConfigBindings(owner, container));
+            assertMentions(refused.getMessage(), "ValidScheduledBean.tick", "not registered for plugin 'ExternalTiming'");
         }
 
         @Test
-        @DisplayName("a bound @CmdCD in an external plugin's container is refused")
-        void boundCooldownInExternalContainerIsRefused() {
-            SimpleContainer container = containerWith(new BoundCooldownExecutor());
+        void externalCooldownBindingResolvesWithoutAModuleApiVersion() {
+            var executor = new BoundCooldownExecutor();
+            SimpleContainer container = containerWith(executor);
+            when(configManager.getConfigEntitiesForOwner(owner, BindingTimingConfig.class)).thenReturn(List.of(config));
 
-            UltiToolsException refused = assertThrows(UltiToolsException.class,
-                    () -> PluginManager.refuseConfigBindingsOutsideModules(container));
-            assertMentions(refused.getMessage(), "BoundCooldownExecutor");
+            PluginManager.validateConfigBindings(owner, container);
+
+            assertEquals(List.of(config.getWildCooldown()), List.copyOf(ConfigBoundCooldownState.seconds(executor).values()));
         }
 
         @Test
@@ -1207,7 +1209,7 @@ class ConfigBindingValidationTest {
         void literalUsagesInExternalContainerAreAccepted() {
             SimpleContainer container = containerWith(new LiteralOnlyBean(), new LiteralCooldownExecutor());
 
-            assertDoesNotThrow(() -> PluginManager.refuseConfigBindingsOutsideModules(container));
+            assertDoesNotThrow(() -> PluginManager.validateConfigBindings(owner, container));
         }
     }
 
