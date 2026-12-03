@@ -28,7 +28,7 @@ final class HostAssembly {
     private final PluginHost host;
     private final SimpleContainer context;
     private final RegistrationLedger ledger = new RegistrationLedger();
-    private final RegistrationLedger moduleServices = new RegistrationLedger();
+    private final RegistrationLedger hostServices = new RegistrationLedger();
     private final RegistrationLedger activation = new RegistrationLedger();
     private final RegistrationLedger afterResources = new RegistrationLedger();
     private final RegistrationLedger lifetime = new RegistrationLedger();
@@ -57,7 +57,8 @@ final class HostAssembly {
     }
 
     void recordManualCleanup() {
-        host.recordManualCleanup(context, moduleServices, ledger, lifetime);
+        host.manager().recordHostServices(host.ownerToken(), hostServices);
+        host.recordManualCleanup(context, ledger, lifetime);
         host.recordActivationCleanup(activation, lifetime);
     }
 
@@ -81,7 +82,8 @@ final class HostAssembly {
             checkpoint.accept(Step.CONTAINER);
             host.bindSelf(context);
             checkpoint.accept(Step.SELF_BINDINGS);
-            host.bindHostServices(context, moduleServices, ledger);
+            host.manager().bindHostServices(host.ownerToken(), host.name(), context, hostServices);
+            host.recordHostSpecificCleanup(ledger);
             host.recordRegistryCleanup(ledger);
             checkpoint.accept(Step.HOST_SERVICES);
             var source = host.codeSource();
@@ -167,7 +169,6 @@ final class HostAssembly {
         var beans = context.getSingletonValues();
         var tasks = host.manager().getTaskManager();
         if (tasks != null) {
-            host.recordScheduledCleanup(tasks, ledger);
             for (Object bean : beans) {
                 host.registerScheduled(tasks, bean);
             }
@@ -228,7 +229,7 @@ final class HostAssembly {
         if (activated && host instanceof ModuleHost) {
             RegistrationLedger.attempt(failure, this::drainCommands);
         }
-        moduleServices.unwind(failure);
+        hostServices.unwind(failure);
         ledger.unwind(failure);
         activation.unwind(failure);
         afterResources.unwind(failure);
@@ -249,7 +250,7 @@ final class HostAssembly {
         if (RegistrationLedger.attempt(summary, this::drainCommands) != null) {
             failedSteps.add("wait for async commands");
         }
-        moduleServices.unwind(summary, failedSteps);
+        hostServices.unwind(summary, failedSteps);
         ledger.unwind(summary, failedSteps);
         Throwable hookFailure = activation.unwind(summary, failedSteps);
         Throwable closeFailure = afterResources.unwind(summary, failedSteps);

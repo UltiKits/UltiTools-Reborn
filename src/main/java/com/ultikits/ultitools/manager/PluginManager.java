@@ -275,7 +275,7 @@ public class PluginManager {
     private final Map<UltiToolsPlugin, HostAssembly> attachedModules =
             Collections.synchronizedMap(new IdentityHashMap<>());
 
-    /** An empty value marks a claimed detach without retaining the external plugin or its class loader. */
+    /** An empty value marks a used adapter without an attached assembly or a strong reference to the plugin. */
     private final Map<ExternalPluginAdapter, Optional<HostAssembly>> externalHosts =
             Collections.synchronizedMap(new MapMaker().weakKeys().makeMap());
 
@@ -2959,22 +2959,22 @@ public class PluginManager {
         return testBoot;
     }
 
-    void bindModuleServices(UltiToolsPlugin plugin, SimpleContainer context, RegistrationLedger ledger) {
-        recordModuleServices(plugin, ledger);
+    void bindHostServices(Object ownerToken, String name, SimpleContainer context, RegistrationLedger ledger) {
+        recordHostServices(ownerToken, ledger);
         if (taskManager != null) {
-            context.registerType(Scheduler.class, taskManager.schedulerFor(plugin));
+            context.registerType(Scheduler.class, taskManager.schedulerFor(ownerToken, name));
         }
         if (uiManager != null) {
-            context.registerType(UiService.class, uiManager.serviceFor(plugin));
+            context.registerType(UiService.class, uiManager.serviceFor(ownerToken, name));
         }
     }
 
-    void recordModuleServices(UltiToolsPlugin plugin, RegistrationLedger ledger) {
+    void recordHostServices(Object ownerToken, RegistrationLedger ledger) {
         if (taskManager != null) {
-            ledger.push("cancel scheduled tasks", () -> cancelModuleTasks(plugin));
+            ledger.push("cancel scheduled tasks", () -> taskManager.cancelAll(ownerToken));
         }
         if (uiManager != null) {
-            ledger.push("end UI sessions", () -> endModuleUiSessions(plugin));
+            ledger.push("end UI sessions", () -> uiManager.unload(ownerToken));
         }
     }
 
@@ -2994,14 +2994,6 @@ public class PluginManager {
         }
         return HostRegistrationScope.record("undo scoped " + caller.getSimpleName() + " registration",
                 registration, clearExternalCompleters);
-    }
-
-    private void endModuleUiSessions(UltiToolsPlugin plugin) {
-        if (uiManager != null) { uiManager.unload(plugin); }
-    }
-
-    private void cancelModuleTasks(UltiToolsPlugin plugin) {
-        if (taskManager != null) { taskManager.cancelAll(plugin); }
     }
 
     /**
@@ -3453,6 +3445,7 @@ public class PluginManager {
      * Creates an IoC container, scans for annotated components, and registers commands/listeners/tasks.
      *
      * @param adapter the external plugin adapter
+     * @throws IllegalStateException if this adapter has already been used for registration
      * @since 6.2.2
      */
     public void registerExternal(ExternalPluginAdapter adapter) {
@@ -3466,9 +3459,14 @@ public class PluginManager {
      *
      * @param adapter            the external plugin adapter
      * @param additionalEntities entity classes owned by this plugin that live outside its own JAR
+     * @throws IllegalStateException if this adapter has already been used for registration
      * @since 6.3.0
      */
     public void registerExternal(ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
+        if (externalHosts.putIfAbsent(adapter, Optional.empty()) != null) {
+            throw new IllegalStateException("External plugin adapter for " + adapter.getPluginName()
+                    + " was already used; create a new ExternalPluginAdapter to connect again.");
+        }
         var assembly = new HostAssembly(new ExternalHost(this, adapter, additionalEntities), new SimpleContainer());
         bindExternalVersions();
         assembly.attach();

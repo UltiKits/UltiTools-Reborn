@@ -45,6 +45,7 @@ import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.TaskManager;
+import com.ultikits.ultitools.manager.TaskManagerTestAccess;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.manager.CommandManager;
@@ -244,7 +245,7 @@ class ExternalPluginRefusalUnwindTest {
     @DisplayName("#567: a failure in any Bukkit-facing stage unwinds attempted registrations and allows reconnect")
     void lateFailureUnwindsAndReconnects(RegistrationStage stage) throws Exception {
         PluginManager pluginManager = newPluginManager();
-        TaskManager tasks = mock(TaskManager.class);
+        TaskManager tasks = TaskManagerTestAccess.mockWithHostScheduler();
         PlayerCacheManager cache = mock(PlayerCacheManager.class);
         EventBus events = spy(new EventBus());
         CommandManager commands = UltiTools.getInstance().getCommandManager();
@@ -259,21 +260,12 @@ class ExternalPluginRefusalUnwindTest {
         cacheField.set(pluginManager, cache);
         ConnectorPluginFixtureBroken plugin = MockBukkit.loadSimple(ConnectorPluginFixtureBroken.class);
         String name = plugin.getName();
-        ExternalPluginAdapter adapter = spy(new ExternalPluginAdapter(plugin));
-        doReturn(PASSING_PACKAGE).when(adapter).getScanPackage();
         EventBean eventBean = new EventBean();
-        doAnswer(call -> {
-            call.callRealMethod();
-            SimpleContainer context = call.getArgument(0);
-            if (context != null) {
-                context.registerSingleton("failureInjectionEventBean", eventBean);
-            }
-            return null;
-        }).when(adapter).setContext(any());
+        ExternalPluginAdapter adapter = adapterWithEventBean(plugin, eventBean);
         IllegalStateException failure = new IllegalStateException("injected " + stage);
         switch (stage) {
             case TASKS:
-                doThrow(failure).when(tasks).registerScheduledMethodsExternal(eq(name), any());
+                TaskManagerTestAccess.failHostRegistration(tasks, adapter, failure);
                 break;
             case CACHE:
                 doThrow(failure).when(cache).registerBean(any());
@@ -300,7 +292,7 @@ class ExternalPluginRefusalUnwindTest {
         assertThat(adapter.getContext()).isNull();
         assertThat(adapter.getDataScope()).isNull();
         assertThat(pluginManager.getConnectedExternalScanPackages()).doesNotContainKey(name);
-        verify(tasks).cancelAllExternal(name);
+        TaskManagerTestAccess.verifyHostRetirement(tasks, adapter);
         if (stage.ordinal() >= RegistrationStage.CACHE.ordinal()) {
             verify(cache, org.mockito.Mockito.atLeastOnce()).unregisterBean(any());
         }
@@ -312,22 +304,38 @@ class ExternalPluginRefusalUnwindTest {
         if (stage == RegistrationStage.LISTENERS) {
             verify(listeners).unregisterAllExternal(name);
         }
-        reset(tasks, cache, events, commands, listeners);
-        pluginManager.registerExternal(adapter, new Class<?>[]{UnwindOwnedEntity.class});
-        assertThat(pluginManager.findScopeForDataFolder(plugin.getDataFolder())).isSameAs(adapter.getDataScope());
+        reset(cache, events, commands, listeners);
+        taskField.set(pluginManager, TaskManagerTestAccess.mockWithHostScheduler());
+        ExternalPluginAdapter replacement = adapterWithEventBean(plugin, eventBean);
+        pluginManager.registerExternal(replacement, new Class<?>[]{UnwindOwnedEntity.class});
+        assertThat(pluginManager.findScopeForDataFolder(plugin.getDataFolder())).isSameAs(replacement.getDataScope());
         assertThat(pluginManager.findOwningPlugin(UnwindOwnedEntity.class)).isEqualTo(name);
         assertThat(pluginManager.getConnectedExternalScanPackages()).containsKey(name);
         events.publish(new RegistrationEvent());
         assertThat(eventBean.deliveries).isEqualTo(1);
-        pluginManager.unregisterExternal(adapter);
+        pluginManager.unregisterExternal(replacement);
         events.shutdown();
+    }
+
+    private static ExternalPluginAdapter adapterWithEventBean(JavaPlugin plugin, EventBean eventBean) {
+        ExternalPluginAdapter adapter = spy(new ExternalPluginAdapter(plugin));
+        doReturn(PASSING_PACKAGE).when(adapter).getScanPackage();
+        doAnswer(call -> {
+            call.callRealMethod();
+            SimpleContainer context = call.getArgument(0);
+            if (context != null) {
+                context.registerSingleton("failureInjectionEventBean", eventBean);
+            }
+            return null;
+        }).when(adapter).setContext(any());
+        return adapter;
     }
 
     @Test
     @DisplayName("#567: cleanup failure does not replace the registration failure or skip scope unwind")
     void cleanupFailureIsSuppressedAndScopeStillUnwinds() throws Exception {
         PluginManager pluginManager = newPluginManager();
-        TaskManager tasks = mock(TaskManager.class);
+        TaskManager tasks = TaskManagerTestAccess.mockWithHostScheduler();
         Field taskField = PluginManager.class.getDeclaredField("taskManager");
         taskField.setAccessible(true);
         taskField.set(pluginManager, tasks);
@@ -336,8 +344,8 @@ class ExternalPluginRefusalUnwindTest {
         doReturn(PASSING_PACKAGE).when(adapter).getScanPackage();
         IllegalStateException failure = new IllegalStateException("injected scheduling failure");
         IllegalStateException cleanupFailure = new IllegalStateException("injected cancellation failure");
-        doThrow(failure).when(tasks).registerScheduledMethodsExternal(eq(plugin.getName()), any());
-        doThrow(cleanupFailure).when(tasks).cancelAllExternal(plugin.getName());
+        TaskManagerTestAccess.failHostRegistration(tasks, adapter, failure);
+        TaskManagerTestAccess.onHostRetirement(tasks, adapter, call -> { throw cleanupFailure; });
 
         Throwable thrown = catchThrowable(() -> pluginManager.registerExternal(adapter,
                 new Class<?>[]{UnwindOwnedEntity.class}));

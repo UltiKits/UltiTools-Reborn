@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskState;
@@ -62,6 +63,28 @@ class TaskManagerRetirementTest {
         UltiToolsPlugin module = module();
         manager.cancelAll(module);
         assertThatThrownBy(() -> manager.schedulerFor(module)).isInstanceOf(RejectedExecutionException.class);
+    }
+
+    @Test
+    void staleExternalRetirementCannotRetireOrUnindexASameNameReplacement() {
+        TaskManager manager = manager();
+        String name = "same-name";
+        var old = mock(ExternalPluginAdapter.class);
+        var replacement = mock(ExternalPluginAdapter.class);
+        when(old.getPluginName()).thenReturn(name);
+        when(replacement.getPluginName()).thenReturn(name);
+        Scheduler oldScheduler = manager.schedulerFor(old, name);
+        Scheduler newScheduler = manager.schedulerFor(replacement, name);
+
+        manager.cancelAll(old);
+        assertThat(newScheduler).isNotSameAs(oldScheduler);
+        assertThatThrownBy(() -> manager.schedulerFor(old, name)).isInstanceOf(RejectedExecutionException.class);
+        TaskHandle pending = newScheduler.global().run(() -> { /* Queued test work. */ });
+        assertThat(pending.state()).isEqualTo(TaskState.SCHEDULED);
+        manager.cancelAllExternal(name);
+        assertThat(pending.state()).isEqualTo(TaskState.CANCELLED);
+        assertThatThrownBy(() -> manager.schedulerFor(replacement, name)).isInstanceOf(RejectedExecutionException.class);
+        manager.cancelAll(replacement);
     }
 
     private static TaskManager manager() {

@@ -23,7 +23,7 @@ import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
- * Framework-owned assembly and per-module-copy UI lifetime.
+ * Framework-owned assembly and per-host UI lifetime.
  * All methods must be called on the server thread.
  */
 @ApiStatus.Internal
@@ -32,7 +32,7 @@ public final class UiManager implements AutoCloseable {
     private final ChestListener chestListener;
     private final UiQuitListener quitListener;
     private final UiDialogInterruptListener interruptListener;
-    private final Map<UltiToolsPlugin, UiService> services = new IdentityHashMap<>();
+    private final Map<Object, UiService> services = new IdentityHashMap<>();
 
     /** Retains the runtime and the listeners that belong to it. */
     public UiManager(UiRuntime runtime, DialogBackend dialogs) {
@@ -56,13 +56,20 @@ public final class UiManager implements AutoCloseable {
 
     /** Issues exactly one service per module instance; names do not identify a module copy. */
     public UiService serviceFor(UltiToolsPlugin plugin) {
-        Objects.requireNonNull(plugin, "plugin");
-        return services.computeIfAbsent(plugin, owner -> runtime.service(owner.getPluginName()));
+        return serviceFor(plugin, plugin.getPluginName());
+    }
+
+    UiService serviceFor(Object ownerToken, String name) {
+        return services.computeIfAbsent(ownerToken, owner -> runtime.service(name));
     }
 
     /** Ends a copy's sessions before its tasks, storage or unload hook can be retired. */
     public void unload(UltiToolsPlugin plugin) {
-        UiService service = services.remove(plugin);
+        unload((Object) plugin);
+    }
+
+    void unload(Object ownerToken) {
+        UiService service = services.remove(ownerToken);
         if (service != null) { runtime.unload(service); }
     }
 
