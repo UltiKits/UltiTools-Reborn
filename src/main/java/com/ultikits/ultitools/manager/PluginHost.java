@@ -392,6 +392,7 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
         if (responders != null) {
             ledger.pushForDetach("unregister panel responders", () -> responders.unregisterAll(name()));
         }
+        ledger.push("release player-link handler", () -> PluginManager.releasePlayerLinkHandler(adapter));
     }
 
     @Override

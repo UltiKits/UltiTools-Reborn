@@ -4,10 +4,12 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.CloudRequest;
 import com.ultikits.ultitools.websocket.CloudRequestHandler;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -38,7 +40,7 @@ import java.util.regex.Pattern;
 /**
  * Carries the player-link protocol behind {@link CloudPlayerLinks}: it frames
  * {@code player.link.create}, correlates the answer by envelope id, delivers completions and
- * expiries to the single owning module, and records each completion result in the shared ledger
+ * expiries to the single owner, and records each completion result in the shared ledger
  * before answering the gateway.
  *
  * <p>Pending creates are keyed by the envelope id the channel reports for the frame it just sent.
@@ -154,6 +156,19 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
                                                                    String playerName, CloudPlayerLinks.GameAuth gameAuth,
                                                                    Set<CloudPlayerLinks.LinkProof> offeredProofs) {
         Objects.requireNonNull(requester, "requester");
+        return createLink(playerUuid, playerName, gameAuth, offeredProofs);
+    }
+
+    @Override
+    public CompletableFuture<CloudPlayerLinks.LinkCreation> create(JavaPlugin requester, UUID playerUuid,
+                                                                   String playerName, CloudPlayerLinks.GameAuth gameAuth,
+                                                                   Set<CloudPlayerLinks.LinkProof> offeredProofs) {
+        Objects.requireNonNull(requester, "requester");
+        return createLink(playerUuid, playerName, gameAuth, offeredProofs);
+    }
+
+    private CompletableFuture<CloudPlayerLinks.LinkCreation> createLink(UUID playerUuid, String playerName,
+            CloudPlayerLinks.GameAuth gameAuth, Set<CloudPlayerLinks.LinkProof> offeredProofs) {
         Objects.requireNonNull(playerUuid, "playerUuid");
         Objects.requireNonNull(gameAuth, "gameAuth");
         if (playerName == null || playerName.isEmpty()) {
@@ -198,12 +213,24 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
 
     @Override
     public void setHandler(UltiToolsPlugin owner, CloudPlayerLinks.LinkEventHandler handler) {
+        installHandler(owner, handler);
+    }
+
+    @Override
+    public void setHandler(JavaPlugin owner, CloudPlayerLinks.LinkEventHandler handler) {
+        installHandler(owner, handler);
+    }
+
+    private void installHandler(Object owner, CloudPlayerLinks.LinkEventHandler handler) {
         Objects.requireNonNull(owner, "owner");
         Objects.requireNonNull(handler, "handler");
         synchronized (this.handler) {
+            if (owner instanceof JavaPlugin external && !UltiToolsAPI.isConnected(external)) {
+                throw new IllegalStateException("Plugin " + external.getName() + " is not connected to UltiTools.");
+            }
             Owner current = this.handler.get();
             if (current != null && current.owner != owner) {
-                throw new IllegalStateException("Another module already owns the player-link handler.");
+                throw new IllegalStateException("Another module or external plugin already owns the player-link handler.");
             }
             this.handler.set(new Owner(owner, handler));
         }
@@ -211,6 +238,15 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
 
     @Override
     public void removeHandler(UltiToolsPlugin owner) {
+        clearHandler(owner);
+    }
+
+    @Override
+    public void removeHandler(JavaPlugin owner) {
+        clearHandler(owner);
+    }
+
+    private void clearHandler(Object owner) {
         Objects.requireNonNull(owner, "owner");
         synchronized (this.handler) {
             Owner current = this.handler.get();
@@ -750,12 +786,12 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         }
     }
 
-    /** The owning module and its handler. */
+    /** The owning module or external plugin and its handler. */
     private static final class Owner {
-        private final UltiToolsPlugin owner;
+        private final Object owner;
         private final CloudPlayerLinks.LinkEventHandler handler;
 
-        private Owner(UltiToolsPlugin owner, CloudPlayerLinks.LinkEventHandler handler) {
+        private Owner(Object owner, CloudPlayerLinks.LinkEventHandler handler) {
             this.owner = owner;
             this.handler = handler;
         }

@@ -962,14 +962,22 @@ public class PluginManager {
      * framework has no instance or no player-link API yet (an enable that failed before creating it).
      */
     static void releasePlayerLinkHandler(UltiToolsPlugin plugin) {
-        UltiTools framework = UltiTools.getInstance();
-        if (framework == null) {
-            return;
-        }
-        CloudPlayerLinks links = framework.getCloudPlayerLinks();
+        CloudPlayerLinks links = playerLinks();
         if (links != null) {
             links.removeHandler(plugin);
         }
+    }
+
+    static void releasePlayerLinkHandler(ExternalPluginAdapter adapter) {
+        CloudPlayerLinks links = playerLinks();
+        if (links != null) {
+            links.removeHandler(adapter.getJavaPlugin());
+        }
+    }
+
+    private static @Nullable CloudPlayerLinks playerLinks() {
+        UltiTools framework = UltiTools.getInstance();
+        return framework == null ? null : framework.getCloudPlayerLinks();
     }
 
     /**

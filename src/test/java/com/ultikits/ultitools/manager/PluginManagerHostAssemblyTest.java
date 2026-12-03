@@ -57,6 +57,7 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
@@ -870,6 +871,22 @@ class PluginManagerHostAssemblyTest {
         } finally {
             manager.unregister(module);
         }
+    }
+
+    @Test
+    void externalDisconnectReleasesPlayerLinkHandler() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var links = mock(CloudPlayerLinks.class);
+        when(UltiTools.getInstance().getCloudPlayerLinks()).thenReturn(links);
+
+        try {
+            UltiToolsAPI.connect(plugin);
+            verify(links, never()).removeHandler(plugin);
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+
+        verify(links).removeHandler(plugin);
     }
 
     @Test
