@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.websocket;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.UltiToolsAPI;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.time.Instant;
@@ -14,7 +16,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Creates and tracks UltiCloud player links on a module's behalf; the framework's player-link API.
+ * Creates and tracks UltiCloud player links on behalf of modules and external plugins.
  *
  * <p>A player link proves that the person using the web panel is the owner of a game identity. A
  * module creates one for a player (in practice when the player runs {@code /panel}); the gateway
@@ -46,9 +48,9 @@ import java.util.concurrent.CompletableFuture;
  * within 30 seconds, or that fails, produces no result, so the gateway redelivers the same completion
  * later (the module is asked again).</p>
  *
- * <p><b>Ownership.</b> Exactly one module owns the handler at a time. It should set the handler when
- * it is enabled and remove it on unload; while another module owns it, {@link #setHandler} throws
- * {@link IllegalStateException} rather than taking events away from its owner.</p>
+ * <p><b>Ownership.</b> At most one module or external plugin owns the handler at a time. A different
+ * owner cannot replace it. An external plugin must connect to UltiTools before registering the handler;
+ * disconnecting it releases its handler.</p>
  *
  * @since 6.3.1
  */
@@ -88,6 +90,32 @@ public final class CloudPlayerLinks {
     public CompletableFuture<LinkCreation> create(UltiToolsPlugin requester, UUID playerUuid, String playerName,
                                                   GameAuth gameAuth, Set<LinkProof> offeredProofs) {
         Objects.requireNonNull(requester, "requester");
+        validateCreate(playerUuid, playerName, gameAuth, offeredProofs);
+        return transport.create(requester, playerUuid, playerName, gameAuth, offeredProofs);
+    }
+
+    /**
+     * Asks the gateway for a one-time link on behalf of an external plugin, without blocking.
+     * The input and result contract is the same as for a module.
+     *
+     * @param requester the calling external plugin
+     * @param playerUuid the player's Minecraft UUID
+     * @param playerName the player's Minecraft name as the plugin knows it
+     * @param gameAuth what this server knows about the player's game authentication
+     * @param offeredProofs the identity proofs this server can support, one to three of them
+     * @return a future that completes with the answer, never null
+     * @see #create(UltiToolsPlugin, UUID, String, GameAuth, Set)
+     * @since 7.2.0
+     */
+    public CompletableFuture<LinkCreation> create(JavaPlugin requester, UUID playerUuid, String playerName,
+                                                  GameAuth gameAuth, Set<LinkProof> offeredProofs) {
+        Objects.requireNonNull(requester, "requester");
+        validateCreate(playerUuid, playerName, gameAuth, offeredProofs);
+        return transport.create(requester, playerUuid, playerName, gameAuth, offeredProofs);
+    }
+
+    private static void validateCreate(UUID playerUuid, String playerName, GameAuth gameAuth,
+                                       Set<LinkProof> offeredProofs) {
         Objects.requireNonNull(playerUuid, "playerUuid");
         Objects.requireNonNull(gameAuth, "gameAuth");
         if (playerName == null || playerName.isEmpty()) {
@@ -99,7 +127,6 @@ public final class CloudPlayerLinks {
         for (LinkProof proof : offeredProofs) {
             Objects.requireNonNull(proof, "offeredProofs must not contain null");
         }
-        return transport.create(requester, playerUuid, playerName, gameAuth, offeredProofs);
     }
 
     /**
@@ -110,10 +137,24 @@ public final class CloudPlayerLinks {
      *
      * @param owner the module that owns the handler
      * @param handler the handler to install
-     * @throws IllegalStateException if a different module already owns the handler
+     * @throws IllegalStateException if a different module or external plugin already owns the handler
      * @since 6.3.1
      */
     public void setHandler(UltiToolsPlugin owner, LinkEventHandler handler) {
+        transport.setHandler(Objects.requireNonNull(owner, "owner"), Objects.requireNonNull(handler, "handler"));
+    }
+
+    /**
+     * Registers the single handler for this server's links on behalf of a connected external plugin.
+     * Call after {@link UltiToolsAPI#connect(JavaPlugin)}; disconnecting releases the handler automatically.
+     * The same owner may replace its handler, and callbacks run off the primary thread.
+     *
+     * @param owner the connected external plugin
+     * @param handler the handler to install
+     * @throws IllegalStateException if the plugin is not connected or a different owner already holds the handler
+     * @since 7.2.0
+     */
+    public void setHandler(JavaPlugin owner, LinkEventHandler handler) {
         transport.setHandler(Objects.requireNonNull(owner, "owner"), Objects.requireNonNull(handler, "handler"));
     }
 
@@ -125,6 +166,17 @@ public final class CloudPlayerLinks {
      * @since 6.3.1
      */
     public void removeHandler(UltiToolsPlugin owner) {
+        transport.removeHandler(Objects.requireNonNull(owner, "owner"));
+    }
+
+    /**
+     * Removes the handler if it belongs to this external plugin. Other owners are ignored.
+     * After removal, completions are answered as if no handler were registered.
+     *
+     * @param owner the external plugin that set the handler
+     * @since 7.2.0
+     */
+    public void removeHandler(JavaPlugin owner) {
         transport.removeHandler(Objects.requireNonNull(owner, "owner"));
     }
 
@@ -164,6 +216,22 @@ public final class CloudPlayerLinks {
          * @param owner the owning module
          */
         void removeHandler(UltiToolsPlugin owner);
+
+        /** @see CloudPlayerLinks#create(JavaPlugin, UUID, String, GameAuth, Set) */
+        default CompletableFuture<LinkCreation> create(JavaPlugin requester, UUID playerUuid, String playerName,
+                                                       GameAuth gameAuth, Set<LinkProof> offeredProofs) {
+            throw new UnsupportedOperationException("This transport does not support external plugins.");
+        }
+
+        /** @see CloudPlayerLinks#setHandler(JavaPlugin, LinkEventHandler) */
+        default void setHandler(JavaPlugin owner, LinkEventHandler handler) {
+            throw new UnsupportedOperationException("This transport does not support external plugins.");
+        }
+
+        /** @see CloudPlayerLinks#removeHandler(JavaPlugin) */
+        default void removeHandler(JavaPlugin owner) {
+            throw new UnsupportedOperationException("This transport does not support external plugins.");
+        }
     }
 
     /**

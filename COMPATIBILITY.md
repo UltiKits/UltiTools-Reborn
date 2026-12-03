@@ -1054,6 +1054,20 @@ publish a catalogue cannot replace an external catalogue either.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
   External config-backed `@Scheduled` and `@CmdCD` are still refused.
 
+### External plugin player links
+
+- `CloudPlayerLinks` adds `create(JavaPlugin, UUID, String, GameAuth, Set<LinkProof>)`,
+  `setHandler(JavaPlugin, LinkEventHandler)` and `removeHandler(JavaPlugin)`. Register the
+  handler after `UltiToolsAPI.connect(plugin)`; disconnecting releases it automatically.
+  Disconnect cannot release it if the framework's plugin manager is already unavailable during shutdown or after a framework failure.
+  A module and an external plugin cannot own the handler at the same time. Creation and
+  receipt handling still use the same wire protocol and deduplication. Existing module
+  signatures are unchanged; cast a literal `null` owner or requester in validation tests
+  to select an overload (both reject it).
+- The `@ApiStatus.Internal` `CloudPlayerLinks.Transport` adds matching default methods so
+  existing module-only test transports still compile and load unchanged. Only the framework
+  transport implements the external-plugin path.
+
 ### Module and external plugin loading
 
 - A host reserves its `@Table` entity ownership before constructing components. A nested
