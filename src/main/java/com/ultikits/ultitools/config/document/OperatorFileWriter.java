@@ -486,19 +486,6 @@ public final class OperatorFileWriter {
             return settled == null;
         }
 
-        /** Returns an independent read of the verified replacement, or null if no replacement is staged. */
-        @ApiStatus.Internal
-        public @org.jetbrains.annotations.Nullable ConfigDocument previewDocument() {
-            if (!isPending()) {
-                return null;
-            }
-            try {
-                return ConfigDocument.parse(rendered);
-            } catch (ConfigParseException failure) {
-                throw new IllegalStateException("Could not read verified configuration content", failure);
-            }
-        }
-
         /**
          * The text the staged content was verified against - exactly what the file held when the gate read it - so a
          * caller undoing a published write can put back precisely those bytes.

@@ -7,10 +7,8 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
-import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
-import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -27,8 +25,6 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
-import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.Nullable;
 
 /**
  * @author wisdomme
@@ -81,10 +77,6 @@ public class ConfigManager {
     }
 
     private void endBatch(boolean accepted) {
-        endBatch(accepted, true);
-    }
-
-    private void endBatch(boolean accepted, boolean flushWrites) {
         InitializationBatch batch = initializationBatch.get();
         if (batch == null) { return; }
         if (!accepted) {
@@ -95,13 +87,7 @@ public class ConfigManager {
         }
         if (--batch.depth != 0) { return; }
         initializationBatch.remove();
-        if (flushWrites) {
-            flushInitializationWrites(batch.entities);
-        }
-    }
-
-    static void flushInitializationWrites(Iterable<AbstractConfigEntity> entities) {
-        for (AbstractConfigEntity entity : entities) {
+        for (AbstractConfigEntity entity : batch.entities) {
             try { entity.flushInitializationWrite(); }
             catch (IOException failure) {
                 java.util.logging.Logger.getLogger(ConfigManager.class.getName()).warning(
@@ -266,49 +252,17 @@ public class ConfigManager {
         if (!permitsConfigThread(plugin, "registerAll")) { return; }
         ConfigOwner owner = UltiToolsPlugin.configOwner(plugin);
         registerScannedConfigs(owner, () -> ConverterRegistry.prepareSelectedConfigs(
-                plugin, new String[]{packageName}, classLoader), entity -> register(plugin, entity), true);
+                plugin, new String[]{packageName}, classLoader), entity -> register(plugin, entity));
     }
 
-    /** Binds external configs without flushing writes until the host has passed validation. */
-    List<AbstractConfigEntity> prepareExternalConfigs(ConfigOwner owner, String[] packages, ClassLoader loader) {
+    List<AbstractConfigEntity> registerAllForOwner(ConfigOwner owner, String[] packages, ClassLoader loader) {
         Set<Class<?>> classes = ConverterRegistry.prepareSelectedConfigsForOwner(owner, packages, loader);
         if (classes.isEmpty()) {
             return List.of();
         }
         requireConfigThread(owner, "registerAll");
-        InitializationBatch enclosing = initializationBatch.get();
-        initializationBatch.remove();
-        try {
-            registerScannedConfigs(owner, () -> classes, entity -> registerForOwner(owner, entity), false);
-            return List.copyOf(snapshotRegisteredEntities(owner.key()).values());
-        } finally {
-            if (enclosing != null) {
-                initializationBatch.set(enclosing);
-            }
-        }
-    }
-
-    /** During external component discovery, reads the verified replacement without publishing it. */
-    @ApiStatus.Internal
-    public static @Nullable ConfigDocument previewExternalInitialization(ConfigOwner owner, String file) {
-        if (!(owner.key() instanceof ExternalPluginAdapter)) {
-            return null;
-        }
-        ConfigManager manager = UltiTools.getInstance().getConfigManager();
-        if (manager == null) {
-            return null;
-        }
-        Map<String, AbstractConfigEntity> entities = manager.pluginConfigMap.get(owner.key());
-        if (entities == null) {
-            return null;
-        }
-        var requested = owner.configFile(file).toPath().normalize();
-        for (var entry : entities.entrySet()) {
-            if (owner.configFile(entry.getKey()).toPath().normalize().equals(requested)) {
-                return entry.getValue().previewInitializationWrite();
-            }
-        }
-        return null;
+        registerScannedConfigs(owner, () -> classes, entity -> registerForOwner(owner, entity));
+        return List.copyOf(snapshotRegisteredEntities(owner.key()).values());
     }
 
     @FunctionalInterface
@@ -316,8 +270,7 @@ public class ConfigManager {
         void register(AbstractConfigEntity entity) throws IOException;
     }
 
-    private void registerScannedConfigs(ConfigOwner owner, Supplier<Set<Class<?>>> select, ConfigRegistrar registrar,
-            boolean flushWrites) {
+    private void registerScannedConfigs(ConfigOwner owner, Supplier<Set<Class<?>>> select, ConfigRegistrar registrar) {
         beginBatch(owner.key());
         boolean accepted = false;
         try {
@@ -326,7 +279,7 @@ public class ConfigManager {
             }
             accepted = true;
         } finally {
-            endBatch(accepted, flushWrites);
+            endBatch(accepted);
             ModuleScanDiagnostics.emitSummary(owner.name());
         }
     }

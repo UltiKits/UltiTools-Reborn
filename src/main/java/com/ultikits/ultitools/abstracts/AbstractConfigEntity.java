@@ -22,13 +22,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -188,8 +186,6 @@ public abstract class AbstractConfigEntity {
         private final Map<Field, Object> baseline;
         private final Map<Field, Object> inserted;
         private final String expected;
-        private OperatorFileWriter.Staged staged;
-        private Exception stagingFailure;
         private PendingInitialization(ConfigDocument read, Map<Field, Object> baseline, Map<Field, Object> inserted,
                 String expected) {
             this.read = read; this.baseline = baseline; this.inserted = inserted; this.expected = expected;
@@ -2077,13 +2073,6 @@ public abstract class AbstractConfigEntity {
      */
     private OperatorFileWriter.Result writeInitialization(Map<Field, Object> inserted, String expected, ConfigDocument read)
             throws IOException {
-        InitializationEdit edit = initializationEdit(inserted, expected, read);
-        return OperatorFileWriter.write(configOwner.configFile(configFilePath).toPath(), edit.owned(), expected, edit.apply());
-    }
-
-    private record InitializationEdit(OwnedPaths owned, Consumer<ConfigDocument> apply) { }
-
-    private InitializationEdit initializationEdit(Map<Field, Object> inserted, String expected, ConfigDocument read) {
         boolean absent = OperatorFileWriter.ABSENT.equals(expected);
         // Each key goes below the section the file already holds it in, never into a second form of it (#614).
         Map<Field, List<String>> at = new LinkedHashMap<>();
@@ -2109,42 +2098,15 @@ public abstract class AbstractConfigEntity {
             ownFrameworkComments(builder, read);
             owned = builder.build();
         }
-        return new InitializationEdit(owned, candidate -> {
-            for (Map.Entry<Field, List<String>> entry : at.entrySet()) {
-                candidate.set(entry.getValue(), inserted.get(entry.getKey()));
-                addEntryComment(candidate, entry.getKey());
-            }
-            updateTokenComments(candidate);
-        });
-    }
-
-    /** Stages a deferred initialization once and exposes the verified document for startup conditions. */
-    @ApiStatus.Internal
-    public final @Nullable ConfigDocument previewInitializationWrite() {
-        synchronized (this) {
-            PendingInitialization pending = pendingInitialization;
-            if (pending == null || pending.stagingFailure != null) {
-                return null;
-            }
-            if (pending.staged == null) {
-                try {
-                    InitializationEdit edit = initializationEdit(pending.inserted, pending.expected, pending.read);
-                    pending.staged = OperatorFileWriter.stage(configOwner.configFile(configFilePath).toPath(),
-                            edit.owned(), pending.expected, edit.apply());
-                } catch (IOException | RuntimeException failure) {
-                    pending.stagingFailure = failure;
-                    return null;
-                }
-            }
-            return pending.staged.previewDocument();
-        }
-    }
-
-    private OperatorFileWriter.Result publishInitializationWrite(PendingInitialization pending) throws IOException {
-        if (pending.stagingFailure instanceof IOException failure) { throw failure; }
-        if (pending.stagingFailure instanceof RuntimeException failure) { throw failure; }
-        return pending.staged == null ? writeInitialization(pending.inserted, pending.expected, pending.read)
-                : pending.staged.commit();
+        OperatorFileWriter.Result result = OperatorFileWriter.write(configOwner.configFile(configFilePath).toPath(),
+                owned, expected, candidate -> {
+                    for (Map.Entry<Field, List<String>> entry : at.entrySet()) {
+                        candidate.set(entry.getValue(), inserted.get(entry.getKey()));
+                        addEntryComment(candidate, entry.getKey());
+                    }
+                    updateTokenComments(candidate);
+                });
+        return result;
     }
 
     /**
@@ -2201,10 +2163,9 @@ public abstract class AbstractConfigEntity {
         synchronized (this) {
             PendingInitialization pending = pendingInitialization;
             pendingInitialization = null;
-            if (pending == null) { return; }
-            if (lastLoadUnparseable) { discardStagedInitialization(pending); return; }
+            if (pending == null || lastLoadUnparseable) { return; }
             OperatorFileWriter.Result result;
-            try { result = publishInitializationWrite(pending); }
+            try { result = writeInitialization(pending.inserted, pending.expected, pending.read); }
             catch (IOException failure) { lastLoadUnparseable = true; noteFailedWrite(failure); throw failure; }
             catch (RuntimeException failure) {
                 warnGateFailure("insert the missing keys into", failure);
@@ -2227,21 +2188,13 @@ public abstract class AbstractConfigEntity {
     @ApiStatus.Internal
     public final void discardInitializationWrite() {
         synchronized (this) {
-            PendingInitialization pending = pendingInitialization;
-            if (pending == null) { return; }
+            if (pendingInitialization == null) { return; }
             pendingInitialization = null;
-            discardStagedInitialization(pending);
             document = null;
             savedSnapshot = null;
             acknowledgedRaw.clear();
             savedFileFingerprint = null;
             lastLoadedPresence = new LinkedHashMap<>();
-        }
-    }
-
-    private void discardStagedInitialization(PendingInitialization pending) {
-        if (pending.staged != null && !pending.staged.discard()) {
-            LOGGER.warning("Could not remove staged configuration file for " + configFilePath);
         }
     }
 

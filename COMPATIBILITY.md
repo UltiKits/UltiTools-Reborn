@@ -1048,15 +1048,17 @@ publish a catalogue cannot replace an external catalogue either.
   Components can inject the registered entities. Files live under `plugins/<plugin name>/`,
   and `{key}` comments use the plugin's own message catalogue. The framework writes missing
   settings from field defaults; it does not copy bundled YAML. Call `saveResource` before
-  `connect` if the plugin requires a bundled template. A validation refusal does not write any
-  files in the configuration batch; disconnect reports unsaved changes and does not save them.
+  `connect` if the plugin requires a bundled template. If a configuration entity fails validation,
+  its initialization batch does not write any files. Disconnect reports unsaved changes and does not save them.
   Call `UltiToolsAPI.disconnect(this)` on the server thread; off-thread disconnect does not release configuration entities.
 - `@ConditionalOnConfig` on external plugin components no longer registers by default. It reads
   the named file relative to the plugin's data folder at connect, using the same rules as a module.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
 - External plugins can bind `@Scheduled` timings and `@CmdCD` cooldowns to an entry on their own
-  registered configuration entity. Invalid bindings or out-of-range values refuse `connect` without
-  changing configuration files. Only modules must declare a module API level.
+  registered configuration entity. Invalid bindings or out-of-range values refuse `connect`; the
+  bound value is not rewritten. As with modules, configuration initialization can fill missing
+  defaults or refresh framework comments before binding validation. Only modules must declare a
+  module API level.
 
 ### External plugin reloads
 

@@ -41,6 +41,7 @@ import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.HandlerEntry;
@@ -1112,7 +1113,7 @@ class PluginManagerHostAssemblyTest {
             if (module != null) {
                 verify(tasks).registerScheduledMethods(module, product);
             } else {
-                verify(tasks).registerScheduledMethods(adapter, adapter.getPluginName(), product);
+                verify(tasks).registerScheduledMethods(argThat((ConfigOwner owner) -> owner.key() == adapter), eq(product));
             }
         }
         if (failedStep.compareTo(HostAssembly.Step.CACHES) >= 0) {

@@ -388,8 +388,8 @@ final class ConfigBindings {
     }
 
     /**
-     * The load-time refusal for an out-of-range bound value -- the same exception type and the
-     * same "file was not modified" contract as a {@code @Range} violation.
+     * The load-time refusal for an out-of-range bound value uses the same exception type as a
+     * {@code @Range} violation and never rewrites the rejected value.
      *
      * @param configOwner the host refusing to load
      * @param owner  {@code Class.method} or the executor class
@@ -400,11 +400,13 @@ final class ConfigBindings {
      */
     static ConfigurationException invalidValueAtLoad(ConfigOwner configOwner, String owner, Source source,
                                                      Long value, String rule) {
+        String recovery = configOwner.key() instanceof UltiToolsPlugin
+                ? "The file was not modified - fix the value and restart."
+                : "The bound value was not changed - fix the value and connect again.";
         return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, String.format(
-                "%s refused to load: %s is bound to %s key '%s' (%s), which has value %s; %s. "
-                        + "The file was not modified - fix the value and restart.",
+                "%s refused to load: %s is bound to %s key '%s' (%s), which has value %s; %s. %s",
                 configOwner.diagnosticLabel(), owner, source.configName(), source.key,
-                source.entity.getConfigFilePath(), value, rule));
+                source.entity.getConfigFilePath(), value, rule, recovery));
     }
 
     private static PluginModuleException shapeError(String owner, String detail) {

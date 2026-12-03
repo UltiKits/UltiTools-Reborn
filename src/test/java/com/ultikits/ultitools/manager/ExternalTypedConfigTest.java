@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -184,28 +185,33 @@ class ExternalTypedConfigTest {
     }
 
     @Test
-    void outOfRangeScheduleBindingRollsBackConnectWithoutWritingFiles() throws Exception {
+    void outOfRangeScheduleBindingRollsBackConnectAndPreservesCompleteFiles() throws Exception {
+        startScheduler();
         loadProbe(List.of(BoundScheduleProbe.class));
-        byte[] invalid = "# preserve formatting\r\nbindingSeconds: 0\r\n".getBytes(StandardCharsets.UTF_8);
-        byte[] sibling = "# preserve missing defaults\r\n{}\r\n".getBytes(StandardCharsets.UTF_8);
-        Path settingsFile = Files.write(Files.createDirectories(folder).resolve("settings.yml"), invalid);
-        Path defaultsFile = Files.write(folder.resolve("defaults.yml"), sibling);
+        UltiToolsAPI.connect(plugin);
+        UltiToolsAPI.disconnect(plugin);
+        clearInvocations(commands);
+
+        Path settingsFile = folder.resolve("settings.yml");
+        Path defaultsFile = folder.resolve("defaults.yml");
+        String valid = Files.readString(settingsFile);
+        byte[] invalid = valid.replace("bindingSeconds: 5", "bindingSeconds: 0").getBytes(StandardCharsets.UTF_8);
+        byte[] sibling = Files.readAllBytes(defaultsFile);
+        Files.write(settingsFile, invalid);
 
         assertAll(
                 () -> assertThatThrownBy(() -> UltiToolsAPI.connect(plugin)).isInstanceOf(IllegalStateException.class)
                         .hasCauseInstanceOf(ConfigurationException.class)
-                        .hasMessageContainingAll("ULTI-5004", NAME, "BoundScheduleProbe.tick", "bindingSeconds", "value 0"),
+                        .hasMessageContainingAll("ULTI-5004", NAME, "BoundScheduleProbe.tick", "bindingSeconds", "value 0",
+                                "fix the value and connect again"),
                 () -> assertThat(Files.readAllBytes(settingsFile)).isEqualTo(invalid),
                 () -> assertThat(Files.readAllBytes(defaultsFile)).isEqualTo(sibling),
                 () -> assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isNull(),
                 () -> assertThat(manager.getConnectedExternalScanPackages()).isEmpty(),
                 () -> assertThat(UltiToolsAPI.isConnected(plugin)).isFalse());
-        try (var files = Files.list(folder)) {
-            assertThat(files.map(Path::getFileName)).containsExactlyInAnyOrder(Path.of("settings.yml"), Path.of("defaults.yml"));
-        }
         verify(commands, never()).registerAllExternal(any());
 
-        Files.writeString(settingsFile, "bindingSeconds: 2\n");
+        Files.writeString(settingsFile, valid);
         UltiToolsAPI.connect(plugin);
         assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
     }

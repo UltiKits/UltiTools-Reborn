@@ -343,8 +343,7 @@ final class ExternalHost implements PluginHost {
             lifetime.push("release configuration discovery", () -> ConverterRegistry.releaseForOwner(owner));
             lifetime.push("release configuration entities", () -> configs.unregisterAllForOwner(owner));
             lifetime.pushForDetach("report unsaved configuration", () -> configs.reportUnsavedForOwner(owner));
-            configEntities = configs.prepareExternalConfigs(owner, scanPackages(), classLoader());
-            lifetime.pushForRollback(() -> configEntities.forEach(AbstractConfigEntity::discardInitializationWrite));
+            configEntities = configs.registerAllForOwner(owner, scanPackages(), classLoader());
             ConfigManager.bindConfigTypes(context, configEntities);
         }
     }
@@ -371,14 +370,8 @@ final class ExternalHost implements PluginHost {
     @Override public void validateConfig(SimpleContainer context) { PluginManager.validateConfigBindings(configOwner, context); }
 
     @Override
-    public boolean activate() {
-        ConfigManager.flushInitializationWrites(configEntities);
-        return true;
-    }
-
-    @Override
     public void registerScheduled(TaskManager tasks, Object bean) {
-        tasks.registerScheduledMethods(ownerToken(), name(), bean);
+        tasks.registerScheduledMethods(configOwner, bean);
     }
 
     @Override

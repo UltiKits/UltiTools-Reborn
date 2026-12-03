@@ -125,16 +125,11 @@ public class TaskManager {
      * @param bean   the bean instance to scan
      */
     public void registerScheduledMethods(UltiToolsPlugin plugin, Object bean) {
-        registerScheduledMethods(plugin, plugin.getPluginName(), bean);
+        registerScheduledMethods(UltiToolsPlugin.configOwner(plugin), bean);
     }
 
-    void registerScheduledMethods(Object ownerToken, String name, Object bean) {
-        Scheduler scheduler = schedulerFor(ownerToken, name);
-        ConfigOwner owner = switch (ownerToken) {
-            case UltiToolsPlugin module -> UltiToolsPlugin.configOwner(module);
-            case ExternalPluginAdapter adapter -> ConfigOwner.forExternal(adapter, null, null);
-            default -> null;
-        };
+    void registerScheduledMethods(ConfigOwner owner, Object bean) {
+        Scheduler scheduler = schedulerFor(owner.key(), owner.name());
         scanAndSchedule(owner, bean, scheduler, task -> record(scheduler, task));
     }
 
@@ -700,7 +695,8 @@ public class TaskManager {
      */
     public void registerScheduledMethodsExternal(String pluginName, Object bean) {
         Object ownerToken = externalOwners.computeIfAbsent(pluginName, ignored -> new Object());
-        registerScheduledMethods(ownerToken, pluginName, bean);
+        Scheduler scheduler = schedulerFor(ownerToken, pluginName);
+        scanAndSchedule(null, bean, scheduler, task -> record(scheduler, task));
     }
 
     /**
