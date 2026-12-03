@@ -31,7 +31,7 @@ def parse_args(argv=None):
     parser.add_argument("--reports", default="testkit/target/failsafe-reports",
                         help="Failsafe XML report root (use target/failsafe-reports for the root project)")
     parser.add_argument("--require-executed", action="append", nargs=2, metavar=("SUBDIR", "CLASS"),
-                        help="require a non-skipped test for CLASS in this report subdirectory")
+                        help="require a non-skipped test for CLASS in this report subdirectory; ignores --source")
     return parser.parse_args(argv)
 
 

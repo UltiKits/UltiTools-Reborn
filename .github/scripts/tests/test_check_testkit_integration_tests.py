@@ -240,6 +240,26 @@ class CheckTestkitIntegrationTestsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("tests=1 failures=0 errors=0 skipped=0 reports=paper time=0.1s", result.stdout)
 
+    def test_required_server_report_with_zero_tests_fails(self):
+        server = "com.example.ExternalPluginServerIT"
+        self.add_report(server, tests=0, subdir="paper")
+        result = self.run_check(options=("--require-executed", "paper", server))
+        self.assert_problem(result, "PROBLEM %s: report paper has no executed tests" % server)
+
+    def test_required_server_report_with_failure_or_error_fails(self):
+        server = "com.example.ExternalPluginServerIT"
+        for failures, errors in ((1, 0), (0, 1)):
+            with self.subTest(failures=failures, errors=errors):
+                self.add_report(server, tests=1, failures=failures, errors=errors, subdir="paper")
+                result = self.run_check(options=("--require-executed", "paper", server))
+                self.assert_problem(result, "PROBLEM %s: report paper has failures=%d errors=%d"
+                                    % (server, failures, errors))
+
+    def test_help_explains_that_required_execution_ignores_source(self):
+        result = self.run_check(options=("--help",))
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("ignores --source", " ".join(result.stdout.split()))
+
     def test_all_problems_are_printed(self):
         self.add_source("EmptyIT")
         self.add_source("MissingIT")
