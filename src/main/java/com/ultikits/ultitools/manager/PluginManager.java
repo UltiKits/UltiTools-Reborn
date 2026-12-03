@@ -3470,7 +3470,21 @@ public class PluginManager {
      */
     public void registerExternal(ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
         var assembly = new HostAssembly(new ExternalHost(this, adapter, additionalEntities), new SimpleContainer());
+        bindExternalVersions();
         assembly.attach();
+    }
+
+    private void bindExternalVersions() {
+        var parent = UltiTools.getInstance().getDependenceManagers().getContext();
+        if (parent != null) {
+            synchronized (externalHosts) {
+                String binding = "ultitools.internal.externalPluginVersions";
+                if (!parent.containsBean(binding)) {
+                    Supplier<Map<String, String>> versions = this::connectedExternalVersions;
+                    parent.registerSupplier(binding, () -> versions);
+                }
+            }
+        }
     }
 
     @Nullable TextEngine.ExternalCatalogue registerExternalMessages(ExternalPluginAdapter adapter,
@@ -3524,19 +3538,13 @@ public class PluginManager {
         return Collections.unmodifiableMap(scanPackages);
     }
 
-    /**
-     * @param name the registered responder owner's plugin name
-     * @return the external plugin's descriptor version, or {@code null} if it is not attached
-     */
-    @ApiStatus.Internal
-    public @Nullable String findConnectedExternalVersion(String name) {
+    private Map<String, String> connectedExternalVersions() {
+        Map<String, String> versions = new HashMap<>();
         for (HostAssembly assembly : externalAssemblies()) {
             PluginHost host = assembly.host();
-            if (name.equals(host.name())) {
-                return host.version();
-            }
+            versions.put(host.name(), host.version());
         }
-        return null;
+        return versions;
     }
 
     /** Retains this scope's entity claims and records how to release its share of them. */

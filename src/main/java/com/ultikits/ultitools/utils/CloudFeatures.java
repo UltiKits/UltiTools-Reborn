@@ -7,6 +7,7 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -104,7 +105,6 @@ public final class CloudFeatures {
 
     /** How often the agent thread sends the buffered log lines (contract: every second, or when a batch is full). */
     static final long SEND_PERIOD_MS = 1000L;
-    private static final long CAPABILITY_CHECK_SECONDS = 5L;
 
     private static final String SETTINGS_CHANGED = "settings.changed";
     private static final String TELEMETRY = "telemetry";
@@ -114,6 +114,7 @@ public final class CloudFeatures {
     private final Bindings bindings;
     private final AgentCapabilities capabilities;
     private final ModuleCapabilities.WarningTracker moduleWarnings = new ModuleCapabilities.WarningTracker();
+    private final AgentProtocol.OverflowWarnings overflowWarnings = new AgentProtocol.OverflowWarnings();
     private final AgentSettings settings;
     private final ExecutorService handlerThread;
     private final ScheduledExecutorService timers;
@@ -226,6 +227,7 @@ public final class CloudFeatures {
         Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(rotation, "rotation");
         Objects.requireNonNull(agent, "agent");
+        protocol.shareOverflowWarnings(overflowWarnings);
         this.protocol = protocol;
         // The shutdown gate first (22-23 shutdown-window round): every state-changing request on this connection asks
         // the one signal bindings.shutdown -- the router before the switch gate, the file worker again when it runs a
@@ -275,7 +277,7 @@ public final class CloudFeatures {
                     sending = agent.scheduleAtFixedRate(outbound::agentSecond, SEND_PERIOD_MS, SEND_PERIOD_MS,
                             TimeUnit.MILLISECONDS);
                     observing = agent.scheduleWithFixedDelay(this::observeCapabilities,
-                            CAPABILITY_CHECK_SECONDS, CAPABILITY_CHECK_SECONDS, TimeUnit.SECONDS);
+                            bindings.capabilityCheckMillis, bindings.capabilityCheckMillis, TimeUnit.MILLISECONDS);
                 } catch (RejectedExecutionException stopping) {
                     cancelAgentTasks();
                 }
@@ -562,7 +564,7 @@ public final class CloudFeatures {
         }
         PanelResponderRegistry registry = bindings.responders.get();
         return registry == null ? Collections.<String>emptyList()
-                : moduleWarnings.names(registry, bindings.moduleVersion);
+                : moduleWarnings.names(registry, bindings.moduleVersion, bindings.externalVersions.get());
     }
 
     /** The power handler's pre-shutdown hook: the outbox and the ids reach the disk before the server stops. */
@@ -701,6 +703,8 @@ public final class CloudFeatures {
         Supplier<PanelResponderRegistry> responders;
         /** A loaded module's {@code plugin.yml} version by module name, for its capability name. */
         Function<String, String> moduleVersion;
+        Supplier<Map<?, ?>> externalVersions = Map::of;
+        long capabilityCheckMillis = 5_000L;
         /** The collector the {@code error.report} frames are drained from; {@code null} sends none. */
         Supplier<com.ultikits.ultitools.manager.ErrorReportCollector> errors;
         /**
@@ -779,9 +783,17 @@ public final class CloudFeatures {
                             return module.getVersion();
                         }
                     }
-                    return modules.findConnectedExternalVersion(name);
                 }
                 return null;
+            };
+            bindings.externalVersions = () -> {
+                var managers = plugin.getDependenceManagers();
+                if (managers == null || managers.getContext() == null) {
+                    return Map.of();
+                }
+                Object binding = managers.getContext().getBean("ultitools.internal.externalPluginVersions");
+                return binding instanceof Supplier<?> versions && versions.get() instanceof Map<?, ?> snapshot
+                        ? snapshot : Map.of();
             };
             return bindings;
         }

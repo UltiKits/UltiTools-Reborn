@@ -74,14 +74,14 @@ final class ModuleCapabilities {
      *         no module owns a responder
      */
     static List<String> names(PanelResponderRegistry registry, Function<String, String> moduleVersionByName) {
-        return names(registry, moduleVersionByName, LOGGER::warning);
+        return names(registry, moduleVersionByName, Map.of(), LOGGER::warning);
     }
 
     private static List<String> names(PanelResponderRegistry registry, Function<String, String> moduleVersionByName,
-                                      Consumer<String> warn) {
+                                      Map<?, ?> externalVersions, Consumer<String> warn) {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(moduleVersionByName, "moduleVersionByName");
-        Map<String, String> namesById = new TreeMap<>();
+        Map<String, Declaration> namesById = new TreeMap<>();
         for (String owner : registry.ownerModules()) {
             String id = registry.moduleIdentifierOf(owner);
             if (id == null) {
@@ -89,7 +89,11 @@ final class ModuleCapabilities {
                         + " its responders are not declared to the panel.");
                 continue;
             }
-            String name = NAME_PREFIX + id + "@" + version(moduleVersionByName.apply(owner));
+            String pluginVersion = moduleVersionByName.apply(owner);
+            if (pluginVersion == null && externalVersions.get(owner) instanceof String externalVersion) {
+                pluginVersion = externalVersion;
+            }
+            String name = NAME_PREFIX + id + "@" + version(pluginVersion);
             if (name.length() > MAX_CAPABILITY_LENGTH) {
                 warn.accept("UltiCloud: capability name for module '" + owner + "' exceeds the protocol's "
                         + MAX_CAPABILITY_LENGTH + "-character limit; its responders are not declared to the panel.");
@@ -101,28 +105,34 @@ final class ModuleCapabilities {
                         + " and was not declared.");
                 continue;
             }
-            if (!namesById.containsKey(id)) {
-                namesById.put(id, name);
+            Declaration first = namesById.putIfAbsent(id, new Declaration(owner, name));
+            if (first != null && (externalVersions.containsKey(owner) || externalVersions.containsKey(first.owner()))) {
+                warn.accept("UltiCloud: responder owner '" + owner + "' collides with '" + first.owner()
+                        + "' on module identifier '" + id + "'; the hello keeps '" + first.owner() + "'.");
             }
         }
         List<String> names = new ArrayList<>();
-        for (String name : namesById.values()) {
+        for (Declaration declaration : namesById.values()) {
             if (names.size() >= MAX_NAMES) {
                 warn.accept("UltiCloud: only the first " + MAX_NAMES + " module capability names are declared;"
                         + " the protocol accepts no more in one hello.");
                 break;
             }
-            names.add(name);
+            names.add(declaration.name());
         }
         return Collections.unmodifiableList(names);
+    }
+
+    private record Declaration(String owner, String name) {
     }
 
     static final class WarningTracker {
         private final AtomicReference<Set<String>> active = new AtomicReference<>(Set.of());
 
-        List<String> names(PanelResponderRegistry registry, Function<String, String> moduleVersionByName) {
+        List<String> names(PanelResponderRegistry registry, Function<String, String> moduleVersionByName,
+                           Map<?, ?> externalVersions) {
             Set<String> warnings = new LinkedHashSet<>();
-            List<String> names = ModuleCapabilities.names(registry, moduleVersionByName, warnings::add);
+            List<String> names = ModuleCapabilities.names(registry, moduleVersionByName, externalVersions, warnings::add);
             Set<String> previous = active.getAndSet(warnings);
             warnings.stream().filter(warning -> !previous.contains(warning)).forEach(LOGGER::warning);
             return names;

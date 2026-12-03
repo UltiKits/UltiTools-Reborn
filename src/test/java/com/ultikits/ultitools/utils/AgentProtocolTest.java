@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -128,6 +129,25 @@ class AgentProtocolTest {
     }
 
     // ------------------------------------------------------------------ welcome rules
+
+    @Test
+    void truncationWarnsOncePerChangedCapabilitySet() {
+        capabilities = new ArrayList<>(IntStream.rangeClosed(0, AgentProtocol.MAX_CAPABILITIES)
+                .mapToObj(index -> "test:" + index).toList());
+        open();
+        protocol.changedCapabilitiesSinceHello();
+        protocol.changedCapabilitiesSinceHello();
+        assertThat(count("WARNING UltiCloud: more than 64 capabilities")).isEqualTo(1);
+
+        capabilities.set(AgentProtocol.MAX_CAPABILITIES, "test:extra");
+        protocol.changedCapabilitiesSinceHello();
+        protocol.changedCapabilitiesSinceHello();
+        assertThat(count("WARNING UltiCloud: more than 64 capabilities")).isEqualTo(2);
+
+        capabilities.set(AgentProtocol.MAX_CAPABILITIES, "test:" + AgentProtocol.MAX_CAPABILITIES);
+        protocol.changedCapabilitiesSinceHello();
+        assertThat(count("WARNING UltiCloud: more than 64 capabilities")).isEqualTo(2);
+    }
 
     @Test
     @DisplayName("welcome limits outboxMax 100 and commandDedupeMax 100 bound the outbox and the dedupe set")

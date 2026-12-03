@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -109,6 +110,7 @@ final class AgentProtocol {
     private final CloudChannel channel = new LiveChannel();
     private final List<Consumer<CloudRequest>> replyListeners = new CopyOnWriteArrayList<>();
     private final List<Listener> lifecycleListeners = new CopyOnWriteArrayList<>();
+    private OverflowWarnings overflowWarnings = new OverflowWarnings();
 
     // Guarded by lock.
     private String helloId;
@@ -603,17 +605,38 @@ final class AgentProtocol {
             return names;
         }
         for (String name : supplied) {
-            if (names.size() >= MAX_CAPABILITIES) {
-                log.accept(Level.WARNING, "UltiCloud: more than " + MAX_CAPABILITIES
-                        + " capabilities; the hello declares the first " + MAX_CAPABILITIES + ".");
-                break;
-            }
             if (name != null && name.length() <= MAX_CAPABILITY_CHARS
                     && ContractPrimitives.CAPABILITY.matcher(name).matches()) {
                 names.add(name);
             }
         }
-        return names;
+        if (names.size() <= MAX_CAPABILITIES) {
+            return names;
+        }
+        if (overflowWarnings.firstFor(names)) {
+            log.accept(Level.WARNING, "UltiCloud: more than " + MAX_CAPABILITIES
+                    + " capabilities; the hello declares the first " + MAX_CAPABILITIES + ".");
+        }
+        Set<String> declaredNames = new LinkedHashSet<>();
+        for (String name : names) {
+            declaredNames.add(name);
+            if (declaredNames.size() == MAX_CAPABILITIES) {
+                break;
+            }
+        }
+        return declaredNames;
+    }
+
+    void shareOverflowWarnings(OverflowWarnings warnings) {
+        overflowWarnings = warnings;
+    }
+
+    static final class OverflowWarnings {
+        private final Set<Set<String>> warned = new HashSet<>();
+
+        synchronized boolean firstFor(Set<String> names) {
+            return warned.add(Set.copyOf(names));
+        }
     }
 
     private JsonObject helloSettings() {
