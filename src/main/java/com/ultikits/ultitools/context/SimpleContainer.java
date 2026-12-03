@@ -52,6 +52,7 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Internal
 public class SimpleContainer {
     private static final Logger LOGGER = Logger.getLogger(SimpleContainer.class.getName());
+    private static final ThreadLocal<Set<ContainerException>> DEPENDENCY_FAILURES = new ThreadLocal<>();
     
     // === Three-level cache for circular dependency resolution ===
     // Level 1: Complete singleton objects (fully initialized)
@@ -937,19 +938,21 @@ public class SimpleContainer {
      * @param constructorArgs constructor arguments
      */
     public <T> void registerBean(Class<T> type, Object... constructorArgs) {
+        String beanName;
         try {
-            String beanName = getBeanName(type);
+            beanName = getBeanName(type);
+        } catch (Exception e) {
+            throw Diagnostic.fromCause(ErrorCode.BEAN_NAME_UNDETERMINED,
+                    "Failed to register bean: " + type.getName(), e).asContainerException(e);
+        }
+        try {
             BeanDefinition definition = new BeanDefinition(type);
             if (constructorArgs.length > 0) {
                 definition.setConstructorArgValues(constructorArgs);
             }
             registerBeanDefinition(beanName, definition);
         } catch (Exception e) {
-            // GATE-05 group two (08-21): routed to the typed container hierarchy. Reachable
-            // today via getBeanName(type) throwing StringIndexOutOfBoundsException for a type
-            // with no derivable simple name (e.g. an anonymous class), when no @Component/
-            // @Service value covers it.
-            throw Diagnostic.fromCause(ErrorCode.BEAN_NAME_UNDETERMINED,
+            throw Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
                     "Failed to register bean: " + type.getName(), e).asContainerException(e);
         }
     }
@@ -1163,6 +1166,26 @@ public class SimpleContainer {
      * @return created bean
      */
     private Object createBean(String name, BeanDefinition definition) {
+        Set<ContainerException> enclosingFailures = DEPENDENCY_FAILURES.get();
+        Set<ContainerException> dependencyFailures = Collections.newSetFromMap(new IdentityHashMap<>());
+        DEPENDENCY_FAILURES.set(dependencyFailures);
+        try {
+            return doCreateBean(name, definition, dependencyFailures);
+        } catch (ContainerException failure) {
+            if (enclosingFailures != null) {
+                enclosingFailures.add(failure);
+            }
+            throw failure;
+        } finally {
+            if (enclosingFailures == null) {
+                DEPENDENCY_FAILURES.remove();
+            } else {
+                DEPENDENCY_FAILURES.set(enclosingFailures);
+            }
+        }
+    }
+
+    private Object doCreateBean(String name, BeanDefinition definition, Set<ContainerException> dependencyFailures) {
         String callbackFailure = null;
         try {
             currentlyCreating.add(name);
@@ -1257,10 +1280,15 @@ public class SimpleContainer {
             // indistinguishable from the silent no-op it replaces (D-08, D-09).
             singletonFactories.remove(name);
             earlySingletonObjects.remove(name);
-            ErrorCode code = e.getErrorCode() == null ? ErrorCode.BEAN_CREATION_FAILED : e.getErrorCode();
-            String occurrence = callbackFailure == null
-                    ? "Failed to create bean: " + beanSubject(name, definition) : callbackFailure;
-            new Diagnostic(code, occurrence).log(LOGGER, Level.SEVERE, e);
+            if (dependencyFailures.contains(e)) {
+                LOGGER.severe("Failed to create bean " + beanSubject(name, definition)
+                        + " because a dependency failed; see the earlier error");
+            } else {
+                ErrorCode code = e.getErrorCode() == null ? ErrorCode.BEAN_CREATION_FAILED : e.getErrorCode();
+                String occurrence = callbackFailure == null
+                        ? "Failed to create bean: " + beanSubject(name, definition) : callbackFailure;
+                new Diagnostic(code, occurrence).log(LOGGER, Level.SEVERE, e);
+            }
             throw e;
         } catch (LinkageError | TypeNotPresentException e) {
             // Reflection can resolve a signature's types eagerly, or fail when the JVM

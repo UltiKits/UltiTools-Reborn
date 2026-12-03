@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.context;
 
 import com.ultikits.ultitools.aop.AopProxyResolver;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import net.bytebuddy.jar.asm.ClassWriter;
 import net.bytebuddy.jar.asm.MethodVisitor;
 import net.bytebuddy.jar.asm.Opcodes;
@@ -63,6 +64,27 @@ class SkippedBeanDiagnosticsTest implements Opcodes {
     }
 
     @Test
+    void skippedBeanHasOneFullWarningAndOnePlainDetail() throws Exception {
+        writeFixture(MISSING);
+        try (BlockingLoader loader = loader(MISSING)) {
+            SimpleContainer container = container(loader.loadClass(BEAN));
+            assertDoesNotThrow(container::refresh);
+            List<LogRecord> warnings = captured.stream().filter(record -> record.getLevel() == Level.WARNING).toList();
+            assertEquals(3, warnings.size(), "one skip, one detail, and one handler-isolation warning");
+            List<LogRecord> full = warnings.stream().filter(record -> record.getMessage().startsWith("[ULTI-6017]"))
+                    .toList();
+            assertEquals(1, full.size());
+            ContainerAssemblyDiagnosticTest.assertDiagnostic(full.getFirst().getMessage(),
+                    ErrorCode.MODULE_CLASSES_SKIPPED, "Skipping bean 'optionalListener'", BEAN);
+            assertEquals(1, consequences().size());
+            String detail = consequences().getFirst().getMessage();
+            assertTrue(detail.startsWith("Module 'skip-test-module': bean class '" + BEAN + "' was skipped"), detail);
+            assertEquals(1, detail.lines().count());
+            assertEquals(1, guidance().size());
+        }
+    }
+
+    @Test
     void actualSkippedBeanNamesEveryLostHandlerWithoutReflectingItsBrokenMethods() throws Exception {
         writeFixture(MISSING);
         try (BlockingLoader loader = loader(MISSING)) {
@@ -76,8 +98,6 @@ class SkippedBeanDiagnosticsTest implements Opcodes {
             List<LogRecord> consequences = consequences();
             assertEquals(1, consequences.size());
             String message = consequences.get(0).getMessage();
-            ContainerAssemblyDiagnosticTest.assertDiagnostic(message,
-                    com.ultikits.ultitools.exceptions.ErrorCode.MODULE_CLASSES_SKIPPED, BEAN, MISSING);
             for (String required : Arrays.asList("skip-test-module", BEAN, MISSING,
                     "onMissing", "onJoin", "onMove", "onClick", "inheritedHandler")) {
                 assertTrue(message.contains(required), "missing consequence detail: " + required + " in " + message);

@@ -1182,6 +1182,12 @@ publish a catalogue cannot replace an external catalogue either.
   External plugins still auto-register both; `@EnableAutoRegister` on a `JavaPlugin` does not
   change that policy. Per-command and per-listener `manualRegister` flags still work.
 
+### Container assembly diagnostics
+
+- Container logs render the per-bean ULTI-6017 guidance once alongside any skip details, attribute
+  dependent-bean failures to the earlier dependency error, and reserve ULTI-2008 for registration
+  failures while deriving the bean name.
+
 ### Automatic discovery stays inside the plugin's own code source
 
 An UltiTools module or connected external plugin discovers components and `@Table` entities only

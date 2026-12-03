@@ -108,6 +108,27 @@ class ContainerAssemblyDiagnosticTest {
     }
 
     @Test
+    void nullConstructorArgumentsUseTheGenericRegistrationCode() {
+        var failure = assertThrows(ContainerException.class,
+                () -> container.registerBean(PlainBean.class, (Object[]) null));
+        assertThat(failure).hasCauseInstanceOf(NullPointerException.class);
+        assertThat(failure.getErrorCode()).isEqualTo(BEAN_CREATION_FAILED);
+        assertDiagnostic(failure.getMessage(), BEAN_CREATION_FAILED, PlainBean.class.getName());
+    }
+
+    @Test
+    void genericDefinitionFailureKeepsTheGenericRegistrationCode() {
+        var cause = new ContainerException(BEAN_CREATION_FAILED, "definition rejected");
+        var rejecting = new SimpleContainer() {
+            @Override public void registerBeanDefinition(String name, BeanDefinition definition) { throw cause; }
+        };
+        var failure = assertThrows(ContainerException.class, () -> rejecting.registerBean(PlainBean.class));
+        assertThat(failure.getCause()).isSameAs(cause);
+        assertThat(failure.getErrorCode()).isEqualTo(BEAN_CREATION_FAILED);
+        assertDiagnostic(failure.getMessage(), BEAN_CREATION_FAILED, PlainBean.class.getName());
+    }
+
+    @Test
     void registrationKeepsSpecificCauseCode() {
         var cause = new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid bean config");
         var rejecting = new SimpleContainer() {
@@ -171,6 +192,29 @@ class ContainerAssemblyDiagnosticTest {
                 () -> assertThat(failure).hasCauseInstanceOf(InvocationTargetException.class)
                         .hasRootCauseMessage("callback failed"),
                 () -> assertThat(entry).contains("at " + BrokenCallback.class.getName() + ".start("));
+    }
+
+    @Test
+    void dependentBeanPointsToTheEarlierCallbackErrorWithoutRepeatingGuidance() {
+        container.registerBean(BrokenCallback.class);
+        container.registerBean(CallbackConsumer.class);
+        var failure = assertThrows(ContainerException.class, () -> container.getBean("callbackConsumer"));
+        var severe = records.stream().filter(record -> record.getLevel() == Level.SEVERE
+                && SimpleContainer.class.getName().equals(record.getLoggerName())).toList();
+        assertThat(severe).hasSize(2);
+
+        var callback = severe.getFirst();
+        assertThat(callback.getMessage()).isEqualTo("[ULTI-2009] Failed to invoke @PostConstruct method `"
+                + BrokenCallback.class.getName() + "#start()` of bean 'brokenCallback'");
+        assertThat(callback.getThrown()).isSameAs(failure);
+        assertSingleDiagnostic(new SimpleFormatter().format(callback), BEAN_POST_CONSTRUCT_FAILED);
+
+        var dependent = severe.getLast();
+        assertThat(dependent.getMessage()).isEqualTo("Failed to create bean 'callbackConsumer' ("
+                + CallbackConsumer.class.getName() + ") because a dependency failed; see the earlier error");
+        assertThat(new SimpleFormatter().format(dependent))
+                .doesNotContain("ULTI-2009", "How to fix:", "Where to read:", "fix the underlying exception");
+        assertThat(failure.getErrorCode()).isEqualTo(BEAN_POST_CONSTRUCT_FAILED);
     }
 
     @Test
@@ -623,6 +667,9 @@ class ContainerAssemblyDiagnosticTest {
     }
     public static class BrokenCallback {
         @PostConstruct void start() { throw new IllegalStateException("callback failed"); }
+    }
+    public static class CallbackConsumer {
+        @Autowired BrokenCallback dependency;
     }
     public static class CodedCallback {
         @PostConstruct void start() { throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid callback config"); }
