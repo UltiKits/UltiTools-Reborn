@@ -1026,6 +1026,12 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.2
 
+### Scheduled task registration
+
+- For modules and external plugins, each bean's `@Scheduled` methods are now registered by method
+  name, then by parameter type list, instead of reflection order; this does not guarantee task
+  execution order.
+
 ### Configuration ownership
 
 - Configuration entities, converters, conditions and bindings use the owning host's identity

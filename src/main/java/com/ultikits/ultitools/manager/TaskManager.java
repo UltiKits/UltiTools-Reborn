@@ -7,6 +7,8 @@ import com.ultikits.ultitools.text.Text;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -221,7 +223,11 @@ public class TaskManager {
         // override without @Scheduled is not scheduled). Spring's ScheduledAnnotationBeanPostProcessor
         // selects over the hierarchy the same way. The three load-time checks below walk the same set.
 
-        for (Method method : ReflectionUtil.getAllMethods(targetClass)) {
+        List<Method> methods = ReflectionUtil.getAllMethods(targetClass);
+        methods.sort(Comparator.comparing(Method::getName)
+                .thenComparing(Method::getParameterTypes,
+                        (left, right) -> Arrays.compare(left, right, Comparator.comparing(Class::getName))));
+        for (Method method : methods) {
             Scheduled scheduled = method.getAnnotation(Scheduled.class);
             if (scheduled == null) {
                 continue;

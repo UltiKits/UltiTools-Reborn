@@ -1,8 +1,11 @@
 package com.ultikits.ultitools.manager;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
@@ -23,14 +26,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Scheduled;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.aop.ProxyFactory;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.testutil.BindingTimingConfig;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -64,6 +72,18 @@ class TaskManagerInheritedScheduledTest {
 
     public static class ConcreteTickingService extends AbstractTickingService {
         // Inherits baseTick() and its @Scheduled.
+    }
+
+    public static class MultipleTickingService extends AbstractTickingService {
+        @Scheduled(period = 20)
+        public void alphaTick() {
+            baseTicks++;
+        }
+
+        @Scheduled(period = 20)
+        public void zetaTick() {
+            baseTicks++;
+        }
     }
 
     public abstract static class AbstractOverriddenService {
@@ -147,6 +167,34 @@ class TaskManagerInheritedScheduledTest {
 
         assertEquals(1, taskManager.getTaskCount(module));
         assertTrue(bean.baseTicks >= 2, "the inherited task must actually run, ran " + bean.baseTicks);
+    }
+
+    @ParameterizedTest(name = "external plugin: {0}")
+    @ValueSource(booleans = {false, true})
+    void registrationOrderDoesNotDependOnReflectionOrder(boolean external) throws Exception {
+        MultipleTickingService bean = new MultipleTickingService();
+        Method alpha = MultipleTickingService.class.getMethod("alphaTick");
+        Method base = AbstractTickingService.class.getMethod("baseTick");
+        Method zeta = MultipleTickingService.class.getMethod("zetaTick");
+        List<Method> scanOrder = external ? List.of(zeta, base, alpha) : List.of(zeta, alpha, base);
+
+        try (var scans = mockStatic(ReflectionUtil.class, CALLS_REAL_METHODS)) {
+            scans.when(() -> ReflectionUtil.getAllMethods(MultipleTickingService.class))
+                    .thenAnswer(ignored -> new ArrayList<>(scanOrder));
+
+            if (external) {
+                ExternalPluginAdapter adapter = mock(ExternalPluginAdapter.class);
+                when(adapter.getPluginName()).thenReturn("ExternalPlugin");
+                taskManager.registerScheduledMethods(ConfigOwner.forExternal(adapter, null, null), bean);
+            } else {
+                taskManager.registerScheduledMethods(module, bean);
+            }
+        }
+
+        assertThat(registrations).satisfiesExactly(
+                registration -> assertThat(registration).contains(".alphaTick ("),
+                registration -> assertThat(registration).contains(".baseTick ("),
+                registration -> assertThat(registration).contains(".zetaTick ("));
     }
 
     @Test
