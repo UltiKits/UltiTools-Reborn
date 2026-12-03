@@ -112,6 +112,10 @@ public final class UltiToolsAPI {
      * @param plugin the external JavaPlugin to disconnect
      */
     public static void disconnect(JavaPlugin plugin) {
+        disconnect(plugin, true);
+    }
+
+    private static void disconnect(JavaPlugin plugin, boolean propagateFailure) {
         ExternalPluginAdapter adapter = adapters.remove(plugin);
         if (adapter == null) {
             return;
@@ -120,18 +124,25 @@ public final class UltiToolsAPI {
             UltiTools instance = UltiTools.getInstance();
             var plugins = instance == null ? null : instance.getPluginManager();
             if (plugins != null) {
-                plugins.unregisterExternal(adapter);
+                try {
+                    plugins.unregisterExternal(adapter);
+                } catch (Throwable reportedFailure) {
+                    if (propagateFailure) {
+                        throw reportedFailure;
+                    }
+                    return;
+                }
             } else {
                 adapter.withdrawMessages();
             }
         } finally {
             adapter.setConnected(false);
-            try {
-                Bukkit.getLogger().log(Level.INFO,
-                        "[UltiTools-API] External plugin disconnected: " + plugin.getName());
-            } catch (NullPointerException ignored) {
-                // Bukkit.server may be null during shutdown or in test environments
-            }
+        }
+        try {
+            Bukkit.getLogger().log(Level.INFO,
+                    "[UltiTools-API] External plugin disconnected: " + plugin.getName());
+        } catch (NullPointerException ignored) {
+            // Bukkit.server may be null during shutdown or in test environments
         }
     }
 
@@ -243,14 +254,13 @@ public final class UltiToolsAPI {
     /**
      * Auto-disconnect a plugin when it is disabled.
      * Called by the PluginDisableEvent listener in PluginManager.
+     * Teardown failures already reported by the manager are not rethrown.
      *
      * @param plugin the plugin being disabled
      * @since 6.2.2
      */
     public static void onPluginDisable(JavaPlugin plugin) {
-        if (adapters.containsKey(plugin)) {
-            disconnect(plugin);
-        }
+        disconnect(plugin, false);
     }
 
     /**

@@ -115,6 +115,7 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.SecurityPolicy;
 
 import lombok.Getter;
+import lombok.SneakyThrows;
 
 /**
  * UltiTools plugin manager.
@@ -777,20 +778,19 @@ public class PluginManager {
     }
 
     /**
-     * Logs one WARNING for a module whose {@link #unregister(UltiToolsPlugin)} call threw,
+     * Logs one WARNING for a host or framework teardown failure,
      * mirroring {@link #logPluginInitializationFailure(String, Throwable)}'s message shape
      * so both refusal classes (load-time, unload-time) read the same way in the console.
      * Package-private for the same reason as that method: a test-seam choice, not a widened
      * API surface.
      *
-     * @param moduleName the module whose unregistration failed, however the caller
-     *                   identifies it
-     * @param thrown     the throwable caught at the {@link #close()} loop boundary
+     * @param name the host or framework service, including the failed steps when known
+     * @param thrown the teardown failure
      */
-    static void logPluginUnregistrationFailure(String moduleName, Throwable thrown) {
+    static void logPluginUnregistrationFailure(String name, Throwable thrown) {
         Bukkit.getLogger().log(
                 Level.WARNING,
-                String.format("[UltiTools-API] Failed to unregister plugin %s: %s", moduleName, rootCauseMessage(thrown)),
+                String.format("[UltiTools-API] Failed to unregister plugin %s: %s", name, rootCauseMessage(thrown)),
                 thrown
         );
     }
@@ -843,8 +843,12 @@ public class PluginManager {
      *
      * @param plugin UltiTools plugin instance
      */
+    @SneakyThrows
     public void unregister(UltiToolsPlugin plugin) {
-        unregister(plugin, isNameInUseByAnotherLoadedCopy(plugin), true);
+        Throwable failure = detachModule(plugin, isNameInUseByAnotherLoadedCopy(plugin), true, plugin.getPluginName());
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     /**
@@ -874,15 +878,18 @@ public class PluginManager {
      *                       entities are released - at shutdown and at a normal unload or uninstall; a superseded
      *                       copy passes {@code false} because the replacement has already named them as dropped.
      *                       Nothing is written either way (17-65; review round 1 R65-I5)
+     * @param logName        the host label used if teardown fails
+     * @return the reported failure to propagate, if any
      */
-    private void unregister(UltiToolsPlugin plugin, boolean nameStillInUse, boolean reportUnsaved) {
+    private @Nullable Throwable detachModule(UltiToolsPlugin plugin, boolean nameStillInUse, boolean reportUnsaved,
+            String logName) {
         HostAssembly assembly = attachedModules.remove(plugin);
         if (assembly == null) {
             assembly = new HostAssembly(new ModuleHost(this, plugin, plugin.getClass(), classLoader), plugin.getContext());
             assembly.recordManualCleanup();
         }
         ((ModuleHost) assembly.host()).configureDetach(nameStillInUse, reportUnsaved);
-        assembly.detach();
+        return assembly.detach(logName);
     }
 
     void recordModuleRegistryCleanup(UltiToolsPlugin plugin, BooleanSupplier nameStillInUse, RegistrationLedger ledger) {
@@ -998,15 +1005,16 @@ public class PluginManager {
             ExternalPluginAdapter adapter = ((ExternalHost) assembly.host()).adapter();
             closeStep(adapter.getPluginName(), () -> {
                 if (UltiToolsAPI.isConnected(adapter.getJavaPlugin())) {
-                    UltiToolsAPI.disconnect(adapter.getJavaPlugin());
+                    UltiToolsAPI.onPluginDisable(adapter.getJavaPlugin());
                 } else {
-                    unregisterExternal(adapter, assembly);
+                    detachExternal(adapter, assembly);
                 }
             });
         }
         Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Unregistering all plugins...");
         for (UltiToolsPlugin plugin : new ArrayList<>(pluginList)) {
-            closeStep(plugin.getPluginName(), () -> unregister(plugin));
+            closeStep(plugin.getPluginName(),
+                    () -> detachModule(plugin, isNameInUseByAnotherLoadedCopy(plugin), true, plugin.getPluginName()));
         }
         pluginList.clear();
         pluginClassList.clear();
@@ -2518,25 +2526,26 @@ public class PluginManager {
                                     + " configuration changes dropped (incoming copy already read its files): "
                                     + String.join(", ", dropped)).render());
                 }
-                // #528: the outgoing copy's cleanup is isolated from the incoming registration.
-                // unregister() has closed the old copy's container and delisted it whether or not
-                // its hook threw, and has released its configuration entities -- the configuration
-                // layer's #507 release, run by unregister() itself -- so a failure here is the old
-                // copy's, is reported against it, and the new copy goes on loading -- close()'s
-                // policy, Errors included.
                 // #506: the incoming copy shares the old name only if its plugin.yml says so; a
                 // renamed successor cannot own registrations filed under the old name (Codex review
                 // of #564, round 6). The incoming copy is not listed yet, so it is compared here.
                 boolean nameStillInUse = Objects.equals(existing.getPluginName(), plugin.getPluginName())
                         || isNameInUseByAnotherLoadedCopy(existing);
+                String incomingVersion = plugin.getVersion();
+                String logName = String.format("%s version %s, superseded by version %s",
+                        existing.getPluginName(), existing.getVersion(), incomingVersion);
+                Throwable failure;
                 try {
-                    unregister(existing, nameStillInUse, false);
-                } catch (Exception | Error e) {
-                    Bukkit.getLogger().log(Level.WARNING, String.format(
-                            "[UltiTools-API] Version %s of %s, superseded by version %s, threw while unloading: %s. "
-                                    + "It has been unloaded and delisted; version %s continues to load.",
-                            existing.getVersion(), existing.getPluginName(), plugin.getVersion(),
-                            rootCauseMessage(e), plugin.getVersion()), e);
+                    failure = detachModule(existing, nameStillInUse, false, logName);
+                } catch (Exception | Error unexpectedFailure) {
+                    // #528: recorded steps report their own failures; isolate exceptions outside
+                    // those steps too, such as retrieving the container for an untracked copy.
+                    logPluginUnregistrationFailure(logName, unexpectedFailure);
+                    failure = unexpectedFailure;
+                }
+                if (failure != null) {
+                    Bukkit.getLogger().log(Level.INFO, String.format("[UltiTools-API] Version %s of %s continues to load.",
+                            incomingVersion, plugin.getPluginName()));
                 }
             }
         }
@@ -3547,20 +3556,30 @@ public class PluginManager {
      * @param adapter the external plugin adapter
      * @since 6.2.2
      */
+    @SneakyThrows
     public void unregisterExternal(ExternalPluginAdapter adapter) {
-        unregisterExternal(adapter, null);
+        Throwable failure;
+        try {
+            failure = detachExternal(adapter, null);
+        } catch (Throwable unexpectedFailure) {
+            logPluginUnregistrationFailure(adapter.getPluginName(), unexpectedFailure);
+            throw unexpectedFailure;
+        }
+        if (failure != null) {
+            throw failure;
+        }
     }
 
-    private void unregisterExternal(ExternalPluginAdapter adapter, @Nullable HostAssembly expected) {
+    private @Nullable Throwable detachExternal(ExternalPluginAdapter adapter, @Nullable HostAssembly expected) {
         HostAssembly assembly;
         synchronized (externalHosts) {
             Optional<HostAssembly> state = externalHosts.get(adapter);
             if (state != null && state.isEmpty()) {
-                return;
+                return null;
             }
             assembly = state == null ? null : state.orElseThrow();
             if (expected != null && assembly != expected) {
-                return;
+                return null;
             }
             if (assembly != null) {
                 externalHosts.put(adapter, Optional.empty());
@@ -3570,8 +3589,12 @@ public class PluginManager {
             assembly = new HostAssembly(new ExternalHost(this, adapter, new Class<?>[0]), adapter.getContext());
             assembly.recordManualCleanup();
         }
-        assembly.detach();
+        Throwable failure = assembly.detach(adapter.getPluginName());
+        if (failure != null) {
+            return failure;
+        }
         Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] External plugin unregistered: " + adapter.getPluginName());
+        return null;
     }
 
 }

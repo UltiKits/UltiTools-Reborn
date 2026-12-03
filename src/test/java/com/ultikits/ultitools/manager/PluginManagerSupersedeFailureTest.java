@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -104,23 +105,14 @@ class PluginManagerSupersedeFailureTest {
         return plugin;
     }
 
-    private List<String> messagesAtOrAbove(Level level) {
-        List<String> messages = new ArrayList<>();
-        for (LogRecord record : bukkitLogs) {
-            if (record.getLevel().intValue() >= level.intValue() && record.getMessage() != null) {
-                messages.add(record.getMessage());
-            }
-        }
-        return messages;
-    }
-
     @Test
     @DisplayName("the incoming copy is listed and active, the old one is gone, and the failure names the superseded version")
     void throwingSupersededUnloadDoesNotAbortTheIncomingCopy() throws Exception {
         UltiToolsPlugin older = module("1.0.0");
         SimpleContainer olderContext = mock(SimpleContainer.class);
         when(older.getContext()).thenReturn(olderContext);
-        doThrow(new IllegalStateException("old copy's onUnregister failed")).when(older).unregisterSelf();
+        var failure = new IllegalStateException("old copy's onUnregister failed");
+        doThrow(failure).when(older).unregisterSelf();
         UltiToolsPlugin newer = module("2.0.0");
         when(newer.isNewerVersionThan(older)).thenReturn(true);
         when(newer.registerSelf()).thenReturn(true);
@@ -131,14 +123,7 @@ class PluginManagerSupersedeFailureTest {
         assertThat(registered).as("the outgoing copy's cleanup failure must not abort the incoming copy").isTrue();
         assertThat(pluginManager.getPluginList()).containsExactly(newer);
         verify(olderContext).close();
-        List<String> problems = messagesAtOrAbove(Level.WARNING);
-        assertThat(problems)
-                .as("the failure is reported against the superseded copy by name and version")
-                .anySatisfy(message -> assertThat(message).contains("Dup").contains("1.0.0")
-                        .contains("old copy's onUnregister failed"));
-        assertThat(problems)
-                .as("the incoming version did not fail to load and must not be reported as failing")
-                .noneSatisfy(message -> assertThat(message).contains("load failed"));
+        assertSupersededUnloadFailure(failure);
     }
 
     @Test
@@ -149,7 +134,8 @@ class PluginManagerSupersedeFailureTest {
         // version, never closed its container, and left neither copy listed. The policy is now
         // close()'s: every Exception or Error one module's unload throws is that module's failure.
         UltiToolsPlugin older = module("1.0.0");
-        doThrow(new StackOverflowError("recursive onUnregister")).when(older).unregisterSelf();
+        var failure = new StackOverflowError("recursive onUnregister");
+        doThrow(failure).when(older).unregisterSelf();
         UltiToolsPlugin newer = module("2.0.0");
         when(newer.isNewerVersionThan(older)).thenReturn(true);
         when(newer.registerSelf()).thenReturn(true);
@@ -159,9 +145,17 @@ class PluginManagerSupersedeFailureTest {
 
         assertThat(registered).isTrue();
         assertThat(pluginManager.getPluginList()).containsExactly(newer);
-        assertThat(messagesAtOrAbove(Level.WARNING))
-                .anySatisfy(message -> assertThat(message).contains("Dup").contains("1.0.0")
-                        .contains("recursive onUnregister"))
-                .noneSatisfy(message -> assertThat(message).contains("load failed"));
+        assertSupersededUnloadFailure(failure);
+    }
+
+    private void assertSupersededUnloadFailure(Throwable failure) {
+        assertThat(bukkitLogs)
+                .filteredOn(record -> record.getLevel().intValue() >= Level.WARNING.intValue())
+                .extracting(LogRecord::getMessage, LogRecord::getThrown)
+                .containsExactly(tuple("[UltiTools-API] Failed to unregister plugin Dup version 1.0.0, "
+                        + "superseded by version 2.0.0 (unregister the module): " + failure.getMessage(), failure));
+        assertThat(bukkitLogs).filteredOn(record -> record.getLevel().equals(Level.INFO))
+                .extracting(LogRecord::getMessage)
+                .containsOnlyOnce("[UltiTools-API] Version 2.0.0 of Dup continues to load.");
     }
 }
