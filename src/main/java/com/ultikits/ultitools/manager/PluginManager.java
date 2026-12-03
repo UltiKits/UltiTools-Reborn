@@ -3468,7 +3468,21 @@ public class PluginManager {
                     + " was already used; create a new ExternalPluginAdapter to connect again.");
         }
         var assembly = new HostAssembly(new ExternalHost(this, adapter, additionalEntities), new SimpleContainer());
+        bindExternalVersions();
         assembly.attach();
+    }
+
+    private void bindExternalVersions() {
+        var parent = UltiTools.getInstance().getDependenceManagers().getContext();
+        if (parent != null) {
+            synchronized (externalHosts) {
+                String binding = "ultitools.internal.externalPluginVersions";
+                if (!parent.containsBean(binding)) {
+                    Supplier<Map<String, String>> versions = this::connectedExternalVersions;
+                    parent.registerSupplier(binding, () -> versions);
+                }
+            }
+        }
     }
 
     @Nullable TextEngine.ExternalCatalogue registerExternalMessages(ExternalPluginAdapter adapter,
@@ -3520,6 +3534,15 @@ public class PluginManager {
             scanPackages.put(adapter.getPluginName(), adapter.getScanPackage());
         }
         return Collections.unmodifiableMap(scanPackages);
+    }
+
+    private Map<String, String> connectedExternalVersions() {
+        Map<String, String> versions = new HashMap<>();
+        for (HostAssembly assembly : externalAssemblies()) {
+            PluginHost host = assembly.host();
+            versions.put(host.name(), host.version());
+        }
+        return versions;
     }
 
     /** Retains this scope's entity claims and records how to release its share of them. */
