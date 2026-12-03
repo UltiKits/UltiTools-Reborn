@@ -1049,6 +1049,8 @@ publish a catalogue cannot replace an external catalogue either.
   `disconnect` on the server thread (for example, from `onDisable`): it ends that connection's UI
   sessions and retires its tasks before `@PreDestroy`. Submissions through the old scheduler then
   throw `RejectedExecutionException`. Reconnecting supplies fresh instances of both services.
+  When calling `PluginManager.registerExternal` directly, use a new `ExternalPluginAdapter` for
+  every registration attempt, even after a failed registration.
 - An invalid `@PlayerCache` shape or missing `PlayerCacheSaver` refuses a module before
   `registerSelf()` and an external plugin before automatic registration. The saver diagnostic
   names the author's class instead of a generated proxy. A failed `connect` retains its cause

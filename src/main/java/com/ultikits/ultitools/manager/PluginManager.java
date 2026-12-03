@@ -275,7 +275,7 @@ public class PluginManager {
     private final Map<UltiToolsPlugin, HostAssembly> attachedModules =
             Collections.synchronizedMap(new IdentityHashMap<>());
 
-    /** An empty value marks a claimed detach without retaining the external plugin or its class loader. */
+    /** An empty value marks a used adapter without an attached assembly or a strong reference to the plugin. */
     private final Map<ExternalPluginAdapter, Optional<HostAssembly>> externalHosts =
             Collections.synchronizedMap(new MapMaker().weakKeys().makeMap());
 
@@ -3445,6 +3445,7 @@ public class PluginManager {
      * Creates an IoC container, scans for annotated components, and registers commands/listeners/tasks.
      *
      * @param adapter the external plugin adapter
+     * @throws IllegalStateException if this adapter has already been used for registration
      * @since 6.2.2
      */
     public void registerExternal(ExternalPluginAdapter adapter) {
@@ -3458,9 +3459,14 @@ public class PluginManager {
      *
      * @param adapter            the external plugin adapter
      * @param additionalEntities entity classes owned by this plugin that live outside its own JAR
+     * @throws IllegalStateException if this adapter has already been used for registration
      * @since 6.3.0
      */
     public void registerExternal(ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
+        if (externalHosts.putIfAbsent(adapter, Optional.empty()) != null) {
+            throw new IllegalStateException("External plugin adapter for " + adapter.getPluginName()
+                    + " was already used; create a new ExternalPluginAdapter to connect again.");
+        }
         var assembly = new HostAssembly(new ExternalHost(this, adapter, additionalEntities), new SimpleContainer());
         assembly.attach();
     }

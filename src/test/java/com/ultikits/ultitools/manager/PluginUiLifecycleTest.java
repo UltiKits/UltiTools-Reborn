@@ -2,6 +2,7 @@ package com.ultikits.ultitools.manager;
 
 import com.ultikits.testfixtures.uiwiring.UiWiringBean;
 import com.ultikits.testfixtures.uiwiring.UiWiringModule;
+import com.ultikits.testfixtures.hostservices.async.AsyncHostServicesPlugin;
 import com.ultikits.testfixtures.hostservices.required.RequiredUiPlugin;
 import com.ultikits.testfixtures.hostservices.tasks.HostServicesPlugin;
 import com.ultikits.ultitools.UltiTools;
@@ -15,6 +16,8 @@ import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.ManualScheduler;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskState;
+import com.ultikits.ultitools.scheduling.internal.PaperBackend;
+import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
@@ -36,6 +39,7 @@ import com.ultikits.ultitools.ui.container.UiUnloadTestAccess;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.FrameworkSchedulerTestSession;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -78,13 +82,17 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Timeout(value = 25, unit = TimeUnit.SECONDS)
@@ -178,6 +186,39 @@ class PluginUiLifecycleTest {
         assertRetired(probe.scheduler);
         assertThat(parent.getBean(Scheduler.class).global().run(injectedRuns::incrementAndGet).state())
                 .isEqualTo(TaskState.SCHEDULED);
+    }
+
+    @Test
+    void disconnectStopsAnnotatedAndInjectedAsyncTasks() throws Exception {
+        var queued = new ArrayList<Runnable>();
+        var backend = mock(PaperBackend.class);
+        when(backend.async(any(), anyLong())).thenAnswer(invocation -> {
+            Consumer<ScheduledTask> callback = invocation.getArgument(0);
+            var backendTask = mock(ScheduledTask.class);
+            queued.add(() -> callback.accept(backendTask));
+            return backendTask;
+        });
+        var host = MockBukkit.createMockPlugin();
+        ReflectionUtil.setFieldValue(plugins, "taskManager", new TaskManager(
+                new PaperSchedulerEngine(host, host.getLogger(), backend)));
+        var plugin = connectExternal(AsyncHostServicesPlugin.class);
+        var injectedRuns = new AtomicInteger();
+        var repeating = plugin.scheduler.async()
+                .runRepeating(Ticks.TICK, Ticks.TICK, task -> injectedRuns.incrementAndGet());
+        try {
+            assertThat(queued).hasSize(2);
+            List.copyOf(queued).forEach(Runnable::run);
+            assertThat(injectedRuns).hasValue(1);
+            assertThat(plugin.annotatedRuns).hasValue(1);
+            assertThat(queued).hasSize(4);
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+        List.copyOf(queued.subList(2, 4)).forEach(Runnable::run);
+        assertThat(injectedRuns).hasValue(1);
+        assertThat(plugin.annotatedRuns).hasValue(1);
+        assertThat(queued).hasSize(4);
+        assertThat(repeating.state()).isEqualTo(TaskState.CANCELLED);
     }
 
     @Test
@@ -275,6 +316,27 @@ class PluginUiLifecycleTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsPreviouslyUsedAdapterBeforeVisitingHostServices(boolean failedFirstRegistration) {
+        var plugin = MockBukkit.loadSimple(HostServicesPlugin.class);
+        var adapter = spy(new ExternalPluginAdapter(plugin));
+        if (failedFirstRegistration) {
+            var failure = new IllegalArgumentException("injected scan failure");
+            doThrow(failure).doCallRealMethod().when(adapter).getScanPackage();
+            assertThatThrownBy(() -> plugins.registerExternal(adapter)).isSameAs(failure);
+        } else {
+            plugins.registerExternal(adapter);
+            plugins.unregisterExternal(adapter);
+        }
+        clearInvocations(tasks);
+        assertThatThrownBy(() -> plugins.registerExternal(adapter))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already used")
+                .hasMessageContaining("new ExternalPluginAdapter");
+        verifyNoInteractions(tasks);
+    }
+
+    @ParameterizedTest
     @EnumSource(value = HostAssembly.Step.class, mode = EnumSource.Mode.EXCLUDE, names = {"CONTAINER", "SELF_BINDINGS"})
     void externalRollbackRetiresServicesAtEveryCheckpointAfterBinding(HostAssembly.Step checkpoint) {
         var plugin = MockBukkit.loadSimple(HostServicesPlugin.class);
@@ -301,8 +363,10 @@ class PluginUiLifecycleTest {
         assertClosedAfterUnload(service.get().show(server.addPlayer(), Grid.builder(Text.plain("Refused host"), 1).build()));
         var services = (Map<?, ?>) ReflectionUtil.getFieldValue(ui, "services");
         var schedulers = (Map<?, ?>) ReflectionUtil.getFieldValue(tasks, "hostSchedulers");
+        var externalOwners = (Map<?, ?>) ReflectionUtil.getFieldValue(tasks, "externalOwners");
         assertThat(services).isEmpty();
         assertThat(schedulers).isEmpty();
+        assertThat(externalOwners).isEmpty();
         assertThat(tasks.getExternalTaskCount(plugin.getName())).isZero();
     }
 

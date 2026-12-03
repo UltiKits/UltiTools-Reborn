@@ -698,9 +698,12 @@ public class TaskManager {
 
     /**
      * Scan a bean for {@link Scheduled} methods and register them for an external plugin.
+     * Tasks registered without an active connection are retired when a same-name plugin
+     * begins connecting, even if that connection later fails.
      *
      * @param pluginName the name used to find the current external connection
      * @param bean       the bean instance to scan
+     * @throws RejectedExecutionException if the current connection's scheduler has been retired
      * @since 6.2.2
      */
     public void registerScheduledMethodsExternal(String pluginName, Object bean) {
@@ -710,6 +713,8 @@ public class TaskManager {
 
     /**
      * Cancel all scheduled tasks for an external plugin.
+     * For a live connection this also retires the injected scheduler; further registrations by
+     * name are rejected until that connection ends.
      *
      * @param pluginName the external plugin name
      * @since 6.2.2
