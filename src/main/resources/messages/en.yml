@@ -43,7 +43,7 @@ module:
   bootstrap:
     failed: "Module '<module>' is not loaded because its bootstrap phase failed at this start; see the earlier bootstrap error."
 reload:
-  framework_overrides_failed: "Could not reread the framework message override files; keeping the loaded messages and continuing to reload modules: <reason>"
+  framework_overrides_failed: "Could not reread the framework message override files; keeping the loaded messages and continuing the reload: <reason>"
   partial: "Module <module> reloaded partially; not reloaded: <reasons>"
   module_done: "Module '<module>' reloaded."
   module_failed: "Module '<module>' failed to reload: <error>"
@@ -53,6 +53,15 @@ reload:
     mixed_partial: "<partial:'0'> of the others reloaded only partially:"
     partial: "Reloaded <total:'0'> modules; <partial:'0'> only partially:"
     all: "All <total:'0'> modules reloaded."
+  external:
+    done: "External plugin '<plugin>' reloaded."
+    failed: "External plugin '<plugin>' failed to reload: <error>"
+    partial: "External plugin <plugin> reloaded partially; not reloaded: <reasons>"
+    summary:
+      failed: "Failed to reload <failed:'0'> of <total:'0'> external plugins: <plugins>. See the console for each failure."
+      mixed_partial: "<partial:'0'> of the other external plugins reloaded only partially:"
+      partial: "Reloaded <total:'0'> external plugins; <partial:'0'> only partially:"
+      all: "All <total:'0'> external plugins reloaded."
 config:
   binding:
     timer_rule: "a bound @Scheduled period or delay must be a whole number of seconds from 1 to <max:'0'> (0 does not mean off)"
@@ -145,8 +154,10 @@ ul:
   reload:
     failed: "<red>Module <module> failed to reload: <error>. See the console for details."
     done: "<green>Module <module> has been reloaded"
-    not_found: "<red><module> is not a loaded UltiTools module. Use /ul list to see loaded modules"
-  help: "=== UltiTools Commands ===\n/ul reload Reload all modules\n/ul reload \\<name> Reload a specific module\n/ul list Check loaded module list\n================"
+    not_found: "<red><module> is not a loaded UltiTools module or a connected external plugin. Use /ul list to see loaded modules"
+    external_failed: "<red>External plugin <plugin> failed to reload: <error>. See the console for details."
+    external_done: "<green>External plugin <plugin> has been reloaded"
+  help: "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload \\<name> Reload a module or connected external plugin\n/ul list Check loaded module list\n================"
 ulticloud:
   logout:
     unlinking: "<aqua>Unlinking this server from UltiCloud..."

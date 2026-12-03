@@ -1003,10 +1003,10 @@ key such as `MessageKey.of("ultitools", "ul.help")` rather than deriving it from
 Put overrides in `plugins/<plugin name>/messages/<locale>.yml`. After a successful connection,
 `plugins/<plugin name>/messages/reference/` contains informational copies of the bundled files;
 changing those copies does not change messages. A refused connection does not write copies.
-Disconnecting withdraws the in-memory catalogue but leaves message files on disk. `/ul reload`
-does not refresh these overrides; the plugin can call `UltiToolsAPI.reloadMessages(this)` in
-its own reload command. This is a no-op for a connected plugin without a bundled catalogue and
-throws `IllegalStateException` for an unconnected plugin.
+Disconnecting withdraws the in-memory catalogue but leaves message files on disk. Before 7.2,
+`/ul reload` did not refresh these overrides. A plugin can still call
+`UltiToolsAPI.reloadMessages(this)` to refresh only its messages; this is a no-op for a connected
+plugin without a bundled catalogue and throws `IllegalStateException` for an unconnected plugin.
 
 A plugin that ships a catalogue cannot connect if its normalized namespace is reserved by
 UltiTools, matches a loaded module, or is already published by another external plugin.
@@ -1020,7 +1020,8 @@ publish a catalogue cannot replace an external catalogue either.
 声明 `source-language`，未声明或无效则用 `en`。未随包提供合法语言文件的插件继承框架实例，但不承诺
 它的命名空间，也不创建消息目录。服主覆盖放在
 `plugins/<插件名>/messages/`，成功连接后生成的 `reference/` 是参考副本，改它不会生效。
-`/ul reload` 不刷新外部覆盖；插件须调用 `UltiToolsAPI.reloadMessages(this)`。拒绝连接时不写消息参考副本；断开连接不删除消息文件。
+7.2 之前 `/ul reload` 不刷新外部覆盖；插件仍可调用 `UltiToolsAPI.reloadMessages(this)` 只刷新消息。
+拒绝连接时不写消息参考副本；断开连接不删除消息文件。
 消息命名空间已被框架、模块或另一个外部目录占用时，连接被拒绝；外部目录先发布时，后加载的标准模块也不能占用它。
 
 ## 7.2
@@ -1054,6 +1055,39 @@ publish a catalogue cannot replace an external catalogue either.
   the named file relative to the plugin's data folder at connect, using the same rules as a module.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
   External config-backed `@Scheduled` and `@CmdCD` are still refused.
+
+### External plugin reloads
+
+- `/ul reload` reloads modules first, then reloads each connected external plugin's typed
+  configuration and message overrides. It reports separate counts and names failures without
+  stopping the next host. A configuration that fails validation keeps its running values;
+  listeners on it are not notified, and that plugin's message overrides are not refreshed in that run.
+- `/ul reload <name>` also accepts a connected external plugin name, ignoring case, and completion
+  includes those names. If a module and external plugin share a name, the command still selects the
+  module; use the full reload or the plugin's API entry point to reload that external plugin.
+  `/ul list` continues to list modules only.
+- Plugin authors can use `UltiToolsAPI.reload(this)` for the same operation and inspect the
+  `ReloadReport`. Call it after `connect` returns and on the server thread. Calling it on another
+  thread returns a partial report explaining the refusal, without changing anything; calling it
+  before connection completes or after disconnection throws `IllegalStateException`.
+  `UltiToolsAPI.reloadMessages(this)` remains a message-only operation callable from any thread.
+- The reload text changes in both English and Chinese. Update any exact-text checks for:
+  - `ul.help`: the reload help now says “Reload all modules and connected external plugins”
+    and “Reload a module or connected external plugin.”
+  - `ul.reload.not_found`: the name is “not a loaded UltiTools module or a connected external
+    plugin”; `/ul list` is still suggested for modules only.
+  - `reload.framework_overrides_failed`: the warning now says “keeping the loaded messages and
+    continuing the reload” rather than “continuing to reload modules.”
+- The final console log line now reads “Reload only refreshes configuration and messages.
+  Restart the server to install or uninstall plugins.”
+
+7.2 起 `/ul reload` 先重载模块，再逐个重载已连接的外部插件的类型化配置和消息覆盖，分别统计数量。
+配置校验失败时保留原运行值，不通知该配置的监听器，也不刷新该插件的消息覆盖；其他宿主继续重载。
+`/ul reload <名称>` 与补全均支持已连接的外部插件。插件可在连接完成后于服务器线程调用
+`UltiToolsAPI.reload(this)`；其他线程调用只会收到说明拒绝原因的部分重载报告，不改变运行状态。
+`UltiToolsAPI.reloadMessages(this)` 仍可在任意线程调用，只刷新消息。
+中英文帮助和名称未找到提示均提及外部插件；框架消息覆盖读取失败时仍保留已加载消息并继续整个重载。
+控制台末行明确重载只刷新配置和消息，安装或卸载插件仍须重启服务器。
 
 ### External plugin player links
 

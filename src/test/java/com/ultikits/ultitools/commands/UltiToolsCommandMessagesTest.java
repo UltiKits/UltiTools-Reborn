@@ -15,8 +15,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 
 class UltiToolsCommandMessagesTest {
     @ParameterizedTest
@@ -26,8 +28,8 @@ class UltiToolsCommandMessagesTest {
             CommandSender sender = mock(CommandSender.class);
             new UltiToolsCommands().help(sender);
             String expected = "zh".equals(language)
-                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载插件模块\n/ul reload <模块名> 重载指定模块\n/ul list 查看已加载的模块列表\n================"
-                    : "=== UltiTools Commands ===\n/ul reload Reload all modules\n/ul reload <name> Reload a specific module\n/ul list Check loaded module list\n================";
+                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload <名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n================"
+                    : "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload <name> Reload a module or connected external plugin\n/ul list Check loaded module list\n================";
             assertLines(sender, expected);
             assertThat(expected.split("\n")).hasSize(5);
         }
@@ -54,15 +56,16 @@ class UltiToolsCommandMessagesTest {
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
     void missingModuleHasOneRedReply(String language) {
-        try (var fixture = new CoreCommandMessageTestSupport(language)) {
+        try (var fixture = new CoreCommandMessageTestSupport(language); var bukkit = mockStatic(Bukkit.class)) {
+            stubEmptyBukkitPlugins(bukkit);
             var manager = mock(PluginManager.class);
             when(fixture.plugin.getPluginManager()).thenReturn(manager);
             when(manager.getPluginList()).thenReturn(List.of());
             CommandSender sender = mock(CommandSender.class);
             new UltiToolsCommands().reloadPlugin(sender, "<red>missing");
             var lines = assertLines(sender, "zh".equals(language)
-                    ? "模块 <red>missing 不是已加载的UltiTools模块，请使用 /ul list 查看已加载的模块"
-                    : "<red>missing is not a loaded UltiTools module. Use /ul list to see loaded modules");
+                    ? "<red>missing 不是已加载的 UltiTools 模块或已连接的外部插件，请使用 /ul list 查看已加载的模块"
+                    : "<red>missing is not a loaded UltiTools module or a connected external plugin. Use /ul list to see loaded modules");
             assertColour(lines.getFirst(), NamedTextColor.RED);
         }
     }
@@ -117,7 +120,9 @@ class UltiToolsCommandMessagesTest {
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
     void playerUsesTheirLocaleRatherThanTheServerFallback(String language) {
-        try (var fixture = new CoreCommandMessageTestSupport("zh".equals(language) ? "en" : "zh")) {
+        try (var fixture = new CoreCommandMessageTestSupport("zh".equals(language) ? "en" : "zh");
+                var bukkit = mockStatic(Bukkit.class)) {
+            stubEmptyBukkitPlugins(bukkit);
             Player sender = mock(Player.class);
             when(sender.locale()).thenReturn(java.util.Locale.forLanguageTag(language));
             var manager = mock(PluginManager.class);
@@ -125,8 +130,14 @@ class UltiToolsCommandMessagesTest {
             when(manager.getPluginList()).thenReturn(List.of());
             new UltiToolsCommands().reloadPlugin(sender, "missing");
             assertLines(sender, "zh".equals(language)
-                    ? "模块 missing 不是已加载的UltiTools模块，请使用 /ul list 查看已加载的模块"
-                    : "missing is not a loaded UltiTools module. Use /ul list to see loaded modules");
+                    ? "missing 不是已加载的 UltiTools 模块或已连接的外部插件，请使用 /ul list 查看已加载的模块"
+                    : "missing is not a loaded UltiTools module or a connected external plugin. Use /ul list to see loaded modules");
         }
+    }
+
+    private static void stubEmptyBukkitPlugins(MockedStatic<Bukkit> bukkit) {
+        var plugins = mock(org.bukkit.plugin.PluginManager.class);
+        when(plugins.getPlugins()).thenReturn(new Plugin[0]);
+        bukkit.when(Bukkit::getPluginManager).thenReturn(plugins);
     }
 }

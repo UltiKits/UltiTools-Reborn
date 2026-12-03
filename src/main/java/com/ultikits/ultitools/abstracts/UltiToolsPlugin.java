@@ -12,10 +12,8 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
-import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
-import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.text.internal.ModuleTexts;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import java.util.ArrayList;
@@ -43,7 +41,6 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
-import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -58,7 +55,6 @@ import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.ListenerManager;
-import com.ultikits.ultitools.manager.ManagerKeys;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.DependencyUtils;
@@ -78,14 +74,6 @@ import lombok.Setter;
 public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     /** Named logger for module reload outcomes and standalone diagnostics. */
     private static final Logger LOGGER = Logger.getLogger(UltiToolsPlugin.class.getName());
-
-    /**
-     * The partial reason in the report {@link #reloadWithReport()} returns when the call was
-     * refused because it was made off the server thread (#538). Not an i18n key: nothing
-     * reaches the operator through it on the framework's own reload paths, which run on the
-     * server thread; it is for a module that calls {@link #reloadWithReport()} itself.
-     */
-    static final String RELOAD_REFUSED_OFF_THREAD_REASON = "the reload was refused: it was called off the server thread";
 
     private final Logger frameworkLogger;
     private TextEngine textEngine;
@@ -971,122 +959,14 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         return performReload();
     }
 
-    /**
-     * The body of {@link #reloadSelf()} and {@link #reloadWithReport()}. Private, so both public
-     * entry points always run exactly this.
-     *
-     * @return the report the module's hook filled in; when the call was refused off the server
-     *         thread (#538), a report whose only partial reason is that refusal
-     */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // logged and rethrown unchanged -- see reloadSelf()
     private ReloadReport performReload() {
-        ReloadReport report = new ReloadReport();
-        // #538: off the server thread both entry points are refused before anything runs --
-        // the guard logs its one warning and nothing else is logged, read or changed. The
-        // returned report names the refusal, so reloadWithReport() never presents a reload
-        // that did not run as a complete one.
-        if (!ConfigManager.permitsConfigThread(this, "reloadSelf")) {
-            report.partial(RELOAD_REFUSED_OFF_THREAD_REASON);
-            return report;
-        }
-        try {
-            runReloadSteps(report);
-        } catch (Exception | Error e) {
-            // Exception, not RuntimeException: a hook can throw a checked exception it does not
-            // declare (Lombok @SneakyThrows); it gets the failure line too. Rethrown unchanged.
-            if (LOGGER.isLoggable(Level.SEVERE)) {
-                LOGGER.log(Level.SEVERE, FrameworkMessages.plain(ManagerKeys.RELOAD_MODULE_FAILED,
-                        Arg.string("module", getPluginName()), Arg.string("error", describeFailure(e))), e);
-            }
-            throw e;
-        }
-        if (report.isPartial()) {
-            if (LOGGER.isLoggable(Level.WARNING)) {
-                LOGGER.log(Level.WARNING, FrameworkMessages.plain(ManagerKeys.RELOAD_PARTIAL,
-                        Arg.string("module", getPluginName()),
-                        Arg.string("reasons", String.join("; ", report.getPartialReasons()))));
-            }
-        } else if (LOGGER.isLoggable(Level.INFO)) {
-            LOGGER.log(Level.INFO, FrameworkMessages.plain(ManagerKeys.RELOAD_MODULE_DONE,
-                    Arg.string("module", getPluginName())));
-        }
-        return report;
+        return PluginManager.reloadHost(configOwner(this), this::reloadMessageOverrides, this::onReload);
     }
 
-    /**
-     * The reload steps, in order, ending with the module's own hook.
-     *
-     * @param report the report handed to the module's hook
-     */
-    private void runReloadSteps(ReloadReport report) {
-        getConfigManager().reloadConfigs(this);
-        // #531: apply the reloaded values to config-bound @Scheduled/@CmdCD. Only reached when
-        // reloadConfigs did not throw, so a refused reload leaves the running timings alone.
-        PluginManager pluginManager = getPluginManager();
-        if (pluginManager != null) {
-            // #595: a value the step keeps, or a part of it that fails, is recorded in the report.
-            pluginManager.applyReloadedConfigBindings(this, report);
-        }
-        // Only reload this module's message overrides; the server-wide locale stays in force.
+    private void reloadMessageOverrides() {
         if (textEngine != null) {
             textEngine.reloadOverrides(MessageKey.namespaceFor(pluginName));
         }
-        // #594: refresh framework-owned comments with the new catalogue before invoking the module's hook.
-        getConfigManager().refreshFrameworkComments(this);
-        String pendingLanguage = pendingLanguageSetting();
-        if (pendingLanguage != null) {
-            report.partial(pendingLanguage);
-        }
-        // @ConditionalOnConfig is evaluated once at component-scan time; a reload can only
-        // report drift on a watched key, never re-register or rebuild anything (#392, D-01).
-        ConditionalRegistrationEvaluator.reportDrift(this);
-        onReload(report);
-    }
-
-    /**
-     * The framework's {@code language} setting as it is in {@code config.yml} on disk now, when it
-     * differs from the value the framework runs with (#502).
-     * <p>
-     * The framework reads its configuration once and re-reads it only on a full {@code /ul
-     * reload}. A missing, unreadable or unparseable file, or one without the key, is not a pending
-     * change: that is reported, if at all, by the full reload that reads it.
-     *
-     * @return the reason reported for a pending change, or {@code null} if none was detected
-     */
-    private String pendingLanguageSetting() {
-        UltiTools framework = requireFramework();
-        File dataFolder = framework.getDataFolder();
-        if (dataFolder == null) {
-            return null;
-        }
-        File configFile = new File(dataFolder, "config.yml");
-        if (!configFile.isFile()) {
-            return null;
-        }
-        YamlConfiguration onDisk = new YamlConfiguration();
-        try {
-            onDisk.load(configFile);
-        } catch (IOException | InvalidConfigurationException e) {
-            return null;
-        }
-        String diskLanguage = onDisk.getString("language");
-        if (diskLanguage == null) {
-            return null;
-        }
-        String runningLanguage = framework.getConfig().getString("language");
-        return diskLanguage.equals(runningLanguage) ? null : FrameworkMessages.plain(ManagerKeys.RELOAD_LANGUAGE_PENDING,
-                Arg.string("from", String.valueOf(runningLanguage)), Arg.string("to", diskLanguage));
-    }
-
-    /**
-     * A failure's message for a one-line report, or its class name when it carries none.
-     *
-     * @param failure the failure to describe
-     * @return a non-null description
-     */
-    private static String describeFailure(Throwable failure) {
-        String message = failure.getMessage();
-        return message != null ? message : failure.getClass().getName();
     }
 
     /**

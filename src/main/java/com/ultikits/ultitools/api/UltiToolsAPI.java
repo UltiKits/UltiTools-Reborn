@@ -9,10 +9,13 @@ import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.manager.PluginManager;
 
 /**
  * Public API for external Bukkit plugins to integrate with UltiTools framework.
@@ -150,8 +153,8 @@ public final class UltiToolsAPI {
      * Re-reads the message catalogues bundled in a connected external plugin's JAR and the
      * overrides in its {@code messages/} data directory. A malformed override file is ignored
      * with a warning in the server console, so the bundled messages remain available as fallback.
-     * Does nothing if the plugin did not ship a message catalogue. These overrides are not
-     * refreshed by {@code /ul reload}.
+     * Does nothing if the plugin did not ship a message catalogue. A full {@code /ul reload}
+     * also refreshes these overrides for connected plugins.
      * <p>
      * May be called from any thread; file I/O is synchronous under the text engine lock.
      * Call only after {@link #connect(JavaPlugin)} returns successfully, not from a bean
@@ -163,11 +166,32 @@ public final class UltiToolsAPI {
      * @since 7.0.0
      */
     public static void reloadMessages(JavaPlugin plugin) {
+        requireConnectedAdapter(plugin).reloadMessages();
+    }
+
+    /**
+     * Reloads a connected external plugin's typed configuration and message overrides, as
+     * {@code /ul reload <name>} does. Unlike {@link #reloadMessages(JavaPlugin)}, this operation
+     * runs only on the server thread. Other threads receive a partial report explaining the
+     * refusal, without reloading anything.
+     *
+     * @param plugin the connected external JavaPlugin
+     * @return the reload report, empty when every step completed
+     * @throws IllegalStateException if the plugin is not connected, including during registration
+     * @throws com.ultikits.ultitools.exceptions.ConfigurationException if a configuration fails to reload
+     * @since 7.2.0
+     */
+    public static ReloadReport reload(JavaPlugin plugin) {
+        var adapter = requireConnectedAdapter(plugin);
+        return PluginManager.reloadHost(ConfigOwner.forExternal(adapter, null, null), adapter::reloadMessages, null);
+    }
+
+    private static ExternalPluginAdapter requireConnectedAdapter(JavaPlugin plugin) {
         ExternalPluginAdapter adapter = adapters.get(plugin);
         if (adapter == null || !adapter.isConnected()) {
             throw new IllegalStateException("Plugin " + plugin.getName() + " is not connected to UltiTools");
         }
-        adapter.reloadMessages();
+        return adapter;
     }
 
     /**

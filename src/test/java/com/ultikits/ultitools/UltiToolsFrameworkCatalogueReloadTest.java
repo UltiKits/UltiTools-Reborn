@@ -91,8 +91,8 @@ class UltiToolsFrameworkCatalogueReloadTest {
         var warning = ArgumentCaptor.forClass(String.class);
         verify(logger).log(eq(Level.WARNING), warning.capture(), same(failure));
         assertThat(warning.getValue()).isEqualTo(code.equals("en")
-                ? "Could not reread the framework message override files; keeping the loaded messages and continuing to reload modules: test override read failed: <red>&c"
-                : "无法重读框架消息覆盖文件，将保留已加载的消息并继续重载模块：test override read failed: <red>&c");
+                ? "Could not reread the framework message override files; keeping the loaded messages and continuing the reload: test override read failed: <red>&c"
+                : "无法重读框架消息覆盖文件，将保留已加载的消息并继续重载：test override read failed: <red>&c");
         verifyNoMoreInteractions(logger);
     }
 

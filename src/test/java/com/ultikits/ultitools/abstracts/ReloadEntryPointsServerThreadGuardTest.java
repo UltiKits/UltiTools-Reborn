@@ -129,7 +129,7 @@ class ReloadEntryPointsServerThreadGuardTest {
             report = plugin.reloadWithReport();
         }
         assertRefused(plugin, bukkitLogger);
-        assertThat(report.getPartialReasons()).containsExactly(UltiToolsPlugin.RELOAD_REFUSED_OFF_THREAD_REASON);
+        assertThat(report.getPartialReasons()).containsExactly("the reload was refused: it was called off the server thread");
     }
 
     @Test

@@ -1034,8 +1034,8 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Reloads the framework configuration and language, then every module, and returns the
-     * summary {@code /ul reload} shows its sender (#509). Each module is reloaded in isolation; see
+     * Reloads the framework configuration and language, then the modules and connected external
+     * plugins, and returns the summary {@code /ul reload} shows its sender (#509). Each host is reloaded in isolation; see
      * {@code PluginManager#reloadAllAndReport()}. A changed operator setting the panel mirrors (power
      * actions) is reported to an open UltiCloud connection once, as {@code settings.changed} (6.3.1).
      *
