@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +83,7 @@ final class AgentProtocol {
     private static final long MAX_TIMESTAMP = 8640000000000000L;
     private static final Pattern ERROR_CODE = Pattern.compile("[a-z_]{1,64}");
     private static final String[] WELCOME_KEYS = {"protocol", "serverId", "accepted", "limits", "serverTime"};
+    private OverflowWarnings overflowWarnings = new OverflowWarnings();
 
     /** Lifecycle callbacks of one connection; never invoked while this protocol's lock is held. */
     interface Listener {
@@ -204,14 +206,20 @@ final class AgentProtocol {
      * @return {@code false} before the hello was sent, or when the set is unchanged
      */
     boolean capabilitiesChangedSinceHello() {
+        return changedCapabilitiesSinceHello() != null;
+    }
+
+    /** @return the new wire capability set, or {@code null} when there is no change to declare */
+    Set<String> changedCapabilitiesSinceHello() {
         Set<String> sent;
         synchronized (lock) {
             if (helloId == null || closed) {
-                return false;
+                return null;
             }
             sent = declared;
         }
-        return !helloCapabilities().equals(sent);
+        Set<String> current = helloCapabilities();
+        return current.equals(sent) ? null : current;
     }
 
     /**
@@ -597,17 +605,38 @@ final class AgentProtocol {
             return names;
         }
         for (String name : supplied) {
-            if (names.size() >= MAX_CAPABILITIES) {
-                log.accept(Level.WARNING, "UltiCloud: more than " + MAX_CAPABILITIES
-                        + " capabilities; the hello declares the first " + MAX_CAPABILITIES + ".");
-                break;
-            }
             if (name != null && name.length() <= MAX_CAPABILITY_CHARS
                     && ContractPrimitives.CAPABILITY.matcher(name).matches()) {
                 names.add(name);
             }
         }
-        return names;
+        if (names.size() <= MAX_CAPABILITIES) {
+            return names;
+        }
+        if (overflowWarnings.firstFor(names)) {
+            log.accept(Level.WARNING, "UltiCloud: more than " + MAX_CAPABILITIES
+                    + " capabilities; the hello declares the first " + MAX_CAPABILITIES + ".");
+        }
+        Set<String> declaredNames = new LinkedHashSet<>();
+        for (String name : names) {
+            declaredNames.add(name);
+            if (declaredNames.size() == MAX_CAPABILITIES) {
+                break;
+            }
+        }
+        return declaredNames;
+    }
+
+    void shareOverflowWarnings(OverflowWarnings warnings) {
+        overflowWarnings = warnings;
+    }
+
+    static final class OverflowWarnings {
+        private final Set<Set<String>> warned = new HashSet<>();
+
+        synchronized boolean firstFor(Set<String> names) {
+            return warned.add(Set.copyOf(names));
+        }
     }
 
     private JsonObject helloSettings() {
