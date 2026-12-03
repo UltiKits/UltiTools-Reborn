@@ -572,7 +572,13 @@ public class SimpleContainer {
             // has any candidates (even an ambiguous pair that goes on to throw) never falls
             // through to a parent's unrelated bean (D-13).
             if (parent != null && host == null) {
-                return parent.getBean(type);
+                T inherited = parent.getBean(type);
+                Object externalPlugin = typeMappings.get(Plugin.class);
+                if (inherited instanceof UltiTools && externalPlugin != null
+                        && !typeMappings.containsKey(UltiToolsPlugin.class)) {
+                    return type.isInstance(externalPlugin) ? type.cast(externalPlugin) : null;
+                }
+                return inherited;
             }
             return null;
         }
