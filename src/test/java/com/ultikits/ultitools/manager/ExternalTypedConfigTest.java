@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -41,8 +42,11 @@ import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.interfaces.ConfigChangeListener;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.testutil.LoggedLines;
+import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import java.io.IOException;
@@ -55,6 +59,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -65,6 +70,8 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
@@ -168,6 +175,36 @@ class ExternalTypedConfigTest {
     }
 
     @Test
+    void reloadSummaryKeepsDetailsWithTheirHeadingAndPreservesUnrelatedConsolePunctuation() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        var module = mock(UltiToolsPlugin.class);
+        when(module.getPluginName()).thenReturn("PartialModule");
+        var partial = new ReloadReport();
+        partial.partial("module reason");
+        when(module.reloadWithReport()).thenReturn(partial);
+        PluginListSeeding.add(manager, module);
+        var sender = mock(CommandSender.class);
+        var console = mock(ConsoleCommandSender.class);
+        bukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        var messages = commandMessages.messages();
+        var externalSuccess = "External plugins reloaded:";
+        doReturn(Component.text(externalSuccess)).when(messages)
+                .render(Text.of(ManagerKeys.RELOAD_EXTERNAL_SUMMARY_ALL, Arg.number("total", 1)), Locale.ENGLISH);
+        try (var catalogue = FrameworkMessages.overrideForTests(messages, Locale.ENGLISH)) {
+            var command = new UltiToolsCommands();
+            command.reloadAll(sender);
+            command.reloadAll(console);
+
+            assertAll(
+                    () -> assertThat(replies(sender)).containsExactly("Reloaded 1 modules; 1 only partially:",
+                            "Module PartialModule reloaded partially; not reloaded: module reason", externalSuccess),
+                    () -> assertThat(replies(console)).containsExactly(
+                            "Reloaded 1 modules; 1 only partially", externalSuccess));
+        }
+    }
+
+    @Test
     void externalReloadApiMatchesNamedCommandAndRefusesWrongThreadOrDisconnectedPlugin() throws Exception {
         loadProbe(List.of());
         assertThatThrownBy(() -> UltiToolsAPI.reload(plugin)).isInstanceOf(IllegalStateException.class)
@@ -194,6 +231,32 @@ class ExternalTypedConfigTest {
         assertThat(refused.getPartialReasons()).hasSize(1).first().asString().contains("off the server thread");
         assertThat(commandReplies(sender)).singleElement().asString().contains(refused.getPartialReasons().getFirst());
         assertThat(seconds(settings)).isEqualTo(7);
+    }
+
+    @Test
+    void reloadAfterDisconnectThrowsNotConnected() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        UltiToolsAPI.disconnect(plugin);
+
+        assertThatThrownBy(() -> UltiToolsAPI.reload(plugin)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContainingAll(NAME, "not connected");
+    }
+
+    @Test
+    void namedExternalReloadFailureRepliesOnceWithCanonicalNameAndCause() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        var settings = settings(connectedAdapter());
+        writeSettings(folder, 0);
+        var sender = mock(CommandSender.class);
+
+        new UltiToolsCommands().reloadPlugin(sender, "externalconfigprobe");
+
+        assertThat(commandReplies(sender)).singleElement().asString().contains(
+                "External plugin " + NAME + " failed to reload:", "settings.yml", "seconds", "out of range");
+        assertThat(seconds(settings)).isEqualTo(5);
     }
 
     @Test
@@ -448,6 +511,9 @@ class ExternalTypedConfigTest {
         var foreignJar = jar("foreign", List.of(ForeignConfig.class, ForeignConverter.class), Map.of());
         loader = new ProbeLoader(pluginJar.toUri().toURL(), foreignJar.toUri().toURL());
         plugin = instantiateProbe(NAME, folder);
+        var bukkitPlugins = mock(org.bukkit.plugin.PluginManager.class);
+        when(bukkitPlugins.getPlugins()).thenReturn(new Plugin[]{plugin});
+        bukkit.when(Bukkit::getPluginManager).thenReturn(bukkitPlugins);
     }
 
     private JavaPlugin instantiateProbe(String name, Path directory) throws ClassNotFoundException {

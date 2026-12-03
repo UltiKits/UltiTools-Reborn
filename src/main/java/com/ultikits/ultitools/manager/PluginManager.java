@@ -23,7 +23,9 @@ import java.lang.reflect.Parameter;
 import java.net.URL;
 import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -136,26 +138,26 @@ public class PluginManager {
     private static final String LEGACY_PLUGIN_LOADING_PROPERTY = "ultitools.useLegacyPluginLoading";
 
     /**
-     * Whether an unmodified reload summary's indexed line is a per-module detail already logged
-     * by that module. Internal command-output metadata, not a module API. Unknown lists keep all
+     * Whether an unmodified reload summary's indexed line is a per-host detail already logged
+     * by that host. Internal command-output metadata, not a module API. Unknown lists keep all
      * their replies; localized message text is never parsed to decide whether to suppress output.
      *
      * @param summary the list returned by {@link #reloadAllAndReport()}
      * @param index the line being sent
-     * @return whether this line is already logged as a module's partial-reload summary
+     * @return whether this line is already logged as a host's partial-reload summary
      */
     @ApiStatus.Internal
     public static boolean isLoggedPartialReloadLine(List<String> summary, int index) {
-        return summary instanceof ReloadSummary
-                && index >= ((ReloadSummary) summary).headlineCount && index < summary.size();
+        return summary instanceof ReloadSummary reloadSummary && index >= 0 && index < summary.size()
+                && reloadSummary.loggedPartialLines.get(index);
     }
 
     /**
      * The lines {@code /ul reload} replies to the native console: the headlines of an unmodified
      * reload summary, without each host's partial details already logged there (#665).
-     * The console reply drops the trailing colons that introduce those details (#824).
-     * Unknown lists carry no metadata
-     * and are returned unchanged. Internal command-output metadata, not a module API.
+     * For each host group with omitted details, only the last headline introducing those details
+     * drops its trailing colon (#824). Unknown lists carry no metadata and are returned unchanged.
+     * Internal command-output metadata, not a module API.
      *
      * @param summary the list returned by {@link #reloadAllAndReport()}
      * @return the lines to send to the native console
@@ -166,10 +168,12 @@ public class PluginManager {
         if (!(summary instanceof ReloadSummary)) {
             return new ArrayList<>(summary);
         }
-        int headlines = ((ReloadSummary) summary).headlineCount;
-        List<String> reply = new ArrayList<>(summary.subList(0, Math.min(headlines, summary.size())));
-        if (headlines < summary.size()) {
-            reply.replaceAll(PluginManager::withoutTrailingColon);
+        List<String> reply = new ArrayList<>();
+        for (int index = 0; index < summary.size(); index++) {
+            if (!isLoggedPartialReloadLine(summary, index)) {
+                String headline = summary.get(index);
+                reply.add(isLoggedPartialReloadLine(summary, index + 1) ? withoutTrailingColon(headline) : headline);
+            }
         }
         return reply;
     }
@@ -186,10 +190,16 @@ public class PluginManager {
         return last == ':' || last == FULL_WIDTH_COLON ? headline.substring(0, headline.length() - 1) : headline;
     }
 
-    /** Retains normal List behavior while carrying the boundary between headlines and details. */
+    /** Retains normal List behavior while identifying each group's already-logged detail lines. */
     private static final class ReloadSummary extends ArrayList<String> {
         private static final long serialVersionUID = 1L;
-        private int headlineCount;
+        private final BitSet loggedPartialLines = new BitSet();
+
+        private void append(ReloadGroup group) {
+            group.appendHeadlines(this);
+            loggedPartialLines.set(size(), size() + group.partialLines.size());
+            addAll(group.partialLines);
+        }
     }
 
     /**
@@ -1459,13 +1469,12 @@ public class PluginManager {
     }
 
     /** Returns the external plugins whose UltiTools connections have completed. */
-    @ApiStatus.Internal
-    public List<JavaPlugin> getConnectedExternalPlugins() {
+    List<JavaPlugin> getConnectedExternalPlugins() {
         return externalAssemblies().stream()
                 .map(assembly -> ((ExternalHost) assembly.host()).adapter())
-                .filter(ExternalPluginAdapter::isConnected)
                 .map(ExternalPluginAdapter::getJavaPlugin)
-                .sorted(java.util.Comparator.comparing(JavaPlugin::getName))
+                .filter(UltiToolsAPI::isConnected)
+                .sorted(Comparator.comparing(JavaPlugin::getName))
                 .toList();
     }
 
@@ -1477,7 +1486,7 @@ public class PluginManager {
      * As in {@link #close()}, an {@code Exception} or {@code Error} from one host is counted
      * as that host's failure, not as a failure of the whole operation.
      *
-     * @return the localized summary, with separate headlines and then any partial reload details
+     * @return the localized summary, with each group's headlines followed by its partial reload details
      * @since 6.3.0
      */
     @ApiStatus.Internal
@@ -1492,21 +1501,20 @@ public class PluginManager {
             external.reload(plugin.getName(), () -> UltiToolsAPI.reload(plugin));
         }
         ReloadSummary summary = new ReloadSummary();
-        modules.appendHeadlines(summary);
+        summary.append(modules);
         if (external.total > 0) {
-            external.appendHeadlines(summary);
+            summary.append(external);
         }
-        summary.headlineCount = summary.size();
         Level summaryLevel = modules.hasIssues() || external.hasIssues() ? Level.WARNING : Level.INFO;
-        for (String line : summary) {
-            Bukkit.getLogger().log(summaryLevel, "[UltiTools-API] " + line);
+        for (int index = 0; index < summary.size(); index++) {
+            if (!isLoggedPartialReloadLine(summary, index)) {
+                Bukkit.getLogger().log(summaryLevel, "[UltiTools-API] " + summary.get(index));
+            }
         }
         Bukkit.getLogger().log(
                 Level.WARNING,
                 "[UltiTools-API] Reload only refreshes configuration and messages. Restart the server to install or uninstall plugins."
         );
-        summary.addAll(modules.partialLines);
-        summary.addAll(external.partialLines);
         return summary;
     }
 

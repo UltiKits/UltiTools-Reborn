@@ -2,6 +2,8 @@ package com.ultikits.ultitools.commands;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -87,7 +89,7 @@ public class UltiToolsCommands extends BaseCommandExecutor {
                 return;
             }
         }
-        for (JavaPlugin plugin : manager.getConnectedExternalPlugins()) {
+        for (JavaPlugin plugin : connectedExternalPlugins()) {
             if (plugin.getName().equalsIgnoreCase(name)) {
                 reloadNamed(sender, plugin.getName(), plugin.getName(), () -> UltiToolsAPI.reload(plugin), true);
                 return;
@@ -141,10 +143,19 @@ public class UltiToolsCommands extends BaseCommandExecutor {
         for (UltiToolsPlugin plugin : manager.getPluginList()) {
             names.add(plugin.getPluginName());
         }
-        for (JavaPlugin plugin : manager.getConnectedExternalPlugins()) {
+        for (JavaPlugin plugin : connectedExternalPlugins()) {
             names.add(plugin.getName());
         }
         return names;
+    }
+
+    private static List<JavaPlugin> connectedExternalPlugins() {
+        return Arrays.stream(Bukkit.getPluginManager().getPlugins())
+                .filter(JavaPlugin.class::isInstance)
+                .map(JavaPlugin.class::cast)
+                .filter(UltiToolsAPI::isConnected)
+                .sorted(Comparator.comparing(JavaPlugin::getName))
+                .toList();
     }
 
     @CmdMapping(format = "help")

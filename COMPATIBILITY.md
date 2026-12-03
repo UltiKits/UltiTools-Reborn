@@ -1071,12 +1071,23 @@ publish a catalogue cannot replace an external catalogue either.
   thread returns a partial report explaining the refusal, without changing anything; calling it
   before connection completes or after disconnection throws `IllegalStateException`.
   `UltiToolsAPI.reloadMessages(this)` remains a message-only operation callable from any thread.
+- The reload text changes in both English and Chinese. Update any exact-text checks for:
+  - `ul.help`: the reload help now says “Reload all modules and connected external plugins”
+    and “Reload a module or connected external plugin.”
+  - `ul.reload.not_found`: the name is “not a loaded UltiTools module or a connected external
+    plugin”; `/ul list` is still suggested for modules only.
+  - `reload.framework_overrides_failed`: the warning now says “keeping the loaded messages and
+    continuing the reload” rather than “continuing to reload modules.”
+- The final console log line now reads “Reload only refreshes configuration and messages.
+  Restart the server to install or uninstall plugins.”
 
 7.2 起 `/ul reload` 先重载模块，再逐个重载已连接的外部插件的类型化配置和消息覆盖，分别统计数量。
 配置校验失败时保留原运行值，不通知该配置的监听器，也不刷新该插件的消息覆盖；其他宿主继续重载。
 `/ul reload <名称>` 与补全均支持已连接的外部插件。插件可在连接完成后于服务器线程调用
 `UltiToolsAPI.reload(this)`；其他线程调用只会收到说明拒绝原因的部分重载报告，不改变运行状态。
 `UltiToolsAPI.reloadMessages(this)` 仍可在任意线程调用，只刷新消息。
+中英文帮助和名称未找到提示均提及外部插件；框架消息覆盖读取失败时仍保留已加载消息并继续整个重载。
+控制台末行明确重载只刷新配置和消息，安装或卸载插件仍须重启服务器。
 
 ### External plugin player links
 

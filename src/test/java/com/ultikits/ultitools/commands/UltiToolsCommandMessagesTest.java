@@ -15,8 +15,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 
 class UltiToolsCommandMessagesTest {
     @ParameterizedTest
@@ -54,7 +56,8 @@ class UltiToolsCommandMessagesTest {
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
     void missingModuleHasOneRedReply(String language) {
-        try (var fixture = new CoreCommandMessageTestSupport(language)) {
+        try (var fixture = new CoreCommandMessageTestSupport(language); var bukkit = mockStatic(Bukkit.class)) {
+            stubEmptyBukkitPlugins(bukkit);
             var manager = mock(PluginManager.class);
             when(fixture.plugin.getPluginManager()).thenReturn(manager);
             when(manager.getPluginList()).thenReturn(List.of());
@@ -117,7 +120,9 @@ class UltiToolsCommandMessagesTest {
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
     void playerUsesTheirLocaleRatherThanTheServerFallback(String language) {
-        try (var fixture = new CoreCommandMessageTestSupport("zh".equals(language) ? "en" : "zh")) {
+        try (var fixture = new CoreCommandMessageTestSupport("zh".equals(language) ? "en" : "zh");
+                var bukkit = mockStatic(Bukkit.class)) {
+            stubEmptyBukkitPlugins(bukkit);
             Player sender = mock(Player.class);
             when(sender.locale()).thenReturn(java.util.Locale.forLanguageTag(language));
             var manager = mock(PluginManager.class);
@@ -128,5 +133,11 @@ class UltiToolsCommandMessagesTest {
                     ? "missing 不是已加载的 UltiTools 模块或已连接的外部插件，请使用 /ul list 查看已加载的模块"
                     : "missing is not a loaded UltiTools module or a connected external plugin. Use /ul list to see loaded modules");
         }
+    }
+
+    private static void stubEmptyBukkitPlugins(MockedStatic<Bukkit> bukkit) {
+        var plugins = mock(org.bukkit.plugin.PluginManager.class);
+        when(plugins.getPlugins()).thenReturn(new Plugin[0]);
+        bukkit.when(Bukkit::getPluginManager).thenReturn(plugins);
     }
 }
