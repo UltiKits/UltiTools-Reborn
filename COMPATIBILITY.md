@@ -1190,6 +1190,12 @@ publish a catalogue cannot replace an external catalogue either.
   change that policy. Per-command and per-listener `manualRegister` flags still work.
 - Operator-facing entity scan summaries now distinguish modules from external plugins.
 
+### Container assembly diagnostics
+
+- Container logs render the per-bean ULTI-6017 guidance once alongside any skip details, attribute
+  dependent-bean failures to the earlier dependency error, and reserve ULTI-2008 for registration
+  failures while deriving the bean name.
+
 ### Automatic discovery stays inside the plugin's own code source
 
 An UltiTools module or connected external plugin discovers components and `@Table` entities only
