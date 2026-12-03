@@ -226,6 +226,21 @@ class FixtureGitIsolationTests(unittest.TestCase):
 
 
 class MainOnlyWorkflowTests(unittest.TestCase):
+    def test_coverage_floor_uses_combined_framework_execution_data(self):
+        workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
+        test_job = workflow["jobs"]["test"]
+        steps = test_job["steps"]
+        build = step_named(test_job, "🧪 Build & Test with Coverage")
+        isolated = step_named(test_job, "🧪 Run isolated-tagged tests")
+        coverage = step_named(test_job, "Check combined line coverage")
+        self.assertEqual(coverage["if"], "steps.changes.outputs.build == 'true'")
+        self.assertLess(steps.index(build), steps.index(isolated))
+        self.assertLess(steps.index(isolated), steps.index(coverage))
+        self.assertEqual(coverage["run"].splitlines(), [
+            "test -s target/jacoco.exec",
+            "mvn -B jacoco:check@check",
+        ])
+
     def test_build_and_publication_workflows_use_jdk25(self):
         expected = {"maven-ci.yml": 6, "publish-packages.yml": 2,
                     "random-order-tests.yml": 1, "snapshot-publish.yml": 1}

@@ -73,6 +73,12 @@ jobs:
         mv target/surefire-reports target/regular-surefire-reports
         mvn -B test -Dgroups=isolated -DexcludedGroups=
 
+    - name: Check combined line coverage
+      if: steps.changes.outputs.build == 'true'
+      run: |
+        test -s target/jacoco.exec
+        mvn -B jacoco:check@check
+
     - name: CJK Comment/Javadoc Scope Gate
       # Lightweight checks run even on the fast path; do not hide changes to their own mechanism.
       run: .github/scripts/check-cjk-scope.sh

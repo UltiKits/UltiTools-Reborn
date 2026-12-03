@@ -315,10 +315,9 @@
                             <goal>report</goal>
                         </goals>
                     </execution>
-                    <!-- 覆盖率检查 (可选，暂时注释以避免构建失败) -->
-                    <!--
                     <execution>
                         <id>check</id>
+                        <phase>none</phase>
                         <goals>
                             <goal>check</goal>
                         </goals>
@@ -330,14 +329,13 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.70</minimum>
+                                            <minimum>0.99</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
                             </rules>
                         </configuration>
                     </execution>
-                    -->
                 </executions>
                 <configuration>
                     <excludes>
