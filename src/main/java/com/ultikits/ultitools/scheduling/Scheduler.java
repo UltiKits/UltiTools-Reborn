@@ -6,8 +6,9 @@ import org.bukkit.entity.Entity;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
- * An injected scheduler owned by one module. Unloading the owning module cancels every task of that
- * module that has not started and every repeating task; a one-shot task running at that moment
+ * An injected scheduler owned by one module or one external plugin connection. Unloading the module
+ * or disconnecting the external plugin cancels every task of that owner that has not started and
+ * every repeating task; a one-shot task running at that moment
  * finishes and ends COMPLETED or FAILED. Every submission after the unload throws
  * RejectedExecutionException. Obtaining a context never throws because of unload; submitting to it does.
  *
@@ -17,7 +18,7 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.NonExtendable
 public interface Scheduler {
-    /** Returns the owning module's name, or {@code UltiTools} for the framework, for diagnostics. */
+    /** Returns the owning module or external plugin name, or {@code UltiTools} for the framework, for diagnostics. */
     String owner();
 
     /** Returns the context for server-wide work, such as world time, weather or server state. */

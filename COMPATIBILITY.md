@@ -1044,6 +1044,11 @@ publish a catalogue cannot replace an external catalogue either.
 - External plugin initializers can register tab completers; those registrations now belong to the
   connection and are released on disconnect. In-process test listener stand-ins are not
   registered with Bukkit on either load path.
+- External plugin components can inject `UiService` and now receive their own `Scheduler` rather
+  than the framework's. `@Scheduled` and submitted tasks belong to the same connection. Call
+  `disconnect` on the server thread (for example, from `onDisable`): it ends that connection's UI
+  sessions and retires its tasks before `@PreDestroy`. Submissions through the old scheduler then
+  throw `RejectedExecutionException`. Reconnecting supplies fresh instances of both services.
 - An invalid `@PlayerCache` shape or missing `PlayerCacheSaver` refuses a module before
   `registerSelf()` and an external plugin before automatic registration. The saver diagnostic
   names the author's class instead of a generated proxy. A failed `connect` retains its cause

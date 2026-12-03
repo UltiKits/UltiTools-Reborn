@@ -44,8 +44,8 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     /** Bind only the host's own class chain and its Plugin or UltiToolsPlugin API, not incidental interfaces. */
     void bindSelf(SimpleContainer context);
 
-    default void bindHostServices(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger) {
-        // External plugins use the services of their Bukkit host.
+    default void recordHostSpecificCleanup(RegistrationLedger ledger) {
+        // Only modules own conditional registration decisions and player-link handlers.
     }
     default void prepare(RegistrationLedger lifetime) {
         // Only modules can replace an already loaded copy.
@@ -68,15 +68,11 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
         // The framework does not run the Bukkit plugin's disable lifecycle.
     }
     void recordRegistryCleanup(RegistrationLedger ledger);
-    void recordManualCleanup(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger,
-            RegistrationLedger lifetime);
+    void recordManualCleanup(SimpleContainer context, RegistrationLedger ledger, RegistrationLedger lifetime);
     default void completeActivation(RegistrationLedger lifetime) {
         // Only modules hand over registrations from an earlier copy.
     }
     void registerScheduled(TaskManager tasks, Object bean);
-    default void recordScheduledCleanup(TaskManager tasks, RegistrationLedger ledger) {
-        // Module task cleanup is recorded together with its injected scheduler.
-    }
     void registerEventHandler(EventBus events, Class<? extends ModuleEvent> eventType,
             ModuleEventHandler annotation, Method method, Object bean);
     boolean autoRegisterCommands();
@@ -144,8 +140,7 @@ final class ModuleHost implements PluginHost {
     }
 
     @Override
-    public void bindHostServices(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger) {
-        manager.bindModuleServices(plugin, context, services);
+    public void recordHostSpecificCleanup(RegistrationLedger ledger) {
         ledger.push("clear conditional registration decisions", () -> ConditionalRegistrationEvaluator.clear(plugin));
         ledger.push("release player-link handler", () -> PluginManager.releasePlayerLinkHandler(plugin));
     }
@@ -240,14 +235,11 @@ final class ModuleHost implements PluginHost {
     }
 
     @Override
-    public void recordManualCleanup(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger,
-            RegistrationLedger lifetime) {
+    public void recordManualCleanup(SimpleContainer context, RegistrationLedger ledger, RegistrationLedger lifetime) {
         lifetime.push("delist the module", () -> manager.delistModule(plugin));
         lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
-        manager.recordModuleServices(plugin, services);
         manager.recordCacheCleanup(context, ledger);
-        ledger.push("clear conditional registration decisions", () -> ConditionalRegistrationEvaluator.clear(plugin));
-        ledger.push("release player-link handler", () -> PluginManager.releasePlayerLinkHandler(plugin));
+        recordHostSpecificCleanup(ledger);
         recordRegistryCleanup(ledger);
     }
 
@@ -351,11 +343,9 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     }
 
     @Override public void validateConfig(SimpleContainer context) { PluginManager.refuseConfigBindingsOutsideModules(context); }
-    @Override public void registerScheduled(TaskManager tasks, Object bean) { tasks.registerScheduledMethodsExternal(name(), bean); }
-
     @Override
-    public void recordScheduledCleanup(TaskManager tasks, RegistrationLedger ledger) {
-        ledger.push("cancel scheduled tasks", () -> tasks.cancelAllExternal(name()));
+    public void registerScheduled(TaskManager tasks, Object bean) {
+        tasks.registerScheduledMethods(ownerToken(), name(), bean);
     }
 
     @Override
@@ -405,14 +395,9 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     }
 
     @Override
-    public void recordManualCleanup(SimpleContainer context, RegistrationLedger services, RegistrationLedger ledger,
-            RegistrationLedger lifetime) {
+    public void recordManualCleanup(SimpleContainer context, RegistrationLedger ledger, RegistrationLedger lifetime) {
         lifetime.push("withdraw the message catalogue", adapter::withdrawMessages);
         lifetime.push("clear the context", () -> adapter.setContext(null));
-        var tasks = manager.getTaskManager();
-        if (tasks != null) {
-            recordScheduledCleanup(tasks, services);
-        }
         manager.recordCacheCleanup(context, ledger);
         recordRegistryCleanup(ledger);
         var framework = UltiTools.getInstance();

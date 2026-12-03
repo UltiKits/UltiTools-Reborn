@@ -2959,22 +2959,22 @@ public class PluginManager {
         return testBoot;
     }
 
-    void bindModuleServices(UltiToolsPlugin plugin, SimpleContainer context, RegistrationLedger ledger) {
-        recordModuleServices(plugin, ledger);
+    void bindHostServices(Object ownerToken, String name, SimpleContainer context, RegistrationLedger ledger) {
+        recordHostServices(ownerToken, ledger);
         if (taskManager != null) {
-            context.registerType(Scheduler.class, taskManager.schedulerFor(plugin));
+            context.registerType(Scheduler.class, taskManager.schedulerFor(ownerToken, name));
         }
         if (uiManager != null) {
-            context.registerType(UiService.class, uiManager.serviceFor(plugin));
+            context.registerType(UiService.class, uiManager.serviceFor(ownerToken, name));
         }
     }
 
-    void recordModuleServices(UltiToolsPlugin plugin, RegistrationLedger ledger) {
+    void recordHostServices(Object ownerToken, RegistrationLedger ledger) {
         if (taskManager != null) {
-            ledger.push("cancel scheduled tasks", () -> cancelModuleTasks(plugin));
+            ledger.push("cancel scheduled tasks", () -> taskManager.cancelAll(ownerToken));
         }
         if (uiManager != null) {
-            ledger.push("end UI sessions", () -> endModuleUiSessions(plugin));
+            ledger.push("end UI sessions", () -> uiManager.unload(ownerToken));
         }
     }
 
@@ -2994,14 +2994,6 @@ public class PluginManager {
         }
         return HostRegistrationScope.record("undo scoped " + caller.getSimpleName() + " registration",
                 registration, clearExternalCompleters);
-    }
-
-    private void endModuleUiSessions(UltiToolsPlugin plugin) {
-        if (uiManager != null) { uiManager.unload(plugin); }
-    }
-
-    private void cancelModuleTasks(UltiToolsPlugin plugin) {
-        if (taskManager != null) { taskManager.cancelAll(plugin); }
     }
 
     /**

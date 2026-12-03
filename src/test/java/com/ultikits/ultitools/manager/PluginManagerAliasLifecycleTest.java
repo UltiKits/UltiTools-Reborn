@@ -64,7 +64,7 @@ class PluginManagerAliasLifecycleTest {
 
         pluginManager = new PluginManager();
         taskManager = mock(TaskManager.class);
-        when(taskManager.schedulerFor(any())).thenReturn(mock(Scheduler.class));
+        when(taskManager.schedulerFor(any(), any())).thenReturn(mock(Scheduler.class));
         Field field = PluginManager.class.getDeclaredField("taskManager");
         field.setAccessible(true);
         field.set(pluginManager, taskManager);
