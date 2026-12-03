@@ -156,7 +156,7 @@ public final class ConverterRegistry {
     }
 
     /** Prepares converters for a host token using the caller's current discovery strategy. */
-    public static ConverterRegistry prepareForOwner(ConfigOwner owner, String[] packages, ClassLoader loader) {
+    private static ConverterRegistry prepareForOwner(ConfigOwner owner, String[] packages, ClassLoader loader) {
         Object key = owner.key();
         synchronized (OWNERS) {
             Prepared previous = OWNERS.get(key);

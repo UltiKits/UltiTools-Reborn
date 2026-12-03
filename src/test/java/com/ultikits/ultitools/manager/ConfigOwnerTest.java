@@ -4,14 +4,12 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
-import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
-import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,7 +17,6 @@ import org.mockito.MockedStatic;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -103,16 +100,18 @@ class ConfigOwnerTest {
     }
 
     @Test
-    void converterCacheUsesTokenIdentityAcrossOwnerViews() {
-        Object token = new Token("Shared");
-        ConfigOwner first = plugin(token, directory);
-        ConfigOwner second = plugin(new Token("Shared"), directory);
+    void moduleConvertersAreReusedAcrossOwnerViews() {
+        UltiToolsPlugin first = mock(UltiToolsPlugin.class);
+        UltiToolsPlugin second = mock(UltiToolsPlugin.class);
+        ClassLoader loader = getClass().getClassLoader();
 
-        ConverterRegistry firstRegistry = ConverterRegistry.prepareForOwner(first, new String[0], first.classLoader());
-        ConverterRegistry secondRegistry = ConverterRegistry.prepareForOwner(second, new String[0], second.classLoader());
+        ConverterRegistry firstRegistry = ConverterRegistry.prepareModule(first, new String[0], loader);
+        ConverterRegistry secondRegistry = ConverterRegistry.prepareModule(second, new String[0], loader);
 
-        assertThat(ConverterRegistry.forOwner(plugin(token, directory))).isSameAs(firstRegistry);
-        assertThat(ConverterRegistry.forOwner(second)).isSameAs(secondRegistry).isNotSameAs(firstRegistry);
+        assertThat(ConverterRegistry.forOwner(UltiToolsPlugin.configOwner(first))).isSameAs(firstRegistry);
+        assertThat(ConverterRegistry.forOwner(UltiToolsPlugin.configOwner(second)))
+                .isSameAs(secondRegistry).isNotSameAs(firstRegistry);
+        assertThat(ConverterRegistry.forOwner(plugin(new Object(), directory))).isSameAs(ConverterRegistry.forOwner(null));
     }
 
     @Test
@@ -132,31 +131,11 @@ class ConfigOwnerTest {
         }
     }
 
-    @Test
-    void conditionalRegistrationUsesNonModuleOwnersDirectory() throws Exception {
-        SimpleContainer container = new SimpleContainer();
-        try {
-            ConfigOwner owner = plugin(new Object(), directory);
-            container.registerType(ConfigOwner.class, owner);
-            Path file = directory.resolve("settings.yml");
-            Files.writeString(file, "enabled: false\n");
-            assertThat(ConditionalRegistrationEvaluator.shouldRegister(Feature.class, container)).isFalse();
-            Files.writeString(file, "enabled: true\n");
-            assertThat(ConditionalRegistrationEvaluator.shouldRegister(Feature.class, container)).isTrue();
-        } finally {
-            container.close();
-        }
-    }
-
     private ConfigOwner plugin(Object token, Path folder) {
-        return ConfigOwner.forPlugin(token, "Shared", folder.toFile(), Optional::empty, getClass().getClassLoader(), null);
+        return ConfigOwnerStubs.plugin(token, "Shared", folder);
     }
 
     private record Token(String name) {
-    }
-
-    @ConditionalOnConfig(value = "settings.yml", path = "enabled")
-    private static class Feature {
     }
 
     @ConfigEntity("settings.yml")

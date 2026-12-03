@@ -3004,8 +3004,19 @@ public abstract class AbstractConfigEntity {
 
         if (!violations.isEmpty()) {
             if (validatingEdit) { throw editValidationFailed(violations); }
-            throw ConfigurationException.validationFailedForOwner(ownerLabel(), configFilePath, violations, validatingReload);
+            throw validationFailed(violations);
         }
+    }
+
+    private ConfigurationException validationFailed(List<String> violations) {
+        String prefix = validatingReload ? " did not reload configuration file '" : " refused to load: configuration file '";
+        String fileSuffix = validatingReload ? "': it" : "'";
+        String advice = validatingReload
+                ? ". The file was not modified and the running values are kept - fix the value(s) and reload again."
+                : ". The file was not modified - fix the value(s) and restart.";
+        return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, ownerLabel() + prefix + configFilePath
+                + fileSuffix + " violates its validation constraints (" + violations.size() + "): "
+                + String.join("; ", violations) + advice);
     }
 
     /** Edit refusal, shared by annotation and binding-range checks; memory and file are restored by the caller. */

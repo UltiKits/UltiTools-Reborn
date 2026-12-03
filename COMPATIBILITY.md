@@ -1028,8 +1028,9 @@ publish a catalogue cannot replace an external catalogue either.
 ### Configuration ownership
 
 - Configuration entities, converters, conditions and bindings use the owning host's identity
-  internally. Modules keep the same configuration paths, lifecycle and public API. This does not
-  add typed configuration to external plugin connections or expose their files to the panel.
+  internally. Module configuration paths, lifecycle and existing public signatures are unchanged;
+  new `@ApiStatus.Internal` members are framework-only. This does not add typed configuration to
+  external plugin connections or expose their files to the panel.
 
 ### Module and external plugin loading
 

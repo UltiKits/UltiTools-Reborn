@@ -102,6 +102,14 @@ public final class ConditionalRegistrationEvaluator {
      * @return true if the class should be registered
      */
     public static boolean shouldRegister(Class<?> clazz, SimpleContainer container) {
+        return shouldRegisterForOwner(clazz, moduleOwnerFrom(container));
+    }
+
+    static Supplier<ConfigOwner> moduleOwnerFrom(SimpleContainer container) {
+        return () -> UltiToolsPlugin.configOwner(container.getBean(UltiToolsPlugin.class));
+    }
+
+    static boolean shouldRegisterForOwner(Class<?> clazz, Supplier<ConfigOwner> resolveOwner) {
         ConditionalOnConfig condition = clazz.getAnnotation(ConditionalOnConfig.class);
         if (condition == null) {
             return true;
@@ -109,9 +117,7 @@ public final class ConditionalRegistrationEvaluator {
 
         ConfigOwner owner;
         try {
-            owner = container.hasConstructedInstanceOfType(ConfigOwner.class)
-                    ? container.getBean(ConfigOwner.class)
-                    : UltiToolsPlugin.configOwner(container.getBean(UltiToolsPlugin.class));
+            owner = resolveOwner.get();
         } catch (Exception e) {
             // No plugin in container — skip conditional (register by default), but say so:
             // a component that should have been enabled and was silently skipped is harder to
