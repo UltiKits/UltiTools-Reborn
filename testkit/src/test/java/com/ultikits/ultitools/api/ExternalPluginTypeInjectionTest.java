@@ -1,14 +1,20 @@
 package com.ultikits.ultitools.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import fixture.external.AuthorHandlers;
 import fixture.external.AuthorPluginBase;
 import fixture.external.ExternalFixturePlugin;
+import fixture.inprocess.FixtureModule;
 import io.papermc.paper.plugin.lifecycle.event.LifecycleEventOwner;
 import java.util.stream.Stream;
 import net.bytebuddy.ByteBuddy;
@@ -27,8 +33,11 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 
-@UltiToolsTest(externalPlugins = ExternalFixturePlugin.class)
+@UltiToolsTest(value = FixtureModule.class, externalPlugins = ExternalFixturePlugin.class)
 public class ExternalPluginTypeInjectionTest {
+    @Autowired private Plugin modulePlugin;
+    @Autowired private LifecycleEventOwner moduleLifecycleOwner;
+
     @Test
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The shared assertions also run against a plugin JAR.
     void pluginClassChainAndPluginInterfaceReceiveTheConnectingInstance(ServerMock server) {
@@ -39,6 +48,31 @@ public class ExternalPluginTypeInjectionTest {
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The shared assertions check each superinterface.
     void pluginSuperinterfacesReceiveTheAuthorsService(ServerMock server) {
         assertSuperinterfaces((ExternalFixturePlugin) server.getPluginManager().getPlugin("KitExternalFixture"), true);
+    }
+
+    @Test
+    void moduleInjectionStillReceivesUltiTools() {
+        assertThat(modulePlugin).isSameAs(UltiTools.getInstance());
+        assertThat(moduleLifecycleOwner).isSameAs(UltiTools.getInstance());
+    }
+
+    @Test
+    void externalFallbackReplacesTheFrameworkInstanceForAnUnlistedInterface() {
+        var framework = mock(UltiTools.class, withSettings().extraInterfaces(AdditionalHostInterface.class));
+        var external = mock(Plugin.class, withSettings().extraInterfaces(AdditionalHostInterface.class));
+        var parent = new SimpleContainer();
+        var child = new SimpleContainer(parent);
+        var sharedService = new StringBuilder();
+        parent.registerSingleton("ultiTools", framework);
+        parent.registerSingleton("sharedService", sharedService);
+        child.registerType(Plugin.class, external);
+
+        assertThat(parent.getBean(AdditionalHostInterface.class)).isSameAs(framework);
+        assertThat(parent.getBean(UltiTools.class)).isSameAs(framework);
+        assertAll(
+                () -> assertThat(child.getBean(AdditionalHostInterface.class)).isSameAs(external),
+                () -> assertThat(child.getBean(UltiTools.class)).isNull(),
+                () -> assertThat(child.getBean(Appendable.class)).isSameAs(sharedService));
     }
 
     public static void assertPluginTypes(ExternalFixturePlugin plugin) {
@@ -56,10 +90,10 @@ public class ExternalPluginTypeInjectionTest {
             assertThat(component).isNull();
             var context = UltiToolsAPI.getAdapter(plugin).getContext();
             assertAll(
-                    () -> assertThat(context.getBean(CommandExecutor.class)).isNull(),
-                    () -> assertThat(context.getBean(TabExecutor.class)).isNull(),
-                    () -> assertThat(context.getBean(TabCompleter.class)).isNull());
-            assertRecipients(plugin, UltiTools.getInstance(), LifecycleEventOwner.class, Namespaced.class);
+                    () -> assertRecipients(plugin, plugin, LifecycleEventOwner.class, Namespaced.class),
+                    () -> assertMissingCallback(context, CommandExecutor.class),
+                    () -> assertMissingCallback(context, TabExecutor.class),
+                    () -> assertMissingCallback(context, TabCompleter.class));
             return;
         }
         assertRecipients(plugin, component, CommandExecutor.class,
@@ -68,6 +102,24 @@ public class ExternalPluginTypeInjectionTest {
 
     private static void assertRecipients(ExternalFixturePlugin plugin, Object expected, Class<?>... types) {
         assertAll(Stream.of(types).map(type -> () -> assertInjection(plugin, type, expected)));
+    }
+
+    private static void assertMissingCallback(SimpleContainer context, Class<?> type) throws Exception {
+        assertThat(context.getBean(type)).isNull();
+        var optional = callbackReceiver(type, false);
+        context.getAutowireCapableBeanFactory().autowireBean(optional);
+        assertThat(optional.getClass().getField("callback").get(optional)).isNull();
+        var required = callbackReceiver(type, true);
+        assertThatThrownBy(() -> context.getAutowireCapableBeanFactory().autowireBean(required))
+                .isInstanceOf(ContainerException.class).hasMessageContaining(type.getName());
+    }
+
+    private static Object callbackReceiver(Class<?> type, boolean required) throws Exception {
+        return new ByteBuddy().subclass(Object.class)
+                .defineField("callback", type, Visibility.PUBLIC)
+                .annotateField(AnnotationDescription.Builder.ofType(Autowired.class).define("required", required).build())
+                .make().load(ExternalPluginTypeInjectionTest.class.getClassLoader(),
+                        ClassLoadingStrategy.Default.CHILD_FIRST).getLoaded().getConstructor().newInstance();
     }
 
     /** The generated runtime type cannot be named in source. Use its actual Class, not a generic parameter erased to Object. */
@@ -98,5 +150,9 @@ public class ExternalPluginTypeInjectionTest {
         public ConstructorValue(Object value) {
             this.value = value;
         }
+    }
+
+    public interface AdditionalHostInterface {
+        String ownerName();
     }
 }

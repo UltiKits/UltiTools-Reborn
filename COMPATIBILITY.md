@@ -1037,10 +1037,16 @@ publish a catalogue cannot replace an external catalogue either.
   component in the host's container. Missing optional dependencies stay absent; required ones
   fail rather than receiving the framework's Bukkit plugin through the parent container.
   Injection of the host by its supported plugin types still works.
-- **Known limitation:** This local-only lookup applies only to those three command interfaces.
-  Without an assignable local component, `LifecycleEventOwner` and `Namespaced` can still resolve
-  to the framework plugin in an external host. Inject `Plugin` or your plugin's main class to
-  select your own instance.
+- For other by-type lookups in an external plugin, a matching local component still wins.
+  If the parent container resolves the UltiTools plugin itself, injection uses the connected
+  plugin instead when it matches the requested type (including `LifecycleEventOwner` and
+  `Namespaced`). Otherwise the dependency is absent. In particular, injecting the concrete
+  `UltiTools` class into an external plugin now leaves an optional dependency unset or causes
+  the connection to fail if the dependency is required. Use
+  `Bukkit.getPluginManager().getPlugin("UltiTools")` to obtain UltiTools explicitly.
+  `getBeanNamesForType` still lists the `ultiTools` bean for matching types, and
+  `getBean("ultiTools")` still returns it. Other framework beans remain available, and modules
+  still receive UltiTools for `Plugin` and `LifecycleEventOwner`.
 - External plugin initializers can register tab completers; those registrations now belong to the
   connection and are released on disconnect. In-process test listener stand-ins are not
   registered with Bukkit on either load path.
@@ -1169,7 +1175,7 @@ uses your plugin's namespace instead of `ultitools`; `getDataFolder()`, `getConf
 **Other injections.** Declaring a `@Bean` method with return type `Plugin`, `PluginBase` or another
 bound class does not override the binding for that declared type. The container registers the product
 under its actual concrete class, not the method's return type. To inject another plugin, wrap it in your own type or look it up
-explicitly, e.g. `Bukkit.getPluginManager().getPlugin("UltiTools")`. `CommandExecutor`, `TabExecutor`,
+explicitly, e.g. `Bukkit.getPluginManager().getPlugin("UltiTools")`. In 7.1, `CommandExecutor`, `TabExecutor`,
 `TabCompleter`, `LifecycleEventOwner` and `Namespaced` are not bound to your plugin. An assignable local
 component wins; without one you receive UltiTools. For your own command handler, declare a component that
 implements the required interface. Paper marks `LifecycleEventOwner` non-extendable; to get your plugin
@@ -1198,9 +1204,15 @@ conflict is refused before storage opens. A later scan failure can occur after s
 4. 停服并备份。只移动自己插件的文件，只从旧 `config.yml` 复制自己的设置。不要移动整个 UltiTools 目录或替换其配置文件。
 
 `@Bean` 方法只把返回对象按实际具体类登记；仅将返回类型声明为 `Plugin`、`PluginBase` 或其他已绑定类，不会覆盖该声明类型的绑定。要注入别的插件，可用自己的类型包装，或用 `getPlugin(...)` 显式查找。
-注入 `CommandExecutor`、`TabExecutor`、`TabCompleter`、`LifecycleEventOwner`、`Namespaced` 时，优先取实现该接口的本地组件，
+7.1 中，注入 `CommandExecutor`、`TabExecutor`、`TabCompleter`、`LifecycleEventOwner`、`Namespaced` 时，优先取实现该接口的本地组件，
 没有则得到 UltiTools。要使用自己的命令处理器，可让组件实现所需接口；要取得插件本身，则注入 `Plugin` 或主类。
 Paper 将 `LifecycleEventOwner` 标记为不可自行扩展，请用自己的插件作为生命周期所有者。
+
+7.2 起，本地组件仍优先；三个命令回调接口只查本地组件，没有就不注入。外部插件按类型查找其他依赖时，
+如果父容器返回的是 UltiTools 本体，类型匹配时改用接入的插件（如 `LifecycleEventOwner`、`Namespaced`），不匹配则视为缺席。
+因此，注入具体类 `UltiTools` 时，可选依赖保持未设置，必需依赖会导致连接失败。请改用
+`Bukkit.getPluginManager().getPlugin("UltiTools")` 显式获取。`getBeanNamesForType` 仍会为匹配的类型列出
+`ultiTools`，`getBean("ultiTools")` 仍可按名取得它。模块的注入行为不变。
 
 7.1.0 在扫描前准备好数据作用域及 AOP。扫描时创建的服务现在也会执行事务及异常处理；7.0.0 会忽略这些实例上的注解。
 若有本应被拦截的方法，`final`、`sealed` 或只有私有构造器的类会导致连接失败。让类及目标方法可被继承、覆写，提供非私有构造器，
