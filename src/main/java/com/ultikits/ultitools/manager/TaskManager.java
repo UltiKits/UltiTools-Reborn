@@ -24,6 +24,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Scheduled;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.aop.ProxyOf;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -38,7 +39,7 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
- * Manages scheduled tasks for plugin modules.
+ * Manages scheduled tasks for modules and connected external plugins.
  * <p>
  * Scans beans for {@link Scheduled} methods and runs them on their owner's scheduler.
  * Module registration, reload and the diagnostic task counts are main-thread confined;
@@ -57,13 +58,14 @@ import org.jetbrains.annotations.ApiStatus;
 public class TaskManager {
 
     private final PaperSchedulerEngine engine;
-    private final Map<UltiToolsPlugin, Scheduler> moduleSchedulers = new IdentityHashMap<>();
-    /** Weak identity tombstones prevent resurrection without retaining unloaded module class loaders. */
-    private final List<WeakReference<UltiToolsPlugin>> retiredModules = new ArrayList<>();
-    private final Map<String, Scheduler> externalSchedulers = new HashMap<>();
+    private final Map<Object, Scheduler> hostSchedulers = new IdentityHashMap<>();
+    /** Weak identity tombstones prevent resurrection without retaining unloaded hosts. */
+    private final List<WeakReference<Object>> retiredHosts = new ArrayList<>();
+    /** Name lookup for legacy entry points only; no task or scheduler is keyed by name. */
+    private final Map<String, Object> externalOwners = new HashMap<>();
     /** Annotation handles retained for diagnostic counts only, never for lifecycle cancellation. */
     private final Map<Scheduler, List<TaskHandle>> scheduledTasks = new IdentityHashMap<>();
-    private final Map<UltiToolsPlugin, List<BoundTask>> boundTasks = new IdentityHashMap<>();
+    private final Map<Object, List<BoundTask>> boundTasks = new IdentityHashMap<>();
     private Scheduler coreScheduler;
 
     public TaskManager(JavaPlugin hostPlugin) {
@@ -83,15 +85,31 @@ public class TaskManager {
      * @throws RejectedExecutionException if this module instance was already retired
      */
     public Scheduler schedulerFor(UltiToolsPlugin plugin) {
-        if (wasRetired(plugin)) {
-            throw new RejectedExecutionException("Owner unloaded: " + plugin.getPluginName());
-        }
-        return moduleSchedulers.computeIfAbsent(plugin, module -> engine.newOwner(module.getPluginName()));
+        return schedulerFor(plugin, plugin.getPluginName());
     }
 
-    private boolean wasRetired(UltiToolsPlugin plugin) {
-        retiredModules.removeIf(reference -> reference.get() == null);
-        return retiredModules.stream().anyMatch(reference -> reference.get() == plugin); // NOPMD - Owners use instance identity.
+    Scheduler schedulerFor(Object ownerToken, String name) {
+        if (wasRetired(ownerToken)) {
+            throw new RejectedExecutionException("Owner unloaded: " + name);
+        }
+        Scheduler existing = hostSchedulers.get(ownerToken);
+        if (existing != null) {
+            return existing;
+        }
+        Scheduler scheduler = engine.newOwner(name);
+        hostSchedulers.put(ownerToken, scheduler);
+        if (ownerToken instanceof ExternalPluginAdapter) {
+            Object previous = externalOwners.put(name, ownerToken);
+            if (previous != null && !(previous instanceof ExternalPluginAdapter)) {
+                retire(previous);
+            }
+        }
+        return scheduler;
+    }
+
+    private boolean wasRetired(Object ownerToken) {
+        retiredHosts.removeIf(reference -> reference.get() == null);
+        return retiredHosts.stream().anyMatch(reference -> reference.get() == ownerToken); // NOPMD - Owners use instance identity.
     }
 
     private void record(Scheduler scheduler, TaskHandle task) {
@@ -105,8 +123,13 @@ public class TaskManager {
      * @param bean   the bean instance to scan
      */
     public void registerScheduledMethods(UltiToolsPlugin plugin, Object bean) {
-        Scheduler scheduler = schedulerFor(plugin);
-        scanAndSchedule(plugin, bean, scheduler, task -> record(scheduler, task));
+        registerScheduledMethods(plugin, plugin.getPluginName(), bean);
+    }
+
+    void registerScheduledMethods(Object ownerToken, String name, Object bean) {
+        Scheduler scheduler = schedulerFor(ownerToken, name);
+        UltiToolsPlugin module = ownerToken instanceof UltiToolsPlugin plugin ? plugin : null;
+        scanAndSchedule(module, bean, scheduler, task -> record(scheduler, task));
     }
 
     /**
@@ -256,16 +279,34 @@ public class TaskManager {
      * @param plugin the plugin to cancel tasks for
      */
     public void cancelAll(UltiToolsPlugin plugin) {
-        // Mark the lifetime closed before completing tasks: their continuations can re-enter schedulerFor.
-        if (!wasRetired(plugin)) {
-            retiredModules.add(new WeakReference<>(plugin));
+        cancelAll((Object) plugin);
+    }
+
+    void cancelAll(Object ownerToken) {
+        try {
+            retire(ownerToken);
+        } finally {
+            if (ownerToken instanceof ExternalPluginAdapter adapter) {
+                removeExternalOwner(adapter.getPluginName(), ownerToken);
+            }
         }
-        Scheduler scheduler = moduleSchedulers.remove(plugin);
+    }
+
+    private void removeExternalOwner(String name, Object ownerToken) {
+        externalOwners.computeIfPresent(name, (ignored, current) -> current == ownerToken ? null : current); // NOPMD - Identity key.
+    }
+
+    private void retire(Object ownerToken) {
+        // Mark the lifetime closed before completing tasks: their continuations can re-enter schedulerFor.
+        if (!wasRetired(ownerToken)) {
+            retiredHosts.add(new WeakReference<>(ownerToken));
+        }
+        Scheduler scheduler = hostSchedulers.remove(ownerToken);
         if (scheduler != null) {
             engine.retire(scheduler);
             scheduledTasks.remove(scheduler);
         }
-        List<BoundTask> bound = boundTasks.remove(plugin);
+        List<BoundTask> bound = boundTasks.remove(ownerToken);
         if (bound != null) {
             bound.forEach(handle -> handle.asyncRuns.clear());
         }
@@ -657,27 +698,34 @@ public class TaskManager {
 
     /**
      * Scan a bean for {@link Scheduled} methods and register them for an external plugin.
+     * Tasks registered without an active connection are retired when a same-name plugin
+     * begins connecting, even if that connection later fails.
      *
-     * @param pluginName the external plugin name (used as key)
+     * @param pluginName the name used to find the current external connection
      * @param bean       the bean instance to scan
+     * @throws RejectedExecutionException if the current connection's scheduler has been retired
      * @since 6.2.2
      */
     public void registerScheduledMethodsExternal(String pluginName, Object bean) {
-        Scheduler scheduler = externalSchedulers.computeIfAbsent(pluginName, engine::newOwner);
-        scanAndSchedule(null, bean, scheduler, task -> record(scheduler, task));
+        Object ownerToken = externalOwners.computeIfAbsent(pluginName, ignored -> new Object());
+        registerScheduledMethods(ownerToken, pluginName, bean);
     }
 
     /**
      * Cancel all scheduled tasks for an external plugin.
+     * For a live connection this also retires the injected scheduler; further registrations by
+     * name are rejected until that connection ends.
      *
      * @param pluginName the external plugin name
      * @since 6.2.2
      */
     public void cancelAllExternal(String pluginName) {
-        Scheduler scheduler = externalSchedulers.remove(pluginName);
-        if (scheduler != null) {
-            engine.retire(scheduler);
-            scheduledTasks.remove(scheduler);
+        Object ownerToken = externalOwners.get(pluginName);
+        if (ownerToken != null) {
+            if (!(ownerToken instanceof ExternalPluginAdapter)) {
+                externalOwners.remove(pluginName);
+            }
+            retire(ownerToken);
         }
     }
 
@@ -686,7 +734,7 @@ public class TaskManager {
      */
     int getTaskCount(UltiToolsPlugin plugin) {
         List<BoundTask> bound = boundTasks.get(plugin);
-        return taskCount(moduleSchedulers.get(plugin)) + (bound == null ? 0 : bound.size());
+        return taskCount(hostSchedulers.get(plugin)) + (bound == null ? 0 : bound.size());
     }
 
     /**
@@ -702,7 +750,7 @@ public class TaskManager {
      * Get the number of registered tasks for an external plugin (for testing).
      */
     int getExternalTaskCount(String pluginName) {
-        return taskCount(externalSchedulers.get(pluginName));
+        return taskCount(hostSchedulers.get(externalOwners.get(pluginName)));
     }
 
     private int taskCount(Scheduler scheduler) {

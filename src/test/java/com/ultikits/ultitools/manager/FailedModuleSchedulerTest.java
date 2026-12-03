@@ -123,7 +123,7 @@ class FailedModuleSchedulerTest {
             assertThat(pending).as("the actual @PostConstruct must have submitted work before failing").isNotNull();
             AtomicInteger runs = (AtomicInteger) moduleClass.getField("runs").get(module);
             assertThat(manager.getPluginList()).doesNotContain(module);
-            Field mappings = TaskManager.class.getDeclaredField("moduleSchedulers");
+            Field mappings = TaskManager.class.getDeclaredField("hostSchedulers");
             mappings.setAccessible(true);
             assertThat((Map<?, ?>) mappings.get(tasks)).isEmpty();
             assertThat(pending.state()).isEqualTo(TaskState.CANCELLED);

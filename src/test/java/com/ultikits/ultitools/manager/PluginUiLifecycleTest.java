@@ -2,12 +2,23 @@ package com.ultikits.ultitools.manager;
 
 import com.ultikits.testfixtures.uiwiring.UiWiringBean;
 import com.ultikits.testfixtures.uiwiring.UiWiringModule;
+import com.ultikits.testfixtures.hostservices.async.AsyncHostServicesPlugin;
+import com.ultikits.testfixtures.hostservices.required.RequiredUiPlugin;
+import com.ultikits.testfixtures.hostservices.tasks.HostServicesPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Scheduled;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.ManualScheduler;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskState;
+import com.ultikits.ultitools.scheduling.internal.PaperBackend;
+import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
+import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.BindingMode;
@@ -27,6 +38,8 @@ import com.ultikits.ultitools.ui.UiSession;
 import com.ultikits.ultitools.ui.container.UiUnloadTestAccess;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import com.ultikits.ultitools.utils.FrameworkSchedulerTestSession;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -34,8 +47,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Logger;
@@ -45,6 +63,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +71,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -59,13 +80,19 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Timeout(value = 25, unit = TimeUnit.SECONDS)
@@ -77,6 +104,7 @@ class PluginUiLifecycleTest {
     private UiManager ui;
     private PluginManager plugins;
     private TaskManager tasks;
+    private FrameworkSchedulerTestSession rootScheduler;
     private MockedStatic<UltiTools> singleton;
     private final List<PluginManagerFirstAssemblyTest.FixtureJarClassLoader> loaders = new ArrayList<>();
 
@@ -85,6 +113,8 @@ class PluginUiLifecycleTest {
         server = MockBukkit.mock();
         clock = new ManualScheduler.Engine();
         parent = new SimpleContainer();
+        rootScheduler = new FrameworkSchedulerTestSession();
+        parent.registerType(Scheduler.class, rootScheduler.scheduler());
         UltiTools framework = mock(UltiTools.class);
         DependenceManagers dependencies = mock(DependenceManagers.class);
         Messages messages = mock(Messages.class);
@@ -105,6 +135,7 @@ class PluginUiLifecycleTest {
         singleton.when(UltiTools::getInstance).thenReturn(framework);
         singleton.when(UltiTools::getPluginVersion).thenReturn(700);
         plugins = new PluginManager();
+        when(framework.getPluginManager()).thenReturn(plugins);
         tasks = spy(new TaskManager(MockBukkit.createMockPlugin()));
         ReflectionUtil.setFieldValue(plugins, "taskManager", tasks);
         ReflectionUtil.setFieldValue(plugins, "uiManager", ui);
@@ -115,12 +146,272 @@ class PluginUiLifecycleTest {
         try {
             ui.close();
             parent.close();
+            rootScheduler.close();
             for (PluginManagerFirstAssemblyTest.FixtureJarClassLoader loader : loaders) { loader.close(); }
             clock.close();
         } finally {
             if (singleton != null) { singleton.close(); }
             MockBukkit.unmock();
         }
+    }
+
+    @Test
+    void externalConstructorGetsItsOwnSchedulerInsteadOfTheRoots() {
+        var plugin = connectExternal(HostServicesPlugin.class);
+        try {
+            assertThat(plugin.probe.scheduler).isNotSameAs(parent.getBean(Scheduler.class));
+            assertThat(plugin.probe.scheduler.owner()).isEqualTo(plugin.getName());
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+    }
+
+    @Test
+    void disconnectStopsBothKindsOfTasksAndRejectsFurtherSubmissions() {
+        var plugin = connectExternal(HostServicesPlugin.class);
+        var probe = plugin.probe;
+        var injectedRuns = new AtomicInteger();
+        var repeating = probe.scheduler.global().runRepeating(Ticks.of(1), Ticks.of(1), task -> injectedRuns.incrementAndGet());
+        try {
+            server.getScheduler().performTicks(3);
+            assertThat(injectedRuns).hasValue(3);
+            assertThat(probe.annotatedRuns).isEqualTo(3);
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+        server.getScheduler().performTicks(3);
+        assertThat(injectedRuns).hasValue(3);
+        assertThat(probe.annotatedRuns).isEqualTo(3);
+        assertThat(repeating.state()).isEqualTo(TaskState.CANCELLED);
+        assertRetired(probe.scheduler);
+        assertThat(parent.getBean(Scheduler.class).global().run(injectedRuns::incrementAndGet).state())
+                .isEqualTo(TaskState.SCHEDULED);
+    }
+
+    @Test
+    void disconnectStopsAnnotatedAndInjectedAsyncTasks() throws Exception {
+        var queued = new ArrayList<Runnable>();
+        var backend = mock(PaperBackend.class);
+        when(backend.async(any(), anyLong())).thenAnswer(invocation -> {
+            Consumer<ScheduledTask> callback = invocation.getArgument(0);
+            var backendTask = mock(ScheduledTask.class);
+            queued.add(() -> callback.accept(backendTask));
+            return backendTask;
+        });
+        var host = MockBukkit.createMockPlugin();
+        ReflectionUtil.setFieldValue(plugins, "taskManager", new TaskManager(
+                new PaperSchedulerEngine(host, host.getLogger(), backend)));
+        var plugin = connectExternal(AsyncHostServicesPlugin.class);
+        var injectedRuns = new AtomicInteger();
+        var repeating = plugin.scheduler.async()
+                .runRepeating(Ticks.TICK, Ticks.TICK, task -> injectedRuns.incrementAndGet());
+        try {
+            assertThat(queued).hasSize(2);
+            List.copyOf(queued).forEach(Runnable::run);
+            assertThat(injectedRuns).hasValue(1);
+            assertThat(plugin.annotatedRuns).hasValue(1);
+            assertThat(queued).hasSize(4);
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+        List.copyOf(queued.subList(2, 4)).forEach(Runnable::run);
+        assertThat(injectedRuns).hasValue(1);
+        assertThat(plugin.annotatedRuns).hasValue(1);
+        assertThat(queued).hasSize(4);
+        assertThat(repeating.state()).isEqualTo(TaskState.CANCELLED);
+    }
+
+    @Test
+    void externalConstructorCanRequireUiService() {
+        var plugin = connectExternal(RequiredUiPlugin.class);
+        try {
+            assertThat(plugin.ui.owner()).isEqualTo(plugin.getName());
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void hostEndsUiThenTasksBeforePreDestroy(boolean moduleHost) throws Exception {
+        if (moduleHost) {
+            var module = load(null, false);
+            var order = new ArrayList<String>();
+            module.getClass().getField("destroyObserver").set(module, (Runnable) () -> order.add("destroy"));
+            assertTeardownOrder(module.getContext().getBean(Scheduler.class), injected(module), order,
+                    () -> plugins.unregister(module));
+        } else {
+            var plugin = connectExternal(HostServicesPlugin.class);
+            var order = new ArrayList<String>();
+            plugin.onDestroy = () -> order.add("destroy");
+            assertTeardownOrder(plugin.probe.scheduler, plugin.probe.ui, order, () -> UltiToolsAPI.disconnect(plugin));
+        }
+    }
+
+    private void assertTeardownOrder(Scheduler scheduler, UiService service, List<String> order, Runnable detach) {
+        var viewer = server.addPlayer();
+        var screen = Grid.builder(Text.plain("Host screen"), 1).build();
+        GridSession session;
+        try {
+            assertThat(service).isNotNull();
+            session = service.show(viewer, screen);
+            clock.advanceTicks(1);
+            assertThat(session.isOpen()).isTrue();
+            session.result().thenAccept(result -> order.add("ui"));
+            scheduler.global().runRepeating(Ticks.of(1), Ticks.of(1), task -> order.add("ran"))
+                    .completion().whenComplete((value, failure) -> order.add("tasks"));
+        } finally {
+            detach.run();
+        }
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
+        assertThat(order).containsExactly("ui", "tasks", "destroy");
+        assertClosedAfterUnload(service.show(viewer, screen));
+    }
+
+    @Test
+    void externalAnnotationAndInjectionShareTheOwnerAddressedByTheLegacyNameApi() {
+        var plugin = connectExternal(HostServicesPlugin.class);
+        try {
+            var probe = plugin.probe;
+            var scheduled = new AtomicInteger();
+            tasks.registerScheduledMethodsExternal(plugin.getName(), new AdditionalTask(scheduled));
+            assertThat(tasks.getExternalTaskCount(plugin.getName())).isEqualTo(2);
+            server.getScheduler().performOneTick();
+            assertThat(probe.annotatedRuns).isEqualTo(1);
+            assertThat(scheduled).hasValue(1);
+            tasks.cancelAllExternal(plugin.getName());
+            assertRetired(probe.scheduler);
+            server.getScheduler().performTicks(2);
+            assertThat(probe.annotatedRuns).isEqualTo(1);
+            assertThat(scheduled).hasValue(1);
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+    }
+
+    private record AdditionalTask(AtomicInteger runs) {
+        @Scheduled(delay = 1, period = 1)
+        public void tick() {
+            runs.incrementAndGet();
+        }
+    }
+
+    @Test
+    void reconnectGetsFreshServicesAndCannotReviveTheOldOnes() {
+        var plugin = connectExternal(HostServicesPlugin.class);
+        var old = plugin.probe;
+        UltiToolsAPI.disconnect(plugin);
+        UltiToolsAPI.connect(plugin);
+        try {
+            var replacement = plugin.probe;
+            assertThat(replacement.scheduler).isNotSameAs(old.scheduler);
+            assertThat(replacement.ui).isNotNull().isNotSameAs(old.ui);
+            assertRetired(old.scheduler);
+            assertClosedAfterUnload(old.ui.show(server.addPlayer(), Grid.builder(Text.plain("Old host"), 1).build()));
+            assertThat(replacement.scheduler.global().run(() -> { /* Queued test work. */ }).state())
+                    .isEqualTo(TaskState.SCHEDULED);
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsPreviouslyUsedAdapterBeforeVisitingHostServices(boolean failedFirstRegistration) {
+        var plugin = MockBukkit.loadSimple(HostServicesPlugin.class);
+        var adapter = spy(new ExternalPluginAdapter(plugin));
+        if (failedFirstRegistration) {
+            var failure = new IllegalArgumentException("injected scan failure");
+            doThrow(failure).doCallRealMethod().when(adapter).getScanPackage();
+            assertThatThrownBy(() -> plugins.registerExternal(adapter)).isSameAs(failure);
+        } else {
+            plugins.registerExternal(adapter);
+            plugins.unregisterExternal(adapter);
+        }
+        clearInvocations(tasks);
+        assertThatThrownBy(() -> plugins.registerExternal(adapter))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already used")
+                .hasMessageContaining("new ExternalPluginAdapter");
+        verifyNoInteractions(tasks);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = HostAssembly.Step.class, mode = EnumSource.Mode.EXCLUDE, names = {"CONTAINER", "SELF_BINDINGS"})
+    void externalRollbackRetiresServicesAtEveryCheckpointAfterBinding(HostAssembly.Step checkpoint) {
+        var plugin = MockBukkit.loadSimple(HostServicesPlugin.class);
+        var adapter = new ExternalPluginAdapter(plugin);
+        var context = spy(new SimpleContainer());
+        var scheduler = new AtomicReference<Scheduler>();
+        var service = new AtomicReference<UiService>();
+        var failure = new IllegalStateException("injected after " + checkpoint);
+        Consumer<HostAssembly.Step> refuse = step -> {
+            if (step == HostAssembly.Step.HOST_SERVICES) {
+                scheduler.set(context.getBean(Scheduler.class));
+                service.set(context.getBean(UiService.class));
+            }
+            if (step == checkpoint) {
+                throw failure;
+            }
+        };
+        var assembly = new HostAssembly(new ExternalHost(plugins, adapter, new Class<?>[0]), context, refuse);
+        assertThatThrownBy(assembly::attach).isSameAs(failure);
+        verify(context).close();
+        assertThat(adapter.getContext()).isNull();
+        assertRetired(scheduler.get());
+        assertThat(service.get()).isNotNull();
+        assertClosedAfterUnload(service.get().show(server.addPlayer(), Grid.builder(Text.plain("Refused host"), 1).build()));
+        var services = (Map<?, ?>) ReflectionUtil.getFieldValue(ui, "services");
+        var schedulers = (Map<?, ?>) ReflectionUtil.getFieldValue(tasks, "hostSchedulers");
+        var externalOwners = (Map<?, ?>) ReflectionUtil.getFieldValue(tasks, "externalOwners");
+        assertThat(services).isEmpty();
+        assertThat(schedulers).isEmpty();
+        assertThat(externalOwners).isEmpty();
+        assertThat(tasks.getExternalTaskCount(plugin.getName())).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void bothHostContainersBindSchedulerAndUiLocally(boolean moduleHost) throws Exception {
+        if (moduleHost) {
+            var module = load(null, false);
+            try {
+                assertLocalServices(module.getContext(), tasks.schedulerFor(module), injected(module));
+            } finally {
+                plugins.unregister(module);
+            }
+        } else {
+            var plugin = MockBukkit.loadSimple(HostServicesPlugin.class);
+            var adapter = new ExternalPluginAdapter(plugin);
+            plugins.registerExternal(adapter);
+            try {
+                assertLocalServices(adapter.getContext(), plugin.probe.scheduler, plugin.probe.ui);
+            } finally {
+                plugins.unregisterExternal(adapter);
+            }
+        }
+    }
+
+    private static void assertLocalServices(SimpleContainer context, Scheduler scheduler, UiService service) {
+        var mappings = (Map<?, ?>) ReflectionUtil.getFieldValue(context, "typeMappings");
+        assertThat(mappings.get(Scheduler.class)).isNotNull().isSameAs(scheduler);
+        assertThat(mappings.get(UiService.class)).isNotNull().isSameAs(service);
+    }
+
+    private static void assertRetired(Scheduler scheduler) {
+        assertThatThrownBy(() -> scheduler.global().run(() -> { /* Must not execute. */ }))
+                .isInstanceOf(RejectedExecutionException.class);
+    }
+
+    private static void assertClosedAfterUnload(UiSession<?> session) {
+        assertThat(session.isOpen()).isFalse();
+        assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
+    }
+
+    private static <T extends JavaPlugin> T connectExternal(Class<T> type) {
+        T plugin = MockBukkit.loadSimple(type);
+        UltiToolsAPI.connect(plugin);
+        return plugin;
     }
 
     @Test
@@ -156,7 +447,7 @@ class PluginUiLifecycleTest {
         UiSession<?> sameName = copySession("UiWiring", "Dave");
         alpha.getClass().getField("hookObserver").set(alpha, (Runnable) () -> order.add("hook"));
         alpha.getClass().getField("destroyObserver").set(alpha, (Runnable) () -> order.add("destroy"));
-        doAnswer(call -> { order.add("tasks"); return call.callRealMethod(); }).when(tasks).cancelAll(alpha);
+        doAnswer(call -> { order.add("tasks"); return call.callRealMethod(); }).when(tasks).cancelAll((Object) alpha);
         clock.advanceTicks(1);
         plugins.unregister(alpha);
         assertThat(dialog.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
@@ -191,8 +482,8 @@ class PluginUiLifecycleTest {
         assertThat(rejected.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(CloseReason.OWNER_UNLOADED));
         assertThat(plugins.getPluginList()).doesNotContain(module);
         InOrder order = inOrder(ui, tasks);
-        order.verify(ui).unload(module);
-        order.verify(tasks).cancelAll(module);
+        order.verify(ui).unload((Object) module);
+        order.verify(tasks).cancelAll((Object) module);
     }
 
     @Test
@@ -201,15 +492,15 @@ class PluginUiLifecycleTest {
         plugins.close();
         InOrder order = inOrder(ui);
         order.verify(ui).beginShutdown();
-        order.verify(ui).unload(module);
+        order.verify(ui).unload((Object) module);
         assertThat(plugins.getPluginList()).isEmpty();
     }
 
     @Test
-    void moduleCleanupHasOneUiAndTaskCancellationImplementationEach() throws Exception {
+    void hostCleanupHasOneUiAndTaskCancellationImplementationEach() throws Exception {
         String source = Files.readString(Path.of("src/main/java/com/ultikits/ultitools/manager/PluginManager.java"));
-        String tasks = "taskManager.cancelAll(plugin)";
-        String unload = "uiManager.unload(plugin)";
+        String tasks = "taskManager.cancelAll(ownerToken)";
+        String unload = "uiManager.unload(ownerToken)";
         assertThat(source.split(Pattern.quote(tasks), -1)).hasSize(2);
         assertThat(source.split(Pattern.quote(unload), -1)).hasSize(2);
     }

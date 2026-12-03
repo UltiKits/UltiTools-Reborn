@@ -7,8 +7,8 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
- * Shows intents. The instance a module receives by injection is owned by that module. May be called from
- * any thread.
+ * Shows intents. An injected service belongs to one module or one external plugin connection.
+ * May be called from any thread.
  *
  * <p>A player has at most one open session. When an intent opens for a player who has one, the previous
  * session ends with {@link CloseReason#REPLACED} and its screen is closed before the new one opens. An intent
@@ -28,15 +28,15 @@ import org.jetbrains.annotations.ApiStatus;
  * inventory opens. Other plugins' dialogs have no server-side replacement signal, so undetectable interruptions
  * still rely on {@link ShowOptions#timeout()}; give long-lived dialogs a suitable timeout.
  *
- * <p>Unloading the owning module ends every session of that owner that has not completed: before the unload
- * returns, on the unloading thread, each screen is closed and each result completed, with
+ * <p>Unloading the owning module or disconnecting the owning plugin on the server thread ends every
+ * incomplete session of that owner: before the unload or disconnect returns, each screen is closed and each result completed, with
  * {@code Closed(OWNER_UNLOADED)} or with the outcome already chosen if there was one. Stopping the server
- * unloads every module, so no session is left incomplete. {@code show} while or after the owner unloads returns a session
+ * unloads modules and disconnects plugins, so no session is left incomplete. {@code show} during or after teardown returns a session
  * whose result is already {@code Closed(OWNER_UNLOADED)} and opens nothing.
  */
 @ApiStatus.NonExtendable
 public interface UiService {
-    /** Owning module's name, for diagnostics. */
+    /** Owning module or external plugin name, for diagnostics. */
     String owner();
     /** Shows an intent with intent-dependent defaults. */
     <R> UiSession<R> show(Player viewer, UiIntent<R> intent);
@@ -48,7 +48,7 @@ public interface UiService {
     GridSession show(Player viewer, Grid grid, ShowOptions options);
 
     /**
-     * A new container owned by this module. Call on the server thread (the container's thread).
+     * A new container owned by this module or external plugin connection. Call on the server thread.
      * @throws IllegalStateException if called off that thread, or while or after the owner unloads
      */
     SlotContainer container(ContainerSpec spec);
