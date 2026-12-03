@@ -6,7 +6,7 @@ built. Independent acceptance (UAT, review, a human decision) then judges those 
 --publish-approved publishes the same bytes without building again. This helper is the single
 place that defines what "the same bytes" means:
 
-  plan      list the two release projects after checking the source POMs and their versions
+  plan      list the release projects after checking source POMs, versions and (for builds) READMEs
   retain    copy each build's exact JAR, POM, sources and javadoc to a NEW directory, plus the
             GitHub Packages POM for the framework only; write one public manifest per project
   validate  re-check a manifest, the retained bytes, the source commit they came from and,
@@ -27,10 +27,6 @@ Framework publication (publish-packages.yml, after a release with the retained a
                     the release-only Maven core extension
                     (.github/scripts/maven) into an ephemeral helper JAR; nothing product is built
   central-recheck   re-hash every listed file and re-verify the signatures after publication
-
-After Central serves the release and the READMEs are updated:
-
-  check-release-readmes  reject pre-release references in either top-level README
 
 The manifest is public: it names files by basename and carries no local path, no approval
 text and no receipt. Authority stays in the separate receipts, which are never uploaded.
@@ -72,8 +68,12 @@ COORD_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 GITHUB_URL = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 RELEASE_READMES = ("README.md", "README.zh-CN.md")
 RELEASE_README_ALLOWLIST = {}
+SNAPSHOT_SUFFIX = re.compile(r"-snapshot\b", re.IGNORECASE)
+CENTRAL_SNAPSHOT_URL = re.compile(
+    r"(?i)(?<![\w.-])central\.sonatype\.com/repository/maven-snapshots(?=$|[/#?\s<>\[\]()'\"`])"
+)
 PRERELEASE_DOC_LINK = re.compile(
-    r"(?i)(?:https?:)?//(?:github\.com/ultikits/ultitools-dev-doc/(?:blob|tree|raw)/"
+    r"(?i)(?:https?:)?//(?:(?:www\.)?github\.com/ultikits/ultitools-dev-doc/(?:blob|tree|raw|edit)/"
     r"|raw\.githubusercontent\.com/ultikits/ultitools-dev-doc/)(?:refs/heads/)?alpha(?=$|[/#?\s<>\[\]()'\"`])"
 )
 # The four files Maven Central receives, each with a detached signature. The GitHub Packages POM is retained and
@@ -229,8 +229,11 @@ def check_release_readmes(checkout, problems):
         for number, line in enumerate(text.splitlines(), 1):
             if line in allowed:
                 continue
-            if "-SNAPSHOT" in line:
+            if SNAPSHOT_SUFFIX.search(line):
                 problems.add("readme_snapshot", "%s:%d: contains -SNAPSHOT" % (filename, number))
+            if CENTRAL_SNAPSHOT_URL.search(line):
+                problems.add("readme_snapshot_repository", "%s:%d: contains the Central snapshot repository URL"
+                             % (filename, number))
             if PRERELEASE_DOC_LINK.search(line):
                 problems.add("readme_prerelease_docs", "%s:%d: contains a pre-release documentation link"
                              % (filename, number))
@@ -757,6 +760,8 @@ def cmd_plan(args):
     else:
         for pom in projects:
             checked_project_pom(args.source_checkout, args.source_head, pom, args.version, problems)
+        if args.check_readmes:
+            check_release_readmes(Path(args.source_checkout), problems)
     if problems:
         problems.emit()
         return 1
@@ -1022,16 +1027,6 @@ def check_uat(manifest, manifest_sha, path, problems, accepted_rows=None):
 
 
 # ------------------------------------------------------------------------ commands
-
-def cmd_check_release_readmes(args):
-    problems = Problems()
-    check_release_readmes(Path(args.source_checkout), problems)
-    if problems:
-        problems.emit()
-        return 1
-    print("Both release READMEs passed the pre-release reference check.")
-    return 0
-
 
 def read_build_payloads(checkout, pom, source_pom, version, problems):
     """Read only the named outputs of the same clean verification build."""
@@ -1924,6 +1919,7 @@ def main(argv=None):
     plan.add_argument("--source-checkout", required=True)
     plan.add_argument("--source-head", required=True)
     plan.add_argument("--version", required=True)
+    plan.add_argument("--check-readmes", action="store_true", help="reject pre-release references before building")
     plan_mode = plan.add_mutually_exclusive_group()
     plan_mode.add_argument("--framework-only", action="store_true")
     plan_mode.add_argument("--framework-manifest", help="validated release manifest selects the published projects")
@@ -1980,8 +1976,6 @@ def main(argv=None):
     recheck.add_argument("--manifest", required=True)
     recheck.add_argument("--properties", required=True)
     recheck.add_argument("--gpg", default="gpg")
-    readmes = sub.add_parser("check-release-readmes", help="check both READMEs after Central readback")
-    readmes.add_argument("--source-checkout", required=True)
     for command in (retain, validate, stage, compare, repo_state, central, recheck):
         command.add_argument("--pom", choices=tuple(RELEASE_PROJECTS), help="checkout-relative POM of this release project")
     for command in (retain, validate, stage, compare):
@@ -1990,7 +1984,7 @@ def main(argv=None):
     handlers = {"plan": cmd_plan, "framework-mode": cmd_framework_mode, "backfill-state": cmd_backfill_state,
                 "retain": cmd_retain, "validate": cmd_validate, "stage": cmd_stage, "compare": cmd_compare,
                 "repository-state": cmd_repository_state, "central-inputs": cmd_central_inputs,
-                "central-recheck": cmd_central_recheck, "check-release-readmes": cmd_check_release_readmes}
+                "central-recheck": cmd_central_recheck}
     if args.command not in handlers:
         parser.print_usage(sys.stderr)
         return 2

@@ -445,6 +445,12 @@ class ReleaseFixture(object):
         (self.work / ".gitignore").write_text("target/\n.flattened-pom.xml\n")
         (self.work / "src/main/resources").mkdir(parents=True)
         (self.work / "src/main/resources/paper-plugin.yml").write_text(PLUGIN_YML)
+        for filename in ("README.md", "README.zh-CN.md"):
+            (self.work / filename).write_text(f"Release `{VERSION}`.\n", encoding="utf-8")
+        fixture_scripts = self.work / ".github/scripts"
+        fixture_scripts.mkdir(parents=True)
+        for script in (RELEASE_SH, HELPER):
+            shutil.copy2(script, fixture_scripts / script.name)
         self.commit_pom(PRIOR, "release " + PRIOR)
         self.git_raw("tag", "v" + PRIOR)
         self.commit_pom(VERSION, "prepare " + VERSION)
@@ -538,7 +544,8 @@ class ReleaseFixture(object):
     def run_release(self, *args, **kwargs):
         env = dict(self.env)
         env.update(kwargs.get("env", {}))
-        return subprocess.run([BASH, str(RELEASE_SH)] + list(args), cwd=str(self.work), env=env,
+        script = self.work / ".github/scripts/release.sh"
+        return subprocess.run([BASH, str(script)] + list(args), cwd=kwargs.get("cwd", self.work), env=env,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=180)
 
@@ -688,50 +695,57 @@ class HandoffTestCase(unittest.TestCase):
             self.assertIn(needle, output)
 
 
-class PostReleaseReadmeTests(HandoffTestCase):
+class ReleaseReadmeTests(HandoffTestCase):
 
     def write_readmes(self, english="Released `7.1.0`.\n", chinese="已发布 `7.1.0`。\n"):
         (self.fx.work / "README.md").write_text(english, encoding="utf-8")
         (self.fx.work / "README.zh-CN.md").write_text(chinese, encoding="utf-8")
 
     def check_readmes(self):
-        return self.fx.run_release("--check-post-release-readmes", env={"FAKE_MVN_FORBID": "1"})
+        helper = runpy.run_path(str(HELPER))
+        problems = helper["Problems"]()
+        helper["check_release_readmes"](self.fx.work, problems)
+        return problems
 
-    def test_post_release_rejects_leftovers_in_both_readmes(self):
+    def test_readme_check_rejects_leftovers_in_both_readmes(self):
         self.write_readmes(
             english="Release notes\nUse `2.1.0-SNAPSHOT`.\n"
                     "[Testing](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/guide/testing.md)\n",
             chinese="[错误码](https://dev.ultikits.com/zh/v7.1.0-SNAPSHOT/guide/errors)\n"
                     "[指南]: https://raw.githubusercontent.com/UltiKits/UltiTools-Dev-Doc/refs/heads/alpha/guide.md\n",
         )
-        result = self.check_readmes()
-        self.assert_blocked_without_writes(result)
-        output = result.stdout.decode()
-        for location in ("README.md:2:", "README.md:3:", "README.zh-CN.md:1:", "README.zh-CN.md:2:"):
-            self.assertIn(location, output)
-        self.assertIn("-SNAPSHOT", output)
-        self.assertIn("pre-release documentation link", output)
-        self.assert_no_build()
-        self.assertEqual(self.fx.calls("gh"), [])
+        self.assertEqual([(code, detail.split(": ", 1)[0]) for code, detail in self.check_readmes().items], [
+            ("readme_snapshot", "README.md:2"),
+            ("readme_prerelease_docs", "README.md:3"),
+            ("readme_snapshot", "README.zh-CN.md:1"),
+            ("readme_prerelease_docs", "README.zh-CN.md:2"),
+        ])
 
-    def test_post_release_accepts_released_docs_and_unrelated_branch_links(self):
+    def test_readme_check_rejects_standalone_central_snapshot_repository_url(self):
+        self.write_readmes(english="https://central.sonatype.com/repository/maven-snapshots/\n")
+        self.assertEqual([code for code, _ in self.check_readmes().items], ["readme_snapshot_repository"])
+
+    def test_readme_check_rejects_lowercase_snapshot_and_github_edit_link(self):
+        self.write_readmes(english="`7.2.0-snapshot`\n"
+                                  "https://www.github.com/UltiKits/UltiTools-Dev-Doc/edit/alpha/guide.md\n")
+        self.assertEqual([code for code, _ in self.check_readmes().items], [
+            "readme_snapshot", "readme_prerelease_docs",
+        ])
+
+    def test_readme_check_accepts_released_docs_and_unrelated_branch_links(self):
         self.write_readmes(
             english="[Released](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/master/guide.md)\n"
                     "[Release branch](https://github.com/UltiKits/UltiTools-Dev-Doc/tree/alpha-notes)\n"
                     "[Unrelated](https://github.com/other/other-docs/tree/alpha)\n",
             chinese="[错误码](https://dev.ultikits.com/zh/guide/errors)\n",
         )
-        result = self.check_readmes()
-        self.assertEqual(result.returncode, 0, result.stdout.decode())
-        self.assert_no_build()
-        self.assertEqual(self.fx.calls("gh"), [])
+        self.assertFalse(self.check_readmes())
 
-    def test_post_release_requires_both_readmes(self):
-        (self.fx.work / "README.md").write_text("Released.\n", encoding="utf-8")
-        result = self.check_readmes()
-        self.assert_blocked_without_writes(result, "README.zh-CN.md")
+    def test_readme_check_requires_both_readmes(self):
+        (self.fx.work / "README.zh-CN.md").unlink()
+        self.assertTrue(any("README.zh-CN.md" in detail for _, detail in self.check_readmes().items))
 
-    def test_post_release_allowlist_applies_only_to_exact_lines_in_the_named_readme(self):
+    def test_readme_allowlist_applies_only_to_exact_lines_in_the_named_readme(self):
         helper = runpy.run_path(str(HELPER))
         allowed = "Historical example: `7.0.0-SNAPSHOT`"
         with patch.dict(helper["RELEASE_README_ALLOWLIST"], {"README.md": {allowed}}):
@@ -746,12 +760,30 @@ class PostReleaseReadmeTests(HandoffTestCase):
             self.assertEqual([detail.split(":", 1)[0] for _, detail in rejected.items],
                              ["README.md", "README.zh-CN.md"])
 
-    def test_prepare_still_accepts_prerelease_readmes(self):
-        self.write_readmes(english="`7.1.0-SNAPSHOT`\n", chinese="`2.1.0-SNAPSHOT`\n")
+    def checkout_historical_readmes(self, revision):
+        for filename in ("README.md", "README.zh-CN.md"):
+            readme = subprocess.check_output([REAL_GIT, "-C", str(REPO_ROOT), "show", f"{revision}:{filename}"],
+                                             env=self.fx.env)
+            (self.fx.work / filename).write_bytes(readme)
         self.fx.git_raw("add", "README.md", "README.zh-CN.md")
-        self.fx.git_raw("commit", "-q", "-m", "pre-release READMEs")
+        self.fx.git_raw("commit", "-q", "-m", "Historic release READMEs")
         self.fx.git_raw("push", "-q", "origin", "main")
-        self.assertTrue(self.prepared().is_file())
+
+    def test_prepare_rejects_prerelease_readmes_before_build(self):
+        self.checkout_historical_readmes("142a2f832^")
+        result = self.prepare()
+        self.assert_blocked_without_writes(result, "readme_snapshot")
+        self.assertIn("README.md:", result.stdout.decode())
+        self.assertIn("README.zh-CN.md:", result.stdout.decode())
+        self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
+        self.assertFalse(self.retain.exists())
+
+    def test_prepare_accepts_v7_1_0_readmes_from_outside_checkout(self):
+        self.checkout_historical_readmes("v7.1.0")
+        result = self.prepare(cwd=self.fx.origin)
+        self.assertEqual(result.returncode, 0, result.stdout.decode())
+        self.assertTrue((self.retain / MANIFEST).is_file())
+        self.assertEqual(self.fx.gh_writes(), [])
 
 
 class TracerHandoffTests(HandoffTestCase):

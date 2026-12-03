@@ -17,22 +17,18 @@
 #   take a while to sync. Read each coordinate back by hand until it reports STATE=identical:
 #     python3 -I .github/scripts/release_artifacts.py repository-state \
 #       --manifest <retained manifest> --base-url https://repo1.maven.org/maven2
-# - After Central readback reports STATE=identical, update both framework READMEs to the released
-#   versions and documentation links. Run --check-post-release-readmes on that edit before opening
-#   the README PR. Intentional mentions must appear as exact lines in RELEASE_README_ALLOWLIST in
-#   release_artifacts.py. Neither --prepare nor --publish-approved runs this check.
 #
 # Usage:
 #   .github/scripts/release.sh --prepare <new-retention-dir> [--branch <name>] [--framework-only <reason>]
 #   .github/scripts/release.sh --publish-approved <manifest> --authority-receipt <file> \
 #       --uat-receipt <file> [--notes <text> | --notes-file <path>] [--prerelease] [--yes] [--dry-run]
 #   .github/scripts/release.sh --dry-run [--branch <name>] [--framework-only <reason>]
-#   .github/scripts/release.sh --check-post-release-readmes
 #   .github/scripts/release.sh --testkit-backfill <version> --prepare <new-retention-dir>
 #   .github/scripts/release.sh --testkit-backfill <version> --publish-approved <testkit-manifest> \
 #       --authority-receipt <file> [--dry-run] [--yes]
 #
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
+#                             Before building, reject pre-release references in either README.
 #                             Retain both JARs, publication POMs, sources and javadoc JARs, plus
 #                             the framework's GitHub Packages POM, in a new directory with one
 #                             public manifest per project. Creates no tag and no release.
@@ -161,12 +157,6 @@ need_value() {
     fi
 }
 
-if [ "${1:-}" = --check-post-release-readmes ]; then
-    [ "$#" = 1 ] || { echo "--check-post-release-readmes takes no other arguments." >&2; exit 2; }
-    checkout="$(git rev-parse --show-toplevel)" || die "Run the README check in the framework checkout."
-    exec python3 -I "$HELPER" check-release-readmes --source-checkout "$checkout"
-fi
-
 while [ $# -gt 0 ]; do
     case "$1" in
         --prepare)           need_value "$@"; set_mode prepare; RETAIN_DIR="$(abspath "$2")"; shift 2 ;;
@@ -225,7 +215,12 @@ if [ "$FRAMEWORK_ONLY" = 1 ]; then
     framework_only_banner
 fi
 
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "Not inside a git repository."
+if [ -n "$TESTKIT_BACKFILL" ] || [ "$MODE" = publish ]; then
+    REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "Not inside a git repository."
+else
+    REPO_ROOT="$(git -C "$SCRIPT_DIR/../.." rev-parse --show-toplevel 2>/dev/null)" \
+        || die "The release script is not inside a git checkout."
+fi
 cd "$REPO_ROOT"
 
 WORK_DIR="$(mktemp -d)"
@@ -361,14 +356,12 @@ check_tag_free() {
 # ---------------------------------------------------------------- build
 
 check_release_projects() {
-    local options=()
+    local options=(--check-readmes)
     if [ "$FRAMEWORK_ONLY" = 1 ]; then
         options+=(--framework-only)
     fi
-    if ! helper plan --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" --version "$VERSION" "${options[@]}" >/dev/null; then
-        [ "$FRAMEWORK_ONLY" != 1 ] || die "The framework must be present at the release version."
-        die "The framework and test kit must both be present at the release version."
-    fi
+    helper plan --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" --version "$VERSION" "${options[@]}" >/dev/null \
+        || die "Release plan checks failed; nothing was built."
 }
 
 check_build_checkout() {
@@ -727,4 +720,3 @@ echo
 echo "✅ ${TAG} published from ${SOURCE_HEAD} with the accepted bytes (read back and compared)"
 framework_only_banner
 echo "   primary sha256 ${PRIMARY_SHA256}"
-note "After Central readback and the README updates, run .github/scripts/release.sh --check-post-release-readmes."

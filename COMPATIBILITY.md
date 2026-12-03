@@ -1104,9 +1104,6 @@ entities within those packages; do not declare a dependency JAR or your test cla
 
 - The published test kit POM no longer declares Central's snapshot repository. The Paper repository
   remains available for dependency resolution.
-- After Maven Central serves a release, run `.github/scripts/release.sh --check-post-release-readmes`
-  on the updated English and Chinese READMEs. It reports leftover `-SNAPSHOT` references and links
-  to the developer documentation's `alpha` branch by file and line. Release preparation is unchanged.
 
 ## 7.1
 
