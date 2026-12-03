@@ -1191,38 +1191,7 @@ public class SimpleContainer {
             currentlyCreating.add(name);
             LOGGER.fine("Creating bean: " + name);
 
-            Object bean;
-            if (definition.getFactoryMethod() != null) {
-                // Factory method creation
-                bean = definition.getFactoryMethod().invoke(definition.getFactoryBean());
-            } else {
-                // Constructor creation with smart matching.
-                // AOP: resolve the class to instantiate BEFORE construction. An inheritance-based
-                // proxy is the bean itself, so it must be the object every later step sees --
-                // @Autowired injection, @PostConstruct, and the singleton cache all act on it.
-                // ByteBuddy copies every constructor of the target, so all three paths below work
-                // unchanged on the generated subclass. See issue #190.
-                Class<?> beanClass = definition.getBeanClass();
-                if (aopProxyResolver != null) {
-                    beanClass = aopProxyResolver.resolve(beanClass);
-                }
-                Object[] constructorArgs = definition.getConstructorArgValues();
-                
-                if (constructorArgs != null && constructorArgs.length > 0) {
-                    Constructor<?> constructor = findMatchingConstructor(beanClass, constructorArgs);
-                    constructor.setAccessible(true);
-                    bean = constructor.newInstance(constructorArgs);
-                } else {
-                    // Try no-arg constructor first, fall back to constructor auto-wiring
-                    try {
-                        Constructor<?> constructor = beanClass.getDeclaredConstructor();
-                        constructor.setAccessible(true);
-                        bean = constructor.newInstance();
-                    } catch (NoSuchMethodException e) {
-                        bean = createBeanWithConstructorInjection(beanClass);
-                    }
-                }
-            }
+            Object bean = instantiateBean(definition);
 
             // Add to level 3 cache for early reference support (before autowiring)
             // This allows other beans being created to get a reference to this bean
@@ -1334,6 +1303,37 @@ public class SimpleContainer {
             throw diagnostic.asContainerException(e);
         } finally {
             currentlyCreating.remove(name);
+        }
+    }
+
+    private Object instantiateBean(BeanDefinition definition) throws ReflectiveOperationException {
+        if (definition.getFactoryMethod() != null) {
+            return definition.getFactoryMethod().invoke(definition.getFactoryBean());
+        }
+
+        // AOP: resolve the class to instantiate BEFORE construction. An inheritance-based
+        // proxy is the bean itself, so it must be the object every later step sees --
+        // @Autowired injection, @PostConstruct, and the singleton cache all act on it.
+        // ByteBuddy copies every constructor of the target, so all three paths below work
+        // unchanged on the generated subclass. See issue #190.
+        Class<?> beanClass = definition.getBeanClass();
+        if (aopProxyResolver != null) {
+            beanClass = aopProxyResolver.resolve(beanClass);
+        }
+        Object[] constructorArgs = definition.getConstructorArgValues();
+        if (constructorArgs != null && constructorArgs.length > 0) {
+            Constructor<?> constructor = findMatchingConstructor(beanClass, constructorArgs);
+            constructor.setAccessible(true);
+            return constructor.newInstance(constructorArgs);
+        }
+
+        // Try no-arg constructor first, fall back to constructor auto-wiring
+        try {
+            Constructor<?> constructor = beanClass.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            return constructor.newInstance();
+        } catch (NoSuchMethodException e) {
+            return createBeanWithConstructorInjection(beanClass);
         }
     }
 
