@@ -37,8 +37,9 @@ public enum ErrorCode {
                     + "or removing one dependency edge."),
     DEPENDENCY_INJECTION_FAILED(2003, "Dependency injection failed",
             "Register the missing dependency in the host's container. For scanned components, use "
-                    + "@Service/@Component and include the class in the scan. For @ConfigEntity in a module, use "
-                    + "@UltiToolsModule or @EnableAutoRegister with config enabled (the default) and check scanBasePackages, "
+                    + "@Service/@Component and include the class in the scan. For @ConfigEntity in a module, put "
+                    + "@UltiToolsModule or @EnableAutoRegister on the module main class with config enabled (the default) "
+                    + "and check scanBasePackages, "
                     + "or return the entity from getAllConfigs(). For an external plugin, put the @ConfigEntity class in "
                     + "the plugin's own JAR under its main class's package and call UltiToolsAPI.connect(this). "
                     + "Let the container assemble the owning object, and use @Autowired(required = false) only for optional fields."),

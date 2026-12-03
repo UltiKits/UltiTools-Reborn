@@ -84,7 +84,8 @@ class ContainerAssemblyDiagnosticTest {
         assertDiagnostic(failure.getMessage(), DEPENDENCY_INJECTION_FAILED,
                 FixtureConfiguration.class.getName(), ConfigurationConsumer.class.getName() + ".configuration");
         assertThat(failure.getMessage().lines().skip(1).findFirst().orElseThrow())
-                .contains("configuration classes", "@UltiToolsModule or @EnableAutoRegister", "module main class");
+                .contains("@ConfigEntity", "@UltiToolsModule or @EnableAutoRegister on the module main class",
+                        "getAllConfigs()", "For an external plugin", "plugin's own JAR", "UltiToolsAPI.connect(this)");
         assertThat(failure.getFormattedMessage()).isEqualTo(failure.getMessage());
     }
 
