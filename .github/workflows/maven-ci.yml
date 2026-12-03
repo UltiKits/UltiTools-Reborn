@@ -416,20 +416,35 @@ jobs:
       run: |
         bash .github/scripts/check-demo-jars.sh
 
-    - name: Run the demo server test
+    - name: Run the demo and external plugin server tests
       # The maintainer accepted the Mojang EULA for this repository's CI. Developers running server tests in their own projects decide for themselves.
       env:
         ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
       run: |
+        run_maven() {
+          mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" "$@"
+        }
         version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
         token=$(python3 -I -c 'from secrets import token_hex; print(token_hex(16))')
         trap 'printf "\n::%s::\n" "$token"' EXIT
         printf '::stop-commands::%s\n' "$token"
-        mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/demo-module/pom.xml verify \
+        run_maven -f examples/demo-module/pom.xml verify \
           -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
+        run_maven -f testkit/pom.xml \
+          failsafe:integration-test@bukkit-external-plugin failsafe:verify@bukkit-external-plugin \
+          failsafe:integration-test@paper-external-plugin failsafe:verify@paper-external-plugin \
+          failsafe:integration-test@also-install-plugin failsafe:verify@also-install-plugin
 
     - name: Check the real-server test passed and print startup/shutdown milliseconds
       run: python3 -I .github/scripts/check_demo_server.py ran
+
+    - name: Check external plugin tests ran
+      run: |
+        package=com.ultikits.ultitools.testkit.server
+        python3 -I .github/scripts/check_testkit_integration_tests.py \
+          --require-executed bukkit "$package.ExternalPluginServerIT" \
+          --require-executed paper "$package.ExternalPluginServerIT" \
+          --require-executed also-install-plugin "$package.AdditionalPluginServerIT"
 
     - name: Check installed JARs after demo verification
       run: bash .github/scripts/check-demo-jars.sh

@@ -9,6 +9,9 @@ report with tests > 0 and no failures, errors or skips.  A class ending with
 own execution subdirectory with tests > 0 and no failures or errors, and it may
 be skipped only as a whole (``skipped`` is 0 or equal to ``tests``).
 
+With ``--require-executed``, check only the named report directory/class pairs.
+Each pair must have at least one executed test and no failures or errors.
+
 Name every integration test ``*IT``, or ``*ServerIT`` if it starts a real server.
 Do not use that ending for abstract classes or helpers. Other names are not tracked.
 Run this check after ``mvn clean verify``; reports left by an earlier build are read as current.
@@ -27,6 +30,8 @@ def parse_args(argv=None):
                         help="integration test source root (use src/test/java for the root project)")
     parser.add_argument("--reports", default="testkit/target/failsafe-reports",
                         help="Failsafe XML report root (use target/failsafe-reports for the root project)")
+    parser.add_argument("--require-executed", action="append", nargs=2, metavar=("SUBDIR", "CLASS"),
+                        help="require a non-skipped test for CLASS in this report subdirectory; ignores --source")
     return parser.parse_args(argv)
 
 
@@ -89,27 +94,41 @@ def load_reports(reports, problems):
         except ValueError as error:
             problems.append("%s (%s): %s" % (path, name, error))
             continue
-        entries.append((name, relative, counts))
+        entries.append((name, relative, counts, root.get("time", "unknown")))
     return entries
 
 
-def main(argv=None):
-    args = parse_args(argv)
-    source = Path(args.source)
-    reports = Path(args.reports)
-    problems = []
+def check_report(name, subdir, counts, time, problems):
+    print("%s tests=%d failures=%d errors=%d skipped=%d reports=%s time=%ss"
+          % (name, counts["tests"], counts["failures"], counts["errors"],
+             counts["skipped"], subdir, time))
+    if counts["failures"] or counts["errors"]:
+        problems.append("%s: report %s has failures=%d errors=%d"
+                        % (name, subdir, counts["failures"], counts["errors"]))
 
+
+def check_required_executions(required, entries, problems):
+    for subdir, name in required:
+        matches = [(counts, time) for suite, relative, counts, time in entries
+                   if suite == name and relative == subdir]
+        if not matches:
+            problems.append("%s: no Failsafe report found in %s" % (name, subdir))
+        for counts, time in matches:
+            check_report(name, subdir, counts, time, problems)
+            if not 0 <= counts["skipped"] < counts["tests"]:
+                problems.append("%s: report %s has no executed tests" % (name, subdir))
+
+
+def check_all_classes(source, entries, problems):
     expected = expected_classes(source)
     if not any(not name.endswith(SERVER_SUFFIX) for name in expected):
         problems.append("source: no integration test class not ending with %s was found under %s"
                         % (SERVER_SUFFIX, source))
 
-    entries = load_reports(reports, problems)
-
     by_class = {name: [] for name in expected}
-    for name, relative, counts in entries:
+    for name, relative, counts, time in entries:
         if name in by_class:
-            by_class[name].append((relative, counts))
+            by_class[name].append((relative, counts, time))
         else:
             problems.append("%s: unexpected report: no matching *IT.java file under the source root" % name)
 
@@ -120,15 +139,10 @@ def main(argv=None):
             print("%s no report" % name)
             problems.append("%s: no Failsafe report found" % name)
             continue
-        for relative, counts in class_entries:
-            print("%s tests=%d failures=%d errors=%d skipped=%d reports=%s"
-                  % (name, counts["tests"], counts["failures"], counts["errors"],
-                     counts["skipped"], relative))
+        for relative, counts, time in class_entries:
+            check_report(name, relative, counts, time, problems)
             if counts["tests"] <= 0:
                 problems.append("%s: report %s has no tests" % (name, relative))
-            if counts["failures"] or counts["errors"]:
-                problems.append("%s: report %s has failures=%d errors=%d"
-                                % (name, relative, counts["failures"], counts["errors"]))
             if is_server:
                 if relative == ".":
                     problems.append("%s: report is directly in the reports directory; "
@@ -140,6 +154,15 @@ def main(argv=None):
                 problems.append("%s: report %s skipped %d test(s)"
                                 % (name, relative, counts["skipped"]))
 
+
+def main(argv=None):
+    args = parse_args(argv)
+    problems = []
+    entries = load_reports(Path(args.reports), problems)
+    if args.require_executed:
+        check_required_executions(args.require_executed, entries, problems)
+    else:
+        check_all_classes(Path(args.source), entries, problems)
     for problem in problems:
         print("PROBLEM %s" % problem)
     return 1 if problems else 0
