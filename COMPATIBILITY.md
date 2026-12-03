@@ -1026,6 +1026,13 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.2
 
+### Demo module
+
+- The example command and join listener inject `GreetingActions`, so its in-process
+  test can replace the greeting service through `BeanOverrides.replace`. The production
+  greeting, storage, and heartbeat are unchanged. `/dnotice help` now shows localized
+  usage instead of displaying the notice; `/dnotice` still displays it.
+
 ### Build verification
 
 - The framework CI build requires 70% JaCoCo line coverage. It checks the combined execution

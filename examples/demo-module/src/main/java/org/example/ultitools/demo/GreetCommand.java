@@ -16,7 +16,7 @@ import com.ultikits.ultitools.text.Messages;
 @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
 public final class GreetCommand extends BaseCommandExecutor {
     @Autowired
-    private GreetingService greetings;
+    private GreetingActions greetings;
 
     @Autowired
     private Messages messages;
@@ -39,6 +39,6 @@ public final class GreetCommand extends BaseCommandExecutor {
 
     @Override
     protected void handleHelp(CommandSender sender) {
-        greetings.showHelp(sender);
+        messages.send(sender, messages.key("greeting.help"));
     }
 }

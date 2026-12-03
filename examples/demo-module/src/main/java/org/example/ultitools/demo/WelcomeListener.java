@@ -10,7 +10,7 @@ import com.ultikits.ultitools.annotations.EventListener;
 @EventListener
 public final class WelcomeListener implements Listener {
     @Autowired
-    private GreetingService greetings;
+    private GreetingActions greetings;
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
