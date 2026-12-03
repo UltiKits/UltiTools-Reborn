@@ -415,13 +415,16 @@ jobs:
       env:
         ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
       run: |
+        run_maven() {
+          mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" "$@"
+        }
         version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
         token=$(python3 -I -c 'from secrets import token_hex; print(token_hex(16))')
         trap 'printf "\n::%s::\n" "$token"' EXIT
         printf '::stop-commands::%s\n' "$token"
-        mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/demo-module/pom.xml verify \
+        run_maven -f examples/demo-module/pom.xml verify \
           -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
-        mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f testkit/pom.xml \
+        run_maven -f testkit/pom.xml \
           failsafe:integration-test@bukkit-external-plugin failsafe:verify@bukkit-external-plugin \
           failsafe:integration-test@paper-external-plugin failsafe:verify@paper-external-plugin \
           failsafe:integration-test@also-install-plugin failsafe:verify@also-install-plugin
