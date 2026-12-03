@@ -207,8 +207,8 @@ public class TaskManager {
      * @param owner    the config owner, if any
      * @param bean     the instance to scan
      * @param scheduler the instance-bound owner to submit to
-     * @param recorder invoked once per successfully scheduled task, in declaration order, with
-     *                 that task -- files it into this bean's owning bucket immediately
+     * @param recorder invoked once per successfully scheduled task in method-name order, then by
+     *                 parameter type list -- files each task into this bean's owning bucket immediately
      * @throws PluginModuleException for a config-bound method with no config owner, or for a
      *                               binding that cannot be resolved
      * @since 6.3.0

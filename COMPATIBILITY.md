@@ -1028,9 +1028,9 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### Scheduled task registration
 
-- For modules and external plugins, each bean's `@Scheduled` methods are now registered by method
-  name, then by parameter type list, instead of reflection order; this does not guarantee task
-  execution order.
+- For every scanned bean (module, external plugin, or framework-owned), `@Scheduled` methods are
+  now registered by method name, then by parameter type list. Subclass declarations are no longer
+  grouped ahead of inherited methods. This does not guarantee task execution order.
 
 ### Configuration ownership
 
