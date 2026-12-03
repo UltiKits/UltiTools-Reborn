@@ -104,6 +104,19 @@ class PluginOwnSourceScanTest {
         }
     }
 
+    @Test
+    void moduleStillSkipsAConfigWhoseStaticInitializationFails() throws Exception {
+        var broken = source(SHARED + ".BrokenConfig", "@ConfigEntity(\"broken.yml\")",
+                "extends com.ultikits.ultitools.abstracts.AbstractConfigEntity", """
+                private static final int BROKEN = Integer.parseInt("unavailable");
+                public BrokenConfig(String path) { super(path); }
+                """);
+        Path first = jar("first", true, configModule(FIRST), broken, config("FirstConfig", "first.yml"));
+        try (var loader = loader(first)) {
+            assertModuleConfigs(loader, FIRST, "first.yml", "broken.yml");
+        }
+    }
+
     private void assertModuleConfigs(ModuleClassLoader loader, String main, String own, String foreign) throws Exception {
         var configs = new ConfigManager();
         Path folder = temp.resolve(main + "-configs");
