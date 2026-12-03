@@ -337,8 +337,9 @@ public enum ErrorCode {
             "Choose a command label or alias that is not occupied on the server, then restart to register "
                     + "it."),
     COMMAND_REGISTRATION_DEFERRED(4020, "Command registration deferred until the next Paper command lifecycle",
-            "Register the command during module startup where possible. To activate a late binding, "
-                    + "run /minecraft:reload or restart the server."),
+            "Register the command during module startup or, for an external plugin, call "
+                    + "UltiToolsAPI.connect(this) during onEnable(), before Paper builds its initial command tree. "
+                    + "To activate a late binding, run /minecraft:reload or restart the server."),
     COMMAND_PROCESSING_MESSAGE_KEY_INVALID(4021, "Command processing message key is invalid",
             "Set processingMessageKey to a valid namespace:path message key, or leave it empty to use the framework default."),
     CONFIG_MODULE_CHANGE_CONFLICT(5021, "Module configuration change conflicts with the file",
