@@ -196,25 +196,41 @@ class ContainerAssemblyDiagnosticTest {
 
     @Test
     void dependentBeanPointsToTheEarlierCallbackErrorWithoutRepeatingGuidance() {
+        assertDependencyCallbackFailure(CallbackConsumer.class, "callbackConsumer");
+    }
+
+    @Test
+    void constructorInjectionPointsToTheEarlierCallbackErrorWithoutRepeatingGuidance() {
+        assertDependencyCallbackFailure(ConstructorCallbackConsumer.class, "constructorCallbackConsumer");
+    }
+
+    @Test
+    void independentCallbackFailureKeepsItsOwnDiagnosticAfterHandlingADependencyFailure() {
         container.registerBean(BrokenCallback.class);
-        container.registerBean(CallbackConsumer.class);
-        var failure = assertThrows(ContainerException.class, () -> container.getBean("callbackConsumer"));
-        var severe = records.stream().filter(record -> record.getLevel() == Level.SEVERE
-                && SimpleContainer.class.getName().equals(record.getLoggerName())).toList();
+        container.registerBean(RecoveringCallbackConsumer.class);
+        container.addBeanPostProcessor(new BeanPostProcessor() {
+            @Override public Object postProcessBeforeInitialization(Object bean, String beanName) {
+                if (bean instanceof RecoveringCallbackConsumer) {
+                    assertThrows(ContainerException.class, () -> container.getBean("brokenCallback"));
+                }
+                return bean;
+            }
+        });
+
+        var failure = assertThrows(ContainerException.class,
+                () -> container.getBean("recoveringCallbackConsumer"));
+        var severe = containerSevereRecords();
         assertThat(severe).hasSize(2);
+        var dependency = severe.getFirst();
+        assertCallbackFailureLog(dependency, BrokenCallback.class, "brokenCallback");
+        assertThat(Diagnostic.originalFailure(dependency.getThrown())).isNotNull().isNotSameAs(failure);
 
-        var callback = severe.getFirst();
-        assertThat(callback.getMessage()).isEqualTo("[ULTI-2009] Failed to invoke @PostConstruct method `"
-                + BrokenCallback.class.getName() + "#start()` of bean 'brokenCallback'");
-        assertThat(callback.getThrown()).isSameAs(failure);
-        assertSingleDiagnostic(new SimpleFormatter().format(callback), BEAN_POST_CONSTRUCT_FAILED);
-
-        var dependent = severe.getLast();
-        assertThat(dependent.getMessage()).isEqualTo("Failed to create bean 'callbackConsumer' ("
-                + CallbackConsumer.class.getName() + ") because a dependency failed; see the earlier error");
-        assertThat(new SimpleFormatter().format(dependent))
-                .doesNotContain("ULTI-2009", "How to fix:", "Where to read:", "fix the underlying exception");
-        assertThat(failure.getErrorCode()).isEqualTo(BEAN_POST_CONSTRUCT_FAILED);
+        var ownCallback = severe.getLast();
+        assertCallbackFailureLog(ownCallback, RecoveringCallbackConsumer.class, "recoveringCallbackConsumer");
+        assertThat(Diagnostic.originalFailure(ownCallback.getThrown())).isSameAs(failure);
+        assertThat(new SimpleFormatter().format(ownCallback))
+                .contains("recovering callback failed")
+                .doesNotContain("because a dependency failed");
     }
 
     @Test
@@ -563,6 +579,37 @@ class ContainerAssemblyDiagnosticTest {
                 new Diagnostic(CONFIG_VALIDATION_FAILED, detail).render());
     }
 
+    private void assertDependencyCallbackFailure(Class<?> consumerClass, String consumerName) {
+        container.registerBean(BrokenCallback.class);
+        container.registerBean(consumerClass);
+        var failure = assertThrows(ContainerException.class, () -> container.getBean(consumerName));
+        var severe = containerSevereRecords();
+        assertThat(severe).hasSize(2);
+
+        var callback = severe.getFirst();
+        assertCallbackFailureLog(callback, BrokenCallback.class, "brokenCallback");
+        assertThat(callback.getThrown()).isSameAs(failure);
+
+        var dependent = severe.getLast();
+        assertThat(dependent.getMessage()).isEqualTo("Failed to create bean '" + consumerName + "' ("
+                + consumerClass.getName() + ") because a dependency failed; see the earlier error");
+        assertThat(dependent.getThrown()).isNull();
+        assertThat(new SimpleFormatter().format(dependent))
+                .doesNotContain("ULTI-2009", "How to fix:", "Where to read:", "fix the underlying exception");
+        assertThat(failure.getErrorCode()).isEqualTo(BEAN_POST_CONSTRUCT_FAILED);
+    }
+
+    private List<LogRecord> containerSevereRecords() {
+        return records.stream().filter(record -> record.getLevel() == Level.SEVERE
+                && SimpleContainer.class.getName().equals(record.getLoggerName())).toList();
+    }
+
+    private static void assertCallbackFailureLog(LogRecord record, Class<?> type, String beanName) {
+        assertThat(record.getMessage()).isEqualTo("[ULTI-2009] Failed to invoke @PostConstruct method `"
+                + type.getName() + "#start()` of bean '" + beanName + "'");
+        assertSingleDiagnostic(new SimpleFormatter().format(record), BEAN_POST_CONSTRUCT_FAILED);
+    }
+
     private static void assertSingleDiagnostic(String entry, ErrorCode code) {
         assertThat(entry).containsOnlyOnce("What happened:")
                 .containsOnlyOnce("How to fix:").containsOnlyOnce("Where to read:")
@@ -670,6 +717,10 @@ class ContainerAssemblyDiagnosticTest {
     }
     public static class CallbackConsumer {
         @Autowired BrokenCallback dependency;
+    }
+    public record ConstructorCallbackConsumer(BrokenCallback dependency) { }
+    public static class RecoveringCallbackConsumer {
+        @PostConstruct void start() { throw new IllegalStateException("recovering callback failed"); }
     }
     public static class CodedCallback {
         @PostConstruct void start() { throw new ConfigurationException(CONFIG_VALIDATION_FAILED, "invalid callback config"); }
