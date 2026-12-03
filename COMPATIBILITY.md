@@ -1121,6 +1121,11 @@ is logged once while it persists. Routing with colliding owners is not supported
 外部插件声明自己的版本，标识符由 `plugin.yml` 的名称去掉首尾空白并转小写后校验；非法则警告并跳过。
 模块与外部插件请使用不同的名称和标识符。标识符冲突时，按属主名称排序后首位保留握手声明，冲突持续期间只警告一次；不支持冲突时的请求路由。
 
+### Release metadata
+
+- The published test kit POM no longer declares Central's snapshot repository. The Paper repository
+  remains available for dependency resolution.
+
 ## 7.1
 
 **External plugins: which plugin gets injected?** From 7.1.0, if you call `UltiToolsAPI.connect(this)`,

@@ -6,7 +6,7 @@ built. Independent acceptance (UAT, review, a human decision) then judges those 
 --publish-approved publishes the same bytes without building again. This helper is the single
 place that defines what "the same bytes" means:
 
-  plan      list the two release projects after checking the source POMs and their versions
+  plan      list the release projects after checking source POMs, versions and (for builds) READMEs
   retain    copy each build's exact JAR, POM, sources and javadoc to a NEW directory, plus the
             GitHub Packages POM for the framework only; write one public manifest per project
   validate  re-check a manifest, the retained bytes, the source commit they came from and,
@@ -66,6 +66,16 @@ FORMAL_VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 COORD_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 GITHUB_URL = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+RELEASE_READMES = ("README.md", "README.zh-CN.md")
+RELEASE_README_ALLOWLIST = {}
+SNAPSHOT_SUFFIX = re.compile(r"-snapshot\b", re.IGNORECASE)
+CENTRAL_SNAPSHOT_URL = re.compile(
+    r"(?i)(?<![\w.-])central\.sonatype\.com/repository/maven-snapshots(?=$|[/#?\s<>\[\]()'\"`])"
+)
+PRERELEASE_DOC_LINK = re.compile(
+    r"(?i)(?:https?:)?//(?:(?:www\.)?github\.com/ultikits/ultitools-dev-doc/(?:blob|tree|raw|edit)/"
+    r"|raw\.githubusercontent\.com/ultikits/ultitools-dev-doc/)(?:refs/heads/)?alpha(?=$|[/#?\s<>\[\]()'\"`])"
+)
 # The four files Maven Central receives, each with a detached signature. The GitHub Packages POM is retained and
 # released with them but is never signed or sent to Central.
 CENTRAL_ROLES = ("javadoc", "pom", "primary", "sources")
@@ -203,6 +213,31 @@ def origin_repo(checkout):
 
 
 # ------------------------------------------------------------------- content checks
+
+def check_release_readmes(checkout, problems):
+    """Allow only exact, intentional lines listed for each README."""
+    for filename in RELEASE_READMES:
+        allowed = RELEASE_README_ALLOWLIST.get(filename, ())
+        raw = read_regular(checkout / filename, problems, filename)
+        if raw is None:
+            continue
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            problems.add("readme_not_utf8", "%s must be UTF-8" % filename)
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if line in allowed:
+                continue
+            if SNAPSHOT_SUFFIX.search(line):
+                problems.add("readme_snapshot", "%s:%d: contains -SNAPSHOT" % (filename, number))
+            if CENTRAL_SNAPSHOT_URL.search(line):
+                problems.add("readme_snapshot_repository", "%s:%d: contains the Central snapshot repository URL"
+                             % (filename, number))
+            if PRERELEASE_DOC_LINK.search(line):
+                problems.add("readme_prerelease_docs", "%s:%d: contains a pre-release documentation link"
+                             % (filename, number))
+
 
 def open_zip(data, problems, label):
     try:
@@ -725,6 +760,8 @@ def cmd_plan(args):
     else:
         for pom in projects:
             checked_project_pom(args.source_checkout, args.source_head, pom, args.version, problems)
+        if args.check_readmes:
+            check_release_readmes(Path(args.source_checkout), problems)
     if problems:
         problems.emit()
         return 1
@@ -1882,6 +1919,7 @@ def main(argv=None):
     plan.add_argument("--source-checkout", required=True)
     plan.add_argument("--source-head", required=True)
     plan.add_argument("--version", required=True)
+    plan.add_argument("--check-readmes", action="store_true", help="reject pre-release references before building")
     plan_mode = plan.add_mutually_exclusive_group()
     plan_mode.add_argument("--framework-only", action="store_true")
     plan_mode.add_argument("--framework-manifest", help="validated release manifest selects the published projects")

@@ -84,25 +84,8 @@ final class ModuleCapabilities {
         Map<String, Declaration> namesById = new TreeMap<>();
         for (String owner : registry.ownerModules()) {
             String id = registry.moduleIdentifierOf(owner);
-            if (id == null) {
-                warn.accept("UltiCloud: module '" + owner + "' cannot form a protocol module identifier;"
-                        + " its responders are not declared to the panel.");
-                continue;
-            }
-            String pluginVersion = moduleVersionByName.apply(owner);
-            if (pluginVersion == null && externalVersions.get(owner) instanceof String externalVersion) {
-                pluginVersion = externalVersion;
-            }
-            String name = NAME_PREFIX + id + "@" + version(pluginVersion);
-            if (name.length() > MAX_CAPABILITY_LENGTH) {
-                warn.accept("UltiCloud: capability name for module '" + owner + "' exceeds the protocol's "
-                        + MAX_CAPABILITY_LENGTH + "-character limit; its responders are not declared to the panel.");
-                continue;
-            }
-            if (!ContractPrimitives.CAPABILITY.matcher(name).matches()
-                    || !ContractPrimitives.isModuleCapability(name)) {
-                warn.accept("UltiCloud: capability name for module '" + owner + "' is not contract-valid"
-                        + " and was not declared.");
+            String name = validatedName(owner, id, moduleVersionByName, externalVersions, warn);
+            if (name == null) {
                 continue;
             }
             Declaration first = namesById.putIfAbsent(id, new Declaration(owner, name));
@@ -121,6 +104,31 @@ final class ModuleCapabilities {
             names.add(declaration.name());
         }
         return Collections.unmodifiableList(names);
+    }
+
+    private static String validatedName(String owner, String id, Function<String, String> moduleVersionByName,
+                                        Map<?, ?> externalVersions, Consumer<String> warn) {
+        if (id == null) {
+            warn.accept("UltiCloud: module '" + owner + "' cannot form a protocol module identifier;"
+                    + " its responders are not declared to the panel.");
+            return null;
+        }
+        String pluginVersion = moduleVersionByName.apply(owner);
+        if (pluginVersion == null && externalVersions.get(owner) instanceof String externalVersion) {
+            pluginVersion = externalVersion;
+        }
+        String name = NAME_PREFIX + id + "@" + version(pluginVersion);
+        if (name.length() > MAX_CAPABILITY_LENGTH) {
+            warn.accept("UltiCloud: capability name for module '" + owner + "' exceeds the protocol's "
+                    + MAX_CAPABILITY_LENGTH + "-character limit; its responders are not declared to the panel.");
+            return null;
+        }
+        if (!ContractPrimitives.CAPABILITY.matcher(name).matches() || !ContractPrimitives.isModuleCapability(name)) {
+            warn.accept("UltiCloud: capability name for module '" + owner + "' is not contract-valid"
+                    + " and was not declared.");
+            return null;
+        }
+        return name;
     }
 
     private record Declaration(String owner, String name) {

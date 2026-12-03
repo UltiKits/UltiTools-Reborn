@@ -83,6 +83,7 @@ final class AgentProtocol {
     private static final long MAX_TIMESTAMP = 8640000000000000L;
     private static final Pattern ERROR_CODE = Pattern.compile("[a-z_]{1,64}");
     private static final String[] WELCOME_KEYS = {"protocol", "serverId", "accepted", "limits", "serverTime"};
+    private OverflowWarnings overflowWarnings = new OverflowWarnings();
 
     /** Lifecycle callbacks of one connection; never invoked while this protocol's lock is held. */
     interface Listener {
@@ -110,7 +111,6 @@ final class AgentProtocol {
     private final CloudChannel channel = new LiveChannel();
     private final List<Consumer<CloudRequest>> replyListeners = new CopyOnWriteArrayList<>();
     private final List<Listener> lifecycleListeners = new CopyOnWriteArrayList<>();
-    private OverflowWarnings overflowWarnings = new OverflowWarnings();
 
     // Guarded by lock.
     private String helloId;
