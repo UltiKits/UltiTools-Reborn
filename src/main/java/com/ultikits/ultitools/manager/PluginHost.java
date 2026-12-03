@@ -280,6 +280,7 @@ final class ExternalHost implements PluginHost {
     private final ExternalPluginAdapter adapter;
     private final Class<?>[] additionalEntities;
     private ModuleTexts configTexts;
+    private ConfigOwner configOwner;
     private List<AbstractConfigEntity> configEntities = List.of();
 
     ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
@@ -335,6 +336,7 @@ final class ExternalHost implements PluginHost {
     @Override
     public void beforeScan(SimpleContainer context, PluginCodeSource source, RegistrationLedger lifetime) {
         var owner = ConfigOwner.forExternal(ownerToken(), configTexts, source);
+        configOwner = owner;
         lifetime.push("clear conditional registration decisions", context.bindConditionalConfigOwner(owner));
         var configs = UltiTools.getInstance().getConfigManager();
         if (configs != null && !adapter.getScanPackage().isEmpty()) {
@@ -365,10 +367,11 @@ final class ExternalHost implements PluginHost {
         adapter.setContext(context);
     }
 
-    @Override public void validateConfig(SimpleContainer context) { PluginManager.refuseConfigBindingsOutsideModules(context); }
+    @Override public void validateConfig(SimpleContainer context) { PluginManager.validateConfigBindings(configOwner, context); }
+
     @Override
     public void registerScheduled(TaskManager tasks, Object bean) {
-        tasks.registerScheduledMethods(ownerToken(), name(), bean);
+        tasks.registerScheduledMethods(configOwner, bean);
     }
 
     @Override

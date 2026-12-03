@@ -284,9 +284,9 @@ final class ConfigBindings {
 
     /**
      * Resolves {@code key} on the single config entity of {@code configClass} registered for
-     * {@code plugin}.
+     * {@code configOwner}.
      *
-     * @param plugin      the module
+     * @param configOwner the host owning the config
      * @param owner       {@code Class.method} or the executor class, for the message
      * @param configClass the bound config class
      * @param key         the {@code @ConfigEntry} path
@@ -296,17 +296,11 @@ final class ConfigBindings {
      * @throws ConfigurationException when the entity's load failed with an {@code IOException} that
      *                                {@code ConfigManager} caught, so its values were never validated
      */
-    static Source resolve(UltiToolsPlugin plugin, String owner,
-                          Class<? extends AbstractConfigEntity> configClass, String key) {
-        List<? extends AbstractConfigEntity> entities =
-                UltiTools.getInstance().getConfigManager().getConfigEntities(plugin, configClass);
-        return resolve(UltiToolsPlugin.configOwner(plugin), owner, configClass, key, entities);
-    }
-
     static Source resolve(ConfigOwner configOwner, String owner,
                           Class<? extends AbstractConfigEntity> configClass, String key) {
-        List<? extends AbstractConfigEntity> entities =
-                UltiTools.getInstance().getConfigManager().getConfigEntitiesForOwner(configOwner, configClass);
+        ConfigManager manager = UltiTools.getInstance().getConfigManager();
+        List<? extends AbstractConfigEntity> entities = configOwner.key() instanceof UltiToolsPlugin module
+                ? manager.getConfigEntities(module, configClass) : manager.getConfigEntitiesForOwner(configOwner, configClass);
         return resolve(configOwner, owner, configClass, key, entities);
     }
 
@@ -394,23 +388,25 @@ final class ConfigBindings {
     }
 
     /**
-     * The load-time refusal for an out-of-range bound value -- the same exception type and the
-     * same "file was not modified" contract as a {@code @Range} violation.
+     * The load-time refusal for an out-of-range bound value uses the same exception type as a
+     * {@code @Range} violation and never rewrites the rejected value.
      *
-     * @param plugin the module refusing to load
+     * @param configOwner the host refusing to load
      * @param owner  {@code Class.method} or the executor class
      * @param source the binding
      * @param value  the refused value
      * @param rule   the rule it broke
      * @return the exception to throw
      */
-    static ConfigurationException invalidValueAtLoad(UltiToolsPlugin plugin, String owner, Source source,
+    static ConfigurationException invalidValueAtLoad(ConfigOwner configOwner, String owner, Source source,
                                                      Long value, String rule) {
+        String recovery = configOwner.key() instanceof UltiToolsPlugin
+                ? "The file was not modified - fix the value and restart."
+                : "The bound value was not changed - fix the value and connect again.";
         return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, String.format(
-                "Module '%s' refused to load: %s is bound to %s key '%s' (%s), which has value %s; %s. "
-                        + "The file was not modified - fix the value and restart.",
-                plugin.getPluginName(), owner, source.configName(), source.key,
-                source.entity.getConfigFilePath(), value, rule));
+                "%s refused to load: %s is bound to %s key '%s' (%s), which has value %s; %s. %s",
+                configOwner.diagnosticLabel(), owner, source.configName(), source.key,
+                source.entity.getConfigFilePath(), value, rule, recovery));
     }
 
     private static PluginModuleException shapeError(String owner, String detail) {

@@ -49,6 +49,7 @@ import com.ultikits.ultitools.manager.TaskManagerTestAccess;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.manager.CommandManager;
+import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.ListenerManager;
@@ -368,9 +369,10 @@ class ExternalPluginRefusalUnwindTest {
     }
 
     @Test
-    @DisplayName("refused by the config-binding check (#531): nothing left behind, the corrected connection succeeds")
-    void configBindingRefusalUnwindsAndCorrectedConnectionSucceeds() throws Exception {
+    @DisplayName("missing cooldown configuration: nothing left behind, the corrected connection succeeds")
+    void missingCooldownConfigUnwindsAndCorrectedConnectionSucceeds() throws Exception {
         PluginManager pluginManager = newPluginManager();
+        when(UltiTools.getInstance().getConfigManager()).thenReturn(new ConfigManager());
         ConnectorPluginFixtureBoundCooldown plugin = MockBukkit.loadSimple(ConnectorPluginFixtureBoundCooldown.class);
 
         assertRefusalLeftNothingAndCorrectedConnectionSucceeds(pluginManager, plugin, new ExternalPluginAdapter(plugin));

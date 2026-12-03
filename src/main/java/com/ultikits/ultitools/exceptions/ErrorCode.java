@@ -124,8 +124,9 @@ public enum ErrorCode {
 
     // ===== Configuration Errors (5000-5999) =====
     CONFIG_ERROR(5000, "Configuration error",
-            "Correct the named file, converter, or binding; for config-bound @Scheduled or @CmdCD, use an "
-                    + "UltiTools module and declare the required API level."),
+            "Correct the named file, converter, or binding. For config-bound @Scheduled or @CmdCD, register "
+                    + "the configuration entity with the owning module or connected external plugin. Modules must "
+                    + "also declare the required API level."),
     CONFIG_LOAD_FAILED(5001, "Configuration load failed",
             "Restore the missing resource or file access, or fix the failing configuration constructor or "
                     + "load step named in the cause before retrying."),

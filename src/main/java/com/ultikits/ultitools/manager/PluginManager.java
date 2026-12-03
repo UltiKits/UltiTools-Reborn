@@ -1153,20 +1153,31 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public void applyReloadedConfigBindings(UltiToolsPlugin plugin, ReloadReport report) {
+        applyReloadedConfigBindings(UltiToolsPlugin.configOwner(plugin), report);
+    }
+
+    void applyReloadedConfigBindings(ConfigOwner owner, ReloadReport report) {
         if (Bukkit.getServer() != null && !Bukkit.isPrimaryThread()) {
             Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
                     String.format("%s: reload was called off the main thread (%s); config-bound @Scheduled and "
                                     + "@CmdCD values were not applied.",
-                            plugin.getPluginName(), Thread.currentThread().getName())).render());
+                            owner.name(), Thread.currentThread().getName())).render());
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_OFF_THREAD));
             return;
         }
-        runReloadHalf(plugin, "@Scheduled", report, () -> {
-            if (taskManager != null) {
-                taskManager.rescheduleBound(plugin, report);
-            }
-        });
-        runReloadHalf(plugin, "@CmdCD", report, () -> refreshCooldownBindings(plugin, report));
+        runReloadHalf(owner, "@Scheduled", report, () -> rescheduleBoundTasks(owner, report));
+        runReloadHalf(owner, "@CmdCD", report, () -> refreshCooldownBindings(owner, report));
+    }
+
+    private void rescheduleBoundTasks(ConfigOwner owner, ReloadReport report) {
+        if (taskManager == null) {
+            return;
+        }
+        if (owner.key() instanceof UltiToolsPlugin module) {
+            taskManager.rescheduleBound(module, report);
+        } else {
+            taskManager.rescheduleBound(owner, report);
+        }
     }
 
     /**
@@ -1181,15 +1192,15 @@ public class PluginManager {
         applyReloadedConfigBindings(plugin, new ReloadReport());
     }
 
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // per-module isolation barrier -- see applyReloadedConfigBindings
-    private static void runReloadHalf(UltiToolsPlugin plugin, String what, ReloadReport report, Runnable half) {
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // Per-host isolation barrier -- see applyReloadedConfigBindings.
+    private static void runReloadHalf(ConfigOwner owner, String what, ReloadReport report, Runnable half) {
         try {
             half.run();
         } catch (RuntimeException e) {
             Diagnostic specific = Diagnostic.findIn(e).orElse(null);
             ErrorCode code = specific == null ? ErrorCode.CONFIG_ERROR : specific.code();
             String detail = specific == null ? Diagnostic.descriptionOf(e) : specific.whatHappened();
-            new Diagnostic(code, plugin.getPluginName() + ": "
+            new Diagnostic(code, owner.name() + ": "
                     + FrameworkMessages.plain(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
                             Arg.string("cause", String.valueOf(detail))))
                     .log(Bukkit.getLogger(), Level.WARNING, e);
@@ -1199,15 +1210,17 @@ public class PluginManager {
         }
     }
 
-    private static void refreshCooldownBindings(UltiToolsPlugin plugin, ReloadReport report) {
-        SimpleContainer context = plugin.getContext();
+    private static void refreshCooldownBindings(ConfigOwner owner, ReloadReport report) {
+        SimpleContainer context = switch (owner.key()) {
+            case UltiToolsPlugin module -> module.getContext();
+            case ExternalPluginAdapter adapter -> adapter.getContext();
+            default -> null;
+        };
         if (context == null) {
             return;
         }
         Set<String> reported = new HashSet<>();
-        // Only this module's own executors, each refreshing the state it carries itself: a
-        // validator several executors (or modules) share holds none of it, so nothing another
-        // module owns is ever re-read here (#531; Codex rounds 1, 2, 5 and 6 on #536).
+        // Only this host's own executors retain binding state, not their shared validators (#531).
         for (BaseCommandExecutor executor : baseCommandExecutors(context)) {
             Map<String, Supplier<Long>> owned = ConfigBoundCooldownState.sources(executor);
             if (owned.isEmpty()) {
@@ -1216,7 +1229,7 @@ public class PluginManager {
             Map<String, Integer> running = ConfigBoundCooldownState.seconds(executor);
             Map<String, Integer> next = new HashMap<>();
             for (Map.Entry<String, Supplier<Long>> source : owned.entrySet()) {
-                refreshOne(plugin, report, source.getKey(), source.getValue(), running.get(source.getKey()), next,
+                refreshOne(owner, report, source.getKey(), source.getValue(), running.get(source.getKey()), next,
                         reported);
             }
             ConfigBoundCooldownState.setSeconds(executor, next);
@@ -1227,18 +1240,18 @@ public class PluginManager {
      * Re-reads one bound cooldown into {@code next}: the new value when it is valid, otherwise the
      * running one with one WARNING per binding key -- also when the config's own reload failed.
      */
-    private static void refreshOne(UltiToolsPlugin plugin, ReloadReport report, String bindingKey, Supplier<Long> source,
+    private static void refreshOne(ConfigOwner owner, ReloadReport report, String bindingKey, Supplier<Long> source,
                                    Integer before, Map<String, Integer> next, Set<String> reported) {
         Long seconds;
         try {
             seconds = source.get();
         } catch (ConfigBindings.ReloadFailedException failed) {
             ErrorCode code = Diagnostic.findIn(failed).map(Diagnostic::code).orElse(ErrorCode.CONFIG_LOAD_FAILED);
-            keepRunning(plugin, report, bindingKey, before, next, reported, failed.reportReason(), code);
+            keepRunning(owner, report, bindingKey, before, next, reported, failed.reportReason(), code);
             return;
         }
         if (!ConfigBindings.isValidCooldownSeconds(seconds)) {
-            keepRunning(plugin, report, bindingKey, before, next, reported,
+            keepRunning(owner, report, bindingKey, before, next, reported,
                     ConfigBindings.reloadReason(CONFIG_BINDING_COOLDOWN_INVALID, Arg.string("value", String.valueOf(seconds)),
                             Arg.text("rule", Text.of(CONFIG_BINDING_COOLDOWN_RULE, Arg.number("max", Integer.MAX_VALUE)))),
                     ErrorCode.CONFIG_VALIDATION_FAILED);
@@ -1249,11 +1262,11 @@ public class PluginManager {
         if (before != null && before != value && reported.add(bindingKey)) {
             Bukkit.getLogger().log(Level.INFO, String.format(
                     "[UltiTools-API] %s: config-bound @CmdCD %s is now %ds (was %ds); cooldowns already running keep "
-                            + "their end time", plugin.getPluginName(), describeBindingKey(bindingKey), value, before));
+                            + "their end time", owner.name(), describeBindingKey(bindingKey), value, before));
         }
     }
 
-    private static void keepRunning(UltiToolsPlugin plugin, ReloadReport report, String bindingKey, Integer before,
+    private static void keepRunning(ConfigOwner owner, ReloadReport report, String bindingKey, Integer before,
                                     Map<String, Integer> next, Set<String> reported, String reportWhy, ErrorCode code) {
         if (before != null) {
             next.put(bindingKey, before);
@@ -1261,7 +1274,7 @@ public class PluginManager {
         if (reported.add(bindingKey)) {
             Bukkit.getLogger().log(Level.WARNING, new Diagnostic(code, ConfigBindings.reloadReason(
                     CONFIG_BINDING_COOLDOWN_NOT_UPDATED_WARNING,
-                    Arg.string("module", String.valueOf(plugin.getPluginName())),
+                    Arg.string("module", String.valueOf(owner.name())),
                     Arg.string("binding", describeBindingKey(bindingKey)), Arg.string("reason", String.valueOf(reportWhy)),
                     Arg.number("seconds", before == null ? 0 : before))).render());
             // #595: one reason per binding key, like the warning.
@@ -1301,14 +1314,20 @@ public class PluginManager {
      * @throws com.ultikits.ultitools.exceptions.ConfigurationException for an out-of-range value
      */
     static void validateConfigBindings(UltiToolsPlugin plugin, SimpleContainer pluginContext) {
+        validateConfigBindings(UltiToolsPlugin.configOwner(plugin), pluginContext);
+    }
+
+    static void validateConfigBindings(ConfigOwner owner, SimpleContainer pluginContext) {
         List<BaseCommandExecutor> executors = baseCommandExecutors(pluginContext);
         String firstBinding = firstBinding(pluginContext.getSingletonValues(), executors);
         if (firstBinding == null) {
             return;
         }
-        ConfigBindings.checkApiVersionFloor(plugin, firstBinding);
+        if (owner.key() instanceof UltiToolsPlugin module) {
+            ConfigBindings.checkApiVersionFloor(module, firstBinding);
+        }
         for (Object bean : pluginContext.getSingletonValues()) {
-            TaskManager.validateConfigBindings(plugin, bean);
+            TaskManager.validateConfigBindings(owner, bean);
         }
         // Resolve every executor first and publish only when all of them resolved, so a module
         // refused here leaves no state behind anywhere; the state is the executor's own in any
@@ -1318,7 +1337,7 @@ public class PluginManager {
         for (BaseCommandExecutor executor : executors) {
             Map<String, Integer> resolved = new HashMap<>();
             Map<String, Supplier<Long>> sources = new HashMap<>();
-            resolveCooldownBindings(plugin, executor, resolved, sources);
+            resolveCooldownBindings(owner, executor, resolved, sources);
             resolvedByExecutor.put(executor, resolved);
             sourcesByExecutor.put(executor, sources);
         }
@@ -1344,29 +1363,6 @@ public class PluginManager {
             }
         }
         return null;
-    }
-
-    /**
-     * Refuses config-bound {@code @Scheduled}/{@code @CmdCD} declarations in an external plugin's
-     * container, which has no module config registry to bind against (#531). Run before any
-     * Bukkit side effect.
-     *
-     * @param context an external plugin's just-refreshed container
-     * @throws PluginModuleException naming the first bound declaration found
-     */
-    static void refuseConfigBindingsOutsideModules(SimpleContainer context) {
-        for (Object bean : context.getSingletonValues()) {
-            TaskManager.refuseConfigBindings(bean);
-        }
-        for (BaseCommandExecutor executor : baseCommandExecutors(context)) {
-            for (Map.Entry<String, CmdCD> declared : cooldownDeclarations(executor)) {
-                if (ConfigBindings.isBound(declared.getValue())) {
-                    throw new PluginModuleException(ErrorCode.CONFIG_ERROR, "Invalid config binding on "
-                            + declared.getKey() + ": a config-bound @CmdCD is supported only in an UltiTools "
-                            + "module; external plugins have no module config registry");
-                }
-            }
-        }
     }
 
     private static List<BaseCommandExecutor> baseCommandExecutors(SimpleContainer context) {
@@ -1429,7 +1425,7 @@ public class PluginManager {
      * @param resolved receives seconds keyed by {@link CooldownValidator#bindingKey(CmdCD)}
      * @param sources  receives the load-time value source for each binding key
      */
-    private static void resolveCooldownBindings(UltiToolsPlugin plugin, BaseCommandExecutor executor,
+    private static void resolveCooldownBindings(ConfigOwner configOwner, BaseCommandExecutor executor,
                                                 Map<String, Integer> resolved, Map<String, Supplier<Long>> sources) {
         for (Map.Entry<String, CmdCD> declared : cooldownDeclarations(executor)) {
             CmdCD cmdCD = declared.getValue();
@@ -1442,10 +1438,10 @@ public class PluginManager {
             if (resolved.containsKey(bindingKey)) {
                 continue;
             }
-            ConfigBindings.Source source = ConfigBindings.resolve(plugin, owner, cmdCD.config(), cmdCD.key());
+            ConfigBindings.Source source = ConfigBindings.resolve(configOwner, owner, cmdCD.config(), cmdCD.key());
             Long seconds = source.readSeconds();
             if (!ConfigBindings.isValidCooldownSeconds(seconds)) {
-                throw ConfigBindings.invalidValueAtLoad(plugin, owner, source, seconds, ConfigBindings.COOLDOWN_RULE);
+                throw ConfigBindings.invalidValueAtLoad(configOwner, owner, source, seconds, ConfigBindings.COOLDOWN_RULE);
             }
             source.enforceOnPanelWrites(ConfigBindings.COOLDOWN_RULE, ConfigBindings::isValidCooldownSeconds);
             resolved.put(bindingKey, seconds.intValue());

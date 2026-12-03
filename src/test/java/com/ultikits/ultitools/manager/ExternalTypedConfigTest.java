@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -14,6 +15,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.testfixtures.externalconfig.BoundCooldownProbe;
+import com.ultikits.testfixtures.externalconfig.BoundScheduleProbe;
 import com.ultikits.testfixtures.externalconfig.EndpointConverter;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.ConditionalBean;
@@ -27,6 +30,7 @@ import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
@@ -41,6 +45,8 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.interfaces.ConfigChangeListener;
 import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.testutil.LoggedLines;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
@@ -49,6 +55,7 @@ import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
@@ -83,6 +90,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
 import org.objenesis.ObjenesisStd;
 
 @ExtendWith(FrameworkMessagesExtension.class)
@@ -100,6 +109,8 @@ class ExternalTypedConfigTest {
             new ConfiguredLocaleResolver(() -> "auto", () -> "en", frameworkLogger), frameworkLogger);
     private MockedStatic<UltiTools> tools;
     private MockedStatic<Bukkit> bukkit;
+    private ServerMock schedulerServer;
+    private Scheduler commandScheduler;
     private URLClassLoader loader;
     private JavaPlugin plugin;
     private Path folder;
@@ -125,6 +136,121 @@ class ExternalTypedConfigTest {
         tools.when(UltiTools::getJavaPluginClassLoader).thenReturn(getClass().getClassLoader());
         bukkit = mockStatic(Bukkit.class);
         bukkit.when(Bukkit::getLogger).thenReturn(Logger.getAnonymousLogger());
+    }
+
+    @Test
+    void fullReloadReschedulesBoundExternalTaskAtTheUpdatedPeriod() throws Exception {
+        var server = startScheduler();
+        loadProbe(List.of(BoundScheduleProbe.class));
+        UltiToolsAPI.connect(plugin);
+        var task = probeBean(BoundScheduleProbe.class);
+        server.getScheduler().performTicks(21);
+        assertThat(runs(task)).isEqualTo(1);
+        Files.writeString(folder.resolve("settings.yml"), "bindingSeconds: 2\n");
+
+        new UltiToolsCommands().reloadAll(mock(CommandSender.class));
+
+        server.getScheduler().performTicks(19);
+        assertThat(runs(task)).isEqualTo(1);
+        server.getScheduler().performOneTick();
+        assertThat(runs(task)).isEqualTo(2);
+        server.getScheduler().performTicks(60);
+        assertThat(runs(task)).isEqualTo(3);
+        server.getScheduler().performOneTick();
+        assertThat(runs(task)).isEqualTo(3);
+    }
+
+    @Test
+    void apiReloadChangesCooldownForNewExternalCommandInvocations() throws Exception {
+        var server = startScheduler();
+        commandScheduler = manager.getTaskManager().schedulerFor(this, "framework command test");
+        FrameworkScheduling.install(commandScheduler);
+        loadProbe(List.of(BoundCooldownProbe.class));
+        UltiToolsAPI.connect(plugin);
+        var executor = (BaseCommandExecutor) probeBean(BoundCooldownProbe.class);
+        var firstPlayer = server.addPlayer();
+        for (int invocation = 0; invocation < 2; invocation++) {
+            CommandTestSupport.dispatch(executor, firstPlayer, null, "boundprobe", new String[]{"go"});
+        }
+        assertThat(runs(executor)).isEqualTo(1);
+        Files.writeString(folder.resolve("settings.yml"), "bindingSeconds: 0\n");
+
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+
+        var newPlayer = server.addPlayer();
+        for (int invocation = 0; invocation < 2; invocation++) {
+            CommandTestSupport.dispatch(executor, newPlayer, null, "boundprobe", new String[]{"go"});
+        }
+        assertThat(runs(executor)).isEqualTo(3);
+    }
+
+    @Test
+    void outOfRangeScheduleBindingRollsBackConnectAndPreservesCompleteFiles() throws Exception {
+        startScheduler();
+        loadProbe(List.of(BoundScheduleProbe.class));
+        UltiToolsAPI.connect(plugin);
+        UltiToolsAPI.disconnect(plugin);
+        clearInvocations(commands);
+
+        Path settingsFile = folder.resolve("settings.yml");
+        Path defaultsFile = folder.resolve("defaults.yml");
+        String valid = Files.readString(settingsFile);
+        byte[] invalid = valid.replace("bindingSeconds: 5", "bindingSeconds: 0").getBytes(StandardCharsets.UTF_8);
+        byte[] sibling = Files.readAllBytes(defaultsFile);
+        Files.write(settingsFile, invalid);
+
+        assertAll(
+                () -> assertThatThrownBy(() -> UltiToolsAPI.connect(plugin)).isInstanceOf(IllegalStateException.class)
+                        .hasCauseInstanceOf(ConfigurationException.class)
+                        .hasMessageContainingAll("ULTI-5004", NAME, "BoundScheduleProbe.tick", "bindingSeconds", "value 0",
+                                "fix the value and connect again"),
+                () -> assertThat(Files.readAllBytes(settingsFile)).isEqualTo(invalid),
+                () -> assertThat(Files.readAllBytes(defaultsFile)).isEqualTo(sibling),
+                () -> assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isNull(),
+                () -> assertThat(manager.getConnectedExternalScanPackages()).isEmpty(),
+                () -> assertThat(UltiToolsAPI.isConnected(plugin)).isFalse());
+        verify(commands, never()).registerAllExternal(any());
+
+        Files.writeString(settingsFile, valid);
+        UltiToolsAPI.connect(plugin);
+        assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+    }
+
+    @Test
+    void disconnectRetiresTheExternalBoundTaskAfterReschedule() throws Exception {
+        var server = startScheduler();
+        loadProbe(List.of(BoundScheduleProbe.class));
+        UltiToolsAPI.connect(plugin);
+        var task = probeBean(BoundScheduleProbe.class);
+        server.getScheduler().performOneTick();
+        assertThat(runs(task)).isEqualTo(1);
+        Files.writeString(folder.resolve("settings.yml"), "bindingSeconds: 2\n");
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        server.getScheduler().performTicks(40);
+        assertThat(runs(task)).isEqualTo(2);
+
+        UltiToolsAPI.disconnect(plugin);
+        server.getScheduler().performTicks(200);
+
+        assertThat(runs(task)).isEqualTo(2);
+    }
+
+    private ServerMock startScheduler() {
+        bukkit.close();
+        MockBukkitHelper.ensureCleanState();
+        schedulerServer = MockBukkit.mock();
+        var host = MockBukkit.createMockPlugin();
+        bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS);
+        ReflectionUtil.setFieldValue(manager, "taskManager", new TaskManager(host));
+        return schedulerServer;
+    }
+
+    private Object probeBean(Class<?> type) throws ClassNotFoundException {
+        return connectedAdapter().getContext().getBean(loader.loadClass(type.getName()));
+    }
+
+    private static int runs(Object bean) throws ReflectiveOperationException {
+        return bean.getClass().getField("runs").getInt(bean);
     }
 
     @Test
@@ -337,6 +463,14 @@ class ExternalTypedConfigTest {
             } finally {
                 parent.close();
                 commandMessages.close();
+            }
+        } finally {
+            if (commandScheduler != null) {
+                FrameworkScheduling.uninstall(commandScheduler);
+                manager.getTaskManager().cancelAll(this);
+            }
+            if (schedulerServer != null) {
+                MockBukkitHelper.safeUnmock();
             }
         }
     }

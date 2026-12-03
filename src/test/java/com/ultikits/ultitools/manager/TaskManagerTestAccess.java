@@ -1,7 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskState;
@@ -32,8 +33,8 @@ public final class TaskManagerTestAccess {
     }
 
     public static void failHostRegistration(TaskManager manager, ExternalPluginAdapter adapter, RuntimeException failure) {
-        String name = adapter.getPluginName();
-        doThrow(failure).when(manager).registerScheduledMethods(eq(adapter), eq(name), any());
+        doThrow(failure).when(manager).registerScheduledMethods(
+                argThat((ConfigOwner owner) -> owner.key() == adapter), any());
     }
 
     public static void onHostRetirement(TaskManager manager, Object ownerToken, Answer<?> answer) {

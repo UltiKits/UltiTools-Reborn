@@ -27,6 +27,7 @@ import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.aop.ProxyOf;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -37,6 +38,7 @@ import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
 import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Manages scheduled tasks for modules and connected external plugins.
@@ -46,7 +48,7 @@ import org.jetbrains.annotations.ApiStatus;
  * the scheduler engine itself supports concurrent submission and retirement.
  * <p>
  * <b>Config-bound tasks (#531):</b> a {@link Scheduled} method whose period or delay is bound to
- * a module config key is scheduled from the key's value (seconds, times 20) and kept as a
+ * a host config key is scheduled from the key's value (seconds, times 20) and kept as a
  * {@link BoundTask} handle in {@link #boundTasks}, so {@link #rescheduleBound(UltiToolsPlugin)}
  * can find that one method's task again after {@code /ul reload}. A method with no binding takes
  * the literal scheduling path, with the same timing values and log line.
@@ -123,13 +125,12 @@ public class TaskManager {
      * @param bean   the bean instance to scan
      */
     public void registerScheduledMethods(UltiToolsPlugin plugin, Object bean) {
-        registerScheduledMethods(plugin, plugin.getPluginName(), bean);
+        registerScheduledMethods(UltiToolsPlugin.configOwner(plugin), bean);
     }
 
-    void registerScheduledMethods(Object ownerToken, String name, Object bean) {
-        Scheduler scheduler = schedulerFor(ownerToken, name);
-        UltiToolsPlugin module = ownerToken instanceof UltiToolsPlugin plugin ? plugin : null;
-        scanAndSchedule(module, bean, scheduler, task -> record(scheduler, task));
+    void registerScheduledMethods(ConfigOwner owner, Object bean) {
+        Scheduler scheduler = schedulerFor(owner.key(), owner.name());
+        scanAndSchedule(owner, bean, scheduler, task -> record(scheduler, task));
     }
 
     /**
@@ -198,20 +199,20 @@ public class TaskManager {
      * behaviour of recording each task as it was scheduled, one at a time.
      *
      * <b>#531:</b> a config-bound method is handed to {@link #scheduleBound} instead and recorded
-     * in {@link #boundTasks} as soon as it is scheduled, by the same #410 rule. Only a module has
-     * a config registry to bind against, so a bound method reached with no {@code module} (an
-     * external plugin's or a framework-owned bean) is refused.
+     * in {@link #boundTasks} as soon as it is scheduled, by the same #410 rule. A bound method
+     * reached without a config owner (framework beans or unattached legacy registrations) is refused.
      *
-     * @param module   the owning module, or {@code null} for an external plugin or the framework
+     * @param owner    the config owner, if any
      * @param bean     the instance to scan
      * @param scheduler the instance-bound owner to submit to
      * @param recorder invoked once per successfully scheduled task, in declaration order, with
      *                 that task -- files it into this bean's owning bucket immediately
-     * @throws PluginModuleException for a config-bound method with no {@code module}, or for a
+     * @throws PluginModuleException for a config-bound method with no config owner, or for a
      *                               binding that cannot be resolved
      * @since 6.3.0
      */
-    private void scanAndSchedule(UltiToolsPlugin module, Object bean, Scheduler scheduler, Consumer<TaskHandle> recorder) {
+    private void scanAndSchedule(@Nullable ConfigOwner owner, Object bean, Scheduler scheduler,
+                                 Consumer<TaskHandle> recorder) {
         Class<?> targetClass = getTargetClass(bean.getClass());
 
         // #532: the unwrapped class and its superclasses up to Object, each overridable method
@@ -231,10 +232,10 @@ public class TaskManager {
             }
 
             if (ConfigBindings.isBound(scheduled)) {
-                if (module == null) {
-                    throw bindingOutsideModule(targetClass, method);
+                if (owner == null) {
+                    throw bindingWithoutConfigOwner(targetClass, method);
                 }
-                scheduleBound(module, bean, targetClass, method, scheduled, scheduler);
+                scheduleBound(owner, bean, targetClass, method, scheduled, scheduler);
                 continue;
             }
 
@@ -319,14 +320,14 @@ public class TaskManager {
      * @throws PluginModuleException           if the binding cannot be resolved
      * @throws com.ultikits.ultitools.exceptions.ConfigurationException if a bound value is out of range
      */
-    private void scheduleBound(UltiToolsPlugin module, Object bean, Class<?> targetClass, Method method,
+    private void scheduleBound(ConfigOwner owner, Object bean, Class<?> targetClass, Method method,
                                Scheduled scheduled, Scheduler scheduler) {
-        BoundTask handle = BoundTask.resolveAtLoad(module, bean, targetClass, method, scheduled);
+        BoundTask handle = BoundTask.resolveAtLoad(owner, bean, targetClass, method, scheduled);
         method.setAccessible(true);
         handle.scheduler = scheduler;
         handle.armTick = Bukkit.getCurrentTick();
         handle.task = arm(handle, handle.delayTicks);
-        boundTasks.computeIfAbsent(module, k -> new ArrayList<>()).add(handle);
+        boundTasks.computeIfAbsent(owner.key(), ignored -> new ArrayList<>()).add(handle);
 
         StringBuilder keys = new StringBuilder();
         if (handle.periodSource != null) {
@@ -429,23 +430,27 @@ public class TaskManager {
      * @since 6.3.0
      */
     public void rescheduleBound(UltiToolsPlugin plugin, ReloadReport report) {
+        rescheduleBound(UltiToolsPlugin.configOwner(plugin), report);
+    }
+
+    void rescheduleBound(ConfigOwner owner, ReloadReport report) {
         if (!Bukkit.isPrimaryThread()) {
             throw new IllegalStateException("TaskManager.rescheduleBound must run on the main thread, where the "
                     + "task registry lives; it was called from '" + Thread.currentThread().getName() + "'");
         }
-        List<BoundTask> handles = boundTasks.get(plugin);
+        List<BoundTask> handles = boundTasks.get(owner.key());
         if (handles == null || handles.isEmpty()) {
             return;
         }
         for (BoundTask handle : handles) {
-            rescheduleOne(plugin, handle, report);
+            rescheduleOne(owner, handle, report);
         }
     }
 
-    private void rescheduleOne(UltiToolsPlugin plugin, BoundTask handle, ReloadReport report) {
+    private void rescheduleOne(ConfigOwner owner, BoundTask handle, ReloadReport report) {
         Set<String> warnedKeys = new TreeSet<>();
-        long newPeriodTicks = reloadedTicks(plugin, handle, handle.periodSource, handle.periodTicks, warnedKeys, report);
-        long newDelayTicks = reloadedTicks(plugin, handle, handle.delaySource, handle.delayTicks, warnedKeys, report);
+        long newPeriodTicks = reloadedTicks(owner, handle, handle.periodSource, handle.periodTicks, warnedKeys, report);
+        long newDelayTicks = reloadedTicks(owner, handle, handle.delaySource, handle.delayTicks, warnedKeys, report);
         if (newPeriodTicks == handle.periodTicks && newDelayTicks == handle.delayTicks) {
             return;
         }
@@ -457,7 +462,7 @@ public class TaskManager {
         if (hasRun && newPeriodTicks <= 0) {
             Bukkit.getLogger().log(Level.INFO, String.format(
                     "[UltiTools-API] %s: config-bound @Scheduled task %s already ran once; its new delay=%d "
-                            + "has nothing to reschedule", plugin.getPluginName(), handle.owner, newDelayTicks));
+                            + "has nothing to reschedule", owner.name(), handle.owner, newDelayTicks));
             return;
         }
         int now = Bukkit.getCurrentTick();
@@ -474,7 +479,7 @@ public class TaskManager {
         Bukkit.getLogger().log(Level.INFO, String.format(
                 "[UltiTools-API] %s: rescheduled config-bound @Scheduled task %s after reload "
                         + "(delay=%d, period=%d, async=%s); next run in %d ticks",
-                plugin.getPluginName(), handle.owner, newDelayTicks, newPeriodTicks,
+                owner.name(), handle.owner, newDelayTicks, newPeriodTicks,
                 handle.scheduled.async(), firstDelay));
     }
 
@@ -482,7 +487,7 @@ public class TaskManager {
      * @return the reloaded value of {@code source} in ticks, or {@code currentTicks} if it is
      *         unbound or its new value is out of range (then warned and reported once per key)
      */
-    private static long reloadedTicks(UltiToolsPlugin plugin, BoundTask handle, ConfigBindings.Source source,
+    private static long reloadedTicks(ConfigOwner owner, BoundTask handle, ConfigBindings.Source source,
                                       long currentTicks, Set<String> warnedKeys, ReloadReport report) {
         if (source == null) {
             return currentTicks;
@@ -491,7 +496,7 @@ public class TaskManager {
             if (warnedKeys.add(source.key)) {
                 Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + ConfigBindings.reloadReason(
                         CONFIG_BINDING_SCHEDULED_NOT_VALIDATED_WARNING,
-                        Arg.string("module", String.valueOf(plugin.getPluginName())), Arg.string("task", handle.owner),
+                        Arg.string("module", String.valueOf(owner.name())), Arg.string("task", handle.owner),
                         Arg.string("config", source.configName()), Arg.string("config_key", source.key),
                         Arg.string("file", String.valueOf(source.entity.getConfigFilePath())),
                         Arg.number("seconds", currentTicks / ConfigBindings.TICKS_PER_SECOND)));
@@ -510,7 +515,7 @@ public class TaskManager {
             Text rule = Text.of(CONFIG_BINDING_TIMER_RULE, Arg.number("max", ConfigBindings.MAX_TICK_SECONDS));
             Bukkit.getLogger().log(Level.WARNING, "[UltiTools-API] " + ConfigBindings.reloadReason(
                     CONFIG_BINDING_SCHEDULED_INVALID_WARNING,
-                    Arg.string("module", String.valueOf(plugin.getPluginName())), Arg.string("task", handle.owner),
+                    Arg.string("module", String.valueOf(owner.name())), Arg.string("task", handle.owner),
                     Arg.string("config", source.configName()), Arg.string("config_key", source.key),
                     Arg.string("value", String.valueOf(seconds)), Arg.text("rule", rule),
                     Arg.number("seconds", currentTicks / ConfigBindings.TICKS_PER_SECOND)));
@@ -525,20 +530,20 @@ public class TaskManager {
     /**
      * Load-time check of every config-bound {@link Scheduled} method on {@code bean}, over exactly
      * the methods {@link #scanAndSchedule} would schedule. Used by {@code PluginManager} before any
-     * Bukkit side effect, so an invalid binding refuses the one module (#531).
+     * Bukkit side effect, so an invalid binding refuses the one host (#531).
      *
-     * @param module the module being assembled
+     * @param owner  the host being assembled
      * @param bean   one of its container singletons
      * @throws PluginModuleException           if a binding cannot be resolved
      * @throws com.ultikits.ultitools.exceptions.ConfigurationException if a bound value is out of range
      * @since 6.3.0
      */
-    static void validateConfigBindings(UltiToolsPlugin module, Object bean) {
+    static void validateConfigBindings(ConfigOwner owner, Object bean) {
         Class<?> targetClass = ProxyFactory.unwrap(bean.getClass());
         for (Method method : ReflectionUtil.getAllMethods(targetClass)) {
             Scheduled scheduled = method.getAnnotation(Scheduled.class);
             if (scheduled != null && isSchedulableSignature(method) && ConfigBindings.isBound(scheduled)) {
-                BoundTask.resolveAtLoad(module, bean, targetClass, method, scheduled);
+                BoundTask.resolveAtLoad(owner, bean, targetClass, method, scheduled);
             }
         }
     }
@@ -558,24 +563,6 @@ public class TaskManager {
             }
         }
         return null;
-    }
-
-    /**
-     * Refuses any config-bound {@link Scheduled} method on {@code bean} -- for a container with no
-     * module config registry (an external plugin's).
-     *
-     * @param bean one of the container's singletons
-     * @throws PluginModuleException naming the first bound method found
-     * @since 6.3.0
-     */
-    static void refuseConfigBindings(Object bean) {
-        Class<?> targetClass = ProxyFactory.unwrap(bean.getClass());
-        for (Method method : ReflectionUtil.getAllMethods(targetClass)) {
-            Scheduled scheduled = method.getAnnotation(Scheduled.class);
-            if (scheduled != null && isSchedulableSignature(method) && ConfigBindings.isBound(scheduled)) {
-                throw bindingOutsideModule(targetClass, method);
-            }
-        }
     }
 
     /**
@@ -606,10 +593,10 @@ public class TaskManager {
                 && (method.getReturnType() == void.class || method.getReturnType() == Void.class);
     }
 
-    private static PluginModuleException bindingOutsideModule(Class<?> targetClass, Method method) {
+    private static PluginModuleException bindingWithoutConfigOwner(Class<?> targetClass, Method method) {
         return new PluginModuleException(ErrorCode.CONFIG_ERROR, String.format(
-                "Invalid config binding on %s.%s: a config-bound @Scheduled is supported only in an UltiTools "
-                        + "module; external plugins and framework-owned objects have no module config registry",
+                "Invalid config binding on %s.%s: a config-bound @Scheduled requires a module "
+                        + "or a connected external plugin as its configuration owner",
                 targetClass.getSimpleName(), method.getName()));
     }
 
@@ -659,23 +646,23 @@ public class TaskManager {
         /**
          * Resolves and range-checks a bound method at load. An unbound element keeps its literal.
          */
-        static BoundTask resolveAtLoad(UltiToolsPlugin module, Object bean, Class<?> targetClass, Method method,
+        static BoundTask resolveAtLoad(ConfigOwner configOwner, Object bean, Class<?> targetClass, Method method,
                                        Scheduled scheduled) {
             String owner = targetClass.getSimpleName() + "." + method.getName();
             ConfigBindings.checkShape(owner, scheduled);
             ConfigBindings.Source period = scheduled.periodKey().isEmpty() ? null
-                    : ConfigBindings.resolve(module, owner, scheduled.config(), scheduled.periodKey());
+                    : ConfigBindings.resolve(configOwner, owner, scheduled.config(), scheduled.periodKey());
             ConfigBindings.Source delay = scheduled.delayKey().isEmpty() ? null
-                    : ConfigBindings.resolve(module, owner, scheduled.config(), scheduled.delayKey());
-            long periodTicks = period == null ? scheduled.period() : ticksAtLoad(module, owner, period);
-            long delayTicks = delay == null ? scheduled.delay() : ticksAtLoad(module, owner, delay);
+                    : ConfigBindings.resolve(configOwner, owner, scheduled.config(), scheduled.delayKey());
+            long periodTicks = period == null ? scheduled.period() : ticksAtLoad(configOwner, owner, period);
+            long delayTicks = delay == null ? scheduled.delay() : ticksAtLoad(configOwner, owner, delay);
             return new BoundTask(bean, method, scheduled, owner, period, delay, periodTicks, delayTicks);
         }
 
-        private static long ticksAtLoad(UltiToolsPlugin module, String owner, ConfigBindings.Source source) {
+        private static long ticksAtLoad(ConfigOwner configOwner, String owner, ConfigBindings.Source source) {
             Long seconds = source.readSeconds();
             if (!ConfigBindings.isValidTimerSeconds(seconds)) {
-                throw ConfigBindings.invalidValueAtLoad(module, owner, source, seconds, ConfigBindings.TIMER_RULE);
+                throw ConfigBindings.invalidValueAtLoad(configOwner, owner, source, seconds, ConfigBindings.TIMER_RULE);
             }
             source.enforceOnPanelWrites(ConfigBindings.TIMER_RULE, ConfigBindings::isValidTimerSeconds);
             return seconds * ConfigBindings.TICKS_PER_SECOND;
@@ -708,7 +695,8 @@ public class TaskManager {
      */
     public void registerScheduledMethodsExternal(String pluginName, Object bean) {
         Object ownerToken = externalOwners.computeIfAbsent(pluginName, ignored -> new Object());
-        registerScheduledMethods(ownerToken, pluginName, bean);
+        Scheduler scheduler = schedulerFor(ownerToken, pluginName);
+        scanAndSchedule(null, bean, scheduler, task -> record(scheduler, task));
     }
 
     /**

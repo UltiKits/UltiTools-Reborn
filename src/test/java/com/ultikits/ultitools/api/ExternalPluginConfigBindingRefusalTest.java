@@ -21,6 +21,7 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.manager.CommandManager;
+import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.ListenerManager;
 import com.ultikits.ultitools.manager.PluginManager;
@@ -28,12 +29,9 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
- * #531: {@code PluginManager.registerExternal(...)} refuses a config-bound {@code @CmdCD}
- * declared by an external plugin -- which has no module config registry to bind against --
- * before any side effect. Drives the genuine registration path with the same MockBukkit harness
- * as {@code ExternalPluginAdapterTest.Wr01ContractEnforcementTests}.
+ * An external executor cannot bind to a configuration that was not registered for its host.
  */
-@DisplayName("registerExternal refuses config bindings (#531)")
+@DisplayName("registerExternal refuses a cooldown binding to a missing configuration")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflective reset of UltiTools.ultiTools between tests
 class ExternalPluginConfigBindingRefusalTest {
 
@@ -59,6 +57,7 @@ class ExternalPluginConfigBindingRefusalTest {
         TestHelper.mockUltiToolsInstance(ultiTools -> {
             when(ultiTools.getDependenceManagers()).thenReturn(dependenceManagers);
             when(ultiTools.getCommandManager()).thenReturn(new CommandManager());
+            when(ultiTools.getConfigManager()).thenReturn(new ConfigManager());
             when(ultiTools.getListenerManager()).thenReturn(new ListenerManager());
             when(ultiTools.getDataStore()).thenReturn(mock(DataStore.class, CALLS_REAL_METHODS));
             PluginDescriptionFile description = mock(PluginDescriptionFile.class);
@@ -69,8 +68,7 @@ class ExternalPluginConfigBindingRefusalTest {
     }
 
     @Test
-    @DisplayName("an external executor with a config-bound @CmdCD is refused, naming the executor")
-    void anExternalBoundCooldownIsRefused() {
+    void anExternalCooldownBindingNamesItsMissingConfigAndOwner() {
         PluginManager pluginManager = newPluginManager();
         ConnectorPluginFixtureBoundCooldown connector = MockBukkit.loadSimple(ConnectorPluginFixtureBoundCooldown.class);
         ExternalPluginAdapter adapter = new ExternalPluginAdapter(connector);
@@ -79,7 +77,7 @@ class ExternalPluginConfigBindingRefusalTest {
         Throwable thrown = catchThrowable(() -> pluginManager.registerExternal(adapter));
 
         assertThat(thrown).isInstanceOf(PluginModuleException.class)
-                .hasMessageContaining("BoundCooldownExternalCommandExecutor")
-                .hasMessageContaining("config-bound @CmdCD");
+                .hasMessageContainingAll("BoundCooldownExternalCommandExecutor", "cooldown.wild", "BindingTimingConfig",
+                        "not registered for plugin '" + connector.getName() + "'");
     }
 }

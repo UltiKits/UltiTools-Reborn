@@ -11,9 +11,7 @@ import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.testutil.BindingTimingConfig;
 
 /**
- * #531 fixture: an external plugin's executor with a config-bound {@code @CmdCD}. An external
- * plugin has no module config registry, so {@code registerExternal(...)} must refuse it before any
- * side effect rather than let the binding fail at the first dispatch.
+ * An external plugin's executor whose config-bound {@code @CmdCD} names an unregistered entity.
  */
 @CmdTarget(CmdTarget.CmdTargetType.BOTH)
 @CmdExecutor(alias = {"fw531boundexternal"})

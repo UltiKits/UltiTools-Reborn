@@ -25,16 +25,16 @@ import java.lang.annotation.Target;
  * annotation therefore cools down every mapping that does not declare its own.
  *
  * <h2>Binding the cooldown to a config key (6.3.0)</h2>
- * Instead of {@link #value()}, {@link #key()} can name a {@code @ConfigEntry} path on the module's
+ * Instead of {@link #value()}, {@link #key()} can name a {@code @ConfigEntry} path on the host's
  * own config entity, given by {@link #config()}; the value is in seconds, like {@link #value()}:
  * <pre>{@code
  * @CmdCD(config = EssentialsConfig.class, key = "features.wild.cooldown")
  * }</pre>
  * <ul>
  *   <li><b>The default lives only in the config field.</b> Leave {@link #value()} unset; setting
- *       both refuses the module at load.</li>
- *   <li><b>Checked at load</b>, refusing the module alone and naming the key and the value, when
- *       the config class is not registered exactly once for the module, the key matches no
+ *       both refuses the host at load or connect.</li>
+ *   <li><b>Checked at load or connect</b>, refusing only the declaring host and naming the key and the value, when
+ *       the config class is not registered exactly once for that host, the key matches no
  *       {@code @ConfigEntry} path, the field is not an {@code int}, {@code long}, {@code Integer}
  *       or {@code Long}, or the value is negative, {@code null} or above
  *       {@link Integer#MAX_VALUE}. A bound value of {@code 0} means "no cooldown", the same as
@@ -54,7 +54,9 @@ import java.lang.annotation.Target;
  *       A module {@code @Range} on the same field would make an out-of-range reload throw from the
  *       config reload itself, which aborts the rest of that module's reload (issue #509) instead
  *       of keeping the running value.</li>
- *   <li><b>Modules only.</b> A binding in an External Plugin API executor is refused.</li>
+ *   <li><b>External plugins (7.2.0).</b> Bind to a configuration entity registered by
+ *       {@code UltiToolsAPI.connect(this)}. {@code UltiToolsAPI.reload(this)} refreshes the binding just
+ *       like {@code /ul reload}. The module API level does not apply to external plugins.</li>
  *   <li><b>Declare {@code api-version: 630}</b> in the module's {@code plugin.yml}: an older
  *       framework silently ignores these elements and would enforce no cooldown at all. 6.3.0
  *       refuses a module that uses a binding while declaring a lower {@code api-version}.</li>
@@ -73,7 +75,7 @@ public @interface CmdCD {
 
     /**
      * Config entity class whose {@code @ConfigEntry} key {@link #key()} names; it must be
-     * registered exactly once for the module. Default: {@link AbstractConfigEntity} itself,
+     * registered exactly once for the host. Default: {@link AbstractConfigEntity} itself,
      * meaning unbound. See "Binding the cooldown to a config key" above.
      *
      * @return the bound config entity class

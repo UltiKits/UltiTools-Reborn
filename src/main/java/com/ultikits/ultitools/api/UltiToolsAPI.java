@@ -170,7 +170,7 @@ public final class UltiToolsAPI {
     }
 
     /**
-     * Reloads a connected external plugin's typed configuration and message overrides, as
+     * Reloads a connected external plugin's typed configuration, timing bindings and message overrides, as
      * {@code /ul reload <name>} does. Unlike {@link #reloadMessages(JavaPlugin)}, this operation
      * runs only on the server thread. Other threads receive a partial report explaining the
      * refusal, without reloading anything.
