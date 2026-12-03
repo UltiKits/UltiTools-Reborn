@@ -11,7 +11,7 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 
 @Service
-public final class GreetingService {
+public final class GreetingService implements GreetingActions {
     @Autowired
     private DemoModule module;
     @Autowired
@@ -23,15 +23,13 @@ public final class GreetingService {
         return module.getConfig(DemoConfig.class).greeting();
     }
 
+    @Override
     public void greet(CommandSender sender, String recipient) {
         messages.send(sender, messages.key("greeting.text"),
                 Arg.string("greeting", greeting()), Arg.string("recipient", recipient));
     }
 
-    public void showHelp(CommandSender sender) {
-        messages.send(sender, messages.key("greeting.help"));
-    }
-
+    @Override
     public String recordGreeting(String recipient) {
         var record = new GreetingRecord(recipient);
         record.setId(UUID.randomUUID().toString());

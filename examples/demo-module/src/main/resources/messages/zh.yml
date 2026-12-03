@@ -2,6 +2,7 @@ greeting:
   text: '<green><greeting>, <recipient>!</green>'
   help: '用法：/ultidemo greet <recipient>'
 notice:
+  help: '用法：/dnotice'
   title: '<title>'
   body: '<body>'
 purchase:
