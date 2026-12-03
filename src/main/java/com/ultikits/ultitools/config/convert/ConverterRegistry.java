@@ -42,10 +42,10 @@ import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.config.convert.builtin.ScalarConverter;
+import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.utils.PackageScanUtils;
 
 /**
  * Owner-local converter lookup and pre-file type validation.
@@ -144,18 +144,17 @@ public final class ConverterRegistry {
     }
 
     /**
-     * Discovers all converters before publishing the registry, without selecting config entities.
+     * Discovers converters from the module's own code source before publishing the registry.
      * Repeating the same package set is idempotent; extending it discovers the union atomically.
      * @param plugin the module used only as a weak cache key
      * @param packages the complete package set for this preparation
-     * @param loader the module class loader
+     * @param loader the class loader used to resolve candidates from the module's source
      * @return the prepared immutable registry
      */
     public static ConverterRegistry prepareModule(UltiToolsPlugin plugin, String[] packages, ClassLoader loader) {
         return prepareForOwner(UltiToolsPlugin.configOwner(plugin), packages, loader);
     }
 
-    /** Prepares converters for a host token using the caller's current discovery strategy. */
     private static ConverterRegistry prepareForOwner(ConfigOwner owner, String[] packages, ClassLoader loader) {
         Object key = owner.key();
         synchronized (OWNERS) {
@@ -166,8 +165,10 @@ public final class ConverterRegistry {
             if (previous != null && previous.packages.containsAll(union)) { return previous.registry; }
             ConverterRegistry candidate = new ConverterRegistry(FRAMEWORK);
             Set<Class<?>> converterClasses = new LinkedHashSet<>();
+            PluginCodeSource source = owner.codeSource();
             for (String scanPackage : union) {
-                converterClasses.addAll(PackageScanUtils.scanAnnotatedClasses(ConfigConverterFor.class, scanPackage, loader));
+                converterClasses.addAll(ConfigSourceScan.scanAnnotatedClasses(ConfigConverterFor.class, scanPackage,
+                        loader, source));
             }
             List<Class<?>> ordered = new ArrayList<>(converterClasses);
             ordered.sort(java.util.Comparator.comparing(Class::getName));
@@ -180,13 +181,13 @@ public final class ConverterRegistry {
     }
 
     /**
-     * Checks exactly the requested auto-registration batch before any entity is constructed.
+     * Checks the requested auto-registration batch from the module's own code source before constructing any entity.
      * Successful discovery is cached per module, class-loader identity and exact package, including empty scans.
      * Each call selects a fresh set for only its requested packages and validates it against the current registry;
      * cached discovery never skips validation. Empty config paths remain ignored.
      * @param plugin the module selecting the batch
      * @param packages exactly the packages selected for this registration
-     * @param loader the class loader used by the selected scan
+     * @param loader the class loader used to resolve candidates from the module's source
      * @return the selected config classes, all checked before the caller constructs any
      */
     public static Set<Class<?>> prepareSelectedConfigs(UltiToolsPlugin plugin, String[] packages, ClassLoader loader) {
@@ -194,12 +195,12 @@ public final class ConverterRegistry {
         ConverterRegistry registry;
         Set<Class<?>> selected = new LinkedHashSet<>();
         synchronized (OWNERS) {
-            registry = prepareModule(plugin, packages, loader);
+            registry = prepareForOwner(owner, packages, loader);
             Map<String, Set<Class<?>>> discovered = OWNERS.get(owner.key()).configClasses
                     .computeIfAbsent(loader, ignored -> new LinkedHashMap<>());
             for (String scanPackage : packages) {
                 selected.addAll(discovered.computeIfAbsent(scanPackage, name -> Collections.unmodifiableSet(
-                        new LinkedHashSet<>(PackageScanUtils.scanAnnotatedClasses(ConfigEntity.class, name, loader)))));
+                        ConfigSourceScan.scanAnnotatedClasses(ConfigEntity.class, name, loader, owner.codeSource()))));
             }
         }
         selected.removeIf(entity -> entity.getAnnotation(ConfigEntity.class).value().isEmpty());

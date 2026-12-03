@@ -2,10 +2,7 @@ package com.ultikits.ultitools.abstracts;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mockStatic;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -26,7 +23,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import com.google.gson.JsonArray;
@@ -40,10 +36,9 @@ import com.ultikits.ultitools.annotations.config.Size;
 import com.ultikits.ultitools.config.convert.ConfigConverter;
 import com.ultikits.ultitools.config.convert.ConfigConverterFor;
 import com.ultikits.ultitools.config.convert.ConversionContext;
-import com.ultikits.ultitools.config.convert.ConverterRegistry;
+import com.ultikits.ultitools.config.convert.ConverterDiscoveryStubs;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
-import com.ultikits.ultitools.utils.PackageScanUtils;
 
 /**
  * #630 with the maintainer decision of 2026-10-06 (option A): when an empty {@code @NotEmpty} list or map is replaced by
@@ -316,12 +311,7 @@ class NotEmptyDefaultConstraintsTest {
     @Test
     @DisplayName("the default's size is the Java value's, not its serialized shape: a converter writing it as one map entry loads")
     void defaultIsMeasuredOnTheJavaValue() throws Exception {
-        try (MockedStatic<PackageScanUtils> scanner = mockStatic(PackageScanUtils.class)) {
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(any(), anyString(), any()))
-                    .thenAnswer(call -> call.getArgument(0) == ConfigConverterFor.class
-                            ? Collections.singleton(JoinedSetConverter.class) : Collections.emptySet());
-            ConverterRegistry.prepareModule(plugin, new String[]{"fixture.joined"}, getClass().getClassLoader());
-        }
+        ConverterDiscoveryStubs.prepareConverters(plugin, "fixture.joined", JoinedSetConverter.class);
         write("tags:\n  joined: x,y\n");
         ParserShapedDefault config = new ParserShapedDefault("sidebar.yml");
         config.init(plugin);

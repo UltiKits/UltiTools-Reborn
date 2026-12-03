@@ -1,15 +1,8 @@
 package com.ultikits.ultitools.abstracts;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mockStatic;
-
-import java.lang.annotation.Annotation;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.NotEmpty;
@@ -18,8 +11,7 @@ import com.ultikits.ultitools.config.convert.ConfigConverter;
 import com.ultikits.ultitools.config.convert.ConfigConverterFor;
 import com.ultikits.ultitools.config.convert.ConversionContext;
 import com.ultikits.ultitools.config.convert.ConversionException;
-import com.ultikits.ultitools.config.convert.ConverterRegistry;
-import com.ultikits.ultitools.utils.PackageScanUtils;
+import com.ultikits.ultitools.config.convert.ConverterDiscoveryStubs;
 
 /**
  * Test-only module value types for the constraint tests of plan 17-76: value types whose fields carry constraint
@@ -503,24 +495,12 @@ final class ConstraintFixtures {
 
     /** Prepares {@code plugin}'s converter registry with the two module converters above, as module discovery would. */
     static void prepareModuleConverters(UltiToolsPlugin plugin) {
-        try (MockedStatic<PackageScanUtils> scanner = mockStatic(PackageScanUtils.class)) {
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(any(), anyString(), any()))
-                    .thenAnswer(call -> {
-                        Class<? extends Annotation> annotation = call.getArgument(0);
-                        return annotation == ConfigConverterFor.class
-                                ? new java.util.LinkedHashSet<Class<?>>(java.util.Arrays.asList(ItemConverter.class,
-                                        RecipeConverter.class, PlainConverter.class, OwnerLinkConverter.class,
-                                        TransientLinkConverter.class, OptionalConverter.class,
-                                        AtomicReferenceConverter.class, MultimapConverter.class,
-                                        ManyHoldersConverter.class, TreeConverter.class, ChainConverter.class,
-                                        DrawingConverter.class, TaggedConverter.class, PrizeConverter.class,
-                                        AuraConverter.class, ItemRackConverter.class, PlainRackConverter.class,
-                                        NumberConverter.class, CharSequenceConverter.class, SerializableConverter.class,
-                                        ComparableConverter.class))
-                                : Collections.emptySet();
-                    });
-            ConverterRegistry.prepareModule(plugin, new String[]{"fixture.constraints"},
-                    ConstraintFixtures.class.getClassLoader());
-        }
+        ConverterDiscoveryStubs.prepareConverters(plugin, "fixture.constraints", ItemConverter.class,
+                RecipeConverter.class, PlainConverter.class, OwnerLinkConverter.class, TransientLinkConverter.class,
+                OptionalConverter.class, AtomicReferenceConverter.class, MultimapConverter.class,
+                ManyHoldersConverter.class, TreeConverter.class, ChainConverter.class, DrawingConverter.class,
+                TaggedConverter.class, PrizeConverter.class, AuraConverter.class, ItemRackConverter.class,
+                PlainRackConverter.class, NumberConverter.class, CharSequenceConverter.class,
+                SerializableConverter.class, ComparableConverter.class);
     }
 }

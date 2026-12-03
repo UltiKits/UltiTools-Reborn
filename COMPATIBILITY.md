@@ -1031,6 +1031,11 @@ publish a catalogue cannot replace an external catalogue either.
   internally. Module configuration paths, lifecycle and existing public signatures are unchanged;
   new `@ApiStatus.Internal` members are framework-only. This does not add typed configuration to
   external plugin connections or expose their files to the panel.
+- A module discovers `@ConfigEntity` and `@ConfigConverterFor` classes only in its own JAR or
+  compiled class directory, even when other modules share its scan packages and class loader.
+  JARs do not need package directory entries. If you relied on discovery from a sibling JAR,
+  include those classes in the module's own JAR. Existing files are not deleted or migrated.
+  `PackageScanUtils` remains available but is deprecated; framework discovery uses `PluginCodeSource`.
 
 ### Module and external plugin loading
 

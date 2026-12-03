@@ -17,7 +17,10 @@ import com.google.common.reflect.ClassPath;
  * @author wisdomme
  * @since 6.0.0
  * @see com.google.common.reflect.ClassPath
+ * @deprecated For plugin-local discovery, enumerate candidates with
+ *             {@link com.ultikits.ultitools.context.PluginCodeSource} instead of scanning a class loader.
  */
+@Deprecated(since = "7.2.0")
 public class PackageScanUtils {
     /**
      * Scan for classes annotated with a specific annotation in a given package.

@@ -1,18 +1,13 @@
 package com.ultikits.ultitools.abstracts;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
 
 import java.io.IOException;
-import java.lang.annotation.Annotation;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.annotations.ConfigEntry;
@@ -31,8 +25,7 @@ import com.ultikits.ultitools.config.convert.ConfigConverter;
 import com.ultikits.ultitools.config.convert.ConfigConverterFor;
 import com.ultikits.ultitools.config.convert.ConversionContext;
 import com.ultikits.ultitools.config.convert.ConversionException;
-import com.ultikits.ultitools.config.convert.ConverterRegistry;
-import com.ultikits.ultitools.utils.PackageScanUtils;
+import com.ultikits.ultitools.config.convert.ConverterDiscoveryStubs;
 
 /**
  * #590: when a converter rejects a value, the operator's skip warning carries the converter's
@@ -99,15 +92,7 @@ class ConfigConversionReasonWarningTest {
         Path file = tempDir.resolve(PATH);
         Files.createDirectories(file.getParent());
         Files.write(file, completeYaml.getBytes(StandardCharsets.UTF_8));
-        try (MockedStatic<PackageScanUtils> scanner = mockStatic(PackageScanUtils.class)) {
-            scanner.when(() -> PackageScanUtils.scanAnnotatedClasses(any(), anyString(), any()))
-                    .thenAnswer(call -> {
-                        Class<? extends Annotation> annotation = call.getArgument(0);
-                        return annotation == ConfigConverterFor.class
-                                ? Collections.singleton(LabelConverter.class) : Collections.emptySet();
-                    });
-            ConverterRegistry.prepareModule(plugin, new String[]{"fixture.reason"}, getClass().getClassLoader());
-        }
+        ConverterDiscoveryStubs.prepareConverters(plugin, "fixture.reason", LabelConverter.class);
         try (ConfigWarningCapture warnings = ConfigWarningCapture.install()) {
             loaded = new Values(PATH);
             loaded.init(plugin);
