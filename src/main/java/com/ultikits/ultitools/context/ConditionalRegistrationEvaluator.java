@@ -222,7 +222,9 @@ public final class ConditionalRegistrationEvaluator {
         return reportDriftForOwner(UltiToolsPlugin.configOwner(plugin), plugin::getContext);
     }
 
-    private static List<String> reportDriftForOwner(ConfigOwner owner, Supplier<SimpleContainer> container) {
+    /** Reports startup registration decisions that now disagree with this owner's files. */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public static List<String> reportDriftForOwner(ConfigOwner owner, Supplier<SimpleContainer> container) {
         Map<Class<?>, Boolean> snapshot;
         synchronized (RECORD_LOCK) {
             Map<Class<?>, Boolean> recorded = STARTUP_DECISIONS.get(owner.key());

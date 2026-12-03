@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -23,9 +24,13 @@ import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
+import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.command.engine.CommandTestSupport;
+import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
@@ -33,8 +38,10 @@ import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.interfaces.ConfigChangeListener;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.testutil.LoggedLines;
+import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -54,13 +61,16 @@ import java.util.jar.JarOutputStream;
 import java.util.logging.Filter;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
+import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -68,6 +78,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.objenesis.ObjenesisStd;
 
+@ExtendWith(FrameworkMessagesExtension.class)
 class ExternalTypedConfigTest {
     private static final String NAME = "ExternalConfigProbe";
     private static final String MAIN = ExternalConfigProbe.class.getName();
@@ -77,6 +88,7 @@ class ExternalTypedConfigTest {
     private final SimpleContainer parent = new SimpleContainer();
     private final CommandManager commands = mock(CommandManager.class);
     private final Logger frameworkLogger = mock(Logger.class);
+    private final CommandMessageTestSupport commandMessages = new CommandMessageTestSupport("en");
     private final TextEngine engine = new TextEngine(
             new ConfiguredLocaleResolver(() -> "auto", () -> "en", frameworkLogger), frameworkLogger);
     private MockedStatic<UltiTools> tools;
@@ -86,13 +98,15 @@ class ExternalTypedConfigTest {
     private Path folder;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws IOException {
         folder = temporary.resolve("plugins").resolve(NAME);
         parent.registerSingleton(TextEngine.class.getName(), engine);
+        parent.registerSingleton(Messages.class.getName(), commandMessages.messages());
         var dependencies = mock(DependenceManagers.class);
         when(dependencies.getContext()).thenReturn(parent);
         var framework = mock(UltiTools.class);
         when(framework.getPluginManager()).thenReturn(manager);
+        when(framework.reloadPluginsAndReport()).thenAnswer(call -> manager.reloadAllAndReport());
         when(framework.getDependenceManagers()).thenReturn(dependencies);
         when(framework.getCommandManager()).thenReturn(commands);
         when(framework.getListenerManager()).thenReturn(mock(ListenerManager.class));
@@ -106,6 +120,152 @@ class ExternalTypedConfigTest {
         bukkit.when(Bukkit::getLogger).thenReturn(Logger.getAnonymousLogger());
     }
 
+    @Test
+    void fullReloadUpdatesExternalConfigAndNotifiesListenerOnceAfterModules() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        var settings = settings(connectedAdapter());
+        var order = new ArrayList<String>();
+        settings.addChangeListener(changed -> order.add("external"));
+        seedReloadingModule(order);
+        writeSettings(folder, 8);
+
+        new UltiToolsCommands().reloadAll(mock(CommandSender.class));
+
+        assertThat(seconds(settings)).isEqualTo(8);
+        assertThat(order).containsExactly("module", "external");
+    }
+
+    @Test
+    void invalidExternalConfigIsNamedAndDoesNotStopOtherHosts() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        var invalid = settings(connectedAdapter());
+        var listener = mock(ConfigChangeListener.class);
+        invalid.addChangeListener(listener);
+        Path otherFolder = folder.resolveSibling("OtherConfigProbe");
+        var other = instantiateProbe("OtherConfigProbe", otherFolder);
+        UltiToolsAPI.connect(other);
+        var adapters = ArgumentCaptor.forClass(ExternalPluginAdapter.class);
+        verify(commands, times(2)).registerAllExternal(adapters.capture());
+        var valid = configs.getAllConfigEntitiesForOwner(
+                ConfigOwner.forExternal(adapters.getValue(), null, null)).get("settings.yml");
+        var order = new ArrayList<String>();
+        seedReloadingModule(order);
+        writeSettings(folder, 0);
+        writeSettings(otherFolder, 9);
+        var sender = mock(CommandSender.class);
+
+        new UltiToolsCommands().reloadAll(sender);
+
+        assertThat(replies(sender)).anySatisfy(line -> assertThat(line)
+                .contains("Failed to reload 1 of 2 external plugins", NAME));
+        assertThat(replies(sender)).contains("All 1 modules reloaded.");
+        assertThat(seconds(invalid)).isEqualTo(5);
+        assertThat(seconds(valid)).isEqualTo(9);
+        assertThat(order).containsExactly("module");
+        verify(listener, never()).onConfigReload(any());
+    }
+
+    @Test
+    void externalReloadApiMatchesNamedCommandAndRefusesWrongThreadOrDisconnectedPlugin() throws Exception {
+        loadProbe(List.of());
+        assertThatThrownBy(() -> UltiToolsAPI.reload(plugin)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not connected");
+        UltiToolsAPI.connect(plugin);
+        var settings = settings(connectedAdapter());
+        bukkit.when(Bukkit::getServer).thenReturn(mock(Server.class));
+        bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        writeSettings(folder, 7);
+
+        assertThat(UltiToolsAPI.reload(plugin).isPartial()).isFalse();
+        assertThat(seconds(settings)).isEqualTo(7);
+
+        writeSettings(folder, 8);
+        var sender = mock(CommandSender.class);
+        ReloadReport refused;
+        bukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+        try {
+            refused = UltiToolsAPI.reload(plugin);
+            new UltiToolsCommands().reloadPlugin(sender, NAME);
+        } finally {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        }
+        assertThat(refused.getPartialReasons()).hasSize(1).first().asString().contains("off the server thread");
+        assertThat(commandReplies(sender)).singleElement().asString().contains(refused.getPartialReasons().getFirst());
+        assertThat(seconds(settings)).isEqualTo(7);
+    }
+
+    @Test
+    void namedReloadIsCaseInsensitiveAndCompletionListsOnlyConnectedExternalPlugins() throws Exception {
+        loadProbe(List.of());
+        var command = new UltiToolsCommands();
+        var sender = mock(CommandSender.class);
+        when(sender.isOp()).thenReturn(true);
+        assertThat(completions(command, sender)).doesNotContain(NAME);
+        UltiToolsAPI.connect(plugin);
+        var settings = settings(connectedAdapter());
+        writeSettings(folder, 9);
+
+        command.reloadPlugin(sender, "externalconfigprobe");
+
+        assertAll(
+                () -> assertThat(seconds(settings)).isEqualTo(9),
+                () -> assertThat(commandReplies(sender)).singleElement().asString().contains(NAME, "reloaded"),
+                () -> assertThat(completions(command, sender)).contains(NAME));
+        UltiToolsAPI.disconnect(plugin);
+        assertThat(completions(command, sender)).doesNotContain(NAME);
+    }
+
+    @Test
+    void fullReloadRefreshesExternalMessageOverridesAndThenTheirConfigComments() throws Exception {
+        loadProbe(List.of());
+        UltiToolsAPI.connect(plugin);
+        Path settings = folder.resolve("settings.yml");
+        assertThat(Files.readString(settings)).contains("# Probe endpoint documentation");
+        Files.writeString(Files.createDirectories(folder.resolve("messages")).resolve("en.yml"),
+                "config:\n  endpoint: Operator override\n");
+
+        new UltiToolsCommands().reloadAll(mock(CommandSender.class));
+
+        assertThat(Files.readString(settings)).contains("# Operator override")
+                .doesNotContain("# Probe endpoint documentation");
+    }
+
+    private void seedReloadingModule(List<String> order) {
+        var module = mock(UltiToolsPlugin.class);
+        when(module.getPluginName()).thenReturn("ReloadingModule");
+        when(module.reloadWithReport()).thenAnswer(call -> {
+            order.add("module");
+            return new ReloadReport();
+        });
+        PluginListSeeding.add(manager, module);
+    }
+
+    private static void writeSettings(Path directory, int seconds) throws IOException {
+        Files.writeString(directory.resolve("settings.yml"), "seconds: " + seconds + "\n");
+    }
+
+    private static int seconds(AbstractConfigEntity entity) throws ReflectiveOperationException {
+        return entity.getClass().getField("seconds").getInt(entity);
+    }
+
+    private static List<String> replies(CommandSender sender) {
+        var messages = ArgumentCaptor.forClass(String.class);
+        verify(sender, atLeastOnce()).sendMessage(messages.capture());
+        return messages.getAllValues();
+    }
+
+    private static List<String> commandReplies(CommandSender sender) {
+        var messages = ArgumentCaptor.forClass(Component.class);
+        verify(sender, atLeastOnce()).sendMessage(messages.capture());
+        return messages.getAllValues().stream().map(CommandMessageTestSupport::plain).toList();
+    }
+
+    private static List<String> completions(UltiToolsCommands command, CommandSender sender) {
+        return CommandTestSupport.suggest(command, sender, null, "ul", new String[]{"reload", "External"});
+    }
+
     @AfterEach
     void tearDown() throws IOException {
         try (var activeTools = tools; var activeBukkit = bukkit; var activeEngine = engine; var activeLoader = loader) {
@@ -113,6 +273,7 @@ class ExternalTypedConfigTest {
                 UltiToolsAPI.disconnectAll();
             } finally {
                 parent.close();
+                commandMessages.close();
             }
         }
     }
@@ -286,10 +447,15 @@ class ExternalTypedConfigTest {
                 "defaults.yml", "name: packaged resource\n"));
         var foreignJar = jar("foreign", List.of(ForeignConfig.class, ForeignConverter.class), Map.of());
         loader = new ProbeLoader(pluginJar.toUri().toURL(), foreignJar.toUri().toURL());
-        plugin = new ObjenesisStd().newInstance(loader.loadClass(MAIN).asSubclass(JavaPlugin.class));
-        var description = new PluginDescriptionFile(NAME, "1.0.0", MAIN);
-        plugin.init(mock(Server.class), description, folder.toFile(), pluginJar.toFile(), loader,
+        plugin = instantiateProbe(NAME, folder);
+    }
+
+    private JavaPlugin instantiateProbe(String name, Path directory) throws ClassNotFoundException {
+        var instance = new ObjenesisStd().newInstance(loader.loadClass(MAIN).asSubclass(JavaPlugin.class));
+        var description = new PluginDescriptionFile(name, "1.0.0", MAIN);
+        instance.init(mock(Server.class), description, directory.toFile(), temporary.resolve("plugin.jar").toFile(), loader,
                 description, Logger.getAnonymousLogger());
+        return instance;
     }
 
     private Path jar(String name, List<Class<?>> classes, Map<String, String> resources) throws IOException {

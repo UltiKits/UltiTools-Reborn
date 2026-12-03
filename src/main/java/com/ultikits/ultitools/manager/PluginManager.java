@@ -84,6 +84,7 @@ import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.aop.TransactionInterceptor;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.commands.tabcomplete.MethodInvocationCompleter;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
@@ -151,10 +152,9 @@ public class PluginManager {
 
     /**
      * The lines {@code /ul reload} replies to the native console: the headlines of an unmodified
-     * reload summary, without the per-module details each module has already logged there (#665).
-     * When per-module details follow the headlines, the last headline
-     * introduces them with a colon; the console reply drops that trailing colon, because the
-     * details it introduced are not repeated beneath it (#824). Unknown lists carry no metadata
+     * reload summary, without each host's partial details already logged there (#665).
+     * The console reply drops the trailing colons that introduce those details (#824).
+     * Unknown lists carry no metadata
      * and are returned unchanged. Internal command-output metadata, not a module API.
      *
      * @param summary the list returned by {@link #reloadAllAndReport()}
@@ -168,9 +168,8 @@ public class PluginManager {
         }
         int headlines = ((ReloadSummary) summary).headlineCount;
         List<String> reply = new ArrayList<>(summary.subList(0, Math.min(headlines, summary.size())));
-        if (headlines < summary.size() && !reply.isEmpty()) {
-            int last = reply.size() - 1;
-            reply.set(last, withoutTrailingColon(reply.get(last)));
+        if (headlines < summary.size()) {
+            reply.replaceAll(PluginManager::withoutTrailingColon);
         }
         return reply;
     }
@@ -1444,80 +1443,119 @@ public class PluginManager {
         }
     }
 
-    /**
-     * Reload all plugins. This operation only reload plugin configuration.
-     * <p>
-     * Since 6.3.0 each module is reloaded in isolation (#509): a module whose reload throws is
-     * logged by its own {@code reloadSelf()}, the remaining modules are still reloaded, and the
-     * closing summary names every module that failed instead of an unconditional "all reloaded".
-     * See {@link #reloadAllAndReport()}.
-     */
+    /** Reloads configuration and message overrides. See {@link #reloadAllAndReport()}. */
     public void reload() {
         reloadAllAndReport();
     }
 
     /**
-     * Reloads every loaded module, each isolated from the others' failures, then logs the summary
-     * headlines and returns the complete summary (#509). Each partial module logs its own detail
-     * once; {@code /ul reload} also sends that detail to independent senders. The summary
-     * also lists every module whose reload hook reported parts that did not reload, with those
-     * parts (#529).
+     * Entry point for the module and external plugin APIs to run the same host reload sequence.
+     * The module hook is absent for external plugins.
+     */
+    @ApiStatus.Internal
+    public static ReloadReport reloadHost(ConfigOwner owner, Runnable reloadMessages,
+            @Nullable Consumer<ReloadReport> moduleHook) {
+        return HostReload.perform(owner, reloadMessages, moduleHook);
+    }
+
+    /** Returns the external plugins whose UltiTools connections have completed. */
+    @ApiStatus.Internal
+    public List<JavaPlugin> getConnectedExternalPlugins() {
+        return externalAssemblies().stream()
+                .map(assembly -> ((ExternalHost) assembly.host()).adapter())
+                .filter(ExternalPluginAdapter::isConnected)
+                .map(ExternalPluginAdapter::getJavaPlugin)
+                .sorted(java.util.Comparator.comparing(JavaPlugin::getName))
+                .toList();
+    }
+
+    /**
+     * Reloads loaded modules and then connected external plugins, each isolated from the
+     * others' failures. A partial reload logs its own details once; independent command
+     * senders also receive those details in the returned summary (#509, #529).
      * <p>
-     * A module whose reload throws has already logged a failure line naming itself and its cause;
-     * it is counted as failed and the next module is reloaded. The isolation is {@link #close()}'s:
-     * every {@code Exception} or {@code Error} one module throws is that module's failure, including
-     * a {@code StackOverflowError} from a recursive hook.
+     * As in {@link #close()}, an {@code Exception} or {@code Error} from one host is counted
+     * as that host's failure, not as a failure of the whole operation.
      *
-     * @return the complete localized summary, headlines first and partial module details after them
+     * @return the localized summary, with separate headlines and then any partial reload details
      * @since 6.3.0
      */
     @ApiStatus.Internal
     public List<String> reloadAllAndReport() {
         Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Reloading all plugins...");
-        List<UltiToolsPlugin> modules = new ArrayList<>(pluginList);
-        List<String> failed = new ArrayList<>();
-        List<String> partialLines = new ArrayList<>();
-        for (UltiToolsPlugin plugin : modules) {
-            try {
-                ReloadReport report = plugin.reloadWithReport();
-                if (report.isPartial()) {
-                    partialLines.add(FrameworkMessages.plain(RELOAD_PARTIAL,
-                            Arg.string("module", String.valueOf(plugin.getPluginName())),
-                            Arg.string("reasons", String.join("; ", report.getPartialReasons()))));
-                }
-            } catch (Exception | Error e) {
-                // reloadSelf() has already logged the failure line naming the module, with its
-                // stack trace; the summary below names it again for the operator. Same policy as
-                // close(): nothing one module throws stops the modules after it.
-                failed.add(plugin.getPluginName());
-            }
+        ReloadGroup modules = new ReloadGroup(false);
+        for (UltiToolsPlugin plugin : new ArrayList<>(pluginList)) {
+            modules.reload(plugin.getPluginName(), plugin::reloadWithReport);
+        }
+        ReloadGroup external = new ReloadGroup(true);
+        for (JavaPlugin plugin : getConnectedExternalPlugins()) {
+            external.reload(plugin.getName(), () -> UltiToolsAPI.reload(plugin));
         }
         ReloadSummary summary = new ReloadSummary();
-        if (!failed.isEmpty()) {
-            summary.add(FrameworkMessages.plain(RELOAD_SUMMARY_FAILED,
-                    Arg.number("failed", failed.size()), Arg.number("total", modules.size()),
-                    Arg.string("modules", String.join(", ", failed))));
-            if (!partialLines.isEmpty()) {
-                summary.add(FrameworkMessages.plain(RELOAD_SUMMARY_MIXED_PARTIAL, Arg.number("partial", partialLines.size())));
-            }
-        } else if (!partialLines.isEmpty()) {
-            summary.add(FrameworkMessages.plain(RELOAD_SUMMARY_PARTIAL,
-                    Arg.number("total", modules.size()), Arg.number("partial", partialLines.size())));
-        } else {
-            summary.add(FrameworkMessages.plain(RELOAD_SUMMARY_ALL, Arg.number("total", modules.size())));
+        modules.appendHeadlines(summary);
+        if (external.total > 0) {
+            external.appendHeadlines(summary);
         }
         summary.headlineCount = summary.size();
-        Level summaryLevel = failed.isEmpty() && partialLines.isEmpty() ? Level.INFO : Level.WARNING;
+        Level summaryLevel = modules.hasIssues() || external.hasIssues() ? Level.WARNING : Level.INFO;
         for (String line : summary) {
             Bukkit.getLogger().log(summaryLevel, "[UltiTools-API] " + line);
         }
         Bukkit.getLogger().log(
                 Level.WARNING,
-                "[UltiTools-API] This operation is only used for reloading plugin configuration. If (un)installing, please restart the server!"
+                "[UltiTools-API] Reload only refreshes configuration and messages. Restart the server to install or uninstall plugins."
         );
-        // Keep every detail for callers, without logging the module's partial summary again (#665).
-        summary.addAll(partialLines);
+        summary.addAll(modules.partialLines);
+        summary.addAll(external.partialLines);
         return summary;
+    }
+
+    private static final class ReloadGroup {
+        private final boolean external;
+        private final List<String> failed = new ArrayList<>();
+        private final List<String> partialLines = new ArrayList<>();
+        private int total;
+
+        private ReloadGroup(boolean external) {
+            this.external = external;
+        }
+
+        private void reload(String name, Supplier<ReloadReport> action) {
+            total++;
+            try {
+                ReloadReport report = action.get();
+                if (report.isPartial()) {
+                    partialLines.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_PARTIAL : RELOAD_PARTIAL,
+                            Arg.string(external ? "plugin" : "module", String.valueOf(name)),
+                            Arg.string("reasons", String.join("; ", report.getPartialReasons()))));
+                }
+            } catch (Exception | Error failure) {
+                failed.add(name);
+            }
+        }
+
+        private boolean hasIssues() {
+            return !failed.isEmpty() || !partialLines.isEmpty();
+        }
+
+        private void appendHeadlines(List<String> summary) {
+            Arg count = Arg.number("total", total);
+            Arg partial = Arg.number("partial", partialLines.size());
+            if (!failed.isEmpty()) {
+                summary.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_SUMMARY_FAILED : RELOAD_SUMMARY_FAILED,
+                        Arg.number("failed", failed.size()), count,
+                        Arg.string(external ? "plugins" : "modules", String.join(", ", failed))));
+                if (!partialLines.isEmpty()) {
+                    summary.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_SUMMARY_MIXED_PARTIAL
+                            : RELOAD_SUMMARY_MIXED_PARTIAL, partial));
+                }
+            } else if (!partialLines.isEmpty()) {
+                summary.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_SUMMARY_PARTIAL : RELOAD_SUMMARY_PARTIAL,
+                        count, partial));
+            } else {
+                summary.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_SUMMARY_ALL : RELOAD_SUMMARY_ALL, count));
+            }
+        }
     }
 
     /**

@@ -3,17 +3,20 @@ package com.ultikits.ultitools.commands;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.manager.ManagerKeys;
 import com.ultikits.ultitools.text.Arg;
 
@@ -37,7 +40,7 @@ import com.ultikits.ultitools.manager.PluginManager;
 @CmdTarget(CmdTarget.CmdTargetType.BOTH)
 public class UltiToolsCommands extends BaseCommandExecutor {
     /**
-     * Reloads the framework and every module. {@code /ul reload} is handled by {@link
+     * Reloads the framework, modules and connected external plugins. {@code /ul reload} is handled by {@link
      * #reloadAll(CommandSender)} since 6.3.0, which also replies the reload summary to the sender
      * (#509); this method is kept, unchanged, for any code that calls it directly.
      */
@@ -52,7 +55,7 @@ public class UltiToolsCommands extends BaseCommandExecutor {
     }
 
     /**
-     * {@code /ul reload}: reloads the framework and every module, each isolated from the others'
+     * {@code /ul reload}: reloads the framework and both kinds of plugin, each isolated from the others'
      * failures, and replies the summary to the sender -- which modules failed, if any (#509).
      *
      * @param sender the command sender
@@ -75,39 +78,45 @@ public class UltiToolsCommands extends BaseCommandExecutor {
     }
 
     @CmdMapping(format = "reload <name>")
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // a module's reload failure becomes the reply -- #509
     public void reloadPlugin(@CmdSender CommandSender sender,
                              @CmdParam(value = "name", suggest = "suggestModuleNames") String name) {
-        List<UltiToolsPlugin> pluginList = UltiTools.getInstance().getPluginManager().getPluginList();
-        for (UltiToolsPlugin plugin : pluginList) {
+        PluginManager manager = UltiTools.getInstance().getPluginManager();
+        for (UltiToolsPlugin plugin : manager.getPluginList()) {
             if (plugin.getPluginName().equalsIgnoreCase(name)) {
-                // #509: a module whose reload threw has logged the failure with its stack trace;
-                // the sender, who may have no console, is told the module failed to reload and why,
-                // rather than the generic command-error line. Anything the module throws counts,
-                // an Error or an undeclared checked exception included, as in PluginManager#close().
-                ReloadReport report;
-                try {
-                    report = plugin.reloadWithReport();
-                } catch (Exception | Error e) {
-                    CommandRuntime.messages().send(sender, UL_RELOAD_FAILED,
-                            Arg.string("module", String.valueOf(plugin.getPluginName())),
-                            Arg.string("error", String.valueOf(describeFailure(e))));
-                    return;
-                }
-                // #529: a reload the module reported as partial is not answered with success.
-                if (report.isPartial()) {
-                    if (!isNativeConsole(sender)) {
-                        CommandRuntime.messages().send(sender, ManagerKeys.RELOAD_PARTIAL,
-                                Arg.string("module", String.valueOf(plugin.getPluginName())),
-                                Arg.string("reasons", String.join("; ", report.getPartialReasons())));
-                    }
-                    return;
-                }
-                CommandRuntime.messages().send(sender, UL_RELOAD_DONE, Arg.string("module", String.valueOf(name)));
+                reloadNamed(sender, name, plugin.getPluginName(), plugin::reloadWithReport, false);
+                return;
+            }
+        }
+        for (JavaPlugin plugin : manager.getConnectedExternalPlugins()) {
+            if (plugin.getName().equalsIgnoreCase(name)) {
+                reloadNamed(sender, plugin.getName(), plugin.getName(), () -> UltiToolsAPI.reload(plugin), true);
                 return;
             }
         }
         CommandRuntime.messages().send(sender, UL_RELOAD_NOT_FOUND, Arg.string("module", String.valueOf(name)));
+    }
+
+    private static void reloadNamed(CommandSender sender, String displayName, String canonicalName,
+            Supplier<ReloadReport> action, boolean external) {
+        String label = external ? "plugin" : "module";
+        Arg target = Arg.string(label, canonicalName);
+        ReloadReport report;
+        try {
+            report = action.get();
+        } catch (Exception | Error failure) {
+            CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_FAILED : UL_RELOAD_FAILED,
+                    target, Arg.string("error", describeFailure(failure)));
+            return;
+        }
+        if (report.isPartial()) {
+            if (!isNativeConsole(sender)) {
+                CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_PARTIAL : ManagerKeys.RELOAD_PARTIAL,
+                        target, Arg.string("reasons", String.join("; ", report.getPartialReasons())));
+            }
+            return;
+        }
+        CommandRuntime.messages().send(sender, external ? UL_RELOAD_EXTERNAL_DONE : UL_RELOAD_DONE,
+                Arg.string(label, displayName));
     }
 
     /** Only a console sender can be the native console; ordinary feedback needs no server lookup. */
@@ -128,8 +137,12 @@ public class UltiToolsCommands extends BaseCommandExecutor {
 
     public List<String> suggestModuleNames() {
         List<String> names = new ArrayList<>();
-        for (UltiToolsPlugin plugin : UltiTools.getInstance().getPluginManager().getPluginList()) {
+        PluginManager manager = UltiTools.getInstance().getPluginManager();
+        for (UltiToolsPlugin plugin : manager.getPluginList()) {
             names.add(plugin.getPluginName());
+        }
+        for (JavaPlugin plugin : manager.getConnectedExternalPlugins()) {
+            names.add(plugin.getName());
         }
         return names;
     }

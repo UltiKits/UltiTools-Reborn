@@ -293,12 +293,12 @@ class FrameworkCatalogueParityTest {
 
     @ParameterizedTest(name = "{0}: {1}")
     @MethodSource("translations")
-    void everyNewKey_preservesLegacyTextAndColours(Locale locale, Row row) throws IOException {
+    void everyMigratedKey_preservesTextAndColoursExceptDocumentedChanges(Locale locale, Row row) throws IOException {
         JsonObject legacy = LegacyTextBaseline.read(locale);
         String template = row.legacyKey() == null ? row.hardCodedEnglish()
                 : legacy.has(row.legacyKey()) ? legacy.get(row.legacyKey()).getAsString() : row.legacyKey();
         Object[] samples = row.args().stream().map(FrameworkCatalogueParityTest::sample).toArray();
-        String expected = row.colourPrefix() + String.format(Locale.ROOT, occurrenceOnly(row.key(), locale, template), samples);
+        String expected = row.colourPrefix() + String.format(Locale.ROOT, expectedTemplate(row.key(), locale, template), samples);
         if (row.key().equals(UltiToolsKeys.STARTUP_SERVER_UUID_FAILED)
                 || row.key().equals(DataKeys.DATA_MYSQL_CONNECTION_FAILED)) {
             expected += samples[samples.length - 1];
@@ -327,9 +327,18 @@ class FrameworkCatalogueParityTest {
         }
     }
 
-    // These occurrences still use the legacy wording; Diagnostic now owns their repair advice.
-    private static String occurrenceOnly(MessageKey key, Locale locale, String template) {
+    /** Adapts the frozen baseline only for intentional changes after migration. */
+    private static String expectedTemplate(MessageKey key, Locale locale, String template) {
         boolean chinese = Locale.CHINESE.getLanguage().equals(locale.getLanguage());
+        if (key.equals(CoreCommandKeys.UL_RELOAD_NOT_FOUND)) {
+            return chinese ? "§c%s 不是已加载的 UltiTools 模块或已连接的外部插件，请使用 /ul list 查看已加载的模块"
+                    : "§c%s is not a loaded UltiTools module or a connected external plugin. Use /ul list to see loaded modules";
+        }
+        if (key.equals(CoreCommandKeys.UL_HELP)) {
+            return chinese
+                    ? "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload <名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n================"
+                    : "=== UltiTools Commands ===\n/ul reload Reload all modules and connected external plugins\n/ul reload <name> Reload a module or connected external plugin\n/ul list Check loaded module list\n================";
+        }
         if (key.equals(ManagerKeys.MODULE_DUPLICATE_MAIN_CLASS)) {
             return chinese ? template.substring(0, template.indexOf("；请只保留")) + "。"
                     : template.substring(0, template.indexOf(" Keep only"));

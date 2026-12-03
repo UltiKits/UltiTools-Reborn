@@ -43,7 +43,7 @@ module:
   bootstrap:
     failed: "模块 '<module>' 在本次启动的引导阶段失败，未加载；原因见前面的引导错误。"
 reload:
-  framework_overrides_failed: "无法重读框架消息覆盖文件，将保留已加载的消息并继续重载模块：<reason>"
+  framework_overrides_failed: "无法重读框架消息覆盖文件，将保留已加载的消息并继续重载：<reason>"
   partial: "模块 <module> 只重载了一部分；未重载：<reasons>"
   module_done: "模块 '<module>' 已重载。"
   module_failed: "模块 '<module>' 重载失败：<error>"
@@ -53,6 +53,15 @@ reload:
     mixed_partial: "其余模块中有 <partial:'0'> 个只重载了一部分："
     partial: "已重载 <total:'0'> 个模块，其中 <partial:'0'> 个只重载了一部分："
     all: "已重载全部 <total:'0'> 个模块。"
+  external:
+    done: "外部插件 '<plugin>' 已重载。"
+    failed: "外部插件 '<plugin>' 重载失败：<error>"
+    partial: "外部插件 <plugin> 只重载了一部分；未重载：<reasons>"
+    summary:
+      failed: "重载失败 <failed:'0'> 个（共 <total:'0'> 个外部插件）：<plugins>。每个失败的详情见控制台。"
+      mixed_partial: "其余外部插件中有 <partial:'0'> 个只重载了一部分："
+      partial: "已重载 <total:'0'> 个外部插件，其中 <partial:'0'> 个只重载了一部分："
+      all: "已重载全部 <total:'0'> 个外部插件。"
 config:
   binding:
     timer_rule: "绑定的 @Scheduled 周期或延迟必须是 1 到 <max:'0'> 范围内的整数秒（0 不表示关闭）"
@@ -145,8 +154,10 @@ ul:
   reload:
     failed: "<red>模块 <module> 重载失败：<error>。详情见控制台。"
     done: "<green>模块 <module> 已重载"
-    not_found: "<red>模块 <module> 不是已加载的UltiTools模块，请使用 /ul list 查看已加载的模块"
-  help: "=== UltiTools 命令列表 ===\n/ul reload 重载插件模块\n/ul reload \\<模块名> 重载指定模块\n/ul list 查看已加载的模块列表\n================"
+    not_found: "<red><module> 不是已加载的 UltiTools 模块或已连接的外部插件，请使用 /ul list 查看已加载的模块"
+    external_failed: "<red>外部插件 <plugin> 重载失败：<error>。详情见控制台。"
+    external_done: "<green>外部插件 <plugin> 已重载"
+  help: "=== UltiTools 命令列表 ===\n/ul reload 重载全部模块和已连接的外部插件\n/ul reload \\<名称> 重载指定模块或已连接的外部插件\n/ul list 查看已加载的模块列表\n================"
 ulticloud:
   logout:
     unlinking: "<aqua>正在解除此服务器与 UltiCloud 的绑定……"

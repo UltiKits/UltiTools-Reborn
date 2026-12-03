@@ -9,6 +9,9 @@ public final class CoreCommandKeys {
     public static final MessageKey UL_RELOAD_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.reload.failed");
     public static final MessageKey UL_RELOAD_DONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.reload.done");
     public static final MessageKey UL_RELOAD_NOT_FOUND = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.reload.not_found");
+    static final MessageKey UL_RELOAD_EXTERNAL_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.reload.external_failed");
+    static final MessageKey UL_RELOAD_EXTERNAL_DONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.reload.external_done");
+    static final MessageKey UL_RELOAD_EXTERNAL_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.external.partial");
     public static final MessageKey UL_HELP = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ul.help");
     public static final MessageKey ULTICLOUD_LOGOUT_UNLINKING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.unlinking");
     public static final MessageKey ULTICLOUD_LOGOUT_REVOKED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.revoked");
