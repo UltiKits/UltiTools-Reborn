@@ -1056,6 +1056,10 @@ publish a catalogue cannot replace an external catalogue either.
   and continues without logging a successful disconnect. An explicit `UltiToolsAPI.disconnect`
   still throws the first failure, and `disconnectAll` still attempts all connections before
   rethrowing its first failure. Successful disconnects still log as before.
+- Unloading a superseded module now uses the same `Failed to unregister plugin` warning instead
+  of `threw while unloading`. It identifies both versions and any failed cleanup steps. If the
+  old module's unload hook or container close fails, a separate INFO says that the new version
+  continues to load.
 - Unloading a module clears its data scope and clears the conventional static `instance` field
   if it still points to that module. A `getInstance()` accessor that returns this field now returns
   `null` after unload. A same-name replacement keeps its own instance and data scope.

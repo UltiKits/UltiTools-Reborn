@@ -229,6 +229,8 @@ class PluginManagerHostAssemblyTest {
             Bukkit.getPluginManager().callEvent(new PluginDisableEvent(plugin));
             assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
             assertNamedTeardownWarning(logger, plugin.getName(), failure, "unregister listeners");
+            assertThat(LoggedLines.at(logger, INFO))
+                    .doesNotContain("[UltiTools-API] External plugin disconnected: " + plugin.getName());
             manager.close();
         }
 

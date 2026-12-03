@@ -2526,26 +2526,26 @@ public class PluginManager {
                                     + " configuration changes dropped (incoming copy already read its files): "
                                     + String.join(", ", dropped)).render());
                 }
-                // #528: the outgoing copy's cleanup is isolated from the incoming registration.
-                // unregister() has closed the old copy's container and delisted it whether or not
-                // its hook threw, and has released its configuration entities -- the configuration
-                // layer's #507 release, run by unregister() itself -- so a failure here is the old
-                // copy's, is reported against it, and the new copy goes on loading -- close()'s
-                // policy, Errors included.
                 // #506: the incoming copy shares the old name only if its plugin.yml says so; a
                 // renamed successor cannot own registrations filed under the old name (Codex review
                 // of #564, round 6). The incoming copy is not listed yet, so it is compared here.
                 boolean nameStillInUse = Objects.equals(existing.getPluginName(), plugin.getPluginName())
                         || isNameInUseByAnotherLoadedCopy(existing);
+                String incomingVersion = plugin.getVersion();
+                String logName = String.format("%s version %s, superseded by version %s",
+                        existing.getPluginName(), existing.getVersion(), incomingVersion);
+                Throwable failure;
                 try {
-                    detachModule(existing, nameStillInUse, false, String.format("%s version %s, superseded by version %s",
-                            existing.getPluginName(), existing.getVersion(), plugin.getVersion()));
-                } catch (Exception | Error e) {
-                    Bukkit.getLogger().log(Level.WARNING, String.format(
-                            "[UltiTools-API] Version %s of %s, superseded by version %s, threw while unloading: %s. "
-                                    + "It has been unloaded and delisted; version %s continues to load.",
-                            existing.getVersion(), existing.getPluginName(), plugin.getVersion(),
-                            rootCauseMessage(e), plugin.getVersion()), e);
+                    failure = detachModule(existing, nameStillInUse, false, logName);
+                } catch (Exception | Error unexpectedFailure) {
+                    // #528: recorded steps report their own failures; isolate exceptions outside
+                    // those steps too, such as retrieving the container for an untracked copy.
+                    logPluginUnregistrationFailure(logName, unexpectedFailure);
+                    failure = unexpectedFailure;
+                }
+                if (failure != null) {
+                    Bukkit.getLogger().log(Level.INFO, String.format("[UltiTools-API] Version %s of %s continues to load.",
+                            incomingVersion, plugin.getPluginName()));
                 }
             }
         }
