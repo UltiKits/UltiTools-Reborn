@@ -881,7 +881,7 @@ public class SimpleContainer {
     }
 
     private void closeBeans() {
-        LOGGER.info("Closing container...");
+        LOGGER.fine("Closing container...");
         
         // Invoke @PreDestroy methods once on each distinct singleton instance (C50)
         for (Object bean : distinctManagedSingletonInstances()) {

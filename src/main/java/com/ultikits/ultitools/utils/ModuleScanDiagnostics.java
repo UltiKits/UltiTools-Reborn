@@ -12,19 +12,18 @@ import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
- * Turns a silently-skipped class from a module's startup scan into a single, named, loud line an
+ * Turns a silently-skipped class from a module or external plugin startup scan into a single, named, loud line an
  * operator actually reads (D-19).
  * <p>
  * {@code ComponentScanner} and {@code PluginManager} both catch {@code ClassNotFoundException |
  * LinkageError} per class during a module's scan and skip-and-continue — the module still loads,
  * every other command still registers, and the one stale command silently does not exist. This
  * class does not change that shape; it only makes it loud. Its API is deliberately small: {@link
- * #recordSkippedClass(String, String, Throwable)} accumulates one skipped class for the module
- * currently being scanned, and {@link #emitSummary(String)} — called once, after that module's
+ * #recordSkippedClass(String, String, Throwable)} accumulates one skipped class for the owner
+ * currently being scanned, and {@link #emitSummary(String)} — called once, after that owner's
  * scan loop finishes — turns the accumulated list into exactly ONE {@link Level#SEVERE} record
- * naming the module, every skipped class, and pointing at {@code COMPATIBILITY.md}. A module that
- * skips nothing never calls the emitter at all, so a healthy startup produces no output from this
- * class whatsoever.
+ * naming the owner and every skipped class, with a migration guide link for framework mismatches.
+ * A scan that skips nothing produces no output from this class.
  * <p>
  * <b>Never routes through the root logger.</b> {@link #DIAGNOSTICS_LOGGER} disables parent
  * handlers, exactly as {@code RemoteActionLog} does and for the same measured reason:
@@ -71,59 +70,62 @@ public final class ModuleScanDiagnostics {
 
     /** The pointer to the compatibility record that follows {@link #OLDER_API_CAUSE} in both places. */
     public static final String COMPATIBILITY_POINTER =
-            "see https://github.com/UltiKits/UltiTools-Reborn/blob/main/COMPATIBILITY.md for the list of APIs removed or changed in this release";
+            "see https://github.com/UltiKits/UltiTools-Reborn/blob/main/COMPATIBILITY.md"
+                    + "#compatibility-and-versioning-policy for the 7.0 migration guide";
 
-    /** One accumulator entry per module currently being scanned; cleared as each is emitted. */
-    private static final Map<String, List<String>> SKIPPED_CLASSES_BY_MODULE = new ConcurrentHashMap<>();
+    /** One accumulator entry per scan; cleared as each is emitted. */
+    private static final Map<String, List<String>> SKIPPED_CLASSES_BY_SCAN = new ConcurrentHashMap<>();
 
     private ModuleScanDiagnostics() {
     }
 
     /**
-     * Records one class that failed to load or initialize during {@code moduleName}'s scan, and immediately logs
+     * Records one class that failed to load or initialize during the owner's scan, and immediately logs
      * the per-class detail at {@link Level#FINE} with {@code cause} attached — matching the shape
      * the GEN-07 audit evaluator (D-14) also uses, so the two diagnostics read as one pattern.
      * <p>
-     * A {@code null} or blank {@code moduleName} or {@code className} is ignored entirely — neither
+     * A {@code null} or blank {@code scanKey} or {@code className} is ignored entirely — neither
      * the accumulator nor the FINE detail record it — rather than producing a summary entry reading
      * the literal text {@code "null"}.
      *
-     * @param moduleName the module (or, from {@code ComponentScanner}, the base package) whose scan
-     *                    is in progress
+     * @param scanKey the module name or base package; external entity scans prefix the plugin name
+     *                or JAR basename with NUL to keep a separate accumulator without altering the log label
      * @param className   the class that failed to load or initialize
      * @param cause       the exception the scan caught; may be {@code null}
      */
-    public static void recordSkippedClass(String moduleName, String className, Throwable cause) {
-        if (isBlank(moduleName) || isBlank(className)) {
+    public static void recordSkippedClass(String scanKey, String className, Throwable cause) {
+        if (isBlank(scanKey) || isBlank(className)) {
             return;
         }
-        SKIPPED_CLASSES_BY_MODULE
-                .computeIfAbsent(moduleName, key -> new CopyOnWriteArrayList<>())
+        SKIPPED_CLASSES_BY_SCAN
+                .computeIfAbsent(scanKey, key -> new CopyOnWriteArrayList<>())
                 .add(describeFailure(className, cause));
         DIAGNOSTICS_LOGGER.log(Level.FINE,
-                "Module '" + moduleName + "' could not load or initialize scanned class '" + className + "'", cause);
+                scanOwnerLabel(scanKey) + " could not load or initialize scanned class '" + className + "'", cause);
     }
 
     /**
-     * Emits ONE {@link Level#SEVERE} summary for {@code moduleName} if, and only if, at least one
-     * class was recorded for it since the last call — then resets the accumulator for that module,
-     * so a subsequent, cleanly-skip-free re-scan of the same module never repeats it. A module with
-     * nothing recorded is a silent no-op: the emitter is never invoked at all.
+     * Emits ONE {@link Level#SEVERE} summary for the scan only if at least one class was recorded
+     * since the last call, then resets the accumulator so a subsequent clean scan never repeats it.
      *
-     * @param moduleName the module whose scan just finished
+     * @param scanKey the key passed to {@link #recordSkippedClass(String, String, Throwable)}
      */
-    public static void emitSummary(String moduleName) {
-        if (isBlank(moduleName)) {
+    public static void emitSummary(String scanKey) {
+        if (isBlank(scanKey)) {
             return;
         }
-        List<String> skipped = SKIPPED_CLASSES_BY_MODULE.remove(moduleName);
+        List<String> skipped = SKIPPED_CLASSES_BY_SCAN.remove(scanKey);
         if (skipped == null || skipped.isEmpty()) {
             return;
         }
-        String message = "Module '" + moduleName + "' skipped " + skipped.size()
+        String message = scanOwnerLabel(scanKey) + " skipped " + skipped.size()
                 + " class(es) that failed to load or initialize during startup and continued loading without "
                 + "them: " + String.join(", ", skipped) + ".";
         DIAGNOSTICS_LOGGER.log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED, message).render());
+    }
+
+    private static String scanOwnerLabel(String scanKey) {
+        return scanKey.charAt(0) == '\0' ? "Plugin '" + scanKey.substring(1) + "'" : "Module '" + scanKey + "'";
     }
 
     private static String describeFailure(String className, Throwable cause) {

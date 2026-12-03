@@ -2,11 +2,12 @@ greeting:
   text: '<green><greeting>, <recipient>!</green>'
   help: 'Usage: /ultidemo greet <recipient>'
 notice:
+  help: 'Usage: /dnotice'
   title: '<title>'
   body: '<body>'
 purchase:
   unavailable: 'Economy unavailable.'
-  bought: '<gold>Enjoy your premium greeting!</gold>'
+  bought: '<gold>Charged 10 economy units.</gold>'
   declined: 'Purchase declined.'
 config:
   seconds: 'Seconds between reminders'

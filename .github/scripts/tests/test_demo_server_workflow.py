@@ -126,7 +126,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
         readme = ' '.join((WORKFLOWS.parents[1] / 'examples/demo-module/README.md').read_text().lower().split())
         for text in ('in-process and real-server tests', 'even when the tests pass', '`target`',
                      'not masked', 'external plugin', 'before shutdown', 'later errors are not checked',
-                     'does not exercise storage or the scheduled task'):
+                     'does not exercise storage or either scheduled task'):
             self.assertIn(text, readme)
         self.assertNotIn('uuid', readme)
 

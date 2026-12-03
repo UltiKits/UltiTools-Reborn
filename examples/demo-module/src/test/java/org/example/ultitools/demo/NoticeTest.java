@@ -42,6 +42,8 @@ class NoticeTest {
               # How many times to send the notice (1 to 5)
               repeat: 1
             """;
+    private static final String UPDATED_NOTICE = FRESH.replace("Server notice", "Today's notice")
+            .replace("Be kind.", "Hello!");
 
     @Autowired
     private DemoModule module;
@@ -108,7 +110,16 @@ class NoticeTest {
     }
 
     @Test
-    void readsLiveNoticeForConsoleAndPlayerAndKeepsItOnRefusal(ServerMock server) throws IOException {
+    void showsUsageInsteadOfTheNoticeForHelp(ServerMock server) {
+        var console = server.getConsoleSender();
+        drain(console);
+        assertThat(server.dispatchCommand(console, "dnotice help")).isTrue();
+        expect(console, "Usage: /dnotice");
+        assertThat(console.nextComponentMessage()).isNull();
+    }
+
+    @Test
+    void showsTheCurrentNoticeToConsoleAndPlayer(ServerMock server) throws IOException {
         var player = server.addPlayer("Avery");
         var console = server.getConsoleSender();
         drain(player);
@@ -118,11 +129,25 @@ class NoticeTest {
         expect(console, "Be kind.\n\nHave fun.");
         byte[] backup = Files.readAllBytes(file());
         try {
-            Files.writeString(file(), FRESH.replace("Server notice", "Today's notice").replace("Be kind.", "Hello!"));
+            Files.writeString(file(), UPDATED_NOTICE);
             module.reloadSelf();
             assertThat(server.dispatchCommand(player, "dnotice")).isTrue();
             expect(player, "Today's notice");
             expect(player, "Hello!\n\nHave fun.");
+        } finally {
+            Files.write(file(), backup);
+            module.reloadSelf();
+        }
+    }
+
+    @Test
+    void keepsTheLastLoadedNoticeAfterInvalidYaml(ServerMock server) throws IOException {
+        var console = server.getConsoleSender();
+        drain(console);
+        byte[] backup = Files.readAllBytes(file());
+        try {
+            Files.writeString(file(), UPDATED_NOTICE);
+            module.reloadSelf();
             Files.writeString(file(), "notice: [");
             assertThatThrownBy(module::reloadSelf).hasMessageContaining("invalid YAML");
             assertThat(server.dispatchCommand(console, "dnotice")).isTrue();
@@ -135,12 +160,22 @@ class NoticeTest {
     }
 
     @Test
-    void repeatIsRangeCheckedButInvalidSecondsKeepTheRunningBinding() throws IOException {
+    void rejectsRepeatOutsideTheDeclaredRange() throws IOException {
         byte[] backup = Files.readAllBytes(file());
         try {
             Files.writeString(file(), FRESH.replace("repeat: 1", "repeat: 0"));
             assertThatThrownBy(module::reloadSelf).isInstanceOf(ConfigurationException.class)
                     .hasMessageContaining("repeat").hasMessageContaining("[1.0, 5.0]");
+        } finally {
+            Files.write(file(), backup);
+            module.reloadSelf();
+        }
+    }
+
+    @Test
+    void invalidSecondsKeepTheRunningReminderInterval() throws IOException {
+        byte[] backup = Files.readAllBytes(file());
+        try {
             Files.writeString(file(), FRESH.replace("seconds: 300", "seconds: 0"));
             assertThat(module.reloadWithReport().getPartialReasons())
                     .anyMatch(reason -> reason.contains("reminder.seconds") && reason.contains("300s"));
@@ -174,13 +209,17 @@ class NoticeTest {
     }
 
     @Test
-    void refusesConsoleGreetingAndReportsUnavailablePurchase(ServerMock server) {
-        var player = server.addPlayer("Robin");
+    void refusesConsoleGreeting(ServerMock server) {
         var console = server.getConsoleSender();
         drain(console);
-        drain(player);
         assertThat(server.dispatchCommand(console, "ultidemo greet Casey")).isTrue();
         expect(console, "Unknown command");
+    }
+
+    @Test
+    void reportsPurchaseUnavailableWithoutAnEconomy(ServerMock server) {
+        var player = server.addPlayer("Robin");
+        drain(player);
         assertThat(server.dispatchCommand(player, "ultidemo buy")).isTrue();
         expect(player, "Economy unavailable.");
     }

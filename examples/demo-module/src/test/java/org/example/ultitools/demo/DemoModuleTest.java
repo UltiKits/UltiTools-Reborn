@@ -2,11 +2,15 @@ package org.example.ultitools.demo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+import java.util.Locale;
+
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.text.Messages;
 
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
@@ -17,6 +21,9 @@ class DemoModuleTest {
 
     @Autowired
     private GreetingService greetings;
+
+    @Autowired
+    private Messages messages;
 
     @Test
     void bindsTypedConfigFromTheModuleResource() {
@@ -38,6 +45,15 @@ class DemoModuleTest {
         assertThat(server.dispatchCommand(player, "ultidemo greet Casey")).isTrue();
         assertThat(player.nextComponentMessage()).isNotNull().satisfies(reply ->
                 assertThat(PlainTextComponentSerializer.plainText().serialize(reply)).isEqualTo("Welcome, Casey!"));
+    }
+
+    @Test
+    void rendersTheWithdrawalConfirmationInEnglishAndChinese() {
+        var key = messages.key("purchase.bought");
+        var plainText = PlainTextComponentSerializer.plainText();
+        assertThat(List.of(plainText.serialize(messages.render(key, Locale.ENGLISH)),
+                plainText.serialize(messages.render(key, Locale.CHINESE))))
+                .containsExactly("Charged 10 economy units.", "已扣款 10 单位。");
     }
 
     @Test
