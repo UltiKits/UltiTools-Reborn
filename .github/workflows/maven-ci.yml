@@ -90,6 +90,12 @@ jobs:
         path: target/site/jacoco/
         retention-days: 7
 
+    - name: Check combined line coverage
+      if: steps.changes.outputs.build == 'true'
+      run: |
+        test -s target/jacoco.exec
+        mvn -B jacoco:check@check
+
     - name: 📤 Upload Test Results
       if: always() && steps.changes.outputs.build == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

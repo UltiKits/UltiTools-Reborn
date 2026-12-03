@@ -315,10 +315,9 @@
                             <goal>report</goal>
                         </goals>
                     </execution>
-                    <!-- 覆盖率检查 (可选，暂时注释以避免构建失败) -->
-                    <!--
                     <execution>
                         <id>check</id>
+                        <phase>none</phase>
                         <goals>
                             <goal>check</goal>
                         </goals>
@@ -337,7 +336,6 @@
                             </rules>
                         </configuration>
                     </execution>
-                    -->
                 </executions>
                 <configuration>
                     <excludes>

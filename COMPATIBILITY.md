@@ -1026,6 +1026,15 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.2
 
+### Build verification
+
+- The framework CI build requires 70% JaCoCo line coverage. It checks the combined execution
+  data after the regular build (including packaged-artifact tests) and the isolated-tagged tests.
+  Local `mvn test` and `mvn verify` do not enforce that floor, including runs with `-Dtest=…`.
+  To apply the same check locally, run `mvn -B clean verify`, then
+  `mvn -B test -Dgroups=isolated -DexcludedGroups=`, then `mvn -B jacoco:check@check`, without
+  cleaning between steps.
+
 ### Scheduled task registration
 
 - For every scanned bean (module, external plugin, or framework-owned), `@Scheduled` methods are
