@@ -235,7 +235,12 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         coverage = step_named(test_job, "Check combined line coverage")
         self.assertEqual(coverage["if"], "steps.changes.outputs.build == 'true'")
         self.assertLess(steps.index(build), steps.index(isolated))
-        self.assertLess(steps.index(isolated), steps.index(coverage))
+        upload = step_named(test_job, "📤 Upload Coverage Report")
+        self.assertLess(steps.index(isolated), steps.index(upload))
+        for name in ("📤 Upload Coverage Report", "CJK Comment/Javadoc Scope Gate",
+                     "Verification instrument self-tests"):
+            with self.subTest(step=name):
+                self.assertLess(steps.index(step_named(test_job, name)), steps.index(coverage))
         self.assertEqual(coverage["run"].splitlines(), [
             "test -s target/jacoco.exec",
             "mvn -B jacoco:check@check",

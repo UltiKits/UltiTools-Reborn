@@ -69,8 +69,10 @@ All commands run from the repository root.
 - `pom.xml` sets `<excludedGroups>isolated</excludedGroups>`, so `@Tag("isolated")` tests are skipped by
   default. That property name is also Surefire's own user property, which is why passing it empty re-enables
   them.
-- JaCoCo runs automatically during `mvn test` → `target/site/jacoco/index.html`. **No coverage threshold is
-  enforced** — the `check` rule exists but is commented out.
+- JaCoCo runs automatically during `mvn test` → `target/site/jacoco/index.html`. Local `mvn test` and
+  `mvn verify` do not enforce a coverage floor. CI runs `mvn -B jacoco:check@check` on the combined
+  execution data and requires at least 70% line coverage. See [Build verification](COMPATIBILITY.md#build-verification)
+  in the 7.2 compatibility notes for how to run the same check locally.
 - `mvn package` does **not** run `ultitools-maven-plugin`: its POM declaration has no bound executions.
   To request a local server copy, invoke the goal explicitly:
   `mvn package ultitools:install -Dultitools.deploy.folder=/path/to/server/plugins`.
