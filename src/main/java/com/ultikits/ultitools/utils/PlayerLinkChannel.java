@@ -155,7 +155,6 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
     public CompletableFuture<CloudPlayerLinks.LinkCreation> create(UltiToolsPlugin requester, UUID playerUuid,
                                                                    String playerName, CloudPlayerLinks.GameAuth gameAuth,
                                                                    Set<CloudPlayerLinks.LinkProof> offeredProofs) {
-        Objects.requireNonNull(requester, "requester");
         return createLink(playerUuid, playerName, gameAuth, offeredProofs);
     }
 
@@ -163,20 +162,11 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
     public CompletableFuture<CloudPlayerLinks.LinkCreation> create(JavaPlugin requester, UUID playerUuid,
                                                                    String playerName, CloudPlayerLinks.GameAuth gameAuth,
                                                                    Set<CloudPlayerLinks.LinkProof> offeredProofs) {
-        Objects.requireNonNull(requester, "requester");
         return createLink(playerUuid, playerName, gameAuth, offeredProofs);
     }
 
     private CompletableFuture<CloudPlayerLinks.LinkCreation> createLink(UUID playerUuid, String playerName,
             CloudPlayerLinks.GameAuth gameAuth, Set<CloudPlayerLinks.LinkProof> offeredProofs) {
-        Objects.requireNonNull(playerUuid, "playerUuid");
-        Objects.requireNonNull(gameAuth, "gameAuth");
-        if (playerName == null || playerName.isEmpty()) {
-            throw new IllegalArgumentException("playerName must not be empty");
-        }
-        if (offeredProofs == null || offeredProofs.isEmpty() || offeredProofs.size() > 3) {
-            throw new IllegalArgumentException("offeredProofs must hold one to three proofs");
-        }
         CloudChannel connection = channel.get();
         if (connection == null || !connection.isOpen()) {
             return notConnected();
