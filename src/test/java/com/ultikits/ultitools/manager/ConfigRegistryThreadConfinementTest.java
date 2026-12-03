@@ -82,6 +82,18 @@ class ConfigRegistryThreadConfinementTest {
         assertThat(snapshot).containsEntry("registry.yml", entity);
         assertThat(manager.getAllConfigEntities(owner)).isNull();
     }
+    @Test void offThreadModuleRegistrationWarningIsUnchanged() throws Exception {
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<Bukkit> bukkit = offThread(logger)) {
+            manager.register(owner, new Values("extra.yml"));
+
+            verify(logger).log(Level.WARNING, "[ULTI-5014] What happened: Configuration register for module "
+                    + "'RegistryModule' called off the server thread (" + Thread.currentThread().getName()
+                    + "); operation refused\nHow to fix: Move the configuration operation to the server thread; "
+                    + "keep unrelated background work off that thread.\nWhere to read: "
+                    + "META-INF/ultitools-docs/errors/ULTI-5014.md in the UltiTools-API JAR");
+        }
+    }
     private MockedStatic<Bukkit> offThread(Logger logger) {
         MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
         when(Bukkit.getServer()).thenReturn(mock(Server.class));
