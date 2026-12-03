@@ -36,12 +36,12 @@ public enum ErrorCode {
             "Break the reported bean dependency cycle by extracting the shared operation into a separate bean "
                     + "or removing one dependency edge."),
     DEPENDENCY_INJECTION_FAILED(2003, "Dependency injection failed",
-            "Register the missing dependency in the module's container. For scanned components, use "
-                    + "@Service/@Component and check scanBasePackages. For configuration classes declared with @ConfigEntity "
-                    + "and other auto-registration, put @UltiToolsModule or @EnableAutoRegister on the module main class "
-                    + "with config enabled (the default), or return the entity from getAllConfigs(), "
-                    + "and include the class in the scan. Let the container assemble the owning object, and use "
-                    + "@Autowired(required = false) only for optional fields."),
+            "Register the missing dependency in the host's container. For scanned components, use "
+                    + "@Service/@Component and include the class in the scan. For @ConfigEntity in a module, use "
+                    + "@UltiToolsModule or @EnableAutoRegister with config enabled (the default) and check scanBasePackages, "
+                    + "or return the entity from getAllConfigs(). For an external plugin, put the @ConfigEntity class in "
+                    + "the plugin's own JAR under its main class's package and call UltiToolsAPI.connect(this). "
+                    + "Let the container assemble the owning object, and use @Autowired(required = false) only for optional fields."),
     DUPLICATE_BEAN(2004, "Duplicate bean definition",
             "Give the bean definitions distinct names or remove the duplicate registration, then update any "
                     + "named lookups."),
@@ -351,8 +351,8 @@ public enum ErrorCode {
     CONFIG_STORED_VALUE_CONVERSION_FAILED(5024, "Stored configuration value was not bound",
             "Correct the stored value for the reported key, or fix the field converter if it rejects a "
                     + "supported value, then reload the file."),
-    CONFIG_UNSAVED_CHANGES_DROPPED(5025, "Unsaved module configuration changes were dropped",
-            "If the module intends to persist these changes, save them explicitly on the server thread "
+    CONFIG_UNSAVED_CHANGES_DROPPED(5025, "Unsaved configuration changes were dropped",
+            "To persist these changes, save them explicitly on the server thread "
                     + "while the configuration entity is still registered."),
     MODULE_API_LEVEL_TOO_HIGH(6020, "Module requires a newer UltiTools API level",
             "Upgrade UltiTools-API or install a module build targeting the running API. If the declaration "

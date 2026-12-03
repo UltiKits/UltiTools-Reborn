@@ -98,7 +98,7 @@ final class HostAssembly {
             checkpoint.accept(Step.AOP);
             registrationScope.call(() -> {
                 checkpoint.accept(Step.REGISTRATION_SCOPE);
-                host.beforeScan(context);
+                host.beforeScan(context, source, lifetime);
                 checkpoint.accept(Step.BEFORE_SCAN);
                 host.scan(context, source);
                 checkpoint.accept(Step.SCAN);

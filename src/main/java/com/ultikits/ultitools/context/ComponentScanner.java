@@ -79,7 +79,7 @@ public class ComponentScanner {
 
     /** The ordinary scanner has no test replacement plan. */
     ComponentScanner(SimpleContainer container, @Nullable TestBeanReplacements testReplacements) {
-        this(container, testReplacements, ConditionalRegistrationEvaluator.moduleOwnerFrom(container));
+        this(container, testReplacements, container::conditionalConfigOwner);
     }
 
     ComponentScanner(SimpleContainer container, @Nullable TestBeanReplacements testReplacements,

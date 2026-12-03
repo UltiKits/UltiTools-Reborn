@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.context;
 
+import com.ultikits.ultitools.config.ConfigOwner;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -115,6 +116,7 @@ public class SimpleContainer {
     // independently keyed from ComponentScanner's basePackage-keyed summary. Set (for real) via
     // setDisplayName, wired during host assembly.
     private String displayName;
+    private ConfigOwner conditionalConfigOwner;
     /**
      * Resolves which class to instantiate for a bean. Null means AOP is not wired for this
      * container, in which case every bean is instantiated as its declared class.
@@ -1800,6 +1802,21 @@ public class SimpleContainer {
     public void scanExternalComponentsFromSource(@Nullable PluginCodeSource source, ClassLoader owner, String basePackage) {
         new ComponentScanner(this).scanSources(source == null ? List.of() : List.of(source), owner,
                 scanOwnerName("external plugin"), basePackage);
+    }
+
+    /** Sets the scan-time owner without making the internal owner available as a bean; returns its ledger cleanup. */
+    @ApiStatus.Internal
+    public Runnable bindConditionalConfigOwner(ConfigOwner owner) {
+        conditionalConfigOwner = owner;
+        return () -> {
+            ConditionalRegistrationEvaluator.clearOwner(owner);
+            conditionalConfigOwner = null;
+        };
+    }
+
+    ConfigOwner conditionalConfigOwner() {
+        return conditionalConfigOwner == null
+                ? UltiToolsPlugin.configOwner(getBean(UltiToolsPlugin.class)) : conditionalConfigOwner;
     }
 
     private String scanOwnerName(String fallback) {

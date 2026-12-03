@@ -98,15 +98,11 @@ public final class ConditionalRegistrationEvaluator {
      * {@link #reportDrift(UltiToolsPlugin)} call can detect drift (issue #392, D-01).
      *
      * @param clazz     the class to check
-     * @param container the container used to resolve the owning {@link UltiToolsPlugin}
+     * @param container the container used to resolve the configuration owner
      * @return true if the class should be registered
      */
     public static boolean shouldRegister(Class<?> clazz, SimpleContainer container) {
-        return shouldRegisterForOwner(clazz, moduleOwnerFrom(container));
-    }
-
-    static Supplier<ConfigOwner> moduleOwnerFrom(SimpleContainer container) {
-        return () -> UltiToolsPlugin.configOwner(container.getBean(UltiToolsPlugin.class));
+        return shouldRegisterForOwner(clazz, container::conditionalConfigOwner);
     }
 
     static boolean shouldRegisterForOwner(Class<?> clazz, Supplier<ConfigOwner> resolveOwner) {
@@ -376,8 +372,12 @@ public final class ConditionalRegistrationEvaluator {
         if (plugin == null) {
             return;
         }
+        clearOwner(UltiToolsPlugin.configOwner(plugin));
+    }
+
+    static void clearOwner(ConfigOwner owner) {
         synchronized (RECORD_LOCK) {
-            STARTUP_DECISIONS.remove(UltiToolsPlugin.configOwner(plugin).key());
+            STARTUP_DECISIONS.remove(owner.key());
         }
     }
 }

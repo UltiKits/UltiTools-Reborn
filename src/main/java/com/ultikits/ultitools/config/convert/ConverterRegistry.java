@@ -196,7 +196,11 @@ public final class ConverterRegistry {
      * @return the selected config classes, all checked before the caller constructs any
      */
     public static Set<Class<?>> prepareSelectedConfigs(UltiToolsPlugin plugin, String[] packages, ClassLoader loader) {
-        ConfigOwner owner = UltiToolsPlugin.configOwner(plugin);
+        return prepareSelectedConfigsForOwner(UltiToolsPlugin.configOwner(plugin), packages, loader);
+    }
+
+    /** Prepares converters and validates the config declarations from the same host's own code source. */
+    public static Set<Class<?>> prepareSelectedConfigsForOwner(ConfigOwner owner, String[] packages, ClassLoader loader) {
         ConverterRegistry registry;
         Set<Class<?>> selected = new LinkedHashSet<>();
         synchronized (OWNERS) {
@@ -261,6 +265,13 @@ public final class ConverterRegistry {
     public static ConverterRegistry forOwner(ConfigOwner owner) {
         Object key = owner == null ? null : owner.key();
         return key instanceof UltiToolsPlugin module ? forModule(module) : lookup(key);
+    }
+
+    /** Drops both converter and configuration discovery caches for a detached host. */
+    public static void releaseForOwner(ConfigOwner owner) {
+        synchronized (OWNERS) {
+            OWNERS.remove(owner.key());
+        }
     }
 
     private static ConverterRegistry lookup(Object key) {

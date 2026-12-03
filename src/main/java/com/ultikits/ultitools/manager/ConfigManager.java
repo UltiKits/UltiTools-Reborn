@@ -9,6 +9,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
+import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
@@ -249,64 +250,73 @@ public class ConfigManager {
      */
     public void registerAll(UltiToolsPlugin plugin, String packageName, ClassLoader classLoader) {
         if (!permitsConfigThread(plugin, "registerAll")) { return; }
-        beginBatch(plugin);
+        ConfigOwner owner = UltiToolsPlugin.configOwner(plugin);
+        registerScannedConfigs(owner, () -> ConverterRegistry.prepareSelectedConfigs(
+                plugin, new String[]{packageName}, classLoader), entity -> register(plugin, entity));
+    }
+
+    List<AbstractConfigEntity> registerAllForOwner(ConfigOwner owner, String[] packages, ClassLoader loader) {
+        Set<Class<?>> classes = ConverterRegistry.prepareSelectedConfigsForOwner(owner, packages, loader);
+        if (classes.isEmpty()) {
+            return List.of();
+        }
+        requireConfigThread(owner, "registerAll");
+        registerScannedConfigs(owner, () -> classes, entity -> registerForOwner(owner, entity));
+        return List.copyOf(snapshotRegisteredEntities(owner.key()).values());
+    }
+
+    @FunctionalInterface
+    private interface ConfigRegistrar {
+        void register(AbstractConfigEntity entity) throws IOException;
+    }
+
+    private void registerScannedConfigs(ConfigOwner owner, Supplier<Set<Class<?>>> select, ConfigRegistrar registrar) {
+        beginBatch(owner.key());
         boolean accepted = false;
-        try { registerAllImmediate(plugin, packageName, classLoader); accepted = true; }
-        finally {
+        try {
+            for (Class<?> candidate : select.get()) {
+                registerScannedConfig(owner, candidate, registrar);
+            }
+            accepted = true;
+        } finally {
             endBatch(accepted);
-            ModuleScanDiagnostics.emitSummary(plugin.getPluginName());
+            ModuleScanDiagnostics.emitSummary(owner.name());
         }
     }
 
-    private void registerAllImmediate(UltiToolsPlugin plugin, String packageName, ClassLoader classLoader) {
-        Set<Class<?>> classes = ConverterRegistry.prepareSelectedConfigs(
-                plugin, new String[]{packageName}, classLoader);
-        // #358 Part 1: a package can carry more than one @ConfigEntity class in unspecified scan order.
-        // A validation refusal on any one of them must not leave a sibling that already
-        // registered successfully stranded in pluginConfigMap for a module that is about to be
-        // refused as a whole - snapshot what this plugin held before this scan and roll back to
-        // exactly that on any refusal, regardless of which class failed or when.
-        Map<String, AbstractConfigEntity> registeredBeforeThisCall = snapshotRegisteredEntities(plugin);
-        for (Class<?> clazz : classes) {
-            String path = clazz.getAnnotation(ConfigEntity.class).value();
-            try {
-                AbstractConfigEntity configEntity;
-                try {
-                    configEntity = instantiateScannedConfig(clazz, path);
-                } catch (LinkageError failure) {
-                    ModuleScanDiagnostics.recordSkippedClass(plugin.getPluginName(), clazz.getName(), failure);
-                    continue;
-                }
-                register(plugin, configEntity);
-            } catch (InstantiationException |
-                     InvocationTargetException |
-                     IllegalAccessException |
-                     NoSuchMethodException e) {
-                // Neither the (String) nor the no-arg idiom resolved - refuse by name instead of
-                // vanishing silently (D-03). The no-arg-only idiom itself is untouched: it still
-                // succeeds on the first catch-free path above and never reaches this branch.
-                rollBackRegisteredEntities(plugin, registeredBeforeThisCall);
-                throw ConfigurationException.unconstructable(clazz.getName(), e);
-            } catch (IOException e) {
-                // GATE-05 group two (08-21): routed to the typed configuration hierarchy. The
-                // only IOException register() itself declares comes from its directory-config
-                // branch's mkdirs() failure -- but that branch is guarded by
-                // "if (file.isDirectory())", which for a not-yet-created directory is always
-                // false (isDirectory() implies exists()), so mkdirs() is never actually reached
-                // via this call chain today. Typed anyway for defense in depth against that
-                // guard being fixed later, and because register()'s own declared "throws
-                // IOException" makes no promise about which branch produced it.
-                rollBackRegisteredEntities(plugin, registeredBeforeThisCall);
-                throw ConfigurationException.loadFailed(path, e);
-            } catch (RuntimeException e) {
-                // #358 Part 1's actual reproduction: a ConfigurationException from
-                // validateFields()/ensureConstructable(), raised inside init() deep beneath
-                // register() -> addConfigEntity(), is unchecked and was never caught here - it
-                // propagated straight out of this loop, leaving every entity this call had
-                // already registered stranded for a module that is refused as a whole.
-                rollBackRegisteredEntities(plugin, registeredBeforeThisCall);
-                throw e;
-            }
+    private static void registerScannedConfig(ConfigOwner owner, Class<?> candidate, ConfigRegistrar registrar) {
+        String path = candidate.getAnnotation(ConfigEntity.class).value();
+        AbstractConfigEntity entity;
+        try {
+            entity = instantiateScannedConfig(candidate, path);
+        } catch (LinkageError failure) {
+            ModuleScanDiagnostics.recordSkippedClass(owner.name(), candidate.getName(), failure);
+            return;
+        } catch (InstantiationException | InvocationTargetException | IllegalAccessException | NoSuchMethodException failure) {
+            throw ConfigurationException.unconstructable(candidate.getName(), failure);
+        }
+        try {
+            registrar.register(entity);
+        } catch (IOException failure) {
+            throw ConfigurationException.loadFailed(path, failure);
+        }
+    }
+
+    static void bindConfigTypes(SimpleContainer context, List<AbstractConfigEntity> entities) {
+        for (var entity : entities) {
+            bindConfigType(context, entity);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends AbstractConfigEntity> void bindConfigType(SimpleContainer context, T entity) {
+        context.registerType((Class<T>) entity.getClass(), entity);
+    }
+
+    static void bindNamedConfigs(SimpleContainer context, List<AbstractConfigEntity> entities) {
+        for (var entity : entities) {
+            String name = entity.getClass().getSimpleName();
+            context.registerSingleton(Character.toLowerCase(name.charAt(0)) + name.substring(1), entity);
         }
     }
 
@@ -588,7 +598,10 @@ public class ConfigManager {
     // never-saved changes, after its unload hook and before its release. Writes nothing (maintainer decision
     // 2026-10-04); the name is historical.
     void saveForShutdown(UltiToolsPlugin plugin) {
-        ConfigOwner owner = UltiToolsPlugin.configOwner(plugin);
+        reportUnsavedForOwner(UltiToolsPlugin.configOwner(plugin));
+    }
+
+    void reportUnsavedForOwner(ConfigOwner owner) {
         if (!permitsConfigThreadForOwner(owner, "saveForShutdown") || owner == null) { return; }
         Map<String, AbstractConfigEntity> entities = pluginConfigMap.get(owner.key());
         if (entities != null) { reportUnsaved(owner, entities); }

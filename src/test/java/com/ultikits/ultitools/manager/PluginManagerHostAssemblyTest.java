@@ -23,6 +23,7 @@ import com.google.gson.JsonObject;
 import com.ultikits.testfixtures.externalscan.ScanLifecyclePlugin;
 import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
 import com.ultikits.testfixtures.hostassembly.external.AssemblyPlugin;
+import com.ultikits.testfixtures.hostassembly.external.CheckpointConfig;
 import com.ultikits.testfixtures.hostassembly.module.AssemblyModule;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
+import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.HandlerEntry;
 import com.ultikits.ultitools.events.EventBus;
@@ -995,6 +997,13 @@ class PluginManagerHostAssemblyTest {
         var fixture = module ? null : MockBukkit.loadSimple(AssemblyPlugin.class);
         var adapter = module ? null : new ExternalPluginAdapter(fixture);
         var modulePlugin = module ? new AssemblyModule(folder) : null;
+        var configManager = new ConfigManager();
+        when(UltiTools.getInstance().getConfigManager()).thenReturn(configManager);
+        var owner = module ? UltiToolsPlugin.configOwner(modulePlugin)
+                : ConfigOwnerStubs.plugin(adapter, adapter.getPluginName(), adapter.getDataFolder().toPath());
+        if (module) {
+            configManager.register(modulePlugin, new CheckpointConfig());
+        }
         var context = spy(new SimpleContainer());
         PluginHost host = module ? new ModuleHost(manager, modulePlugin, AssemblyModule.class, AssemblyModule.class.getClassLoader())
                 : new ExternalHost(manager, adapter, new Class<?>[]{ENTITY});
@@ -1016,11 +1025,15 @@ class PluginManagerHostAssemblyTest {
         var failure = new IllegalStateException("injected after " + failedStep);
         var assembly = new HostAssembly(host, context, step -> {
             if (step == failedStep) {
+                if (step.compareTo(HostAssembly.Step.BEFORE_SCAN) >= 0) {
+                    assertThat(configManager.getAllConfigEntitiesForOwner(owner)).containsKey("checkpoint.yml");
+                }
                 throw failure;
             }
         });
 
         assertThat(catchThrowable(assembly::attach)).isSameAs(failure);
+        assertThat(configManager.getAllConfigEntitiesForOwner(owner)).isNull();
         verify(context).close();
         assertThat(context.getSingletonValues()).isEmpty();
         assertThat(manager.findOwningPlugin(ENTITY)).isNull();

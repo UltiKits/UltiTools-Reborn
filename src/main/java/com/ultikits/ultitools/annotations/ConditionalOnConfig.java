@@ -44,7 +44,8 @@ public @interface ConditionalOnConfig {
     /**
      * Config file path relative to the module's configuration folder
      * ({@code plugins/UltiTools/pluginConfig/<module name>/}, given by
-     * {@code UltiToolsPlugin#getResourceFolderPath()}), for example {@code config/config.yml}.
+     * {@code UltiToolsPlugin#getResourceFolderPath()}) or the external plugin's Bukkit data folder.
+     * For example, {@code config/config.yml} is relative to the owning host's folder.
      *
      * @return the config file path
      */

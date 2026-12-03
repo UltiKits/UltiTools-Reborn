@@ -45,8 +45,14 @@ public final class ConfigOwner {
 
     /** Builds a view over the host's existing token and configuration directory. Does not attach the host. */
     static ConfigOwner forPlugin(Object token, String name, File folder, Supplier<Optional<ModuleTexts>> texts) {
+        return forPlugin(token, name, folder, texts, () -> null);
+    }
+
+    /** Adapts an external host without resolving its discovery source during owner construction. */
+    public static ConfigOwner forPlugin(Object token, String name, File folder, Supplier<Optional<ModuleTexts>> texts,
+            Supplier<PluginCodeSource> codeSource) {
         return new ConfigOwner(token, "plugin", () -> name, () -> folder, texts,
-                path -> new File(folder, path), () -> null);
+                path -> new File(folder, path), codeSource);
     }
 
     public Object key() { return key; }

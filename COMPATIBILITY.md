@@ -1029,8 +1029,8 @@ publish a catalogue cannot replace an external catalogue either.
 
 - Configuration entities, converters, conditions and bindings use the owning host's identity
   internally. Module configuration paths, lifecycle and existing public signatures are unchanged;
-  new `@ApiStatus.Internal` members are framework-only. This does not add typed configuration to
-  external plugin connections or expose their files to the panel.
+  new `@ApiStatus.Internal` members are framework-only. The panel still lists and edits only module
+  configurations.
 - A module discovers `@ConfigEntity` and `@ConfigConverterFor` classes only in its own JAR or
   compiled class directory, even when other modules share its scan packages and class loader.
   JARs do not need package directory entries. If you relied on discovery from a sibling JAR,
@@ -1042,6 +1042,17 @@ publish a catalogue cannot replace an external catalogue either.
   `@ConfigEntity` classes from their own JAR and write their files to the connector's resource folder.
   The previous registration scan used the shared module loader and missed those classes. If a
   newly discovered configuration fails validation during registration, the module fails to load.
+- `UltiToolsAPI.connect(this)` discovers top-level `@ConfigEntity` and `@ConfigConverterFor`
+  classes under the external plugin's main package, from its own JAR or class directory only.
+  Components can inject the registered entities. Files live under `plugins/<plugin name>/`,
+  and `{key}` comments use the plugin's own message catalogue. The framework writes missing
+  settings from field defaults; it does not copy bundled YAML. Call `saveResource` before
+  `connect` if the plugin requires a bundled template. A validation refusal does not write any
+  files in the configuration batch; disconnect reports unsaved changes and does not save them.
+- `@ConditionalOnConfig` on external plugin components no longer registers by default. It reads
+  the named file relative to the plugin's data folder at connect, using the same rules as a module.
+  Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
+  External config-backed `@Scheduled` and `@CmdCD` are still refused.
 
 ### Module and external plugin loading
 
