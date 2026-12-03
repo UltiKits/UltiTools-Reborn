@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.websocket.CloudChannel;
@@ -17,6 +18,7 @@ import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkCompletion;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkCreation;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkExpiry;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkProof;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -162,6 +164,80 @@ class PlayerLinkEndToEndTest {
         assertThat(ledger.receiptsAtPersist.get(0).keySet()).as("persisted receipt ids").containsExactly(COMPLETED_ID);
         assertThat(ledger.receiptsAtPersist.get(0).get(COMPLETED_ID).getAsJsonObject("data")
                 .get("gameAccount").getAsString()).as("the persisted payload is the one that is sent").isEqualTo("created");
+    }
+
+    @Test
+    void externalPluginCreatesLinkAndReceivesCompletion() {
+        JavaPlugin external = Mockito.mock(JavaPlugin.class);
+        try (var api = Mockito.mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(external)).thenReturn(true);
+            var received = new AtomicReference<LinkCompletion>();
+            links.setHandler(external, new RecordingHandler(received, GameAccountResult.CREATED));
+
+            var future = links.create(external, STEVE, "Steve", GameAuth.authPlugin(true, false),
+                    EnumSet.of(LinkProof.WEB_REGISTRATION));
+            String createId = Frames.last(recording, "player.link.create").get("id").getAsString();
+            var created = Frames.fixture("fixtures/agent/player.link.created/valid/url.json", createId);
+            var accepted = new JsonArray();
+            accepted.add("web_registration");
+            created.getAsJsonObject("payload").getAsJsonObject("data").add("acceptedProofs", accepted);
+            dispatch(created, recording);
+            assertThat(future).isCompleted();
+            assertThat(future.join().linkId()).isEqualTo(createId);
+            assertThat(future.join().acceptedProofs()).containsExactly(LinkProof.WEB_REGISTRATION);
+
+            dispatch(Frames.fixtureWithId("fixtures/agent/player.link.completed/valid/web-registration.json",
+                    COMPLETED_ID, createId), recording);
+            assertThat(received.get().completionId()).isEqualTo(COMPLETED_ID);
+            assertThat(ledger.receiptFor(COMPLETED_ID).getAsJsonObject("data").get("gameAccount").getAsString())
+                    .isEqualTo("created");
+        }
+    }
+
+    @Test
+    void removedExternalHandlerLeavesTheExistingNoHandlerResponse() {
+        JavaPlugin external = Mockito.mock(JavaPlugin.class);
+        JavaPlugin other = Mockito.mock(JavaPlugin.class);
+        try (var api = Mockito.mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(external)).thenReturn(true);
+            var received = new AtomicReference<LinkCompletion>();
+            links.setHandler(external, new RecordingHandler(received, GameAccountResult.CREATED));
+            links.removeHandler(other);
+            assertThatThrownBy(() -> links.setHandler(plugin, completion ->
+                    CompletableFuture.completedFuture(GameAccountResult.CREATED))).isInstanceOf(IllegalStateException.class);
+
+            api.when(() -> UltiToolsAPI.isConnected(external)).thenReturn(false);
+            links.removeHandler(external);
+            dispatch(Frames.fixtureWithId("fixtures/agent/player.link.completed/valid/web-registration.json",
+                    COMPLETED_ID, CREATE_ID), recording);
+
+            assertThat(received.get()).isNull();
+            var payload = Frames.last(recording, "player.link.completed.result").getAsJsonObject("payload");
+            assertThat(payload.get("code").getAsString()).isEqualTo("auth_plugin_unavailable");
+        }
+    }
+
+    @Test
+    void unconnectedExternalPluginCannotRegisterHandler() {
+        JavaPlugin external = Mockito.mock(JavaPlugin.class);
+        assertThatThrownBy(() -> links.setHandler(external, Mockito.mock(CloudPlayerLinks.LinkEventHandler.class)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not connected");
+    }
+
+    @Test
+    void moduleAndExternalPluginCannotTakeEachOthersHandler() {
+        JavaPlugin external = Mockito.mock(JavaPlugin.class);
+        var handler = Mockito.mock(CloudPlayerLinks.LinkEventHandler.class);
+        try (var api = Mockito.mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(external)).thenReturn(true);
+            links.setHandler(plugin, handler);
+            assertThatThrownBy(() -> links.setHandler(external, handler)).isInstanceOf(IllegalStateException.class);
+
+            links.removeHandler(plugin);
+            links.setHandler(external, handler);
+            assertThatThrownBy(() -> links.setHandler(plugin, handler)).isInstanceOf(IllegalStateException.class);
+        }
     }
 
     @Test

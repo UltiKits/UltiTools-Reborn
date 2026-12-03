@@ -80,7 +80,7 @@ class CloudPlayerLinksTest {
     @Test
     @DisplayName("unusable arguments are refused before anything is sent")
     void argumentsAreValidated() {
-        assertThatThrownBy(() -> links.create(null, STEVE, "Steve", GameAuth.none(),
+        assertThatThrownBy(() -> links.create((UltiToolsPlugin) null, STEVE, "Steve", GameAuth.none(),
                 EnumSet.of(LinkProof.IN_GAME_SESSION))).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> links.create(plugin, null, "Steve", GameAuth.none(),
                 EnumSet.of(LinkProof.IN_GAME_SESSION))).isInstanceOf(NullPointerException.class);

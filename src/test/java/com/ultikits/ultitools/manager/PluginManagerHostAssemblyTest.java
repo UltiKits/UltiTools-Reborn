@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -57,6 +58,7 @@ import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
@@ -870,6 +872,45 @@ class PluginManagerHostAssemblyTest {
         } finally {
             manager.unregister(module);
         }
+    }
+
+    @Test
+    void externalDisconnectReleasesPlayerLinkHandler() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var links = mock(CloudPlayerLinks.class);
+        when(UltiTools.getInstance().getCloudPlayerLinks()).thenReturn(links);
+
+        try {
+            UltiToolsAPI.connect(plugin);
+            verify(links, never()).removeHandler(plugin);
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+
+        verify(links).removeHandler(plugin);
+    }
+
+    @Test
+    void externalConnectionRollbackReleasesPlayerLinkHandler() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var transport = mock(CloudPlayerLinks.Transport.class);
+        var links = new CloudPlayerLinks(transport);
+        var handler = mock(CloudPlayerLinks.LinkEventHandler.class);
+        when(UltiTools.getInstance().getCloudPlayerLinks()).thenReturn(links);
+        plugin.beforeConfigure = () -> {
+            assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+            links.setHandler(plugin, handler);
+        };
+        var failure = new IllegalStateException("injected listener registration failure");
+        doThrow(failure).when(listeners).registerAllExternal(any());
+
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin))
+                .isInstanceOf(IllegalStateException.class).hasCause(failure);
+
+        var calls = inOrder(transport);
+        calls.verify(transport).setHandler(plugin, handler);
+        calls.verify(transport).removeHandler(plugin);
+        assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
     }
 
     @Test
