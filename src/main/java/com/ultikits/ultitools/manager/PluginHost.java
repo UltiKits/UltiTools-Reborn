@@ -7,6 +7,8 @@ import com.ultikits.ultitools.annotations.ContextEntry;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.annotations.ModuleEventHandler;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.PluginCodeSource;
@@ -15,6 +17,7 @@ import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.text.internal.ModuleTexts;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -54,13 +57,9 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     void attachDataScope(DataScope scope, RegistrationLedger lifetime);
     Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
             RegistrationLedger lifetime);
-    default void beforeScan(SimpleContainer context) {
-        // Only modules expose constructor-bound configuration to the scan.
-    }
+    void beforeScan(SimpleContainer context, PluginCodeSource source, RegistrationLedger lifetime);
     void scan(SimpleContainer context, PluginCodeSource source);
-    default void afterScan(SimpleContainer context, RegistrationLedger ledger) {
-        // External plugins already own their Bukkit instance and lifecycle.
-    }
+    void afterScan(SimpleContainer context, RegistrationLedger ledger);
     void afterRefresh(SimpleContainer context, RegistrationLedger lifetime);
     void validateConfig(SimpleContainer context);
     default boolean activate() throws IOException { return true; }
@@ -166,18 +165,11 @@ final class ModuleHost implements PluginHost {
     }
 
     @Override
-    public void beforeScan(SimpleContainer context) {
+    public void beforeScan(SimpleContainer context, PluginCodeSource source, RegistrationLedger lifetime) {
         var configManager = UltiTools.getInstance().getConfigManager();
         var configMap = configManager == null ? null : configManager.getAllConfigEntities(plugin);
         configEntities = configMap == null ? List.of() : List.copyOf(configMap.values());
-        for (var config : configEntities) {
-            registerConfigType(context, config);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> void registerConfigType(SimpleContainer context, T config) {
-        context.registerType((Class<T>) config.getClass(), config);
+        ConfigManager.bindConfigTypes(context, configEntities);
     }
 
     @Override
@@ -187,10 +179,7 @@ final class ModuleHost implements PluginHost {
 
     @Override
     public void afterScan(SimpleContainer context, RegistrationLedger ledger) {
-        for (var config : configEntities) {
-            String name = config.getClass().getSimpleName();
-            context.registerSingleton(Character.toLowerCase(name.charAt(0)) + name.substring(1), config);
-        }
+        ConfigManager.bindNamedConfigs(context, configEntities);
         context.getBeanFactory().registerSingleton(sourceType.getSimpleName(), plugin);
         manager.setPluginStaticInstance(sourceType, plugin, ledger);
     }
@@ -286,14 +275,28 @@ final class ModuleHost implements PluginHost {
 }
 
 @ApiStatus.Internal
-record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities)
-        implements PluginHost {
+final class ExternalHost implements PluginHost {
+    private final PluginManager manager;
+    private final ExternalPluginAdapter adapter;
+    private final Class<?>[] additionalEntities;
+    private ModuleTexts configTexts;
+    private List<AbstractConfigEntity> configEntities = List.of();
+
+    ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
+        this.manager = manager;
+        this.adapter = adapter;
+        this.additionalEntities = additionalEntities;
+    }
+
+    ExternalPluginAdapter adapter() { return adapter; }
+    @Override public PluginManager manager() { return manager; }
+    @Override public Class<?>[] additionalEntities() { return additionalEntities; }
     @Override public String name() { return adapter.getPluginName(); }
     @Override public String version() { return adapter.getVersion(); }
     @Override public File dataFolder() { return adapter.getDataFolder(); }
     @Override public Class<?> sourceType() { return adapter.getJavaPlugin().getClass(); }
     @Override public ClassLoader classLoader() { return adapter.getPluginClassLoader(); }
-    @Override public Object ownerToken() { return adapter; }
+    @Override public ExternalPluginAdapter ownerToken() { return adapter; }
     @Override public String[] scanPackages() { return new String[]{adapter.getScanPackage()}; }
 
     @Override
@@ -324,8 +327,23 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
     @Override
     public Runnable publishMessages(SimpleContainer context, SimpleContainer parent, PluginCodeSource source,
             RegistrationLedger lifetime) {
-        var catalogue = manager.registerExternalMessages(adapter, context, parent, source, lifetime);
+        var catalogue = manager.registerExternalMessages(adapter, context, parent, source, lifetime,
+                texts -> configTexts = texts);
         return catalogue == null ? null : catalogue::writeReferences;
+    }
+
+    @Override
+    public void beforeScan(SimpleContainer context, PluginCodeSource source, RegistrationLedger lifetime) {
+        var owner = ConfigOwner.forExternal(ownerToken(), configTexts, source);
+        lifetime.push("clear conditional registration decisions", context.bindConditionalConfigOwner(owner));
+        var configs = UltiTools.getInstance().getConfigManager();
+        if (configs != null && !adapter.getScanPackage().isEmpty()) {
+            lifetime.push("release configuration discovery", () -> ConverterRegistry.releaseForOwner(owner));
+            lifetime.push("release configuration entities", () -> configs.unregisterAllForOwner(owner));
+            lifetime.pushForDetach("report unsaved configuration", () -> configs.reportUnsavedForOwner(owner));
+            configEntities = configs.registerAllForOwner(owner, scanPackages(), classLoader());
+            ConfigManager.bindConfigTypes(context, configEntities);
+        }
     }
 
     @Override
@@ -334,6 +352,11 @@ record ExternalHost(PluginManager manager, ExternalPluginAdapter adapter, Class<
         if (!packages[0].isEmpty()) {
             context.scanExternalComponentsFromSource(source, classLoader(), packages[0]);
         }
+    }
+
+    @Override
+    public void afterScan(SimpleContainer context, RegistrationLedger ledger) {
+        ConfigManager.bindNamedConfigs(context, configEntities);
     }
 
     @Override

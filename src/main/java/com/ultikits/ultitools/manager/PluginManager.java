@@ -6,6 +6,7 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.internal.ModuleTexts;
 import com.ultikits.ultitools.text.internal.TextEngine;
 
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -3495,7 +3496,7 @@ public class PluginManager {
 
     @Nullable TextEngine.ExternalCatalogue registerExternalMessages(ExternalPluginAdapter adapter,
             SimpleContainer context, @Nullable SimpleContainer parent, @Nullable PluginCodeSource source,
-            RegistrationLedger lifetime) {
+            RegistrationLedger lifetime, Consumer<ModuleTexts> configTexts) {
         TextEngine engine = parent == null ? null : parent.getBean(TextEngine.class);
         if (engine == null) {
             return null;
@@ -3522,6 +3523,7 @@ public class PluginManager {
         adapter.setMessageCatalogue(catalogue);
         lifetime.push("withdraw the message catalogue", adapter::withdrawMessages);
         context.registerSingleton(Messages.class.getName(), engine.messagesFor(namespace));
+        configTexts.accept(new ModuleTexts(engine, prepared));
         return catalogue;
     }
 
