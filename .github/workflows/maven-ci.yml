@@ -45,16 +45,22 @@ jobs:
       with:
         java-version: '25'
         distribution: 'temurin'
-        cache: maven
-        # Include the pinned Maven version in setup-java's dependency hash.
-        cache-dependency-path: |
-          pom.xml
-          .github/scripts/setup-pinned-maven.sh
+
+    - name: Cache Maven repository
+      if: steps.changes.outputs.build == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
 
     - name: 🧪 Build & Test with Coverage
       # Verify also exercises packaging, API compatibility and deprecation-registry checks.
       if: steps.changes.outputs.build == 'true'
       run: mvn -B clean verify
+
+    - name: Check that every root project integration test ran
+      if: steps.changes.outputs.build == 'true'
+      run: python3 -I .github/scripts/check_testkit_integration_tests.py --source src/test/java --reports target/failsafe-reports
 
     - name: Verify checkout remains clean
       if: steps.changes.outputs.build == 'true'
@@ -177,11 +183,11 @@ jobs:
       with:
         java-version: '25'
         distribution: 'temurin'
-        cache: maven
-        # Include the pinned Maven version in setup-java's dependency hash.
-        cache-dependency-path: |
-          pom.xml
-          .github/scripts/setup-pinned-maven.sh
+    - name: Cache Maven repository
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
     - name: Run real MySQL comparison contracts with fresh reports
       run: mvn -B clean test -Dtest=RelationalLiteralMatchTest,RelationalOrderingContractTest,ConditionValueParityTest -Dultitools.test.mysql.url='jdbc:mysql://127.0.0.1:3306/ultitools_it_ci?allowPublicKeyRetrieval=true&useSSL=false' -Dultitools.test.mysql.user=ultitools_it
     - name: Require every real MySQL lane to execute without skips
@@ -451,11 +457,13 @@ jobs:
       with:
         java-version: '25'
         distribution: 'temurin'
-        cache: maven
-        # Include the pinned Maven version in setup-java's dependency hash.
-        cache-dependency-path: |
-          pom.xml
-          .github/scripts/setup-pinned-maven.sh
+
+    - name: Cache Maven repository
+      if: steps.changes.outputs.tooling == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
 
     - name: Set up pinned Maven for Central staging
       if: steps.changes.outputs.tooling == 'true'
