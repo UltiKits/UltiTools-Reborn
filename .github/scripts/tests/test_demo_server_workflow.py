@@ -103,8 +103,9 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             'Check the real-server test skipped for lack of EULA consent', after, remove,
                             'Show recorded Maven download errors'],
             'demo-server': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
-                            install, before, 'Run the demo server test',
-                            'Check the real-server test passed and print startup/shutdown milliseconds', after],
+                            install, before, 'Run the demo and external plugin server tests',
+                            'Check the real-server test passed and print startup/shutdown milliseconds',
+                            'Check external plugin tests ran', after],
         }.items():
             with self.subTest(job=job):
                 self.assertNotIn('continue-on-error', self.jobs[job])
@@ -136,28 +137,39 @@ class DemoServerWorkflowTests(unittest.TestCase):
             pom = root / 'pom.xml'
             pom.write_text('<project><version>1.2-demo</version></project>')
             mvn = root / 'mvn'
-            mvn.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n"
+            mvn.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" >> args\n"
                            "if [ \"$CHATTER\" = yes ]; then\n"
                            "  printf 'first line\\n::warning::example\\n'\n"
                            "  printf 'example diagnostic\\n' >&2\n"
-                           "  printf 'last line'\nfi\nexit \"$STATUS\"\n")
+                           "  printf 'last line'\nfi\n"
+                           "if [ \"$6\" = testkit/pom.xml ]; then exit \"$TESTKIT_STATUS\"; fi\n"
+                           "exit \"$DEMO_STATUS\"\n")
             mvn.chmod(0o700)
             args = root / 'args'
             # Consent belongs to the CI step (tested separately), never to this shell.
             env = {'PATH': str(root) + ':' + os.defpath, 'RUNNER_TEMP': tmp}
             tokens = set()
-            for status in (0, 7):
+            for demo_status, testkit_status in ((0, 0), (7, 0), (0, 8)):
                 for chatter in ('yes', 'no'):
                     for merged in (False, True):
-                        with self.subTest(status=status, chatter=chatter, merged=merged):
+                        with self.subTest(demo_status=demo_status, testkit_status=testkit_status,
+                                          chatter=chatter, merged=merged):
                             result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root,
-                                                    env=dict(env, STATUS=str(status), CHATTER=chatter),
+                                                    env=dict(env, DEMO_STATUS=str(demo_status),
+                                                             TESTKIT_STATUS=str(testkit_status), CHATTER=chatter),
                                                     stdout=subprocess.PIPE,
                                                     stderr=subprocess.STDOUT if merged else subprocess.PIPE)
-                            self.assertEqual(result.returncode, status)
-                            self.assertEqual(args.read_text().splitlines(), ['-e', '-B', '-ntp',
-                                             '-Dmaven.repo.local=' + tmp + '/m2', '-f', 'examples/demo-module/pom.xml',
-                                             'verify', '-Dultitools.version=1.2-demo', '-Dultitools.test.failOnSkip=true'])
+                            self.assertEqual(result.returncode, demo_status or testkit_status)
+                            prefix = ['-e', '-B', '-ntp', '-Dmaven.repo.local=' + tmp + '/m2', '-f']
+                            expected = prefix + ['examples/demo-module/pom.xml', 'verify',
+                                                 '-Dultitools.version=1.2-demo', '-Dultitools.test.failOnSkip=true']
+                            if not demo_status:
+                                expected += prefix + ['testkit/pom.xml']
+                                expected += [f'failsafe:{goal}@{execution}'
+                                             for execution in ('bukkit-external-plugin', 'paper-external-plugin',
+                                                               'also-install-plugin')
+                                             for goal in ('integration-test', 'verify')]
+                            self.assertEqual(args.read_text().splitlines(), expected)
                             args.unlink()
                             pause, _, body = result.stdout.partition(b'\n')
                             self.assertRegex(pause, rb'^::stop-commands::[0-9a-f]{32}$')
@@ -167,9 +179,10 @@ class DemoServerWorkflowTests(unittest.TestCase):
                             diagnostic = b'example diagnostic\n' if chatter == 'yes' else b''
                             payload = (b'first line\n::warning::example\n' + (diagnostic if merged else b'')
                                        + b'last line') if chatter == 'yes' else b''
-                            self.assertEqual(body, payload + b'\n::' + token + b'::\n')
+                            repeats = 1 if demo_status else 2
+                            self.assertEqual(body, payload * repeats + b'\n::' + token + b'::\n')
                             if not merged:
-                                self.assertEqual(result.stderr, diagnostic)
+                                self.assertEqual(result.stderr, diagnostic * repeats)
             args.unlink(missing_ok=True)
             pom.unlink()
             result = subprocess.run(['bash', '-e', '-c', self.verify['run']], cwd=root, env=env, capture_output=True)
