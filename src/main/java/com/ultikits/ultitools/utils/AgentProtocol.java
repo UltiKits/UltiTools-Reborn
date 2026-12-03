@@ -204,14 +204,20 @@ final class AgentProtocol {
      * @return {@code false} before the hello was sent, or when the set is unchanged
      */
     boolean capabilitiesChangedSinceHello() {
+        return changedCapabilitiesSinceHello() != null;
+    }
+
+    /** @return the new wire capability set, or {@code null} when there is no change to declare */
+    Set<String> changedCapabilitiesSinceHello() {
         Set<String> sent;
         synchronized (lock) {
             if (helloId == null || closed) {
-                return false;
+                return null;
             }
             sent = declared;
         }
-        return !helloCapabilities().equals(sent);
+        Set<String> current = helloCapabilities();
+        return current.equals(sent) ? null : current;
     }
 
     /**

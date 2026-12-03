@@ -5,10 +5,14 @@ import org.jetbrains.annotations.ApiStatus;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -16,7 +20,7 @@ import java.util.regex.Pattern;
 
 /**
  * The {@code modules:<id>@<X.Y.Z>} capability names an UltiCloud protocol v2 {@code hello} declares
- * for the modules that answer {@code module.request}; internal, not for module use.
+ * for the modules and external plugins that answer {@code module.request}; internal, not for module use.
  *
  * <p>One name is produced per module owning at least one responder, and none for a module that owns
  * none — the gateway sends a module's request only to a plugin that declared that module's
@@ -24,7 +28,8 @@ import java.util.regex.Pattern;
  * catalogue identifier, which is its {@code identify-string} lower-cased ({@link ModuleIds}), not its
  * {@code plugin.yml} name ({@link PanelResponderRegistry#moduleIdentifierOf(String)}; 22-26 fix round,
  * backend contract answer of 2026-10-27). A module whose identifier cannot be derived is skipped with
- * one WARNING rather than mangled into something the gateway would route wrongly.</p>
+ * one WARNING rather than mangled into something the gateway would route wrongly. An external plugin uses
+ * its normalized {@code plugin.yml} name instead of a catalogue identifier.</p>
  *
  * <p>The version is supplied by the caller from the module's own {@code plugin.yml} version and cut
  * to its first three numeric parts, so {@code 1.2.0-beta} becomes {@code 1.2.0}, {@code 2} becomes
@@ -69,25 +74,30 @@ final class ModuleCapabilities {
      *         no module owns a responder
      */
     static List<String> names(PanelResponderRegistry registry, Function<String, String> moduleVersionByName) {
+        return names(registry, moduleVersionByName, LOGGER::warning);
+    }
+
+    private static List<String> names(PanelResponderRegistry registry, Function<String, String> moduleVersionByName,
+                                      Consumer<String> warn) {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(moduleVersionByName, "moduleVersionByName");
         Map<String, String> namesById = new TreeMap<>();
         for (String owner : registry.ownerModules()) {
             String id = registry.moduleIdentifierOf(owner);
             if (id == null) {
-                LOGGER.warning("UltiCloud: module '" + owner + "' cannot form a protocol module identifier;"
+                warn.accept("UltiCloud: module '" + owner + "' cannot form a protocol module identifier;"
                         + " its responders are not declared to the panel.");
                 continue;
             }
             String name = NAME_PREFIX + id + "@" + version(moduleVersionByName.apply(owner));
             if (name.length() > MAX_CAPABILITY_LENGTH) {
-                LOGGER.warning("UltiCloud: capability name for module '" + owner + "' exceeds the protocol's "
+                warn.accept("UltiCloud: capability name for module '" + owner + "' exceeds the protocol's "
                         + MAX_CAPABILITY_LENGTH + "-character limit; its responders are not declared to the panel.");
                 continue;
             }
             if (!ContractPrimitives.CAPABILITY.matcher(name).matches()
                     || !ContractPrimitives.isModuleCapability(name)) {
-                LOGGER.warning("UltiCloud: capability name for module '" + owner + "' is not contract-valid"
+                warn.accept("UltiCloud: capability name for module '" + owner + "' is not contract-valid"
                         + " and was not declared.");
                 continue;
             }
@@ -98,13 +108,25 @@ final class ModuleCapabilities {
         List<String> names = new ArrayList<>();
         for (String name : namesById.values()) {
             if (names.size() >= MAX_NAMES) {
-                LOGGER.warning("UltiCloud: only the first " + MAX_NAMES + " module capability names are declared;"
+                warn.accept("UltiCloud: only the first " + MAX_NAMES + " module capability names are declared;"
                         + " the protocol accepts no more in one hello.");
                 break;
             }
             names.add(name);
         }
         return Collections.unmodifiableList(names);
+    }
+
+    static final class WarningTracker {
+        private final AtomicReference<Set<String>> active = new AtomicReference<>(Set.of());
+
+        List<String> names(PanelResponderRegistry registry, Function<String, String> moduleVersionByName) {
+            Set<String> warnings = new LinkedHashSet<>();
+            List<String> names = ModuleCapabilities.names(registry, moduleVersionByName, warnings::add);
+            Set<String> previous = active.getAndSet(warnings);
+            warnings.stream().filter(warning -> !previous.contains(warning)).forEach(LOGGER::warning);
+            return names;
+        }
     }
 
     /**

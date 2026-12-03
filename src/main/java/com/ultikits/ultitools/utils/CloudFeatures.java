@@ -104,6 +104,7 @@ public final class CloudFeatures {
 
     /** How often the agent thread sends the buffered log lines (contract: every second, or when a batch is full). */
     static final long SEND_PERIOD_MS = 1000L;
+    private static final long CAPABILITY_CHECK_SECONDS = 5L;
 
     private static final String SETTINGS_CHANGED = "settings.changed";
     private static final String TELEMETRY = "telemetry";
@@ -112,6 +113,7 @@ public final class CloudFeatures {
 
     private final Bindings bindings;
     private final AgentCapabilities capabilities;
+    private final ModuleCapabilities.WarningTracker moduleWarnings = new ModuleCapabilities.WarningTracker();
     private final AgentSettings settings;
     private final ExecutorService handlerThread;
     private final ScheduledExecutorService timers;
@@ -215,7 +217,7 @@ public final class CloudFeatures {
      * @param channel  the connection's live channel (open between welcome and close)
      * @param protocol the connection's protocol layer
      * @param rotation persists a {@code credential.rotate} through the session that owns this connection
-     * @param agent    the connection's agent scheduler: runs the once-a-second send while it is established
+     * @param agent    the connection's agent scheduler: sends outbound feeds and observes capability changes
      */
     void register(AgentMessageRouter router, CloudChannel channel, final AgentProtocol protocol,
                   CredentialRotationHandler.CredentialPersister rotation, final ScheduledExecutorService agent) {
@@ -253,6 +255,8 @@ public final class CloudFeatures {
         protocol.addReplyListener(playerLinkChannel::onErrorReply);
         protocol.addLifecycleListener(new AgentProtocol.Listener() {
             private ScheduledFuture<?> sending;
+            private ScheduledFuture<?> observing;
+            private Set<String> previouslyObservedChange;
 
             @Override
             public void established(CloudChannel live) {
@@ -270,22 +274,42 @@ public final class CloudFeatures {
                 try {
                     sending = agent.scheduleAtFixedRate(outbound::agentSecond, SEND_PERIOD_MS, SEND_PERIOD_MS,
                             TimeUnit.MILLISECONDS);
+                    observing = agent.scheduleWithFixedDelay(this::observeCapabilities,
+                            CAPABILITY_CHECK_SECONDS, CAPABILITY_CHECK_SECONDS, TimeUnit.SECONDS);
                 } catch (RejectedExecutionException stopping) {
-                    sending = null;
+                    cancelAgentTasks();
                 }
+            }
+
+            private void observeCapabilities() {
+                if (CloudFeatures.this.protocol != protocol || !protocol.isEstablished()) {
+                    return;
+                }
+                Set<String> changed = protocol.changedCapabilitiesSinceHello();
+                if (changed != null && changed.equals(previouslyObservedChange)) {
+                    reconnectForNewCapabilities(protocol);
+                }
+                previouslyObservedChange = changed;
             }
 
             @Override
             public void closed() {
                 worker.close();
-                ScheduledFuture<?> task = sending;
-                sending = null;
-                if (task != null) {
-                    task.cancel(false);
-                }
+                cancelAgentTasks();
                 outbound.closed(channel);
                 if (CloudFeatures.this.protocol == protocol) {
                     playerLinkChannel.onChannelClosed();
+                }
+            }
+
+            private void cancelAgentTasks() {
+                if (sending != null) {
+                    sending.cancel(false);
+                    sending = null;
+                }
+                if (observing != null) {
+                    observing.cancel(false);
+                    observing = null;
                 }
             }
         });
@@ -399,7 +423,7 @@ public final class CloudFeatures {
     }
 
     private static void reconnectForNewCapabilities(AgentProtocol connection) {
-        PanelConnectionLog.log(Level.INFO, "UltiCloud: the reload changed which capabilities this server offers; "
+        PanelConnectionLog.log(Level.INFO, "UltiCloud: the capabilities this server offers changed; "
                 + "reconnecting so UltiCloud sees the new set.");
         connection.reconnectForNewHello("capabilities changed");
     }
@@ -538,7 +562,7 @@ public final class CloudFeatures {
         }
         PanelResponderRegistry registry = bindings.responders.get();
         return registry == null ? Collections.<String>emptyList()
-                : ModuleCapabilities.names(registry, bindings.moduleVersion);
+                : moduleWarnings.names(registry, bindings.moduleVersion);
     }
 
     /** The power handler's pre-shutdown hook: the outbox and the ids reach the disk before the server stops. */
@@ -755,6 +779,7 @@ public final class CloudFeatures {
                             return module.getVersion();
                         }
                     }
+                    return modules.findConnectedExternalVersion(name);
                 }
                 return null;
             };

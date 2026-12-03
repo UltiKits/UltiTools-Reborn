@@ -1100,6 +1100,23 @@ entities within those packages; do not declare a dependency JAR or your test cla
 进程内测试原先隐式使用兄弟输出目录的，若该输出会打入模块 JAR，按上例显式声明，保留原扫描包；
 不要把依赖 JAR 或测试类目录声明为模块代码。
 
+### UltiCloud responder declarations
+
+The next UltiCloud handshake reflects changes to the set of declared responder capabilities, including late
+registration and external-plugin disconnect. While connected, two consecutive checks of the same changed set
+(five seconds apart) trigger one normal reconnect; additional responders for an already declared capability do
+not. This does not change the protocol or add external plugins to the structured configuration editor.
+
+An external plugin declares its own version and derives its module identifier from its `plugin.yml` name: trim
+and lowercase, then validate. Identifiers start with a letter, use letters and digits with optional dot or hyphen
+separators, and are at most 64 characters. Names such as `My_Plugin`, `My Plugin` or `2Plugin` are skipped with
+a warning rather than rewritten. Use distinct names and identifiers for external plugins and UltiTools modules;
+colliding responder owners are not supported.
+
+**UltiCloud 响应器声明。** 已连接时，连续两次（间隔 5 秒）观察到同一个变化后的能力集合，框架会正常重连一次；
+同一能力下增设响应器不会重连。外部插件声明自己的版本，标识符由 `plugin.yml` 的名称去掉首尾空白并转小写后校验。
+名称无法构成合法标识符时记录警告并跳过；模块与外部插件请使用不同的名称和标识符。结构化配置编辑器仍只列模块。
+
 ## 7.1
 
 **External plugins: which plugin gets injected?** From 7.1.0, if you call `UltiToolsAPI.connect(this)`,

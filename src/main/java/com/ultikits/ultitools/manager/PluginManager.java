@@ -3524,6 +3524,21 @@ public class PluginManager {
         return Collections.unmodifiableMap(scanPackages);
     }
 
+    /**
+     * @param name the registered responder owner's plugin name
+     * @return the external plugin's descriptor version, or {@code null} if it is not attached
+     */
+    @ApiStatus.Internal
+    public @Nullable String findConnectedExternalVersion(String name) {
+        for (HostAssembly assembly : externalAssemblies()) {
+            PluginHost host = assembly.host();
+            if (name.equals(host.name())) {
+                return host.version();
+            }
+        }
+        return null;
+    }
+
     /** Retains this scope's entity claims and records how to release its share of them. */
     void reserveEntityOwnership(DataScope scope, RegistrationLedger ledger) {
         for (Class<?> entity : scope.getOwnedEntities()) {
