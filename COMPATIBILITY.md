@@ -1035,6 +1035,12 @@ publish a catalogue cannot replace an external catalogue either.
   `mvn -B test -Dgroups=isolated -DexcludedGroups=`, then `mvn -B jacoco:check@check`, without
   cleaning between steps.
 
+### Scheduled task registration
+
+- For every scanned bean (module, external plugin, or framework-owned), `@Scheduled` methods are
+  now registered by method name, then by parameter type list. Subclass declarations are no longer
+  grouped ahead of inherited methods. This does not guarantee task execution order.
+
 ### Configuration ownership
 
 - Configuration entities, converters, conditions and bindings use the owning host's identity
