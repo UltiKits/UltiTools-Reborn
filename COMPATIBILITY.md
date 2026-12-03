@@ -1025,6 +1025,12 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.2
 
+### Configuration ownership
+
+- Configuration entities, converters, conditions and bindings use the owning host's identity
+  internally. Modules keep the same configuration paths, lifecycle and public API. This does not
+  add typed configuration to external plugin connections or expose their files to the panel.
+
 ### Module and external plugin loading
 
 - A host reserves its `@Table` entity ownership before constructing components. A nested

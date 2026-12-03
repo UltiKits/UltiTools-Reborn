@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.exceptions;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import java.util.List;
 
 /**
@@ -118,19 +120,7 @@ public class ConfigurationException extends UltiToolsException {
      */
     public static ConfigurationException validationFailed(String moduleName, String configFilePath,
                                                             List<String> violations) {
-        StringBuilder message = new StringBuilder();
-        message.append("Module '").append(moduleName)
-                .append("' refused to load: configuration file '").append(configFilePath)
-                .append("' violates its validation constraints (").append(violations.size())
-                .append("): ");
-        for (int i = 0; i < violations.size(); i++) {
-            if (i > 0) {
-                message.append("; ");
-            }
-            message.append(violations.get(i));
-        }
-        message.append(". The file was not modified - fix the value(s) and restart.");
-        return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, message.toString());
+        return validationFailedForOwner("Module '" + moduleName + "'", configFilePath, violations, false);
     }
 
     /**
@@ -148,10 +138,21 @@ public class ConfigurationException extends UltiToolsException {
      */
     public static ConfigurationException reloadValidationFailed(String moduleName, String configFilePath,
                                                                 List<String> violations) {
-        return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, "Module '" + moduleName
-                + "' did not reload configuration file '" + configFilePath + "': it violates its validation constraints ("
-                + violations.size() + "): " + String.join("; ", violations)
-                + ". The file was not modified and the running values are kept - fix the value(s) and reload again.");
+        return validationFailedForOwner("Module '" + moduleName + "'", configFilePath, violations, true);
+    }
+
+    /** Formats the same validation refusal for any configuration host. */
+    @ApiStatus.Internal
+    public static ConfigurationException validationFailedForOwner(String ownerLabel, String configFilePath,
+            List<String> violations, boolean reload) {
+        String prefix = reload ? " did not reload configuration file '" : " refused to load: configuration file '";
+        String fileSuffix = reload ? "': it" : "'";
+        String advice = reload
+                ? ". The file was not modified and the running values are kept - fix the value(s) and reload again."
+                : ". The file was not modified - fix the value(s) and restart.";
+        return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, ownerLabel + prefix + configFilePath
+                + fileSuffix + " violates its validation constraints (" + violations.size() + "): "
+                + String.join("; ", violations) + advice);
     }
 
     /**

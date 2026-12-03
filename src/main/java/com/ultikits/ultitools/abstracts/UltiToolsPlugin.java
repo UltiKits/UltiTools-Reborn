@@ -41,6 +41,7 @@ import org.jetbrains.annotations.ApiStatus;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
@@ -536,6 +537,12 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
 
     protected final File getConfigFile(String path) {
         return new File(getConfigFolder() + File.separator + path);
+    }
+
+    /** Adapts the module even during constructor-time registration, before its host is assembled. */
+    @ApiStatus.Internal
+    public static ConfigOwner configOwner(UltiToolsPlugin module) {
+        return module == null ? null : ConfigOwner.forModule(module, module::getConfigFile);
     }
 
     public <T extends AbstractConfigEntity> T getConfig(Class<T> configType) {

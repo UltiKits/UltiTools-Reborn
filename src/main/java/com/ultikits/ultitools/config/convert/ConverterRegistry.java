@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.config.convert;
 
+import com.google.common.collect.MapMaker;
 import com.google.common.reflect.TypeToken;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
@@ -24,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.WeakHashMap;
 
 import org.bukkit.configuration.serialization.ConfigurationSerializable;
 import org.bukkit.configuration.serialization.ConfigurationSerialization;
@@ -37,6 +37,7 @@ import org.jetbrains.annotations.ApiStatus;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
@@ -47,15 +48,15 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.PackageScanUtils;
 
 /**
- * Module-local converter lookup and pre-file type validation.
+ * Owner-local converter lookup and pre-file type validation.
  * Prepared registries are published after converter discovery; selected entities are checked separately.
- * No cached value retains the module instance used as its weak key.
+ * No cached value retains the host token used as its weak identity key.
  *
  * @since 6.3.0
  */
 @ApiStatus.Internal
 public final class ConverterRegistry {
-    private static final Map<UltiToolsPlugin, Prepared> MODULES = new WeakHashMap<>();
+    private static final Map<Object, Prepared> OWNERS = new MapMaker().weakKeys().makeMap();
     private static final ConverterRegistry FRAMEWORK = createFramework();
     private final ConverterRegistry parent;
     private final Map<Class<?>, Registration> registrations = new LinkedHashMap<>();
@@ -151,8 +152,14 @@ public final class ConverterRegistry {
      * @return the prepared immutable registry
      */
     public static ConverterRegistry prepareModule(UltiToolsPlugin plugin, String[] packages, ClassLoader loader) {
-        synchronized (MODULES) {
-            Prepared previous = MODULES.get(plugin);
+        return prepareForOwner(UltiToolsPlugin.configOwner(plugin), packages, loader);
+    }
+
+    /** Prepares converters for a host token using the caller's current discovery strategy. */
+    public static ConverterRegistry prepareForOwner(ConfigOwner owner, String[] packages, ClassLoader loader) {
+        Object key = owner.key();
+        synchronized (OWNERS) {
+            Prepared previous = OWNERS.get(key);
             Set<String> union = new LinkedHashSet<>();
             if (previous != null) { union.addAll(previous.packages); }
             Collections.addAll(union, packages);
@@ -166,7 +173,7 @@ public final class ConverterRegistry {
             ordered.sort(java.util.Comparator.comparing(Class::getName));
             for (Class<?> converterClass : ordered) { candidate.discover(converterClass); }
             candidate.sealed = true;
-            MODULES.put(plugin, new Prepared(candidate, union,
+            OWNERS.put(key, new Prepared(candidate, union,
                     previous == null ? new IdentityHashMap<>() : previous.configClasses));
             return candidate;
         }
@@ -183,11 +190,12 @@ public final class ConverterRegistry {
      * @return the selected config classes, all checked before the caller constructs any
      */
     public static Set<Class<?>> prepareSelectedConfigs(UltiToolsPlugin plugin, String[] packages, ClassLoader loader) {
+        ConfigOwner owner = UltiToolsPlugin.configOwner(plugin);
         ConverterRegistry registry;
         Set<Class<?>> selected = new LinkedHashSet<>();
-        synchronized (MODULES) {
+        synchronized (OWNERS) {
             registry = prepareModule(plugin, packages, loader);
-            Map<String, Set<Class<?>>> discovered = MODULES.get(plugin).configClasses
+            Map<String, Set<Class<?>>> discovered = OWNERS.get(owner.key()).configClasses
                     .computeIfAbsent(loader, ignored -> new LinkedHashMap<>());
             for (String scanPackage : packages) {
                 selected.addAll(discovered.computeIfAbsent(scanPackage, name -> Collections.unmodifiableSet(
@@ -196,7 +204,7 @@ public final class ConverterRegistry {
         }
         selected.removeIf(entity -> entity.getAnnotation(ConfigEntity.class).value().isEmpty());
         for (Class<?> entity : selected) {
-            registry.checkEntityFields(entity, plugin.getPluginName(), entity.getAnnotation(ConfigEntity.class).value());
+            registry.checkEntityFieldsForOwner(entity, owner, entity.getAnnotation(ConfigEntity.class).value());
         }
         return selected;
     }
@@ -225,7 +233,7 @@ public final class ConverterRegistry {
 
      */
     public static boolean hasModule(UltiToolsPlugin plugin) {
-        synchronized (MODULES) { return MODULES.containsKey(plugin); }
+        return OWNERS.containsKey(plugin);
     }
 
     /**
@@ -236,10 +244,18 @@ public final class ConverterRegistry {
 
      */
     public static ConverterRegistry forModule(UltiToolsPlugin plugin) {
-        synchronized (MODULES) {
-            Prepared prepared = MODULES.get(plugin);
-            return prepared == null ? FRAMEWORK : prepared.registry;
-        }
+        return lookup(plugin);
+    }
+
+    /** Returns the prepared registry for this host token, or the framework defaults. */
+    public static ConverterRegistry forOwner(ConfigOwner owner) {
+        Object key = owner == null ? null : owner.key();
+        return key instanceof UltiToolsPlugin module ? forModule(module) : lookup(key);
+    }
+
+    private static ConverterRegistry lookup(Object key) {
+        Prepared prepared = OWNERS.get(key);
+        return prepared == null ? FRAMEWORK : prepared.registry;
     }
 
     /**
@@ -249,6 +265,15 @@ public final class ConverterRegistry {
      * @param file the module-relative config file
      */
     public void checkEntityFields(Class<?> entity, String module, String file) {
+        checkFields(entity, "Module '" + module + "'", file);
+    }
+
+    /** Checks the entity's declared types before opening the configuration file. */
+    public void checkEntityFieldsForOwner(Class<?> entity, ConfigOwner owner, String file) {
+        checkFields(entity, owner.diagnosticLabel(), file);
+    }
+
+    private void checkFields(Class<?> entity, String ownerLabel, String file) {
         for (Class<?> level = entity; level != null && level != Object.class; level = level.getSuperclass()) {
             for (Field field : level.getDeclaredFields()) {
                 ConfigEntry entry = field.getAnnotation(ConfigEntry.class);
@@ -259,7 +284,7 @@ public final class ConverterRegistry {
                 Class<?> missingClass = rawClass(missing);
                 String key = entry.path().isEmpty() ? field.getName() : entry.path();
                 ErrorCode code = ErrorCode.CONFIG_CONVERTER_MISSING;
-                throw new ConfigurationException(code, new Diagnostic(code, "Module '" + module + "', file '" + file
+                throw new ConfigurationException(code, new Diagnostic(code, ownerLabel + ", file '" + file
                         + "', key '" + key + "' (" + field.getDeclaringClass().getName() + "#" + field.getName()
                         + "): no config converter for " + missingClass.getName() + " (declared as "
                         + describe(declared) + ")").render());

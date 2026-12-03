@@ -6,12 +6,14 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.ArrayList;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -75,7 +77,7 @@ public final class ConditionalRegistrationEvaluator {
      * (identity) then by the evaluated class. The inner map is a {@link LinkedHashMap} so
      * {@link #reportDrift(UltiToolsPlugin)} reports drift in a deterministic order.
      */
-    private static final Map<UltiToolsPlugin, Map<Class<?>, Boolean>> STARTUP_DECISIONS =
+    private static final Map<Object, Map<Class<?>, Boolean>> STARTUP_DECISIONS =
             new IdentityHashMap<>();
 
     private ConditionalRegistrationEvaluator() {
@@ -105,10 +107,11 @@ public final class ConditionalRegistrationEvaluator {
             return true;
         }
 
-        // Retrieve the plugin from the container
-        UltiToolsPlugin plugin = null;
+        ConfigOwner owner;
         try {
-            plugin = container.getBean(UltiToolsPlugin.class);
+            owner = container.hasConstructedInstanceOfType(ConfigOwner.class)
+                    ? container.getBean(ConfigOwner.class)
+                    : UltiToolsPlugin.configOwner(container.getBean(UltiToolsPlugin.class));
         } catch (Exception e) {
             // No plugin in container — skip conditional (register by default), but say so:
             // a component that should have been enabled and was silently skipped is harder to
@@ -121,17 +124,17 @@ public final class ConditionalRegistrationEvaluator {
             return true;
         }
 
-        if (plugin == null || plugin.getResourceFolderPath() == null) {
+        if (owner == null || owner.configFolder() == null) {
             LOGGER.log(Level.WARNING, "@ConditionalOnConfig on " + clazz.getName()
-                    + " could not be evaluated: " + (plugin == null
+                    + " could not be evaluated: " + (owner == null
                     ? "no UltiToolsPlugin instance was resolved from the container"
                     : "the plugin's resource folder path is null")
                     + ". Registering by default (fail-open).");
             return true;
         }
 
-        boolean decision = evaluate(plugin, condition);
-        record(plugin, clazz, decision);
+        boolean decision = evaluate(owner, condition);
+        record(owner.key(), clazz, decision);
         return decision;
     }
 
@@ -141,13 +144,13 @@ public final class ConditionalRegistrationEvaluator {
      * {@link #shouldRegister(Class, SimpleContainer)} so {@link #reportDrift(UltiToolsPlugin)}
      * can re-run exactly the same logic against the current file contents.
      *
-     * @param plugin    the resolved, non-null owning plugin
+     * @param owner     the resolved, non-null configuration owner
      * @param condition the class's {@code @ConditionalOnConfig} annotation
      * @return true if the condition currently evaluates to "register"
      */
-    private static boolean evaluate(UltiToolsPlugin plugin, ConditionalOnConfig condition) {
+    private static boolean evaluate(ConfigOwner owner, ConditionalOnConfig condition) {
         // Load the referenced config file from the plugin's config folder
-        File configFile = new File(plugin.getResourceFolderPath(), condition.value());
+        File configFile = new File(owner.configFolder(), condition.value());
         if (!configFile.exists()) {
             // Config file doesn't exist yet — feature disabled
             return condition.negate();
@@ -185,10 +188,10 @@ public final class ConditionalRegistrationEvaluator {
         return !readings.isEmpty() && Boolean.TRUE.equals(document.get(readings.get(0)));
     }
 
-    private static void record(UltiToolsPlugin plugin, Class<?> clazz, boolean decision) {
+    private static void record(Object ownerKey, Class<?> clazz, boolean decision) {
         synchronized (RECORD_LOCK) {
             STARTUP_DECISIONS
-                    .computeIfAbsent(plugin, unused -> new LinkedHashMap<>())
+                    .computeIfAbsent(ownerKey, unused -> new LinkedHashMap<>())
                     .put(clazz, decision);
         }
     }
@@ -214,10 +217,13 @@ public final class ConditionalRegistrationEvaluator {
         if (plugin == null) {
             return Collections.emptyList();
         }
+        return reportDriftForOwner(UltiToolsPlugin.configOwner(plugin), plugin::getContext);
+    }
 
+    private static List<String> reportDriftForOwner(ConfigOwner owner, Supplier<SimpleContainer> container) {
         Map<Class<?>, Boolean> snapshot;
         synchronized (RECORD_LOCK) {
-            Map<Class<?>, Boolean> recorded = STARTUP_DECISIONS.get(plugin);
+            Map<Class<?>, Boolean> recorded = STARTUP_DECISIONS.get(owner.key());
             if (recorded == null || recorded.isEmpty()) {
                 return Collections.emptyList();
             }
@@ -226,7 +232,7 @@ public final class ConditionalRegistrationEvaluator {
 
         // Read once per invocation (D-03) -- a null container (no context wired yet) is
         // tolerated by isActuallyRegistered treating every class as not present.
-        SimpleContainer context = plugin.getContext();
+        SimpleContainer context = container.get();
 
         List<String> messages = new ArrayList<>();
         for (Map.Entry<Class<?>, Boolean> entry : snapshot.entrySet()) {
@@ -239,7 +245,7 @@ public final class ConditionalRegistrationEvaluator {
                     // record must not crash a reload over it) — nothing to compare against.
                     continue;
                 }
-                boolean currentDecision = evaluate(plugin, condition);
+                boolean currentDecision = evaluate(owner, condition);
                 if (currentDecision == recordedDecision) {
                     continue;
                 }
@@ -365,7 +371,7 @@ public final class ConditionalRegistrationEvaluator {
             return;
         }
         synchronized (RECORD_LOCK) {
-            STARTUP_DECISIONS.remove(plugin);
+            STARTUP_DECISIONS.remove(UltiToolsPlugin.configOwner(plugin).key());
         }
     }
 }
