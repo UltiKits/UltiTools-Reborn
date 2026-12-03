@@ -45,6 +45,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.context.ComponentScanner;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.context.SimpleContainer;
@@ -194,7 +195,7 @@ class ModuleScanQuietStartTest {
             assertThat(summary.getLevel()).isEqualTo(Level.SEVERE);
             assertThat(summary.getThrown()).isNull();
             assertDiagnostic(summary.getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED,
-                    "broken-code.jar", BrokenScannedClass.class.getName());
+                    "Module 'broken-code.jar' skipped 1 class(es)", BrokenScannedClass.class.getName());
         });
         List<String> codes = records.stream()
                 .map(LogRecord::getMessage)
@@ -225,6 +226,21 @@ class ModuleScanQuietStartTest {
         assertThat(atInfoOrAbove().get(0).getLevel()).isEqualTo(Level.WARNING);
         assertDiagnostic(atInfoOrAbove().get(0).getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED,
                 "metadata.jar", entry.replace('/', '.').replace(".class", ""), "Invalid class name format");
+    }
+
+    @Test
+    void externalEntityArchiveNamesTheOwnerAsAPlugin() throws IOException {
+        File jar = createModuleJar("external-entity-scan.jar", BrokenScannedClass.class);
+        ExternalPluginAdapter adapter = new ExternalPluginAdapter(MockBukkit.createMockPlugin("ExternalScanFixture"));
+        try (var loader = new URLClassLoader(new URL[]{jar.toURI().toURL()}, ClassLoader.getPlatformClassLoader())) {
+            pluginManager.createExternalDataScope(adapter, null, loader, PluginCodeSource.fromPath(jar.toPath()));
+        }
+
+        assertThat(atInfoOrAbove()).singleElement().satisfies(summary -> {
+            assertThat(summary.getLevel()).isEqualTo(Level.SEVERE);
+            assertDiagnostic(summary.getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED,
+                    "Plugin 'external-entity-scan.jar' skipped 1 class(es)", BrokenScannedClass.class.getName());
+        });
     }
 
     private List<LogRecord> snapshot() {
