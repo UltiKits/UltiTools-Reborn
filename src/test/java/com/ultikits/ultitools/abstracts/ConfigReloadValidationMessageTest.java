@@ -64,9 +64,9 @@ class ConfigReloadValidationMessageTest {
         write("cooldown: 9999\n");
 
         assertThatThrownBy(limits::reload).isInstanceOf(ConfigurationException.class)
-                .satisfies(refusal -> assertThat(refusal.getMessage())
-                        .contains("LimitModule").contains("limits.yml").contains("9999")
-                        .contains("reload").doesNotContain("restart").doesNotContain("refused to load"));
+                .hasMessage("Module 'LimitModule' did not reload configuration file 'limits.yml': it violates its "
+                        + "validation constraints (1): field 'cooldown' value 9999 is out of range [0.0, 60.0]. "
+                        + "The file was not modified and the running values are kept - fix the value(s) and reload again.");
         assertThat(limits.cooldown).as("the running value is kept").isEqualTo(2);
     }
 
@@ -76,7 +76,9 @@ class ConfigReloadValidationMessageTest {
         write("cooldown: 9999\n");
 
         assertThatThrownBy(() -> new Limits("limits.yml").init(plugin)).isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("refused to load").hasMessageContaining("fix the value(s) and restart");
+                .hasMessage("Module 'LimitModule' refused to load: configuration file 'limits.yml' violates its "
+                        + "validation constraints (1): field 'cooldown' value 9999 is out of range [0.0, 60.0]. "
+                        + "The file was not modified - fix the value(s) and restart.");
     }
 
     @Test

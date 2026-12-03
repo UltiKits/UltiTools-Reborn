@@ -21,9 +21,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.ultikits.testfixtures.conditionallistener.TrueConditionListener;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.config.ConfigOwnerStubs;
 
 /**
  * Tests for @ConditionalOnConfig integration with ComponentScanner.
@@ -96,11 +99,51 @@ class ConditionalOnConfigTest {
      */
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     private boolean invokesShouldRegister(Class<?> clazz) throws Exception {
-        ComponentScanner scanner = new ComponentScanner(container);
+        return invokesShouldRegister(new ComponentScanner(container), clazz);
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private boolean invokesShouldRegister(ComponentScanner scanner, Class<?> clazz) throws Exception {
         java.lang.reflect.Method shouldRegister =
                 ComponentScanner.class.getDeclaredMethod("shouldRegister", Class.class);
         shouldRegister.setAccessible(true);
         return (boolean) shouldRegister.invoke(scanner, clazz);
+    }
+
+    @Test
+    void scannerIgnoresAConfigOwnerBoundInTheParent() throws Exception {
+        writeYaml("config/config.yml", "enableFeatureA: true\n");
+        UltiToolsPlugin unrelatedModule = mock(UltiToolsPlugin.class);
+        when(unrelatedModule.getResourceFolderPath()).thenReturn(new File(tempDir, "other").getPath());
+        SimpleContainer parent = new SimpleContainer();
+        SimpleContainer child = new SimpleContainer(parent);
+        try {
+            parent.registerType(ConfigOwner.class, UltiToolsPlugin.configOwner(unrelatedModule));
+            child.registerType(UltiToolsPlugin.class, mockPlugin);
+
+            assertTrue(invokesShouldRegister(new ComponentScanner(child), ConditionalServiceA.class));
+        } finally {
+            child.close();
+            parent.close();
+        }
+    }
+
+    @Test
+    void scannerCanUseAnExplicitOwnerWithoutBindingIt() throws Exception {
+        writeYaml("config/config.yml", "enableFalseListener: false\nenableTrueListener: true\n");
+        ConfigOwner owner = ConfigOwnerStubs.plugin(new Object(), "Fixture", tempDir.toPath());
+        SimpleContainer external = new SimpleContainer();
+        try {
+            var fixture = TrueConditionListener.class;
+            new ComponentScanner(external, null, () -> owner).scanClassDirectory(
+                    PluginCodeSource.resolve(fixture).path(), fixture.getClassLoader(), fixture.getPackageName());
+
+            assertFalse(external.hasConstructedInstanceOfType(ConfigOwner.class));
+            assertFalse(external.containsBean("falseConditionListener"));
+            assertTrue(external.containsBean("trueConditionListener"));
+        } finally {
+            external.close();
+        }
     }
 
     // === Annotation Tests ===

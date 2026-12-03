@@ -7,6 +7,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -20,6 +21,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Type;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /**
@@ -28,12 +30,12 @@ import java.util.logging.Level;
  */
 public class ConfigManager {
 
-    private final Map<UltiToolsPlugin, Map<String, AbstractConfigEntity>> pluginConfigMap = new HashMap<>();
+    private final Map<Object, Map<String, AbstractConfigEntity>> pluginConfigMap = new IdentityHashMap<>();
     private final ThreadLocal<InitializationBatch> initializationBatch = new ThreadLocal<>();
 
     private static final class InitializationBatch {
         private int depth;
-        private final Map<UltiToolsPlugin, Map<String, AbstractConfigEntity>> before = new LinkedHashMap<>();
+        private final Map<Object, Map<String, AbstractConfigEntity>> before = new IdentityHashMap<>();
         private final Set<AbstractConfigEntity> entities = new LinkedHashSet<>();
     }
 
@@ -44,26 +46,32 @@ public class ConfigManager {
      */
     @org.jetbrains.annotations.ApiStatus.Internal
     public static boolean permitsConfigThread(UltiToolsPlugin plugin, String operation) {
+        return permitsConfigThreadForOwner(UltiToolsPlugin.configOwner(plugin), operation);
+    }
+
+    /** Shared refusal guard for configuration operations on either kind of host. */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public static boolean permitsConfigThreadForOwner(ConfigOwner owner, String operation) {
         if (org.bukkit.Bukkit.getServer() == null || org.bukkit.Bukkit.isPrimaryThread()) { return true; }
         org.bukkit.Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
-                "Configuration " + operation + " for module '"
-                        + (plugin == null ? "<uninitialized>" : plugin.getPluginName()) + "' called off the server thread ("
+                "Configuration " + operation + " for " + (owner == null ? "module" : owner.kindLabel()) + " '"
+                        + (owner == null ? "<uninitialized>" : owner.name()) + "' called off the server thread ("
                         + Thread.currentThread().getName() + "); operation refused").render());
         return false;
     }
 
-    private static void requireConfigThread(UltiToolsPlugin plugin, String operation) {
-        if (!permitsConfigThread(plugin, operation)) {
+    private static void requireConfigThread(ConfigOwner owner, String operation) {
+        if (!permitsConfigThreadForOwner(owner, operation)) {
             throw new IllegalStateException(new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
                     "Configuration " + operation + " requires the server thread").render());
         }
     }
 
-    private void beginBatch(UltiToolsPlugin plugin) {
+    private void beginBatch(Object ownerKey) {
         InitializationBatch batch = initializationBatch.get();
         if (batch == null) { batch = new InitializationBatch(); initializationBatch.set(batch); }
         batch.depth++;
-        batch.before.computeIfAbsent(plugin, this::snapshotRegisteredEntities);
+        batch.before.computeIfAbsent(ownerKey, this::snapshotRegisteredEntities);
     }
 
     private void endBatch(boolean accepted) {
@@ -94,17 +102,27 @@ public class ConfigManager {
      * @param configEntity    Config entity
      */
     public void register(UltiToolsPlugin ultiToolsPlugin, AbstractConfigEntity configEntity) throws IOException {
-        if (!permitsConfigThread(ultiToolsPlugin, "register")) { return; }
+        registerForOwner(UltiToolsPlugin.configOwner(ultiToolsPlugin), configEntity, () -> prepareConverters(ultiToolsPlugin));
+    }
+
+    void registerForOwner(ConfigOwner owner, AbstractConfigEntity configEntity) throws IOException {
+        registerForOwner(owner, configEntity, () -> ConverterRegistry.forOwner(owner));
+    }
+
+    private void registerForOwner(ConfigOwner owner, AbstractConfigEntity configEntity,
+            Supplier<ConverterRegistry> converterRegistry) throws IOException {
+        if (!permitsConfigThreadForOwner(owner, "register")) { return; }
         ConfigEntity annotation = ReflectionUtil.getAnnotation(configEntity.getClass(), ConfigEntity.class);
-        boolean directory = annotation != null && new File(ultiToolsPlugin.getResourceFolderPath(), annotation.value()).isDirectory();
-        if (!directory) { registerImmediate(ultiToolsPlugin, configEntity); return; }
-        beginBatch(ultiToolsPlugin);
+        boolean directory = annotation != null && new File(owner.configFolder(), annotation.value()).isDirectory();
+        if (!directory) { registerImmediate(owner, configEntity, converterRegistry); return; }
+        beginBatch(owner.key());
         boolean accepted = false;
-        try { registerImmediate(ultiToolsPlugin, configEntity); accepted = true; }
+        try { registerImmediate(owner, configEntity, converterRegistry); accepted = true; }
         finally { endBatch(accepted); }
     }
 
-    private void registerImmediate(UltiToolsPlugin ultiToolsPlugin, AbstractConfigEntity configEntity) throws IOException {
+    private void registerImmediate(ConfigOwner owner, AbstractConfigEntity configEntity,
+            Supplier<ConverterRegistry> converterRegistry) throws IOException {
         ConfigEntity annotation = ReflectionUtil.getAnnotation(configEntity.getClass(), ConfigEntity.class);
         if (annotation == null) {
             return;
@@ -112,9 +130,10 @@ public class ConfigManager {
         if (annotation.value().isEmpty()) {
             return;
         }
-        ConverterRegistry registry = prepareConverters(ultiToolsPlugin);
-        registry.checkEntityFields(configEntity.getClass(), ultiToolsPlugin.getPluginName(), annotation.value());
-        File file = new File(ultiToolsPlugin.getResourceFolderPath(), annotation.value());
+        ConverterRegistry registry = converterRegistry.get();
+        registry.checkEntityFieldsForOwner(configEntity.getClass(), owner, annotation.value());
+        File folder = owner.configFolder();
+        File file = new File(folder, annotation.value());
         if (file.isDirectory()) {
             if (!file.exists()) {
                 if (!file.mkdirs()) {
@@ -126,7 +145,7 @@ public class ConfigManager {
             // stranded in pluginConfigMap. Snapshot what this plugin already held before this
             // call and roll back to exactly that snapshot on any refusal, so this directory's
             // registration is all-or-nothing rather than a half-populated map.
-            Map<String, AbstractConfigEntity> registeredBeforeThisCall = snapshotRegisteredEntities(ultiToolsPlugin);
+            Map<String, AbstractConfigEntity> registeredBeforeThisCall = snapshotRegisteredEntities(owner.key());
             for (File listFile : file.listFiles()) {
                 if (!listFile.isFile() || !listFile.getName().endsWith(".yml")) {
                     continue;
@@ -138,15 +157,15 @@ public class ConfigManager {
                 // every earlier file's entity stayed registered, un-rolled-back. Construction is
                 // now inside the guarded region too.
                 try {
-                    AbstractConfigEntity abstractConfigEntity = ReflectionUtil.newInstance(configEntity.getClass(), listFile.getPath().replace(ultiToolsPlugin.getResourceFolderPath() + File.separator, "").replaceAll("\\\\", "/"));
-                    addConfigEntity(ultiToolsPlugin, abstractConfigEntity);
+                    AbstractConfigEntity abstractConfigEntity = ReflectionUtil.newInstance(configEntity.getClass(), listFile.getPath().replace(folder + File.separator, "").replaceAll("\\\\", "/"));
+                    addConfigEntity(owner, abstractConfigEntity, registry);
                 } catch (RuntimeException e) {
-                    rollBackRegisteredEntities(ultiToolsPlugin, registeredBeforeThisCall);
+                    rollBackRegisteredEntities(owner.key(), registeredBeforeThisCall);
                     throw e;
                 }
             }
         } else {
-            addConfigEntity(ultiToolsPlugin, configEntity);
+            addConfigEntity(owner, configEntity, registry);
         }
     }
 
@@ -158,25 +177,21 @@ public class ConfigManager {
                 plugin.getClass().getClassLoader());
     }
 
-    private void addConfigEntity(UltiToolsPlugin ultiToolsPlugin, AbstractConfigEntity configEntity) {
-        prepareConverters(ultiToolsPlugin).checkEntityFields(configEntity.getClass(),
-                ultiToolsPlugin.getPluginName(), configEntity.getConfigFilePath());
+    private void addConfigEntity(ConfigOwner owner, AbstractConfigEntity configEntity, ConverterRegistry registry) {
+        registry.checkEntityFieldsForOwner(configEntity.getClass(), owner, configEntity.getConfigFilePath());
         try {
             InitializationBatch batch = initializationBatch.get();
-            if (batch == null) { configEntity.init(ultiToolsPlugin); }
-            else {
-                batch.entities.add(configEntity);
-                configEntity.initForBatch(ultiToolsPlugin);
-            }
+            if (batch != null) { batch.entities.add(configEntity); }
+            configEntity.initForOwner(owner, batch != null);
         } catch (IOException e) {
             UltiTools.getInstance().getLogger().log(Level.WARNING, "Configuration initialization failed! File path: " + configEntity.getConfigFilePath());
         }
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.computeIfAbsent(ultiToolsPlugin, k -> new HashMap<>());
+        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.computeIfAbsent(owner.key(), unused -> new HashMap<>());
         configMap.put(configEntity.getConfigFilePath(), configEntity);
     }
 
     /**
-     * Snapshots the complete config-file-path-to-entity mapping {@code ultiToolsPlugin} already
+     * Snapshots the complete config-file-path-to-entity mapping {@code ownerKey} already
      * holds in {@link #pluginConfigMap}, before a caller is about to register a batch of entities
      * in one call. Used by {@link #register(UltiToolsPlugin, AbstractConfigEntity)}'s directory
      * branch, {@link #registerAll(UltiToolsPlugin, String, ClassLoader)}, and {@link
@@ -193,33 +208,33 @@ public class ConfigManager {
      * Capturing entity VALUES, not just keys, is what lets a rollback actually restore the
      * original entity rather than silently keeping whatever replaced it.
      *
-     * @param ultiToolsPlugin the plugin whose current registrations to snapshot
+     * @param ownerKey the token whose current registrations to snapshot
      * @return a defensive copy of the currently-registered path-to-entity map, or an empty map
      *         if none
      */
-    private Map<String, AbstractConfigEntity> snapshotRegisteredEntities(UltiToolsPlugin ultiToolsPlugin) {
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(ultiToolsPlugin);
+    private Map<String, AbstractConfigEntity> snapshotRegisteredEntities(Object ownerKey) {
+        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(ownerKey);
         return configMap == null ? Collections.emptyMap() : new HashMap<>(configMap);
     }
 
     /**
-     * Restores {@code ultiToolsPlugin}'s entry in {@link #pluginConfigMap} to exactly {@code
+     * Restores {@code ownerKey}'s entry in {@link #pluginConfigMap} to exactly {@code
      * entitiesToRestore} - not just the same key set, but the same path-to-entity VALUES, so a
      * path this call replaced with a different entity before failing is restored to the entity
      * that was actually there before the call started (see {@link
      * #snapshotRegisteredEntities}'s javadoc for why key-only retention was insufficient). The
      * cleanup half of #358 Part 1's all-or-nothing registration.
      *
-     * @param ultiToolsPlugin  the plugin to roll back
+     * @param ownerKey the token whose registrations to roll back
      * @param entitiesToRestore the path-to-entity map to restore, as captured before this call
      *                          started
      */
-    private void rollBackRegisteredEntities(UltiToolsPlugin ultiToolsPlugin, Map<String, AbstractConfigEntity> entitiesToRestore) {
+    private void rollBackRegisteredEntities(Object ownerKey, Map<String, AbstractConfigEntity> entitiesToRestore) {
         if (entitiesToRestore.isEmpty()) {
-            pluginConfigMap.remove(ultiToolsPlugin);
+            pluginConfigMap.remove(ownerKey);
             return;
         }
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.computeIfAbsent(ultiToolsPlugin, k -> new HashMap<>());
+        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.computeIfAbsent(ownerKey, unused -> new HashMap<>());
         configMap.clear();
         configMap.putAll(entitiesToRestore);
     }
@@ -346,8 +361,7 @@ public class ConfigManager {
      * @return Config entity
      */
     public <T extends AbstractConfigEntity> T getConfigEntity(UltiToolsPlugin plugin, Class<T> type) {
-        requireConfigThread(plugin, "getConfigEntity");
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(plugin);
+        Map<String, AbstractConfigEntity> configMap = registeredForOwner(UltiToolsPlugin.configOwner(plugin), "getConfigEntity");
         if (configMap == null) {
             return null;
         }
@@ -370,8 +384,7 @@ public class ConfigManager {
      *         (a registered entity of another type throws {@link ClassCastException})
      */
     public <T extends AbstractConfigEntity> T getConfigEntity(UltiToolsPlugin plugin, String path, Class<T> type) {
-        requireConfigThread(plugin, "getConfigEntity " + path);
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(plugin);
+        Map<String, AbstractConfigEntity> configMap = registeredForOwner(UltiToolsPlugin.configOwner(plugin), "getConfigEntity " + path);
         if (configMap == null) {
             return null;
         }
@@ -391,8 +404,11 @@ public class ConfigManager {
      * @return Config entity list
      */
     public <T extends AbstractConfigEntity> List<T> getConfigEntities(UltiToolsPlugin plugin, Class<T> type) {
-        requireConfigThread(plugin, "getConfigEntities");
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(plugin);
+        return getConfigEntitiesForOwner(UltiToolsPlugin.configOwner(plugin), type);
+    }
+
+    <T extends AbstractConfigEntity> List<T> getConfigEntitiesForOwner(ConfigOwner owner, Class<T> type) {
+        Map<String, AbstractConfigEntity> configMap = registeredForOwner(owner, "getConfigEntities");
         if (configMap == null) {
             return Collections.emptyList();
         }
@@ -412,9 +428,17 @@ public class ConfigManager {
      * @return All config entities
      */
     public Map<String, AbstractConfigEntity> getAllConfigEntities(UltiToolsPlugin plugin) {
-        requireConfigThread(plugin, "getAllConfigEntities");
-        Map<String, AbstractConfigEntity> registered = pluginConfigMap.get(plugin);
+        return getAllConfigEntitiesForOwner(UltiToolsPlugin.configOwner(plugin));
+    }
+
+    Map<String, AbstractConfigEntity> getAllConfigEntitiesForOwner(ConfigOwner owner) {
+        Map<String, AbstractConfigEntity> registered = registeredForOwner(owner, "getAllConfigEntities");
         return registered == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(registered));
+    }
+
+    private Map<String, AbstractConfigEntity> registeredForOwner(ConfigOwner owner, String operation) {
+        requireConfigThread(owner, operation);
+        return owner == null ? null : pluginConfigMap.get(owner.key());
     }
 
     /** Releases one module's configuration entities after unload.
@@ -422,23 +446,26 @@ public class ConfigManager {
      */
     @org.jetbrains.annotations.ApiStatus.Internal
     public void unregisterAll(UltiToolsPlugin plugin) {
-        if (!permitsConfigThread(plugin, "unregisterAll")) { return; }
-        pluginConfigMap.remove(plugin);
+        unregisterAllForOwner(UltiToolsPlugin.configOwner(plugin));
+    }
+
+    void unregisterAllForOwner(ConfigOwner owner) {
+        if (!permitsConfigThreadForOwner(owner, "unregisterAll") || owner == null) { return; }
+        pluginConfigMap.remove(owner.key());
     }
 
     Set<UltiToolsPlugin> registeredOwners(Class<?> moduleClass) {
         requireConfigThread(null, "registeredOwners");
         Set<UltiToolsPlugin> owners = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (UltiToolsPlugin owner : pluginConfigMap.keySet()) {
-            if (owner.getClass() == moduleClass) { owners.add(owner); }
+        for (Object key : pluginConfigMap.keySet()) {
+            if (key instanceof UltiToolsPlugin owner && owner.getClass() == moduleClass) { owners.add(owner); }
         }
         return owners;
     }
 
     List<String> unsavedPaths(UltiToolsPlugin plugin) {
-        requireConfigThread(plugin, "unsavedPaths");
+        Map<String, AbstractConfigEntity> entities = registeredForOwner(UltiToolsPlugin.configOwner(plugin), "unsavedPaths");
         List<String> paths = new ArrayList<>();
-        Map<String, AbstractConfigEntity> entities = pluginConfigMap.get(plugin);
         if (entities != null) {
             for (String path : new TreeSet<>(entities.keySet())) {
                 for (String key : entities.get(path).unsavedEntryPaths()) { paths.add(path + ":" + key); }
@@ -462,8 +489,12 @@ public class ConfigManager {
      * @throws ConfigurationException if a configuration fails to reload
      */
     public void reloadConfigs(UltiToolsPlugin plugin) {
-        if (!permitsConfigThread(plugin, "reloadConfigs")) { return; }
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(plugin);
+        reloadConfigsForOwner(UltiToolsPlugin.configOwner(plugin));
+    }
+
+    void reloadConfigsForOwner(ConfigOwner owner) {
+        if (!permitsConfigThreadForOwner(owner, "reloadConfigs") || owner == null) { return; }
+        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(owner.key());
         if (configMap == null) {
             return;
         }
@@ -489,10 +520,14 @@ public class ConfigManager {
      * @since 6.3.0
      */
     @org.jetbrains.annotations.ApiStatus.Internal
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // one entity's failure must not stop the others or the reload
     public void refreshFrameworkComments(UltiToolsPlugin plugin) {
-        if (!permitsConfigThread(plugin, "refreshFrameworkComments")) { return; }
-        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(plugin);
+        refreshFrameworkCommentsForOwner(UltiToolsPlugin.configOwner(plugin));
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // one entity's failure must not stop the others or the reload
+    void refreshFrameworkCommentsForOwner(ConfigOwner owner) {
+        if (!permitsConfigThreadForOwner(owner, "refreshFrameworkComments") || owner == null) { return; }
+        Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(owner.key());
         if (configMap == null) {
             return;
         }
@@ -543,27 +578,28 @@ public class ConfigManager {
     @org.jetbrains.annotations.ApiStatus.Internal
     public void reportUnsavedAtStop() {
         if (!permitsConfigThread(null, "reportUnsavedAtStop")) { return; }
-        for (Map<String, AbstractConfigEntity> configMap : pluginConfigMap.values()) {
-            reportUnsaved(configMap);
-        }
+        pluginConfigMap.forEach((key, configs) -> {
+            if (key instanceof UltiToolsPlugin module) { reportUnsaved(UltiToolsPlugin.configOwner(module), configs); }
+        });
     }
 
     // At shutdown and at a normal unload or uninstall (17-65 review round 1 R65-I5): reports this exact owner's
     // never-saved changes, after its unload hook and before its release. Writes nothing (maintainer decision
     // 2026-10-04); the name is historical.
     void saveForShutdown(UltiToolsPlugin plugin) {
-        if (!permitsConfigThread(plugin, "saveForShutdown")) { return; }
-        Map<String, AbstractConfigEntity> entities = pluginConfigMap.get(plugin);
-        if (entities != null) { reportUnsaved(entities); }
+        ConfigOwner owner = UltiToolsPlugin.configOwner(plugin);
+        if (!permitsConfigThreadForOwner(owner, "saveForShutdown") || owner == null) { return; }
+        Map<String, AbstractConfigEntity> entities = pluginConfigMap.get(owner.key());
+        if (entities != null) { reportUnsaved(owner, entities); }
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // one entity's failure must not stop the others' reports
-    private void reportUnsaved(Map<String, AbstractConfigEntity> configMap) {
+    private void reportUnsaved(ConfigOwner owner, Map<String, AbstractConfigEntity> configMap) {
         for (AbstractConfigEntity config : configMap.values()) {
             try {
                 synchronized (config) {
                     if (config.isLastLoadUnparseable()) {
-                        warnUnparseableFileLeftAlone(config);
+                        warnUnparseableFileLeftAlone(owner, config);
                         continue;
                     }
                     if (!config.isModifiedSinceSnapshot()) {
@@ -571,13 +607,12 @@ public class ConfigManager {
                     }
                     List<String> keys = new ArrayList<>();
                     for (String key : config.unsavedEntryPaths()) { keys.add("'" + key + "'"); }
-                    UltiToolsPlugin owner = config.getUltiToolsPlugin();
-                    File file = new File(owner.getResourceFolderPath(), config.getConfigFilePath());
+                    File file = new File(owner.configFolder(), config.getConfigFilePath());
                     // Values are deliberately omitted: any key may hold a credential.
                     UltiTools.getInstance().getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_UNSAVED_CHANGES_DROPPED,
-                            "Configuration file '" + file.getAbsolutePath() + "' holds module '" + owner.getPluginName()
+                            "Configuration file '" + file.getAbsolutePath() + "' holds " + owner.kindLabel() + " '" + owner.name()
                                     + "' changes that were never saved; they are not written and are dropped as the"
-                                    + " module is unloaded: " + String.join(", ", keys)).render());
+                                    + " " + owner.kindLabel() + " is unloaded: " + String.join(", ", keys)).render());
                 }
             } catch (RuntimeException e) {
                 UltiTools.getInstance().getLogger().log(Level.WARNING,
@@ -591,14 +626,14 @@ public class ConfigManager {
      * parse it the last time it read it (#510), and that any in-memory change to that configuration
      * was therefore not written.
      *
+     * @param owner the configuration owner
      * @param config the entity that was skipped
      */
-    private void warnUnparseableFileLeftAlone(AbstractConfigEntity config) {
-        UltiToolsPlugin owner = config.getUltiToolsPlugin();
-        File file = new File(owner.getResourceFolderPath(), config.getConfigFilePath());
+    private void warnUnparseableFileLeftAlone(ConfigOwner owner, AbstractConfigEntity config) {
+        File file = new File(owner.configFolder(), config.getConfigFilePath());
         UltiTools.getInstance().getLogger().log(Level.WARNING, "Configuration file "
                 + file.getAbsolutePath() + " could not be parsed the last time it was read, so it was left"
-                + " untouched and module " + owner.getPluginName() + "'s in-memory changes to this"
+                + " untouched and " + owner.kindLabel() + " " + owner.name() + "'s in-memory changes to this"
                 + " configuration were not saved. Fix the file, then reload or restart.");
     }
 
@@ -611,12 +646,13 @@ public class ConfigManager {
     private String buildJsonFromConfigs(Function<AbstractConfigEntity, JsonObject> extractor) {
         Gson gson = new Gson();
         Map<String, Map<String, JsonObject>> res = new HashMap<>();
-        for (Map.Entry<UltiToolsPlugin, Map<String, AbstractConfigEntity>> entry : pluginConfigMap.entrySet()) {
-            Map<String, JsonObject> stringStringMap = res.computeIfAbsent(entry.getKey().getPluginName(), k -> new HashMap<>());
+        for (Map.Entry<Object, Map<String, AbstractConfigEntity>> entry : pluginConfigMap.entrySet()) {
+            if (!(entry.getKey() instanceof UltiToolsPlugin module)) { continue; }
+            String name = UltiToolsPlugin.configOwner(module).name();
+            Map<String, JsonObject> stringStringMap = res.computeIfAbsent(name, unused -> new HashMap<>());
             for (Map.Entry<String, AbstractConfigEntity> entityEntry : entry.getValue().entrySet()) {
                 stringStringMap.put(entityEntry.getKey(), extractor.apply(entityEntry.getValue()));
             }
-            res.put(entry.getKey().getPluginName(), stringStringMap);
         }
         return gson.toJson(res);
     }
@@ -676,12 +712,14 @@ public class ConfigManager {
         // WITHOUT persisting - a refusal here must not have written anything for ANY entity yet.
         List<AbstractConfigEntity> touchedEntities = new ArrayList<>();
         List<JsonObject> touchedPayloads = new ArrayList<>();
+        Map<AbstractConfigEntity, String> ownerNames = new IdentityHashMap<>();
         for (String pluginName : parseObject.keySet()) {
-            for (UltiToolsPlugin ultiToolsPlugin : pluginConfigMap.keySet()) {
-                if (!ultiToolsPlugin.getPluginName().equals(pluginName)) {
+            for (Map.Entry<Object, Map<String, AbstractConfigEntity>> entry : pluginConfigMap.entrySet()) {
+                if (!(entry.getKey() instanceof UltiToolsPlugin module)
+                        || !UltiToolsPlugin.configOwner(module).name().equals(pluginName)) {
                     continue;
                 }
-                Map<String, AbstractConfigEntity> configEntityMap = pluginConfigMap.get(ultiToolsPlugin);
+                Map<String, AbstractConfigEntity> configEntityMap = entry.getValue();
                 Map<String, JsonObject> pluginParseData = parseObject.get(pluginName);
                 for (String configPath : configEntityMap.keySet()) {
                     if (pluginParseData.containsKey(configPath)) {
@@ -689,13 +727,14 @@ public class ConfigManager {
                         JsonObject payload = pluginParseData.get(configPath);
                         touchedEntities.add(config);
                         touchedPayloads.add(payload);
+                        ownerNames.put(config, pluginName);
                     }
                 }
             }
         }
 
         List<AbstractConfigEntity> monitors = new ArrayList<>(new LinkedHashSet<>(touchedEntities));
-        monitors.sort(Comparator.comparing((AbstractConfigEntity entity) -> entity.getUltiToolsPlugin().getPluginName())
+        monitors.sort(Comparator.comparing((AbstractConfigEntity entity) -> ownerNames.get(entity))
                 .thenComparing(AbstractConfigEntity::getConfigFilePath));
         withPanelMonitors(monitors, 0, touchedEntities, touchedPayloads);
     }
@@ -777,8 +816,9 @@ public class ConfigManager {
         }
 
         List<AbstractConfigEntity> matches = new ArrayList<>();
-        for (Map<String, AbstractConfigEntity> configMap : pluginConfigMap.values()) {
-            AbstractConfigEntity entity = configMap.get(configFilePath);
+        for (Map.Entry<Object, Map<String, AbstractConfigEntity>> entry : pluginConfigMap.entrySet()) {
+            if (!(entry.getKey() instanceof UltiToolsPlugin)) { continue; }
+            AbstractConfigEntity entity = entry.getValue().get(configFilePath);
             if (entity != null) {
                 matches.add(entity);
             }

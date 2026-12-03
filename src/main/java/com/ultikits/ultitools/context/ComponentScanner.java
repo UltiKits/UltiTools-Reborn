@@ -12,6 +12,7 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -26,6 +27,7 @@ import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
@@ -67,6 +69,7 @@ public class ComponentScanner {
     private static final Logger LOGGER = Logger.getLogger(ComponentScanner.class.getName());
 
     private final SimpleContainer container;
+    private final Supplier<ConfigOwner> configOwner;
     /** The definition recorder exists only for a test module with requested replacements. */
     private final @Nullable TestBeanReplacements testReplacements;
 
@@ -76,8 +79,14 @@ public class ComponentScanner {
 
     /** The ordinary scanner has no test replacement plan. */
     ComponentScanner(SimpleContainer container, @Nullable TestBeanReplacements testReplacements) {
+        this(container, testReplacements, ConditionalRegistrationEvaluator.moduleOwnerFrom(container));
+    }
+
+    ComponentScanner(SimpleContainer container, @Nullable TestBeanReplacements testReplacements,
+            Supplier<ConfigOwner> configOwner) {
         this.container = container;
         this.testReplacements = testReplacements;
+        this.configOwner = configOwner;
     }
 
     /**
@@ -388,7 +397,7 @@ public class ComponentScanner {
      * @return true if the class should be registered
      */
     private boolean shouldRegister(Class<?> clazz) {
-        return ConditionalRegistrationEvaluator.shouldRegister(clazz, container);
+        return ConditionalRegistrationEvaluator.shouldRegisterForOwner(clazz, configOwner);
     }
 
     /**

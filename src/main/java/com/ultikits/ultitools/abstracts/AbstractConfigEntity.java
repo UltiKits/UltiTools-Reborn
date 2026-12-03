@@ -35,6 +35,7 @@ import com.google.gson.JsonPrimitive;
 import com.google.common.reflect.TypeToken;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.config.ConfigEntryPresenceException;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.config.document.ConfigDocument;
@@ -86,7 +87,8 @@ public abstract class AbstractConfigEntity {
 
     private final String configFilePath;
     private final List<ConfigChangeListener> changeListeners = new CopyOnWriteArrayList<>();
-    private UltiToolsPlugin ultiToolsPlugin;
+    @Getter(AccessLevel.NONE)
+    private ConfigOwner configOwner;
     @Getter(AccessLevel.NONE)
     private ConfigDocument document;
     @Getter(AccessLevel.NONE)
@@ -349,7 +351,7 @@ public abstract class AbstractConfigEntity {
      */
     @SuppressWarnings("PMD.NPathComplexity") // The save rule classifies every change (on disk, writable, not written) on one read.
     private void saveModuleChanges() throws IOException {
-        java.nio.file.Path target = ultiToolsPlugin.getConfigFile(configFilePath).toPath();
+        java.nio.file.Path target = configOwner.configFile(configFilePath).toPath();
         ConfigLoadResult loaded = ConfigDocument.load(target);
         if (protectFailedLoad(loaded)) {
             throw new IOException(configDiagnostic(ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD, "Cannot save file '" + configFilePath + "': current file is " + loaded.state()));
@@ -884,8 +886,8 @@ public abstract class AbstractConfigEntity {
     }
 
     private void requireOperatorWriteThread(String operation) {
-        if (ultiToolsPlugin == null) { throw uninitialized(operation); }
-        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThread(ultiToolsPlugin, operation + " " + configFilePath)) {
+        if (configOwner == null) { throw uninitialized(operation); }
+        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(configOwner, operation + " " + configFilePath)) {
             throw new IllegalStateException(configDiagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
                     "Configuration " + operation + " of file '" + configFilePath + "' requires the server thread"));
         }
@@ -923,7 +925,7 @@ public abstract class AbstractConfigEntity {
      */
     @SuppressWarnings("PMD.NPathComplexity") // Each precondition refuses with its own reason before anything is staged.
     private OperatorFileWriter.Staged stageOperatorChanges(List<ModuleChange> changes) throws IOException {
-        java.nio.file.Path target = ultiToolsPlugin.getConfigFile(configFilePath).toPath();
+        java.nio.file.Path target = configOwner.configFile(configFilePath).toPath();
         if (lastLoadUnparseable) {
             throw refused("the file could not be read or parsed when it was last loaded; reload a valid file first");
         }
@@ -975,14 +977,14 @@ public abstract class AbstractConfigEntity {
     }
 
     private ConfigWriteRefusedException refused(String reason) {
-        return new ConfigWriteRefusedException(ultiToolsPlugin.getConfigFile(configFilePath).getAbsolutePath(), reason);
+        return new ConfigWriteRefusedException(configOwner.configFile(configFilePath).getAbsolutePath(), reason);
     }
 
     /** The refusal of a map-entry write whose presence condition did not hold: logged at FINE only, the caller reports it (#623). */
     private ConfigEntryPresenceException presenceRefused(ModuleChange change) {
         String reason = describeKey(change.field, change.leaf) + (change.presence == EntryPresence.MUST_BE_ABSENT
                 ? " is already in the file, so it was not created" : " is not in the file, so it was not written");
-        String file = ultiToolsPlugin.getConfigFile(configFilePath).getAbsolutePath();
+        String file = configOwner.configFile(configFilePath).getAbsolutePath();
         LOGGER.fine("Configuration file " + file + " was not written: " + reason);
         return new ConfigEntryPresenceException(file, reason, change.presence);
     }
@@ -1030,11 +1032,11 @@ public abstract class AbstractConfigEntity {
         UltiTools instance = UltiTools.getInstance();
         Logger logger = instance == null ? LOGGER : instance.getLogger();
         logger.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
-                "Configuration file '" + ultiToolsPlugin.getConfigFile(configFilePath).getAbsolutePath()
-                        + "': the module's changes to " + String.join(", ", keys) + " were not written, because "
+                "Configuration file '" + configOwner.configFile(configFilePath).getAbsolutePath()
+                        + "': the " + configOwner.kindLabel() + "'s changes to " + String.join(", ", keys) + " were not written, because "
                         + (reason == null ? "the file does not hold the value they were made from there (edited, deleted or"
                                 + " unusable since it was read)" : reason)
-                        + ". The file keeps its text; the module's values stay in memory."));
+                        + ". The file keeps its text; the " + configOwner.kindLabel() + "'s values stay in memory."));
     }
 
     /** The refusal reason while {@link #fileNotRestored} holds (#622): a phrase without any value. */
@@ -1050,7 +1052,7 @@ public abstract class AbstractConfigEntity {
         if (failure instanceof AtomicConfigWriter.RestoreFailedException) { fileNotRestored = true; }
     }
 
-    private ConverterRegistry registry() { return ConverterRegistry.forModule(ultiToolsPlugin); }
+    private ConverterRegistry registry() { return ConverterRegistry.forOwner(configOwner); }
 
     private String fieldPath(Field field) {
         String path = field.getAnnotation(ConfigEntry.class).path();
@@ -1281,14 +1283,14 @@ public abstract class AbstractConfigEntity {
         String key = token.substring(1, token.length() - 1);
         String resolved = null;
         try {
-            resolved = ultiToolsPlugin.moduleTexts().flatMap(texts -> texts.resolve(key)).orElse(null);
+            resolved = configOwner.texts().flatMap(texts -> texts.resolve(key)).orElse(null);
         } catch (RuntimeException unavailable) {
             // Catalogue failure must not prevent configuration values from loading.
         }
         if (resolved != null) { return resolved; }
         if (warnedCommentKeys.add(fieldPath(field))) {
             LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_COMMENT_KEY_MISSING,
-                    "Module '" + ultiToolsPlugin.getPluginName() + "', file '" + configFilePath
+                    configOwner.diagnosticLabel() + ", file '" + configFilePath
                             + "', key '" + fieldPath(field) + "': missing comment catalogue key '" + key + "'"));
         }
         return token;
@@ -1359,7 +1361,7 @@ public abstract class AbstractConfigEntity {
         Set<List<String>> known = new LinkedHashSet<>();
         List<String> texts = new ArrayList<>();
         try {
-            ultiToolsPlugin.moduleTexts().ifPresent(moduleTexts -> texts.addAll(moduleTexts.shippedTemplates(key)));
+            configOwner.texts().ifPresent(moduleTexts -> texts.addAll(moduleTexts.shippedTemplates(key)));
         } catch (RuntimeException unavailable) {
             // Unavailable bundled messages do not make an unrecognised comment ours.
         }
@@ -1469,7 +1471,7 @@ public abstract class AbstractConfigEntity {
     @ApiStatus.Internal
     public final boolean isModifiedSinceSnapshot() {
         synchronized (this) {
-            if (document == null || ultiToolsPlugin == null || lastLoadUnparseable) { return false; }
+            if (document == null || configOwner == null || lastLoadUnparseable) { return false; }
             if (savedSnapshot == null) { return true; }
             try { return !orderedEquals(savedSnapshot, currentPlain(configEntryFields())); }
             catch (RuntimeException failure) {
@@ -1625,12 +1627,12 @@ public abstract class AbstractConfigEntity {
                 return true;
             }
             String fingerprint = savedFileFingerprint;
-            if (fingerprint == null || ultiToolsPlugin == null) {
+            if (fingerprint == null || configOwner == null) {
                 return false;
             }
             String current;
             try {
-                current = fingerprintOf(ultiToolsPlugin.getConfigFile(configFilePath));
+                current = fingerprintOf(configOwner.configFile(configFilePath));
             } catch (RuntimeException e) {
                 current = "unreadable";
             }
@@ -1675,7 +1677,7 @@ public abstract class AbstractConfigEntity {
      * @throws IOException if an I/O error occurs
      */
     public final void init(UltiToolsPlugin ultiToolsPlugin) throws IOException {
-        initialize(ultiToolsPlugin, false);
+        initForOwner(UltiToolsPlugin.configOwner(ultiToolsPlugin), false);
     }
 
     /** Framework manager bridge; binds without flushing initialization writes.
@@ -1684,16 +1686,25 @@ public abstract class AbstractConfigEntity {
      */
     @ApiStatus.Internal
     public final void initForBatch(UltiToolsPlugin plugin) throws IOException {
-        initialize(plugin, true);
+        initForOwner(UltiToolsPlugin.configOwner(plugin), true);
     }
 
-    private void initialize(UltiToolsPlugin ultiToolsPlugin, boolean deferred) throws IOException {
-        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThread(ultiToolsPlugin, "init " + configFilePath)) { return; }
+    /**
+     * @return the owning module, or {@code null} for an uninitialized or non-module entity
+     */
+    public UltiToolsPlugin getUltiToolsPlugin() {
+        return configOwner != null && configOwner.key() instanceof UltiToolsPlugin module ? module : null;
+    }
+
+    /** Binds the entity to its host, deferring initialization writes when part of a batch. */
+    @ApiStatus.Internal
+    public final void initForOwner(ConfigOwner owner, boolean deferred) throws IOException {
+        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(owner, "init " + configFilePath)) { return; }
         synchronized (this) {
             deferInitialization = deferred;
             lastInitIncomplete = true;
-            this.ultiToolsPlugin = ultiToolsPlugin;
-            registry().checkEntityFields(getClass(), ultiToolsPlugin.getPluginName(), configFilePath);
+            this.configOwner = owner;
+            registry().checkEntityFieldsForOwner(getClass(), owner, configFilePath);
             captureDefaults();
             checkConstraintDeclarations();
             try { load(true); }
@@ -1707,7 +1718,7 @@ public abstract class AbstractConfigEntity {
     private void load(boolean initialize) throws IOException {
         warnedCommentKeys.clear();
         commentWriteNotAppliedAtLoad = false;
-        ConfigLoadResult loaded = ConfigDocument.load(ultiToolsPlugin.getConfigFile(configFilePath).toPath());
+        ConfigLoadResult loaded = ConfigDocument.load(configOwner.configFile(configFilePath).toPath());
         String failedCause = initialize ? null : failedLoadCause(loaded);
         if (failedCause != null) {
             // Protected until a later successful load; reload() restores everything else.
@@ -1836,12 +1847,12 @@ public abstract class AbstractConfigEntity {
         // #829: at most UNDECLARED_KEYS_LISTED lines name a key; one more line counts the rest.
         for (List<String> path : unknown.subList(0, Math.min(unknown.size(), UNDECLARED_KEYS_LISTED))) {
             // Dots are split conservatively for secret-key display only, never for ownership identity.
-            LOGGER.warning("Module '" + diagnosticLine(ultiToolsPlugin.getPluginName()) + "', file '"
+            LOGGER.warning(diagnosticLine(configOwner.diagnosticLabel()) + ", file '"
                     + diagnosticLine(configFilePath) + "', key " + diagnosticLine(describeUndeclared(String.join(".", path)))
                     + ": no @ConfigEntry declaration for this key/subtree; left unchanged");
         }
         if (unknown.size() > UNDECLARED_KEYS_LISTED) {
-            LOGGER.warning("Module '" + diagnosticLine(ultiToolsPlugin.getPluginName()) + "', file '"
+            LOGGER.warning(diagnosticLine(configOwner.diagnosticLabel()) + ", file '"
                     + diagnosticLine(configFilePath) + "': " + (unknown.size() - UNDECLARED_KEYS_LISTED)
                     + " more keys have no @ConfigEntry declaration (not listed); left unchanged");
         }
@@ -1980,7 +1991,7 @@ public abstract class AbstractConfigEntity {
         OwnedPaths.Builder owned = OwnedPaths.builder();
         ownFrameworkComments(owned, loaded.document());
         try {
-            OperatorFileWriter.Result result = OperatorFileWriter.write(ultiToolsPlugin.getConfigFile(configFilePath).toPath(),
+            OperatorFileWriter.Result result = OperatorFileWriter.write(configOwner.configFile(configFilePath).toPath(),
                     owned.build(), expectedBase(loaded), this::updateTokenComments);
             return result;
         } catch (IOException | RuntimeException failure) {
@@ -2022,14 +2033,14 @@ public abstract class AbstractConfigEntity {
      */
     @ApiStatus.Internal
     public final void refreshFrameworkComments() {
-        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThread(ultiToolsPlugin,
+        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(configOwner,
                 "refresh comments " + configFilePath)) { return; }
         synchronized (this) {
-            if (document == null || ultiToolsPlugin == null || lastLoadUnparseable || pendingInitialization != null
+            if (document == null || configOwner == null || lastLoadUnparseable || pendingInitialization != null
                     || commentWriteNotAppliedAtLoad || fileNotRestored) {
                 return;
             }
-            ConfigLoadResult fresh = ConfigDocument.load(ultiToolsPlugin.getConfigFile(configFilePath).toPath());
+            ConfigLoadResult fresh = ConfigDocument.load(configOwner.configFile(configFilePath).toPath());
             if (fresh.state() != ConfigLoadResult.State.LOADED || !tokenCommentsDiffer(fresh.document())) { return; }
             OperatorFileWriter.Result result = rewriteTokenComments(fresh);
             if (result != null && result.applied() && entityFingerprint(fresh.fingerprint()).equals(savedFileFingerprint)) {
@@ -2075,7 +2086,7 @@ public abstract class AbstractConfigEntity {
         }
         for (Map.Entry<String, List<String>> entry : unplaced.entrySet()) {
             // Names and the reason only, never a value; the declared defaults run in memory (#614).
-            LOGGER.warning("Configuration file " + ultiToolsPlugin.getConfigFile(configFilePath).getAbsolutePath() + ": "
+            LOGGER.warning("Configuration file " + configOwner.configFile(configFilePath).getAbsolutePath() + ": "
                     + (entry.getValue().size() == 1 ? "setting " : "settings ") + String.join(", ", entry.getValue())
                     + (entry.getValue().size() == 1 ? " was" : " were") + " not inserted: " + entry.getKey()
                     + ". The declared defaults are used in memory; delete one of the forms, or add the settings by hand.");
@@ -2087,7 +2098,7 @@ public abstract class AbstractConfigEntity {
             ownFrameworkComments(builder, read);
             owned = builder.build();
         }
-        OperatorFileWriter.Result result = OperatorFileWriter.write(ultiToolsPlugin.getConfigFile(configFilePath).toPath(),
+        OperatorFileWriter.Result result = OperatorFileWriter.write(configOwner.configFile(configFilePath).toPath(),
                 owned, expected, candidate -> {
                     for (Map.Entry<Field, List<String>> entry : at.entrySet()) {
                         candidate.set(entry.getValue(), inserted.get(entry.getKey()));
@@ -2352,7 +2363,7 @@ public abstract class AbstractConfigEntity {
                 List<Field> touched = new ArrayList<>();
                 Map<Field, List<List<String>>> leaves = applyAndValidate(properties, touched, new ArrayList<>());
                 List<ModuleChange> changes = panelChanges(touched, leaves);
-                java.nio.file.Path target = ultiToolsPlugin.getConfigFile(configFilePath).toPath();
+                java.nio.file.Path target = configOwner.configFile(configFilePath).toPath();
                 OperatorFileWriter.Staged staged = changes.isEmpty() ? null : stageOperatorChanges(changes);
                 Map<Field, Object> bound = new LinkedHashMap<>();
                 for (Field field : touched) { bound.put(field, ReflectionUtil.getFieldValue(this, field)); }
@@ -2615,7 +2626,7 @@ public abstract class AbstractConfigEntity {
         if (!heldTwice.isEmpty()) {
             // Not a value violation: the operator chooses which form stays (gate-1 R613-04).
             throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED,
-                    "Module '" + ultiToolsPlugin.getPluginName() + "' refused to load: configuration file '" + configFilePath
+                    configOwner.diagnosticLabel() + " refused to load: configuration file '" + configFilePath
                             + "' writes a setting in two forms: " + String.join("; ", heldTwice)
                             + ". The file was not modified - delete one of the two forms and restart.");
         }
@@ -2903,8 +2914,7 @@ public abstract class AbstractConfigEntity {
             }
         }
         if (!violations.isEmpty()) {
-            String moduleName = ultiToolsPlugin != null ? ultiToolsPlugin.getPluginName() : this.getClass().getSimpleName();
-            throw editValidationFailed(moduleName, violations);
+            throw editValidationFailed(violations);
         }
     }
 
@@ -2993,20 +3003,32 @@ public abstract class AbstractConfigEntity {
         }
 
         if (!violations.isEmpty()) {
-            String moduleName = ultiToolsPlugin != null ? ultiToolsPlugin.getPluginName() : this.getClass().getSimpleName();
-            if (validatingEdit) { throw editValidationFailed(moduleName, violations); }
-            throw validatingReload
-                    ? ConfigurationException.reloadValidationFailed(moduleName, configFilePath, violations)
-                    : ConfigurationException.validationFailed(moduleName, configFilePath, violations);
+            if (validatingEdit) { throw editValidationFailed(violations); }
+            throw validationFailed(violations);
         }
     }
 
+    private ConfigurationException validationFailed(List<String> violations) {
+        String prefix = validatingReload ? " did not reload configuration file '" : " refused to load: configuration file '";
+        String fileSuffix = validatingReload ? "': it" : "'";
+        String advice = validatingReload
+                ? ". The file was not modified and the running values are kept - fix the value(s) and reload again."
+                : ". The file was not modified - fix the value(s) and restart.";
+        return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, ownerLabel() + prefix + configFilePath
+                + fileSuffix + " violates its validation constraints (" + violations.size() + "): "
+                + String.join("; ", violations) + advice);
+    }
+
     /** Edit refusal, shared by annotation and binding-range checks; memory and file are restored by the caller. */
-    private ConfigurationException editValidationFailed(String moduleName, List<String> violations) {
+    private ConfigurationException editValidationFailed(List<String> violations) {
         return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED,
-                "Module '" + moduleName + "': configuration edit was not applied to file '" + configFilePath
+                ownerLabel() + ": configuration edit was not applied to file '" + configFilePath
                         + "': " + String.join("; ", violations)
                         + ". The file and running values are unchanged - correct the proposed value(s) and try again.");
+    }
+
+    private String ownerLabel() {
+        return configOwner == null ? "Module '" + getClass().getSimpleName() + "'" : configOwner.diagnosticLabel();
     }
 
     /** The declared key for an edit, retaining the established Java-field diagnostics at load and reload. */
@@ -3291,12 +3313,12 @@ public abstract class AbstractConfigEntity {
             }
         }
         if (!errors.isEmpty()) {
-            String module = ultiToolsPlugin != null ? ultiToolsPlugin.getPluginName() : getClass().getSimpleName();
-            throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, "Module '" + module
-                    + "' refused to load: configuration class " + getClass().getName() + " (file '" + configFilePath
+            throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, ownerLabel()
+                    + " refused to load: configuration class " + getClass().getName() + " (file '" + configFilePath
                     + "') declares " + (errors.size() == 1 ? "a constraint" : errors.size() + " constraints")
                     + " the framework cannot hold: " + String.join("; ", errors)
-                    + ". The file was not read or modified - this is a defect in the module's declaration, not in the file.");
+                    + ". The file was not read or modified - this is a defect in the "
+                    + (configOwner == null ? "module" : configOwner.kindLabel()) + "'s declaration, not in the file.");
         }
     }
 
@@ -3451,10 +3473,10 @@ public abstract class AbstractConfigEntity {
      * @throws IOException if an I/O error occurs
      */
     public void reload() throws IOException {
-        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThread(ultiToolsPlugin, "reload " + configFilePath)) { return; }
-        if (ultiToolsPlugin == null) { throw uninitialized("reload"); }
+        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(configOwner, "reload " + configFilePath)) { return; }
+        if (configOwner == null) { throw uninitialized("reload"); }
         synchronized (this) {
-            registry().checkEntityFields(getClass(), ultiToolsPlugin.getPluginName(), configFilePath);
+            registry().checkEntityFieldsForOwner(getClass(), configOwner, configFilePath);
             PanelCheckpoint before = new PanelCheckpoint();
             boolean notRestored = fileNotRestored;
             boolean loaded = false;
