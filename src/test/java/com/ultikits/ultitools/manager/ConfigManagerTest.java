@@ -73,7 +73,7 @@ class ConfigManagerTest {
         });
 
         // Mock plugin
-        mockPlugin = mock(UltiToolsPlugin.class);
+        mockPlugin = mock(ConfigScanTestModule.class);
         when(mockPlugin.getPluginName()).thenReturn("TestPlugin");
         when(mockPlugin.getResourceFolderPath()).thenReturn(tempDir.getAbsolutePath());
 

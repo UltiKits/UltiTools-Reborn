@@ -1,8 +1,10 @@
 package com.ultikits.ultitools.config;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.text.internal.ModuleTexts;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.util.Objects;
@@ -19,15 +21,18 @@ public final class ConfigOwner {
     private final Supplier<File> configFolder;
     private final Supplier<Optional<ModuleTexts>> texts;
     private final Function<String, File> configFile;
+    private final Supplier<PluginCodeSource> codeSource;
 
     private ConfigOwner(Object key, String kindLabel, Supplier<String> name, Supplier<File> configFolder,
-            Supplier<Optional<ModuleTexts>> texts, Function<String, File> configFile) {
+            Supplier<Optional<ModuleTexts>> texts, Function<String, File> configFile,
+            Supplier<PluginCodeSource> codeSource) {
         this.key = Objects.requireNonNull(key, "owner token");
         this.kindLabel = kindLabel;
         this.name = name;
         this.configFolder = configFolder;
         this.texts = texts;
         this.configFile = configFile;
+        this.codeSource = codeSource;
     }
 
     /** Adapts a module without changing its legacy file resolution or the lifetime of its text catalogue. */
@@ -35,13 +40,13 @@ public final class ConfigOwner {
         return new ConfigOwner(module, "module", module::getPluginName, () -> {
             String path = module.getResourceFolderPath();
             return path == null ? null : new File(path);
-        }, module::moduleTexts, configFile);
+        }, module::moduleTexts, configFile, () -> PluginCodeSource.resolve(module.getClass()));
     }
 
     /** Builds a view over the host's existing token and configuration directory. Does not attach the host. */
     static ConfigOwner forPlugin(Object token, String name, File folder, Supplier<Optional<ModuleTexts>> texts) {
         return new ConfigOwner(token, "plugin", () -> name, () -> folder, texts,
-                path -> new File(folder, path));
+                path -> new File(folder, path), () -> null);
     }
 
     public Object key() { return key; }
@@ -55,6 +60,9 @@ public final class ConfigOwner {
     public Optional<ModuleTexts> texts() { return texts.get(); }
 
     public File configFile(String path) { return configFile.apply(path); }
+
+    /** @return the host's own discovery root, or null when the host has no local source */
+    public @Nullable PluginCodeSource codeSource() { return codeSource.get(); }
 
     public String diagnosticLabel() {
         return Character.toUpperCase(kindLabel.charAt(0)) + kindLabel.substring(1) + " '" + name() + "'";

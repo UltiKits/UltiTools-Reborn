@@ -80,7 +80,7 @@ public final class ModuleScanDiagnostics {
     }
 
     /**
-     * Records one class that failed to load during {@code moduleName}'s scan, and immediately logs
+     * Records one class that failed to load or initialize during {@code moduleName}'s scan, and immediately logs
      * the per-class detail at {@link Level#FINE} with {@code cause} attached — matching the shape
      * the GEN-07 audit evaluator (D-14) also uses, so the two diagnostics read as one pattern.
      * <p>
@@ -90,7 +90,7 @@ public final class ModuleScanDiagnostics {
      *
      * @param moduleName the module (or, from {@code ComponentScanner}, the base package) whose scan
      *                    is in progress
-     * @param className   the class that failed to load
+     * @param className   the class that failed to load or initialize
      * @param cause       the exception the scan caught; may be {@code null}
      */
     public static void recordSkippedClass(String moduleName, String className, Throwable cause) {
@@ -101,7 +101,7 @@ public final class ModuleScanDiagnostics {
                 .computeIfAbsent(moduleName, key -> new CopyOnWriteArrayList<>())
                 .add(describeFailure(className, cause));
         DIAGNOSTICS_LOGGER.log(Level.FINE,
-                "Module '" + moduleName + "' could not load scanned class '" + className + "'", cause);
+                "Module '" + moduleName + "' could not load or initialize scanned class '" + className + "'", cause);
     }
 
     /**
@@ -121,12 +121,15 @@ public final class ModuleScanDiagnostics {
             return;
         }
         String message = "Module '" + moduleName + "' skipped " + skipped.size()
-                + " class(es) that failed to load during startup and continued loading without "
+                + " class(es) that failed to load or initialize during startup and continued loading without "
                 + "them: " + String.join(", ", skipped) + ".";
         DIAGNOSTICS_LOGGER.log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED, message).render());
     }
 
     private static String describeFailure(String className, Throwable cause) {
+        if (cause instanceof ExceptionInInitializerError) {
+            return className + " (class initialization failed" + inlineCause(cause) + ")";
+        }
         boolean frameworkMismatch = false;
         Throwable cursor = cause;
         for (int depth = 0; cursor != null && depth < 8; depth++, cursor = cursor.getCause()) {
