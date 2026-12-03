@@ -40,13 +40,22 @@ final class HostReload {
         try {
             runReloadSteps(owner, reloadMessages, moduleHook, report);
         } catch (Exception | Error failure) {
-            if (logger.isLoggable(Level.SEVERE)) {
-                String detail = failure.getMessage();
-                logger.log(Level.SEVERE, FrameworkMessages.plain(module ? RELOAD_MODULE_FAILED : RELOAD_EXTERNAL_FAILED,
-                        name, Arg.string("error", detail == null ? failure.getClass().getName() : detail)), failure);
-            }
+            logFailure(logger, module, name, failure);
             throw failure;
         }
+        logOutcome(logger, module, name, report);
+        return report;
+    }
+
+    private static void logFailure(Logger logger, boolean module, Arg name, Throwable failure) {
+        if (logger.isLoggable(Level.SEVERE)) {
+            String detail = failure.getMessage();
+            logger.log(Level.SEVERE, FrameworkMessages.plain(module ? RELOAD_MODULE_FAILED : RELOAD_EXTERNAL_FAILED,
+                    name, Arg.string("error", detail == null ? failure.getClass().getName() : detail)), failure);
+        }
+    }
+
+    private static void logOutcome(Logger logger, boolean module, Arg name, ReloadReport report) {
         if (report.isPartial()) {
             if (logger.isLoggable(Level.WARNING)) {
                 logger.log(Level.WARNING, FrameworkMessages.plain(module ? RELOAD_PARTIAL : RELOAD_EXTERNAL_PARTIAL,
@@ -55,7 +64,6 @@ final class HostReload {
         } else if (logger.isLoggable(Level.INFO)) {
             logger.log(Level.INFO, FrameworkMessages.plain(module ? RELOAD_MODULE_DONE : RELOAD_EXTERNAL_DONE, name));
         }
-        return report;
     }
 
     private static void runReloadSteps(ConfigOwner owner, Runnable reloadMessages,
