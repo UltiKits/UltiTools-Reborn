@@ -226,6 +226,37 @@ class FixtureGitIsolationTests(unittest.TestCase):
 
 
 class MainOnlyWorkflowTests(unittest.TestCase):
+    def test_maven_cache_keys_are_scoped_to_each_job(self):
+        jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]
+        for name in ("test", "real-mysql", "release-tooling"):
+            with self.subTest(job=name):
+                job = jobs[name]
+                setups = [step for step in job["steps"]
+                          if step.get("uses", "").startswith("actions/setup-java@")]
+                self.assertEqual(len(setups), 1)
+                setup = setups[0]
+                self.assertNotEqual(setup["with"].get("cache"), "maven")
+                cache = step_named(job, "Cache Maven repository")
+                self.assertTrue(cache["uses"].startswith("actions/cache@"))
+                self.assertEqual(cache["with"]["path"], "~/.m2/repository")
+                self.assertEqual(cache["with"]["key"],
+                                 "maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-"
+                                 "${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
+                self.assertEqual(cache.get("if"), setup.get("if"))
+
+    def test_root_integration_report_check_runs_after_verify_before_coverage_gate(self):
+        job = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]["test"]
+        steps = job["steps"]
+        build = step_named(job, "🧪 Build & Test with Coverage")
+        check = step_named(job, "Check that every root project integration test ran")
+        coverage = step_named(job, "Check combined line coverage")
+        self.assertEqual(build["run"], "mvn -B clean verify")
+        self.assertEqual(check["run"], "python3 -I .github/scripts/check_testkit_integration_tests.py "
+                         "--source src/test/java --reports target/failsafe-reports")
+        self.assertEqual(check["if"], build["if"])
+        self.assertEqual(steps.index(check), steps.index(build) + 1)
+        self.assertLess(steps.index(check), steps.index(coverage))
+
     def test_coverage_floor_uses_combined_framework_execution_data(self):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
         test_job = workflow["jobs"]["test"]

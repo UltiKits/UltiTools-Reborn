@@ -153,14 +153,18 @@ class ReleaseValidationTests(unittest.TestCase):
             workflow = WorkflowParser("jobs:" + jobs).parse()
             for name, job in workflow.get("jobs", {}).items():
                 for step in job.get("steps", []):
-                    if step.get("with", {}).get("cache") != "maven":
-                        continue
-                    checked += 1
-                    inputs = step["with"].get("cache-dependency-path", "").splitlines()
+                    config = step.get("with", {})
                     with self.subTest(workflow=path.name, job=name):
-                        self.assertIn(".github/scripts/setup-pinned-maven.sh", inputs,
-                                      "setup-java hashes this script, including MAVEN_VERSION, into the key")
-                        self.assertIn("pom.xml", inputs)
+                        if config.get("cache") == "maven":
+                            checked += 1
+                            inputs = config.get("cache-dependency-path", "").splitlines()
+                            self.assertIn(".github/scripts/setup-pinned-maven.sh", inputs)
+                            self.assertIn("pom.xml", inputs)
+                        elif (step.get("uses", "").startswith("actions/cache@")
+                              and config.get("path") == "~/.m2/repository"):
+                            checked += 1
+                            self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
+                                          config["key"])
         self.assertEqual(checked, 6)
 
     def test_staging_jobs_pin_maven_before_every_maven_run(self):
@@ -340,16 +344,21 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", steps[suites[0]])
         resolve = step_named(job, "Resolve release probe dependencies")
         self.assertLess(steps.index(pin), steps.index(resolve))
+        self.assertLess(steps.index(step_named(job, "Cache Maven repository")), steps.index(resolve))
         self.assertLess(steps.index(resolve), suites[0])
         self.assertEqual(resolve["if"], pin["if"])
         self.assertEqual(resolve["run"], "mvn -B -ntp process-resources dependency:resolve-plugins")
         central = load_workflow(PUBLISH_WORKFLOW)["jobs"]["publish-central"]
         self.assertEqual(step_named(central, pin["name"])["run"], pin["run"])
-        test_steps = workflow["jobs"]["test"]["steps"]
+        test_job = workflow["jobs"]["test"]
+        test_steps = test_job["steps"]
         self.assertFalse(any(s.get("name") == pin["name"] for s in test_steps))
-        build = step_named(workflow["jobs"]["test"], "🧪 Build & Test with Coverage")
+        build = step_named(test_job, "🧪 Build & Test with Coverage")
         self.assertEqual(build["run"], "mvn -B clean verify")
-        self.assertIn("git status --porcelain", test_steps[test_steps.index(build) + 1]["run"])
+        reports = step_named(test_job, "Check that every root project integration test ran")
+        clean = step_named(test_job, "Verify checkout remains clean")
+        self.assertEqual(test_steps.index(clean), test_steps.index(reports) + 1)
+        self.assertIn("git status --porcelain", clean["run"])
         installer = (SCRIPTS / "setup-pinned-maven.sh").read_text(encoding="ascii")
         for value in ("MAVEN_VERSION=3.9.16", "sha512sum --check --strict", "repo1.maven.org/maven2/org/apache/maven/apache-maven", "archive.apache.org",
                       "--retry 3 --retry-all-errors --connect-timeout 30 --max-time 300", '"$GITHUB_PATH"'):
