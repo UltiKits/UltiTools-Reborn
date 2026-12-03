@@ -28,6 +28,7 @@
 #       --authority-receipt <file> [--dry-run] [--yes]
 #
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
+#                             Before building, reject pre-release references in either README.
 #                             Retain both JARs, publication POMs, sources and javadoc JARs, plus
 #                             the framework's GitHub Packages POM, in a new directory with one
 #                             public manifest per project. Creates no tag and no release.
@@ -214,7 +215,12 @@ if [ "$FRAMEWORK_ONLY" = 1 ]; then
     framework_only_banner
 fi
 
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "Not inside a git repository."
+if [ -n "$TESTKIT_BACKFILL" ] || [ "$MODE" = publish ]; then
+    REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "Not inside a git repository."
+else
+    REPO_ROOT="$(git -C "$SCRIPT_DIR/../.." rev-parse --show-toplevel 2>/dev/null)" \
+        || die "The release script is not inside a git checkout."
+fi
 cd "$REPO_ROOT"
 
 WORK_DIR="$(mktemp -d)"
@@ -350,14 +356,12 @@ check_tag_free() {
 # ---------------------------------------------------------------- build
 
 check_release_projects() {
-    local options=()
+    local options=(--check-readmes)
     if [ "$FRAMEWORK_ONLY" = 1 ]; then
         options+=(--framework-only)
     fi
-    if ! helper plan --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" --version "$VERSION" "${options[@]}" >/dev/null; then
-        [ "$FRAMEWORK_ONLY" != 1 ] || die "The framework must be present at the release version."
-        die "The framework and test kit must both be present at the release version."
-    fi
+    helper plan --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" --version "$VERSION" "${options[@]}" >/dev/null \
+        || die "Release plan checks failed; nothing was built."
 }
 
 check_build_checkout() {
