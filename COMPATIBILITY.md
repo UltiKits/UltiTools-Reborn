@@ -1105,6 +1105,11 @@ entities within those packages; do not declare a dependency JAR or your test cla
 进程内测试原先隐式使用兄弟输出目录的，若该输出会打入模块 JAR，按上例显式声明，保留原扫描包；
 不要把依赖 JAR 或测试类目录声明为模块代码。
 
+### Release metadata
+
+- The published test kit POM no longer declares Central's snapshot repository. The Paper repository
+  remains available for dependency resolution.
+
 ## 7.1
 
 **External plugins: which plugin gets injected?** From 7.1.0, if you call `UltiToolsAPI.connect(this)`,
