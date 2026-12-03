@@ -49,13 +49,13 @@
             profile in ~/.m2/settings.xml. Do not hard-code a machine-specific path here.
         -->
         <ultitools.deploy.folder>${project.build.directory}/deploy</ultitools.deploy.folder>
-        <!-- Binary compatibility checking is enabled against 7.1.0, released on Maven Central.
+        <!-- Binary compatibility checking is enabled against 7.2.0, released on Maven Central.
              ReleaseBoundaryInvariant and the default build tests reject a skipped check or a
              pre-7.0.0 baseline after the reset. Advance the baseline to each new release and
              retire exclusions once their recorded removals are no newer than that baseline.
-             二进制兼容性检查已开启，基线是 Maven Central 上已发布的 7.1.0。 -->
+             二进制兼容性检查已开启，基线是 Maven Central 上已发布的 7.2.0。 -->
         <japicmp.skip>false</japicmp.skip>
-        <japicmp.baseline.version>7.1.0</japicmp.baseline.version>
+        <japicmp.baseline.version>7.2.0</japicmp.baseline.version>
     </properties>
 
     <distributionManagement>
