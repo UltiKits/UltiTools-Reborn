@@ -737,70 +737,34 @@ class ConfigManagerTest {
     }
 
     @Nested
-    @DisplayName("addConfigEntity 私有方法测试")
-    class AddConfigEntityTests {
+    @DisplayName("Registering configuration entities keeps per-module entries")
+    class RegistrationEntriesTests {
 
         @Test
         @DisplayName("新插件应该创建新的 map")
         void newPluginShouldCreateNewMap() throws Exception {
-            // Arrange
-            Field mapField = ConfigManager.class.getDeclaredField("pluginConfigMap");
-            mapField.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            Map<UltiToolsPlugin, Map<String, AbstractConfigEntity>> pluginConfigMap = 
-                (Map<UltiToolsPlugin, Map<String, AbstractConfigEntity>>) mapField.get(configManager);
+            ConfigFileStubs.stubConfigFolder(mockPlugin, tempDir);
+            TestConfigEntity config = new TestConfigEntity("test.yml");
+            assertThat(configManager.getAllConfigEntities(mockPlugin)).isNull();
 
-            assertThat(pluginConfigMap.containsKey(mockPlugin)).isFalse();
+            configManager.register(mockPlugin, config);
 
-            // 使用 mock 配置实体避免 init 问题
-            AbstractConfigEntity mockConfig = mock(AbstractConfigEntity.class);
-            when(mockConfig.getConfigFilePath()).thenReturn("test.yml");
-            when(mockConfig.getUltiToolsPlugin()).thenReturn(mockPlugin);
-
-            // 使用反射调用私有方法
-            java.lang.reflect.Method addConfigEntity = ConfigManager.class.getDeclaredMethod(
-                "addConfigEntity", UltiToolsPlugin.class, AbstractConfigEntity.class);
-            addConfigEntity.setAccessible(true);
-
-            // Act
-            addConfigEntity.invoke(configManager, mockPlugin, mockConfig);
-
-            // Assert
-            assertThat(pluginConfigMap.containsKey(mockPlugin)).isTrue();
+            assertThat(configManager.getAllConfigEntities(mockPlugin)).containsOnlyKeys("test.yml")
+                    .containsEntry("test.yml", config);
         }
 
         @Test
         @DisplayName("已存在的插件应该添加到现有 map")
         void existingPluginShouldAddToExistingMap() throws Exception {
-            // Arrange
-            Field mapField = ConfigManager.class.getDeclaredField("pluginConfigMap");
-            mapField.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            Map<UltiToolsPlugin, Map<String, AbstractConfigEntity>> pluginConfigMap = 
-                (Map<UltiToolsPlugin, Map<String, AbstractConfigEntity>>) mapField.get(configManager);
+            ConfigFileStubs.stubConfigFolder(mockPlugin, tempDir);
+            TestConfigEntity existing = new TestConfigEntity("existing.yml");
+            TestConfigEntity added = new TestConfigEntity("new.yml");
+            configManager.register(mockPlugin, existing);
 
-            // 先添加一个配置
-            Map<String, AbstractConfigEntity> existingMap = new HashMap<>();
-            AbstractConfigEntity existingConfig = mock(AbstractConfigEntity.class);
-            when(existingConfig.getConfigFilePath()).thenReturn("existing.yml");
-            existingMap.put("existing.yml", existingConfig);
-            pluginConfigMap.put(mockPlugin, existingMap);
+            configManager.register(mockPlugin, added);
 
-            // 使用 mock 配置实体
-            AbstractConfigEntity mockConfig = mock(AbstractConfigEntity.class);
-            when(mockConfig.getConfigFilePath()).thenReturn("new.yml");
-            when(mockConfig.getUltiToolsPlugin()).thenReturn(mockPlugin);
-
-            // 使用反射调用私有方法
-            java.lang.reflect.Method addConfigEntity = ConfigManager.class.getDeclaredMethod(
-                "addConfigEntity", UltiToolsPlugin.class, AbstractConfigEntity.class);
-            addConfigEntity.setAccessible(true);
-
-            // Act
-            addConfigEntity.invoke(configManager, mockPlugin, mockConfig);
-
-            // Assert
-            assertThat(pluginConfigMap.get(mockPlugin)).hasSize(2);
+            assertThat(configManager.getAllConfigEntities(mockPlugin)).hasSize(2)
+                    .containsEntry("existing.yml", existing).containsEntry("new.yml", added);
         }
     }
 

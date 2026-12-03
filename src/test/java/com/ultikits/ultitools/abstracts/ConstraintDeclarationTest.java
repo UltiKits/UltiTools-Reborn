@@ -370,8 +370,12 @@ class ConstraintDeclarationTest {
     @DisplayName("@Range on text is refused at load")
     void rangeOnTextIsRefused() throws Exception {
         write("limit: '99'\n");
-        assertDeclarationRefusal(catchThrowable(() -> new RangeOnText("decl.yml").init(plugin)),
-                "field 'limit'", "@Range", "numbers");
+        assertThat(catchThrowable(() -> new RangeOnText("decl.yml").init(plugin)))
+                .isInstanceOf(ConfigurationException.class)
+                .hasMessage("Module 'DeclModule' refused to load: configuration class " + RangeOnText.class.getName()
+                        + " (file 'decl.yml') declares a constraint the framework cannot hold: field 'limit' (key 'limit')"
+                        + ": @Range on String - @Range checks numbers only, so the framework cannot check it there."
+                        + " The file was not read or modified - this is a defect in the module's declaration, not in the file.");
     }
 
     @Test

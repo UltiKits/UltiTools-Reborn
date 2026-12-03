@@ -23,6 +23,7 @@ import com.ultikits.ultitools.annotations.command.CmdCD;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 /**
@@ -299,21 +300,34 @@ final class ConfigBindings {
                           Class<? extends AbstractConfigEntity> configClass, String key) {
         List<? extends AbstractConfigEntity> entities =
                 UltiTools.getInstance().getConfigManager().getConfigEntities(plugin, configClass);
+        return resolve(UltiToolsPlugin.configOwner(plugin), owner, configClass, key, entities);
+    }
+
+    static Source resolve(ConfigOwner configOwner, String owner,
+                          Class<? extends AbstractConfigEntity> configClass, String key) {
+        List<? extends AbstractConfigEntity> entities =
+                UltiTools.getInstance().getConfigManager().getConfigEntitiesForOwner(configOwner, configClass);
+        return resolve(configOwner, owner, configClass, key, entities);
+    }
+
+    private static Source resolve(ConfigOwner configOwner, String owner, Class<? extends AbstractConfigEntity> configClass,
+            String key, List<? extends AbstractConfigEntity> entities) {
+        String ownerDescription = configOwner.kindLabel() + " '" + configOwner.name() + "'";
         if (entities == null || entities.isEmpty()) {
             throw shapeError(owner, "binds key '" + key + "' of " + configClass.getSimpleName()
-                    + ", which is not registered for module '" + plugin.getPluginName() + "'");
+                    + ", which is not registered for " + ownerDescription);
         }
         if (entities.size() > 1) {
             throw shapeError(owner, "binds key '" + key + "' of " + configClass.getSimpleName()
-                    + ", which is registered " + entities.size() + " times for module '" + plugin.getPluginName()
-                    + "' (a directory @ConfigEntity?); a binding needs exactly one instance");
+                    + ", which is registered " + entities.size() + " times for " + ownerDescription
+                    + " (a directory @ConfigEntity?); a binding needs exactly one instance");
         }
         AbstractConfigEntity entity = entities.get(0);
         if (entity.isLastInitIncomplete()) {
             throw new ConfigurationException(ErrorCode.CONFIG_LOAD_FAILED, String.format(
-                    "Module '%s' refused to load: %s binds key '%s' of %s, but loading %s did not complete "
+                    "%s refused to load: %s binds key '%s' of %s, but loading %s did not complete "
                             + "(for example, its write-back threw an IOException), so its values were not validated. "
-                            + "Fix the cause logged above (such as the file's permissions) and restart.", plugin.getPluginName(), owner, key, configClass.getSimpleName(),
+                            + "Fix the cause logged above (such as the file's permissions) and restart.", configOwner.diagnosticLabel(), owner, key, configClass.getSimpleName(),
                     entity.getConfigFilePath()));
         }
         Field field = findEntryField(entity.getClass(), key);

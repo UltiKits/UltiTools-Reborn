@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.bootstrap;
 
 import static com.ultikits.testfixtures.AssemblyFixtureSupport.EVENTS;
+import static com.ultikits.ultitools.context.ConditionalRegistrationAssertions.verifyDiscovery;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -8,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -105,10 +105,8 @@ class TestBeanReplacementBootTest {
             var testOnlyClass = fixtures.moduleType(StandInGreeting.class);
             try (var candidates = mockStatic(ConditionalRegistrationEvaluator.class, CALLS_REAL_METHODS)) {
                 assertThat(registerFixture(manager, fixtures.module())).isTrue();
-                var context = manager.getPluginList().getFirst().getContext();
                 // Count discovery, not constructions: a second pass could reuse the same singleton.
-                candidates.verify(() -> ConditionalRegistrationEvaluator.shouldRegister(moduleCandidate, context));
-                candidates.verify(() -> ConditionalRegistrationEvaluator.shouldRegister(testOnlyClass, context), never());
+                verifyDiscovery(candidates, moduleCandidate, testOnlyClass);
             }
             String message = commandReply(server);
             assertThat(EVENTS).containsExactly("config: stand-in", "service constructor: stand-in",
