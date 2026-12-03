@@ -1051,6 +1051,11 @@ publish a catalogue cannot replace an external catalogue either.
 - A failed load rolls back framework registrations without discarding the original failure.
   Cleanup failures are suppressed on that failure. Arbitrary side effects in plugin code are
   not transactional. Normal unload and shutdown order are unchanged by this change.
+- Teardown failures log the plugin name, all failed cleanup steps, and the original failure.
+  An external plugin's automatic disconnect on disable or shutdown reports the failure once
+  and continues without logging a successful disconnect. An explicit `UltiToolsAPI.disconnect`
+  still throws the first failure, and `disconnectAll` still attempts all connections before
+  rethrowing its first failure. Successful disconnects still log as before.
 - Unloading a module clears its data scope and clears the conventional static `instance` field
   if it still points to that module. A `getInstance()` accessor that returns this field now returns
   `null` after unload. A same-name replacement keeps its own instance and data scope.

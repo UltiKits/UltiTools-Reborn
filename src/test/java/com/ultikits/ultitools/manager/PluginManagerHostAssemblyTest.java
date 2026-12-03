@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.manager;
 
+import static java.util.logging.Level.INFO;
 import static java.util.logging.Level.WARNING;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -87,6 +89,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -186,22 +189,99 @@ class PluginManagerHostAssemblyTest {
         UltiToolsAPI.connect(failing);
         UltiToolsAPI.connect(healthy);
         var disconnectAttempts = new ArrayList<String>();
+        var teardownFailure = new IllegalStateException("external stop failed");
         doAnswer(call -> {
             disconnectAttempts.add(call.getArgument(0));
             if (disconnectAttempts.size() == 1) {
-                throw new IllegalStateException("external stop failed");
+                throw teardownFailure;
             }
             return null;
         }).when(tasks).cancelAllExternal(any());
-        var failure = catchThrowable(manager::close);
-        assertThat(failure).isNull();
+        var logger = mock(Logger.class);
+        try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            assertThat(catchThrowable(manager::close)).isNull();
+        }
         assertThat(disconnectAttempts).containsExactlyInAnyOrder(failing.getName(), healthy.getName());
+        assertNamedTeardownWarning(logger, disconnectAttempts.getFirst(), teardownFailure, "cancel scheduled tasks");
         assertThat(unloaded).containsExactlyInAnyOrder(first.getPluginName(), second.getPluginName());
         assertThat(healthy.componentsDestroyed).isEqualTo(1);
         assertThat(manager.getPluginList()).isEmpty();
         assertThat(UltiToolsAPI.isConnected(failing)).isFalse();
         assertThat(UltiToolsAPI.isConnected(healthy)).isFalse();
         verify(tasks).cancelAllCore();
+    }
+
+    @Test
+    void externalDisableEventReportsFailedStepOnceBeforeManagerCloses() throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        var registerDisableListener = PluginManager.class.getDeclaredMethod("registerPluginDisableListener");
+        registerDisableListener.setAccessible(true);
+        registerDisableListener.invoke(manager);
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        UltiToolsAPI.connect(plugin);
+        var failure = new IllegalStateException("listener removal failed");
+        doThrow(failure).when(listeners).unregisterAllExternal(plugin.getName());
+        var logger = mock(Logger.class);
+
+        try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            Bukkit.getPluginManager().callEvent(new PluginDisableEvent(plugin));
+            assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
+            assertNamedTeardownWarning(logger, plugin.getName(), failure, "unregister listeners");
+            manager.close();
+        }
+
+        assertNamedTeardownWarning(logger, plugin.getName(), failure, "unregister listeners");
+        verify(tasks).cancelAllExternal(plugin.getName());
+    }
+
+    @Test
+    void disconnectReportsAllFailedStepsAndRethrowsFirstFailure() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        UltiToolsAPI.connect(plugin);
+        var listenerFailure = new IllegalStateException("listener removal failed");
+        var taskFailure = new IllegalStateException("task cancellation failed");
+        doThrow(listenerFailure).when(listeners).unregisterAllExternal(plugin.getName());
+        doThrow(taskFailure).when(tasks).cancelAllExternal(plugin.getName());
+        var logger = mock(Logger.class);
+
+        try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            assertThatThrownBy(() -> UltiToolsAPI.disconnect(plugin)).isSameAs(listenerFailure);
+        }
+
+        assertThat(listenerFailure.getSuppressed()).containsExactly(taskFailure);
+        assertNamedTeardownWarning(logger, plugin.getName(), listenerFailure,
+                "unregister listeners", "cancel scheduled tasks");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void disconnectLogsSuccessOnlyWhenTeardownSucceeds(boolean failTeardown) {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        UltiToolsAPI.connect(plugin);
+        var failure = new IllegalStateException("listener removal failed");
+        if (failTeardown) {
+            doThrow(failure).when(listeners).unregisterAllExternal(plugin.getName());
+        }
+        var logger = mock(Logger.class);
+
+        try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            assertThat(catchThrowable(() -> UltiToolsAPI.disconnect(plugin))).isSameAs(failTeardown ? failure : null);
+        }
+
+        String success = "[UltiTools-API] External plugin disconnected: " + plugin.getName();
+        assertThat(LoggedLines.at(logger, INFO).contains(success)).isEqualTo(!failTeardown);
+    }
+
+    private static void assertNamedTeardownWarning(Logger logger, String pluginName, Throwable failure,
+            String... steps) {
+        String prefix = "[UltiTools-API] Failed to unregister plugin " + pluginName;
+        assertThat(LoggedLines.at(logger, WARNING)).filteredOn(line -> line.startsWith(prefix))
+                .containsExactly(prefix + " (" + String.join(", ", steps) + "): " + failure.getMessage());
+        verify(logger).log(eq(WARNING), any(String.class), same(failure));
     }
 
     @Test
@@ -238,12 +318,30 @@ class PluginManagerHostAssemblyTest {
         var logger = mock(Logger.class);
         try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
             bukkit.when(Bukkit::getLogger).thenReturn(logger);
-            manager.close();
+            assertThat(catchThrowable(manager::close)).isNull();
         }
 
-        verify(logger).log(WARNING,
-                "[UltiTools-API] Failed to unregister plugin " + module.getPluginName() + ": unregister hook failed",
-                failure);
+        assertNamedTeardownWarning(logger, module.getPluginName(), failure, "unregister the module");
+    }
+
+    @Test
+    void detachReportsModuleLedgerAndHookFailuresTogether() {
+        var module = new AssemblyModule(folder);
+        var hookFailure = new IllegalStateException("unregister hook failed");
+        module.deactivate = () -> { throw hookFailure; };
+        assertThat(manager.register(module)).isTrue();
+        var taskFailure = new IllegalStateException("task cancellation failed");
+        doThrow(taskFailure).when(tasks).cancelAll(module);
+        var logger = mock(Logger.class);
+
+        try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            assertThatThrownBy(() -> manager.unregister(module)).isSameAs(hookFailure);
+        }
+
+        assertThat(hookFailure.getSuppressed()).containsExactly(taskFailure);
+        assertNamedTeardownWarning(logger, module.getPluginName(), hookFailure,
+                "cancel scheduled tasks", "unregister the module");
     }
 
     @Test

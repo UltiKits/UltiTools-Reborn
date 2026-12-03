@@ -14,6 +14,7 @@ import java.util.logging.Level;
 import lombok.SneakyThrows;
 import org.bukkit.Bukkit;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** Owns attachment and its inverse for both kinds of host. */
 @ApiStatus.Internal
@@ -240,9 +241,9 @@ final class HostAssembly {
         }
     }
 
-    @SneakyThrows
+    /** Reports the failed steps and returns only the failure that callers may propagate. */
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    void detach() {
+    @Nullable Throwable detach(String logName) {
         Throwable summary = new IllegalStateException("Host teardown had failures");
         List<String> failedSteps = new ArrayList<>();
         if (RegistrationLedger.attempt(summary, this::drainCommands) != null) {
@@ -256,19 +257,18 @@ final class HostAssembly {
 
         Throwable[] failures = summary.getSuppressed();
         if (failures.length == 0) {
-            return;
+            return null;
         }
         Throwable primary = host instanceof ExternalHost ? failures[0] : hookFailure != null ? hookFailure : closeFailure;
-        if (primary == null) {
-            PluginManager.logPluginUnregistrationFailure(host.name() + " (" + String.join(", ", failedSteps) + ")",
-                    summary);
-            return;
-        }
-        for (Throwable failure : failures) {
-            if (failure != primary) {
-                primary.addSuppressed(failure);
+        if (primary != null) {
+            for (Throwable failure : failures) {
+                if (failure != primary) {
+                    primary.addSuppressed(failure);
+                }
             }
         }
-        throw primary;
+        PluginManager.logPluginUnregistrationFailure(logName + " (" + String.join(", ", failedSteps) + ")",
+                primary == null ? summary : primary);
+        return primary;
     }
 }
