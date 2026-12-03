@@ -1039,10 +1039,14 @@ publish a catalogue cannot replace an external catalogue either.
   Injection of the host by its supported plugin types still works.
 - For other by-type lookups in an external plugin, a matching local component still wins.
   If the parent container resolves the UltiTools plugin itself, injection uses the connected
-  plugin instead when it implements the requested type (including `LifecycleEventOwner` and
-  `Namespaced`). Otherwise the dependency is absent. Other framework beans remain available,
-  and modules still receive UltiTools for `Plugin` and `LifecycleEventOwner`. To obtain UltiTools
-  explicitly from an external plugin, use `Bukkit.getPluginManager().getPlugin("UltiTools")`.
+  plugin instead when it matches the requested type (including `LifecycleEventOwner` and
+  `Namespaced`). Otherwise the dependency is absent. In particular, injecting the concrete
+  `UltiTools` class into an external plugin now leaves an optional dependency unset or causes
+  the connection to fail if the dependency is required. Use
+  `Bukkit.getPluginManager().getPlugin("UltiTools")` to obtain UltiTools explicitly.
+  `getBeanNamesForType` still lists the `ultiTools` bean for matching types, and
+  `getBean("ultiTools")` still returns it. Other framework beans remain available, and modules
+  still receive UltiTools for `Plugin` and `LifecycleEventOwner`.
 - External plugin initializers can register tab completers; those registrations now belong to the
   connection and are released on disconnect. In-process test listener stand-ins are not
   registered with Bukkit on either load path.
@@ -1177,6 +1181,12 @@ conflict is refused before storage opens. A later scan failure can occur after s
 7.1 中，注入 `CommandExecutor`、`TabExecutor`、`TabCompleter`、`LifecycleEventOwner`、`Namespaced` 时，优先取实现该接口的本地组件，
 没有则得到 UltiTools。要使用自己的命令处理器，可让组件实现所需接口；要取得插件本身，则注入 `Plugin` 或主类。
 Paper 将 `LifecycleEventOwner` 标记为不可自行扩展，请用自己的插件作为生命周期所有者。
+
+7.2 起，本地组件仍优先；三个命令回调接口只查本地组件，没有就不注入。外部插件按类型查找其他依赖时，
+如果父容器返回的是 UltiTools 本体，类型匹配时改用接入的插件（如 `LifecycleEventOwner`、`Namespaced`），不匹配则视为缺席。
+因此，注入具体类 `UltiTools` 时，可选依赖保持未设置，必需依赖会导致连接失败。请改用
+`Bukkit.getPluginManager().getPlugin("UltiTools")` 显式获取。`getBeanNamesForType` 仍会为匹配的类型列出
+`ultiTools`，`getBean("ultiTools")` 仍可按名取得它。模块的注入行为不变。
 
 7.1.0 在扫描前准备好数据作用域及 AOP。扫描时创建的服务现在也会执行事务及异常处理；7.0.0 会忽略这些实例上的注解。
 若有本应被拦截的方法，`final`、`sealed` 或只有私有构造器的类会导致连接失败。让类及目标方法可被继承、覆写，提供非私有构造器，

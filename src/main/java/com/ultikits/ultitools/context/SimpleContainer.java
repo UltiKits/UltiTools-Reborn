@@ -574,6 +574,7 @@ public class SimpleContainer {
             if (parent != null && host == null) {
                 T inherited = parent.getBean(type);
                 Object externalPlugin = typeMappings.get(Plugin.class);
+                // A Plugin binding without a module owner identifies an external plugin container.
                 if (inherited instanceof UltiTools && externalPlugin != null
                         && !typeMappings.containsKey(UltiToolsPlugin.class)) {
                     return type.isInstance(externalPlugin) ? type.cast(externalPlugin) : null;
