@@ -1120,6 +1120,27 @@ entities within those packages; do not declare a dependency JAR or your test cla
 进程内测试原先隐式使用兄弟输出目录的，若该输出会打入模块 JAR，按上例显式声明，保留原扫描包；
 不要把依赖 JAR 或测试类目录声明为模块代码。
 
+### UltiCloud capability declarations
+
+While connected, UltiTools checks the entire set of capabilities sent in the UltiCloud hello every five seconds.
+Two consecutive checks of the same changed set trigger one normal reconnect, usually within about 10 seconds
+of the change, plus the normal reconnect delay. This covers capability switches and availability changes as well
+as late responder registrations and external-plugin disconnects. Additional responders for an already declared
+capability do not trigger a reconnect. The protocol is unchanged; structured configuration still lists only modules.
+
+An external plugin declares its own version and derives its module identifier from its `plugin.yml` name: trim
+and lowercase, then validate. Identifiers start with a letter, use letters and digits with optional dot or hyphen
+separators, and are at most 64 characters. Names such as `My_Plugin`, `My Plugin` or `2Plugin` are skipped with
+a warning rather than rewritten. Use distinct names and identifiers for external plugins and UltiTools modules.
+If they share an identifier, the first owner in sorted name order keeps the hello declaration, and the collision
+is logged once while it persists. Routing with colliding owners is not supported.
+
+**UltiCloud 能力声明。** 已连接时，每 5 秒检查 `hello` 声明的整个能力集合。连续两次观察到同一个变化后的集合，
+框架会正常重连一次，一般在变化后约 10 秒内触发，另加正常的重连等待。能力开关或可用性变化、响应器晚注册和外部插件注销均适用；
+同一能力下增设响应器不会重连。协议不变，结构化配置编辑器仍只列模块。
+外部插件声明自己的版本，标识符由 `plugin.yml` 的名称去掉首尾空白并转小写后校验；非法则警告并跳过。
+模块与外部插件请使用不同的名称和标识符。标识符冲突时，按属主名称排序后首位保留握手声明，冲突持续期间只警告一次；不支持冲突时的请求路由。
+
 ### Release metadata
 
 - The published test kit POM no longer declares Central's snapshot repository. The Paper repository
