@@ -100,7 +100,7 @@ class PluginManagerSupersedeUnloadTest {
 
         pluginManager = new PluginManager();
         taskManager = mock(TaskManager.class);
-        lenient().when(taskManager.schedulerFor(any(UltiToolsPlugin.class)))
+        lenient().when(taskManager.schedulerFor(any(UltiToolsPlugin.class), any()))
                 .thenAnswer(call -> mock(Scheduler.class));
         Field field = PluginManager.class.getDeclaredField("taskManager");
         field.setAccessible(true);
@@ -176,8 +176,8 @@ class PluginManagerSupersedeUnloadTest {
 
         assertThat(registered).isTrue();
         verify(older).unregisterSelf();
-        verify(taskManager).cancelAll(older);
-        verify(taskManager, never()).cancelAll(newer);
+        verify(taskManager).cancelAll((Object) older);
+        verify(taskManager, never()).cancelAll((Object) newer);
         verify(olderContext).close();
         assertThat(pluginManager.getPluginList())
                 .as("the superseded copy must not stay listed next to its replacement")

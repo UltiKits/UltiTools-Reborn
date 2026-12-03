@@ -301,7 +301,7 @@ class PluginManagerTest {
             when(plugin.getPluginName()).thenReturn("EarlyStepThrows");
             SimpleContainer context = mock(SimpleContainer.class);
             when(plugin.getContext()).thenReturn(context);
-            doThrow(new Error("BukkitTask.cancel() boom")).when(mockTaskManager).cancelAll(plugin);
+            doThrow(new Error("BukkitTask.cancel() boom")).when(mockTaskManager).cancelAll((Object) plugin);
 
             Field taskManagerField = PluginManager.class.getDeclaredField("taskManager");
             taskManagerField.setAccessible(true);
@@ -336,7 +336,7 @@ class PluginManagerTest {
             TaskManager mockTaskManager = mock(TaskManager.class);
             UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
             when(plugin.getPluginName()).thenReturn("EarlyStepThrows2");
-            doThrow(new Error("BukkitTask.cancel() boom")).when(mockTaskManager).cancelAll(plugin);
+            doThrow(new Error("BukkitTask.cancel() boom")).when(mockTaskManager).cancelAll((Object) plugin);
 
             Field taskManagerField = PluginManager.class.getDeclaredField("taskManager");
             taskManagerField.setAccessible(true);

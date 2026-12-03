@@ -362,7 +362,7 @@ class PluginManagerUnloadHookCheckedFailureTest {
         for (Listener tracked : trackedListeners) {
             assertThat(stillHeld).as("tracked listener %s is released from Bukkit", tracked).doesNotContain(tracked);
         }
-        verify(taskManager, times(1)).cancelAll(module);
+        verify(taskManager, times(1)).cancelAll((Object) module);
         assertThat(TabCompletionManager.getInstance().getCompleter(COMPLETER_KEY))
                 .as("the module's completer is released").isNull();
         eventBus.publish(new ModuleProbeEvent());

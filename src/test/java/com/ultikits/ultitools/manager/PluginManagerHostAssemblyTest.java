@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -91,6 +92,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.PluginDescriptionFile;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -126,7 +128,7 @@ class PluginManagerHostAssemblyTest {
         commands = mock(CommandManager.class);
         listeners = mock(ListenerManager.class);
         tasks = mock(TaskManager.class);
-        when(tasks.schedulerFor(any())).thenReturn(mock(Scheduler.class));
+        when(tasks.schedulerFor(any(), any())).thenReturn(mock(Scheduler.class));
         caches = spy(new PlayerCacheManager());
         events = new EventBus();
         responders = new PanelResponderRegistry();
@@ -191,12 +193,12 @@ class PluginManagerHostAssemblyTest {
         var disconnectAttempts = new ArrayList<String>();
         var teardownFailure = new IllegalStateException("external stop failed");
         doAnswer(call -> {
-            disconnectAttempts.add(call.getArgument(0));
+            disconnectAttempts.add(call.<ExternalPluginAdapter>getArgument(0).getPluginName());
             if (disconnectAttempts.size() == 1) {
                 throw teardownFailure;
             }
             return null;
-        }).when(tasks).cancelAllExternal(any());
+        }).when(tasks).cancelAll(any(ExternalPluginAdapter.class));
         var logger = mock(Logger.class);
         try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
             bukkit.when(Bukkit::getLogger).thenReturn(logger);
@@ -235,7 +237,7 @@ class PluginManagerHostAssemblyTest {
         }
 
         assertNamedTeardownWarning(logger, plugin.getName(), failure, "unregister listeners");
-        verify(tasks).cancelAllExternal(plugin.getName());
+        verify(tasks).cancelAll(externalOwnerOf(plugin));
     }
 
     @Test
@@ -245,17 +247,17 @@ class PluginManagerHostAssemblyTest {
         var listenerFailure = new IllegalStateException("listener removal failed");
         var taskFailure = new IllegalStateException("task cancellation failed");
         doThrow(listenerFailure).when(listeners).unregisterAllExternal(plugin.getName());
-        doThrow(taskFailure).when(tasks).cancelAllExternal(plugin.getName());
+        doThrow(taskFailure).when(tasks).cancelAll(externalOwnerOf(plugin));
         var logger = mock(Logger.class);
 
         try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
             bukkit.when(Bukkit::getLogger).thenReturn(logger);
-            assertThatThrownBy(() -> UltiToolsAPI.disconnect(plugin)).isSameAs(listenerFailure);
+            assertThatThrownBy(() -> UltiToolsAPI.disconnect(plugin)).isSameAs(taskFailure);
         }
 
-        assertThat(listenerFailure.getSuppressed()).containsExactly(taskFailure);
-        assertNamedTeardownWarning(logger, plugin.getName(), listenerFailure,
-                "unregister listeners", "cancel scheduled tasks");
+        assertThat(taskFailure.getSuppressed()).containsExactly(listenerFailure);
+        assertNamedTeardownWarning(logger, plugin.getName(), taskFailure,
+                "cancel scheduled tasks", "unregister listeners");
     }
 
     @ParameterizedTest
@@ -333,7 +335,7 @@ class PluginManagerHostAssemblyTest {
         module.deactivate = () -> { throw hookFailure; };
         assertThat(manager.register(module)).isTrue();
         var taskFailure = new IllegalStateException("task cancellation failed");
-        doThrow(taskFailure).when(tasks).cancelAll(module);
+        doThrow(taskFailure).when(tasks).cancelAll((Object) module);
         var logger = mock(Logger.class);
 
         try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
@@ -352,7 +354,7 @@ class PluginManagerHostAssemblyTest {
         assertThat(manager.register(module)).isTrue();
         var taskFailure = new IllegalStateException("failed");
         var cacheFailure = new IllegalStateException("failed");
-        doThrow(taskFailure).when(tasks).cancelAll(module);
+        doThrow(taskFailure).when(tasks).cancelAll((Object) module);
         doThrow(cacheFailure).when(caches).unregisterBean(module.product);
 
         var logger = mock(Logger.class);
@@ -393,7 +395,7 @@ class PluginManagerHostAssemblyTest {
             disconnected.get(5, TimeUnit.SECONDS);
         }
 
-        verify(tasks).cancelAllExternal(plugin.getName());
+        verify(tasks).cancelAll(externalOwnerOf(plugin));
         verify(commands).unregisterAllExternal(plugin.getName());
     }
 
@@ -410,7 +412,7 @@ class PluginManagerHostAssemblyTest {
                 assertThat(resumeDetach.await(5, TimeUnit.SECONDS)).isTrue();
             }
             return null;
-        }).when(tasks).cancelAllExternal(plugin.getName());
+        }).when(tasks).cancelAll(externalOwnerOf(plugin));
 
         try (var worker = Executors.newSingleThreadExecutor();
                 var api = mockStatic(UltiToolsAPI.class, CALLS_REAL_METHODS)) {
@@ -429,7 +431,7 @@ class PluginManagerHostAssemblyTest {
             disconnected.get().get(5, TimeUnit.SECONDS);
         }
 
-        verify(tasks).cancelAllExternal(plugin.getName());
+        verify(tasks).cancelAll(externalOwnerOf(plugin));
         verify(commands).unregisterAllExternal(plugin.getName());
     }
 
@@ -554,7 +556,7 @@ class PluginManagerHostAssemblyTest {
         var module = new AssemblyModule(folder);
         module.product = product;
         assertThat(manager.register(module)).isTrue();
-        doThrow(taskFailure).when(tasks).cancelAll(module);
+        doThrow(taskFailure).when(tasks).cancelAll((Object) module);
         doThrow(commandFailure).when(commands).unregisterAll(module);
         return catchThrowable(() -> manager.unregister(module));
     }
@@ -564,7 +566,7 @@ class PluginManagerHostAssemblyTest {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
         plugin.product = product;
         UltiToolsAPI.connect(plugin);
-        doThrow(taskFailure).when(tasks).cancelAllExternal(plugin.getName());
+        doThrow(taskFailure).when(tasks).cancelAll(externalOwnerOf(plugin));
         doThrow(commandFailure).when(commands).unregisterAllExternal(plugin.getName());
         return catchThrowable(() -> UltiToolsAPI.disconnect(plugin));
     }
@@ -572,12 +574,12 @@ class PluginManagerHostAssemblyTest {
     @Test
     void eachExternalConnectionRemovesItsJvmHookEvenWhenCleanupFails() throws Exception {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
-        var adapter = new ExternalPluginAdapter(plugin);
-        doThrow(new IllegalStateException("task release failed")).when(tasks).cancelAllExternal(plugin.getName());
+        doThrow(new IllegalStateException("task release failed")).when(tasks).cancelAll(externalOwnerOf(plugin));
         Field registeredHook = SimpleContainer.class.getDeclaredField("shutdownHook");
         registeredHook.setAccessible(true);
         var stillRegistered = new ArrayList<Boolean>();
         for (int attempt = 0; attempt < 2; attempt++) {
+            var adapter = new ExternalPluginAdapter(plugin);
             manager.registerExternal(adapter);
             var context = adapter.getContext();
             var hook = (Thread) registeredHook.get(context);
@@ -692,7 +694,7 @@ class PluginManagerHostAssemblyTest {
         var module = new AssemblyModule(folder);
         var order = new ArrayList<String>();
         var ui = mock(UiManager.class);
-        when(ui.serviceFor(module)).thenReturn(mock(UiService.class));
+        when(ui.serviceFor(module, module.getPluginName())).thenReturn(mock(UiService.class));
         setManagerField("uiManager", ui);
         module.activate = () -> events.subscribe(CheckpointEvent.class, event -> order.add("event"));
         module.deactivate = () -> {
@@ -700,8 +702,8 @@ class PluginManagerHostAssemblyTest {
             order.add("unregister");
         };
         var configs = UltiTools.getInstance().getConfigManager();
-        doAnswer(call -> order.add("ui")).when(ui).unload(module);
-        doAnswer(call -> order.add("tasks")).when(tasks).cancelAll(module);
+        doAnswer(call -> order.add("ui")).when(ui).unload((Object) module);
+        doAnswer(call -> order.add("tasks")).when(tasks).cancelAll((Object) module);
         doAnswer(call -> order.add("commands")).when(commands).unregisterAll(module);
         doAnswer(call -> order.add("listeners")).when(listeners).unregisterAll(module);
         doAnswer(call -> order.add("save")).when(configs).saveForShutdown(module);
@@ -1046,13 +1048,17 @@ class PluginManagerHostAssemblyTest {
 
     private void assertResourceRollback(HostAssembly.Step failedStep, AssemblyModule module,
             ExternalPluginAdapter adapter, Object product) {
+        Object ownerToken = module != null ? module : adapter;
+        if (failedStep.compareTo(HostAssembly.Step.HOST_SERVICES) >= 0) {
+            verify(tasks).cancelAll(ownerToken);
+        } else {
+            verify(tasks, never()).cancelAll(ownerToken);
+        }
         if (failedStep.compareTo(HostAssembly.Step.TASKS) >= 0) {
             if (module != null) {
                 verify(tasks).registerScheduledMethods(module, product);
-                verify(tasks).cancelAll(module);
             } else {
-                verify(tasks).registerScheduledMethodsExternal(adapter.getPluginName(), product);
-                verify(tasks).cancelAllExternal(adapter.getPluginName());
+                verify(tasks).registerScheduledMethods(adapter, adapter.getPluginName(), product);
             }
         }
         if (failedStep.compareTo(HostAssembly.Step.CACHES) >= 0) {
@@ -1077,5 +1083,9 @@ class PluginManagerHostAssemblyTest {
                 verify(listeners).unregisterAllExternal(adapter.getPluginName());
             }
         }
+    }
+
+    private static Object externalOwnerOf(JavaPlugin plugin) {
+        return argThat(owner -> owner instanceof ExternalPluginAdapter adapter && adapter.getJavaPlugin().equals(plugin));
     }
 }
