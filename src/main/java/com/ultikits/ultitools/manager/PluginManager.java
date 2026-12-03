@@ -1886,12 +1886,18 @@ public class PluginManager {
      * @return every {@code @Table}-annotated class found, never null
      */
     private static Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner) {
+        return scanEntitiesInJar(source, owner, false);
+    }
+
+    private static Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner, boolean externalPlugin) {
         File jar = source.path().toFile();
-        return scanEntities(source, List.of(""), owner, jar.getName(), PluginYmlReader.readFromJarFile(jar).getSoftDepend());
+        return scanEntities(source, List.of(""), owner, jar.getName(), PluginYmlReader.readFromJarFile(jar).getSoftDepend(),
+                externalPlugin);
     }
 
     private static Set<Class<?>> scanEntities(PluginCodeSource source, List<String> scanPackages,
-            ClassLoader owner, String pluginName, List<String> softDepend) {
+            ClassLoader owner, String pluginName, List<String> softDepend, boolean externalPlugin) {
+        String scanKey = externalPlugin ? '\0' + pluginName : pluginName;
         Set<Class<?>> entities = new HashSet<>();
         try {
             Set<String> scanned = new HashSet<>();
@@ -1906,7 +1912,7 @@ public class PluginManager {
                                     + "classes -- the scan continues to completion (the cap is reported here, "
                                     + "not enforced, so no entity is silently dropped).");
                     }
-                    resolveEntityClass(className, pluginName, softDepend, owner, source).ifPresent(entities::add);
+                    resolveEntityClass(className, pluginName, scanKey, softDepend, owner, source).ifPresent(entities::add);
                 }
             }
         } catch (IOException | LinkageError | RuntimeException e) {
@@ -1919,7 +1925,7 @@ public class PluginManager {
                         .log(Bukkit.getLogger(), Level.SEVERE, e);
             }
         } finally {
-            ModuleScanDiagnostics.emitSummary(pluginName);
+            ModuleScanDiagnostics.emitSummary(scanKey);
         }
         return entities;
     }
@@ -1929,9 +1935,8 @@ public class PluginManager {
      * the source being scanned is eligible for automatic registration.
      *
      * @param className  the dotted class name to load
-     * @param moduleName the D-19 diagnostic identifier for the enclosing {@link
-     *                   #scanEntitiesInJar}'s jar, threaded through so this method's own catch
-     *                   block can accumulate into the correct module
+     * @param moduleName the name of the scan owner or its JAR
+     * @param scanKey the key for accumulating failures in this scan's summary
      * @param softDepend the scanning module's own declared {@code plugin.yml} {@code softdepend:}
      *                   list (UltiEconomy#20); may be empty, never {@code null}
      * @param owner the loader to use when resolving the class name
@@ -1939,7 +1944,8 @@ public class PluginManager {
      * @return the loaded class if it is a {@code @Table} entity, otherwise empty
      */
     private static Optional<Class<?>> resolveEntityClass(
-            String className, String moduleName, List<String> softDepend, ClassLoader owner, PluginCodeSource source) {
+            String className, String moduleName, String scanKey, List<String> softDepend, ClassLoader owner,
+            PluginCodeSource source) {
         try {
             Class<?> aClass = ClassLoaderUtils.loadClass(className, owner);
             if (!source.defines(aClass)) {
@@ -1964,7 +1970,7 @@ public class PluginManager {
             } else {
                 // D-19: also accumulated for scanEntitiesInJar's one-SEVERE-per-module summary --
                 // skip-and-continue itself is unchanged.
-                ModuleScanDiagnostics.recordSkippedClass(moduleName, className, e);
+                ModuleScanDiagnostics.recordSkippedClass(scanKey, className, e);
                 Bukkit.getLogger().log(Level.FINE,
                     "[UltiTools-API] Could not load class during entity scan: " + className + " - " + e.getMessage());
             }
@@ -2194,11 +2200,11 @@ public class PluginManager {
             directory = DataScope.DirectoryScan.forModule(source.path(), getPluginScanPackages(pluginClass));
             List<String> packages = directory.scanPackages();
             List<String> softDepend = PluginYmlReader.read(pluginClass).getSoftDepend();
-            entities.addAll(scanEntities(source, packages, owner, pluginName, softDepend));
+            entities.addAll(scanEntities(source, packages, owner, pluginName, softDepend, false));
             if (testBoot != null) {
                 for (PluginCodeSource extra : testBoot.testModuleCodeSources(pluginClass)) {
                     if (!extra.path().equals(source.path())) {
-                        entities.addAll(scanEntities(extra, packages, owner, pluginName, softDepend));
+                        entities.addAll(scanEntities(extra, packages, owner, pluginName, softDepend, false));
                     }
                 }
             }
@@ -2252,7 +2258,7 @@ public class PluginManager {
             entities.addAll(scanExternalEntityDirectory(source, adapter.getScanPackage(), owner, adapter.getPluginName()));
         } else if (source != null) {
             jarFile = source.path().toFile();
-            entities.addAll(scanEntitiesInJar(source, owner));
+            entities.addAll(scanEntitiesInJar(source, owner, true));
         }
         if (additionalEntities != null) {
             for (Class<?> entity : additionalEntities) {
@@ -2266,7 +2272,7 @@ public class PluginManager {
     /** Restricts discovery to the plugin's package even when plugins share one class directory. */
     static Set<Class<?>> scanExternalEntityDirectory(PluginCodeSource source, String scanPackage, ClassLoader owner,
             String pluginName) {
-        return scanEntities(source, List.of(scanPackage), owner, pluginName, List.of());
+        return scanEntities(source, List.of(scanPackage), owner, pluginName, List.of(), true);
     }
 
     /**

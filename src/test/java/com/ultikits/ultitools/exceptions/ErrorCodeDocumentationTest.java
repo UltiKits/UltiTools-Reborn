@@ -41,4 +41,10 @@ class ErrorCodeDocumentationTest {
                 .contains("## What it means", "## Typical causes");
         assertThat(sections[1].strip()).isEqualTo(code.getFixText());
     }
+
+    @Test
+    void deferredCommandFixExplainsBothStartupPaths() {
+        assertThat(ErrorCode.COMMAND_REGISTRATION_DEFERRED.getFixText())
+                .contains("module startup", "external plugin", "UltiToolsAPI.connect(this)", "onEnable()");
+    }
 }
