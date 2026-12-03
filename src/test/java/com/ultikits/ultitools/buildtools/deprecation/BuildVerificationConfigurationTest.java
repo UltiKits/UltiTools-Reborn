@@ -283,7 +283,8 @@ class BuildVerificationConfigurationTest {
                 .containsExactly("-B install -DskipTests", "-B -f testkit/pom.xml verify");
         assertThat(calls(workflowRuns("maven-ci.yml", "test")))
                 .containsExactly("-B clean verify",
-                        "-B test -Dgroups=isolated -DexcludedGroups=");
+                        "-B test -Dgroups=isolated -DexcludedGroups=",
+                        "-B jacoco:check@check");
         assertThat(calls(workflowRuns("maven-ci.yml", "release-tooling")))
                 .containsExactly("-B -ntp process-resources dependency:resolve-plugins");
     }
