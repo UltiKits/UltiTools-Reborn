@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a test kit integration test class did not run exactly as required.
+"""Fail when a root project or test kit integration test class did not run as required.
 
 Expected classes come only from the source tree: every ``*IT.java`` file below
 ``--source``.  Results come only from the Failsafe XML reports below
@@ -25,11 +25,11 @@ SERVER_SUFFIX = "ServerIT"
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("--source", default="testkit/src/test/java",
-                        help="root of the integration test sources")
+                        help="integration test source root (use src/test/java for the root project)")
     parser.add_argument("--reports", default="testkit/target/failsafe-reports",
-                        help="root of the Failsafe XML reports")
+                        help="Failsafe XML report root (use target/failsafe-reports for the root project)")
     parser.add_argument("--require-executed", action="append", nargs=2, metavar=("SUBDIR", "CLASS"),
                         help="require a non-skipped test for CLASS in this report subdirectory")
     return parser.parse_args(argv)
