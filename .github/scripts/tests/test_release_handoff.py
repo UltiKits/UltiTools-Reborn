@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import cast
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 REPO_ROOT = SCRIPTS.parent.parent
@@ -684,6 +686,72 @@ class HandoffTestCase(unittest.TestCase):
         self.assertEqual(self.fx.gh_writes(), [], "a blocked run must not write to GitHub: " + output)
         if needle is not None:
             self.assertIn(needle, output)
+
+
+class PostReleaseReadmeTests(HandoffTestCase):
+
+    def write_readmes(self, english="Released `7.1.0`.\n", chinese="已发布 `7.1.0`。\n"):
+        (self.fx.work / "README.md").write_text(english, encoding="utf-8")
+        (self.fx.work / "README.zh-CN.md").write_text(chinese, encoding="utf-8")
+
+    def check_readmes(self):
+        return self.fx.run_release("--check-post-release-readmes", env={"FAKE_MVN_FORBID": "1"})
+
+    def test_post_release_rejects_leftovers_in_both_readmes(self):
+        self.write_readmes(
+            english="Release notes\nUse `2.1.0-SNAPSHOT`.\n"
+                    "[Testing](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/alpha/guide/testing.md)\n",
+            chinese="[错误码](https://dev.ultikits.com/zh/v7.1.0-SNAPSHOT/guide/errors)\n"
+                    "[指南]: https://raw.githubusercontent.com/UltiKits/UltiTools-Dev-Doc/refs/heads/alpha/guide.md\n",
+        )
+        result = self.check_readmes()
+        self.assert_blocked_without_writes(result)
+        output = result.stdout.decode()
+        for location in ("README.md:2:", "README.md:3:", "README.zh-CN.md:1:", "README.zh-CN.md:2:"):
+            self.assertIn(location, output)
+        self.assertIn("-SNAPSHOT", output)
+        self.assertIn("pre-release documentation link", output)
+        self.assert_no_build()
+        self.assertEqual(self.fx.calls("gh"), [])
+
+    def test_post_release_accepts_released_docs_and_unrelated_branch_links(self):
+        self.write_readmes(
+            english="[Released](https://github.com/UltiKits/UltiTools-Dev-Doc/blob/master/guide.md)\n"
+                    "[Release branch](https://github.com/UltiKits/UltiTools-Dev-Doc/tree/alpha-notes)\n"
+                    "[Unrelated](https://github.com/other/other-docs/tree/alpha)\n",
+            chinese="[错误码](https://dev.ultikits.com/zh/guide/errors)\n",
+        )
+        result = self.check_readmes()
+        self.assertEqual(result.returncode, 0, result.stdout.decode())
+        self.assert_no_build()
+        self.assertEqual(self.fx.calls("gh"), [])
+
+    def test_post_release_requires_both_readmes(self):
+        (self.fx.work / "README.md").write_text("Released.\n", encoding="utf-8")
+        result = self.check_readmes()
+        self.assert_blocked_without_writes(result, "README.zh-CN.md")
+
+    def test_post_release_allowlist_applies_only_to_exact_lines_in_the_named_readme(self):
+        helper = runpy.run_path(str(HELPER))
+        allowed = "Historical example: `7.0.0-SNAPSHOT`"
+        with patch.dict(helper["RELEASE_README_ALLOWLIST"], {"README.md": {allowed}}):
+            self.write_readmes(english=allowed + "\n")
+            accepted = helper["Problems"]()
+            helper["check_release_readmes"](self.fx.work, accepted)
+            self.assertFalse(accepted)
+
+            self.write_readmes(english=allowed + " and `7.1.0-SNAPSHOT`\n", chinese=allowed + "\n")
+            rejected = helper["Problems"]()
+            helper["check_release_readmes"](self.fx.work, rejected)
+            self.assertEqual([detail.split(":", 1)[0] for _, detail in rejected.items],
+                             ["README.md", "README.zh-CN.md"])
+
+    def test_prepare_still_accepts_prerelease_readmes(self):
+        self.write_readmes(english="`7.1.0-SNAPSHOT`\n", chinese="`2.1.0-SNAPSHOT`\n")
+        self.fx.git_raw("add", "README.md", "README.zh-CN.md")
+        self.fx.git_raw("commit", "-q", "-m", "pre-release READMEs")
+        self.fx.git_raw("push", "-q", "origin", "main")
+        self.assertTrue(self.prepared().is_file())
 
 
 class TracerHandoffTests(HandoffTestCase):

@@ -17,12 +17,17 @@
 #   take a while to sync. Read each coordinate back by hand until it reports STATE=identical:
 #     python3 -I .github/scripts/release_artifacts.py repository-state \
 #       --manifest <retained manifest> --base-url https://repo1.maven.org/maven2
+# - After Central readback reports STATE=identical, update both framework READMEs to the released
+#   versions and documentation links. Run --check-post-release-readmes on that edit before opening
+#   the README PR. Intentional mentions must appear as exact lines in RELEASE_README_ALLOWLIST in
+#   release_artifacts.py. Neither --prepare nor --publish-approved runs this check.
 #
 # Usage:
 #   .github/scripts/release.sh --prepare <new-retention-dir> [--branch <name>] [--framework-only <reason>]
 #   .github/scripts/release.sh --publish-approved <manifest> --authority-receipt <file> \
 #       --uat-receipt <file> [--notes <text> | --notes-file <path>] [--prerelease] [--yes] [--dry-run]
 #   .github/scripts/release.sh --dry-run [--branch <name>] [--framework-only <reason>]
+#   .github/scripts/release.sh --check-post-release-readmes
 #   .github/scripts/release.sh --testkit-backfill <version> --prepare <new-retention-dir>
 #   .github/scripts/release.sh --testkit-backfill <version> --publish-approved <testkit-manifest> \
 #       --authority-receipt <file> [--dry-run] [--yes]
@@ -155,6 +160,12 @@ need_value() {
         exit 2
     fi
 }
+
+if [ "${1:-}" = --check-post-release-readmes ]; then
+    [ "$#" = 1 ] || { echo "--check-post-release-readmes takes no other arguments." >&2; exit 2; }
+    checkout="$(git rev-parse --show-toplevel)" || die "Run the README check in the framework checkout."
+    exec python3 -I "$HELPER" check-release-readmes --source-checkout "$checkout"
+fi
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -716,3 +727,4 @@ echo
 echo "✅ ${TAG} published from ${SOURCE_HEAD} with the accepted bytes (read back and compared)"
 framework_only_banner
 echo "   primary sha256 ${PRIMARY_SHA256}"
+note "After Central readback and the README updates, run .github/scripts/release.sh --check-post-release-readmes."

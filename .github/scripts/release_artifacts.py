@@ -28,6 +28,10 @@ Framework publication (publish-packages.yml, after a release with the retained a
                     (.github/scripts/maven) into an ephemeral helper JAR; nothing product is built
   central-recheck   re-hash every listed file and re-verify the signatures after publication
 
+After Central serves the release and the READMEs are updated:
+
+  check-release-readmes  reject pre-release references in either top-level README
+
 The manifest is public: it names files by basename and carries no local path, no approval
 text and no receipt. Authority stays in the separate receipts, which are never uploaded.
 
@@ -66,6 +70,12 @@ FORMAL_VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 COORD_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 GITHUB_URL = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+RELEASE_READMES = ("README.md", "README.zh-CN.md")
+RELEASE_README_ALLOWLIST = {}
+PRERELEASE_DOC_LINK = re.compile(
+    r"(?i)(?:https?:)?//(?:github\.com/ultikits/ultitools-dev-doc/(?:blob|tree|raw)/"
+    r"|raw\.githubusercontent\.com/ultikits/ultitools-dev-doc/)(?:refs/heads/)?alpha(?=$|[/#?\s<>\[\]()'\"`])"
+)
 # The four files Maven Central receives, each with a detached signature. The GitHub Packages POM is retained and
 # released with them but is never signed or sent to Central.
 CENTRAL_ROLES = ("javadoc", "pom", "primary", "sources")
@@ -203,6 +213,28 @@ def origin_repo(checkout):
 
 
 # ------------------------------------------------------------------- content checks
+
+def check_release_readmes(checkout, problems):
+    """Allow only exact, intentional lines listed for each README."""
+    for filename in RELEASE_READMES:
+        allowed = RELEASE_README_ALLOWLIST.get(filename, ())
+        raw = read_regular(checkout / filename, problems, filename)
+        if raw is None:
+            continue
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            problems.add("readme_not_utf8", "%s must be UTF-8" % filename)
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if line in allowed:
+                continue
+            if "-SNAPSHOT" in line:
+                problems.add("readme_snapshot", "%s:%d: contains -SNAPSHOT" % (filename, number))
+            if PRERELEASE_DOC_LINK.search(line):
+                problems.add("readme_prerelease_docs", "%s:%d: contains a pre-release documentation link"
+                             % (filename, number))
+
 
 def open_zip(data, problems, label):
     try:
@@ -990,6 +1022,16 @@ def check_uat(manifest, manifest_sha, path, problems, accepted_rows=None):
 
 
 # ------------------------------------------------------------------------ commands
+
+def cmd_check_release_readmes(args):
+    problems = Problems()
+    check_release_readmes(Path(args.source_checkout), problems)
+    if problems:
+        problems.emit()
+        return 1
+    print("Both release READMEs passed the pre-release reference check.")
+    return 0
+
 
 def read_build_payloads(checkout, pom, source_pom, version, problems):
     """Read only the named outputs of the same clean verification build."""
@@ -1938,6 +1980,8 @@ def main(argv=None):
     recheck.add_argument("--manifest", required=True)
     recheck.add_argument("--properties", required=True)
     recheck.add_argument("--gpg", default="gpg")
+    readmes = sub.add_parser("check-release-readmes", help="check both READMEs after Central readback")
+    readmes.add_argument("--source-checkout", required=True)
     for command in (retain, validate, stage, compare, repo_state, central, recheck):
         command.add_argument("--pom", choices=tuple(RELEASE_PROJECTS), help="checkout-relative POM of this release project")
     for command in (retain, validate, stage, compare):
@@ -1946,7 +1990,7 @@ def main(argv=None):
     handlers = {"plan": cmd_plan, "framework-mode": cmd_framework_mode, "backfill-state": cmd_backfill_state,
                 "retain": cmd_retain, "validate": cmd_validate, "stage": cmd_stage, "compare": cmd_compare,
                 "repository-state": cmd_repository_state, "central-inputs": cmd_central_inputs,
-                "central-recheck": cmd_central_recheck}
+                "central-recheck": cmd_central_recheck, "check-release-readmes": cmd_check_release_readmes}
     if args.command not in handlers:
         parser.print_usage(sys.stderr)
         return 2
