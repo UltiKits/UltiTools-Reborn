@@ -49,7 +49,7 @@ class ExternalPluginJarInProcessTest {
     }
 
     @Test
-    void commandCallbacksWithoutALocalServiceDoNotReceiveUltiTools(@TempDir Path root) {
+    void pluginSuperinterfacesWithoutALocalServiceNeverReceiveUltiTools(@TempDir Path root) {
         assertAll(() -> runFixture(Files.createDirectory(root.resolve("jar")), Setup.NO_HANDLERS_JAR),
                 () -> runFixture(Files.createDirectory(root.resolve("directory")), Setup.NO_HANDLERS_DIRECTORY));
     }
