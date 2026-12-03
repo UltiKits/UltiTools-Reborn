@@ -17,8 +17,7 @@ import com.google.common.reflect.ClassPath;
  * @author wisdomme
  * @since 6.0.0
  * @see com.google.common.reflect.ClassPath
- * @deprecated For plugin-local discovery, enumerate candidates with
- *             {@link com.ultikits.ultitools.context.PluginCodeSource} instead of scanning a class loader.
+ * @deprecated No public replacement. The framework discovers configuration from the module's own JAR automatically.
  */
 @Deprecated(since = "7.2.0")
 public class PackageScanUtils {

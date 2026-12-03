@@ -15,7 +15,7 @@
     "kind": "CLASS",
     "since": "7.2.0",
     "forRemoval": false,
-    "replacement": "For plugin-local discovery, enumerate candidates with PluginCodeSource instead of scanning a class loader.",
+    "replacement": "No public replacement. The framework discovers configuration from the module's own JAR automatically.",
     "status": "DEPRECATED"
   }
 ]

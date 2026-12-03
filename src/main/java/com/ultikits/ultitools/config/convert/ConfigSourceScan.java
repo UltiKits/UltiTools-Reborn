@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.config.convert;
 
+import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import org.jetbrains.annotations.Nullable;
@@ -43,7 +44,12 @@ final class ConfigSourceScan {
             String packageName, ClassLoader loader, PluginCodeSource source, String name) {
         try {
             Class<?> candidate = loader.loadClass(name);
-            if (source.defines(candidate) && candidate.isAnnotationPresent(annotation)) {
+            if (!source.defines(candidate)) {
+                if (annotation == ConfigEntity.class) {
+                    LOGGER.fine(() -> "Skipped configuration scan candidate " + name
+                            + ": it is shadowed by a definition outside " + source.path() + ".");
+                }
+            } else if (candidate.isAnnotationPresent(annotation)) {
                 classes.add(candidate);
             }
         } catch (ClassNotFoundException | LinkageError failure) {

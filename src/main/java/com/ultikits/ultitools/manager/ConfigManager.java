@@ -13,6 +13,7 @@ import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import java.io.File;
@@ -23,7 +24,6 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * @author wisdomme
@@ -31,7 +31,6 @@ import java.util.logging.Logger;
  */
 public class ConfigManager {
 
-    private static final Logger LOGGER = Logger.getLogger(ConfigManager.class.getName());
     private final Map<Object, Map<String, AbstractConfigEntity>> pluginConfigMap = new IdentityHashMap<>();
     private final ThreadLocal<InitializationBatch> initializationBatch = new ThreadLocal<>();
 
@@ -253,7 +252,10 @@ public class ConfigManager {
         beginBatch(plugin);
         boolean accepted = false;
         try { registerAllImmediate(plugin, packageName, classLoader); accepted = true; }
-        finally { endBatch(accepted); }
+        finally {
+            endBatch(accepted);
+            ModuleScanDiagnostics.emitSummary(plugin.getPluginName());
+        }
     }
 
     private void registerAllImmediate(UltiToolsPlugin plugin, String packageName, ClassLoader classLoader) {
@@ -272,8 +274,7 @@ public class ConfigManager {
                 try {
                     configEntity = instantiateScannedConfig(clazz, path);
                 } catch (LinkageError failure) {
-                    LOGGER.log(Level.WARNING, "Module '" + plugin.getPluginName() + "' skipped configuration class "
-                            + clazz.getName() + ": initialization failed.", failure);
+                    ModuleScanDiagnostics.recordSkippedClass(plugin.getPluginName(), clazz.getName(), failure);
                     continue;
                 }
                 register(plugin, configEntity);

@@ -25,8 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import org.bukkit.configuration.serialization.ConfigurationSerializable;
 import org.bukkit.configuration.serialization.ConfigurationSerialization;
@@ -48,6 +46,7 @@ import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 /**
  * Owner-local converter lookup and pre-file type validation.
@@ -58,7 +57,6 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  */
 @ApiStatus.Internal
 public final class ConverterRegistry {
-    private static final Logger LOGGER = Logger.getLogger(ConverterRegistry.class.getName());
     private static final Map<Object, Prepared> OWNERS = new MapMaker().weakKeys().makeMap();
     private static final ConverterRegistry FRAMEWORK = createFramework();
     private final ConverterRegistry parent;
@@ -175,7 +173,11 @@ public final class ConverterRegistry {
             }
             List<Class<?>> ordered = new ArrayList<>(converterClasses);
             ordered.sort(java.util.Comparator.comparing(Class::getName));
-            for (Class<?> converterClass : ordered) { candidate.discover(owner, converterClass); }
+            try {
+                for (Class<?> converterClass : ordered) { candidate.discover(owner, converterClass); }
+            } finally {
+                ModuleScanDiagnostics.emitSummary(owner.name());
+            }
             candidate.sealed = true;
             OWNERS.put(key, new Prepared(candidate, union,
                     previous == null ? new IdentityHashMap<>() : previous.configClasses));
@@ -227,8 +229,7 @@ public final class ConverterRegistry {
             throw new ConfigurationException(code, new Diagnostic(code, "Could not construct config converter "
                     + converterClass.getName() + " using its public no-argument constructor").render(), e);
         } catch (LinkageError failure) {
-            LOGGER.log(Level.WARNING, "Module '" + owner.name() + "' skipped configuration converter "
-                    + converterClass.getName() + ": initialization failed.", failure);
+            ModuleScanDiagnostics.recordSkippedClass(owner.name(), converterClass.getName(), failure);
             return;
         }
         register(annotation.value(), converter, annotation.exact());

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.when;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -35,6 +37,8 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.ComponentScanner;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 class PluginOwnSourceScanTest {
     private static final String SHARED = "sourcefixture.shared";
@@ -97,10 +101,38 @@ class PluginOwnSourceScanTest {
         Path first = jar("first", true, config("ShadowedConfig", "shadowed.yml"));
         Path second = jar("second", true, configModule(SECOND), config("ShadowedConfig", "shadowed.yml"),
                 config("SecondConfig", "second.yml"));
-        try (var loader = loader(first, second)) {
+        Logger scanner = Logger.getLogger("com.ultikits.ultitools.config.convert.ConfigSourceScan");
+        try (var loader = loader(first, second); var logs = new ScanLogs(scanner)) {
+            scanner.setLevel(Level.FINE);
             assertThat(loader.loadClass(SHARED + ".ShadowedConfig").getProtectionDomain().getCodeSource().getLocation())
                     .isEqualTo(first.toUri().toURL());
             assertModuleConfigs(loader, SECOND, "second.yml", "shadowed.yml");
+            logs.assertOneLog(Level.FINE, SHARED + ".ShadowedConfig", "shadowed", second.toString());
+        }
+    }
+
+    @Test
+    void legacyConnectorRegistersItsOwnConfigsAndRefusesInvalidValues() throws Exception {
+        var config = source(SHARED + ".ConnectorConfig", "@ConfigEntity(\"connector.yml\")",
+                "extends com.ultikits.ultitools.abstracts.AbstractConfigEntity", """
+                @ConfigEntry(path = "interval")
+                @com.ultikits.ultitools.annotations.config.Range(min = 1, max = 10)
+                public int interval = 5;
+                public ConnectorConfig(String path) { super(path); }
+                """);
+        Path jar = jar("connector", true, configModule(FIRST), config);
+        try (var connector = new URLClassLoader(new URL[]{jar.toUri().toURL()}, getClass().getClassLoader());
+             var shared = loader()) {
+            assertThat(shared.getResource(SHARED.replace('.', '/') + "/ConnectorConfig.class")).isNull();
+            var configs = new ConfigManager();
+            Path folder = temp.resolve("connector-configs");
+            var module = instantiateConfigModule(connector, configs, FIRST, folder, shared);
+            assertThat(configs.getAllConfigEntities(module)).containsOnlyKeys("connector.yml");
+            assertThat(folder.resolve("connector.yml")).content().contains("interval: 5");
+            Path invalid = Files.createDirectory(temp.resolve("invalid-configs"));
+            Files.writeString(invalid.resolve("connector.yml"), "interval: 20\n");
+            assertThatThrownBy(() -> instantiateConfigModule(connector, configs, FIRST, invalid, shared))
+                    .hasRootCauseInstanceOf(ConfigurationException.class);
         }
     }
 
@@ -112,9 +144,10 @@ class PluginOwnSourceScanTest {
                 public BrokenConfig(String path) { super(path); }
                 """);
         Path first = jar("first", true, configModule(FIRST), broken, config("FirstConfig", "first.yml"));
-        try (var loader = loader(first); var logs = new ScanLogs(ConfigManager.class)) {
+        try (var loader = loader(first); var logs = ScanLogs.atModuleDiagnostics()) {
             assertModuleConfigs(loader, FIRST, "first.yml", "broken.yml");
-            logs.assertOneWarning("First", SHARED + ".BrokenConfig");
+            logs.assertOneLog(Level.SEVERE, "ULTI-6017", "Module 'First'", SHARED + ".BrokenConfig",
+                    "class initialization failed");
         }
     }
 
@@ -124,11 +157,12 @@ class PluginOwnSourceScanTest {
                 "private static final int BROKEN = Integer.parseInt(\"unavailable\");");
         Path first = jar("first", true, configModule(FIRST), broken,
                 converter("FirstConverter", "java.net.URI", "create"));
-        try (var loader = loader(first); var logs = new ScanLogs(ConverterRegistry.class)) {
+        try (var loader = loader(first); var logs = ScanLogs.atModuleDiagnostics()) {
             var module = instantiateConfigModule(loader, new ConfigManager(), FIRST, temp.resolve("first-configs"));
             assertThat(ConverterRegistry.forModule(module).registeredTypes()).contains(URI.class)
                     .doesNotContain(Duration.class);
-            logs.assertOneWarning("First", SHARED + ".BrokenConverter");
+            logs.assertOneLog(Level.SEVERE, "ULTI-6017", "Module 'First'", SHARED + ".BrokenConverter",
+                    "class initialization failed");
         }
     }
 
@@ -146,11 +180,16 @@ class PluginOwnSourceScanTest {
 
     private static UltiToolsPlugin instantiateConfigModule(ModuleClassLoader loader, ConfigManager configs,
             String main, Path folder) throws Exception {
+        return instantiateConfigModule(loader, configs, main, folder, loader);
+    }
+
+    private static UltiToolsPlugin instantiateConfigModule(ClassLoader loader, ConfigManager configs,
+            String main, Path folder, ClassLoader shared) throws Exception {
         var framework = mock(UltiTools.class);
         when(framework.getConfigManager()).thenReturn(configs);
         try (var singleton = mockStatic(UltiTools.class)) {
             singleton.when(UltiTools::getInstance).thenReturn(framework);
-            singleton.when(UltiTools::getJavaPluginClassLoader).thenReturn(loader);
+            singleton.when(UltiTools::getJavaPluginClassLoader).thenReturn(shared);
             return loader.loadClass(main).asSubclass(UltiToolsPlugin.class)
                     .getConstructor(String.class).newInstance(folder.toString());
         }
@@ -412,26 +451,39 @@ class PluginOwnSourceScanTest {
 
     private static final class ScanLogs extends Handler implements AutoCloseable {
         private final Logger logger;
+        private final Level previousLevel;
         private final List<LogRecord> records = new ArrayList<>();
 
         private ScanLogs() {
-            this(ComponentScanner.class);
+            this(Logger.getLogger(ComponentScanner.class.getName()));
         }
 
-        private ScanLogs(Class<?> logSource) {
-            logger = Logger.getLogger(logSource.getName());
+        private ScanLogs(Logger logger) {
+            this.logger = logger;
+            previousLevel = logger.getLevel();
             logger.addHandler(this);
         }
 
+        private static ScanLogs atModuleDiagnostics() {
+            return new ScanLogs(Logger.getLogger(ModuleScanDiagnostics.class.getName()));
+        }
+
         private void assertOneWarning(String owner, String name) {
-            assertThat(records).filteredOn(record -> record.getLevel() == Level.WARNING)
-                    .extracting(LogRecord::getMessage).singleElement().asString().contains(owner, name);
+            assertOneLog(Level.WARNING, owner, name);
+        }
+
+        private void assertOneLog(Level level, String... fragments) {
+            assertThat(records).filteredOn(record -> record.getLevel() == level)
+                    .extracting(LogRecord::getMessage).singleElement().asString().contains(fragments);
         }
 
         @Override public void publish(LogRecord record) { records.add(record); }
         @Override public void flush() {
             // Records are added directly to the in-memory list, so there is nothing to flush.
         }
-        @Override public void close() { logger.removeHandler(this); }
+        @Override public void close() {
+            logger.removeHandler(this);
+            logger.setLevel(previousLevel);
+        }
     }
 }
