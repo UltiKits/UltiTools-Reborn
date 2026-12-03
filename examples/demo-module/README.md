@@ -29,6 +29,8 @@ acceptance. They cover the following:
   via `BeanOverrides.replace` in `@ConfigureTestBeans` (modules only).
   `DemoOverridesTest` drives both the command and a player join to verify the
   same test-owned instance is used. The test kit does not initialize the replacement.
+  This replaces the entire `GreetingService` bean, so its heartbeat does not run
+  and any injection of the concrete `GreetingService` in the module fails with `ULTI-2003`.
 - Overriding `greeting` with `@ConfigOverride` and checking the command reply (modules only).
 - `/ultidemo greet <recipient>` and its message from `messages/en.yml`.
 - Writing and reading a greeting with `DataOperator` on the default SQLite backend.

@@ -7,7 +7,7 @@ notice:
   body: '<body>'
 purchase:
   unavailable: '经济服务不可用。'
-  bought: '<gold>请收下你的专属问候！</gold>'
+  bought: '<gold>已扣款 10 单位。</gold>'
   declined: '购买未成功。'
 config:
   seconds: '提醒间隔（秒）'
