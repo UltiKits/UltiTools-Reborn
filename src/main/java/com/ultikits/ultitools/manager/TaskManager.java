@@ -7,6 +7,8 @@ import com.ultikits.ultitools.text.Text;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -205,8 +207,8 @@ public class TaskManager {
      * @param owner    the config owner, if any
      * @param bean     the instance to scan
      * @param scheduler the instance-bound owner to submit to
-     * @param recorder invoked once per successfully scheduled task, in declaration order, with
-     *                 that task -- files it into this bean's owning bucket immediately
+     * @param recorder invoked once per successfully scheduled task in method-name order, then by
+     *                 parameter type list -- files each task into this bean's owning bucket immediately
      * @throws PluginModuleException for a config-bound method with no config owner, or for a
      *                               binding that cannot be resolved
      * @since 6.3.0
@@ -221,7 +223,11 @@ public class TaskManager {
         // override without @Scheduled is not scheduled). Spring's ScheduledAnnotationBeanPostProcessor
         // selects over the hierarchy the same way. The three load-time checks below walk the same set.
 
-        for (Method method : ReflectionUtil.getAllMethods(targetClass)) {
+        List<Method> methods = ReflectionUtil.getAllMethods(targetClass);
+        methods.sort(Comparator.comparing(Method::getName)
+                .thenComparing(Method::getParameterTypes,
+                        (left, right) -> Arrays.compare(left, right, Comparator.comparing(Class::getName))));
+        for (Method method : methods) {
             Scheduled scheduled = method.getAnnotation(Scheduled.class);
             if (scheduled == null) {
                 continue;
