@@ -78,6 +78,34 @@ public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.L
         return text(name, Text.literal(value));
     }
 
+    /**
+     * Returns an argument whose kind follows the runtime type of {@code value}: {@link Text} as
+     * deferred text, {@link ComponentLike} as a fixed component, {@link Number} as a formatted
+     * number, and {@link TemporalAccessor} as a formatted date or time. Every other value,
+     * including a boolean or an enum, becomes a {@link #string(String, String) string} argument
+     * built with {@link String#valueOf(Object)}, so MiniMessage tags in it are never interpreted.
+     * A {@code null} value is rejected.
+     * @throws IllegalArgumentException if {@code name} is invalid
+     * @since 7.3.0
+     */
+    static Arg of(String name, Object value) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(value, "value");
+        if (value instanceof Text deferred) {
+            return text(name, deferred);
+        }
+        if (value instanceof ComponentLike component) {
+            return component(name, component);
+        }
+        if (value instanceof Number number) {
+            return number(name, number);
+        }
+        if (value instanceof TemporalAccessor moment) {
+            return time(name, moment);
+        }
+        return string(name, String.valueOf(value));
+    }
+
     private static void validateName(String name) {
         Objects.requireNonNull(name, "name");
         if (!Pattern.matches("[a-z0-9_-]+", name)) {

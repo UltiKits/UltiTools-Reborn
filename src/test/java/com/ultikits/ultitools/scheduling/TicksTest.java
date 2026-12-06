@@ -28,6 +28,15 @@ class TicksTest {
     }
 
     @Test
+    void secondsAndMinutes_convertAndRejectNegative() {
+        assertThat(Ticks.seconds(0)).isEqualTo(Duration.ZERO);
+        assertThat(Ticks.seconds(90)).isEqualTo(Duration.ofSeconds(90));
+        assertThat(Ticks.minutes(2)).isEqualTo(Duration.ofMinutes(2));
+        assertThatThrownBy(() -> Ticks.seconds(-1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Ticks.minutes(-1)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void invalidDurationsAndOverflow_areRejected() {
         assertThatThrownBy(() -> Ticks.of(-1)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Ticks.ceil(Duration.ofNanos(-1))).isInstanceOf(IllegalArgumentException.class);

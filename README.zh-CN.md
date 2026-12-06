@@ -171,7 +171,9 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 ### 编写 UltiTools 模块
 
-将此类保存为 `src/main/java/com/example/hello/HelloModule.java`。UltiTools 会在启动时调用 `registerSelf()`；此模块无需执行启动操作，返回 `true` 即可启用。
+将此类保存为 `src/main/java/com/example/hello/HelloModule.java`。`@UltiToolsModule` 默认扫描
+模块类所在的包，因此注解无需参数。UltiTools-API 7.3.0 起，`registerSelf()` 覆盖是可选的：
+继承的默认实现返回 `true`，仅在模块需要启动逻辑或必须拒绝启动时才保留它。
 
 ```java
 package com.example.hello;
@@ -179,7 +181,7 @@ package com.example.hello;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 
-@UltiToolsModule(scanBasePackages = {"com.example.hello"})
+@UltiToolsModule
 public class HelloModule extends UltiToolsPlugin {
     @Override
     public boolean registerSelf() {

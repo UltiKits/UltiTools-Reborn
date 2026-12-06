@@ -748,6 +748,24 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     }
 
     /**
+     * Enables this module by default. Override to do startup work or to refuse startup.
+     * <p>
+     * This default is sugar for the common "nothing to do at startup" module: it returns
+     * {@code true}. A module that needs to fail startup, acquire resources or register something
+     * the framework does not scan still overrides this method and returns {@code false} (or
+     * throws) on failure. {@link #unregisterSelf()} remains the matching teardown hook.
+     * <p>
+     * The {@code throws IOException} clause is kept for source compatibility with modules
+     * compiled against {@link IPlugin}; an override may omit it.
+     * @return {@code true}
+     * @since 7.3.0
+     */
+    @Override
+    public boolean registerSelf() throws IOException {
+        return true;
+    }
+
+    /**
      * Extension point for a module's own unload cleanup.
      * <p>
      * Called by {@link #unregisterSelf()} <em>before</em> the framework unregisters this

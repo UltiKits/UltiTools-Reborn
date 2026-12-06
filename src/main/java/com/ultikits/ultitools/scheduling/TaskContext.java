@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.scheduling;
 
 import java.time.Duration;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -51,6 +52,45 @@ public interface TaskContext extends Executor {
      * @throws java.util.concurrent.RejectedExecutionException if the owner is unloaded
      */
     TaskHandle runRepeating(Duration initialDelay, Duration period, Consumer<? super TaskHandle> task);
+
+    /**
+     * Runs at the given tick delay, for callers that think in ticks.
+     * Shorthand for {@code runLater(Ticks.of(ticks), task)}; tick contexts round up with
+     * {@link Ticks#ceil(Duration)} like the {@link Duration} overload.
+     * @throws IllegalArgumentException if {@code ticks} is negative
+     * @throws java.util.concurrent.RejectedExecutionException if the owner is unloaded
+     * @since 7.3.0
+     */
+    default TaskHandle runLater(long ticks, Runnable task) {
+        Objects.requireNonNull(task, "task");
+        return runLater(Ticks.of(ticks), task);
+    }
+
+    /**
+     * Runs after no initial delay and then at the given period.
+     * Shorthand for {@code runRepeating(Duration.ZERO, period, task)}.
+     * @throws IllegalArgumentException if the period is invalid for this context
+     * @throws java.util.concurrent.RejectedExecutionException if the owner is unloaded
+     * @since 7.3.0
+     */
+    default TaskHandle runRepeating(Duration period, Consumer<? super TaskHandle> task) {
+        Objects.requireNonNull(period, "period");
+        Objects.requireNonNull(task, "task");
+        return runRepeating(Duration.ZERO, period, task);
+    }
+
+    /**
+     * Runs after the given tick delay and then at the given tick period.
+     * Shorthand for {@code runRepeating(Ticks.of(delayTicks), Ticks.of(periodTicks), task)}.
+     * @throws IllegalArgumentException if either count is negative or the period is invalid for
+     *         this context
+     * @throws java.util.concurrent.RejectedExecutionException if the owner is unloaded
+     * @since 7.3.0
+     */
+    default TaskHandle runRepeating(long delayTicks, long periodTicks, Consumer<? super TaskHandle> task) {
+        Objects.requireNonNull(task, "task");
+        return runRepeating(Ticks.of(delayTicks), Ticks.of(periodTicks), task);
+    }
 
     /**
      * Runs {@code task} once (as {@link #run(Runnable)}) and completes the returned future with its

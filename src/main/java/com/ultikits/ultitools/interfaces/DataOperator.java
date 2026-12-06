@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -43,6 +44,18 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * @return Data record
      */
     T getById(Object id);
+
+    /**
+     * Returns the record with the given identifier, or empty when none exists.
+     * Shorthand for {@code Optional.ofNullable(getById(id))}.
+     *
+     * @param id Record ID
+     * @return the record, or empty
+     * @since 7.3.0
+     */
+    default Optional<T> findById(Object id) {
+        return Optional.ofNullable(getById(id));
+    }
 
     /**
      * Get all data record.

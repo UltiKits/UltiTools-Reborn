@@ -35,6 +35,31 @@ class WhereConditionTest {
     }
 
     @Test
+    void testStaticFactoriesMatchBuilder() {
+        WhereCondition eq = WhereCondition.eq("name", "test");
+        assertEquals("name", eq.getColumn());
+        assertEquals("test", eq.getValue());
+        assertEquals(Comparison.EQUAL, eq.getComparison());
+
+        WhereCondition gt = WhereCondition.gt("age", 18);
+        assertEquals(Comparison.GREATER, gt.getComparison());
+        assertEquals(18, gt.getValue());
+
+        WhereCondition lt = WhereCondition.lt("age", 18);
+        assertEquals(Comparison.LESS, lt.getComparison());
+
+        WhereCondition contains = WhereCondition.contains("name", "es");
+        assertEquals(Comparison.INCLUDE, contains.getComparison());
+        assertEquals("es", contains.getValue());
+
+        WhereCondition startsWith = WhereCondition.startsWith("name", "te");
+        assertEquals(Comparison.STARTSWITH, startsWith.getComparison());
+
+        WhereCondition endsWith = WhereCondition.endsWith("name", "st");
+        assertEquals(Comparison.ENDSWITH, endsWith.getComparison());
+    }
+
+    @Test
     void testSetters() {
         WhereCondition condition = WhereCondition.builder().build();
         condition.setColumn("age");

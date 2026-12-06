@@ -50,6 +50,21 @@ public interface Messages {
     }
 
     /**
+     * Returns {@code Text.of(key(path), args)}; {@code path} is relative to this view's
+     * namespace, and an invalid path fails the same way {@link #key(String)} does.
+     * <p>
+     * Use this to build deferred text for {@link #send(Audience, Text)},
+     * {@link #sendActionBar(Audience, Text)}, {@link #shared(Text)} or an
+     * {@code ItemSpec} without repeatedly writing {@code key(path)}.
+     * @since 7.3.0
+     */
+    default Text text(String path, Arg... args) {
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(args, "args");
+        return Text.of(key(path), args);
+    }
+
+    /**
      * Expands a forwarding audience with {@link Audience#forEachAudience(java.util.function.Consumer)}
      * and invokes the action once per leaf recipient with text rendered in that recipient's locale.
      * Never invokes the action for the forwarding audience itself.
@@ -74,11 +89,44 @@ public interface Messages {
         send(audience, Text.of(key, args));
     }
 
+    /**
+     * Sends chat text for a namespace-relative path.
+     * Shorthand for {@code send(audience, text(path, args))}.
+     * <p>
+     * This is deliberately not an overload of {@link #send(Audience, Text)} or
+     * {@link #send(Audience, MessageKey, Arg...)}: an overload taking {@code String} would make
+     * an existing call whose text argument is a {@code null} literal ambiguous.
+     * @since 7.3.0
+     */
+    default void sendPath(Audience audience, String path, Arg... args) {
+        send(audience, text(path, args));
+    }
+
     /** Sends action-bar text in each recipient's resolved locale. */
     default void sendActionBar(Audience audience, Text text) {
         Objects.requireNonNull(audience, "audience");
         Objects.requireNonNull(text, "text");
         forEachRecipient(audience, text, Audience::sendActionBar);
+    }
+
+    /**
+     * Shorthand for {@code sendActionBar(audience, Text.of(key, args))}.
+     * @since 7.3.0
+     */
+    default void sendActionBar(Audience audience, MessageKey key, Arg... args) {
+        Objects.requireNonNull(audience, "audience");
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(args, "args");
+        sendActionBar(audience, Text.of(key, args));
+    }
+
+    /**
+     * Sends action-bar text for a namespace-relative path.
+     * Shorthand for {@code sendActionBar(audience, text(path, args))}.
+     * @since 7.3.0
+     */
+    default void sendActionBarPath(Audience audience, String path, Arg... args) {
+        sendActionBar(audience, text(path, args));
     }
 
     /**

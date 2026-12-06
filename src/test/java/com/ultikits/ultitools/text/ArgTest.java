@@ -10,6 +10,26 @@ import org.junit.jupiter.api.Test;
 
 class ArgTest {
     @Test
+    void of_dispatchesByRuntimeType() {
+        assertThat(Arg.of("p", "<red>x")).isEqualTo(Arg.string("p", "<red>x"));
+        assertThat(Arg.of("n", 1234.5)).isEqualTo(Arg.number("n", 1234.5));
+        LocalDate date = LocalDate.of(2026, 11, 23);
+        assertThat(Arg.of("date", date)).isEqualTo(Arg.time("date", date));
+        Text text = Text.plain("literal");
+        assertThat(Arg.of("t", text)).isEqualTo(Arg.text("t", text));
+        assertThat(Arg.of("t", Component.text("literal"))).isEqualTo(Arg.text("t", text));
+        assertThat(Arg.of("b", true)).isEqualTo(Arg.string("b", "true"));
+        assertThat(Arg.of("e", Sample.GREETING)).isEqualTo(Arg.string("e", "GREETING"));
+    }
+
+    @Test
+    void of_rejectsNullAndInvalidNames() {
+        assertThatNullPointerException().isThrownBy(() -> Arg.of(null, "x")).withMessage("name");
+        assertThatNullPointerException().isThrownBy(() -> Arg.of("a", null)).withMessage("value");
+        assertThatThrownBy(() -> Arg.of("Upper", "x")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void factories_preserveNamesAndValues() {
         assertThat(Arg.string("p", "<red>x")).isEqualTo(new Arg.Unparsed("p", "<red>x"));
         assertThat(Arg.number("n", 1234.5)).isEqualTo(new Arg.Numeric("n", 1234.5));
@@ -48,5 +68,9 @@ class ArgTest {
         assertThatNullPointerException().isThrownBy(() -> Arg.text("a", null)).withMessage("value");
         assertThatNullPointerException().isThrownBy(() -> Arg.component("a", null)).withMessage("value");
         assertThatNullPointerException().isThrownBy(() -> Arg.component(null, Component.empty())).withMessage("name");
+    }
+
+    private enum Sample {
+        GREETING
     }
 }

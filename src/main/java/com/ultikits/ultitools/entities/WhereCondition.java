@@ -39,4 +39,54 @@ public class WhereCondition {
     public static WhereCondition empty() {
         return WhereCondition.builder().empty(true).build();
     }
+
+    /**
+     * Returns a condition that matches {@code column} equal to {@code value}. A {@code null}
+     * value means "unset" only in {@link com.ultikits.ultitools.interfaces.DataOperator#updateIf};
+     * the query, page, existence and delete methods reject it.
+     * @since 7.3.0
+     */
+    public static WhereCondition eq(String column, Object value) {
+        return WhereCondition.builder().column(column).value(value).build();
+    }
+
+    /**
+     * Returns a condition that matches a stored value greater than {@code value}.
+     * @since 7.3.0
+     */
+    public static WhereCondition gt(String column, Object value) {
+        return WhereCondition.builder().column(column).comparison(Comparison.GREATER).value(value).build();
+    }
+
+    /**
+     * Returns a condition that matches a stored value less than {@code value}.
+     * @since 7.3.0
+     */
+    public static WhereCondition lt(String column, Object value) {
+        return WhereCondition.builder().column(column).comparison(Comparison.LESS).value(value).build();
+    }
+
+    /**
+     * Returns a condition that matches text containing {@code value} literally.
+     * @since 7.3.0
+     */
+    public static WhereCondition contains(String column, String value) {
+        return WhereCondition.builder().column(column).comparison(Comparison.INCLUDE).value(value).build();
+    }
+
+    /**
+     * Returns a condition that matches text starting with {@code value} literally.
+     * @since 7.3.0
+     */
+    public static WhereCondition startsWith(String column, String value) {
+        return WhereCondition.builder().column(column).comparison(Comparison.STARTSWITH).value(value).build();
+    }
+
+    /**
+     * Returns a condition that matches text ending with {@code value} literally.
+     * @since 7.3.0
+     */
+    public static WhereCondition endsWith(String column, String value) {
+        return WhereCondition.builder().column(column).comparison(Comparison.ENDSWITH).value(value).build();
+    }
 }

@@ -175,7 +175,10 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 ### Write an UltiTools module
 
-Save this class as `src/main/java/com/example/hello/HelloModule.java`. UltiTools calls `registerSelf()` at startup; this module has no startup work and returns `true` to enable.
+Save this class as `src/main/java/com/example/hello/HelloModule.java`. `@UltiToolsModule` scans the
+module class's own package by default, so the annotation needs no attributes. On UltiTools-API 7.3.0
+and later the `registerSelf()` override is optional: the inherited implementation returns `true`, so
+keep the override only when the module needs startup work or must refuse startup.
 
 ```java
 package com.example.hello;
@@ -183,7 +186,7 @@ package com.example.hello;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 
-@UltiToolsModule(scanBasePackages = {"com.example.hello"})
+@UltiToolsModule
 public class HelloModule extends UltiToolsPlugin {
     @Override
     public boolean registerSelf() {
