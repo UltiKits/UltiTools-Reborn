@@ -135,10 +135,12 @@ class TaskManagerInheritedScheduledTest {
     public static class InvalidBoundService {
         @Scheduled(periodKey = "timer.alpha")
         public void alphaTick() {
+            /* Only the binding is inspected. */
         }
 
         @Scheduled(periodKey = "timer.zeta")
         public void zetaTick() {
+            /* Only the binding is inspected. */
         }
     }
 
@@ -157,7 +159,7 @@ class TaskManagerInheritedScheduledTest {
                 if (record.getMessage() != null && record.getMessage().contains("Registered @Scheduled task")) {
                     registrations.add(record.getMessage());
                 }
-                if (record.getLevel() == Level.WARNING && record.getMessage() != null
+                if (Level.WARNING.equals(record.getLevel()) && record.getMessage() != null
                         && record.getMessage().contains("Error executing @Scheduled")) {
                     failures.add(record.getMessage());
                 }
