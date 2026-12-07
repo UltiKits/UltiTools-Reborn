@@ -508,7 +508,7 @@ public final class ModuleFileTransactions {
                     return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
                 }
                 if (reservation == null) {
-                    String name = PluginYmlReader.readFromJarFile(staged).getName();
+                    String name = PluginYmlReader.readFromStagedJar(staged).getName();
                     if (name != null && !name.isBlank()) {
                         record.moduleName = name;
                     }
@@ -942,7 +942,7 @@ public final class ModuleFileTransactions {
     private static StageResult refuseOtherApiLevel(File work, File staged, String previousFailure) {
         int level = ModuleApiLevels.frameworkLevel();
         int floor = ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL;
-        String declared = PluginYmlReader.readFromJarFile(staged).getApiVersion();
+        String declared = PluginYmlReader.readFromStagedJar(staged).getApiVersion();
         if (declared == null || declared.trim().isEmpty()) {
             discardStaging(work);
             return StageResult.failed(previousFailure, UpmKeys.REASON_NO_API_LEVEL, staged.getName(), level, floor, level);

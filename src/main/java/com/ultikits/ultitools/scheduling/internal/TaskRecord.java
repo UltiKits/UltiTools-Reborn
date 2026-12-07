@@ -83,7 +83,11 @@ final class TaskRecord implements TaskHandle {
             executeBody();
         }, () -> {
             pending.remove(delivery);
-            retireEntity();
+            if (isRepeating()) {
+                scheduleNext();
+            } else {
+                retireEntity();
+            }
         }, delay);
         if (task == null) {
             pending.remove(delivery);

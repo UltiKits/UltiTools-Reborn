@@ -949,6 +949,17 @@ class DataStoreManagerTest {
             assertThat(scope.refusalFor(OwnedEntity.class)).hasMessageContaining("@UltiToolsModule(additionalEntities");
         }
 
+        @Test
+        void classDirectoryAdviceUsesTheSourceNameOfNestedEntities() {
+            var root = com.ultikits.ultitools.utils.CodeSourceLocations.directoryOf(OwnedEntity.class);
+            String nestedName = OwnedEntity.class.getCanonicalName().substring(OwnedEntity.class.getPackageName().length() + 1);
+            var module = new DataScope("Requester", new File("."), Set.of(), DataScope.DirectoryScan.forModule(root, "elsewhere"));
+            var external = new DataScope("Requester", new File("."), Set.of(), DataScope.DirectoryScan.forExternal(root, "elsewhere"));
+
+            assertThat(module.refusalFor(OwnedEntity.class)).hasMessageContaining("additionalEntities = {" + nestedName + ".class}");
+            assertThat(external.refusalFor(OwnedEntity.class)).hasMessageContaining("UltiToolsAPI.connect(plugin, " + nestedName + ".class)");
+        }
+
         private void assertGenericRefusal(DataScope.DirectoryScan directory, Class<?> entity) {
             DataScope scope = new DataScope("Requester", new File("."), Set.of(), directory);
             assertThat(scope.refusalFor(entity)).hasMessage("Entity " + entity.getName()

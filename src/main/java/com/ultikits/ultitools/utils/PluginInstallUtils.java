@@ -618,7 +618,7 @@ public class PluginInstallUtils {
             return PendingResult.reply(UpmKeys.INSTALL_REFUSED_JAR_INVALID, string("module", requested),
                     string("version", version));
         }
-        String declared = PluginYmlReader.readFromJarFile(part).getApiVersion();
+        String declared = PluginYmlReader.readFromStagedJar(part).getApiVersion();
         if (declared == null || declared.trim().isEmpty()) {
             return PendingResult.reply(UpmKeys.INSTALL_REFUSED_JAR_NO_LEVEL, string("module", requested),
                     string("version", version), number("level", level), number("floor", floor), number("max", level));
