@@ -20,8 +20,8 @@ import org.jetbrains.annotations.Nullable;
  * Before opening from the player's own backpack, nonempty cursor or crafting inputs are returned by
  * vanilla menu cleanup to the backpack (overflow drops at the player's feet), never carried into the grid.
  * Empty backpacks and foreign containers do not receive an extra framework close.
- * When a grid with storage bindings closes, vanilla returns the cursor item to the player's inventory
- * and drops any overflow at the player's feet.
+ * Players can pick up items from their own inventory in any grid. When the grid closes, vanilla
+ * returns any cursor item to the player's inventory and drops any overflow at the player's feet.
  * <p>The chest backend cancels {@code DOUBLE_CLICK} events on icons without dispatching an action.
  * By default it also ignores another left click on the same icon slot less than 250 ms after its last
  * accepted left click, measured in real time. Updating the grid does not reset that click history.
