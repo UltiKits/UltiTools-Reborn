@@ -56,8 +56,8 @@ public class ExternalPluginIntegrationTest {
         // Set up mock Bukkit server
         Server mockServer = mock(Server.class);
         when(mockServer.getLogger()).thenReturn(Logger.getLogger("MockServer"));
-        Thread serverThread = Thread.currentThread();
-        when(mockServer.isPrimaryThread()).thenAnswer(call -> Thread.currentThread() == serverThread);
+        long serverThreadId = Thread.currentThread().threadId();
+        when(mockServer.isPrimaryThread()).thenAnswer(call -> Thread.currentThread().threadId() == serverThreadId);
         lenient().when(mockServer.getVersion()).thenReturn("MockBukkit (MC: 1.21.11)");
         lenient().when(mockServer.getBukkitVersion()).thenReturn("1.21.11-R0.1-SNAPSHOT");
         setStaticField(Bukkit.class, "server", mockServer);

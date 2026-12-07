@@ -91,6 +91,7 @@ import java.util.stream.Stream;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.annotation.AnnotationDescription;
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.command.CommandExecutor;
@@ -98,6 +99,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -1068,8 +1070,10 @@ class PluginManagerHostAssemblyTest {
         var newProbe = new ConnectionProbe("newconnection");
         attachWithProbe(oldAdapter, oldProbe);
         assertThat(engine.ownerByLabel("oldconnection")).isNotNull();
-        assertThat(isRegistered(oldProbe)).isTrue();
+        var joined = new PlayerJoinEvent(mock(Player.class), Component.empty());
+        Bukkit.getPluginManager().callEvent(joined);
         events.publish(new CheckpointEvent());
+        assertThat(oldProbe.joins).isOne();
         assertThat(oldProbe.deliveries).isOne();
 
         doAnswer(call -> {
@@ -1080,10 +1084,11 @@ class PluginManagerHostAssemblyTest {
         try {
             manager.unregisterExternal(oldAdapter);
 
+            Bukkit.getPluginManager().callEvent(joined);
             events.publish(new CheckpointEvent());
-            assertThat(List.of(engine.ownerByLabel("oldconnection") == null, !isRegistered(oldProbe),
+            assertThat(List.of(engine.ownerByLabel("oldconnection") == null, oldProbe.joins == 1,
                     oldProbe.deliveries == 1, engine.ownerByLabel("newconnection") != null,
-                    isRegistered(newProbe), newProbe.deliveries == 1,
+                    newProbe.joins == 1, newProbe.deliveries == 1,
                     replacement.getDataScope() != null
                             && manager.findScopeForDataFolder(plugin.getDataFolder()) == replacement.getDataScope()))
                     .as("old command, listener and EventBus released; new command, listener, EventBus and folder retained")
@@ -1099,15 +1104,11 @@ class PluginManagerHostAssemblyTest {
         new HostAssembly(new ExternalHost(manager, adapter, new Class<?>[0]), context).attach();
     }
 
-    private static boolean isRegistered(ConnectionProbe probe) {
-        return Arrays.stream(PlayerJoinEvent.getHandlerList().getRegisteredListeners())
-                .anyMatch(listener -> listener.getListener() == probe);
-    }
-
     @EventListener
     public static class ConnectionProbe implements Listener, BrigadierCommand {
         private final String label;
         private int deliveries;
+        private int joins;
 
         ConnectionProbe(String label) {
             this.label = label;
@@ -1119,7 +1120,7 @@ class PluginManagerHostAssemblyTest {
         }
 
         @EventHandler
-        public void onJoin(PlayerJoinEvent event) { }
+        public void onJoin(PlayerJoinEvent event) { joins++; }
 
         @ModuleEventHandler
         public void onCheckpoint(CheckpointEvent event) { deliveries++; }
