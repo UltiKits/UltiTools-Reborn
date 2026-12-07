@@ -72,7 +72,10 @@ public @interface ExceptionCatch {
     /**
      * A fallback return value expression used only when no custom handler runs.
      * A resolved {@link com.ultikits.ultitools.aop.ExceptionHandler} takes precedence:
-     * its return value (including {@code null}) or thrown exception goes to the caller.
+     * its return value or thrown exception goes to the caller. A {@code null} result is valid for
+     * reference returns, but a proxy for a primitive-returning method throws
+     * {@link NullPointerException} when unboxing {@code null}. Return a non-null value from named
+     * or global handlers for primitive-returning methods and do not use {@code defaultValue = "null"}.
      * If no handler is named or the named handler cannot be resolved, the advice uses this expression.
      * <p>
      * Supports simple expressions:

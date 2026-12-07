@@ -374,19 +374,7 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         final Runnable exit = exitOnce();
         boolean handedOff = false;
         try {
-            Owner owner = handler.get();
-            if (owner == null) {
-                answer(connection, id, noHandlerResult(completion));
-                busyCompletions.remove(id);
-                return;
-            }
-            final CloudPlayerLinks.LinkEventHandler target = owner.handler;
-            handlerThread.execute(new Runnable() {
-                @Override
-                public void run() {
-                    invokeHandler(target, completion, connection, id, exit);
-                }
-            });
+            handlerThread.execute(() -> invokeHandler(completion, connection, id, exit));
             handedOff = true;
         } finally {
             if (!handedOff) {
@@ -408,11 +396,17 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         };
     }
 
-    private void invokeHandler(CloudPlayerLinks.LinkEventHandler target, CloudPlayerLinks.LinkCompletion completion,
-                               CloudChannel connection, final String id, final Runnable exit) {
+    private void invokeHandler(CloudPlayerLinks.LinkCompletion completion, CloudChannel connection,
+                               final String id, final Runnable exit) {
         boolean handedOff = false;
         try {
-            handedOff = callHandler(target, completion, connection, id, exit);
+            Owner owner = handler.get();
+            if (owner == null) {
+                answer(connection, id, noHandlerResult(completion));
+                busyCompletions.remove(id);
+                return;
+            }
+            handedOff = callHandler(owner.handler, completion, connection, id, exit);
         } finally {
             if (!handedOff) {
                 exit.run();
@@ -511,30 +505,26 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         if (!first) {
             return;
         }
-        Owner ownerAtArrival = handler.get();
-        if (ownerAtArrival == null) {
-            return;
-        }
         final CloudPlayerLinks.LinkExpiry expiry = new CloudPlayerLinks.LinkExpiry(request.replyTo(),
                 player.uuid, player.name, expiryReason(reason));
+        String expiryId = request.id();
+        Runnable delivery = () -> handlerThread.execute(() -> {
+            Owner current = handler.get();
+            if (current == null) {
+                LOGGER.warning("UltiCloud: link expiry " + expiryId
+                        + " was dropped because no player-link handler is registered.");
+                return;
+            }
+            current.handler.onExpired(expiry);
+        });
         synchronized (ledger) {
             Pending pending = pendingCreates.get(request.replyTo());
             if (pending != null) {
-                String expiryId = request.id();
-                Runnable delivery = () -> handlerThread.execute(() -> {
-                    Owner current = handler.get();
-                    if (current == null) {
-                        LOGGER.warning("UltiCloud: link expiry " + expiryId
-                                + " was dropped because no player-link handler is registered.");
-                        return;
-                    }
-                    current.handler.onExpired(expiry);
-                });
                 pending.hold(new Held(null, delivery));
                 return;
             }
         }
-        handlerThread.execute(() -> ownerAtArrival.handler.onExpired(expiry));
+        delivery.run();
     }
 
     /**

@@ -6,6 +6,7 @@ import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.ClickKind;
 import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridItem;
 import com.ultikits.ultitools.ui.GridSession;
 import com.ultikits.ultitools.ui.GridSlot;
 import com.ultikits.ultitools.ui.SlotBinding;
@@ -91,7 +92,10 @@ public final class ChestScreen implements InventoryHolder {
     boolean acceptIconClick(GridSlot slot, ClickKind kind, long now) {
         if (kind != ClickKind.LEFT) { return true; }
         Long previous = leftClicks.get(slot);
-        if (previous != null && now - previous < DOUBLE_CLICK_NANOS) { return false; }
+        if (previous != null && now - previous < DOUBLE_CLICK_NANOS
+                && !grid.item(slot).map(GridItem::allowsRepeatedLeftClicks).orElse(false)) {
+            return false;
+        }
         leftClicks.put(slot, now);
         return true;
     }

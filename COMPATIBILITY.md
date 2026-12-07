@@ -1029,15 +1029,20 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### Chest UI: repeated clicks
 
-_No entries yet._
+Use `GridItem.repeatable()` or the `repeatable()` builder method of `ItemDisplay` and `TextButton`
+to bypass the 250 ms same-slot left-click throttle for that icon. Existing icons keep the throttle.
+A vanilla double-click can run a repeatable icon's action twice if the client sends two `LEFT` events;
+the `DOUBLE_CLICK` event itself is still cancelled.
 
-_暂无条目。_
+使用 `GridItem.repeatable()` 或 `ItemDisplay`、`TextButton` 构建器的 `repeatable()`，可对该图标关闭同槽左键的 250 毫秒节流。
+已有图标默认保留节流。如果原版客户端在一次双击中发出两个 `LEFT`，开启连点的图标会执行两次动作；
+`DOUBLE_CLICK` 事件本身仍会被取消。
 
 ### Chest UI: storage container gestures
 
-_No entries yet._
+- `ContainerSpec.Builder.allowGestures(...)` enables double-click collect, offhand swap, and cross-area drag per storage container. All three are off by default. The framework keeps the native event cancelled; if any bound transfer is refused or only partially allowed, the entire gesture leaves the container and viewer items unchanged.
 
-_暂无条目。_
+- `ContainerSpec.Builder.allowGestures(...)` 可按存储容器开启双击收集、副手交换和跨区拖拽。三种手势均默认关闭。框架仍取消原版事件；任一绑定格转移被拒绝或只获部分批准，整个手势取消，容器和观看者的物品均不变。
 
 ### Commands: verbatim arguments and permission diagnosis
 
@@ -1052,9 +1057,13 @@ _暂无条目。_
 
 ### Commands: Error handling and failure reports
 
-_No entries yet._
+- Refusal and completion hooks still release `@UsageLimit` locks when validation, parameter binding, scheduling, or another hook throws an `Error`. When an earlier failure is already propagating, later hook failures are attached to it as suppressed.
+- A command-body failure, including an `Error`, stays within the dispatch as in 7.3. It is reported once, using the executor's module attribution when available. Its `SEVERE` log still appears in the console and panel log stream without creating a duplicate error report.
 
-_暂无条目。_
+中文补充：
+
+- 校验、参数绑定、调度或其他钩子抛出 `Error` 时，拒绝与完成钩子仍会释放 `@UsageLimit` 锁。如果先前的故障正在传播，后续钩子故障会作为附加异常保留，不会取代原故障。
+- 命令体失败（包括 `Error`）与 7.3 一样，不会逃出命令分发。失败只上报一次；能识别模块时，报告会标明归属。控制台和面板日志流仍显示 `SEVERE` 日志，不再重复生成错误报告。
 
 ### Error reports, notifications and message references
 
@@ -1064,21 +1073,50 @@ _暂无条目。_
 
 ### Player-link event handlers
 
-_No entries yet._
+Completion and expiry callbacks for modules and external plugins use the handler registered when the worker
+delivers the event. A handler removed while the event is queued is not called; a handler registered after arrival
+can receive it if registered before delivery. With no handler, completions keep the existing no-handler result,
+and expiries are dropped with a warning and no reply.
 
-_暂无条目。_
+模块与外部插件的玩家绑定完成事件和过期事件，都由工作线程在投递时读取当前处理器。事件排队期间移除的处理器不会被调用；
+事件到达后、投递前注册的处理器可以收到事件。投递时若没有处理器，完成事件沿用原有无处理器结果；过期事件记警告后丢弃，不回复。
 
 ### Container re-registration
 
-_No entries yet._
+- Registering an instance already managed by the same container, including returning it from an
+  `@Bean` method, now binds another name without rerunning bean post-processors, field injection,
+  or `@PostConstruct`. Code that relied on re-registration to repeat initialization should call
+  its own initialization logic explicitly. An alias no longer replaces an existing by-type
+  binding: if A and then B are registered for the same class, aliasing A still leaves B bound by
+  type. Use `registerType` to replace that binding explicitly. `@PreDestroy` still runs once per
+  managed singleton instance. Once a named singleton supplier has produced an instance and the
+  container has published it, that instance is already managed; passing the same object to
+  `registerSingleton` adds only a name and does not assemble it.
 
-_暂无条目。_
+- 在同一容器中再次注册已托管的实例（包括 `@Bean` 方法返回该实例）现在只绑定另一个名称，不再运行
+  Bean 后处理器、字段注入或 `@PostConstruct`。依赖重复注册来再次初始化的代码应显式调用自己的初始化逻辑。
+  别名也不再覆盖已有的按类型绑定：先注册 A，再注册同类的 B，随后为 A 加别名，按该类查找仍得到 B。
+  需要替换类型绑定时，请显式调用 `registerType`。`@PreDestroy` 仍按托管单例实例执行一次。
+  为某个名称注册的单例 supplier 生成实例并由容器发布后，该实例已算托管；将同一个对象传给 `registerSingleton`
+  只会添加名称，不会组装该实例。
 
 ### Documentation-only notes
 
-_No entries yet._
+- **Notification boss bars.** If the framework is disabled through a plugin manager or `/reload` while players stay online, visible bars stay until those players reconnect. Restart the server instead.
+- **Diagnostic message fallback.** During failed startup or late shutdown, panel and Cloud diagnostics can show only the message key (`namespace:path`), without its arguments. `FrameworkMessages.plain` falls back on `RuntimeException`; class-loading errors and other `Error`s still propagate.
+- **Asynchronous command unload.** A timeout watcher can keep its command context after a module unload until the body finishes, the timeout fires, or the scheduler retires it. This can delay reclaiming the module's class loader; it does not keep the module active.
+- **Repeating entity tasks.** On Paper 26.3, a repeating task can still run during a player's death animation because Paper has not yet retired the entity. Check `isDead()` inside tasks that must skip dead players.
+- **External plugin disconnect.** A custom plugin manager firing `PluginDisableEvent` off the server thread can leave the old connection registered, blocking a later `connect` under the same name. Use normal server-thread disable. A call to `disconnect` from the plugin's own in-flight registration is a no-op; call it after `connect` succeeds.
+- **Primitive returns in exception advice.** A named or global handler returning `null`, or `defaultValue = "null"`, causes `NullPointerException` when a proxy unboxes the result of a primitive-returning method.
+- **Message namespaces and older servers.** For an external plugin without a bundled catalogue, `Messages.text` and `sendPath` currently resolve paths under `ultitools`; this namespace is not guaranteed. On 7.0–7.2, calling a new 7.3 helper from a module constructor or field initializer can fail with `NoSuchMethodError` before the module compatibility check. Keep such calls after that check.
 
-_暂无条目。_
+- **通知 Boss 栏。** 玩家仍在线时通过插件管理器或 `/reload` 禁用框架，已显示的 Boss 栏会保留到玩家重新连接。请改为重启服务器。
+- **诊断消息回退。** 启动失败或停服后的后台日志中，面板与 UltiCloud 的诊断可能只显示消息键（`namespace:path`），不含参数。`FrameworkMessages.plain` 只在 `RuntimeException` 时回退，类加载错误等 `Error` 仍会传播。
+- **异步命令卸载。** 模块卸载后，超时监视器可能继续持有命令上下文，直到方法体结束、触发超时或调度器使任务退役。这可能延迟回收模块的类加载器，但不会让模块继续处于启用状态。
+- **重复实体任务。** 在 Paper 26.3 上，玩家死亡动画期间实体尚未退役，重复任务仍可能执行。需要跳过死亡玩家时，请在任务体内检查 `isDead()`。
+- **外部插件断开。** 自定义插件管理器在非服务器主线程触发 `PluginDisableEvent` 时，旧连接可能不会被清除，后续同名 `connect` 会被忽略。请在服务器主线程禁用插件。插件自己的登记代码调用 `disconnect` 不会取消连接，请在 `connect` 成功后再调用。
+- **异常处理与基本类型。** 对返回基本类型的方法，按名称指定的处理器或全局处理器返回 `null`，或设置 `defaultValue = "null"`，都会在代理拆箱时触发 `NullPointerException`。
+- **消息命名空间与旧版服务器。** 未随包提供消息目录的外部插件调用 `Messages.text` 或 `sendPath` 时，目前会在 `ultitools` 命名空间解析，不作保证。在 7.0–7.2 中，模块在构造器或字段初始化器调用 7.3 新增的便捷方法，可能先于模块兼容性检查抛出 `NoSuchMethodError`。请在检查通过后调用。
 
 ## 7.3
 
@@ -1190,9 +1228,21 @@ _暂无条目。_
 
 ### Diagnostics and error pages
 
-_No entries yet._
+- Startup diagnostics distinguish plugins from modules, identify malformed installed descriptors,
+  and retain actionable causes such as a converter name and its specific error code. Bundled error
+  page titles match their error codes, and UI failures are logged under the UI runtime logger.
+- If discovery refuses a module after its early hook's contributions were accepted, the refusal warns
+  that the registered entries stay until restart. When Paper registration itself fails, the earlier
+  registration error already gives that warning; the discovery refusal points back to it.
+- If UltiCloud keeps a replacement credential or stops retrying because another server is using the
+  credential, the diagnostic tells the operator to restart rather than retry a login.
 
-_暂无条目。_
+- 启动诊断区分插件与模块，指出已安装 JAR 中有误的描述文件，并保留可处理的原因，例如转换器名称及
+  对应的具体错误码。随包错误页标题与错误码一致，界面运行失败使用界面运行时的日志记录器。
+- 如果提前引导钩子的贡献已被接纳，随后模块在扫描时被拒绝，拒绝信息会说明已注册条目保留到重启。
+  如果 Paper 注册阶段本身失败，先前的注册错误已经给出这条提示，扫描时的拒绝信息只指向先前错误。
+- UltiCloud 保留另一份已保存的凭据，或因其他服务器正在使用凭据而停止重试时，诊断会提示服主重启，
+  而不是重新登录。
 
 ### Documentation-only notes
 
@@ -1200,29 +1250,17 @@ _暂无条目。_
   `net.bytebuddy.naming` unset so Byte Buddy uses its default random suffixes. With `fixed` or
   `caller`, a second proxy class for the same target can reuse the first name and fail with
   `LinkageError`.
-- **Module catalogue reloads.** `/ul reload` and `/ul reload <module>` re-read the bundled catalogue
-  from the module JAR on disk as well as the overrides. If the running module's JAR has been
-  replaced or removed, the reload can read another version's bundled messages or find none.
-  Stop the server before replacing or removing a module JAR.
+- **Module and external plugin catalogue reloads.** Reloading messages reads the overrides and
+  re-reads the bundled catalogue from the module or external plugin JAR on disk. If the running
+  module's or plugin's JAR has been replaced or removed, the reload can read another version's
+  bundled messages or find none. Stop the server before replacing or removing the JAR.
 
 - **AOP 代理命名（模块和已连接的外部插件）。** 不要设置 JVM 属性 `net.bytebuddy.naming`，
   让 Byte Buddy 使用默认的随机后缀。设为 `fixed` 或 `caller` 时，同一目标的第二个代理类可能
   重用第一个类名并触发 `LinkageError`。
-- **模块消息目录重载。** `/ul reload` 和 `/ul reload <模块>` 除了读覆盖文件，也会从磁盘上的模块 JAR
-  重读随包消息。运行中的模块 JAR 若被替换或删除，重载可能读到另一版本的随包消息，或读不到任何随包消息。
-  请先停服，再替换或删除模块 JAR。
-
-### Tests and CI
-
-_No entries yet._
-
-_暂无条目。_
-
-### Release tooling and build
-
-_No entries yet._
-
-_暂无条目。_
+- **模块与外部插件消息目录重载。** 重载消息时，框架读取覆盖文件，也会从磁盘上的模块或外部插件 JAR
+  重读随包消息。运行中的模块或插件 JAR 若被替换或删除，重载可能读到另一版本的随包消息，或读不到任何
+  随包消息。请先停服，再替换或删除 JAR。
 
 ### Commands
 
@@ -1237,7 +1275,7 @@ _暂无条目。_
 
 At restart, queued uninstall matches a JAR by byte size and SHA-256, not modification time. A byte-identical copy is still removed; different content is kept, and an unreadable file stays queued for retry. To keep the module, run `/upm revoke <module>` before restarting, or use `/upm install <identify-string> <version>` to request the exact compatible catalogue version already running.
 
-重启时按 JAR 的字节大小和 SHA-256 匹配待卸载记录，不按修改时间判断。字节相同的副本仍会被删除；内容不同则保留，无法读取时保留卸载记录供下次重试。要保留模块，请在重启前执行 `/upm revoke <模块>`，或用 `/upm install <标识字符串> <版本>` 指定目录中与服务器兼容的当前运行版本。
+重启时按 JAR 的字节大小和 SHA-256 匹配待卸载记录，不按修改时间判断。字节相同的副本仍会被删除；内容不同则保留，无法读取时保留卸载记录供下次重试。要保留模块，请在重启前执行 `/upm revoke <模块>`，或用 `/upm install <标识字符串> <版本>` 指定云端目录中与服务器兼容的当前运行版本。
 
 ### Player-link expiry
 
@@ -1804,7 +1842,7 @@ The `/upm list`, `versions`, `check`, `update`, and `help` replies and the start
 
 服务器连接 UltiCloud 时，所有者可以在面板查看并逐项撤销，无需在服务器上开启额外开关。与 `/upm revoke` 一样，上次启动未能应用、需要在服务器上手动处理或上次启动未处理完的条目，都不能从面板撤销。
 
-自 7.3.0 起，启动时按 JAR 的字节大小和 SHA-256 判断文件是否与待卸载记录一致。只修改时间不会撤销卸载；检查所需的元数据或文件内容无法读取时，保留文件并在下次启动时重试。重启前可用 `/upm revoke <模块>` 撤销；如果目录中有与服务器兼容的当前运行版本，也可用 `/upm install <标识字符串> <版本>` 指定该版本来撤销。
+自 7.3.0 起，启动时按 JAR 的字节大小和 SHA-256 判断文件是否与待卸载记录一致。只修改时间不会撤销卸载；检查所需的元数据或文件内容无法读取时，保留文件并在下次启动时重试。重启前可用 `/upm revoke <模块>` 撤销；如果云端目录中有与服务器兼容的当前运行版本，也可用 `/upm install <标识字符串> <版本>` 指定该版本来撤销。
 
 **已知限制——面板撤销超时。** 如果撤销排在同一连接上一个长时间运行的请求之后，面板即使先显示超时，撤销也可能稍后执行。请先刷新待生效清单，再决定是否重试。
 
@@ -2061,6 +2099,7 @@ rebuild; these findings do not promise compatibility for old binaries or third-p
 实现类无参构造器改成 `(Messages, Scheduler)`；更推荐按 `NotificationService` 类型注入。
 `inMemoryNotificationService` 和接口全限定类名字符串两个名称别名删除，请改用类型查询或 `@Autowired`。
 聊天、动作栏与标题保留在调用线程发送；Boss 栏的创建、替换、声音和倒计时全部进入玩家实体上下文。
+通知方法可从任意线程调用。
 同一玩家仍最多一条 Boss 栏，但再次调用会替换文字、颜色、样式并重启唯一倒计时，不再文字不变或加速消失。
 更新步长为 250 毫秒（名义五 tick）；已退出玩家不显示，断线退役自动清理状态，重连后可重新显示。
 
