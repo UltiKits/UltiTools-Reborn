@@ -84,6 +84,15 @@ public sealed interface Arg permits Arg.Unparsed, Arg.Numeric, Arg.Moment, Arg.L
      * number, and {@link TemporalAccessor} as a formatted date or time. Every other value,
      * including a boolean or an enum, becomes a {@link #string(String, String) string} argument
      * built with {@link String#valueOf(Object)}, so MiniMessage tags in it are never interpreted.
+     * That covers {@link java.util.Date} and {@link java.util.Calendar}, which are not
+     * {@code TemporalAccessor}s and so are <em>not</em> formatted as dates, and a
+     * {@link MessageKey}, whose plain {@code namespace:path} text is shown rather than the
+     * translation it names; use {@link #time(String, TemporalAccessor)} or
+     * {@link #text(String, Text)} for those.
+     * <p>
+     * The value must be immutable, for the same reason as {@link #number(String, Number)}: a mutable
+     * value such as an {@code AtomicInteger} is dispatched to {@code number} by type, then makes
+     * equal texts unequal later and changes what renders. Use Integer, Long, Double or BigDecimal.
      * A {@code null} value is rejected.
      * @throws IllegalArgumentException if {@code name} is invalid
      * @since 7.3.0

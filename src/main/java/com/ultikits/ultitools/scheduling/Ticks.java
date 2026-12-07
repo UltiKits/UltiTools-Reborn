@@ -24,7 +24,9 @@ public final class Ticks {
     }
 
     /**
-     * Returns {@code seconds} as a duration, for code that thinks in whole seconds.
+     * Returns a {@link Duration} equal to {@code Duration.ofSeconds(seconds)}, for code that thinks
+     * in whole seconds. This is a duration, not a tick count: {@code Ticks.seconds(5)} is five
+     * seconds, not five ticks.
      * @throws IllegalArgumentException if seconds is negative
      * @since 7.3.0
      */
@@ -36,8 +38,11 @@ public final class Ticks {
     }
 
     /**
-     * Returns {@code minutes} as a duration, for code that thinks in whole minutes.
+     * Returns a {@link Duration} equal to {@code Duration.ofMinutes(minutes)}, for code that thinks
+     * in whole minutes. This is a duration, not a tick count.
      * @throws IllegalArgumentException if minutes is negative
+     * @throws ArithmeticException if the minute count overflows a {@code Duration} when converted to
+     *         seconds
      * @since 7.3.0
      */
     public static Duration minutes(long minutes) {

@@ -757,8 +757,12 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * <p>
      * The {@code throws IOException} clause is kept for source compatibility with modules
      * compiled against {@link IPlugin}; an override may omit it.
+     * <p>
+     * The method itself is not new -- {@link IPlugin#registerSelf()} declares it without a body,
+     * and modules have overridden it since before 7.3.0. What is new in 7.3.0 is this default
+     * implementation, which lets a module that has no startup work leave the method alone.
      * @return {@code true}
-     * @since 7.3.0
+     * @since 7.3.0 (default implementation)
      */
     @Override
     public boolean registerSelf() throws IOException {
