@@ -156,8 +156,10 @@ public final class UltiToolsAPI {
         if (adapter == null || !adapter.isConnected() || !disconnecting.add(adapter)) {
             return;
         }
+        EventBus events = null;
         try {
             UltiTools instance = UltiTools.getInstance();
+            events = instance == null ? null : instance.getEventBus();
             var plugins = instance == null ? null : instance.getPluginManager();
             if (plugins != null) {
                 try {
@@ -172,9 +174,16 @@ public final class UltiToolsAPI {
                 adapter.withdrawMessages();
             }
         } finally {
-            adapter.setConnected(false);
-            adapters.remove(plugin, adapter);
-            disconnecting.remove(adapter);
+            Runnable releaseConnection = () -> {
+                adapter.setConnected(false);
+                adapters.remove(plugin, adapter);
+                disconnecting.remove(adapter);
+            };
+            if (events == null) {
+                releaseConnection.run();
+            } else {
+                events.completeExternalDisconnect(adapter, releaseConnection);
+            }
         }
         try {
             Bukkit.getLogger().log(Level.INFO,

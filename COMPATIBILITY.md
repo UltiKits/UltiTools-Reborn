@@ -1045,16 +1045,20 @@ publish a catalogue cannot replace an external catalogue either.
   is enabled. Do not wait for that scheduled disconnect from an async command being drained.
 - The connection remains visible to `isConnected` until teardown finishes; `connect` ignores
   a name that is still connected or being torn down. Reconnect only after `disconnect` returns.
-  Commands, Bukkit listeners, EventBus handlers and data-folder claims are released by
-  connection. Panel responders are still released by name, before reconnection can proceed.
+  Commands, Bukkit listeners and data-folder claims are released by connection. EventBus
+  teardown releases the connection's handlers and any handlers filed only under its plugin name,
+  including subscriptions made before `connect` or during teardown. It does not release handlers
+  belonging to a replacement connection. Panel responders are still released by name, before
+  reconnection can proceed.
 
 - 不在服务器线程调用 `UltiToolsAPI.disconnect(this)` 会先抛出 `IllegalStateException`，不释放任何资源。
   请在 `onDisable` 调用，或在插件仍启用时用
   `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` 调度；
   不要在等待退出的异步命令里同步等待这次断开。
 - 在拆除完成前，`isConnected` 仍返回真，`connect` 忽略已连接或正在拆除的同名插件。
-  请等 `disconnect` 返回后再重连。命令、Bukkit 监听器、EventBus 处理器和数据目录占用按连接释放；
-  面板响应器仍按名释放，在重连前完成。
+  请等 `disconnect` 返回后再重连。命令、Bukkit 监听器和数据目录占用按连接释放。EventBus 会释放
+  该连接的处理器，以及仅按该插件名登记的处理器，包括在 `connect` 前或拆除期间登记的订阅。
+  新连接的处理器不会被旧连接释放。面板响应器仍按名释放，在重连前完成。
 
 ### Configuration
 

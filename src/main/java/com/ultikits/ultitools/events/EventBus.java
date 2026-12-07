@@ -23,6 +23,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.entities.HandlerEntry;
 import com.ultikits.ultitools.entities.Subscription;
@@ -40,6 +41,7 @@ public class EventBus {
 
     private final Map<Class<? extends ModuleEvent>, CopyOnWriteArrayList<HandlerEntry>> handlers =
             new ConcurrentHashMap<>();
+    private final Object namedRegistrationLock = new Object();
 
     private final ExecutorService asyncPool;
 
@@ -114,7 +116,8 @@ public class EventBus {
      * The handler is recorded against the host the framework is loading on this thread, if any;
      * otherwise the loaded module under {@code ownerModule} (#506, #562 item 1); otherwise the
      * external connection under that name (as of 7.3.0). With no matching host it is filed by name
-     * only. Releasing the owning host releases the handler. Prefer {@link
+     * only. Disconnecting an external plugin also releases handlers filed only under its name.
+     * Releasing the owning host releases the handler. Prefer {@link
      * #subscribe(Class, EventPriority, boolean, String, UltiToolsPlugin, Consumer)} when the module
      * instance is at hand.
      */
@@ -167,7 +170,9 @@ public class EventBus {
             removal.add(createEntry.apply(explicitOwner != null ? explicitOwner : token));
             return removal;
         }, null)) {
-            removal.add(createEntry.apply(ownerInstanceOrScope(explicitOwner, ownerModule)));
+            synchronized (namedRegistrationLock) {
+                removal.add(createEntry.apply(ownerInstanceOrScope(explicitOwner, ownerModule)));
+            }
         }
         return removal;
     }
@@ -253,6 +258,27 @@ public class EventBus {
         }
         for (CopyOnWriteArrayList<HandlerEntry> list : handlers.values()) {
             list.removeIf(entry -> entry instanceof OwnedHandler owned && owned.ownerToken == ownerInstance);
+        }
+    }
+
+    /**
+     * Sweeps late and name-only handlers after teardown, then releases the connection name.
+     * Holding the same lock as unscoped registration prevents a handler from resolving the
+     * retiring connection but being added after the sweep.
+     */
+    @ApiStatus.Internal
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    public void completeExternalDisconnect(ExternalPluginAdapter adapter, Runnable releaseConnection) {
+        synchronized (namedRegistrationLock) {
+            try {
+                String name = adapter.getPluginName();
+                for (CopyOnWriteArrayList<HandlerEntry> list : handlers.values()) {
+                    list.removeIf(entry -> entry instanceof OwnedHandler owned && (owned.ownerToken == adapter
+                            || (owned.ownerToken == null && name.equals(owned.getOwnerModule()))));
+                }
+            } finally {
+                releaseConnection.run();
+            }
         }
     }
 

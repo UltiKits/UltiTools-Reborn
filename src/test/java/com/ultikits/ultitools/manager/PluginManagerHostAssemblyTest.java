@@ -1033,6 +1033,57 @@ class PluginManagerHostAssemblyTest {
     }
 
     @Test
+    void disconnectReleasesNamedEventBusSubscriptionMadeBeforeConnect() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var received = new AtomicBoolean();
+        events.subscribe(CheckpointEvent.class, EventPriority.NORMAL, false,
+                plugin.getName(), event -> received.set(true));
+
+        UltiToolsAPI.connect(plugin);
+        try {
+            events.publish(new CheckpointEvent());
+            assertThat(received.getAndSet(false)).isTrue();
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+        events.publish(new CheckpointEvent());
+        assertThat(received.get()).as("subscription made before connect").isFalse();
+    }
+
+    @Test
+    void disconnectReleasesNamedEventBusSubscriptionMadeDuringBeanDestruction() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var earlyDelivery = new AtomicBoolean();
+        var lateDelivery = new AtomicBoolean();
+        var destroyed = new AtomicBoolean();
+        plugin.product = new DestructionHook(() -> {
+            destroyed.set(true);
+            events.publish(new CheckpointEvent());
+            events.subscribe(CheckpointEvent.class, EventPriority.NORMAL, false,
+                    plugin.getName(), event -> lateDelivery.set(true));
+        });
+
+        UltiToolsAPI.connect(plugin);
+        try {
+            events.subscribe(CheckpointEvent.class, EventPriority.NORMAL, false,
+                    plugin.getName(), event -> earlyDelivery.set(true));
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+        assertThat(destroyed.get()).isTrue();
+        assertThat(earlyDelivery.get()).as("EventBus cleanup precedes bean destruction").isFalse();
+        events.publish(new CheckpointEvent());
+        assertThat(lateDelivery.get()).as("subscription made during bean destruction").isFalse();
+    }
+
+    public record DestructionHook(Runnable onDestroy) {
+        @PreDestroy
+        public void destroy() {
+            onDestroy.run();
+        }
+    }
+
+    @Test
     void claimedDataFolderKeepsOnlyTheStillAttachedScopes() {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
         var oldScope = DataScope.forExternal(plugin.getName(), plugin.getDataFolder(), Set.of());
@@ -1064,25 +1115,25 @@ class PluginManagerHostAssemblyTest {
         when(framework.getListenerManager()).thenReturn(new ListenerManager());
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
         when(framework.getPluginLoader()).thenReturn(plugin.getPluginLoader());
-        var oldAdapter = new ExternalPluginAdapter(plugin);
         var oldProbe = new ConnectionProbe("oldconnection");
         var replacement = new ExternalPluginAdapter(plugin);
         var newProbe = new ConnectionProbe("newconnection");
-        attachWithProbe(oldAdapter, oldProbe);
-        assertThat(engine.ownerByLabel("oldconnection")).isNotNull();
-        var joined = new PlayerJoinEvent(mock(Player.class), Component.empty());
-        Bukkit.getPluginManager().callEvent(joined);
-        events.publish(new CheckpointEvent());
-        assertThat(oldProbe.joins).isOne();
-        assertThat(oldProbe.deliveries).isOne();
-
-        doAnswer(call -> {
-            attachWithProbe(replacement, newProbe);
-            return null;
-        }).when(tasks).cancelAll(oldAdapter);
-
+        plugin.product = oldProbe;
+        UltiToolsAPI.connect(plugin);
         try {
-            manager.unregisterExternal(oldAdapter);
+            assertThat(engine.ownerByLabel("oldconnection")).isNotNull();
+            var joined = new PlayerJoinEvent(mock(Player.class), Component.empty());
+            Bukkit.getPluginManager().callEvent(joined);
+            events.publish(new CheckpointEvent());
+            assertThat(oldProbe.joins).isOne();
+            assertThat(oldProbe.deliveries).isOne();
+
+            doAnswer(call -> {
+                plugin.product = newProbe;
+                manager.registerExternal(replacement, new Class<?>[0]);
+                return null;
+            }).doNothing().when(tasks).cancelAll(externalOwnerOf(plugin));
+            UltiToolsAPI.disconnect(plugin);
 
             Bukkit.getPluginManager().callEvent(joined);
             events.publish(new CheckpointEvent());
@@ -1094,14 +1145,9 @@ class PluginManagerHostAssemblyTest {
                     .as("old command, listener and EventBus released; new command, listener, EventBus and folder retained")
                     .containsOnly(true);
         } finally {
+            UltiToolsAPI.disconnect(plugin);
             manager.unregisterExternal(replacement);
         }
-    }
-
-    private void attachWithProbe(ExternalPluginAdapter adapter, ConnectionProbe probe) {
-        var context = new SimpleContainer();
-        context.registerSingleton("connectionProbe", probe);
-        new HostAssembly(new ExternalHost(manager, adapter, new Class<?>[0]), context).attach();
     }
 
     @EventListener
