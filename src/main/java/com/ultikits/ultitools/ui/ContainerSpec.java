@@ -226,6 +226,9 @@ public final class ContainerSpec {
          * backend still cancels native movement and applies each gesture only if all its bound transfers
          * are allowed in full by the {@link TransferPolicy}. Templates cannot enable these gestures.
          *
+         * @param gestures gestures to add to this builder's enabled set
+         * @return this builder
+         * @throws NullPointerException if the array or any of its elements is null
          * @since 7.4.0
          */
         public Builder allowGestures(StorageGesture... gestures) {

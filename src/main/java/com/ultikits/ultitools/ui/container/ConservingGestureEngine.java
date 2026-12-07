@@ -191,11 +191,15 @@ final class ConservingGestureEngine implements GestureEngine {
                 case Gesture.OffhandSwap swap -> offhand(grid, plan, swap);
                 case Gesture.CrossDrag drag -> crossDrag(grid, plan, drag);
             };
+            return accepted && plan.publish(side);
         } finally {
-            if (!accepted) { updates.originals.forEach((binding, item) -> container(binding).replace(binding.index(), item)); }
+            try {
+                if (!accepted) { updates.originals.forEach((binding, item) -> container(binding).replace(binding.index(), item)); }
+            } finally {
+                plan.finishLedgers(false);
+            }
             updates.refusals.forEach(Runnable::run);
         }
-        return accepted && plan.publish(side);
     }
 
     private @Nullable SlotBinding enabled(Grid grid, GridSlot slot, StorageGesture gesture) {
@@ -256,9 +260,9 @@ final class ConservingGestureEngine implements GestureEngine {
         if (held.equals(source) || take > playerRoom(plan, empty, held) || put > StackMath.room(empty, source)) {
             return false;
         }
-        if (allowed(plan, binding, TransferKind.TAKE_OUT, held, take) != take
-                || allowed(plan, binding, TransferKind.PUT_IN, source, put) != put) { return false; }
+        if (allowed(plan, binding, TransferKind.TAKE_OUT, held, take) != take) { return false; }
         plan.remove(binding, held, take);
+        if (allowed(plan, binding, TransferKind.PUT_IN, source, put) != put) { return false; }
         plan.add(binding, source, put);
         plan.offhand = held;
         return true;
@@ -335,20 +339,16 @@ final class ConservingGestureEngine implements GestureEngine {
         }
         private void record(SlotBinding binding, TransferKind kind, ItemStack item, int moved) {
             FrameworkSlotContainer target = container(binding);
-            if (atomic == null) { target.record(viewer, kind, item, moved); }
-            transfers.add(new Applied(target, new ContainerChange(viewer, kind, binding.index(), item, moved)));
             changed.add(target);
+            target.record(viewer, kind, item, moved, atomic != null);
+            transfers.add(new Applied(target, new ContainerChange(viewer, kind, binding.index(), item, moved)));
         }
+        void finishLedgers(boolean commit) { changed.forEach(container -> container.finishLedger(commit)); }
         boolean publish(ViewerItems target) {
             if (transfers.isEmpty() && (atomic == null || !side.modified)) { return false; }
             if (atomic == null || side.modified) { side.publish(target); }
             if (offhand != null) { viewer.getInventory().setItemInOffHand(offhand); }
-            if (atomic != null) {
-                transfers.forEach(applied -> {
-                    ContainerChange change = applied.change();
-                    applied.container().record(viewer, change.kind(), change.item(), change.amount());
-                });
-            }
+            if (atomic != null) { finishLedgers(true); }
             transfers.forEach(applied -> applied.container().changed(applied.change()));
             changed.forEach(FrameworkSlotContainer::redraw);
             return true;

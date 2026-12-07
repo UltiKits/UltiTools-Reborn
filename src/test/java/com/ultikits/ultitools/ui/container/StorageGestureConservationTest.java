@@ -88,6 +88,41 @@ class StorageGestureConservationTest extends FrameworkContainerTestSupport {
         assertThat(items.cursor()).isEqualTo(stone(58));
     }
 
+    @Test void collectCannotSpendTheSameContributionTwice() {
+        AtomicReference<SlotContainer> inspected = new AtomicReference<>();
+        List<Integer> observedLimits = new ArrayList<>();
+        var contributor = server.addPlayer("OtherContributor");
+        SlotContainer box = service.container(returning(2)
+                .initial(viewer.getUniqueId(), List.of(stone(5), ItemStack.empty()))
+                .allowGestures(COLLECT_TO_CURSOR).onChange(changes::add).policy(request -> {
+                    if (request.kind() != TransferKind.TAKE_OUT) { return TransferDecision.allow(); }
+                    int net = inspected.get().changes().putInBy().getOrDefault(request.viewer().getUniqueId(), List.of())
+                            .stream().mapToInt(ItemStack::getAmount).sum();
+                    observedLimits.add(net);
+                    return TransferDecision.allowAtMost(net);
+                }).build());
+        inspected.set(box);
+        ViewerItems contributorItems = side();
+        contributorItems.cursor(stone(5));
+        assertThat(containers.engine().apply(grid(box), contributor, contributorItems, new Gesture.Place(SECOND, false)))
+                .isTrue();
+        changes.clear();
+        ContainerChanges before = box.changes();
+        assertThat(before.putInBy()).containsEntry(viewer.getUniqueId(), List.of(stone(5)))
+                .containsEntry(contributor.getUniqueId(), List.of(stone(5)));
+        items.cursor(stone(1));
+        items.slot(9, stone(2));
+
+        assertThat(apply(box, new Gesture.CollectToCursor(null))).isFalse();
+
+        assertThat(observedLimits).containsExactly(5, 0);
+        assertThat(box.contents()).containsExactly(stone(5), stone(5));
+        assertThat(items.cursor()).isEqualTo(stone(1));
+        assertThat(items.slot(9)).isEqualTo(stone(2));
+        assertLedger(box, before);
+        assertThat(changes).isEmpty();
+    }
+
     @Test void offhandSwapUsesOnlyItsTwoEndpointsEvenWithFullStorageAndAtTheStackLimit() {
         SlotContainer box = box(OFFHAND_SWAP, stone(64));
         fillPlayerWithDirt();
@@ -104,12 +139,17 @@ class StorageGestureConservationTest extends FrameworkContainerTestSupport {
     }
 
     @Test void offhandPutRefusalKeepsBothEndpointsAndEmitsNoChanges() {
+        AtomicReference<SlotContainer> inspected = new AtomicReference<>();
         List<TransferKind> seen = new ArrayList<>();
         SlotContainer box = service.container(returning(1).baseline(List.of(stone(12)))
                 .allowGestures(OFFHAND_SWAP).onChange(changes::add).policy(request -> {
                     seen.add(request.kind());
-                    return request.kind() == TransferKind.TAKE_OUT ? TransferDecision.allow() : TransferDecision.refuse();
+                    if (request.kind() == TransferKind.TAKE_OUT) { return TransferDecision.allow(); }
+                    assertThat(inspected.get().get(0).isEmpty()).isTrue();
+                    assertThat(inspected.get().changes().takenOut()).containsExactly(stone(12));
+                    return TransferDecision.refuse();
                 }).build());
+        inspected.set(box);
         ItemStack offhand = new ItemStack(Material.DIRT, 4);
         viewer.getInventory().setItemInOffHand(offhand);
 
@@ -117,6 +157,7 @@ class StorageGestureConservationTest extends FrameworkContainerTestSupport {
         assertThat(seen).containsExactly(TransferKind.TAKE_OUT, TransferKind.PUT_IN);
         assertThat(box.get(0)).isEqualTo(stone(12));
         assertThat(viewer.getInventory().getItemInOffHand()).isEqualTo(offhand);
+        assertThat(box.changes().isEmpty()).isTrue();
         assertThat(changes).isEmpty();
     }
 
@@ -132,6 +173,8 @@ class StorageGestureConservationTest extends FrameworkContainerTestSupport {
         assertThat(box.contents()).containsExactly(stone(64), stone(single ? 1 : 4));
         assertThat(items.slot(9)).isEqualTo(stone(single ? 61 : 64));
         assertThat(items.cursor()).isEqualTo(stone(single ? 11 : 5));
+        assertThat(box.changes().putInBy()).containsOnlyKeys(viewer.getUniqueId())
+                .containsEntry(viewer.getUniqueId(), List.of(stone(single ? 2 : 5)));
         assertThat(changes).extracting(ContainerChange::kind).containsExactly(TransferKind.PUT_IN, TransferKind.PUT_IN);
     }
 
@@ -163,6 +206,7 @@ class StorageGestureConservationTest extends FrameworkContainerTestSupport {
         SlotContainer first = box(CROSS_DRAG, stone(2));
         SlotContainer second = service.container(returning(1).allowGestures(CROSS_DRAG).policy(request -> {
             assertThat(first.get(0)).isEqualTo(stone(6));
+            assertThat(first.changes().putInBy()).containsEntry(viewer.getUniqueId(), List.of(stone(4)));
             return TransferDecision.refuse();
         }).build());
         Grid grid = Grid.builder(Text.plain("Two containers"), 1).bind(FIRST, first, 0, BindingMode.EDITABLE)

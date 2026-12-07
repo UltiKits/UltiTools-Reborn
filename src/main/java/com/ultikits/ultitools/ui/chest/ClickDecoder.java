@@ -7,6 +7,7 @@ import java.util.Set;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** Translates inventory inputs without accessing or changing any inventory. */
 @ApiStatus.Internal
@@ -27,6 +28,19 @@ public final class ClickDecoder {
 
     static ClickDecision decode(ClickInput input, boolean storageBound, Set<StorageGesture> enabled) {
         if (!known(input.action()) || !known(input.click())) { return CANCEL; }
+        ClickDecision optedIn = optedIn(input, enabled);
+        if (optedIn != null) { return optedIn; }
+        return switch (input.kind()) {
+            case PLAYER_STORAGE -> storage(input);
+            case OUTSIDE -> outside(input.action(), storageBound);
+            case ICON -> input.click() == ClickType.DOUBLE_CLICK
+                    ? CANCEL : new ClickDecision.Report(input.slot(), clickKind(input.click()));
+            case BOUND_EDITABLE, BOUND_VIEW -> bound(input);
+            default -> CANCEL;
+        };
+    }
+
+    private static @Nullable ClickDecision optedIn(ClickInput input, Set<StorageGesture> enabled) {
         if (input.click() == ClickType.DOUBLE_CLICK && input.action() == InventoryAction.COLLECT_TO_CURSOR
                 && input.cursor() != CursorState.EMPTY && enabled.contains(StorageGesture.COLLECT_TO_CURSOR)) {
             if (input.kind() == SlotKind.PLAYER_STORAGE) { return apply(new Gesture.CollectToCursor(null)); }
@@ -36,14 +50,7 @@ public final class ClickDecoder {
                 && enabled.contains(StorageGesture.OFFHAND_SWAP) && swapAction(input.action())) {
             return apply(new Gesture.OffhandSwap(input.slot()));
         }
-        return switch (input.kind()) {
-            case PLAYER_STORAGE -> storage(input);
-            case OUTSIDE -> outside(input.action(), storageBound);
-            case ICON -> input.click() == ClickType.DOUBLE_CLICK
-                    ? CANCEL : new ClickDecision.Report(input.slot(), clickKind(input.click()));
-            case BOUND_EDITABLE, BOUND_VIEW -> bound(input);
-            default -> CANCEL;
-        };
+        return null;
     }
 
     private static boolean known(InventoryAction action) {

@@ -88,6 +88,36 @@ class ChestStorageGesturesTest extends ChestTestFixture {
         assertThat(player.getItemOnCursor()).isEqualTo(stale ? oldCursor : ItemStack.empty());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deferredCrossDragLeavesItemsAloneAfterCursorChangeOrClose(boolean close) {
+        SlotContainer box = create(ItemStack.empty(), StorageGesture.CROSS_DRAG);
+        GridSession session = open(grid(box, BindingMode.EDITABLE));
+        InventoryView view = player.getOpenInventory();
+        int raw = top().getSize();
+        ItemStack oldCursor = stone(8);
+        InventoryDragEvent event = new InventoryDragEvent(view, ItemStack.empty(), oldCursor, false,
+                Map.of(0, stone(4), raw, stone(4)));
+        server.getPluginManager().callEvent(event);
+        assertThat(event.isCancelled()).isTrue();
+        view.setCursor(oldCursor);
+
+        if (close) {
+            session.close();
+            assertThat(session.isOpen()).isFalse();
+            assertThat(view.getCursor()).isEqualTo(oldCursor);
+        } else {
+            view.setCursor(stone(7));
+        }
+        ItemStack cursorBeforeTick = player.getItemOnCursor().clone();
+        ItemStack[] storageBeforeTick = player.getInventory().getStorageContents();
+        tick();
+
+        assertThat(box.get(0)).isEqualTo(ItemStack.empty());
+        assertThat(player.getInventory().getStorageContents()).containsExactly(storageBeforeTick);
+        assertThat(player.getItemOnCursor()).isEqualTo(close ? ItemStack.empty() : cursorBeforeTick);
+    }
+
     @Test void defaultOffDoesNotCollectFromPlayerStorage() {
         SlotContainer box = create(stone(8));
         open(grid(box, BindingMode.EDITABLE));

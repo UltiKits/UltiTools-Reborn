@@ -320,6 +320,9 @@ and likewise reconcile against no annotation.
 | ultitools.ui.profiled-head-name | A named player head with a profile shows the supplied, non-italic name instead of the profile owner's name | gui | Hover over a profiled player head built with `ItemSpec.Builder#name` | n/a | n/a | player | detailed | PaperItemRenderer#applyName |
 | ultitools.ui.show-offline | A queued first open ends with `DISCONNECTED` if the viewer is offline when it runs | gui | Submit a grid in the probe's quit handler after UltiTools handles the event, while Paper still reports the viewer online | n/a | n/a | internal | detailed | RuntimeSession#openTask |
 | ultitools.ui.storage-drops | A chest grid with a storage binding blocks bound-slot and outside cursor drops but allows player storage slot drops | gui | Try all three drop routes in a grid with a displayed storage binding | n/a | n/a | player | detailed | ChestListener#onClick, ClickDecoder#decode |
+| ultitools.ui.storage-gesture-collect | Opt-in double-click collects matching items from editable storage bindings and player storage up to the cursor limit | gui | Enable `COLLECT_TO_CURSOR` on a storage container and double-click in the chest UI with a matching cursor stack | n/a | n/a | player | detailed | ConservingGestureEngine#collect |
+| ultitools.ui.storage-gesture-cross-drag | Opt-in cross-area drag splits a cursor stack across editable storage bindings and player storage | gui | Enable `CROSS_DRAG` on each targeted storage container and drag across both areas | n/a | n/a | player | detailed | ConservingGestureEngine#crossDrag |
+| ultitools.ui.storage-gesture-offhand | Opt-in offhand swap exchanges a bound stack and the player's offhand stack | gui | Enable `OFFHAND_SWAP` on the storage container and press the offhand key over an editable binding | n/a | n/a | player | detailed | ConservingGestureEngine#offhand |
 
 ## Native sounds
 

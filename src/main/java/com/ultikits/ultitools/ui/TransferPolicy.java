@@ -9,8 +9,9 @@ import java.util.Objects;
  * one-sided hotbar swap; one per target slot for a quick move in or a spread; a take-out then a put-in for a swap.
  * When a transfer that is not part of a swap is decided, the container's getters already reflect every earlier
  * transfer of the same gesture that was allowed, so a policy that caps the container by reading
- * {@link SlotContainer#contents()} cannot be bypassed by a multi-slot gesture. Both halves of a swap see the
- * container as it was before the gesture, and the swap is applied only if both are allowed in full.
+ * {@link SlotContainer#contents()} cannot be bypassed by a multi-slot gesture. Both halves of a cursor or
+ * number-key exchange see the container as it was before the gesture, and the exchange is applied only if
+ * both are allowed in full. An opt-in offhand swap instead uses the staging rules below.
  * {@link TransferDecision#allowAtMost(int)} limits the one transfer it answers. Listeners run after the whole
  * gesture. A policy must not call the container's mutators ({@code setReadOnly}, {@code load}, {@code commit},
  * {@code drain}, {@code end}); doing so is not supported.
@@ -22,9 +23,10 @@ import java.util.Objects;
  * order as a number-key swap; a cross-area drag proposes a put-in for each bound target that has room.
  * Stack capacity is applied before asking the policy. For these opt-in gestures, any refusal, including an
  * {@code allowAtMost} that permits less than requested, cancels the entire gesture. No items, contribution
- * records or change listeners are updated on refusal, even if earlier proposals were allowed. Until the
- * gesture commits, only the bound contents reflect earlier approved steps, not the contribution records
- * or the viewer's items. Player-only steps do not call a container policy.
+ * records or change listeners are updated on refusal, even if earlier proposals were allowed. While a policy
+ * is deciding a step, {@link SlotContainer#contents()} and {@link SlotContainer#changes()} reflect the earlier
+ * approved steps, including the take-out before the put-in of an offhand swap. The viewer's actual items are
+ * unchanged until commit. Player-only steps do not call a container policy.
  *
  * <p>Chest input is routed before a transfer policy runs. The policy sees only the transfers of a gesture
  * routed to the container engine, not cancelled inputs or vanilla actions:
