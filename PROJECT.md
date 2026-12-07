@@ -91,7 +91,11 @@ All jobs run on JDK 25 (temurin). **Workflow files change more often than this c
 | `snapshot-publish.yml` | `push` to `main`, `workflow_dispatch` on `main` only | Publishes well-formed `-SNAPSHOT` versions to Central only when product paths changed in the full pushed range (or on manual dispatch). Formal versions succeed without publishing; malformed versions fail. |
 | `gpg-key-expiry.yml` | monthly `schedule`, `workflow_dispatch`, and pull requests touching its own script | Warns before the Maven Central signing key expires. Uses the public key only. `schedule` fires only for workflows living on the **default** branch. |
 
-Maven Central publishing goes through `central-publishing-maven-plugin` with server id `ultikits-sonatype`.
+The framework opts into `central-publishing-maven-plugin` (server id `ultikits-sonatype`) with
+`-Pcentral-publishing` for snapshot deployments, candidate builds, and retained uploads to Central.
+Ordinary builds do not load the extension. New flattened publication POMs omit the publisher build
+section; the retained-file checks still accept the corresponding legacy POM with only that extension.
+The standalone test kit uses its own publication model.
 
 ### CI recovery and limitations
 
@@ -110,7 +114,8 @@ Maven Central publishing goes through `central-publishing-maven-plugin` with ser
   group, split it for review then; do not treat the grouping as proof that every bump is compatible.
 
 Releases require an explicit maintainer instruction. `.github/scripts/release.sh --prepare <new-dir>`
-checks the checkout, builds once and retains the exact candidate files and manifest without publishing.
+checks the checkout and that Maven runs on JDK 25 (`JAVA_HOME` should point to that JDK), builds once
+and retains the exact candidate files and manifest without publishing.
 After independent acceptance and the maintainer's decision, `--publish-approved <manifest>` requires
 `--authority-receipt <file>` and `--uat-receipt <file>` and publishes those retained bytes without
 rebuilding. `publish-packages.yml` consumes the attached assets on `release: published`; it does not

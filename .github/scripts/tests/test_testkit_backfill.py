@@ -63,7 +63,8 @@ case "$name $*" in
             exec "$FIXTURE_PYTHON" -I "${@:2}"
         fi
         exec fixture helper "${@:3}" ;;
-    'mvn -B -v') printf 'Maven home: %s/maven\n' "$FIXTURE" ;;
+    'mvn -B -v')
+        printf 'Maven home: %s/maven\nJava version: %s, vendor: Fixture\n' "$FIXTURE" "${FAKE_MAVEN_JAVA:-25.0.5.1}" ;;
     'mvn '*':publish '*)
         [[ " $* " = *' -DautoPublish=false -DwaitUntil=uploaded '* ]]
         printf 'stand-in uploaded\n' ;;
@@ -188,9 +189,16 @@ class BackfillTest(unittest.TestCase):
         self.assert_success(self.invoke())
         calls = self.calls()
         self.assertLess(calls.index("backfill-state"), calls.index("mvn -B"))
+        self.assertLess(calls.index("mvn -B -v"), calls.index("clean verify"))
         self.assertIn("alignment checked", calls)
         self.assertIn("retain --backfill --pom testkit/pom.xml", calls)
         self.assertTrue((self.root / "retained" / PAYLOADS[0]).is_file())
+        self.assert_not_published()
+
+    def test_prepare_refuses_other_maven_jdks_before_building_the_kit(self):
+        self.assert_refused(self.invoke(FAKE_MAVEN_JAVA="21.0.9"), "JDK 25")
+        self.assertNotIn("clean verify", self.calls())
+        self.assertFalse((self.root / "retained").exists())
         self.assert_not_published()
 
     def test_dry_run_alone_builds_without_retaining_or_publishing(self):
