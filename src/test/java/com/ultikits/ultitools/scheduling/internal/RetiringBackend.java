@@ -18,10 +18,19 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 final class RetiringBackend implements PaperBackend {
     private final PaperBackend delegate;
     private final Set<UUID> retiredEntities = new HashSet<>();
+    private final Set<UUID> temporarilyRemoved = new HashSet<>();
     private final Map<UUID, List<EntityDelivery>> pending = new HashMap<>();
 
     RetiringBackend(PaperBackend delegate) {
         this.delegate = delegate;
+    }
+
+    void setTemporarilyRemoved(Entity entity, boolean removed) {
+        if (removed) {
+            temporarilyRemoved.add(entity.getUniqueId());
+        } else {
+            temporarilyRemoved.remove(entity.getUniqueId());
+        }
     }
 
     synchronized void retire(Entity entity) {
@@ -105,7 +114,11 @@ final class RetiringBackend implements PaperBackend {
 
         void run(ScheduledTask handle) {
             if (take(this)) {
-                task.accept(handle);
+                if (temporarilyRemoved.contains(id)) {
+                    retired.run();
+                } else {
+                    task.accept(handle);
+                }
             }
         }
 
