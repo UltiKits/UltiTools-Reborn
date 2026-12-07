@@ -4,20 +4,29 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.ultikits.ultitools.abstracts.command.validation.CommandValidator;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.UsageLimit;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
+import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
+import com.ultikits.ultitools.manager.TriggerContext;
+import com.ultikits.ultitools.manager.UltiPanelLogTransmitter;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.TestHelper;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -31,6 +40,32 @@ import org.mockito.Mockito;
 
 @ExtendWith(CommandTestExtension.class)
 class CommandFailureOrderingTest {
+    @Test
+    void panelGetsOneAttributedCommandFailureAndKeepsTheSevereLog() {
+        ErrorReportCollector collector = mock(ErrorReportCollector.class);
+        TestHelper.mockUltiToolsInstance(plugin -> Mockito.when(plugin.getErrorReportCollector()).thenReturn(collector));
+        UltiPanelLogTransmitter transmitter = mock(UltiPanelLogTransmitter.class);
+        SystemLogHandler handler = new SystemLogHandler(transmitter);
+        handler.setEnabledLevels(Set.of("error"));
+        Logger logger = Logger.getLogger(BaseCommandExecutor.class.getName());
+        var executor = new Fixture();
+        CommandSender sender = mock(CommandSender.class);
+
+        logger.addHandler(handler);
+        try {
+            CommandTestSupport.dispatch(executor, sender, null, "probe", new String[]{"boom"});
+
+            verify(collector).reportErrorFromClass(same(executor.failure), eq(Fixture.class), argThat(context ->
+                    context.getTriggerType() == TriggerContext.TriggerType.COMMAND
+                            && "boom".equals(context.getTriggerDetail())));
+            verifyNoMoreInteractions(collector);
+            verify(transmitter).sendLog(eq("error"), contains("Command execution failed: boom"),
+                    any(), same(executor.failure));
+        } finally {
+            logger.removeHandler(handler);
+        }
+    }
+
     @Test
     void throwingReplyCannotHideTheCommandLogOrErrorReport() {
         ErrorReportCollector collector = mock(ErrorReportCollector.class);
@@ -85,8 +120,10 @@ class CommandFailureOrderingTest {
     }
 
     static class Fixture extends BaseCommandExecutor {
+        private final IllegalStateException failure = new IllegalStateException("command body failed");
+
         @CmdMapping(format = "boom")
-        public void boom() { throw new IllegalStateException("command body failed"); }
+        public void boom() { throw failure; }
         @CmdMapping(format = "locked")
         @UsageLimit(UsageLimit.LimitType.SENDER)
         public void locked() { throw new IllegalStateException("a refused command must not run"); }
