@@ -261,6 +261,43 @@ class OperatorFileWriterTest {
         assertThat(read(target)).isEqualTo("# new text\ninterval: 300\n# operator note\nmessage: hi\n");
     }
 
+    @Test
+    void disjointRangesDoNotGrantOwnershipOfTheOperatorLineBetweenThem() throws Exception {
+        Path target = tempDir.resolve("comment-ranges.yml");
+        String original = "item:\r\n  # old\r\n  # operator  \r\n  # old\r\n\r\n  interval: 300\r\n";
+        Files.writeString(target, original);
+        var path = List.of("item", "interval");
+        var ranges = java.util.Map.of(0, 1, 2, 3);
+        var owned = OwnedPaths.builder().frameworkCommentRanges(path, ranges, 2).build();
+
+        var refused = OperatorFileWriter.write(target, owned, null, document ->
+                document.replaceFrameworkCommentRanges(path, java.util.Map.of(0, 3),
+                        List.of("new", "line", "changed operator", "new", "line")));
+        assertThat(refused.outcome()).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
+        assertThat(read(target)).isEqualTo(original);
+
+        var accepted = OperatorFileWriter.write(target, owned, null, document ->
+                document.replaceFrameworkCommentRanges(path, ranges, List.of("new", "line")));
+        assertThat(accepted.outcome()).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
+        assertThat(read(target)).isEqualTo(original.replace("# old", "# new\r\n  # line"));
+    }
+
+    @Test
+    void preparingStartupCreationLeavesTheFilesystemAloneAndDoesNotReplaceAnAppearingFile() throws Exception {
+        Path target = tempDir.resolve("not-yet-created").resolve("new.yml");
+        var prepared = new java.util.concurrent.atomic.AtomicReference<OperatorFileWriter.Staged>();
+
+        var preview = OperatorFileWriter.prepareStartupWrite(target, OwnedPaths.wholeFile(), OperatorFileWriter.ABSENT,
+                document -> document.set(List.of("enabled"), true), null, (bytes, write) -> prepared.set(write));
+
+        assertThat(preview.document().get(List.of("enabled"))).isEqualTo(true);
+        assertThat(target.getParent()).doesNotExist();
+        Files.createDirectory(target.getParent());
+        Files.writeString(target, "# operator\r\nenabled: false\r\n");
+        assertThat(prepared.get().commit().outcome()).isEqualTo(OperatorFileWriter.Outcome.FILE_CHANGED);
+        assertThat(read(target)).isEqualTo("# operator\r\nenabled: false\r\n");
+    }
+
     /**
      * A key appended to a file without a final line break: the old last line gains only the separator, and
      * the file still ends without a line break.

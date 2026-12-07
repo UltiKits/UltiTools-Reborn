@@ -1,0 +1,59 @@
+package com.ultikits.testfixtures.externalconfig;
+
+import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.ConditionalOnConfig;
+import com.ultikits.ultitools.annotations.ConfigEntity;
+import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.annotations.Scheduled;
+import com.ultikits.ultitools.annotations.Service;
+import com.ultikits.ultitools.annotations.UltiToolsModule;
+import java.util.List;
+
+@UltiToolsModule(scanBasePackages = "com.ultikits.testfixtures.externalconfig", config = false)
+public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
+    @Override public boolean registerSelf() { return true; }
+
+    @Override public List<AbstractConfigEntity> getAllConfigs() {
+        return List.of(new Settings(), new Bundled(), new DefaultOnly());
+    }
+
+    @ConfigEntity("config/settings.yml")
+    public static class Settings extends AbstractConfigEntity {
+        @ConfigEntry public int supplied = 1;
+        @ConfigEntry public int defaulted = 7;
+
+        public Settings() { super("config/settings.yml"); }
+    }
+
+    @ConfigEntity("config/bundled.yml")
+    public static class Bundled extends AbstractConfigEntity {
+        @ConfigEntry public int period = 5;
+        @ConfigEntry public boolean enabled = true;
+
+        public Bundled() { super("config/bundled.yml"); }
+    }
+
+    @ConfigEntity("config/default-only.yml")
+    public static class DefaultOnly extends AbstractConfigEntity {
+        @ConfigEntry public boolean retained = true;
+
+        public DefaultOnly() { super("config/default-only.yml"); }
+    }
+
+    @Service
+    public static class Schedule {
+        @Scheduled(config = Bundled.class, periodKey = "period")
+        public void tick() { }
+    }
+
+    @Service
+    public static class InvalidSchedule {
+        @Scheduled(config = Bundled.class, periodKey = "unknown")
+        public void tick() { }
+    }
+
+    @Service
+    @ConditionalOnConfig(value = "config/bundled.yml", path = "enabled")
+    public static class ConditionalService { }
+}

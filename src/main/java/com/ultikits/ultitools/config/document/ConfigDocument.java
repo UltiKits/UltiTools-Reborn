@@ -184,14 +184,23 @@ public final class ConfigDocument {
 
     static ConfigLoadResult load(Path file, AtomicConfigWriter.FileOperations files) {
         synchronized (AtomicConfigWriter.WRITE_LOAD_LOCK) {
-            return loadLocked(file, files, true);
+            return loadLocked(file, files, true, false);
         }
     }
 
     /** Read-only opt-in gate load: no stale-temp scan, backup cleanup or final-link traversal. */
     static ConfigLoadResult loadForStrictWrite(Path file) {
         synchronized (AtomicConfigWriter.WRITE_LOAD_LOCK) {
-            return loadLocked(file, AtomicConfigWriter.FILES_FOR_LOAD, false);
+            return loadLocked(file, AtomicConfigWriter.FILES_FOR_LOAD, false, true);
+        }
+    }
+
+    /** Reads the startup overlay, or reads the legacy target without touching backup or temporary files. */
+    @ApiStatus.Internal
+    public static ConfigLoadResult loadForStartup(Path file, byte[] projected) {
+        if (projected != null) { return parseBytes(file, projected); }
+        synchronized (AtomicConfigWriter.WRITE_LOAD_LOCK) {
+            return loadLocked(file, AtomicConfigWriter.FILES_FOR_LOAD, false, false);
         }
     }
 
@@ -208,15 +217,16 @@ public final class ConfigDocument {
         }
     }
 
-    private static ConfigLoadResult loadLocked(Path file, AtomicConfigWriter.FileOperations files, boolean maintenance) {
+    private static ConfigLoadResult loadLocked(Path file, AtomicConfigWriter.FileOperations files, boolean maintenance,
+            boolean strict) {
         if (maintenance) {
             AtomicConfigWriter.deleteStaleTemporaries(file);
         }
         byte[] bytes;
         Path destination;
         try {
-            destination = maintenance ? AtomicConfigWriter.resolve(file) : file;
-            bytes = maintenance ? files.read(destination) : readForStrictWrite(destination);
+            destination = strict ? file : AtomicConfigWriter.resolve(file);
+            bytes = strict ? readForStrictWrite(destination) : files.read(destination);
         } catch (NoSuchFileException e) {
             return ConfigLoadResult.absent(file);
         } catch (IOException e) {
@@ -224,14 +234,18 @@ public final class ConfigDocument {
         } catch (SecurityException | UncheckedIOException e) {
             return ConfigLoadResult.unreadable(file, new IOException(e.getMessage(), e));
         }
+        ConfigLoadResult loaded = parseBytes(file, bytes);
+        if (maintenance && loaded.state() == ConfigLoadResult.State.LOADED) {
+            AtomicConfigWriter.deleteBackupAfterLoad(destination, files);
+        }
+        return loaded;
+    }
+
+    private static ConfigLoadResult parseBytes(Path file, byte[] bytes) {
         try {
-            ConfigLoadResult loaded = ConfigLoadResult.loaded(file, parse(StandardCharsets.UTF_8.newDecoder()
+            return ConfigLoadResult.loaded(file, parse(StandardCharsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes)).toString()), sha256(bytes));
-            if (maintenance) {
-                AtomicConfigWriter.deleteBackupAfterLoad(destination, files);
-            }
-            return loaded;
         } catch (CharacterCodingException e) {
             return ConfigLoadResult.unparseable(file, "Config file is not valid UTF-8: " + e.getMessage());
         } catch (ConfigParseException e) {
@@ -599,6 +613,51 @@ public final class ConfigDocument {
             key.setBlockComments(result.isEmpty() ? null : result);
             modified = true;
         }
+    }
+
+    /** Replaces selected half-open ranges in the key's comment block, leaving all other comment objects intact. */
+    @ApiStatus.Internal
+    public void replaceFrameworkCommentRanges(List<String> path, Map<Integer, Integer> ranges, List<String> lines) {
+        requireKeys(path);
+        Node key = findKey(path);
+        if (key == null) {
+            throw new IllegalArgumentException("No config key at key path " + PlainData.describePath(path));
+        }
+        List<CommentLine> current = key.getBlockComments() == null ? List.of() : key.getBlockComments();
+        List<CommentLine> result = new ArrayList<>();
+        int keptFrom = 0;
+        for (var range : new java.util.TreeMap<>(ranges).entrySet()) {
+            int start = range.getKey();
+            int end = range.getValue();
+            if (start < keptFrom || end < start || end > current.size()
+                    || current.subList(start, end).stream().anyMatch(line -> line.getCommentType() != CommentType.BLOCK)) {
+                throw new IllegalArgumentException("Invalid framework comment range at " + PlainData.describePath(path));
+            }
+            result.addAll(current.subList(keptFrom, start));
+            result.addAll(frameworkLines(lines));
+            keptFrom = end;
+        }
+        result.addAll(current.subList(keptFrom, current.size()));
+        if (!sameComments(result, key.getBlockComments())) {
+            key.setBlockComments(result.isEmpty() ? null : result);
+            modified = true;
+        }
+    }
+
+    /** Source lines for a block range; null if it cannot be mapped to contiguous, non-blank comment lines. */
+    List<Integer> commentSourceLines(List<String> path, int start, int end) {
+        Node key = findKey(path);
+        List<CommentLine> block = key == null ? null : key.getBlockComments();
+        if (start == end) { return List.of(); }
+        if (block == null || start < 0 || end <= start || end > block.size()) { return null; }
+        List<Integer> result = new ArrayList<>();
+        for (CommentLine comment : block.subList(start, end)) {
+            if (comment.getCommentType() != CommentType.BLOCK || comment.getStartMark() == null) { return null; }
+            int line = comment.getStartMark().getLine();
+            if (!result.isEmpty() && line != result.getLast() + 1) { return null; }
+            result.add(line);
+        }
+        return result;
     }
 
     /** The comment lines the framework writes for {@code lines}: split at YAML line breaks, made printable. */

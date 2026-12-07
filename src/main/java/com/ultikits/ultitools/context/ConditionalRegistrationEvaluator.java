@@ -19,6 +19,7 @@ import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.manager.ConfigManager;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -135,7 +136,7 @@ public final class ConditionalRegistrationEvaluator {
             return true;
         }
 
-        boolean decision = evaluate(owner, condition);
+        boolean decision = evaluate(owner, condition, true);
         record(owner.key(), clazz, decision);
         return decision;
     }
@@ -150,15 +151,12 @@ public final class ConditionalRegistrationEvaluator {
      * @param condition the class's {@code @ConditionalOnConfig} annotation
      * @return true if the condition currently evaluates to "register"
      */
-    private static boolean evaluate(ConfigOwner owner, ConditionalOnConfig condition) {
-        // Load the referenced config file from the plugin's config folder
+    private static boolean evaluate(ConfigOwner owner, ConditionalOnConfig condition, boolean startup) {
         File configFile = new File(owner.configFolder(), condition.value());
-        if (!configFile.exists()) {
-            // Config file doesn't exist yet — feature disabled
-            return condition.negate();
-        }
-
-        boolean value = readBoolean(configFile, condition);
+        if (!startup && !configFile.exists()) { return condition.negate(); }
+        var path = configFile.toPath();
+        var loaded = startup ? ConfigManager.readStartupConfig(owner, path) : ConfigDocument.load(path);
+        boolean value = readBoolean(configFile, condition, loaded);
         return condition.negate() ? !value : value;
     }
 
@@ -174,8 +172,7 @@ public final class ConditionalRegistrationEvaluator {
      * @throws ConfigurationException when the file holds the path in more than one form (refused like the entity's
      *                                load; the message names the file and the path, never a value)
      */
-    private static boolean readBoolean(File configFile, ConditionalOnConfig condition) {
-        ConfigLoadResult loaded = ConfigDocument.load(configFile.toPath());
+    private static boolean readBoolean(File configFile, ConditionalOnConfig condition, ConfigLoadResult loaded) {
         if (loaded.state() != ConfigLoadResult.State.LOADED) {
             return false;
         }
@@ -249,7 +246,7 @@ public final class ConditionalRegistrationEvaluator {
                     // record must not crash a reload over it) — nothing to compare against.
                     continue;
                 }
-                boolean currentDecision = evaluate(owner, condition);
+                boolean currentDecision = evaluate(owner, condition, false);
                 if (currentDecision == recordedDecision) {
                     continue;
                 }

@@ -21,8 +21,11 @@ import com.ultikits.testfixtures.externalconfig.EndpointConverter;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.ConditionalBean;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.ConfigConsumer;
+import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.LateSettingsFile;
 import com.ultikits.testfixtures.externalconfig.ForeignConfig;
 import com.ultikits.testfixtures.externalconfig.ForeignConverter;
+import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
+import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.ultitools.UltiTools;
@@ -43,6 +46,7 @@ import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.ConfigChangeListener;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -63,6 +67,7 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -214,6 +219,97 @@ class ExternalTypedConfigTest {
         Files.writeString(settingsFile, valid);
         UltiToolsAPI.connect(plugin);
         assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refusedScheduleBindingDoesNotPersistExternalDefaults(boolean invalidDeclaration) throws Exception {
+        loadProbe(List.of(invalidDeclaration ? InvalidBoundScheduleProbe.class : BoundScheduleProbe.class));
+        Files.createDirectories(folder);
+        Path settings = folder.resolve("settings.yml");
+        Path defaults = folder.resolve("defaults.yml");
+        Files.writeString(settings, "# operator setting\r\nbindingSeconds: 0\r\n");
+        byte[] before = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(settings));
+
+        assertThatThrownBy(() -> UltiToolsAPI.connect(plugin)).isInstanceOf(IllegalStateException.class)
+                .hasCauseInstanceOf(invalidDeclaration ? PluginModuleException.class : ConfigurationException.class)
+                .hasMessageContaining(invalidDeclaration ? "ULTI-5000" : "ULTI-5004");
+        assertAll(
+                () -> assertThat(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(settings)))
+                        .isEqualTo(before),
+                () -> assertThat(defaults).doesNotExist());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refusedModuleDoesNotPersistDefaultsOrExtractConfiguration(boolean invalidDeclaration) throws Exception {
+        Class<? extends UltiToolsPlugin> module = loadModuleProbe(invalidDeclaration, 0);
+        Path settings = moduleConfigFolder().resolve("config/settings.yml");
+        Files.createDirectories(settings.getParent());
+        Files.writeString(settings, "# supplied by the operator\r\nsupplied: 2\r\n");
+        byte[] before = sha256(settings);
+        var logger = mock(Logger.class);
+        bukkit.when(Bukkit::getLogger).thenReturn(logger);
+
+        assertThat(manager.register(module)).isFalse();
+
+        assertAll(
+                () -> assertThat(LoggedLines.at(logger, Level.WARNING)).anySatisfy(line -> assertThat(line)
+                        .contains(invalidDeclaration ? "ULTI-5000" : "ULTI-5004")),
+                () -> assertThat(sha256(settings)).isEqualTo(before),
+                () -> assertThat(moduleConfigFolder().resolve("config/default-only.yml")).doesNotExist(),
+                () -> assertThat(moduleConfigFolder().resolve("config/bundled.yml")).doesNotExist(),
+                () -> assertThat(moduleConfigFolder().resolve("config/unbound.yml")).doesNotExist());
+    }
+
+    @Test
+    void acceptedModulePersistsTheSameBytesAsDirectConstruction() throws Exception {
+        startScheduler();
+        Class<? extends UltiToolsPlugin> module = loadModuleProbe(false, 2);
+        var framework = UltiTools.getInstance();
+        var direct = module.getDeclaredConstructor().newInstance();
+        Path directFolder = moduleConfigFolder();
+        assertThat(directFolder.resolve("config/bundled.yml")).hasContent("period: 2\nenabled: true");
+        assertThat(directFolder.resolve("config/unbound.yml")).hasContent("unused: true");
+        configs.unregisterAll(direct);
+        when(framework.getDataFolder()).thenReturn(temporary.resolve("accepted").toFile());
+
+        assertThat(manager.register(module)).isTrue();
+
+        try {
+            var condition = loader.loadClass(ModuleConfigAdmissionProbe.ConditionalService.class.getName());
+            assertThat(manager.getPluginList().getFirst().getContext().getBean(condition)).isNotNull();
+            for (String file : List.of("settings.yml", "bundled.yml", "default-only.yml", "unbound.yml")) {
+                assertThat(Files.readAllBytes(moduleConfigFolder().resolve("config").resolve(file)))
+                        .isEqualTo(Files.readAllBytes(directFolder.resolve("config").resolve(file)));
+            }
+        } finally {
+            manager.unregister(manager.getPluginList().getFirst());
+        }
+    }
+
+    private static byte[] sha256(Path file) throws Exception {
+        return MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
+    }
+
+    private Path moduleConfigFolder() {
+        return UltiTools.getInstance().getDataFolder().toPath().resolve("pluginConfig/ModuleConfigAdmissionProbe");
+    }
+
+    private Class<? extends UltiToolsPlugin> loadModuleProbe(boolean invalidDeclaration, int bundledPeriod) throws Exception {
+        var framework = UltiTools.getInstance();
+        when(framework.getDataFolder()).thenReturn(temporary.resolve("module").toFile());
+        tools.when(UltiTools::getPluginVersion).thenReturn(720);
+        var module = ModuleConfigAdmissionProbe.class;
+        var schedule = invalidDeclaration ? ModuleConfigAdmissionProbe.InvalidSchedule.class : ModuleConfigAdmissionProbe.Schedule.class;
+        var moduleJar = jar("module", List.of(module, schedule, ModuleConfigAdmissionProbe.Settings.class,
+                ModuleConfigAdmissionProbe.Bundled.class, ModuleConfigAdmissionProbe.DefaultOnly.class,
+                ModuleConfigAdmissionProbe.ConditionalService.class), Map.of(
+                "plugin.yml", "name: ModuleConfigAdmissionProbe\nversion: 1.0.0\napi-version: 720\nmain: " + module.getName() + "\n",
+                "config/bundled.yml", "period: " + bundledPeriod + "\n",
+                "config/unbound.yml", "unused: true\n"));
+        loader = new ProbeLoader(moduleJar.toUri().toURL(), moduleJar.toUri().toURL());
+        return loader.loadClass(module.getName()).asSubclass(UltiToolsPlugin.class);
     }
 
     @Test
@@ -492,6 +588,45 @@ class ExternalTypedConfigTest {
         assertThat(Files.readString(folder.resolve("settings.yml"))).contains("seconds: 5", "endpoint: urn:default");
         assertThat(Files.readString(folder.resolve("defaults.yml"))).contains("name: field default");
         assertThat(folder.resolve("foreign.yml")).doesNotExist();
+    }
+
+    @Test
+    void lateOperatorFileBlocksPublicationWithoutChangingStartupAdmission() throws Exception {
+        loadProbe(List.of(LateSettingsFile.class));
+        Logger logger = Logger.getLogger(ConfigManager.class.getName());
+        Filter previous = logger.getFilter();
+        var warnings = new ArrayList<String>();
+        logger.setFilter(record -> {
+            if (record.getLevel() == Level.WARNING) {
+                warnings.add(record.getMessage());
+            }
+            return previous == null || previous.isLoggable(record);
+        });
+        try {
+            UltiToolsAPI.connect(plugin);
+            assertAll(
+                    () -> assertThat(connectedAdapter().getContext()
+                            .getBean(loader.loadClass(ConditionalBean.class.getName()))).isNotNull(),
+                    () -> assertThat(Files.readAllBytes(folder.resolve("settings.yml")))
+                            .isEqualTo(LateSettingsFile.CONTENTS.getBytes(StandardCharsets.UTF_8)),
+                    () -> assertThat(warnings).anySatisfy(line -> assertThat(line).contains("settings.yml",
+                            "was not written to disk", "uses the prepared configuration", "restart")));
+        } finally {
+            logger.setFilter(previous);
+        }
+    }
+
+    @Test
+    void conditionDoesNotSeeDefaultsTheWriteGateRefuses() throws Exception {
+        loadProbe(List.of());
+        String anchored = "seconds: &operator 5\r\n";
+        Path settings = Files.writeString(Files.createDirectories(folder).resolve("settings.yml"), anchored);
+
+        UltiToolsAPI.connect(plugin);
+
+        var adapter = connectedAdapter();
+        assertThat(adapter.getContext().getBean(loader.loadClass(ConditionalBean.class.getName()))).isNull();
+        assertThat(Files.readString(settings)).isEqualTo(anchored);
     }
 
     @Test

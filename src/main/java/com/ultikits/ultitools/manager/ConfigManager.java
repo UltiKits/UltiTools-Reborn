@@ -9,6 +9,10 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
+import com.ultikits.ultitools.config.document.ConfigDocument;
+import com.ultikits.ultitools.config.document.ConfigLoadResult;
+import com.ultikits.ultitools.config.document.OperatorFileWriter;
+import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -16,15 +20,23 @@ import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import com.ultikits.ultitools.utils.ResourceHashSidecar;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Type;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * @author wisdomme
@@ -32,6 +44,10 @@ import java.util.logging.Level;
  */
 public class ConfigManager {
 
+    private static final Logger LOGGER = Logger.getLogger(ConfigManager.class.getName());
+    private static final ThreadLocal<HostInitialization> HOST_INITIALIZATION = new ThreadLocal<>();
+    private static final String PREPARED_CONFIG_RESTART = ". This startup uses the prepared configuration. "
+            + "Check the file on disk, resolve the problem, and restart.";
     private final Map<Object, Map<String, AbstractConfigEntity>> pluginConfigMap = new IdentityHashMap<>();
     private final ThreadLocal<InitializationBatch> initializationBatch = new ThreadLocal<>();
 
@@ -39,6 +55,187 @@ public class ConfigManager {
         private int depth;
         private final Map<Object, Map<String, AbstractConfigEntity>> before = new IdentityHashMap<>();
         private final Set<AbstractConfigEntity> entities = new LinkedHashSet<>();
+    }
+
+    @ApiStatus.Internal
+    static final class HostInitialization implements AutoCloseable {
+        private final HostInitialization previous = HOST_INITIALIZATION.get();
+        private final Class<? extends UltiToolsPlugin> moduleType;
+        private final Map<Path, byte[]> projected = new LinkedHashMap<>();
+        private final Map<Path, BundledConfig> resources = new LinkedHashMap<>();
+        private final Set<Path> readPaths = new LinkedHashSet<>();
+        private final List<PreparedWrite> writes = new ArrayList<>();
+        private Object owner;
+        private boolean committed;
+
+        private HostInitialization(Object owner, Class<? extends UltiToolsPlugin> moduleType) {
+            this.owner = owner;
+            this.moduleType = moduleType;
+            HOST_INITIALIZATION.set(this);
+        }
+
+        private void commit() {
+            committed = true;
+            Set<Path> abandoned = new HashSet<>();
+            Map<File, Map<String, String>> hashes = new LinkedHashMap<>();
+            resources.forEach((path, resource) -> {
+                try {
+                    resource.extract();
+                    hashes.computeIfAbsent(resource.root(), unused -> new LinkedHashMap<>())
+                            .put(resource.name(), ResourceHashSidecar.sha256(resource.bytes()));
+                } catch (IOException failure) {
+                    abandoned.add(path);
+                    LOGGER.warning("Could not save bundled configuration to " + path + ": "
+                            + failure.getClass().getSimpleName() + PREPARED_CONFIG_RESTART);
+                }
+            });
+            hashes.forEach(ResourceHashSidecar::recordAll);
+            readPaths.forEach(ConfigDocument::load);
+            for (PreparedWrite write : writes) {
+                write.publish(abandoned);
+            }
+        }
+
+        @Override
+        public void close() {
+            if (previous == null) { HOST_INITIALIZATION.remove(); }
+            else { HOST_INITIALIZATION.set(previous); }
+        }
+    }
+
+    private record BundledConfig(File root, String name, Path path, byte[] bytes) {
+        private void extract() throws IOException {
+            Path base = root.getCanonicalFile().toPath();
+            Path destination = path.toFile().getCanonicalFile().toPath();
+            if (destination.equals(base) || !destination.startsWith(base)) {
+                throw new IOException("Bundled configuration destination escaped its resource folder");
+            }
+            Files.createDirectories(path.getParent());
+            Files.copy(new ByteArrayInputStream(bytes), path);
+        }
+    }
+
+    private record PreparedWrite(Path path, OperatorFileWriter.Staged write, Consumer<IOException> onFailure) {
+        private void publish(Set<Path> abandoned) {
+            if (abandoned.contains(path)) {
+                onFailure.accept(null);
+                return;
+            }
+            IOException writeFailure = null;
+            try {
+                if (write.commit().applied()) { return; }
+                LOGGER.warning("Prepared configuration for " + path + " was not written to disk"
+                        + PREPARED_CONFIG_RESTART);
+            } catch (IOException failure) {
+                writeFailure = failure;
+                LOGGER.warning("Configuration initialization write failed: " + path
+                        + "; prepared configuration was not fully written to disk: " + failure.getClass().getSimpleName()
+                        + "; file will not be overwritten until reload" + PREPARED_CONFIG_RESTART);
+            } catch (RuntimeException failure) {
+                LOGGER.warning("Configuration initialization write failed: " + path
+                        + "; the prepared changes were not applied to disk: " + failure.getClass().getSimpleName()
+                        + PREPARED_CONFIG_RESTART);
+            }
+            abandoned.add(path);
+            onFailure.accept(writeFailure);
+        }
+    }
+
+    static HostInitialization beginModuleInitialization(Class<? extends UltiToolsPlugin> type) {
+        return new HostInitialization(null, type);
+    }
+
+    static HostInitialization beginExternalInitialization(Object owner) {
+        return new HostInitialization(owner, null);
+    }
+
+    static void commitHostInitialization(Object owner) {
+        HostInitialization startup = startupFor(owner);
+        if (startup != null) { startup.commit(); }
+    }
+
+    private static HostInitialization startupFor(Object owner) {
+        for (HostInitialization startup = HOST_INITIALIZATION.get(); startup != null; startup = startup.previous) {
+            if (startup.owner == owner && !startup.committed) { return startup; }
+        }
+        return null;
+    }
+
+    /** Claims a framework constructor scope at most once, before extracting the module's resources. */
+    @ApiStatus.Internal
+    public static void claimModuleInitialization(UltiToolsPlugin module) {
+        HostInitialization startup = HOST_INITIALIZATION.get();
+        if (startup != null && startup.owner == null && startup.moduleType == module.getClass()) {
+            startup.owner = module;
+        }
+    }
+
+    /** Retains a missing bundled config for the same initialization that would have bound it from disk. */
+    @ApiStatus.Internal
+    public static boolean prepareBundledConfig(UltiToolsPlugin module, String name, File root, Path file,
+            InputStream input) throws IOException {
+        HostInitialization startup = startupFor(module);
+        if (startup == null) { return false; }
+        Path path = startupPath(file);
+        if (!startup.projected.containsKey(path)) {
+            byte[] bytes = input.readAllBytes();
+            startup.projected.put(path, bytes);
+            startup.resources.put(path, new BundledConfig(root, name, file.toAbsolutePath(), bytes));
+        }
+        return true;
+    }
+
+    /** Reads exactly the verified bytes available to this owner at startup, not its in-memory field defaults. */
+    @ApiStatus.Internal
+    public static ConfigLoadResult readStartupConfig(ConfigOwner owner, Path file) {
+        HostInitialization startup = startupFor(owner.key());
+        if (startup == null) { return ConfigDocument.load(file); }
+        byte[] projected = startup.projected.get(startupPath(file));
+        startup.readPaths.add(file);
+        return ConfigDocument.loadForStartup(file, projected);
+    }
+
+    /** Runs the normal gate; a deferred write reports publication conflicts via {@code onFailure.accept(null)}. */
+    @ApiStatus.Internal
+    public static OperatorFileWriter.Result writeStartupConfig(ConfigOwner owner, Path file, OwnedPaths owned,
+            String expected, Consumer<ConfigDocument> edit, Consumer<IOException> onFailure) throws IOException {
+        HostInitialization startup = startupFor(owner.key());
+        if (startup == null) { return OperatorFileWriter.write(file, owned, expected, edit); }
+        Path path = startupPath(file);
+        return OperatorFileWriter.prepareStartupWrite(file, owned, expected, edit, startup.projected.get(path),
+                (bytes, write) -> {
+                    startup.projected.put(path, bytes);
+                    startup.writes.add(new PreparedWrite(path, write, onFailure));
+                });
+    }
+
+    private static Path startupPath(Path path) {
+        return path.toAbsolutePath().normalize();
+    }
+
+    private static boolean isConfigDirectory(ConfigOwner owner, File file) {
+        if (file.isDirectory()) { return true; }
+        HostInitialization startup = startupFor(owner.key());
+        if (startup == null || file.exists()) { return false; }
+        Path folder = startupPath(file.toPath());
+        return startup.projected.keySet().stream().anyMatch(path -> !path.equals(folder) && path.startsWith(folder));
+    }
+
+    private static List<File> configDirectoryEntries(ConfigOwner owner, File file) {
+        List<File> entries = new ArrayList<>();
+        if (file.isDirectory()) {
+            Arrays.stream(file.listFiles()).filter(File::isFile).forEach(entries::add);
+        }
+        HostInitialization startup = startupFor(owner.key());
+        if (startup != null) {
+            Path folder = startupPath(file.toPath());
+            for (Path path : startup.projected.keySet()) {
+                if (!folder.equals(path.getParent())) { continue; }
+                File projected = new File(file, path.getFileName().toString());
+                if (!projected.exists()) { entries.add(projected); }
+            }
+        }
+        return entries;
     }
 
     /** Shared refusal guard, checked before any configuration monitor or registry access.
@@ -115,7 +312,7 @@ public class ConfigManager {
             Supplier<ConverterRegistry> converterRegistry) throws IOException {
         if (!permitsConfigThreadForOwner(owner, "register")) { return; }
         ConfigEntity annotation = ReflectionUtil.getAnnotation(configEntity.getClass(), ConfigEntity.class);
-        boolean directory = annotation != null && new File(owner.configFolder(), annotation.value()).isDirectory();
+        boolean directory = annotation != null && isConfigDirectory(owner, new File(owner.configFolder(), annotation.value()));
         if (!directory) { registerImmediate(owner, configEntity, converterRegistry); return; }
         beginBatch(owner.key());
         boolean accepted = false;
@@ -136,20 +333,15 @@ public class ConfigManager {
         registry.checkEntityFieldsForOwner(configEntity.getClass(), owner, annotation.value());
         File folder = owner.configFolder();
         File file = new File(folder, annotation.value());
-        if (file.isDirectory()) {
-            if (!file.exists()) {
-                if (!file.mkdirs()) {
-                    throw new IOException("Failed to create directory: " + file.getPath());
-                }
-            }
+        if (isConfigDirectory(owner, file)) {
             // #358 Part 1: a directory config expands to one entity per matching file in the
             // loop below - a later file's refusal must not leave an earlier file's entity
             // stranded in pluginConfigMap. Snapshot what this plugin already held before this
             // call and roll back to exactly that snapshot on any refusal, so this directory's
             // registration is all-or-nothing rather than a half-populated map.
             Map<String, AbstractConfigEntity> registeredBeforeThisCall = snapshotRegisteredEntities(owner.key());
-            for (File listFile : file.listFiles()) {
-                if (!listFile.isFile() || !listFile.getName().endsWith(".yml")) {
+            for (File listFile : configDirectoryEntries(owner, file)) {
+                if (!listFile.getName().endsWith(".yml")) {
                     continue;
                 }
                 // Gate-1 review finding (line 62): constructing abstractConfigEntity used to sit

@@ -548,14 +548,16 @@ public class PluginManager {
     }
 
     private boolean registerClass(Class<? extends UltiToolsPlugin> pluginClass) {
-        UltiToolsPlugin plugin;
-        try {
-            plugin = constructPlugin(pluginClass);
-        } catch (Exception | Error failure) {
-            logPluginInitializationFailure(pluginClass, pluginClass.getName(), failure);
-            return false;
+        try (var startup = ConfigManager.beginModuleInitialization(pluginClass)) {
+            UltiToolsPlugin plugin;
+            try {
+                plugin = constructPlugin(pluginClass);
+            } catch (Exception | Error failure) {
+                logPluginInitializationFailure(pluginClass, pluginClass.getName(), failure);
+                return false;
+            }
+            return registerModule(plugin, pluginClass, classLoader, true);
         }
-        return registerModule(plugin, pluginClass, classLoader, true);
     }
 
     /**

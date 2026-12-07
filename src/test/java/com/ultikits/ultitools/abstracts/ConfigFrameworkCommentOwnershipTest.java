@@ -286,6 +286,21 @@ class ConfigFrameworkCommentOwnershipTest {
     }
 
     @Test
+    void repeatedFrameworkLinesRefreshAcrossOperatorNotesAndBlankLines() throws Exception {
+        String template = "item:\r\n  # operator above\r\n  # %1$s\r\n  #  operator between  \r\n"
+                + "  # %1$s\r\n\r\n  #operator below\r\n\r\n  interval: 300\r\n";
+        put(template.formatted(ZH_INTERVAL));
+
+        TokenConfig config = new TokenConfig(PATH);
+        config.init(plugin);
+        assertThat(text()).isEqualTo(template.formatted(EN_INTERVAL));
+
+        catalogue.fallback("zh");
+        config.reload();
+        assertThat(text()).isEqualTo(template.formatted(ZH_INTERVAL));
+    }
+
+    @Test
     @DisplayName("a framework comment the operator edited by one word is kept after a language switch")
     void frameworkCommentEditedByOneWordIsKept() throws Exception {
         String edited = "item:\n  # 公告间隔（分钟）\n  interval: 300\n";

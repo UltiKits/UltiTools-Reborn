@@ -36,18 +36,20 @@ import org.jetbrains.annotations.ApiStatus;
 public final class OwnedPaths {
 
     private static final OwnedPaths WHOLE_FILE = new OwnedPaths(Collections.<List<String>>emptyList(),
-            Collections.<List<String>>emptyList(), Collections.<List<String>, Integer>emptyMap(), true);
+            Collections.<List<String>>emptyList(), Collections.<List<String>, Integer>emptyMap(), Map.of(), true);
 
     private final List<List<String>> values;
     private final List<List<String>> comments;
     private final Map<List<String>, Integer> commentRuns;
+    private final Map<List<String>, CommentRanges> commentRanges;
     private final boolean wholeFile;
 
     private OwnedPaths(List<List<String>> values, List<List<String>> comments, Map<List<String>, Integer> commentRuns,
-            boolean wholeFile) {
+            Map<List<String>, CommentRanges> commentRanges, boolean wholeFile) {
         this.values = values;
         this.comments = comments;
         this.commentRuns = commentRuns;
+        this.commentRanges = commentRanges;
         this.wholeFile = wholeFile;
     }
 
@@ -100,6 +102,16 @@ public final class OwnedPaths {
         return commentRuns.get(path);
     }
 
+    record CommentRanges(Map<Integer, Integer> before, Map<Integer, Integer> after) { }
+
+    CommentRanges commentRanges(List<String> path) {
+        return commentRanges.get(path);
+    }
+
+    boolean hasCommentRanges() {
+        return !commentRanges.isEmpty();
+    }
+
     /**
      * Whether this write owns the whole file (allowed only when the file is absent).
      *
@@ -115,6 +127,7 @@ public final class OwnedPaths {
         private final List<List<String>> values = new ArrayList<>();
         private final List<List<String>> comments = new ArrayList<>();
         private final Map<List<String>, Integer> commentRuns = new LinkedHashMap<>();
+        private final Map<List<String>, CommentRanges> commentRanges = new LinkedHashMap<>();
 
         private Builder() {
         }
@@ -139,6 +152,7 @@ public final class OwnedPaths {
         public Builder comment(List<String> path) {
             add(comments, path);
             commentRuns.remove(path);
+            commentRanges.remove(path);
             return this;
         }
 
@@ -158,6 +172,32 @@ public final class OwnedPaths {
             }
             add(comments, path);
             commentRuns.put(Collections.unmodifiableList(new ArrayList<>(path)), linesInFile);
+            commentRanges.remove(path);
+            return this;
+        }
+
+        /** Owns precisely these half-open comment ranges and the lines replacing each of them. */
+        @ApiStatus.Internal
+        public Builder frameworkCommentRanges(List<String> path, Map<Integer, Integer> ranges, int replacementLines) {
+            if (replacementLines < 0 || ranges.isEmpty()) {
+                throw new IllegalArgumentException("Invalid framework comment ranges");
+            }
+            Map<Integer, Integer> after = new LinkedHashMap<>();
+            int delta = 0;
+            int previousEnd = 0;
+            for (var range : new java.util.TreeMap<>(ranges).entrySet()) {
+                int start = range.getKey();
+                int end = range.getValue();
+                if (start < previousEnd || end < start) {
+                    throw new IllegalArgumentException("Overlapping or invalid framework comment ranges");
+                }
+                after.put(start + delta, start + delta + replacementLines);
+                delta += replacementLines - (end - start);
+                previousEnd = end;
+            }
+            add(comments, path);
+            commentRuns.remove(path);
+            commentRanges.put(List.copyOf(path), new CommentRanges(Map.copyOf(ranges), Map.copyOf(after)));
             return this;
         }
 
@@ -169,7 +209,7 @@ public final class OwnedPaths {
         public OwnedPaths build() {
             return new OwnedPaths(Collections.unmodifiableList(new ArrayList<>(values)),
                     Collections.unmodifiableList(new ArrayList<>(comments)),
-                    Collections.unmodifiableMap(new LinkedHashMap<>(commentRuns)), false);
+                    Collections.unmodifiableMap(new LinkedHashMap<>(commentRuns)), Map.copyOf(commentRanges), false);
         }
 
         private static void add(List<List<String>> target, List<String> path) {

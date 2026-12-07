@@ -1042,9 +1042,23 @@ _暂无条目。_
 
 ### Configuration
 
-_No entries yet._
+- Modules loaded by the framework and plugins calling `UltiToolsAPI.connect(this)` prepare
+  configuration before checking bindings, but write missing defaults and refresh comments only
+  after validation passes. A binding refusal leaves existing configuration bytes unchanged and
+  missing files absent, including bundled module configuration. The in-process test kit uses the
+  framework load path. Direct construction outside that path still initializes files immediately.
+- Known limitation: if an operator edits or creates a configuration file after it has passed the
+  write check, or if a later I/O error prevents writing it, the running host still uses its
+  prepared configuration for startup and keeps the same component registration decisions. The
+  framework does not overwrite the operator's newer file. Check the warning, resolve the write
+  problem or confirm the on-disk settings, then restart to use them.
+- Startup and reload refresh every exact, contiguous match for a framework comment anywhere in
+  its key's comment block, including matches separated from the key by blank lines. Other lines
+  are unchanged. Conflicts within one file on reload produce one `ULTI-5021` warning.
 
-_暂无条目。_
+- 框架加载模块和外部插件调用 `UltiToolsAPI.connect(this)` 时，先准备配置并校验绑定，再补写缺失的默认值和刷新注释。绑定校验拒绝时，既有配置字节不变，缺失文件（包括模块自带的配置文件）也不会创建。进程内测试包使用框架加载路径；在该路径之外直接构造模块仍会立即初始化文件。
+- 已知限制：写入检查通过后，如果运营者修改或创建了同名文件，或后续 I/O 错误导致写入失败，本次启动仍使用准备好的配置，不改变组件注册结果。框架不会覆盖运营者更新的文件。请查看告警，修复写入问题或确认磁盘上的配置，然后重启使其生效。
+- 启动和重载会刷新配置项注释块内所有逐字匹配的连续框架注释，即使与配置项隔着空行。其他行保持原样。同一文件的重载冲突合并为一条 `ULTI-5021` 警告。
 
 ### Chest UI and items
 
@@ -1148,9 +1162,9 @@ At restart, queued uninstall matches a JAR by byte size and SHA-256, not modific
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
 - External plugins can bind `@Scheduled` timings and `@CmdCD` cooldowns to an entry on their own
   registered configuration entity. Invalid bindings or out-of-range values refuse `connect`; the
-  bound value is not rewritten. As with modules, configuration initialization can fill missing
-  defaults or refresh framework comments before binding validation. Only modules must declare a
-  module API level.
+  bound value is not rewritten. In 7.2, configuration initialization could write missing defaults
+  or refresh framework comments before binding validation; see Configuration under 7.3 for the
+  new write order. Only modules must declare a module API level.
 
 ### External plugin reloads
 
@@ -2426,8 +2440,8 @@ These edit diagnostics do not ask for a restart.
 An annotation comment that is exactly one `{key}` token (surrounding whitespace ignored) is resolved
 from the module catalogue. Start-up and reload rewrite, in the current language, only the comment
 lines above a token entry that the framework can identify as its own (a save, an operator change and a panel edit rewrite no
-comment; a key one of them inserts gets its comment): the entry's comment, as a whole
-or as its trailing run of lines, equal byte for byte to what the framework writes (the entry's
+comment; a key one of them inserts gets its comment): as of 7.3, every contiguous run in the key's
+comment block, even across a blank line separating it from the key, that equals byte for byte what the framework writes (the entry's
 column, `#`, a space and the text) for the token's text in a catalogue the module's jar ships, for the text the
 module resolves now, or for the bare token. Equality is the only test; the same text without the space
 after `#` or at another column is the operator's. Every other comment line - a note an operator wrote above a token entry, a framework comment the
