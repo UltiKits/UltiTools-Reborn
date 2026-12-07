@@ -1039,9 +1039,26 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### External plugin connections
 
-_No entries yet._
+- `UltiToolsAPI.disconnect(this)` now throws `IllegalStateException` off the server thread,
+  before releasing any resources. Call it from `onDisable`, or schedule it with
+  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` while the plugin
+  is enabled. Do not wait for that scheduled disconnect from an async command being drained.
+- The connection remains visible to `isConnected` until teardown finishes; `connect` ignores
+  a name that is still connected or being torn down. Reconnect only after `disconnect` returns.
+  Commands, Bukkit listeners and data-folder claims are released by connection. EventBus
+  teardown releases the connection's handlers and any handlers filed only under its plugin name,
+  including subscriptions made before `connect` or during teardown. It does not release handlers
+  belonging to a replacement connection. Panel responders are still released by name, before
+  reconnection can proceed.
 
-_暂无条目。_
+- 不在服务器线程调用 `UltiToolsAPI.disconnect(this)` 会先抛出 `IllegalStateException`，不释放任何资源。
+  请在 `onDisable` 调用，或在插件仍启用时用
+  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` 调度；
+  不要在等待退出的异步命令里同步等待这次断开。
+- 在拆除完成前，`isConnected` 仍返回真，`connect` 忽略已连接或正在拆除的同名插件。
+  请等 `disconnect` 返回后再重连。命令、Bukkit 监听器和数据目录占用按连接释放。EventBus 会释放
+  该连接的处理器，以及仅按该插件名登记的处理器，包括在 `connect` 前或拆除期间登记的订阅。
+  新连接的处理器不会被旧连接释放。面板响应器仍按名释放，在重连前完成。
 
 ### Configuration
 
@@ -1122,9 +1139,21 @@ _暂无条目。_
 
 ### Documentation-only notes
 
-_No entries yet._
+- **AOP proxy naming (modules and connected external plugins).** Leave the JVM property
+  `net.bytebuddy.naming` unset so Byte Buddy uses its default random suffixes. With `fixed` or
+  `caller`, a second proxy class for the same target can reuse the first name and fail with
+  `LinkageError`.
+- **Module catalogue reloads.** `/ul reload` and `/ul reload <module>` re-read the bundled catalogue
+  from the module JAR on disk as well as the overrides. If the running module's JAR has been
+  replaced or removed, the reload can read another version's bundled messages or find none.
+  Stop the server before replacing or removing a module JAR.
 
-_暂无条目。_
+- **AOP 代理命名（模块和已连接的外部插件）。** 不要设置 JVM 属性 `net.bytebuddy.naming`，
+  让 Byte Buddy 使用默认的随机后缀。设为 `fixed` 或 `caller` 时，同一目标的第二个代理类可能
+  重用第一个类名并触发 `LinkageError`。
+- **模块消息目录重载。** `/ul reload` 和 `/ul reload <模块>` 除了读覆盖文件，也会从磁盘上的模块 JAR
+  重读随包消息。运行中的模块 JAR 若被替换或删除，重载可能读到另一版本的随包消息，或读不到任何随包消息。
+  请先停服，再替换或删除模块 JAR。
 
 ### Tests and CI
 
@@ -1207,7 +1236,7 @@ Held player-link expiry notices use the handler registered at delivery time, not
   settings from field defaults; it does not copy bundled YAML. Call `saveResource` before
   `connect` if the plugin requires a bundled template. If a configuration entity fails validation,
   its initialization batch does not write any files. Disconnect reports unsaved changes and does not save them.
-  Call `UltiToolsAPI.disconnect(this)` on the server thread; off-thread disconnect does not release configuration entities.
+  Call `UltiToolsAPI.disconnect(this)` on the server thread. See [External plugin connections](#external-plugin-connections) for the 7.3 thread check.
 - `@ConditionalOnConfig` on external plugin components no longer registers by default. It reads
   the named file relative to the plugin's data folder at connect, using the same rules as a module.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
@@ -1567,6 +1596,10 @@ successfully with an empty module set.
 - **A stop during world loading can undo a pending update.** Updates are applied before worlds load,
   but confirmed only after modules finish loading during enable. A stop or crash in that interval leaves
   the update unconfirmed; the next start restores the previous JAR. Let startup finish before stopping.
+- **A later refusal does not prevent the early hook from running.** For example, a module checked
+  for a missing hard dependency during enable may already have run its early hook before worlds
+  loaded. Its accepted enchantment, tag, or data-pack contributions can remain for that start,
+  even though the module is not enabled.
 - **A failed module hook is not a separate class sandbox.** Its module is not enabled, but its JAR remains
   on the shared module class path. Other modules that use its classes can still be affected, especially
   by a failed static initializer. Do not initialize shared libraries that need Bukkit during bootstrap.
@@ -1574,6 +1607,9 @@ successfully with an empty module set.
   during enable; undeclared plugins are not guaranteed to be visible. A dependency's own loader may expose
   its transitive dependencies (for example through Vault). Such incidental visibility is not a supported
   dependency declaration and must not be relied on.
+
+中文补充：模块可能已在世界加载前执行早期钩子，之后却在启用阶段被拒绝（例如缺少硬依赖）。
+即使模块未启用，框架已接受的附魔、标签或数据包贡献在本次启动中仍可能保留。
 
 ## Module bootstrap content channels (as of 7.0.0)
 
@@ -2107,14 +2143,15 @@ value (`{}`, `~`, `null`, `!!null`) is refused as `the section <key> (line N) is
 framework does not change; to have keys added below it, delete that value so the line ends after the colon, or add the keys
 by hand` ([#610](https://github.com/UltiKits/UltiTools-Reborn/issues/610) item 2). A section left with no value at all (`messages:`) is not refused: the keys
 are put back below it ([#620](https://github.com/UltiKits/UltiTools-Reborn/issues/620), "The write contract"). Measured
-layouts that refuse (each pinned by a test, `OperatorFileWriterLayoutRefusalListTest`):
+layouts that refuse (pinned by `OperatorFileWriterLayoutRefusalListTest` unless noted):
 
 - a line holding only spaces, and a file holding only spaces;
 - a trailing space after a value or after a section key (`interval: 300 `);
 - an inline comment aligned with several spaces (`enabled: true    # note`; one space before `#` is kept);
 - more than one space after a colon (`key:  value`), and spaces inside flow brackets (`worlds: [ world ]`);
 - a document start marker `---` or end marker `...`;
-- changing or removing a block scalar value (`|`, `|-` or `>`) when its trailing separator lines would be lost.
+- changing or removing a block scalar value (`|`, `|-` or `>`) when its trailing separator lines would be lost
+  (pinned by `OperatorFileWriterTest#blockScalarSeparatorLinesAreNeverRemoved`).
   An unchanged block scalar followed by empty lines does not prevent inserting a missing default key
   ([#883](https://github.com/UltiKits/UltiTools-Reborn/issues/883)); its original spelling and separators are retained.
   Every other unowned byte must still be preserved, or the existing WARN refuses the write;
@@ -2929,10 +2966,13 @@ leave the file unchanged. Add the missing key by hand when a write is refused.
 - Command and `@ExceptionCatch` failures identify the loaded module by the concrete executor or
   bean class's JAR, including proxied beans and modules sharing a package and class loader. Missing,
   ambiguous or unmatched JAR sources remain unattributed (`moduleName: null`); packages and descriptions
-  are never used to guess ownership. Existing `ErrorReportCollector#reportError` remains available;
-  `reportErrorFromClass(Throwable, Class<?>, TriggerContext)` entry point resolves ownership.
+  are never used to guess ownership. Removing or moving a module JAR while the server is running can
+  lose that attribution. Stop the server before changing module JARs.
 - A missing or invalid module `identify-string` falls back to a valid, trimmed, lower-case `plugin.yml`
-  name for error reports. A valid identify-string still wins.
+  name. This fallback applies both to error reports and to the module identifier used to declare panel
+  responders. A valid `identify-string` still wins; this rule is for modules, not connected external plugins.
+- Error reports are grouped by exception fingerprint and module identifier, not by individual beans.
+  Unattributed reports with the same fingerprint share one group.
 - Error text uses the gateway's UTF-16 length limits without splitting surrogate pairs. Log timestamps
   are clamped to the protocol range (0 through 8,640,000,000,000,000 milliseconds), so one invalid timestamp
   cannot invalidate the whole batch. Log messages remain bounded in memory and by negotiated UTF-8 byte limits.

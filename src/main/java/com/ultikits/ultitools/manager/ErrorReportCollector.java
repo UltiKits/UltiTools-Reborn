@@ -37,9 +37,12 @@ import org.jetbrains.annotations.ApiStatus;
  * Collects, deduplicates, and rate-limits error reports before they reach the WebSocket.
  * <p>
  * Three-layer protection against DB bloat:
- * 1. Fingerprint dedup within 5-minute window
- * 2. Max 10 unique errors per batch cycle
- * 3. Sampling after 10 total occurrences of same error
+ * 1. Deduplication by exception fingerprint and normalized module identifier within a 5-minute window by default
+ * 2. At most 10 distinct groups per batch cycle by default
+ * 3. Sampling after 10 total occurrences in the same group by default
+ * <p>
+ * Unattributed reports with the same fingerprint share a group. Bean and executor classes can inform
+ * module attribution but do not independently distinguish groups.
  * <p>
  * This class NEVER uses java.util.logging.Logger to prevent circular logging.
  * All internal error output uses System.err.

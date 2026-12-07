@@ -389,9 +389,9 @@ class ExternalPluginMessagesTest {
         Messages firstMessages = binding(first).messages();
         Messages secondMessages = binding(second).messages();
         IllegalStateException error = new IllegalStateException("listener teardown failed");
-        doThrow(error).when(listeners).unregisterAllExternal(first.getName());
+        doThrow(error).when(listeners).unregisterExternalOwner(UltiToolsAPI.getAdapter(first));
         if (repeatFailure) {
-            doThrow(error).when(listeners).unregisterAllExternal(second.getName());
+            doThrow(error).when(listeners).unregisterExternalOwner(UltiToolsAPI.getAdapter(second));
         }
 
         assertThatCode(manager::close).doesNotThrowAnyException();
@@ -409,8 +409,8 @@ class ExternalPluginMessagesTest {
         UltiToolsAPI.connect(first);
         UltiToolsAPI.connect(second);
         var failure = new IllegalStateException("both listener teardowns failed");
-        doThrow(failure).when(listeners).unregisterAllExternal(first.getName());
-        doThrow(failure).when(listeners).unregisterAllExternal(second.getName());
+        doThrow(failure).when(listeners).unregisterExternalOwner(UltiToolsAPI.getAdapter(first));
+        doThrow(failure).when(listeners).unregisterExternalOwner(UltiToolsAPI.getAdapter(second));
 
         assertThatThrownBy(UltiToolsAPI::disconnectAll).isSameAs(failure);
         assertThat(failure.getSuppressed()).isEmpty();

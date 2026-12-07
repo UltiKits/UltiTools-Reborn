@@ -40,14 +40,16 @@ public interface Configurable {
     /**
      * Saves the configuration entity registered for {@code path} in this module. See
      * {@link com.ultikits.ultitools.abstracts.UltiToolsPlugin#saveConfig(String, Class)} for what
-     * is written. Throws {@link IllegalStateException} naming the module and path if no entity is
-     * registered for the path. If the registered entity is not an instance of {@code configType},
-     * throws {@link ClassCastException} naming the module, path, expected type and actual type.
+     * is written. Call this method on the server thread.
      *
      * @param path       Config path
      * @param configType Config type
      * @param <T>        Config type
-     * @throws IOException IOException
+     * @throws IOException if publishing the verified file fails
+     * @throws IllegalStateException if no entity is registered for {@code path}, naming the module
+     *                               and path, or if called off the server thread while it is running
+     * @throws ClassCastException if the registered entity is not an instance of {@code configType},
+     *                            naming the module, path, expected type and actual type
      */
     <T extends AbstractConfigEntity> void saveConfig(String path, Class<T> configType) throws IOException;
 }

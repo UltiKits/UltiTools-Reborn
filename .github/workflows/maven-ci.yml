@@ -489,7 +489,7 @@ jobs:
     - name: Resolve release probe dependencies
       # Run flatten online to populate its runtime realm, then resolve the offline Central probe dependencies.
       if: steps.changes.outputs.tooling == 'true'
-      run: mvn -B -ntp process-resources dependency:resolve-plugins
+      run: mvn -B -ntp -Pcentral-publishing process-resources dependency:resolve-plugins
 
     - name: Install pinned build-tooling Python dependencies
       if: steps.changes.outputs.tooling == 'true'
