@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.command.engine;
 
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -91,13 +92,8 @@ class LiteralAlternativeCaseTest {
         assertThat(dispatcher.execute("test SECRET", source)).isEqualTo(1);
         assertThat(executor.secretBodies).isZero();
         assertThat(executor.greedyBodies).isZero();
-        List<Component> hiddenReplies = List.copyOf(replies);
-        assertThat(hiddenReplies).isNotEmpty();
+        assertPermissionReply();
         replies.clear();
-
-        assertThat(hiddenReplies).containsExactlyElementsOf(unknownRepliesWithoutRootGreedy());
-        assertThat(executor.secretBodies).isZero();
-        assertThat(executor.greedyBodies).isZero();
 
         when(source.getSender().hasPermission("probe.secret")).thenReturn(true);
         assertThat(dispatcher.execute("test SECRET", source)).isEqualTo(1);
@@ -113,8 +109,6 @@ class LiteralAlternativeCaseTest {
         assertThat(replies).isEmpty();
     }
     @Test void anUnavailableExactLiteralWithRootGreedyUsesTheRegisteredListener() throws Exception {
-        List<Component> expected = unknownRepliesWithoutRootGreedy();
-        assertThat(expected).isNotEmpty();
         var plugin = UltiTools.getInstance();
         var plugins = mock(PluginManager.class);
         bukkit.when(Bukkit::getPluginManager).thenReturn(plugins);
@@ -133,7 +127,7 @@ class LiteralAlternativeCaseTest {
         registeredListener.getValue().onUnknownCommand(event);
 
         assertThat(event.message()).isNull();
-        assertThat(replies).containsExactlyElementsOf(expected);
+        assertPermissionReply();
         assertThat(executor.secretBodies).isZero();
         assertThat(executor.greedyBodies).isZero();
     }
@@ -179,27 +173,9 @@ class LiteralAlternativeCaseTest {
         assertThat(commands.getDispatcher().execute("raw all", source)).isEqualTo(11);
     }
 
-    private List<Component> unknownRepliesWithoutRootGreedy() throws Exception {
-        var invocation = new CommandInvocation(executor, "control");
-        var compiled = new CommandTreeCompiler(new StringNativeArgumentTypes()).compile(executor, "fixture",
-                List.of("control"), "", false, invocation::run, invocation::help);
-        assertThat(compiled.tree().getChild("words")).isNotNull();
-        var builder = compiled.tree().createBuilder();
-        compiled.tree().getChildren().stream().filter(child -> !"words".equals(child.getName())).forEach(builder::then);
-        var controlTree = builder.build();
-        assertThat(controlTree.getChildren()).hasSize(compiled.tree().getChildren().size() - 1);
-        var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> { /* No client synchronization. */ });
-        var frameworkReplies = new FrameworkReplies(executor, controlTree,
-                (input, stack) -> bindings.dispatch("control", input, stack));
-        bindings.bind(executor, "fixture", executor,
-                new CompiledCommand("control", List.of(), "fixture", frameworkReplies.tree(), compiled.signature()),
-                frameworkReplies);
-        var commands = new RecordingCommands();
-        bindings.onCommands(commands);
-        assertThat(commands.getDispatcher().execute("control MISSING", source)).isEqualTo(1);
-        List<Component> expected = replies.stream().map(message -> message.replaceText(replacement -> replacement.matchLiteral("/control ").replacement("/test ")).compact()).toList();
-        replies.clear();
-        return expected;
+    private void assertPermissionReply() {
+        assertThat(replies).singleElement().satisfies(reply ->
+                assertThat(CommandMessageTestSupport.plain(reply)).contains("probe.secret"));
     }
 
     @CmdExecutor(alias = "trade") static class Trade extends BaseCommandExecutor {
