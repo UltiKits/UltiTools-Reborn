@@ -79,7 +79,7 @@ class ComponentScannerConfigurationLinkageTest {
                 .anySatisfy(message -> assertDiagnostic(message, ErrorCode.MODULE_CLASSES_SKIPPED, failing));
         assertThat(messagesAt(Level.SEVERE)).as("SEVERE records")
                 .anySatisfy(message -> assertDiagnostic(message, ErrorCode.MODULE_CLASSES_SKIPPED,
-                        "Module '" + PACKAGE + "' skipped 1 class(es)", failing));
+                        "Package '" + PACKAGE + "' skipped 1 class(es)", failing));
     }
 
     private List<String> messagesAt(Level level) {

@@ -17,6 +17,7 @@ public final class DiagnosticAssertions {
         List<String> lines = message.lines().toList();
         assertThat(lines).as("diagnostic lines").hasSizeGreaterThanOrEqualTo(3);
         assertThat(lines.getFirst()).startsWith(Diagnostic.prefix(code)).contains(subjects);
+        assertThat(lines.get(lines.size() - 2)).isEqualTo("How to fix: " + code.getFixText());
         var expected = new Diagnostic(code, "example").render().lines().skip(1).toList();
         assertThat(lines.subList(lines.size() - 2, lines.size())).isEqualTo(expected);
     }

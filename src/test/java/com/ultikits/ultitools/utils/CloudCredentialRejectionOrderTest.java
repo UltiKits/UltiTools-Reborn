@@ -94,6 +94,46 @@ class CloudCredentialRejectionOrderTest {
         assertThat(Files.readString(stored)).isEqualTo(unreadable);
     }
 
+    @Test
+    void replacementCredentialNoticeDirectsTheOperatorToRestart() {
+        ServerCredentialStore.save(credential("Replacement"));
+
+        assertThat(captureWarning(() -> runtime.last().close(4401)))
+                .contains("different credential, so it was kept", "restart")
+                .doesNotContain("/ulticloud reconnect");
+    }
+
+    @Test
+    void supersededNoticeDoesNotOfferLoginWhileTheCredentialIsHeld() throws Exception {
+        var listener = CloudReconnectStateMachineTest.listenerOf(session);
+
+        assertThat(captureWarning(listener::onSuperseded))
+                .contains("only one server uses this credential", "restart")
+                .doesNotContain("/ulticloud login");
+        assertThat(session.hasCredential()).isTrue();
+    }
+
+    private String captureWarning(Runnable action) {
+        List<String> messages = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) {
+                if (Level.WARNING.equals(record.getLevel())) {
+                    messages.add(record.getMessage());
+                }
+            }
+            @Override public void flush() { /* No buffer. */ }
+            @Override public void close() { /* No owned resource. */ }
+        };
+        logger.addHandler(handler);
+        try {
+            action.run();
+        } finally {
+            logger.removeHandler(handler);
+        }
+        assertThat(messages).hasSize(1);
+        return messages.getFirst();
+    }
+
     private void assertRejectionNotice(String messageFragment, String expectedLoginEvent) {
         List<NoticeState> observed = new ArrayList<>();
         var login = new DeviceLoginTestSupport.RecordingListener();
