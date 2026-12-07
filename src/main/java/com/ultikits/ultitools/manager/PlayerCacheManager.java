@@ -86,6 +86,9 @@ public class PlayerCacheManager {
      * away.
      *
      * @param instance the object to register; scanned for {@link PlayerCache}-annotated fields
+     * @throws PluginModuleException if the live manager rejects an unsupported cache field or a
+     *                               {@code saveBeforeRemove = true} field on an instance that does
+     *                               not implement {@link PlayerCacheSaver}; see {@link #registerBean(Object)}
      * @since 6.3.0
      */
     public static void tryRegister(Object instance) {

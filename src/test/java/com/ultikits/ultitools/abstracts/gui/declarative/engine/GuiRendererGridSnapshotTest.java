@@ -7,8 +7,10 @@ import com.ultikits.ultitools.abstracts.gui.declarative.core.Widget;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.Container;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
 import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemSlotArea;
+import com.ultikits.ultitools.abstracts.gui.declarative.widgets.TextButton;
 import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.SlotContainer;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -18,19 +20,58 @@ import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.scheduling.ManualScheduler;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.Grid;
+import com.ultikits.ultitools.ui.GridAction;
 import com.ultikits.ultitools.ui.GridSlot;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.key.Key;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockbukkit.mockbukkit.MockBukkit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 @Timeout(30)
 class GuiRendererGridSnapshotTest {
+    @Test
+    void builtInIconWidgetsPropagateRepeatabilityOnMountAndRepaint() {
+        List<Grid> frames = new ArrayList<>();
+        AtomicBoolean repeatable = new AtomicBoolean(true);
+        ItemSpec icon = ItemSpec.builder(Key.key("minecraft:stone")).build();
+        GridAction action = mock(GridAction.class);
+        MockBukkitHelper.ensureCleanState();
+        try (ManualScheduler.Engine clock = new ManualScheduler.Engine()) {
+            Player viewer = MockBukkit.mock().addPlayer();
+            GuiRenderer renderer = new GuiRenderer(Text.plain("Repeatable"), 1,
+                    new GuiScheduler(clock.scheduler("UltiTools"), viewer), frames::add);
+            renderer.initialize(() -> {
+                ItemDisplay.Builder item = ItemDisplay.builder(icon).slot(0).onClick(action);
+                TextButton.Builder button = TextButton.builder().slot(1).onClick(action);
+                if (repeatable.get()) {
+                    item.repeatable();
+                    button.repeatable();
+                }
+                return Container.builder().children(item.build(), button.build()).build();
+            }, BuildContext.root(viewer, "repeatable", 1));
+            repeatable.set(false);
+            renderer.scheduleBuild();
+            clock.advanceTicks(1);
+            assertThat(frames).hasSize(2);
+            assertThat(frames.getFirst().items().values()).hasSize(2).allSatisfy(item -> {
+                assertThat(item.allowsRepeatedLeftClicks()).isTrue();
+                assertThat(item.action()).containsSame(action);
+            });
+            assertThat(frames.getLast().items().values()).hasSize(2)
+                    .allSatisfy(item -> assertThat(item.allowsRepeatedLeftClicks()).isFalse());
+            renderer.dispose();
+        } finally {
+            MockBukkitHelper.safeUnmock();
+        }
+    }
+
     @Test
     void setStateEmitsSecondSnapshotChangingOnlyItsSlot() {
         Player viewer = mock(Player.class);

@@ -14,8 +14,8 @@ import java.lang.annotation.Target;
  * quoted value is a syntax error; a double quote inside an unquoted token is literal. A custom
  * {@code TypeParser} receives the parsed token and cannot recover the delimiters. There is no
  * per-parameter verbatim option. A terminal {@code <name...>} bound to {@code String} receives
- * the remaining text, including any quotes. A terminal {@code String[]} splits that text on
- * whitespace without treating quotes as delimiters.
+ * the remaining text, including any quotes. A terminal {@code <name...>} bound to {@code String[]}
+ * splits that text on whitespace without treating quotes as delimiters.
  *
  * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#quick-start">Command Excutor</a>
  */

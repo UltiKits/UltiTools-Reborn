@@ -18,6 +18,7 @@ public class TextButton extends RenderObjectWidget {
     private final int slot;
     private final List<Text> lore;
     private final @Nullable GridAction clickHandler;
+    private final boolean repeatable;
 
     private TextButton(Builder builder) {
         super(builder.key);
@@ -26,6 +27,7 @@ public class TextButton extends RenderObjectWidget {
         slot = builder.slot;
         lore = builder.lore;
         clickHandler = builder.clickHandler;
+        repeatable = builder.repeatable;
     }
 
     /** @return a new builder */
@@ -40,6 +42,7 @@ public class TextButton extends RenderObjectWidget {
     public List<Text> getLore() { return lore; }
     /** @return the optional grid action */
     public @Nullable GridAction getClickHandler() { return clickHandler; }
+    boolean allowsRepeatedLeftClicks() { return repeatable; }
     @Override public @NotNull RenderObjectElement createElement() { return new TextButtonElement(this); }
 
     /** A reusable builder; text and lore remain immutable after building. */
@@ -49,6 +52,7 @@ public class TextButton extends RenderObjectWidget {
         private int slot;
         private List<Text> lore = List.of();
         private @Nullable GridAction clickHandler;
+        private boolean repeatable;
         private @Nullable SlotKey key;
 
         /** @param text the deferred label @return this builder */
@@ -66,6 +70,14 @@ public class TextButton extends RenderObjectWidget {
             clickHandler = action == null ? null : click -> action.run();
             return this;
         }
+        /**
+         * Bypasses the same-slot left-click throttle for this button in the chest backend.
+         * The throttle is on by default. With this option, a vanilla double-click can run the action
+         * twice if the client sends two left clicks; the {@code DOUBLE_CLICK} event is still cancelled.
+         * @return this builder
+         * @since 7.4.0
+         */
+        public Builder repeatable() { repeatable = true; return this; }
         /** @param key the reconciliation key @return this builder */
         public Builder key(@Nullable SlotKey key) { this.key = key; return this; }
         /** @param key the reconciliation key @return this builder */

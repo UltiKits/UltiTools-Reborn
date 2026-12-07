@@ -28,7 +28,8 @@ public class TextButtonElement extends RenderObjectElement {
     private static GridItem item(TextButton widget) {
         ItemSpec icon = ItemSpec.builder(glassMaterial(widget.getColor()))
                 .name(widget.getText()).lore(widget.getLore()).build();
-        return widget.getClickHandler() == null ? GridItem.of(icon) : GridItem.of(icon, widget.getClickHandler());
+        GridItem item = widget.getClickHandler() == null ? GridItem.of(icon) : GridItem.of(icon, widget.getClickHandler());
+        return widget.allowsRepeatedLeftClicks() ? item.repeatable() : item;
     }
 
     private static Material glassMaterial(String color) {
