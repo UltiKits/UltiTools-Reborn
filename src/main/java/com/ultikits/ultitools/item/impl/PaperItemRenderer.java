@@ -12,7 +12,9 @@ import io.papermc.paper.datacomponent.item.TooltipDisplay;
 import java.util.Locale;
 import java.util.Objects;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Material;
 import org.bukkit.Registry;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
@@ -73,8 +75,22 @@ public final class PaperItemRenderer implements ItemRenderer {
 
     private void applyName(ItemStack stack, ItemSpec spec, Locale locale) {
         if (spec.name() != null) {
-            stack.setData(DataComponentTypes.ITEM_NAME, messages.render(spec.name(), locale));
+            Component name = messages.render(spec.name(), locale);
+            if (stack.getType() == Material.PLAYER_HEAD && hasProfile(stack, spec)) {
+                stack.setData(DataComponentTypes.CUSTOM_NAME, name.decoration(TextDecoration.ITALIC, false));
+            } else {
+                stack.setData(DataComponentTypes.ITEM_NAME, name);
+            }
         }
+    }
+
+    private static boolean hasProfile(ItemStack stack, ItemSpec spec) {
+        for (DataPatch patch : spec.patches().reversed()) {
+            if (DataComponentTypes.PROFILE.equals(patch.type())) {
+                return patch instanceof DataPatch.Assign<?>;
+            }
+        }
+        return stack.hasData(DataComponentTypes.PROFILE);
     }
 
     private void applyLore(ItemStack stack, ItemSpec spec, Locale locale) {

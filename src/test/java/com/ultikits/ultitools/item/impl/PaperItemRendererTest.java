@@ -12,6 +12,7 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -24,6 +25,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
@@ -52,6 +54,24 @@ class PaperItemRendererTest {
     @AfterEach
     void tearDown() {
         MockBukkitHelper.safeUnmock();
+    }
+
+    @Test
+    void profiledPlayerHeadUsesNonItalicCustomNameOnlyWhenProfileIsPresent() {
+        ResolvableProfile profile = ResolvableProfile.resolvableProfile().name("ProfileOwner").build();
+        ItemSpec plain = ItemSpec.builder(Material.PLAYER_HEAD).name(Text.plain("Title")).build();
+        ItemSpec profiled = plain.toBuilder().data(DataComponentTypes.PROFILE, profile).build();
+        assertThat(renderer.render(profiled, Locale.US).getData(DataComponentTypes.CUSTOM_NAME))
+                .isEqualTo(Component.text("Title").decoration(TextDecoration.ITALIC, false));
+        ItemSpec removed = profiled.toBuilder().remove(DataComponentTypes.PROFILE).build();
+        for (ItemSpec spec : List.of(plain, removed)) {
+            ItemStack rendered = renderer.render(spec, Locale.US);
+            assertThat(rendered.getData(DataComponentTypes.CUSTOM_NAME)).isNull();
+            assertThat(rendered.getData(DataComponentTypes.ITEM_NAME)).isEqualTo(Component.text("Title"));
+        }
+        Component override = Component.text("Override");
+        ItemSpec overridden = profiled.toBuilder().data(DataComponentTypes.CUSTOM_NAME, override).build();
+        assertThat(renderer.render(overridden, Locale.US).getData(DataComponentTypes.CUSTOM_NAME)).isEqualTo(override);
     }
 
     @Test

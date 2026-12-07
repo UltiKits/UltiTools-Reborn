@@ -1062,15 +1062,62 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### Configuration
 
-_No entries yet._
+- Modules loaded by the framework and plugins calling `UltiToolsAPI.connect(this)` prepare
+  configuration before checking bindings, but write missing defaults and refresh comments only
+  after validation passes. A binding refusal leaves existing configuration bytes unchanged and
+  missing files absent, including bundled module configuration. The in-process test kit uses the
+  framework load path. Direct construction outside that path still initializes files immediately.
+- A host's `save()` calls on its own configuration during loading (for example, in `@PostConstruct`)
+  join the prepared batch: they reach disk only after binding validation passes. Outside that
+  host's loading scope, `save()` still writes immediately. Settings are committed before module
+  activation, so defaults already written remain on disk if `registerSelf()` returns `false` or
+  throws, just as in 7.2.
+- Known limitation: if an operator edits or creates a configuration file after it has passed the
+  write check, or if a later I/O error prevents writing it, the running host still uses its
+  prepared configuration for startup and keeps the same component registration decisions. The
+  framework does not overwrite the operator's newer file. Check the warning, resolve the write
+  problem or confirm the on-disk settings, then restart to use them.
+- Startup and reload refresh every exact, contiguous match for a framework comment anywhere in
+  its key's comment block, including matches separated from the key by blank lines. Other lines
+  are unchanged. Conflicts within one file on reload produce one `ULTI-5021` warning.
 
-_暂无条目。_
+- 框架加载模块和外部插件调用 `UltiToolsAPI.connect(this)` 时，先准备配置并校验绑定，再补写缺失的默认值和刷新注释。绑定校验拒绝时，既有配置字节不变，缺失文件（包括模块自带的配置文件）也不会创建。进程内测试包使用框架加载路径；在该路径之外直接构造模块仍会立即初始化文件。
+- 宿主在加载期间对自身配置调用 `save()`（例如在 `@PostConstruct` 中调用）时，变更并入准备批次，绑定校验通过后才落盘。宿主加载范围外的 `save()` 仍立即写入。配置在模块激活前提交，因此 `registerSelf()` 返回 `false` 或抛出异常时，已写入的默认值仍留在磁盘上，与 7.2 相同。
+- 已知限制：写入检查通过后，如果运营者修改或创建了同名文件，或后续 I/O 错误导致写入失败，本次启动仍使用准备好的配置，不改变组件注册结果。框架不会覆盖运营者更新的文件。请查看告警，修复写入问题或确认磁盘上的配置，然后重启使其生效。
+- 启动和重载会刷新配置项注释块内所有逐字匹配的连续框架注释，即使与配置项隔着空行。其他行保持原样。同一文件的重载冲突合并为一条 `ULTI-5021` 警告。
 
 ### Chest UI and items
 
-_No entries yet._
+- `UiService.show(...)` ends with `DISCONNECTED` for either backend when the viewer is already
+  offline at the call or is offline when the scheduled first-open task runs. A rejected chest open
+  or title reopen (for example a cancelled open event) still ends with `INTERRUPTED`.
+- Calling `DeclarativeGui.open()` again after a close outcome is chosen but before the result
+  arrives throws `IllegalStateException`. Wait for the result before reopening the same page.
+- A `PLAYER_HEAD` with a `PROFILE` renders `ItemSpec.name` in `CUSTOM_NAME` with italic disabled,
+  so the supplied name takes precedence over the profile name. A rendered head given to a player
+  behaves like a custom-named item. Other items still use `ITEM_NAME`; explicit data patches win.
+- While a chest grid displays a storage binding, it cancels drops from bound slots and of the cursor
+  outside the window. Drops from the player's inventory slots remain vanilla. Template-only and
+  unbound grids still allow outside cursor drops.
+- Overflow drops that fail to spawn (for example a protection plugin cancels the event) appear in
+  `Delivery.undelivered()`, not `dropped()`. The same items reach the container's `UndeliveredHandler`
+  on a storage return.
+- A boss-bar lifetime rounds up to a whole number of 250 ms steps. The default bar now disappears
+  after 100 steps (500 ticks, or 25 seconds at 20 TPS), not 101. Notification methods may be called
+  from any thread; a boss-bar submission after scheduler shutdown throws `RejectedExecutionException`.
 
-_暂无条目。_
+- 调用 `UiService.show(...)` 时观看者已离线，或首次打开任务运行时观看者离线，两种后端均以
+  `DISCONNECTED` 结束。箱子打开或改标题重开被拒绝（例如打开事件被取消）仍返回 `INTERRUPTED`。
+- 上一个声明式页面会话已选定关闭结果但尚未交付时，再次调用 `DeclarativeGui.open()` 会抛出
+  `IllegalStateException`。请等待结果交付后再重新打开同一页面。
+- 带 `PROFILE` 的 `PLAYER_HEAD` 用关闭斜体的 `CUSTOM_NAME` 渲染 `ItemSpec.name`，指定名字优先于
+  档案名。发给玩家时按自定义命名物品处理。其他物品仍用 `ITEM_NAME`，显式数据组件补丁仍优先。
+- 箱子网格显示存储绑定时，取消从绑定格丢弃以及把光标物品丢到窗外；从玩家背包格丢弃仍走原版。
+  只有模板绑定或没有绑定的网格仍允许把光标物品丢到窗外。
+- 背包装不下的物品若未生成掉落实体（例如保护插件取消事件），计入 `Delivery.undelivered()` 而非
+  `dropped()`。归还存储物品时，同一批未送达物品会交给容器的 `UndeliveredHandler`。
+- Boss 栏时长向上取整到 250 毫秒的整数步。默认 100 步后消失（500 tick，在 20 TPS 下为 25 秒），
+  不再多一步。通知方法可从任意线程调用；调度器关闭后再提交 Boss 栏会抛出 `RejectedExecutionException`。
 
 ### Lifecycle and services
 
@@ -1183,9 +1230,9 @@ Held player-link expiry notices use the handler registered at delivery time, not
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
 - External plugins can bind `@Scheduled` timings and `@CmdCD` cooldowns to an entry on their own
   registered configuration entity. Invalid bindings or out-of-range values refuse `connect`; the
-  bound value is not rewritten. As with modules, configuration initialization can fill missing
-  defaults or refresh framework comments before binding validation. Only modules must declare a
-  module API level.
+  bound value is not rewritten. In 7.2, configuration initialization could write missing defaults
+  or refresh framework comments before binding validation; see Configuration under 7.3 for the
+  new write order. Only modules must declare a module API level.
 
 ### External plugin reloads
 
@@ -1735,8 +1782,9 @@ The result follows the existing viewer-context delivery path; the framework does
 inventory. Showing the next framework screen still ends the old session with `REPLACED`; explicit session
 close, owner unload and timeout retain `CLOSED_BY_CODE`, `OWNER_UNLOADED` and `TIMED_OUT` for both backends.
 Paper has no notification for other ways a Dialog can be displaced, such as another plugin showing its own
-Dialog, so those still rely on `TIMED_OUT`. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout
-instead of relying on the ten-minute default.
+Dialog, so those still rely on `TIMED_OUT`. Timeout dismisses the visible Dialog, including one shown by
+another plugin. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout instead of relying on
+the ten-minute default. Button callbacks expire after 12 hours of wall-clock time; session timeouts count ticks.
 
 Before showing either backend, if the player's current menu is their own survival or creative backpack and
 its cursor or 2x2 crafting inputs are nonempty, the framework closes that menu through vanilla's cleanup:
@@ -1754,8 +1802,9 @@ and showing the key again. The framework does not merge independent container co
 Dialog（通知、确认、选择、表单）在玩家死亡、换世界或另一个物品栏打开时以 `INTERRUPTED` 结束，
 取消的死亡与打开事件不打断；结果沿原玩家上下文投递，不关闭外来新窗口。两后端的框架替换仍是
 `REPLACED`，显式关闭、模块卸载、超时仍分别为 `CLOSED_BY_CODE`、`OWNER_UNLOADED`、`TIMED_OUT`。
-其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；长时间挂着的 Dialog 应显式设置合理超时，
-不要只依赖默认十分钟。
+其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；超时会关闭当时可见的 Dialog，包括其他插件的 Dialog。
+长时间挂着的 Dialog 应显式设置合理超时，不要只依赖默认十分钟。按钮回调在现实时间 12 小时后过期，
+会话超时则按服务器 tick 计算。
 两后端显示前，若玩家当前只开着生存或创造背包且光标或 2×2 合成输入非空，先走原版关闭清理，
 把物品放回背包，满了掉在脚下，不带入新界面；空背包不额外关闭，外来容器沿用 Paper 的打开规则。
 已知限制：同一存储键的界面仍开着且有未保存改动时，不要为同一键再开一个；先结束旧界面并等待提交，
@@ -2461,8 +2510,8 @@ These edit diagnostics do not ask for a restart.
 An annotation comment that is exactly one `{key}` token (surrounding whitespace ignored) is resolved
 from the module catalogue. Start-up and reload rewrite, in the current language, only the comment
 lines above a token entry that the framework can identify as its own (a save, an operator change and a panel edit rewrite no
-comment; a key one of them inserts gets its comment): the entry's comment, as a whole
-or as its trailing run of lines, equal byte for byte to what the framework writes (the entry's
+comment; a key one of them inserts gets its comment): as of 7.3, every contiguous run in the key's
+comment block, even across a blank line separating it from the key, that equals byte for byte what the framework writes (the entry's
 column, `#`, a space and the text) for the token's text in a catalogue the module's jar ships, for the text the
 module resolves now, or for the bare token. Equality is the only test; the same text without the space
 after `#` or at another column is the operator's. Every other comment line - a note an operator wrote above a token entry, a framework comment the
