@@ -343,7 +343,8 @@ way every row in that section's own reconciliation note accounts for — all are
 | ultitools.task.scheduled-failure-owner | A literal `@Scheduled` invocation logs a WARNING with the method and owning module, connected plugin or framework name when the body throws | gate | a managed bean throws from its annotated method | n/a | n/a | admin | none | TaskManager#scanAndSchedule |
 
 **Reconciliation note:** the line-start form of the canonical command reports exactly one
-`@Scheduled` site in this repository, and this is that one row — the count balances exactly.
+`@Scheduled` site in the production sources, represented by the player-cache sweep row.
+The other two rows describe scheduler behavior and do not count as annotation sites.
 
 ## Module command and task runtime
 

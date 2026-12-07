@@ -1031,10 +1031,12 @@ publish a catalogue cannot replace an external catalogue either.
 ### Scheduling
 
 - Repeating entity tasks retain their handle across player death and respawn or dimension changes. They skip unavailable runs instead of catching up; permanent removal or disconnect still retires them.
+- Documentation correction: the 7.0–7.2 `Scheduler.entity` Javadoc said entity tasks survive player death and respawn or a dimension change. A one-shot delivery that Paper skips because the entity is unavailable ends `RETIRED`, for example when `runLater` is due after a player dies and Paper cannot deliver it. The one-shot behavior is unchanged.
 - `@Scheduled` registration and failure diagnostics name the owner. Per-bean config binding checks use the same method order as task registration.
 - `TaskContext.runRepeating` is fixed-rate, not fixed-delay. An `Error` from a task body is handled like any other body failure; an `Error` submitting the initial delivery propagates to the caller. These timing and failure rules are unchanged.
 
 - 玩家死亡重生或实体切换维度时，重复任务保留原句柄。实体暂不可用时跳过该次执行，不补跑；实体永久移除或玩家断线仍会使任务退役。
+- 文档更正：7.0–7.2 的 `Scheduler.entity` Javadoc 称玩家死亡重生或实体切换维度时会保留实体任务。如果 Paper 因实体不可用而跳过一次性投递，任务会进入 `RETIRED`，例如 `runLater` 在玩家死亡后到期且 Paper 无法投递时。一次性任务的行为未变。
 - `@Scheduled` 的注册与失败诊断会标明所属者。单个 Bean 的配置绑定检查与任务注册采用相同的方法顺序。
 - `TaskContext.runRepeating` 按固定频率而非固定延迟调度。任务体抛出的 `Error` 按其他任务体失败处理；提交首次投递时抛出的 `Error` 交给调用方。这两项行为未改变。
 
