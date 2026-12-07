@@ -3,7 +3,10 @@ package com.ultikits.ultitools.services.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
@@ -34,8 +37,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.scheduling.Scheduler;
@@ -51,6 +56,9 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import java.util.concurrent.atomic.AtomicReference;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Sound;
+import org.mockito.ArgumentCaptor;
 
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -271,6 +279,37 @@ class InMemeryTeleportServiceTest {
         return countdown;
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refusedTeleportPreservesHistoryAndShowsOnlyGenericFailure(boolean delayed) {
+        var player = spy(server.addPlayer());
+        var original = player.getLocation();
+        var current = original.clone().add(20, 0, 20);
+        var refusedTarget = current.clone().add(40, 0, 40);
+        teleportService.teleport(player, current);
+        doReturn(false).when(player).teleport(refusedTarget);
+        clearInvocations(player);
+
+        if (delayed) {
+            var countdown = captureCountdown(player);
+            teleportService.delayTeleport(player, refusedTarget, 0);
+            server.getScheduler().performTicks(30);
+            assertThat(countdown.get().state()).isEqualTo(TaskState.CANCELLED);
+            assertThat(InMemeryTeleportService.getTeleportingStatus(player.getUniqueId())).isFalse();
+        } else {
+            teleportService.teleport(player, refusedTarget);
+        }
+
+        verify(player).teleport(refusedTarget);
+        assertThat(player.getLocation()).isEqualTo(current);
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(original);
+        verify(player, never()).playSound(any(Location.class), any(Sound.class), anyFloat(), anyFloat());
+        var title = ArgumentCaptor.forClass(Title.class);
+        verify(player).showTitle(title.capture());
+        assertThat(CommandMessageTestSupport.plain(title.getValue().title())).isEqualTo("Teleport Failed!");
+        assertThat(CommandMessageTestSupport.plain(title.getValue().subtitle())).isEmpty();
+    }
+
     @Test
     void immediateAndDelayedTeleportKeepTheNativeSoundAndTitleParameters() {
         org.bukkit.entity.Player player = mock(org.bukkit.entity.Player.class);
@@ -278,6 +317,7 @@ class InMemeryTeleportServiceTest {
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         Location location = new Location(server.addSimpleWorld("native-sound"), 1, 64, 1);
         when(player.getLocation()).thenReturn(location);
+        when(player.teleport(location)).thenReturn(true);
         teleportService.teleport(player, location);
         InMemeryTeleportService.setTeleportingStatus(player.getUniqueId(), true);
         InMemeryTeleportService.processDelayTeleportTick(player, location, 0);

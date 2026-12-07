@@ -10,6 +10,8 @@ import java.lang.annotation.Target;
  * <p>
  * This annotation is applied to a method that needs to be executed before the bean
  * is removed from the container.
+ * On close, the container invokes the callbacks in reverse order of completed singleton
+ * creation. Each managed singleton instance is destroyed once, even if it has aliases.
  * </p>
  */
 @Target(ElementType.METHOD)

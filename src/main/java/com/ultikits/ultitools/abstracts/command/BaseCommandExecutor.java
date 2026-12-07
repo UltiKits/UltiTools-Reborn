@@ -299,6 +299,11 @@ public abstract class BaseCommandExecutor {
      * Only actual command waiting consumes that allowance. Never cancels or interrupts a body.
      * Managers call this before releasing module resources or the framework scheduler; the
      * container hook also covers executors owned by a directly constructed container.
+     * A command's timeout watcher is owned by the framework scheduler and can retain its command
+     * context after module unload until the body completes, the timeout fires, or the scheduler
+     * retires. At framework shutdown, if the scheduler cancels a queued invocation before it
+     * starts, neither its completion hooks nor its counter decrement run. The count includes
+     * accepted invocations that have not started, not just bodies currently running.
      *
      * @since 7.0.0
      */
@@ -599,7 +604,7 @@ public abstract class BaseCommandExecutor {
                                           Runnable schedule) {
         try {
             schedule.run();
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             try {
                 ValidatorChain.notifyRefused(context, ranValidators);
             } catch (RuntimeException hookFailure) {

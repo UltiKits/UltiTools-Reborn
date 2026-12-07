@@ -144,9 +144,19 @@ public class InMemeryTeleportService implements TeleportService {
     @Override
     public void teleport(Player player, Location location) {
         ensurePlayerCacheRegistered();
-        inMemoryLocationRecord.put(player.getUniqueId(), player.getLocation());
-        player.teleport(location);
+        tryTeleport(player, location);
+    }
+
+    private static boolean tryTeleport(Player player, Location location) {
+        Location origin = player.getLocation();
+        if (!player.teleport(location)) {
+            player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_FAILED_TITLE, player),
+                    Component.empty(), times(10, 50, 20)));
+            return false;
+        }
+        inMemoryLocationRecord.put(player.getUniqueId(), origin);
         player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 1, 0);
+        return true;
     }
 
     @Override
@@ -223,11 +233,10 @@ public class InMemeryTeleportService implements TeleportService {
         }
         if (time == 0) {
             teleportingPlayers.put(player.getUniqueId(), false);
-            inMemoryLocationRecord.put(player.getUniqueId(), player.getLocation());
-            player.teleport(location);
-            player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 1, 0);
-            player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_SUCCESS_TITLE, player),
-                    Component.empty(), times(10, 50, 20)));
+            if (tryTeleport(player, location)) {
+                player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_SUCCESS_TITLE, player),
+                        Component.empty(), times(10, 50, 20)));
+            }
             return new DelayTeleportResult(true, time);
         }
         if ((time / 0.5 % 2) == 0) {
