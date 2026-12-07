@@ -76,8 +76,8 @@ class PendingChangesMessagesTest {
             commands.uninstallPlugin(player, "demo");
             boolean zh = locale.getLanguage().equals("zh");
             var expected = new ArrayList<>(List.of(zh
-                    ? "已加入待生效清单：Demo 将在下次重启时卸载，删除 demo-1.jar。重启前它照常运行。可用 /upm revoke Demo 撤销。"
-                    : "Added to the pending changes: Demo will be uninstalled at the next restart, deleting demo-1.jar. It keeps running until then. Undo with /upm revoke Demo."));
+                    ? "已加入待生效清单：Demo 将在下次重启时卸载，删除 demo-1.jar。重启前它照常运行。可用 /upm revoke Demo 撤销。如果目录中有与服务器兼容的当前运行版本，也可以用 /upm install [标识字符串] [版本] 指定该版本来撤销卸载。"
+                    : "Added to the pending changes: Demo will be uninstalled at the next restart, deleting demo-1.jar. It keeps running until then. Undo with /upm revoke Demo. If the catalogue offers the exact running version as compatible, /upm install [identify-string] [version] with that version also cancels the uninstall."));
             expected.addAll(warnings);
             if (!warnings.isEmpty()) {
                 expected.add(zh ? "如果还需要这些内容，请在重启前运行 /upm revoke Demo 撤销卸载。"

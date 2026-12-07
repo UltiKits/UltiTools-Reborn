@@ -72,6 +72,29 @@ class ModuleClassPathTest {
         }
     }
 
+    @Test
+    void malformedModuleUrlWithoutMessageNamesTheException() throws Exception {
+        Path bad = jar("no-url-message.jar", "NoUrlMessage");
+        URI uri = mock(URI.class);
+        when(uri.toURL()).thenThrow(new MalformedURLException());
+        File malformed = new File(bad.toString()) {
+            @Override public URI toURI() { return uri; }
+        };
+        File directory = mock(File.class);
+        when(directory.exists()).thenReturn(true);
+        when(directory.listFiles(any(FileFilter.class))).thenReturn(new File[] {malformed});
+        Logger logger = Logger.getLogger("UltiTools");
+        Handler handler = mock(Handler.class);
+        logger.addHandler(handler);
+        try {
+            assertThat(ModuleClassPath.collectModuleJarUrls(directory)).isEmpty();
+            assertDiagnostic(onlyWarning(handler).getMessage(), ErrorCode.MODULE_JAR_CLASSPATH_FAILED,
+                    bad.getFileName().toString(), MalformedURLException.class.getName());
+        } finally {
+            logger.removeHandler(handler);
+        }
+    }
+
     private Path jar(String fileName, String module) throws Exception {
         return BootstrapFixtures.jar(temporary.resolve(fileName), BootstrapFixtures.descriptor(module, null), Map.of());
     }

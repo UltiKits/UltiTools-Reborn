@@ -33,6 +33,12 @@ import org.mockbukkit.mockbukkit.ServerMock;
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class ClassLoaderUtilsTest {
 
+    @Test
+    void classNameValidatorIsNotPublic() throws Exception {
+        assertThat(java.lang.reflect.Modifier.isPublic(ClassLoaderUtils.class
+                .getDeclaredMethod("isValidClassName", String.class).getModifiers())).isFalse();
+    }
+
     private ServerMock server;
 
     @BeforeEach
@@ -93,8 +99,7 @@ class ClassLoaderUtilsTest {
                 try {
                     ClassLoaderUtils.loadClass(className);
                 } catch (ClassNotFoundException e) {
-                    // Acceptable -- e.g. javax.script.ScriptEngine no longer ships on the JDK 21
-                    // toolchain this repository builds against. The point is that SecurityException
+                    // A fixture loader need not expose every class in the list. The point is that SecurityException
                     // (the removed exact-name blacklist layer) is never thrown.
                 } catch (SecurityException e) {
                     fail(

@@ -20,8 +20,8 @@ final class SkippedBeanDiagnostics {
         // Utility class; diagnostics have no instance state.
     }
 
-    static void warn(String module, Class<?> beanClass, Throwable failure, Logger logger) {
-        if (module == null || module.trim().isEmpty()) {
+    static void warn(String ownerLabel, Class<?> beanClass, Throwable failure, Logger logger) {
+        if (ownerLabel == null || ownerLabel.isBlank()) {
             return;
         }
         String missing = missingServerClass(failure);
@@ -42,13 +42,13 @@ final class SkippedBeanDiagnostics {
             handlers = "could not read handler class bytes (" + unreadable.getClass().getSimpleName() + ")";
             lostHandlers = true;
         }
-        logger.warning("Module '" + module + "': bean class '" + beanClass.getName()
+        logger.warning(ownerLabel + ": bean class '" + beanClass.getName()
                 + "' was skipped because server class '" + missing
                 + "' is absent; unregistered @EventHandler methods: " + handlers + ".");
         if (!lostHandlers) {
             return;
         }
-        logger.warning("Module '" + module + "': move optional handlers for events that may be absent into a separate class "
+        logger.warning(ownerLabel + ": move optional handlers for events that may be absent into a separate class "
                 + "outside every configured scanBasePackages string prefix, and register that class only after a "
                 + "Class.forName(name, false, loader) probe succeeds.");
     }

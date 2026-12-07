@@ -361,18 +361,15 @@ Additional 6.x migration differences:
   that name is already used). Such fallbacks can make otherwise-invalid input appear valid to
   the client. They have no custom suggestions and do not ask the server for completion.
   An exact-case unavailable literal is rejected by Brigadier before a framework callback runs;
-  the framework handles that syntax event through the same reply path. Unavailable subcommands
-  behave as nonexistent for that sender, including when typed explicitly.
-  中文补充：没有权限或不允许该发送者使用的子命令，对该发送者表现为不存在；硬输入的回复也相同。
-- **Known limitation:** a command that has both a root-level catch-all argument and a
-  permission-gated subcommand answers a sender without that permission with the unknown-command
-  reply and help when they type the subcommand's name. Neither business mapping executes; other
-  words are still handled by the catch-all argument, so such a command does not fully hide that
-  the name is special. Developers who need command-name secrecy should not put these two
-  forms at the same level.
-  中文补充：**已知限制：**同一层同时有根级任意文字参数与受权限限制的子命令时，无权限发送者
-  输入该子命令名会收到未知指令回复与帮助，两种业务都不执行；其他词仍由任意文字参数处理，
-  因而无法完全隐藏这个名称的特殊性。需要保密命令名的模块作者不要把这两种形式放在同一层。
+  the framework handles that syntax event through the same reply path. Through 7.2, unavailable
+  subcommands behaved as nonexistent for that sender, including when typed explicitly.
+- As of 7.3, when the root is usable and the complete input matches a branch blocked only by its
+  `@CmdMapping` permission, the reply names the missing permission. The branch does not execute,
+  and the input does not fall through to a competing catch-all argument. Root access, sender-type
+  and OP restrictions, and completion filtering are unchanged.
+  中文补充：自 7.3 起，根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，
+  回复会指出缺少的权限。分支不会执行，也不会转而执行同级任意文字参数的映射。根命令权限、
+  发送者类型与 OP 限制及补全过滤均不变。
 - Every literal position is case-insensitive, including literals following typed arguments.
   An argument or fallback callback gives a same-position literal priority regardless of case,
   then re-dispatches at most once through the same live binding and validator chain. Argument
@@ -1090,15 +1087,18 @@ _暂无条目。_
 
 ### Commands
 
-_No entries yet._
-
-_暂无条目。_
+- When the root is usable and the full input matches a branch blocked only by its
+  `@CmdMapping` permission, the framework names the missing permission instead of
+  returning an unknown-command or usage reply. The branch does not execute, and
+  completion filtering is unchanged. Genuinely unmatched input keeps the existing reply rules.
+  中文补充：根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，框架会指出
+  缺少的权限，而不是回复未知指令或用法。分支不会执行，补全过滤不变。真正未匹配的输入仍走原有回复路径。
 
 ### Module uninstall
 
-_No entries yet._
+At restart, queued uninstall matches a JAR by byte size and SHA-256, not modification time. A byte-identical copy is still removed; different content is kept, and an unreadable file stays queued for retry. To keep the module, run `/upm revoke <module>` before restarting, or use `/upm install <identify-string> <version>` to request the exact compatible catalogue version already running.
 
-_暂无条目。_
+重启时按 JAR 的字节大小和 SHA-256 匹配待卸载记录，不按修改时间判断。字节相同的副本仍会被删除；内容不同则保留，无法读取时保留卸载记录供下次重试。要保留模块，请在重启前执行 `/upm revoke <模块>`，或用 `/upm install <标识字符串> <版本>` 指定目录中与服务器兼容的当前运行版本。
 
 ## 7.2
 
@@ -1609,7 +1609,7 @@ may change them when Paper changes; any such changes will be listed here.
 **Known limitation — panel revocation timeouts.** A revocation queued behind a long-running request on the same connection may still run after the panel reports a timeout. Refresh the pending list before deciding whether to retry.
 
 - A module has one pending entry. Installing a different version of a running module queues an update.
-- Installing the exact running version is a no-op, or cancels a pending update or uninstall.
+- Installing the exact running version is a no-op, or cancels a pending update or uninstall. For a compatible running version available in the catalogue, run `/upm install <identify-string> <version>` with that exact version to cancel its uninstall before restart.
 - Installing or updating to a different version replaces the pending install or update; requesting the same pending version changes nothing.
 - Uninstalling a module that is only waiting to be installed cancels that install without queuing a removal.
 - Uninstalling replaces any pending update and cancels a download in progress, even when an uninstall is already queued. A repeated uninstall with no download to cancel leaves the existing entry unchanged.
@@ -1618,6 +1618,8 @@ may change them when Paper changes; any such changes will be listed here.
 A new install checks the JAR's module identity and version before queuing. Unlike 6.x, 7.0 refuses a new install before downloading if its target filename already exists in the modules directory. Move or delete that file and retry. An update can still replace the running module's own recorded JAR. If a conflicting file appears after queuing, startup leaves it alone and records that the install was not applied; later starts do not repeat the failed install. A failed entry cannot be revoked. A new request for that module reports the earlier failure before attempting the new change.
 
 Uninstall cannot disable a module immediately. If a module needs to stop urgently, restart the server after queuing its uninstall. UltiTools does not provide a restart button. A new install that does not load, including when its bootstrap hook throws, is removed again and reported in the start log. An installation whose transaction record cannot be saved is reverted before loading if the JAR can be moved; otherwise startup reports that the rollback could not finish. When an uninstall detects a different file at restart, it leaves that file alone and drops the deletion for it. The module can still load; run `/upm uninstall` again if it should still be removed. Operators are reminded once per server run on joining; if a change is added or replaced, they can receive a new reminder at their next join, but nothing is pushed to operators already online.
+
+As of 7.3.0, startup identifies a queued JAR by its byte size and SHA-256. Changing only the modification time does not cancel an uninstall. If the metadata or content needed to identify the JAR cannot be read, startup keeps the JAR and retries the removal on the next start.
 
 Uninstall warns without asking for a second confirmation if a module added custom content:
 
@@ -1649,6 +1651,8 @@ The `/upm list`, `versions`, `check`, `update`, and `help` replies and the start
 **中文补充：** 安装、更新、卸载先记入待生效清单，运行中的模块不变。用 `/upm pending` 查看，用 `/upm revoke <模块>` 逐项撤销。同一模块只保留一项；安装当前版本会取消待更新或待卸载，卸载尚未生效的安装会抵消安装，卸载也会替换待更新，并取消同一模块仍在进行的下载，即使已有卸载记录。失败项不能撤销，下次请求该模块时会报告。7.0 新装不再像 6.x 那样覆盖同名文件；请移走或删除该文件后重试。卸载不再当场停用，急需停止请重启。新装暂存时核对身份与版本；加载失败（包括引导钩子抛异常）会还原并记录。记录写不进时，启动会尝试在加载前还原；无法还原则会明确警告。卸载时文件身份不符就放弃该文件的删除；模块仍可加载，需要时重新执行卸载命令。每位 OP 本次运行首次上线提示，新增或替换后下次上线可再提示。卸载前若仍需要自定义附魔、数据包或标签，请撤销；附魔会在物品区块加载保存后丢失，数据包配方和进度消失，标签分类失效。事务记录没有调用 `fsync`，断电或系统崩溃可能丢失最近排队的请求，重启后请用 `/upm pending` 核对。目录需在同一文件系统；Windows 上被占用的 JAR 可能要下次启动移除；不支持降级到 6.x。
 
 服务器连接 UltiCloud 时，所有者可以在面板查看并逐项撤销，无需在服务器上开启额外开关。与 `/upm revoke` 一样，上次启动未能应用、需要在服务器上手动处理或上次启动未处理完的条目，都不能从面板撤销。
+
+自 7.3.0 起，启动时按 JAR 的字节大小和 SHA-256 判断文件是否与待卸载记录一致。只修改时间不会撤销卸载；检查所需的元数据或文件内容无法读取时，保留文件并在下次启动时重试。重启前可用 `/upm revoke <模块>` 撤销；如果目录中有与服务器兼容的当前运行版本，也可用 `/upm install <标识字符串> <版本>` 指定该版本来撤销。
 
 **已知限制——面板撤销超时。** 如果撤销排在同一连接上一个长时间运行的请求之后，面板即使先显示超时，撤销也可能稍后执行。请先刷新待生效清单，再决定是否重试。
 

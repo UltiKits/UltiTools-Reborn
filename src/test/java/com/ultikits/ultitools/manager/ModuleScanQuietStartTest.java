@@ -239,7 +239,7 @@ class ModuleScanQuietStartTest {
         assertThat(atInfoOrAbove()).singleElement().satisfies(summary -> {
             assertThat(summary.getLevel()).isEqualTo(Level.SEVERE);
             assertDiagnostic(summary.getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED,
-                    "Plugin 'external-entity-scan.jar' skipped 1 class(es)", BrokenScannedClass.class.getName());
+                    "Plugin 'ExternalScanFixture' skipped 1 class(es)", BrokenScannedClass.class.getName());
         });
     }
 
