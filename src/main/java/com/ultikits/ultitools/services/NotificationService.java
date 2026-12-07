@@ -32,6 +32,11 @@ public interface NotificationService extends BaseService {
 
     /**
      * Sends a chat message and optionally plays a sound to the player.
+     * The sound plays immediately on the player's owning thread, or on the player's next tick
+     * when called from another thread. Sounds are skipped for players who have left. If the
+     * framework is disabling or its scheduler has shut down and cannot deliver a deferred
+     * sound, only the sound is skipped; the chat message is still sent on the calling thread.
+     *
      * @param player recipient
      * @param message deferred text
      * @param sound optional sound
@@ -49,6 +54,11 @@ public interface NotificationService extends BaseService {
 
     /**
      * Shows a title and subtitle with the given times and optionally plays a sound.
+     * The sound plays immediately on the player's owning thread, or on the player's next tick
+     * when called from another thread. Sounds are skipped for players who have left. If the
+     * framework is disabling or its scheduler has shut down and cannot deliver a deferred
+     * sound, only the sound is skipped; the title is still sent on the calling thread.
+     *
      * @param player recipient
      * @param title deferred title
      * @param subtitle deferred subtitle
@@ -69,6 +79,9 @@ public interface NotificationService extends BaseService {
 
     /**
      * Shows a title and subtitle with the default times and an optional sound.
+     * Sound timing and shutdown behavior match the
+     * {@linkplain #sendTitleNotification(Player, Text, Text, Sound, Title.Times) timed overload}.
+     *
      * @param player recipient
      * @param title deferred title
      * @param subtitle deferred subtitle
@@ -89,6 +102,9 @@ public interface NotificationService extends BaseService {
 
     /**
      * Shows a subtitle and an empty title with an optional sound.
+     * Sound timing and shutdown behavior match the
+     * {@linkplain #sendTitleNotification(Player, Text, Text, Sound, Title.Times) timed title overload}.
+     *
      * @param player recipient
      * @param subtitle deferred subtitle
      * @param sound optional sound

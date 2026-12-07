@@ -338,7 +338,9 @@ class UltiToolsPluginTextWiringTest {
 
     public static class InvalidSchedule {
         @Scheduled(periodKey = "timer.period")
-        public void tick() { }
+        public void tick() {
+            // The binding is invalid, so this task must never run.
+        }
     }
 
     private UltiToolsPlugin module(String name, String catalogue) throws Exception {

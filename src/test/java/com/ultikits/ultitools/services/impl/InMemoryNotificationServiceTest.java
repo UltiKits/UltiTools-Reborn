@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +74,7 @@ class InMemoryNotificationServiceTest {
         messages = new InMemoryMessages("ultitools", new FixedLocaleResolver(Locale.ENGLISH, Optional.empty()));
         player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(player.isOnline()).thenReturn(true);
         when(player.locale()).thenReturn(Locale.SIMPLIFIED_CHINESE);
         MessageKey key = MessageKey.of("anothermodule", "probe.hello");
         messages.put(key, Locale.ENGLISH, "Hello <name>");
@@ -182,9 +184,56 @@ class InMemoryNotificationServiceTest {
     @Test
     void queuedChatAndTitleSoundsAreDroppedWhenThePlayerRetires() {
         Sound sound = sound();
-        service.sendMessageNotification(player, hello, sound);
-        service.sendTitleNotification(player, hello, hello, sound);
+        CompletableFuture.runAsync(() -> {
+            service.sendMessageNotification(player, hello, sound);
+            service.sendTitleNotification(player, hello, hello, sound);
+        }).join();
         engine.retire(player);
+        engine.advanceTicks(1);
+
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void disabledFrameworkDoesNotInterruptTheCallerAfterSendingATitle(boolean ownsPlayer) {
+        Scheduler disabledScheduler = mock(Scheduler.class);
+        TaskContext context = mock(TaskContext.class);
+        when(disabledScheduler.entity(player)).thenReturn(context);
+        when(context.isCurrentThread()).thenReturn(ownsPlayer);
+        when(context.run(any(Runnable.class)))
+                .thenThrow(new IllegalPluginAccessException("Plugin attempted to register task while disabled"));
+        InMemoryNotificationService notifications = new InMemoryNotificationService(messages, disabledScheduler);
+        Sound sound = sound();
+        AtomicBoolean continued = new AtomicBoolean();
+
+        assertDoesNotThrow(() -> {
+            notifications.sendTitleNotification(player, hello, hello, sound);
+            continued.set(true);
+        });
+
+        assertThat(continued.get()).isTrue();
+        verify(player).showTitle(any(Title.class));
+        verify(player, times(ownsPlayer ? 1 : 0)).playSound(sound, Sound.Emitter.self());
+        verify(context, times(ownsPlayer ? 0 : 1)).run(any(Runnable.class));
+    }
+
+    @Test
+    void closedSchedulerDropsOnlyTheChatSound() {
+        engine.close();
+        Sound sound = sound();
+
+        assertDoesNotThrow(() -> CompletableFuture.runAsync(() ->
+                service.sendMessageNotification(player, hello, sound)).join());
+
+        verify(player).sendMessage(any(Component.class));
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
+    }
+
+    @Test
+    void offlinePlayerDoesNotHearSoundEvenOnTheOwningThread() {
+        when(player.isOnline()).thenReturn(false);
+        service.sendMessageNotification(player, hello, sound());
         engine.advanceTicks(1);
 
         verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
