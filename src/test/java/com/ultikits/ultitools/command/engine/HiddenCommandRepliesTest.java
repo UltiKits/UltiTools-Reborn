@@ -26,6 +26,8 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParserRegistry;
 import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
@@ -64,6 +66,7 @@ class HiddenCommandRepliesTest {
     private UltiTools plugin;
     private final List<Component> replies = new ArrayList<>();
     private final AtomicInteger redispatches = new AtomicInteger();
+    private final CountingParser parser = new CountingParser();
 
     @BeforeEach void setUp() {
         bukkit = mockStatic(Bukkit.class);
@@ -72,6 +75,7 @@ class HiddenCommandRepliesTest {
         ulti = mockStatic(UltiTools.class);
         plugin = mock(UltiTools.class);
         ulti.when(UltiTools::getInstance).thenReturn(plugin);
+        TypeParserRegistry.getInstance().register(parser);
         executor = new Fixture();
         player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(new UUID(0, 1));
@@ -118,6 +122,7 @@ class HiddenCommandRepliesTest {
     }
 
     @AfterEach void tearDown() {
+        TypeParserRegistry.getInstance().unregister(parser);
         ulti.close();
         bukkit.close();
     }
@@ -172,6 +177,26 @@ class HiddenCommandRepliesTest {
                 .containsExactly("Executing this command requires fixture.secret permission");
         assertThat(executor.hiddenCalls).isZero();
         assertThat(executor.visibleCalls).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"custom \"two words\" | true", "restricted \"two words\" | false", "raw \"unclosed\\quote | false"},
+            delimiter = '|')
+    void missingPermissionConsumesTokensWithoutCallingTheCustomParser(String arguments, boolean fallback) throws Exception {
+        String input = "hidden " + arguments;
+        if (fallback) {
+            assertThat(eventDispatcher.execute(input, source)).isEqualTo(1);
+        } else {
+            assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
+            UnknownCommandEvent event = event(input);
+            listener.onUnknownCommand(event);
+            assertThat(event.message()).isNull();
+        }
+
+        assertThat(parser.calls).isZero();
+        assertThat(replies).extracting(CommandMessageTestSupport::plain)
+                .containsExactly("Executing this command requires fixture.secret permission");
+        assertThat(executor.hiddenCalls).isZero();
     }
 
     @ParameterizedTest
@@ -320,7 +345,27 @@ class HiddenCommandRepliesTest {
         public void typedSecret(@CmdParam("value") int value) { hiddenCalls++; }
         @CmdMapping(format = "typed <value> open")
         public void typedOpen(@CmdParam("value") int value) { visibleCalls++; }
+        @CmdMapping(format = "custom open")
+        public void customOpen() { visibleCalls++; }
+        @CmdMapping(format = "custom <value>", permission = "fixture.secret")
+        public void custom(@CmdParam("value") CustomValue value) { hiddenCalls++; }
+        @CmdMapping(format = "restricted <value>", permission = "fixture.secret")
+        public void restricted(@CmdParam("value") CustomValue value) { hiddenCalls++; }
+        @CmdMapping(format = "raw <value>", permission = "fixture.secret")
+        public void raw(@CmdParam(value = "value", raw = true) CustomValue value) { hiddenCalls++; }
         @Override protected void handleHelp(CommandSender sender) { sender.sendMessage("help: shared open"); }
+    }
+
+    private record CustomValue(String text) {}
+
+    private static final class CountingParser implements TypeParser<CustomValue> {
+        int calls;
+        @Override public Class<CustomValue> getPrimaryType() { return CustomValue.class; }
+        @Override public List<Class<?>> getSupportedTypes() { return List.of(CustomValue.class); }
+        @Override public CustomValue parse(String value) {
+            calls++;
+            return new CustomValue(value);
+        }
     }
 
     @CmdExecutor(alias = "locked", permission = "fixture.root")

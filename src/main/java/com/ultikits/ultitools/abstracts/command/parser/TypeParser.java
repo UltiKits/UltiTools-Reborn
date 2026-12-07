@@ -30,6 +30,8 @@ public interface TypeParser<T> {
     
     /**
      * Parses a string value into the target type.
+     * The framework's missing-permission diagnosis reads only the argument token when matching
+     * a restricted branch and does not call this parser for that match.
      *
      * @param value the string value to parse
      * @return the parsed value, or null if parsing fails

@@ -49,7 +49,8 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private final ContainerSpec spec;
     private final ContainerHost host;
     private final BooleanSupplier onContainerThread;
-    private final ContributionLedger ledger = new ContributionLedger();
+    private ContributionLedger ledger = new ContributionLedger();
+    private @Nullable ContributionLedger stagedLedger;
     private final Set<UiSession<?>> viewers = Collections.newSetFromMap(new IdentityHashMap<>());
     private List<ItemStack> contents;
     private List<ItemStack> baseline;
@@ -88,11 +89,16 @@ public final class FrameworkSlotContainer implements SlotContainer {
     @Override public String owner() { return owner.name(); }
     @Override public int size() { return spec.size(); }
     @Override public ContainerKind kind() { return spec.kind(); }
+    @ApiStatus.Internal
+    public Set<ContainerSpec.StorageGesture> storageGestures() { return spec.storageGestures(); }
     @Override public ContainerState state() { checkThread(); return state; }
     @Override public ItemStack get(int index) { checkThread(); return StackMath.copy(contents.get(index)); }
     @Override public List<ItemStack> contents() { checkThread(); return StackMath.copies(contents); }
     @Override public boolean isViewed() { checkThread(); return !viewers.isEmpty(); }
-    @Override public ContainerChanges changes() { checkThread(); return ledger.snapshot(); }
+    @Override public ContainerChanges changes() {
+        checkThread();
+        return (stagedLedger == null ? ledger : stagedLedger).snapshot();
+    }
     @Override public void setReadOnly(boolean readOnly) {
         requireMutable();
         state = readOnly ? ContainerState.READ_ONLY : ContainerState.EDITABLE;
@@ -140,12 +146,22 @@ public final class FrameworkSlotContainer implements SlotContainer {
         }
     }
     void replace(int index, ItemStack item) { checkThread(); contents.set(index, StackMath.copy(item)); }
-    void record(Player viewer, TransferKind kind, ItemStack item, int moved) {
+    void record(Player viewer, TransferKind kind, ItemStack item, int moved, boolean staged) {
         checkThread();
         if (kind() == ContainerKind.STORAGE) {
-            if (kind == TransferKind.PUT_IN) { ledger.put(viewer.getUniqueId(), StackMath.amount(item, moved)); }
-            else { ledger.take(viewer.getUniqueId(), item, moved); }
+            ContributionLedger target = ledger;
+            if (staged) {
+                if (stagedLedger == null) { stagedLedger = ledger.copy(); }
+                target = stagedLedger;
+            }
+            if (kind == TransferKind.PUT_IN) { target.put(viewer.getUniqueId(), StackMath.amount(item, moved)); }
+            else { target.take(viewer.getUniqueId(), item, moved); }
         }
+    }
+    void finishLedger(boolean commit) {
+        checkThread();
+        if (commit && stagedLedger != null) { ledger = stagedLedger; }
+        stagedLedger = null;
     }
     void changed(ContainerChange change) {
         checkThread();

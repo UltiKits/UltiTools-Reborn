@@ -16,23 +16,24 @@ import com.ultikits.ultitools.abstracts.command.parser.TypeParserRegistry;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 
 /** One declared Java parameter and its node's parse/result representation. */
 record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, NativeArgumentTypes nativeTypes) {
-    static ArgumentMapping of(Class<?> type, boolean greedy, NativeArgumentTypes nativeTypes) {
+    static ArgumentMapping of(Class<?> type, boolean greedy, boolean raw, NativeArgumentTypes nativeTypes) {
         if (greedy) {
             if (!type.isArray() && !type.equals(String.class)) {
                 throw new CommandCompilationException(ErrorCode.COMMAND_GREEDY_TYPE_INVALID,
                         "Java type " + type.getName() + ": greedy parameter type must be String or an array");
             }
-            if (type.isArray()) single(type.getComponentType(), nativeTypes);
+            if (type.isArray()) single(type.getComponentType(), false, nativeTypes);
             return new ArgumentMapping(type, true, StringArgumentType.greedyString(), nativeTypes);
         }
-        return new ArgumentMapping(type, false, single(type, nativeTypes), nativeTypes);
+        return new ArgumentMapping(type, false, single(type, raw, nativeTypes), nativeTypes);
     }
 
-    private static ArgumentType<?> single(Class<?> type, NativeArgumentTypes nativeTypes) {
-        if (type.equals(String.class)) return new TokenArgumentType();
+    private static ArgumentType<?> single(Class<?> type, boolean raw, NativeArgumentTypes nativeTypes) {
+        if (type.equals(String.class)) return tokenType(raw);
         ArgumentType<?> numeric = numeric(type);
         if (numeric != null) return numeric;
         ArgumentType<?> narrow = narrowPrimitive(type);
@@ -41,8 +42,18 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         catch (CommandCompilationException absent) {
             var parser = TypeParserRegistry.getInstance().getParser(type);
             if (parser == null) throw absent;
-            return new TypeParserArgumentType<>(parser);
+            return new TypeParserArgumentType<>(parser, tokenType(raw));
         }
+    }
+
+    private static CustomArgumentType<String, String> tokenType(boolean raw) {
+        return raw ? RawArgumentType.WORD : new TokenArgumentType();
+    }
+
+    ArgumentType<?> typeForNode(boolean terminal) {
+        if (!terminal || !raw()) return type;
+        return type instanceof TypeParserArgumentType<?> custom
+                ? custom.withTokenType(RawArgumentType.TERMINAL) : RawArgumentType.TERMINAL;
     }
 
     private static ArgumentType<?> numeric(Class<?> type) {
@@ -73,7 +84,7 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         reader.skipWhitespace();
         while (reader.canRead()) {
             int start = reader.getCursor();
-            Object parsed = single(element, nativeTypes).parse(reader, context.getSource());
+            Object parsed = single(element, false, nativeTypes).parse(reader, context.getSource());
             if (reader.getCursor() == start) throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownArgument().createWithContext(reader);
             values.add(narrow(element, nativeTypes.resolve(element, parsed, context.getSource())));
             reader.skipWhitespace();
@@ -88,5 +99,13 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         if (type.equals(byte.class) || type.equals(Byte.class)) return ((Number) value).byteValue();
         return value;
     }
-    String signature() { return javaType.getName() + (greedy ? ":greedy" : ":" + type.getClass().getName()); }
+
+    boolean raw() {
+        return type instanceof RawArgumentType
+                || type instanceof TypeParserArgumentType<?> parser && parser.tokenType() instanceof RawArgumentType;
+    }
+
+    String signature() {
+        return javaType.getName() + (greedy ? ":greedy" : ":" + type.getClass().getName()) + (raw() ? ":raw" : "");
+    }
 }

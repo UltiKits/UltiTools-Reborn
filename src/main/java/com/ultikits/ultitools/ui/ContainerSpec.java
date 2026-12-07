@@ -2,9 +2,11 @@ package com.ultikits.ultitools.ui;
 
 import java.time.Duration;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.bukkit.inventory.ItemStack;
@@ -14,9 +16,25 @@ import org.jetbrains.annotations.Nullable;
 public final class ContainerSpec {
     /** Maximum number of container indexes. */
     public static final int MAX_SIZE = 4096;
+
+    /**
+     * Optional chest gestures for real items in editable storage bindings.
+     *
+     * @since 7.4.0
+     */
+    public enum StorageGesture {
+        /** Double-click to collect similar items from enabled bindings and player storage into the cursor. */
+        COLLECT_TO_CURSOR,
+        /** Exchange the bound item and the viewer's offhand item. */
+        OFFHAND_SWAP,
+        /** Drag across enabled bindings and player storage in one gesture. */
+        CROSS_DRAG
+    }
+
     private final ContainerKind kind;
     private final int size;
     private final TransferPolicy policy;
+    private final Set<StorageGesture> storageGestures;
     private final @Nullable Disposition disposition;
     private final @Nullable ContainerStore store;
     private final Duration commitTimeout;
@@ -31,6 +49,7 @@ public final class ContainerSpec {
         kind = builder.kind;
         size = builder.size;
         policy = builder.policy;
+        storageGestures = Set.copyOf(builder.storageGestures);
         disposition = builder.disposition;
         store = builder.store;
         commitTimeout = builder.commitTimeout;
@@ -52,6 +71,12 @@ public final class ContainerSpec {
     public int size() { return size; }
     /** The transfer policy. */
     public TransferPolicy policy() { return policy; }
+    /**
+     * Enabled storage gestures; immutable and empty by default.
+     *
+     * @since 7.4.0
+     */
+    public Set<StorageGesture> storageGestures() { return storageGestures; }
     /** The storage disposition; absent for templates. */
     public Optional<Disposition> disposition() { return Optional.ofNullable(disposition); }
     /** The optional store. */
@@ -86,6 +111,7 @@ public final class ContainerSpec {
         private final ContainerKind kind;
         private final int size;
         private TransferPolicy policy = TransferPolicy.allowAll();
+        private final Set<StorageGesture> storageGestures = EnumSet.noneOf(StorageGesture.class);
         private @Nullable Disposition disposition;
         private @Nullable ContainerStore store;
         private Duration commitTimeout = Duration.ofSeconds(30);
@@ -181,6 +207,7 @@ public final class ContainerSpec {
             if (disposition != null || store != null || undelivered != null || contributor != null) {
                 throw new IllegalArgumentException("templates have no disposition, store, undelivered handler or contributed initial contents");
             }
+            if (!storageGestures.isEmpty()) { throw new IllegalArgumentException("templates cannot enable storage gestures"); }
         }
         private void validateStorage() {
             if (disposition == null || undelivered == null) {
@@ -194,9 +221,26 @@ public final class ContainerSpec {
             }
         }
         /**
+         * Adds optional gestures to this storage container. Applies to module and connected external-plugin
+         * callers of {@link UiService#container(ContainerSpec)}. Nothing is enabled by default. The chest
+         * backend still cancels native movement and applies each gesture only if all its bound transfers
+         * are allowed in full by the {@link TransferPolicy}. Templates cannot enable these gestures.
+         *
+         * @param gestures gestures to add to this builder's enabled set
+         * @return this builder
+         * @throws NullPointerException if the array or any of its elements is null
+         * @since 7.4.0
+         */
+        public Builder allowGestures(StorageGesture... gestures) {
+            storageGestures.addAll(List.of(gestures));
+            return this;
+        }
+
+        /**
          * @throws IllegalArgumentException on a missing required or a forbidden attribute: storage without a
          * disposition or an undelivered handler, COMMIT without a store, a store with any other disposition, or
-         * a template with a disposition, a store, an undelivered handler or contributed initial contents
+         * a template with a disposition, a store, an undelivered handler, contributed initial contents or enabled
+         * storage gestures
          */
         public ContainerSpec build() { validate(); return new ContainerSpec(this); }
     }

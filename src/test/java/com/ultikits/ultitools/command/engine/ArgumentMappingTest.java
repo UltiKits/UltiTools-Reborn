@@ -42,14 +42,14 @@ class ArgumentMappingTest {
                 Enchantment.class, Material.class, Location.class);
     }
     @ParameterizedTest @MethodSource("primitiveTypes") void mapsEveryBasicType(Class<?> type) {
-        assertThat(ArgumentMapping.of(type, false, new StringNativeArgumentTypes()).type()).isNotNull();
+        assertThat(ArgumentMapping.of(type, false, false, new StringNativeArgumentTypes()).type()).isNotNull();
     }
     @ParameterizedTest @MethodSource("nativeTypes") void delegatesEachPlatformType(Class<?> type) {
-        assertThat(ArgumentMapping.of(type, false, new StringNativeArgumentTypes()).type())
+        assertThat(ArgumentMapping.of(type, false, false, new StringNativeArgumentTypes()).type())
                 .isInstanceOf(StringArgumentType.class);
     }
     @Test void shortRangeIsEnforcedByBrigadier() {
-        var mapping = ArgumentMapping.of(short.class, false, new StringNativeArgumentTypes());
+        var mapping = ArgumentMapping.of(short.class, false, false, new StringNativeArgumentTypes());
         assertThatThrownBy(() -> mapping.type().parse(new StringReader("32768")))
                 .isInstanceOf(CommandSyntaxException.class);
         assertThat(mapping.type()).isInstanceOf(IntegerArgumentType.class);
@@ -61,12 +61,12 @@ class ArgumentMappingTest {
         assertThat(argument.getNativeType()).isInstanceOf(StringArgumentType.class);
     }
     @Test void customParseFailureBecomesASyntaxExceptionWithoutLosingItsMessage() {
-        var type = new TypeParserArgumentType<>(new FailingParser());
+        var type = new TypeParserArgumentType<>(new FailingParser(), new TokenArgumentType());
         assertThatThrownBy(() -> type.parse(new StringReader("bad")))
                 .isInstanceOf(CommandSyntaxException.class).hasMessageContaining("custom failure detail");
     }
     @Test void greedyArrayReadsTypedValuesAndEmptyArray() throws Exception {
-        var mapping = ArgumentMapping.of(short[].class, true, new StringNativeArgumentTypes());
+        var mapping = ArgumentMapping.of(short[].class, true, false, new StringNativeArgumentTypes());
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("array")
                 .then(RequiredArgumentBuilder.<CommandSourceStack, String>argument("items", StringArgumentType.greedyString())

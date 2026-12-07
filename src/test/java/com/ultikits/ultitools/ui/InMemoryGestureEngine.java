@@ -35,6 +35,9 @@ final class InMemoryGestureEngine implements GestureEngine {
             case Gesture.QuickMoveOut move -> quickOut(grid, plan, move);
             case Gesture.QuickMoveIn move -> quickIn(grid, plan, move);
             case Gesture.Spread spread -> spread(grid, plan, spread);
+            case Gesture.CollectToCursor _, Gesture.OffhandSwap _, Gesture.CrossDrag _ -> {
+                throw new UnsupportedOperationException("Opt-in storage gestures use the production engine");
+            }
         }
         return plan.apply(side);
     }
