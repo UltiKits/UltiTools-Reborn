@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
@@ -42,6 +43,8 @@ import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
+import com.ultikits.ultitools.config.document.ConfigDocument;
+import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.context.SimpleContainer;
@@ -60,6 +63,8 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.ResourceHashSidecar;
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
@@ -292,19 +297,142 @@ class ExternalTypedConfigTest {
         return MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void modulePostConstructSavesOnlyPublishAfterBindingValidation(boolean accepted) throws Exception {
+        if (accepted) { startScheduler(); }
+        Class<? extends UltiToolsPlugin> module = loadModuleProbe(false, accepted ? 2 : 0, true);
+        Path settings = moduleConfigFolder().resolve("config/settings.yml");
+        Files.createDirectories(settings.getParent());
+        String original = "# supplied by the operator\r\nsupplied: 2\r\n";
+        Files.writeString(settings, original);
+        var warnings = new ArrayList<String>();
+        var loggers = List.of(Logger.getLogger(ConfigManager.class.getName()),
+                Logger.getLogger(OperatorFileWriter.class.getName()));
+        var filters = loggers.stream().map(Logger::getFilter).toList();
+        loggers.forEach(logger -> logger.setFilter(record -> {
+            if (record.getLevel() == Level.WARNING) { warnings.add(record.getMessage()); }
+            return true;
+        }));
+        try {
+            assertThat(manager.register(module)).isEqualTo(accepted);
+            if (!accepted) {
+                assertThat(Files.readAllBytes(settings)).isEqualTo(original.getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            var active = manager.getPluginList().getFirst();
+            try {
+                var type = loader.loadClass(ModuleConfigAdmissionProbe.Settings.class.getName())
+                        .asSubclass(AbstractConfigEntity.class);
+                assertAll(
+                        () -> assertThat(Files.readString(settings)).contains("# supplied by the operator", "supplied: 3", "defaulted: 9"),
+                        () -> assertThat(warnings).noneMatch(message -> message.contains("settings.yml")),
+                        () -> assertThat(active.getConfig(type).isFileModifiedSinceSnapshot()).isFalse());
+            } finally {
+                manager.unregister(active);
+            }
+        } finally {
+            for (int index = 0; index < loggers.size(); index++) {
+                loggers.get(index).setFilter(filters.get(index));
+            }
+        }
+    }
+
     private Path moduleConfigFolder() {
         return UltiTools.getInstance().getDataFolder().toPath().resolve("pluginConfig/ModuleConfigAdmissionProbe");
     }
 
+    @Test
+    void lateOperatorEditLeavesStartupSavesUnsavedWithoutChangingAdmission() throws Exception {
+        startScheduler();
+        Class<? extends UltiToolsPlugin> module = loadModuleProbe(false, 2, true);
+        Path settings = moduleConfigFolder().resolve("config/settings.yml");
+        Files.createDirectories(settings.getParent());
+        Files.writeString(settings, "supplied: 2\r\n");
+        byte[] operator = "# edited after validation\r\nsupplied: 4\r\n".getBytes(StandardCharsets.UTF_8);
+        try (var documents = mockStatic(ConfigDocument.class, CALLS_REAL_METHODS)) {
+            documents.when(() -> ConfigDocument.load(settings)).thenAnswer(call -> {
+                if (Files.exists(moduleConfigFolder().resolve("config/unbound.yml"))) { Files.write(settings, operator); }
+                return call.callRealMethod();
+            });
+
+            assertThat(manager.register(module)).isTrue();
+            var active = manager.getPluginList().getFirst();
+            try {
+                var type = loader.loadClass(ModuleConfigAdmissionProbe.Settings.class.getName())
+                        .asSubclass(AbstractConfigEntity.class);
+                var entity = active.getConfig(type);
+                assertAll(
+                        () -> assertThat(Files.readAllBytes(settings)).isEqualTo(operator),
+                        () -> assertThat(type.getField("defaulted").getInt(entity)).isEqualTo(9),
+                        () -> assertThat(entity.isModifiedSinceSnapshot()).isTrue(),
+                        () -> assertThat(entity.isFileModifiedSinceSnapshot()).isTrue());
+            } finally {
+                manager.unregister(active);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void commitMaintenanceFailureDoesNotUndoModuleAdmission(boolean failSidecar) throws Exception {
+        startScheduler();
+        Class<? extends UltiToolsPlugin> module = loadModuleProbe(false, 2);
+        Path directory = moduleConfigFolder().resolve("config");
+        Path settings = directory.resolve("settings.yml");
+        byte[] original = "# supplied by the operator\r\nsupplied: 2\r\n".getBytes(StandardCharsets.UTF_8);
+        Files.write(Files.createDirectories(directory).resolve("settings.yml"), original);
+        Logger logger = Logger.getLogger(ConfigManager.class.getName());
+        Filter previous = logger.getFilter();
+        var warnings = new ArrayList<String>();
+        logger.setFilter(record -> {
+            if (record.getLevel() == Level.WARNING) { warnings.add(record.getMessage()); }
+            return previous == null || previous.isLoggable(record);
+        });
+        try (var sidecar = mockStatic(ResourceHashSidecar.class, CALLS_REAL_METHODS);
+             var documents = mockStatic(ConfigDocument.class, CALLS_REAL_METHODS)) {
+            var refusal = new SecurityException("Commit maintenance denied");
+            if (failSidecar) {
+                sidecar.when(() -> ResourceHashSidecar.recordAll(any(File.class), anyMap())).thenAnswer(call -> {
+                    Map<String, String> hashes = call.getArgument(1);
+                    if (hashes.containsKey("config/bundled.yml")) { throw refusal; }
+                    return call.callRealMethod();
+                });
+            } else {
+                documents.when(() -> ConfigDocument.load(settings)).thenThrow(refusal);
+            }
+
+            assertThat(manager.register(module)).isTrue();
+            try {
+                assertAll(
+                        () -> assertThat(Files.readString(settings)).contains("# supplied by the operator", "supplied: 2", "defaulted: 7"),
+                        () -> assertThat(directory.resolve("bundled.yml")).hasContent("period: 2\nenabled: true"),
+                        () -> assertThat(warnings).anySatisfy(line -> assertThat(line).contains("SecurityException",
+                                failSidecar ? "resource hashes" : "configuration file maintenance")));
+            } finally {
+                manager.unregister(manager.getPluginList().getFirst());
+            }
+        } finally {
+            logger.setFilter(previous);
+        }
+    }
+
     private Class<? extends UltiToolsPlugin> loadModuleProbe(boolean invalidDeclaration, int bundledPeriod) throws Exception {
+        return loadModuleProbe(invalidDeclaration, bundledPeriod, false);
+    }
+
+    private Class<? extends UltiToolsPlugin> loadModuleProbe(boolean invalidDeclaration, int bundledPeriod, boolean saveAtStartup)
+            throws Exception {
         var framework = UltiTools.getInstance();
         when(framework.getDataFolder()).thenReturn(temporary.resolve("module").toFile());
         tools.when(UltiTools::getPluginVersion).thenReturn(720);
         var module = ModuleConfigAdmissionProbe.class;
         var schedule = invalidDeclaration ? ModuleConfigAdmissionProbe.InvalidSchedule.class : ModuleConfigAdmissionProbe.Schedule.class;
-        var moduleJar = jar("module", List.of(module, schedule, ModuleConfigAdmissionProbe.Settings.class,
+        var classes = new ArrayList<Class<?>>(List.of(module, schedule, ModuleConfigAdmissionProbe.Settings.class,
                 ModuleConfigAdmissionProbe.Bundled.class, ModuleConfigAdmissionProbe.DefaultOnly.class,
-                ModuleConfigAdmissionProbe.ConditionalService.class), Map.of(
+                ModuleConfigAdmissionProbe.ConditionalService.class));
+        if (saveAtStartup) { classes.add(ModuleConfigAdmissionProbe.SaveDuringStartup.class); }
+        var moduleJar = jar("module", classes, Map.of(
                 "plugin.yml", "name: ModuleConfigAdmissionProbe\nversion: 1.0.0\napi-version: 720\nmain: " + module.getName() + "\n",
                 "config/bundled.yml", "period: " + bundledPeriod + "\n",
                 "config/unbound.yml", "unused: true\n"));

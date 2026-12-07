@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -40,6 +41,7 @@ import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
+import com.ultikits.ultitools.config.document.ConfigParseException;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.OwnedPaths;
@@ -228,6 +230,8 @@ public abstract class AbstractConfigEntity {
      * <p>
      * Use it for a change the operator asked for through the module, or for shipped text the module re-renders after
      * a language switch. A failed write leaves the effective baseline as it was, so the change is still unsaved.
+     * During framework loading, a save on the loading host's own configuration joins its prepared batch on the
+     * loading thread. It reaches disk only after binding validation; publication failures are logged at that time.
      *
      * @throws IOException if publishing the verified file fails; the file then holds the bytes it held before, put back
      *                     from its framework backup when an in-place write failed part-way, or - when even that fails -
@@ -353,7 +357,7 @@ public abstract class AbstractConfigEntity {
     @SuppressWarnings("PMD.NPathComplexity") // The save rule classifies every change (on disk, writable, not written) on one read.
     private void saveModuleChanges() throws IOException {
         java.nio.file.Path target = configOwner.configFile(configFilePath).toPath();
-        ConfigLoadResult loaded = ConfigDocument.load(target);
+        ConfigLoadResult loaded = ConfigManager.readStartupConfig(configOwner, target);
         if (protectFailedLoad(loaded)) {
             throw new IOException(configDiagnostic(ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD, "Cannot save file '" + configFilePath + "': current file is " + loaded.state()));
         }
@@ -407,8 +411,9 @@ public abstract class AbstractConfigEntity {
             // Against exactly the bytes checked above: a file that changed since is abandoned by the gate, named once.
             OperatorFileWriter.Result result;
             try {
-                result = OperatorFileWriter.write(target, saveOwnership(toWrite, read), expectedBase(loaded),
-                        candidate -> apply(candidate, toWrite));
+                result = ConfigManager.writeStartupConfig(configOwner, target, saveOwnership(toWrite, read),
+                        expectedBase(loaded), candidate -> apply(candidate, toWrite),
+                        () -> savePublicationFailure(loaded.fingerprint()));
             } catch (IOException failure) {
                 noteFailedWrite(failure);
                 throw failure;
@@ -424,8 +429,8 @@ public abstract class AbstractConfigEntity {
     }
 
     /**
-     * Advances the effective baseline and the last-read entry of exactly the changes the file now holds. The entity
-     * records the bytes the gate wrote as last read only when the gate's read held exactly the bytes this entity last
+     * Advances the effective baseline and last-read entry for the changes written or prepared by the gate. The entity
+     * records the new bytes as last read only when the gate's read held exactly the bytes this entity last
      * bound; otherwise the operator's newer edit stays a change on disk (never a fresh read: 17-63 review WR-01).
      *
      * @param readFingerprint the bytes the write was checked against (storage-layer SHA-256 hex)
@@ -434,8 +439,7 @@ public abstract class AbstractConfigEntity {
      * @param applied         the changes the file now holds
      */
     private void acknowledgeWritten(String readFingerprint, String fingerprint, ConfigDocument onDisk, List<ModuleChange> applied) {
-        boolean bound = savedFileFingerprint != null && readFingerprint != null
-                && entityFingerprint(readFingerprint).equals(savedFileFingerprint);
+        boolean bound = acknowledges(readFingerprint);
         for (ModuleChange change : applied) {
             Field field = change.field;
             RawEntry read = acknowledgedRaw.get(field);
@@ -460,6 +464,39 @@ public abstract class AbstractConfigEntity {
         if (bound) {
             document = onDisk;
             savedFileFingerprint = entityFingerprint(fingerprint);
+        }
+    }
+
+    private boolean acknowledges(String fingerprint) {
+        return savedFileFingerprint != null && fingerprint != null
+                && entityFingerprint(fingerprint).equals(savedFileFingerprint);
+    }
+
+    /** Captures the save metadata, not the host's field values, before advancing the prepared view. */
+    private Consumer<IOException> savePublicationFailure(String readFingerprint) {
+        var baseline = new LinkedHashMap<>(savedSnapshot);
+        var raw = new LinkedHashMap<>(acknowledgedRaw);
+        var fingerprint = savedFileFingerprint;
+        var priorDocument = saveDocumentBeforeAcknowledgement(readFingerprint);
+        return failure -> {
+            synchronized (this) {
+                document = priorDocument;
+                savedSnapshot = baseline;
+                acknowledgedRaw.clear();
+                acknowledgedRaw.putAll(raw);
+                savedFileFingerprint = fingerprint;
+                noteFailedWrite(failure);
+            }
+        };
+    }
+
+    /** If the save will patch the entity's older document in place, keep a separate copy for rollback. */
+    private ConfigDocument saveDocumentBeforeAcknowledgement(String readFingerprint) {
+        if (document == null || acknowledges(readFingerprint)) { return document; }
+        try {
+            return ConfigDocument.parse(document.render());
+        } catch (ConfigParseException failure) {
+            throw new IllegalStateException("Could not retain the last-read document for " + configFilePath, failure);
         }
     }
 
@@ -1996,7 +2033,8 @@ public abstract class AbstractConfigEntity {
         try {
             if (initialize) {
                 return ConfigManager.writeStartupConfig(configOwner, path, owned.build(), expectedBase(loaded),
-                        this::updateTokenComments, failure -> initializationNotPublished(loaded.document(), expectedBase(loaded), failure));
+                        this::updateTokenComments,
+                        () -> failure -> initializationNotPublished(loaded.document(), expectedBase(loaded), failure));
             }
             return OperatorFileWriter.write(path, owned.build(), expectedBase(loaded), this::updateTokenComments);
         } catch (IOException | RuntimeException failure) {
@@ -2110,7 +2148,7 @@ public abstract class AbstractConfigEntity {
                         addEntryComment(candidate, entry.getKey());
                     }
                     updateTokenComments(candidate);
-                }, failure -> initializationNotPublished(read, expected, failure));
+                }, () -> failure -> initializationNotPublished(read, expected, failure));
     }
 
     private void initializationNotPublished(ConfigDocument read, String expected, IOException failure) {

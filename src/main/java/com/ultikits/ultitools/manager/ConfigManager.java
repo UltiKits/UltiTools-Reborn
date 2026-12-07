@@ -83,16 +83,29 @@ public class ConfigManager {
                     resource.extract();
                     hashes.computeIfAbsent(resource.root(), unused -> new LinkedHashMap<>())
                             .put(resource.name(), ResourceHashSidecar.sha256(resource.bytes()));
-                } catch (IOException failure) {
+                } catch (IOException | RuntimeException failure) {
                     abandoned.add(path);
                     LOGGER.warning("Could not save bundled configuration to " + path + ": "
                             + failure.getClass().getSimpleName() + PREPARED_CONFIG_RESTART);
                 }
             });
-            hashes.forEach(ResourceHashSidecar::recordAll);
-            readPaths.forEach(ConfigDocument::load);
+            hashes.forEach((root, entries) -> finishMaintenance("record resource hashes in " + root,
+                    () -> ResourceHashSidecar.recordAll(root, entries)));
+            readPaths.forEach(path -> finishMaintenance("finish configuration file maintenance for " + path,
+                    () -> ConfigDocument.load(path)));
+            List<Runnable> undoAcknowledgements = new ArrayList<>();
             for (PreparedWrite write : writes) {
-                write.publish(abandoned);
+                write.publish(abandoned, undoAcknowledgements);
+            }
+            undoAcknowledgements.reversed().forEach(Runnable::run);
+        }
+
+        private static void finishMaintenance(String operation, Runnable action) {
+            try {
+                action.run();
+            } catch (RuntimeException failure) {
+                LOGGER.warning("Could not " + operation + ": " + failure.getClass().getSimpleName()
+                        + ". Continuing startup and attempting the verified configuration writes.");
             }
         }
 
@@ -116,9 +129,9 @@ public class ConfigManager {
     }
 
     private record PreparedWrite(Path path, OperatorFileWriter.Staged write, Consumer<IOException> onFailure) {
-        private void publish(Set<Path> abandoned) {
+        private void publish(Set<Path> abandoned, List<Runnable> undoAcknowledgements) {
             if (abandoned.contains(path)) {
-                onFailure.accept(null);
+                undoAcknowledgements.add(() -> onFailure.accept(null));
                 return;
             }
             IOException writeFailure = null;
@@ -137,7 +150,8 @@ public class ConfigManager {
                         + PREPARED_CONFIG_RESTART);
             }
             abandoned.add(path);
-            onFailure.accept(writeFailure);
+            IOException failure = writeFailure;
+            undoAcknowledgements.add(() -> onFailure.accept(failure));
         }
     }
 
@@ -156,6 +170,7 @@ public class ConfigManager {
 
     private static HostInitialization startupFor(Object owner) {
         for (HostInitialization startup = HOST_INITIALIZATION.get(); startup != null; startup = startup.previous) {
+            // Each batch belongs to the exact module instance or external adapter, not an equal host.
             if (startup.owner == owner && !startup.committed) { return startup; }
         }
         return null;
@@ -195,17 +210,18 @@ public class ConfigManager {
         return ConfigDocument.loadForStartup(file, projected);
     }
 
-    /** Runs the normal gate; a deferred write reports publication conflicts via {@code onFailure.accept(null)}. */
+    /** Runs the normal gate. A staged write captures its failure handler before advancing the prepared view. */
     @ApiStatus.Internal
     public static OperatorFileWriter.Result writeStartupConfig(ConfigOwner owner, Path file, OwnedPaths owned,
-            String expected, Consumer<ConfigDocument> edit, Consumer<IOException> onFailure) throws IOException {
+            String expected, Consumer<ConfigDocument> edit, Supplier<Consumer<IOException>> prepareFailureHandler) throws IOException {
         HostInitialization startup = startupFor(owner.key());
         if (startup == null) { return OperatorFileWriter.write(file, owned, expected, edit); }
         Path path = startupPath(file);
         return OperatorFileWriter.prepareStartupWrite(file, owned, expected, edit, startup.projected.get(path),
                 (bytes, write) -> {
+                    var prepared = new PreparedWrite(path, write, prepareFailureHandler.get());
                     startup.projected.put(path, bytes);
-                    startup.writes.add(new PreparedWrite(path, write, onFailure));
+                    startup.writes.add(prepared);
                 });
     }
 

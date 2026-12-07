@@ -6,5 +6,7 @@ import com.ultikits.ultitools.annotations.Service;
 @Service
 public class InvalidBoundScheduleProbe {
     @Scheduled(config = ProbeSettings.class, periodKey = "unknown")
-    public void tick() { }
+    public void tick() {
+        // An invalid declaration must never reach the scheduler.
+    }
 }

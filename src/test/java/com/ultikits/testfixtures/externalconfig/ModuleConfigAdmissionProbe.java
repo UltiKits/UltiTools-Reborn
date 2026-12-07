@@ -2,12 +2,15 @@ package com.ultikits.testfixtures.externalconfig;
 
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import java.io.IOException;
 import java.util.List;
 
 @UltiToolsModule(scanBasePackages = "com.ultikits.testfixtures.externalconfig", config = false)
@@ -44,16 +47,34 @@ public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
     @Service
     public static class Schedule {
         @Scheduled(config = Bundled.class, periodKey = "period")
-        public void tick() { }
+        public void tick() {
+            // The test observes registration, not execution of the scheduled method.
+        }
     }
 
     @Service
     public static class InvalidSchedule {
         @Scheduled(config = Bundled.class, periodKey = "unknown")
-        public void tick() { }
+        public void tick() {
+            // This declaration must be rejected before the scheduled method can run.
+        }
     }
 
     @Service
     @ConditionalOnConfig(value = "config/bundled.yml", path = "enabled")
     public static class ConditionalService { }
+
+    @Service
+    public static class SaveDuringStartup {
+        @Autowired private Settings settings;
+
+        @PostConstruct
+        public void saveSettings() throws IOException {
+            settings.supplied = 3;
+            settings.defaulted = 8;
+            settings.save();
+            settings.defaulted = 9;
+            settings.save();
+        }
+    }
 }

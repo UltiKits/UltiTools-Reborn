@@ -650,8 +650,12 @@ public final class ConfigDocument {
         List<CommentLine> block = key == null ? null : key.getBlockComments();
         if (start == end) { return List.of(); }
         if (block == null || start < 0 || end <= start || end > block.size()) { return null; }
+        return contiguousSourceLines(block.subList(start, end));
+    }
+
+    private static List<Integer> contiguousSourceLines(List<CommentLine> comments) {
         List<Integer> result = new ArrayList<>();
-        for (CommentLine comment : block.subList(start, end)) {
+        for (CommentLine comment : comments) {
             if (comment.getCommentType() != CommentType.BLOCK || comment.getStartMark() == null) { return null; }
             int line = comment.getStartMark().getLine();
             if (!result.isEmpty() && line != result.getLast() + 1) { return null; }
