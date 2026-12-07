@@ -59,7 +59,7 @@ public class InMemoryNotificationService implements NotificationService {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(message, "message");
         player.sendMessage(messages.render(message, player));
-        playSound(player, sound);
+        scheduleSound(player, sound);
     }
 
     @Override
@@ -71,7 +71,7 @@ public class InMemoryNotificationService implements NotificationService {
         Component renderedTitle = messages.render(title, player);
         Component renderedSubtitle = messages.render(subtitle, player);
         player.showTitle(Title.title(renderedTitle, renderedSubtitle, times));
-        playSound(player, sound);
+        scheduleSound(player, sound);
     }
 
     @Override
@@ -128,6 +128,12 @@ public class InMemoryNotificationService implements NotificationService {
             handle.cancel();
         } else {
             bar.progress((float) ((double) remaining / steps));
+        }
+    }
+
+    private void scheduleSound(Player player, @Nullable Sound sound) {
+        if (sound != null) {
+            scheduler.entity(player).run(() -> playSound(player, sound));
         }
     }
 

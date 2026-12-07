@@ -52,6 +52,7 @@ class TextEngineReadOnlyDataFolderTest {
             assumeFalse(Files.isWritable(overrides), "this user can write despite the read-only permissions");
             var prepared = engine.prepare("sample", "Sample", source.toUri().toURL(), overrides, Locale.ENGLISH);
             engine.publish(prepared, this);
+            engine.writeModuleReferences("sample", this);
 
             var result = engine.messagesFor("sample").render(MessageKey.of("sample", "greeting"), Locale.ENGLISH);
             assertThat(PlainTextComponentSerializer.plainText().serialize(result)).isEqualTo("Hello");

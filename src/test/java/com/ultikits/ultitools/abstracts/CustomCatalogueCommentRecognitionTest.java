@@ -65,6 +65,7 @@ class CustomCatalogueCommentRecognitionTest {
         plugin = fixture.construct();
         plugin.publishMessageCatalogue();
         configManager.register(plugin, new RecognitionConfig(CONFIG_PATH));
+        plugin.writeMessageReferences();
     }
 
     private void reload(String code) throws IOException {

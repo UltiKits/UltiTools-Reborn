@@ -1053,9 +1053,11 @@ _暂无条目。_
 
 ### Error reports, notifications and message references
 
-_No entries yet._
+- A full error-report batch no longer consumes the first report outside its drain window. Pending reports remain eligible for later batches.
+- Chat, title and subtitle notification sounds play on the player's next tick in the player's entity context. Text delivery is unchanged; a sound is skipped if the player leaves first.
+- Modules write `messages/reference/` only after successful activation. Refused modules neither create the reference directory nor change existing copies. The timing for external plugins is unchanged.
 
-_暂无条目。_
+中文补充：错误上报取满一批时不再丢掉下一条。聊天、标题和副标题通知的声音在玩家的下一个 tick 播放，玩家提前退出则跳过；文字发送不变。模块成功启用后才写入 `messages/reference/`，拒载时不创建目录，也不改动已有参考副本；外部插件的行为不变。
 
 ### Player-link event handlers
 

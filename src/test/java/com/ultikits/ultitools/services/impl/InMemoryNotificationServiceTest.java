@@ -96,7 +96,7 @@ class InMemoryNotificationServiceTest {
     }
 
     @Test
-    void message_rendersInPlayersLocale_andPlaysSoundOnlyWhenGiven() {
+    void message_rendersInPlayersLocale_andDefersSoundToEntityContext() {
         service.sendMessageNotification(player, hello);
         ArgumentCaptor<Component> sent = ArgumentCaptor.forClass(Component.class);
         verify(player).sendMessage(sent.capture());
@@ -104,7 +104,9 @@ class InMemoryNotificationServiceTest {
         verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
 
         Sound sound = sound();
-        service.sendMessageNotification(player, hello, sound);
+        CompletableFuture.runAsync(() -> service.sendMessageNotification(player, hello, sound)).join();
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
+        engine.advanceTicks(1);
         verify(player).playSound(sound, Sound.Emitter.self());
         assertThat(engine.warnings()).isEmpty();
     }
@@ -162,15 +164,30 @@ class InMemoryNotificationServiceTest {
     }
 
     @Test
-    void titleAndSubtitleSoundOverloadsPlayTheSuppliedSound() {
+    void titleAndSubtitleSoundOverloadsDeferSoundToEntityContext() {
         Sound sound = sound();
-        service.sendTitleNotification(player, hello, hello, sound);
-        service.sendSubTitleNotification(player, hello, sound);
+        CompletableFuture.runAsync(() -> {
+            service.sendTitleNotification(player, hello, hello, sound);
+            service.sendSubTitleNotification(player, hello, sound);
+        }).join();
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
+        engine.advanceTicks(1);
         verify(player, times(2)).playSound(sound, Sound.Emitter.self());
         ArgumentCaptor<Title> sent = ArgumentCaptor.forClass(Title.class);
         verify(player, times(2)).showTitle(sent.capture());
         assertThat(sent.getAllValues()).allSatisfy(title ->
                 assertThat(title.times()).isEqualTo(NotificationService.DEFAULT_TITLE_TIMES));
+    }
+
+    @Test
+    void queuedChatAndTitleSoundsAreDroppedWhenThePlayerRetires() {
+        Sound sound = sound();
+        service.sendMessageNotification(player, hello, sound);
+        service.sendTitleNotification(player, hello, hello, sound);
+        engine.retire(player);
+        engine.advanceTicks(1);
+
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
     }
 
     @Test

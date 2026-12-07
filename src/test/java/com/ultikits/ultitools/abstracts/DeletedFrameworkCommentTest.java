@@ -33,8 +33,8 @@ import com.ultikits.ultitools.manager.ConfigManager;
  * whole setting brings it back with its default value and its comment, at the end of the file. A comment line the
  * framework cannot identify as its own - even a bare {@code #} - is kept and nothing is written above it.
  * <p>
- * Each start is a real one: the module's own constructor from a real jar, {@code publishMessageCatalogue()}, then a
- * config registration through {@link ConfigManager}. A reload calls {@link UltiToolsPlugin#reloadWithReport()},
+ * Each start constructs the module from a real jar, publishes its catalogue, registers its config through
+ * {@link ConfigManager} and writes the references. A reload calls {@link UltiToolsPlugin#reloadWithReport()},
  * with the server language already applied as by a full reload and the operator's deletion made while the server runs.
  */
 @DisplayName("17-77 characterisation: an operator deletes a framework-written comment line")
@@ -89,6 +89,7 @@ class DeletedFrameworkCommentTest {
         plugin = fixture.construct();
         plugin.publishMessageCatalogue();
         configManager.register(plugin, new DeletedConfig(CONFIG_PATH));
+        plugin.writeMessageReferences();
     }
 
     /** The full reload has applied the fallback; drive the real module reload entry point. */

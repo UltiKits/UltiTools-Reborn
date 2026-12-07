@@ -9,6 +9,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.command.CommandSender;
@@ -350,20 +352,22 @@ class ErrorReportCollectorTest {
         }
 
         @Test
-        @DisplayName("remaining errors stay in queue for next drain")
-        void remainingStayInQueue() {
+        @DisplayName("a full drain leaves every remaining report in the queue")
+        void fullDrainPreservesEveryReport() {
             setField(collector, "maxErrorsPerBatch", 2);
 
-            for (int i = 0; i < 5; i++) {
-                collector.reportError(createExceptionAtLine("error" + i, i), "Module",
+            for (int index = 0; index < 5; index++) {
+                collector.reportError(createExceptionAtLine("error" + index, index), "Module",
                         TriggerContext.uncaught("test"));
             }
 
-            JsonArray first = collector.drainErrors(100);
-            assertThat(first.size()).isEqualTo(2);
-
-            JsonArray second = collector.drainErrors(100);
-            assertThat(second.size()).isGreaterThan(0);
+            List<String> messages = new ArrayList<>();
+            for (int batch = 0; batch < 3; batch++) {
+                JsonArray errors = collector.drainErrors(100);
+                assertThat(errors.size()).isLessThanOrEqualTo(2);
+                errors.forEach(error -> messages.add(error.getAsJsonObject().get("message").getAsString()));
+            }
+            assertThat(messages).containsExactlyInAnyOrder("error0", "error1", "error2", "error3", "error4");
         }
 
         @Test

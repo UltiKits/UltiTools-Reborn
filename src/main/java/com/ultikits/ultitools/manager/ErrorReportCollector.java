@@ -266,7 +266,7 @@ public class ErrorReportCollector {
         int limit = Math.min(max, maxErrorsPerBatch);
         List<ErrorReport> drained = new ArrayList<>();
         ErrorReport report;
-        while ((report = errorQueue.poll()) != null && drained.size() < limit * 2) {
+        while (drained.size() < limit * 2 && (report = errorQueue.poll()) != null) {
             drained.add(report);
         }
 
