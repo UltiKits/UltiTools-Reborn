@@ -433,18 +433,20 @@ jobs:
         run_maven -f testkit/pom.xml \
           failsafe:integration-test@bukkit-external-plugin failsafe:verify@bukkit-external-plugin \
           failsafe:integration-test@paper-external-plugin failsafe:verify@paper-external-plugin \
-          failsafe:integration-test@also-install-plugin failsafe:verify@also-install-plugin
+          failsafe:integration-test@also-install-plugin failsafe:verify@also-install-plugin \
+          failsafe:integration-test@also-install-module failsafe:verify@also-install-module
 
     - name: Check the real-server test passed and print startup/shutdown milliseconds
       run: python3 -I .github/scripts/check_demo_server.py ran
 
-    - name: Check external plugin tests ran
+    - name: Check test kit server tests ran
       run: |
         package=com.ultikits.ultitools.testkit.server
         python3 -I .github/scripts/check_testkit_integration_tests.py \
           --require-executed bukkit "$package.ExternalPluginServerIT" \
           --require-executed paper "$package.ExternalPluginServerIT" \
-          --require-executed also-install-plugin "$package.AdditionalPluginServerIT"
+          --require-executed also-install-plugin "$package.AdditionalPluginServerIT" \
+          --require-executed also-install-module "$package.ModuleAServerIT"
 
     - name: Check installed JARs after demo verification
       run: bash .github/scripts/check-demo-jars.sh
@@ -487,7 +489,7 @@ jobs:
     - name: Resolve release probe dependencies
       # Run flatten online to populate its runtime realm, then resolve the offline Central probe dependencies.
       if: steps.changes.outputs.tooling == 'true'
-      run: mvn -B -ntp process-resources dependency:resolve-plugins
+      run: mvn -B -ntp -Pcentral-publishing process-resources dependency:resolve-plugins
 
     - name: Install pinned build-tooling Python dependencies
       if: steps.changes.outputs.tooling == 'true'

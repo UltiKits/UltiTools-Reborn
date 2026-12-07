@@ -43,11 +43,13 @@ public final class FrameworkMessages {
     }
 
     /**
-     * Renders plain text in the server's fallback language without logging or throwing on unavailability.
-     * The renderer may log once for a missing key or an invalid argument format.
-     * @param key the framework message key
+     * Renders plain text in the server's fallback language. This helper does not log directly,
+     * but the renderer may log once for a missing key or an invalid argument format.
+     * @param key the non-null framework message key
      * @param args named message arguments
-     * @return rendered text, or the key string when framework services or rendering are unavailable
+     * @return rendered text, or just the namespaced key, without any argument values, if service lookup
+     *         or rendering throws a {@link RuntimeException}; {@link Error}s are not caught
+     * @throws NullPointerException if {@code key} is null
      */
     public static String plain(MessageKey key, Arg... args) {
         try {

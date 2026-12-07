@@ -255,14 +255,14 @@ class BuildVerificationConfigurationTest {
     @Test
     void centralPublishesTheRetainedFilesWithoutABuild() throws IOException {
         assertThat(calls(workflowRuns("publish-packages.yml", "publish-central")))
-                .containsExactly("-B -v | sed -n 's/^Maven home: //p')\"", "-B -f \"$PROJECT_POM\" \\");
+                .containsExactly("-B -v | sed -n 's/^Maven home: //p')\"", "-B -f \"$PROJECT_POM\" \"${PROFILE_ARGS[@]}\" \\");
     }
 
     @Test
     void releaseHelperVerifiesWithTests() throws IOException {
         assertThat(calls(read(Paths.get(".github/scripts/release.sh"))))
-                .hasSize(4)
-                .anySatisfy(call -> assertThat(call).isEqualTo("-B clean verify"))
+                .hasSize(5)
+                .anySatisfy(call -> assertThat(call).isEqualTo("-B -Pcentral-publishing clean verify"))
                 .anySatisfy(call -> assertThat(call).startsWith(
                         "-B org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file"))
                 .anySatisfy(call -> assertThat(call).startsWith("-B -f testkit/pom.xml ")
@@ -276,7 +276,7 @@ class BuildVerificationConfigurationTest {
         assertThat(snapshot).containsExactly(
                 "-B -q help:evaluate -Dexpression=project.version -DforceStdout)\"",
                 "-B -q help:evaluate -Dexpression=project.version -DforceStdout)\"",
-                "-B deploy -DskipTests",
+                "-B -Pcentral-publishing deploy -DskipTests",
                 "-B -f testkit/pom.xml -q help:evaluate -Dexpression=project.version -DforceStdout)\"",
                 "-B -f testkit/pom.xml deploy -DskipTests");
         assertThat(calls(workflowRuns("maven-ci.yml", "testkit")))
@@ -286,7 +286,16 @@ class BuildVerificationConfigurationTest {
                         "-B test -Dgroups=isolated -DexcludedGroups=",
                         "-B jacoco:check@check");
         assertThat(calls(workflowRuns("maven-ci.yml", "release-tooling")))
-                .containsExactly("-B -ntp process-resources dependency:resolve-plugins");
+                .containsExactly("-B -ntp -Pcentral-publishing process-resources dependency:resolve-plugins");
+    }
+
+    @Test
+    void jacocoDoesNotExcludeNestedClassesOrUseTheDeadEntityPattern() throws Exception {
+        String patterns = "/project/build/plugins/plugin[artifactId='jacoco-maven-plugin']//excludes/exclude";
+        assertThat(value(pom(), "count(" + patterns
+                + "[. = '**/*$$*' or . = '**/*$*' or . = '**/entity/*Entity.class'])"))
+                .as("JaCoCo exclusions that drop nested classes or match no entity classes")
+                .isEqualTo("0");
     }
 
     @Test

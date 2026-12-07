@@ -70,7 +70,10 @@ public @interface ExceptionCatch {
     String handler() default "";
 
     /**
-     * A default value expression to return when an exception is caught.
+     * A fallback return value expression used only when no custom handler runs.
+     * A resolved {@link com.ultikits.ultitools.aop.ExceptionHandler} takes precedence:
+     * its return value (including {@code null}) or thrown exception goes to the caller.
+     * If no handler is named or the named handler cannot be resolved, the advice uses this expression.
      * <p>
      * Supports simple expressions:
      * <ul>
@@ -80,8 +83,8 @@ public @interface ExceptionCatch {
      *   <li>"empty" - returns empty collection/array/string</li>
      * </ul>
      * <p>
-     * If not specified, the method's return type default value is used
-     * (null for objects, 0 for numbers, false for boolean).
+     * If no handler runs and the expression is empty, the method's return type default value is used
+     * (null for references, zero for numeric primitives, false for boolean and NUL for char).
      *
      * @return the default value expression
      */

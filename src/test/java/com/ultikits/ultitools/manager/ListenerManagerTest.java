@@ -480,8 +480,9 @@ class ListenerManagerTest {
             Field mapField = ListenerManager.class.getDeclaredField("externalListenerMap");
             mapField.setAccessible(true);
             @SuppressWarnings("unchecked")
-            Map<String, List<Listener>> map = (Map<String, List<Listener>>) mapField.get(listenerManager);
-            assertThat(map.get("ExternalPlugin"))
+            Map<ExternalPluginAdapter, List<Listener>> map =
+                    (Map<ExternalPluginAdapter, List<Listener>>) mapField.get(listenerManager);
+            assertThat(map.get(adapter))
                     .as("the external tracking list must hold the instance once, so unload releases it once")
                     .containsExactly(listener);
         }

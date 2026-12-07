@@ -20,6 +20,9 @@ import com.ultikits.ultitools.UltiTools;
  * <p>
  * Forwarding is skipped, silently, when the plugin instance or its logger is not available (a unit
  * test, or a call before the plugin is enabled): a diagnostic must never break the work it reports on.
+ * The caller sets the bridge's forwarding threshold separately from the source logger's threshold.
+ * Module scanning uses {@link Level#ALL} so the bridge forwards every record admitted by the
+ * diagnostics logger without narrowing its output.
  *
  * @since 6.3.0
  */

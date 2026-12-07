@@ -91,7 +91,7 @@ jobs:
             echo "::error::project.version [${VERSION}] is not a -SNAPSHOT version -- refusing to publish. This workflow only ever publishes snapshots; releases require an explicit maintainer instruction."
             exit 1
           fi
-          mvn -B deploy -DskipTests
+          mvn -B -Pcentral-publishing deploy -DskipTests
 
       - name: Deploy test kit snapshot to Central
         # The framework deploy also installs the matching API into the runner's local Maven repository.

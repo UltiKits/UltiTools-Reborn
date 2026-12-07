@@ -327,15 +327,13 @@ def parse_release_xml(data):
     return parser.close()
 
 
-# The published POM keeps exactly the shape of the UltiTools-API 6.2.5 POM on Maven Central
-# (https://repo1.maven.org/maven2/com/ultikits/UltiTools-API/6.2.5/UltiTools-API-6.2.5.pom), the output of the
-# build's flatten-maven-plugin: these top-level elements, and a build that only declares the Central publisher
-# as a build extension. Anything else (dependencies, repositories, profiles, properties, ...) is refused.
-# Only the top-level element set and <build> are checked: content nested in licenses, developers or scm is
-# not compared with the 6.2.5 POM. Those blocks come unchanged from pom.xml through the flatten plugin.
+# Flattened publication POMs contain only these top-level elements. Older retained POMs, like the
+# UltiTools-API 6.2.5 POM on Central, can also have a build that only declares the Central extension.
+# Neither shape permits dependencies, repositories, profiles, properties, or other build configuration.
 PUBLICATION_POM_ELEMENTS = ("modelVersion", "groupId", "artifactId", "version", "name", "description", "url",
-                            "licenses", "developers", "scm", "build")
+                            "licenses", "developers", "scm")
 PUBLICATION_BUILD_PLUGIN = ("org.sonatype.central", "central-publishing-maven-plugin")
+PUBLICATION_BUILD_PROFILE = "central-publishing"
 PUBLICATION_PLUGIN_ELEMENTS = ("groupId", "artifactId", "version", "extensions")
 
 
@@ -358,13 +356,15 @@ def check_publication_build(build, problems):
 
 
 def check_publication_shape(root, problems):
-    """The retained publication POM must have exactly the top-level elements of the 6.2.5 published POM."""
+    """Require the flattened shape, or the same shape with the legacy publisher extension."""
     names = [local_name(child) for child in root]
-    if sorted(names) != sorted(PUBLICATION_POM_ELEMENTS):
-        problems.add("pom_publication_section", "the publication POM has %s; the 6.2.5 published shape is "
-                     "exactly %s" % (", ".join(sorted(names)), ", ".join(sorted(PUBLICATION_POM_ELEMENTS))))
+    builds = [child for child in root if local_name(child) == "build"]
+    if len(builds) > 1 or sorted(name for name in names if name != "build") != sorted(PUBLICATION_POM_ELEMENTS):
+        problems.add("pom_publication_section", "the publication POM has %s; expected exactly %s, with at most "
+                     "one legacy build section" % (", ".join(sorted(names)), ", ".join(sorted(PUBLICATION_POM_ELEMENTS))))
         return
-    check_publication_build([child for child in root if local_name(child) == "build"][0], problems)
+    if builds:
+        check_publication_build(builds[0], problems)
 
 
 def child_text(element, name):
@@ -1744,7 +1744,11 @@ def publication_project_model(checkout, manifest, problems):
         problems.add("pom_unreadable", exc)
         return None
     ns = {"m": "http://maven.apache.org/POM/4.0.0"}
-    plugins = root.findall("m:build/m:plugins/m:plugin", ns)
+    plugin_path = "m:build/m:plugins/m:plugin"
+    plugins = root.findall(plugin_path, ns)
+    for profile in root.findall("m:profiles/m:profile", ns):
+        if profile.findtext("m:id", namespaces=ns) == PUBLICATION_BUILD_PROFILE:
+            plugins.extend(profile.findall(plugin_path, ns))
     versions = [entry.findtext("m:version", namespaces=ns) for entry in plugins
                 if (entry.findtext("m:groupId", namespaces=ns), entry.findtext("m:artifactId", namespaces=ns))
                 == PUBLICATION_BUILD_PLUGIN]

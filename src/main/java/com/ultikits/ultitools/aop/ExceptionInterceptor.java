@@ -161,10 +161,9 @@ public class ExceptionInterceptor implements MethodInterceptor {
      * by {@link AopAdvisor#findClassLevelAnnotation(Method, Class)}, which anchors on the declaring
      * class and never consults the target. Attribution wants the opposite: for an inherited method
      * the declaring class is often a framework base, which tells an operator nothing about which
-     * concrete bean failed and makes ErrorReportCollector's fingerprint dedup collapse two
-     * different beans into one report. The declaring class remains the fallback for a null target -
-     * that branch is not proxy identity and is out of scope for this method's unwrap. See issue
-     * #309.
+     * concrete bean failed or which module owns it. Deduplication uses the exception fingerprint
+     * and module identifier, not the bean class. If the target is null, the declaring class remains
+     * the fallback; there is no proxy to unwrap. See issue #309.
      * <p>
      * Unwrapping itself delegates to {@link ProxyFactory#unwrap(Class)}: a proxy of a proxy already
      * names the original target, so no hierarchy walk is needed here either.
@@ -189,9 +188,8 @@ public class ExceptionInterceptor implements MethodInterceptor {
 
         Method method = invocation.getMethod();
         // The bean, not the declaring class. For an inherited method the declaring class is a
-        // superclass - often a framework base - which tells an operator nothing about which of the
-        // several concrete beans failed, and makes two different beans that inherit one method
-        // collapse into a single deduplicated error report.
+        // superclass - often a framework base - which does not identify the concrete bean or its
+        // owning module. Beans in the same module can still share a deduplicated report.
         Class<?> beanClass = beanClassOf(invocation, method);
         String beanName = beanClass.getSimpleName();
 

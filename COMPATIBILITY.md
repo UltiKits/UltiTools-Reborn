@@ -1039,9 +1039,26 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### External plugin connections
 
-_No entries yet._
+- `UltiToolsAPI.disconnect(this)` now throws `IllegalStateException` off the server thread,
+  before releasing any resources. Call it from `onDisable`, or schedule it with
+  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` while the plugin
+  is enabled. Do not wait for that scheduled disconnect from an async command being drained.
+- The connection remains visible to `isConnected` until teardown finishes; `connect` ignores
+  a name that is still connected or being torn down. Reconnect only after `disconnect` returns.
+  Commands, Bukkit listeners and data-folder claims are released by connection. EventBus
+  teardown releases the connection's handlers and any handlers filed only under its plugin name,
+  including subscriptions made before `connect` or during teardown. It does not release handlers
+  belonging to a replacement connection. Panel responders are still released by name, before
+  reconnection can proceed.
 
-_暂无条目。_
+- 不在服务器线程调用 `UltiToolsAPI.disconnect(this)` 会先抛出 `IllegalStateException`，不释放任何资源。
+  请在 `onDisable` 调用，或在插件仍启用时用
+  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` 调度；
+  不要在等待退出的异步命令里同步等待这次断开。
+- 在拆除完成前，`isConnected` 仍返回真，`connect` 忽略已连接或正在拆除的同名插件。
+  请等 `disconnect` 返回后再重连。命令、Bukkit 监听器和数据目录占用按连接释放。EventBus 会释放
+  该连接的处理器，以及仅按该插件名登记的处理器，包括在 `connect` 前或拆除期间登记的订阅。
+  新连接的处理器不会被旧连接释放。面板响应器仍按名释放，在重连前完成。
 
 ### Configuration
 
@@ -1122,9 +1139,21 @@ _暂无条目。_
 
 ### Documentation-only notes
 
-_No entries yet._
+- **AOP proxy naming (modules and connected external plugins).** Leave the JVM property
+  `net.bytebuddy.naming` unset so Byte Buddy uses its default random suffixes. With `fixed` or
+  `caller`, a second proxy class for the same target can reuse the first name and fail with
+  `LinkageError`.
+- **Module catalogue reloads.** `/ul reload` and `/ul reload <module>` re-read the bundled catalogue
+  from the module JAR on disk as well as the overrides. If the running module's JAR has been
+  replaced or removed, the reload can read another version's bundled messages or find none.
+  Stop the server before replacing or removing a module JAR.
 
-_暂无条目。_
+- **AOP 代理命名（模块和已连接的外部插件）。** 不要设置 JVM 属性 `net.bytebuddy.naming`，
+  让 Byte Buddy 使用默认的随机后缀。设为 `fixed` 或 `caller` 时，同一目标的第二个代理类可能
+  重用第一个类名并触发 `LinkageError`。
+- **模块消息目录重载。** `/ul reload` 和 `/ul reload <模块>` 除了读覆盖文件，也会从磁盘上的模块 JAR
+  重读随包消息。运行中的模块 JAR 若被替换或删除，重载可能读到另一版本的随包消息，或读不到任何随包消息。
+  请先停服，再替换或删除模块 JAR。
 
 ### Tests and CI
 
@@ -1207,7 +1236,7 @@ Held player-link expiry notices use the handler registered at delivery time, not
   settings from field defaults; it does not copy bundled YAML. Call `saveResource` before
   `connect` if the plugin requires a bundled template. If a configuration entity fails validation,
   its initialization batch does not write any files. Disconnect reports unsaved changes and does not save them.
-  Call `UltiToolsAPI.disconnect(this)` on the server thread; off-thread disconnect does not release configuration entities.
+  Call `UltiToolsAPI.disconnect(this)` on the server thread. See [External plugin connections](#external-plugin-connections) for the 7.3 thread check.
 - `@ConditionalOnConfig` on external plugin components no longer registers by default. It reads
   the named file relative to the plugin's data folder at connect, using the same rules as a module.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
@@ -1567,6 +1596,10 @@ successfully with an empty module set.
 - **A stop during world loading can undo a pending update.** Updates are applied before worlds load,
   but confirmed only after modules finish loading during enable. A stop or crash in that interval leaves
   the update unconfirmed; the next start restores the previous JAR. Let startup finish before stopping.
+- **A later refusal does not prevent the early hook from running.** For example, a module checked
+  for a missing hard dependency during enable may already have run its early hook before worlds
+  loaded. Its accepted enchantment, tag, or data-pack contributions can remain for that start,
+  even though the module is not enabled.
 - **A failed module hook is not a separate class sandbox.** Its module is not enabled, but its JAR remains
   on the shared module class path. Other modules that use its classes can still be affected, especially
   by a failed static initializer. Do not initialize shared libraries that need Bukkit during bootstrap.
@@ -1574,6 +1607,9 @@ successfully with an empty module set.
   during enable; undeclared plugins are not guaranteed to be visible. A dependency's own loader may expose
   its transitive dependencies (for example through Vault). Such incidental visibility is not a supported
   dependency declaration and must not be relied on.
+
+中文补充：模块可能已在世界加载前执行早期钩子，之后却在启用阶段被拒绝（例如缺少硬依赖）。
+即使模块未启用，框架已接受的附魔、标签或数据包贡献在本次启动中仍可能保留。
 
 ## Module bootstrap content channels (as of 7.0.0)
 
@@ -2107,14 +2143,15 @@ value (`{}`, `~`, `null`, `!!null`) is refused as `the section <key> (line N) is
 framework does not change; to have keys added below it, delete that value so the line ends after the colon, or add the keys
 by hand` ([#610](https://github.com/UltiKits/UltiTools-Reborn/issues/610) item 2). A section left with no value at all (`messages:`) is not refused: the keys
 are put back below it ([#620](https://github.com/UltiKits/UltiTools-Reborn/issues/620), "The write contract"). Measured
-layouts that refuse (each pinned by a test, `OperatorFileWriterLayoutRefusalListTest`):
+layouts that refuse (pinned by `OperatorFileWriterLayoutRefusalListTest` unless noted):
 
 - a line holding only spaces, and a file holding only spaces;
 - a trailing space after a value or after a section key (`interval: 300 `);
 - an inline comment aligned with several spaces (`enabled: true    # note`; one space before `#` is kept);
 - more than one space after a colon (`key:  value`), and spaces inside flow brackets (`worlds: [ world ]`);
 - a document start marker `---` or end marker `...`;
-- changing or removing a block scalar value (`|`, `|-` or `>`) when its trailing separator lines would be lost.
+- changing or removing a block scalar value (`|`, `|-` or `>`) when its trailing separator lines would be lost
+  (pinned by `OperatorFileWriterTest#blockScalarSeparatorLinesAreNeverRemoved`).
   An unchanged block scalar followed by empty lines does not prevent inserting a missing default key
   ([#883](https://github.com/UltiKits/UltiTools-Reborn/issues/883)); its original spelling and separators are retained.
   Every other unowned byte must still be preserved, or the existing WARN refuses the write;
@@ -2929,10 +2966,13 @@ leave the file unchanged. Add the missing key by hand when a write is refused.
 - Command and `@ExceptionCatch` failures identify the loaded module by the concrete executor or
   bean class's JAR, including proxied beans and modules sharing a package and class loader. Missing,
   ambiguous or unmatched JAR sources remain unattributed (`moduleName: null`); packages and descriptions
-  are never used to guess ownership. Existing `ErrorReportCollector#reportError` remains available;
-  `reportErrorFromClass(Throwable, Class<?>, TriggerContext)` entry point resolves ownership.
+  are never used to guess ownership. Removing or moving a module JAR while the server is running can
+  lose that attribution. Stop the server before changing module JARs.
 - A missing or invalid module `identify-string` falls back to a valid, trimmed, lower-case `plugin.yml`
-  name for error reports. A valid identify-string still wins.
+  name. This fallback applies both to error reports and to the module identifier used to declare panel
+  responders. A valid `identify-string` still wins; this rule is for modules, not connected external plugins.
+- Error reports are grouped by exception fingerprint and module identifier, not by individual beans.
+  Unattributed reports with the same fingerprint share one group.
 - Error text uses the gateway's UTF-16 length limits without splitting surrogate pairs. Log timestamps
   are clamped to the protocol range (0 through 8,640,000,000,000,000 milliseconds), so one invalid timestamp
   cannot invalidate the whole batch. Log messages remain bounded in memory and by negotiated UTF-8 byte limits.
@@ -4879,68 +4919,3 @@ If you disagree with this policy, or your module or external plugin is affected 
 [stored item](#item-descriptions-and-storage-as-of-700), [notification](#notification-service-migration),
 [data store](#removed-data-store-overloads-as-of-650), and [security](#class-name-filter-audit-and-no-op-securitypolicy-methods-removed-as-of-700) migrations), please open a
 [GitHub issue](https://github.com/UltiKits/UltiTools-Reborn/issues).
-
-## Historical excerpt retained for documentation regression tests
-
-`src/test/java/com/ultikits/ultitools/devdocs/UltiCloudDocSnippetsTest.java` reads the heading and table below
-verbatim. This historical excerpt does not describe 7.0 behavior. Do not edit or rename the heading or table.
-
-## UltiCloud protocol 2.1.0 (as of 6.3.1)
-
-| Member | Code | 6.3.1 behaviour | Replacement | Removed in |
-|---|---|---|---|---|
-| `com.ultikits.ultitools.entities.ApiResponse` | U | plain data type, behaviour unchanged; it parsed the v1 Worker envelope `{code, msg, data}` | There is no replacement: this parsed the protocol v1 Worker envelope `{code, msg, data}`, which UltiCloud no longer serves. The protocol 2.1.0 catalogue answers `{data: ...}` and the framework parses it itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.entities.TokenEntity` | U | plain JWT value type; 6.3.1 never issues one | Use CloudAuthManager.login(DeviceLoginListener) for server linking; removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.entities.vo.ServerEntityVO` | U | plain value type; its only user was the v1 `registerServer` | There is no replacement: `/ulticloud login` links a protocol 2.1.0 server. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.CommandExecutionManager#executeCommand(com.google.gson.JsonObject)` | S | still runs the command it is given, blocklist included; its reply goes only to a v1 client, which never connects | Use execute(String, String, Executor, CommandResultSink), which the protocol 2.1.0 session calls for a panel command; this v1 handler replies only over the client handed to setWebSocketClient. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.CommandExecutionManager#setWebSocketClient(com.ultikits.ultitools.websocket.UltiPanelWebSocketClient)` | E | stores the client and writes one INFO line per run; the framework never calls it, and the client it stores never connects | There is no replacement: the framework never calls it, and its own UltiCloud session (protocol 2.1.0) carries the panel requests. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.CommandExecutionManager$CommandResult` | U | unused value class | There is no replacement: the protocol 2.1.0 command path reports through CommandResultSink. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.FileOperationManager#handleFileOperation(com.google.gson.JsonObject)` | S | still carries out the request it is given; its reply goes only to a v1 client, which never connects | There is no replacement for modules: the framework's own UltiCloud session (protocol 2.1.0) answers the panel's file requests; this v1 handler replies only over the client handed to setWebSocketClient. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.FileOperationManager#setWebSocketClient(com.ultikits.ultitools.websocket.UltiPanelWebSocketClient)` | E | stores the client and writes one INFO line per run; the framework never calls it, and the client it stores never connects | There is no replacement: the framework never calls it, and its own UltiCloud session (protocol 2.1.0) carries the panel requests. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#getLogTransmitter()` | S | returns the transmitter `initialize(client)` created, otherwise `null` | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#handleLogStreamMessage(com.google.gson.JsonObject)` | S | logs an INFO line; its replies are dropped without a log line | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#initialize(com.ultikits.ultitools.websocket.UltiPanelWebSocketClient)` | E | stores the client and writes one INFO line per run; the framework never calls it, and the client it stores never connects | There is no replacement: the framework never calls it, and its own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#onPlayerJoin(org.bukkit.event.player.PlayerJoinEvent)` | S | listener method; does nothing without a v1 transmitter | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#onPlayerQuit(org.bukkit.event.player.PlayerQuitEvent)` | S | listener method; does nothing without a v1 transmitter | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#onServerLoad(org.bukkit.event.server.ServerLoadEvent)` | S | listener method; does nothing without a v1 transmitter | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#sendCustomLog(java.lang.String,java.lang.String,java.lang.String)` | S | does nothing and logs nothing without a v1 transmitter, the only 6.3.1 state | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#sendPlayerEventLog(java.lang.String,java.lang.String,java.lang.String)` | S | does nothing and logs nothing without a v1 transmitter, the only 6.3.1 state | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.LogStreamManager#sendPluginActionLog(java.lang.String,java.lang.String)` | S | does nothing and logs nothing without a v1 transmitter, the only 6.3.1 state | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) streams the console itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.PlayerEventManager#initialize(com.ultikits.ultitools.websocket.UltiPanelWebSocketClient)` | E | stores the client and writes one INFO line per run; the framework never calls it, and the client it stores never connects | There is no replacement: the framework never calls it, and its own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.PlayerEventManager#onPlayerChangedWorld(org.bukkit.event.player.PlayerChangedWorldEvent)` | S | listener method, registered only by `initialize(client)` | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.PlayerEventManager#onPlayerChat(org.bukkit.event.player.PlayerChatEvent)` | S | listener method, registered only by `initialize(client)` | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.PlayerEventManager#onPlayerCommandPreprocess(org.bukkit.event.player.PlayerCommandPreprocessEvent)` | S | listener method, registered only by `initialize(client)` | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.PlayerEventManager#onPlayerDeath(org.bukkit.event.entity.PlayerDeathEvent)` | S | listener method, registered only by `initialize(client)` | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.PlayerEventManager#onPlayerJoin(org.bukkit.event.player.PlayerJoinEvent)` | S | listener method, registered only by `initialize(client)` | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.PlayerEventManager#onPlayerKick(org.bukkit.event.player.PlayerKickEvent)` | S | listener method, registered only by `initialize(client)` | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.PlayerEventManager#onPlayerQuit(org.bukkit.event.player.PlayerQuitEvent)` | S | listener method, registered only by `initialize(client)` | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#isMonitoring()` | S | reports whether such a monitor runs | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) sends the server's status and telemetry itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#sendMetricsData()` | S | sends only over a v1 client; without one it logs a WARNING and sends nothing | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) sends the server's status and telemetry itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#sendMetricsDataWithRequestId(java.lang.String)` | S | sends only over a v1 client; without one it logs a WARNING and sends nothing | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) sends the server's status and telemetry itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#sendPlayerEvent(java.lang.String,org.bukkit.entity.Player,com.google.gson.JsonObject)` | S | sends only over a v1 client; without one it logs a WARNING and sends nothing | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) reports player events itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#sendServerStatus()` | S | sends only over a v1 client; without one it logs a WARNING and sends nothing | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) sends the server's status and telemetry itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#sendServerStatusWithRequestId(java.lang.String)` | S | sends only over a v1 client; without one it logs a WARNING and sends nothing | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) sends the server's status and telemetry itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#setWebSocketClient(com.ultikits.ultitools.websocket.UltiPanelWebSocketClient)` | E | stores the client and writes one INFO line per run; the framework never calls it, and the client it stores never connects | There is no replacement: the framework never calls it, and its own UltiCloud session (protocol 2.1.0) carries the panel requests. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#startMonitoring()` | S | without a client it still starts its executor and two main-thread sampling tasks and logs an INFO line, but delivers nothing | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) sends the server's status and telemetry itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerMonitorManager#stopMonitoring()` | S | stops a monitor a caller started; the framework calls it in its teardown | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) sends the server's status and telemetry itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerPropertiesManager#handleServerProperties(com.google.gson.JsonObject)` | S | still carries out the request it is given; its reply goes only to a v1 client, which never connects | Use readVersioned(int) and updateWithBaseVersion(String, Map), which the protocol 2.1.0 session calls; this v1 handler replies only over the client handed to setWebSocketClient. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.ServerPropertiesManager#setWebSocketClient(com.ultikits.ultitools.websocket.UltiPanelWebSocketClient)` | E | stores the client and writes one INFO line per run; the framework never calls it, and the client it stores never connects | There is no replacement: the framework never calls it, and its own UltiCloud session (protocol 2.1.0) carries the panel requests. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.manager.UltiPanelLogTransmitter#UltiPanelLogTransmitter(com.ultikits.ultitools.websocket.UltiPanelWebSocketClient,java.lang.String)` | E | stores the client and writes one INFO line per run; the framework never calls it, and the client it stores never connects | There is no replacement: the framework never calls it, and its own UltiCloud session (protocol 2.1.0) streams the console through a transmitter it builds itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.CloudAuthManager#login(java.lang.Runnable,java.util.function.Consumer,java.lang.Runnable,java.util.function.Consumer,java.util.function.Consumer)` | F | forwards to `login(DeviceLoginListener)` | Use login(DeviceLoginListener) instead; removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.CloudAuthManager$CloudStatus#getExpirationDate()` | R | returns `null`; a 6.3.1 credential carries no user name or expiry | Use getServerName() or getServerId() for identity instead; removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.CloudAuthManager$CloudStatus#getUserName()` | R | returns `null`; a 6.3.1 credential carries no user name or expiry | Use getServerName() or getServerId() instead; removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.HttpRequestUtils#getServerByUUID(java.lang.String,com.ultikits.ultitools.entities.TokenEntity)` | R | returns `Response(-1, "UltiCloud protocol v1 was removed; no request was sent.")` without a request; one INFO line per member per run | There is no replacement: a protocol 2.1.0 server is linked with `/ulticloud login` and identified by its server credential. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.HttpRequestUtils#registerServer(java.lang.String,java.lang.String,int,java.lang.String,boolean,com.ultikits.ultitools.entities.TokenEntity)` | R | returns `Response(-1, "UltiCloud protocol v1 was removed; no request was sent.")` without a request; one INFO line per member per run | There is no replacement: `/ulticloud login` links a protocol 2.1.0 server through the device authorization. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.HttpRequestUtils#updateServer(java.lang.String,int,java.lang.String,boolean,com.ultikits.ultitools.entities.TokenEntity)` | R | returns `Response(-1, "UltiCloud protocol v1 was removed; no request was sent.")` without a request; one INFO line per member per run | There is no replacement: a protocol 2.1.0 server reports its own state over its connection. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.PluginInitiationUtils#startTokenRefreshScheduler()` | R | does nothing; the 6.3.1 server credential does not expire | No replacement is needed for non-expiring server credentials; removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.SimpleHttpClient` | U | still sends the request it is given; the framework no longer calls it | Use HttpURLConnection or an HTTP client library of your own; the framework no longer needs a general HTTP helper. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.SimpleHttpClient$Response` | U | plain response holder of `SimpleHttpClient`, behaviour unchanged; the framework no longer uses it | There is no replacement, as for SimpleHttpClient. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.UltiCloudRequests` | R | every call returns `PATH_NOT_ALLOWED` without opening a connection; the first call in a run writes one INFO line | Use CloudPlayerLinks to link a player; protocol 2.1.0 has no v1 REST cloud, so every call of this class is refused. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.UltiCloudRequests#get(java.lang.String,java.util.Map)` | R | every call returns `PATH_NOT_ALLOWED` without opening a connection; the first call in a run writes one INFO line | Use CloudPlayerLinks#create to link a player; protocol 2.1.0 has no v1 REST cloud, so this call is always refused. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.UltiCloudRequests#post(java.lang.String,java.lang.String)` | R | every call returns `PATH_NOT_ALLOWED` without opening a connection; the first call in a run writes one INFO line | Use CloudPlayerLinks#create to link a player; protocol 2.1.0 has no v1 REST cloud, so this call is always refused. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.utils.UltiCloudRequests$Outcome` | U | plain enum of `UltiCloudRequests` outcomes; every `UltiCloudRequests` call now answers `PATH_NOT_ALLOWED` | There is no replacement: CloudPlayerLinks reports its own outcomes. Removed in 6.4.0 with UltiCloudRequests. | 6.4.0 |
-| `com.ultikits.ultitools.utils.UltiCloudRequests$Result` | U | plain value type of `UltiCloudRequests` answers; every call now gives one with `PATH_NOT_ALLOWED`, no status code and no body | There is no replacement: CloudPlayerLinks reports its own outcomes. Removed in 6.4.0 with UltiCloudRequests. | 6.4.0 |
-| `com.ultikits.ultitools.websocket.ExponentialBackoffStrategy` | U | delay arithmetic unchanged from 6.3.0; the framework no longer uses it | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) paces its reconnects itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.websocket.ExponentialBackoffStrategy$Builder` | U | delay arithmetic unchanged from 6.3.0; the framework no longer uses it | There is no replacement, as for ExponentialBackoffStrategy. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.websocket.ReconnectStrategy` | U | delay arithmetic unchanged from 6.3.0; the framework no longer uses it | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) paces its reconnects itself. Removed in 6.4.0. | 6.4.0 |
-| `com.ultikits.ultitools.websocket.UltiPanelWebSocketClient` | R | `connect()`, both `connectBlocking` forms, `reconnect()`, `reconnectBlocking()` and `run()` open no socket (the blocking forms return `false`) and write one INFO line per run; `sendMessage` reports the closed socket | There is no replacement: the framework's own UltiCloud session (protocol 2.1.0) carries every panel request, and modules answer panel requests through PanelResponderRegistry. Removed in 6.4.0. | 6.4.0 |
