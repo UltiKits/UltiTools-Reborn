@@ -389,7 +389,7 @@ upm:
     no_jar: "<red><module> is running, but no JAR in <folder> could be identified as its file, so it cannot be added to the pending changes. Nothing changed."
     not_found: "<red>Uninstall Failed! Please check if the spelling is correct!"
     not_recorded: "<red>Could not add the uninstall of <module> to the pending changes: <error>. Nothing changed."
-    queued: "<green>Added to the pending changes: <module> will be uninstalled at the next restart, deleting <files>. It keeps running until then. Undo with /upm revoke <module>."
+    queued: "<green>Added to the pending changes: <module> will be uninstalled at the next restart, deleting <files>. It keeps running until then. Undo with /upm revoke <module>. If the catalogue offers the exact running version as compatible, /upm install [identify-string] [version] with that version also cancels the uninstall."
     refused:
       ambiguous: "<red>Cannot uninstall <module>: more than one loaded module declares that name (<modules>). Name one of them instead; nothing changed."
       held_for_operator: "<red>Cannot uninstall <module>: a change needs manual attention. See <file>. Nothing changed."

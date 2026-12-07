@@ -32,8 +32,8 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 /**
  * An uninstall and a staged update of the same module (#505, #518, gate-1 review): whatever name
  * the uninstall was given, and whether or not its JAR could be deleted, the next start never
- * installs the update of a module the operator removed. And a recorded deletion never deletes a JAR
- * installed again since.
+ * installs the update of a module the operator removed. A recorded deletion preserves a JAR with
+ * different content or whose pending removal was explicitly cancelled.
  */
 @DisplayName("Module update and uninstall together: the removed module never comes back (#505, #518)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
@@ -210,16 +210,42 @@ class ModuleUpdateUninstallTest {
     }
 
     @Test
-    @DisplayName("a JAR copied back after the uninstall (same bytes, another timestamp) is not deleted")
-    void copiedBackJar_isNotDeleted() throws IOException {
-        PendingTestValues.legacyRemoval(dataFolder, "Demo", oldJar);
-        assertThat(oldJar.setLastModified(oldJar.lastModified() + 60_000L)).isTrue();
+    @DisplayName("a timestamp change alone does not cancel a queued uninstall")
+    void touchedJar_isDeletedWhenItsContentMatches() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        assertThat(PendingTestValues.queueRemoval(journal, "Demo", "demo", oldJar).queued()).isTrue();
+        byte[] content = Files.readAllBytes(oldJar.toPath());
+        long recordedTime = oldJar.lastModified();
+        assertThat(oldJar.setLastModified(recordedTime + 60_000L)).isTrue();
+        assertThat(oldJar.lastModified()).isNotEqualTo(recordedTime);
+        assertThat(Files.readAllBytes(oldJar.toPath())).isEqualTo(content);
 
         ModuleFileTransactions start = new ModuleFileTransactions(dataFolder);
         start.applyBeforeLoad();
 
-        assertThat(oldJar).exists();
+        assertThat(oldJar).doesNotExist();
+        assertThat(keys(start)).containsExactly(UpmKeys.START_REMOVAL_REMOVED.translationKey());
+        assertThat(treeOf(transactions)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a byte change protects a queued JAR even with the same size and timestamp")
+    void changedJar_isKeptEvenWhenSizeAndTimestampMatch() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        assertThat(PendingTestValues.queueRemoval(journal, "Demo", "demo", oldJar).queued()).isTrue();
+        long recordedTime = oldJar.lastModified();
+        byte[] replacement = Files.readAllBytes(oldJar.toPath());
+        replacement[replacement.length - 1] ^= 1;
+        Files.write(oldJar.toPath(), replacement);
+        assertThat(oldJar.setLastModified(recordedTime)).isTrue();
+        assertThat(oldJar.lastModified()).isEqualTo(recordedTime);
+
+        ModuleFileTransactions start = new ModuleFileTransactions(dataFolder);
+        start.applyBeforeLoad();
+
+        assertThat(Files.readAllBytes(oldJar.toPath())).isEqualTo(replacement);
         assertThat(keys(start)).containsExactly(UpmKeys.START_REMOVAL_SKIPPED.translationKey());
+        assertThat(treeOf(transactions)).isEmpty();
     }
 
     @Test
