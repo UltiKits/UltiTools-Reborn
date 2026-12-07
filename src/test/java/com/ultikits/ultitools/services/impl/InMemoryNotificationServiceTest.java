@@ -321,10 +321,10 @@ class InMemoryNotificationServiceTest {
         assertThat(bar.color()).isEqualTo(BossBar.Color.GREEN);
         assertThat(bar.overlay()).isEqualTo(BossBar.Overlay.PROGRESS);
         verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
-        engine.advanceTicks(495);
+        engine.advanceTicks(499);
         verify(player, never()).hideBossBar(any(BossBar.class));
-        // Float subtraction can leave a tiny positive remainder: at most one extra 5-tick step.
-        engine.advanceTicks(10);
+        assertThat(bar.progress()).isEqualTo(0.01f);
+        engine.advanceTicks(1);
         verify(player).hideBossBar(bar);
         assertThat(service.activeBarCount()).isZero();
     }

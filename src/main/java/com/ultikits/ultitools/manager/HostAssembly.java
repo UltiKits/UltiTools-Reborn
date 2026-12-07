@@ -71,7 +71,8 @@ final class HostAssembly {
 
     @SneakyThrows
     void assemble() {
-        try {
+        try (var startup = host instanceof ExternalHost
+                ? ConfigManager.beginExternalInitialization(host.ownerToken()) : null) {
             host.prepare(lifetime);
             var framework = UltiTools.getInstance();
             var parent = framework.getDependenceManagers().getContext();
@@ -116,6 +117,7 @@ final class HostAssembly {
                 context.getSingletonValues().forEach(caches::validateBean);
             }
             checkpoint.accept(Step.VALIDATION);
+            ConfigManager.commitHostInitialization(host.ownerToken());
             assembled = true;
         } catch (Exception | Error failure) {
             unwind(failure);

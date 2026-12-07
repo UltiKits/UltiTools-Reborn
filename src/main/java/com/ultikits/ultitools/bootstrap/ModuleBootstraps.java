@@ -99,6 +99,9 @@ final class ModuleBootstraps {
         }
         try {
             contributions.accept(runOne(source, bootstrapper, loader, logger, contributions, jarAdmission == null));
+            if (jarAdmission != null) {
+                jarAdmission.markBootstrapContributionsAccepted(root);
+            }
         } catch (VirtualMachineError failure) {
             throw failure;
         } catch (Throwable cause) { // NOPMD - a module failure must never abort the framework bootstrap

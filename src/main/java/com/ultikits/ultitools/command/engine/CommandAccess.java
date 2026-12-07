@@ -23,8 +23,15 @@ final class CommandAccess {
     }
 
     static boolean suggestible(Class<?> executor, Method method, CommandSourceStack source) {
-        return target(CmdTargetComposition.resolve(classTarget(executor), method), source.getSender())
-                && mapping(method, source);
+        return mappingTarget(executor, method, source.getSender()) && mapping(method, source);
+    }
+
+    static String missingMappingPermission(Class<?> executor, Method method, CommandSourceStack source) {
+        CommandSender sender = source.getSender();
+        CmdMapping mapping = method.getAnnotation(CmdMapping.class);
+        if (!mappingTarget(executor, method, sender) || mapping.requireOp() && !sender.isOp()
+                || hasPermission(mapping.permission(), sender)) return null;
+        return mapping.permission();
     }
 
     static boolean classVisible(Class<?> executor, CommandSourceStack source) {
@@ -37,7 +44,15 @@ final class CommandAccess {
     }
 
     private static boolean permission(String permission, boolean requireOp, CommandSender sender) {
-        return (!requireOp || sender.isOp()) && (permission == null || permission.isEmpty() || sender.hasPermission(permission));
+        return (!requireOp || sender.isOp()) && hasPermission(permission, sender);
+    }
+
+    private static boolean hasPermission(String permission, CommandSender sender) {
+        return permission == null || permission.isEmpty() || sender.hasPermission(permission);
+    }
+
+    private static boolean mappingTarget(Class<?> executor, Method method, CommandSender sender) {
+        return target(CmdTargetComposition.resolve(classTarget(executor), method), sender);
     }
 
     private static boolean target(CmdTarget.CmdTargetType target, CommandSender sender) {

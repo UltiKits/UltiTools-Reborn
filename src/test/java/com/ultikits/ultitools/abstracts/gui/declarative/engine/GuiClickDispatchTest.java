@@ -22,7 +22,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
-/** The UI service, not an engine-owned click table, dispatches actions on the last displayed snapshot. */
+/** Exercises in-memory action dispatch; real player-inventory click routing belongs to the chest decoder. */
 @Timeout(30)
 class GuiClickDispatchTest {
     private static final int GUI_SIZE = 9;
@@ -35,7 +35,7 @@ class GuiClickDispatchTest {
     private ButtonPage page(AtomicInteger clicks) {
         ButtonPage page = new ButtonPage(harness, viewer, clicks); harness.open(page); return page;
     }
-    @Test void clickInPlayerOwnInventoryAtCollidingSlotDoesNotRunHandler() {
+    @Test void reportedSlotBeyondTheGridDoesNotRunHandler() {
         AtomicInteger clicks = new AtomicInteger(); ButtonPage page = page(clicks);
         harness.click(harness.session(page), GUI_SIZE + 4, ClickKind.LEFT);
         assertThat(clicks).hasValue(0);
@@ -50,12 +50,12 @@ class GuiClickDispatchTest {
         harness.click(page, 2);
         assertThat(clicks).hasValue(0);
     }
-    @Test void clickOutsideWindowDoesNothing() {
+    @Test void outsideWindowIndexCannotBeConstructedAsGridSlot() {
         AtomicInteger clicks = new AtomicInteger(); page(clicks);
         assertThatIllegalArgumentException().isThrownBy(() -> GridSlot.ofIndex(-999));
         assertThat(clicks).hasValue(0);
     }
-    @Test void everyCollidingPlayerInventorySlotIsRejected() {
+    @Test void everyReportedSlotBeyondTheDisplayedRowIsIgnored() {
         AtomicInteger clicks = new AtomicInteger(); ButtonPage page = new ButtonPage(harness, viewer, clicks);
         page.allSlots = true; harness.open(page);
         for (int rawSlot = GUI_SIZE; rawSlot < GUI_SIZE + 36; rawSlot++) {
@@ -63,7 +63,7 @@ class GuiClickDispatchTest {
         }
         assertThat(clicks).hasValue(0);
     }
-    @Test void shiftOrNumberKeyClickFromPlayerInventoryDoesNotTrigger() {
+    @Test void reportedShiftOrNumberKeyBeyondTheGridDoesNotRunHandler() {
         AtomicInteger clicks = new AtomicInteger(); ButtonPage page = page(clicks);
         harness.click(harness.session(page), GUI_SIZE + 4, ClickKind.SHIFT_LEFT);
         harness.click(harness.session(page), GUI_SIZE + 4, ClickKind.NUMBER_KEY);

@@ -138,6 +138,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
                         new File(resourceFolderPath, "messages").toPath(), pluginConfig.getString("source-language"));
             }
         }
+        ConfigManager.claimModuleInitialization(this);
         prepareConfigConverters();
         // Extract bundled config and other resources before binding configuration entities.
         saveResources();
@@ -204,6 +205,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         this.identifyString = null; // Connector plugins don't have identify-string
         this.resourceFolderPath = resourceFolderPath;
         this.frameworkLogger = resolveFrameworkLogger(UltiTools.getInstance());
+        ConfigManager.claimModuleInitialization(this);
         prepareConfigConverters();
         saveResources(false);
         try {
@@ -677,6 +679,10 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         }
         try {
             if (outFile.exists()) {
+                return;
+            }
+            if (fileName.startsWith("config") && ConfigManager.prepareBundledConfig(this, fileName,
+                    new File(resourceFolderPath), outFile.toPath(), inputStream)) {
                 return;
             }
             if (directory) {

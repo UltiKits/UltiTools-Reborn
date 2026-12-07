@@ -644,7 +644,7 @@ class ConfigBindingValidationTest {
         void configClassNotRegisteredIsRefused() {
             when(configManager.getConfigEntities(module, BindingTimingConfig.class)).thenReturn(Collections.emptyList());
 
-            assertEquals("Invalid config binding on ValidScheduledBean.tick: binds key 'timer.period' of "
+            assertEquals("Invalid config binding on ValidScheduledBean.tick (owner: TimingModule): binds key 'timer.period' of "
                     + "BindingTimingConfig, which is not registered for module 'TimingModule'",
                     refusalOf(new ValidScheduledBean()));
         }
@@ -1144,7 +1144,7 @@ class ConfigBindingValidationTest {
             assertEquals(1, report.getPartialReasons().size());
             assertEquals(1, warnings().size(), warnings().toString());
             assertDiagnostic(warnings().get(0), ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
-                    "TimingModule", "fw531-off-main");
+                    "TimingModule", "fw531-off-main", "Run /ul reload from the console or in game.");
         }
     }
 

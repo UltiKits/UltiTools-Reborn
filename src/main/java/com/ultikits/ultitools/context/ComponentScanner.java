@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -114,23 +115,33 @@ public class ComponentScanner {
     }
 
     void scanSources(List<PluginCodeSource> sources, ClassLoader owner, String pluginName, String... basePackages) {
-        scanPackages(new SourceScope(sources, owner, pluginName, new HashSet<>()), basePackages);
+        String label = container.diagnosticOwnerLabel();
+        scanOwnedSources(sources, owner, label == null ? "Scan source '" + pluginName + "'" : label, basePackages);
     }
 
-    private record SourceScope(List<PluginCodeSource> sources, ClassLoader loader, String pluginName,
-                               Set<String> reportedShadows) {}
+    void scanOwnedSources(List<PluginCodeSource> sources, ClassLoader loader, String ownerLabel, String... basePackages) {
+        scanPackages(new SourceScope(sources, loader, ownerLabel, new HashSet<>()), basePackages);
+    }
+
+    private record SourceScope(List<PluginCodeSource> sources, ClassLoader loader, String ownerLabel,
+                               Set<String> reportedShadows) {
+        String packageLabel(String basePackage) {
+            return ownerLabel + " (package '" + basePackage + "')";
+        }
+    }
 
     private void scanPackages(@Nullable SourceScope scope, String... basePackages) {
         List<Class<?>> configurationClasses = new ArrayList<>();
         // The package each configuration class was discovered in, by index: its diagnostics name.
         List<String> configurationPackages = new ArrayList<>();
-        List<String> discovered = new ArrayList<>();
+        Set<String> discovered = new LinkedHashSet<>();
         try {
             for (String basePackage : basePackages) {
-                discovered.add(basePackage);
+                String label = scope == null ? "Package '" + basePackage + "'" : scope.packageLabel(basePackage);
+                discovered.add(label);
                 discoverPackage(basePackage, configurationClasses, scope);
                 while (configurationPackages.size() < configurationClasses.size()) {
-                    configurationPackages.add(basePackage);
+                    configurationPackages.add(label);
                 }
             }
             if (testReplacements != null) {
@@ -143,8 +154,8 @@ public class ComponentScanner {
             // D-19: one SEVERE summary per requested package, if (and only if) a class of it was
             // skipped, in discovery or in assembly. A healthy scan never invokes the emitter at
             // all -- see ModuleScanDiagnostics' own class javadoc.
-            for (String basePackage : discovered) {
-                ModuleScanDiagnostics.emitSummary(basePackage);
+            for (String label : discovered) {
+                ModuleScanDiagnostics.emitSummary(label);
             }
         }
     }
@@ -221,17 +232,17 @@ public class ComponentScanner {
                     if (source.defines(clazz)) {
                         processClass(clazz, configurationClasses);
                     } else if (scope.reportedShadows().add(className)) {
-                        LOGGER.warning(() -> "Plugin '" + scope.pluginName() + "' skipped scanned class " + className
+                        LOGGER.warning(() -> scope.ownerLabel() + " skipped scanned class " + className
                                 + ": it is shadowed by a definition outside " + source.path() + ".");
                     }
                 } catch (ClassNotFoundException | LinkageError e) {
-                    ModuleScanDiagnostics.recordSkippedClass(basePackage, className, e);
-                    logSkippedClass(basePackage, className, e);
+                    ModuleScanDiagnostics.recordSkippedClass(scope.packageLabel(basePackage), className, e);
+                    logSkippedClass(scope.packageLabel(basePackage), className, e);
                 }
             }
         }
         if (!foundClasses) {
-            LOGGER.warning(() -> "Plugin '" + scope.pluginName() + "' has no classes in scan package '"
+            LOGGER.warning(() -> scope.ownerLabel() + " has no classes in scan package '"
                     + basePackage + "' in its own code sources; the package was skipped.");
         }
     }
@@ -280,8 +291,8 @@ public class ComponentScanner {
                         // and this class is also accumulated so
                         // scanPackages' finally block can emit one loud, named summary for the
                         // whole module once its scan finishes.
-                        ModuleScanDiagnostics.recordSkippedClass(basePackage, className, e);
-                        logSkippedClass(basePackage, className, e);
+                        ModuleScanDiagnostics.recordSkippedClass("Package '" + basePackage + "'", className, e);
+                        logSkippedClass("Package '" + basePackage + "'", className, e);
                     }
                 }
             }
@@ -327,8 +338,8 @@ public class ComponentScanner {
                         // rather than one skipping a class and the other killing the package.
                         // D-19 escalates the diagnostics without overturning D-25/D-26's
                         // skip-and-continue -- see the matching comment in scanJar above.
-                        ModuleScanDiagnostics.recordSkippedClass(moduleName, className, e);
-                        logSkippedClass(packageName, className, e);
+                        ModuleScanDiagnostics.recordSkippedClass("Package '" + moduleName + "'", className, e);
+                        logSkippedClass("Package '" + packageName + "'", className, e);
                     }
                 }
             }
@@ -489,21 +500,21 @@ public class ComponentScanner {
      * for its package's D-19 summary. Any other failure keeps its existing handling.
      *
      * @param configurationClass the configuration class to create
-     * @param basePackage        the requested package it was discovered in
+     * @param ownerLabel         the scan owner or package it was discovered in
      */
-    private void assembleConfiguration(Class<?> configurationClass, String basePackage) {
+    private void assembleConfiguration(Class<?> configurationClass, String ownerLabel) {
         try {
             registerConfiguration(configurationClass);
         } catch (LinkageError e) {
             String className = configurationClass.getName();
-            ModuleScanDiagnostics.recordSkippedClass(basePackage, className, e);
-            logSkippedClass(basePackage, className, e);
+            ModuleScanDiagnostics.recordSkippedClass(ownerLabel, className, e);
+            logSkippedClass(ownerLabel, className, e);
         }
     }
 
-    private static void logSkippedClass(String basePackage, String className, Throwable failure) {
+    private static void logSkippedClass(String ownerLabel, String className, Throwable failure) {
         new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
-                "Failed to load scanned class " + className + " in package " + basePackage + "; it was skipped.")
+                "Failed to load scanned class " + className + " for " + ownerLabel + "; it was skipped.")
                 .log(LOGGER, Level.WARNING, failure);
     }
 

@@ -361,18 +361,15 @@ Additional 6.x migration differences:
   that name is already used). Such fallbacks can make otherwise-invalid input appear valid to
   the client. They have no custom suggestions and do not ask the server for completion.
   An exact-case unavailable literal is rejected by Brigadier before a framework callback runs;
-  the framework handles that syntax event through the same reply path. Unavailable subcommands
-  behave as nonexistent for that sender, including when typed explicitly.
-  中文补充：没有权限或不允许该发送者使用的子命令，对该发送者表现为不存在；硬输入的回复也相同。
-- **Known limitation:** a command that has both a root-level catch-all argument and a
-  permission-gated subcommand answers a sender without that permission with the unknown-command
-  reply and help when they type the subcommand's name. Neither business mapping executes; other
-  words are still handled by the catch-all argument, so such a command does not fully hide that
-  the name is special. Developers who need command-name secrecy should not put these two
-  forms at the same level.
-  中文补充：**已知限制：**同一层同时有根级任意文字参数与受权限限制的子命令时，无权限发送者
-  输入该子命令名会收到未知指令回复与帮助，两种业务都不执行；其他词仍由任意文字参数处理，
-  因而无法完全隐藏这个名称的特殊性。需要保密命令名的模块作者不要把这两种形式放在同一层。
+  the framework handles that syntax event through the same reply path. Through 7.2, unavailable
+  subcommands behaved as nonexistent for that sender, including when typed explicitly.
+- As of 7.3, when the root is usable and the complete input matches a branch blocked only by its
+  `@CmdMapping` permission, the reply names the missing permission. The branch does not execute,
+  and the input does not fall through to a competing catch-all argument. Root access, sender-type
+  and OP restrictions, and completion filtering are unchanged.
+  中文补充：自 7.3 起，根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，
+  回复会指出缺少的权限。分支不会执行，也不会转而执行同级任意文字参数的映射。根命令权限、
+  发送者类型与 OP 限制及补全过滤均不变。
 - Every literal position is case-insensitive, including literals following typed arguments.
   An argument or fallback callback gives a same-position literal priority regardless of case,
   then re-dispatches at most once through the same live binding and validator chain. Argument
@@ -1026,6 +1023,142 @@ publish a catalogue cannot replace an external catalogue either.
 拒绝连接时不写消息参考副本；断开连接不删除消息文件。
 消息命名空间已被框架、模块或另一个外部目录占用时，连接被拒绝；外部目录先发布时，后加载的标准模块也不能占用它。
 
+## 7.3
+
+### Scheduling
+
+- Repeating entity tasks retain their handle across player death and respawn or dimension changes. They skip unavailable runs instead of catching up; permanent removal or disconnect still retires them.
+- Documentation correction: the 7.0–7.2 `Scheduler.entity` Javadoc said entity tasks survive player death and respawn or a dimension change. A one-shot delivery that Paper skips because the entity is unavailable ends `RETIRED`, for example when `runLater` is due after a player dies and Paper cannot deliver it. The one-shot behavior is unchanged.
+- `@Scheduled` registration and failure diagnostics name the owner. Per-bean config binding checks use the same method order as task registration.
+- `TaskContext.runRepeating` is fixed-rate, not fixed-delay. An `Error` from a task body is handled like any other body failure; an `Error` submitting the initial delivery propagates to the caller. These timing and failure rules are unchanged.
+
+- 玩家死亡重生或实体切换维度时，重复任务保留原句柄。实体暂不可用时跳过该次执行，不补跑；实体永久移除或玩家断线仍会使任务退役。
+- 文档更正：7.0–7.2 的 `Scheduler.entity` Javadoc 称玩家死亡重生或实体切换维度时会保留实体任务。如果 Paper 因实体不可用而跳过一次性投递，任务会进入 `RETIRED`，例如 `runLater` 在玩家死亡后到期且 Paper 无法投递时。一次性任务的行为未变。
+- `@Scheduled` 的注册与失败诊断会标明所属者。单个 Bean 的配置绑定检查与任务注册采用相同的方法顺序。
+- `TaskContext.runRepeating` 按固定频率而非固定延迟调度。任务体抛出的 `Error` 按其他任务体失败处理；提交首次投递时抛出的 `Error` 交给调用方。这两项行为未改变。
+
+### External plugin connections
+
+_No entries yet._
+
+_暂无条目。_
+
+### Configuration
+
+- Modules loaded by the framework and plugins calling `UltiToolsAPI.connect(this)` prepare
+  configuration before checking bindings, but write missing defaults and refresh comments only
+  after validation passes. A binding refusal leaves existing configuration bytes unchanged and
+  missing files absent, including bundled module configuration. The in-process test kit uses the
+  framework load path. Direct construction outside that path still initializes files immediately.
+- A host's `save()` calls on its own configuration during loading (for example, in `@PostConstruct`)
+  join the prepared batch: they reach disk only after binding validation passes. Outside that
+  host's loading scope, `save()` still writes immediately. Settings are committed before module
+  activation, so defaults already written remain on disk if `registerSelf()` returns `false` or
+  throws, just as in 7.2.
+- Known limitation: if an operator edits or creates a configuration file after it has passed the
+  write check, or if a later I/O error prevents writing it, the running host still uses its
+  prepared configuration for startup and keeps the same component registration decisions. The
+  framework does not overwrite the operator's newer file. Check the warning, resolve the write
+  problem or confirm the on-disk settings, then restart to use them.
+- Startup and reload refresh every exact, contiguous match for a framework comment anywhere in
+  its key's comment block, including matches separated from the key by blank lines. Other lines
+  are unchanged. Conflicts within one file on reload produce one `ULTI-5021` warning.
+
+- 框架加载模块和外部插件调用 `UltiToolsAPI.connect(this)` 时，先准备配置并校验绑定，再补写缺失的默认值和刷新注释。绑定校验拒绝时，既有配置字节不变，缺失文件（包括模块自带的配置文件）也不会创建。进程内测试包使用框架加载路径；在该路径之外直接构造模块仍会立即初始化文件。
+- 宿主在加载期间对自身配置调用 `save()`（例如在 `@PostConstruct` 中调用）时，变更并入准备批次，绑定校验通过后才落盘。宿主加载范围外的 `save()` 仍立即写入。配置在模块激活前提交，因此 `registerSelf()` 返回 `false` 或抛出异常时，已写入的默认值仍留在磁盘上，与 7.2 相同。
+- 已知限制：写入检查通过后，如果运营者修改或创建了同名文件，或后续 I/O 错误导致写入失败，本次启动仍使用准备好的配置，不改变组件注册结果。框架不会覆盖运营者更新的文件。请查看告警，修复写入问题或确认磁盘上的配置，然后重启使其生效。
+- 启动和重载会刷新配置项注释块内所有逐字匹配的连续框架注释，即使与配置项隔着空行。其他行保持原样。同一文件的重载冲突合并为一条 `ULTI-5021` 警告。
+
+### Chest UI and items
+
+- `UiService.show(...)` ends with `DISCONNECTED` for either backend when the viewer is already
+  offline at the call or is offline when the scheduled first-open task runs. A rejected chest open
+  or title reopen (for example a cancelled open event) still ends with `INTERRUPTED`.
+- Calling `DeclarativeGui.open()` again after a close outcome is chosen but before the result
+  arrives throws `IllegalStateException`. Wait for the result before reopening the same page.
+- A `PLAYER_HEAD` with a `PROFILE` renders `ItemSpec.name` in `CUSTOM_NAME` with italic disabled,
+  so the supplied name takes precedence over the profile name. A rendered head given to a player
+  behaves like a custom-named item. Other items still use `ITEM_NAME`; explicit data patches win.
+- While a chest grid displays a storage binding, it cancels drops from bound slots and of the cursor
+  outside the window. Drops from the player's inventory slots remain vanilla. Template-only and
+  unbound grids still allow outside cursor drops.
+- Overflow drops that fail to spawn (for example a protection plugin cancels the event) appear in
+  `Delivery.undelivered()`, not `dropped()`. The same items reach the container's `UndeliveredHandler`
+  on a storage return.
+- A boss-bar lifetime rounds up to a whole number of 250 ms steps. The default bar now disappears
+  after 100 steps (500 ticks, or 25 seconds at 20 TPS), not 101. Notification methods may be called
+  from any thread; a boss-bar submission after scheduler shutdown throws `RejectedExecutionException`.
+
+- 调用 `UiService.show(...)` 时观看者已离线，或首次打开任务运行时观看者离线，两种后端均以
+  `DISCONNECTED` 结束。箱子打开或改标题重开被拒绝（例如打开事件被取消）仍返回 `INTERRUPTED`。
+- 上一个声明式页面会话已选定关闭结果但尚未交付时，再次调用 `DeclarativeGui.open()` 会抛出
+  `IllegalStateException`。请等待结果交付后再重新打开同一页面。
+- 带 `PROFILE` 的 `PLAYER_HEAD` 用关闭斜体的 `CUSTOM_NAME` 渲染 `ItemSpec.name`，指定名字优先于
+  档案名。发给玩家时按自定义命名物品处理。其他物品仍用 `ITEM_NAME`，显式数据组件补丁仍优先。
+- 箱子网格显示存储绑定时，取消从绑定格丢弃以及把光标物品丢到窗外；从玩家背包格丢弃仍走原版。
+  只有模板绑定或没有绑定的网格仍允许把光标物品丢到窗外。
+- 背包装不下的物品若未生成掉落实体（例如保护插件取消事件），计入 `Delivery.undelivered()` 而非
+  `dropped()`。归还存储物品时，同一批未送达物品会交给容器的 `UndeliveredHandler`。
+- Boss 栏时长向上取整到 250 毫秒的整数步。默认 100 步后消失（500 tick，在 20 TPS 下为 25 秒），
+  不再多一步。通知方法可从任意线程调用；调度器关闭后再提交 Boss 栏会抛出 `RejectedExecutionException`。
+
+### Lifecycle and services
+
+- Each container calls `@PreDestroy` in reverse singleton creation order, once per managed instance even when it has aliases.
+- Framework shutdown logs a failed teardown step and continues with the remaining steps in their existing order.
+- Command scheduler submission failures, including an `Error`, release the sender's usage lock before propagating.
+- Instant and delayed teleports record the player's previous position and give success feedback only when Paper reports success. A refused teleport shows a generic failure title and leaves the last successful teleport record unchanged. `TeleportService` signatures are unchanged.
+
+- 每个容器按单例创建的逆序调用 `@PreDestroy`。即使同一个托管实例有多个别名，也只销毁一次。
+- 框架停服时记录失败的清理步骤，并按原有顺序继续执行剩余步骤。
+- 命令提交给调度器时抛出异常或 `Error`，框架先释放该发送者的使用锁，再向上传播失败。
+- 即时传送和延迟传送都只在 Paper 报告成功时记录出发位置并给出成功反馈。被拒绝的传送显示通用失败标题，并保留上次成功的传送记录。`TeleportService` 的方法签名不变。
+
+### Diagnostics and error pages
+
+_No entries yet._
+
+_暂无条目。_
+
+### Documentation-only notes
+
+_No entries yet._
+
+_暂无条目。_
+
+### Tests and CI
+
+_No entries yet._
+
+_暂无条目。_
+
+### Release tooling and build
+
+_No entries yet._
+
+_暂无条目。_
+
+### Commands
+
+- When the root is usable and the full input matches a branch blocked only by its
+  `@CmdMapping` permission, the framework names the missing permission instead of
+  returning an unknown-command or usage reply. The branch does not execute, and
+  completion filtering is unchanged. Genuinely unmatched input keeps the existing reply rules.
+  中文补充：根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，框架会指出
+  缺少的权限，而不是回复未知指令或用法。分支不会执行，补全过滤不变。真正未匹配的输入仍走原有回复路径。
+
+### Module uninstall
+
+At restart, queued uninstall matches a JAR by byte size and SHA-256, not modification time. A byte-identical copy is still removed; different content is kept, and an unreadable file stays queued for retry. To keep the module, run `/upm revoke <module>` before restarting, or use `/upm install <identify-string> <version>` to request the exact compatible catalogue version already running.
+
+重启时按 JAR 的字节大小和 SHA-256 匹配待卸载记录，不按修改时间判断。字节相同的副本仍会被删除；内容不同则保留，无法读取时保留卸载记录供下次重试。要保留模块，请在重启前执行 `/upm revoke <模块>`，或用 `/upm install <标识字符串> <版本>` 指定目录中与服务器兼容的当前运行版本。
+
+### Player-link expiry
+
+Held player-link expiry notices use the handler registered at delivery time, not the handler of a module that unloaded or an external plugin that disconnected while the notice was held. If no handler is registered at delivery, the notice is dropped.
+
+暂存的玩家绑定过期通知使用投递时登记的处理器，不再通知暂存期间已卸载的模块或已断开的外部插件。投递时没有处理器则丢弃该通知。
+
 ## 7.2
 
 ### Demo module
@@ -1080,9 +1213,9 @@ publish a catalogue cannot replace an external catalogue either.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
 - External plugins can bind `@Scheduled` timings and `@CmdCD` cooldowns to an entry on their own
   registered configuration entity. Invalid bindings or out-of-range values refuse `connect`; the
-  bound value is not rewritten. As with modules, configuration initialization can fill missing
-  defaults or refresh framework comments before binding validation. Only modules must declare a
-  module API level.
+  bound value is not rewritten. In 7.2, configuration initialization could write missing defaults
+  or refresh framework comments before binding validation; see Configuration under 7.3 for the
+  new write order. Only modules must declare a module API level.
 
 ### External plugin reloads
 
@@ -1535,7 +1668,7 @@ may change them when Paper changes; any such changes will be listed here.
 **Known limitation — panel revocation timeouts.** A revocation queued behind a long-running request on the same connection may still run after the panel reports a timeout. Refresh the pending list before deciding whether to retry.
 
 - A module has one pending entry. Installing a different version of a running module queues an update.
-- Installing the exact running version is a no-op, or cancels a pending update or uninstall.
+- Installing the exact running version is a no-op, or cancels a pending update or uninstall. For a compatible running version available in the catalogue, run `/upm install <identify-string> <version>` with that exact version to cancel its uninstall before restart.
 - Installing or updating to a different version replaces the pending install or update; requesting the same pending version changes nothing.
 - Uninstalling a module that is only waiting to be installed cancels that install without queuing a removal.
 - Uninstalling replaces any pending update and cancels a download in progress, even when an uninstall is already queued. A repeated uninstall with no download to cancel leaves the existing entry unchanged.
@@ -1544,6 +1677,8 @@ may change them when Paper changes; any such changes will be listed here.
 A new install checks the JAR's module identity and version before queuing. Unlike 6.x, 7.0 refuses a new install before downloading if its target filename already exists in the modules directory. Move or delete that file and retry. An update can still replace the running module's own recorded JAR. If a conflicting file appears after queuing, startup leaves it alone and records that the install was not applied; later starts do not repeat the failed install. A failed entry cannot be revoked. A new request for that module reports the earlier failure before attempting the new change.
 
 Uninstall cannot disable a module immediately. If a module needs to stop urgently, restart the server after queuing its uninstall. UltiTools does not provide a restart button. A new install that does not load, including when its bootstrap hook throws, is removed again and reported in the start log. An installation whose transaction record cannot be saved is reverted before loading if the JAR can be moved; otherwise startup reports that the rollback could not finish. When an uninstall detects a different file at restart, it leaves that file alone and drops the deletion for it. The module can still load; run `/upm uninstall` again if it should still be removed. Operators are reminded once per server run on joining; if a change is added or replaced, they can receive a new reminder at their next join, but nothing is pushed to operators already online.
+
+As of 7.3.0, startup identifies a queued JAR by its byte size and SHA-256. Changing only the modification time does not cancel an uninstall. If the metadata or content needed to identify the JAR cannot be read, startup keeps the JAR and retries the removal on the next start.
 
 Uninstall warns without asking for a second confirmation if a module added custom content:
 
@@ -1575,6 +1710,8 @@ The `/upm list`, `versions`, `check`, `update`, and `help` replies and the start
 **中文补充：** 安装、更新、卸载先记入待生效清单，运行中的模块不变。用 `/upm pending` 查看，用 `/upm revoke <模块>` 逐项撤销。同一模块只保留一项；安装当前版本会取消待更新或待卸载，卸载尚未生效的安装会抵消安装，卸载也会替换待更新，并取消同一模块仍在进行的下载，即使已有卸载记录。失败项不能撤销，下次请求该模块时会报告。7.0 新装不再像 6.x 那样覆盖同名文件；请移走或删除该文件后重试。卸载不再当场停用，急需停止请重启。新装暂存时核对身份与版本；加载失败（包括引导钩子抛异常）会还原并记录。记录写不进时，启动会尝试在加载前还原；无法还原则会明确警告。卸载时文件身份不符就放弃该文件的删除；模块仍可加载，需要时重新执行卸载命令。每位 OP 本次运行首次上线提示，新增或替换后下次上线可再提示。卸载前若仍需要自定义附魔、数据包或标签，请撤销；附魔会在物品区块加载保存后丢失，数据包配方和进度消失，标签分类失效。事务记录没有调用 `fsync`，断电或系统崩溃可能丢失最近排队的请求，重启后请用 `/upm pending` 核对。目录需在同一文件系统；Windows 上被占用的 JAR 可能要下次启动移除；不支持降级到 6.x。
 
 服务器连接 UltiCloud 时，所有者可以在面板查看并逐项撤销，无需在服务器上开启额外开关。与 `/upm revoke` 一样，上次启动未能应用、需要在服务器上手动处理或上次启动未处理完的条目，都不能从面板撤销。
+
+自 7.3.0 起，启动时按 JAR 的字节大小和 SHA-256 判断文件是否与待卸载记录一致。只修改时间不会撤销卸载；检查所需的元数据或文件内容无法读取时，保留文件并在下次启动时重试。重启前可用 `/upm revoke <模块>` 撤销；如果目录中有与服务器兼容的当前运行版本，也可用 `/upm install <标识字符串> <版本>` 指定该版本来撤销。
 
 **已知限制——面板撤销超时。** 如果撤销排在同一连接上一个长时间运行的请求之后，面板即使先显示超时，撤销也可能稍后执行。请先刷新待生效清单，再决定是否重试。
 
@@ -1628,8 +1765,9 @@ The result follows the existing viewer-context delivery path; the framework does
 inventory. Showing the next framework screen still ends the old session with `REPLACED`; explicit session
 close, owner unload and timeout retain `CLOSED_BY_CODE`, `OWNER_UNLOADED` and `TIMED_OUT` for both backends.
 Paper has no notification for other ways a Dialog can be displaced, such as another plugin showing its own
-Dialog, so those still rely on `TIMED_OUT`. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout
-instead of relying on the ten-minute default.
+Dialog, so those still rely on `TIMED_OUT`. Timeout dismisses the visible Dialog, including one shown by
+another plugin. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout instead of relying on
+the ten-minute default. Button callbacks expire after 12 hours of wall-clock time; session timeouts count ticks.
 
 Before showing either backend, if the player's current menu is their own survival or creative backpack and
 its cursor or 2x2 crafting inputs are nonempty, the framework closes that menu through vanilla's cleanup:
@@ -1647,8 +1785,9 @@ and showing the key again. The framework does not merge independent container co
 Dialog（通知、确认、选择、表单）在玩家死亡、换世界或另一个物品栏打开时以 `INTERRUPTED` 结束，
 取消的死亡与打开事件不打断；结果沿原玩家上下文投递，不关闭外来新窗口。两后端的框架替换仍是
 `REPLACED`，显式关闭、模块卸载、超时仍分别为 `CLOSED_BY_CODE`、`OWNER_UNLOADED`、`TIMED_OUT`。
-其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；长时间挂着的 Dialog 应显式设置合理超时，
-不要只依赖默认十分钟。
+其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；超时会关闭当时可见的 Dialog，包括其他插件的 Dialog。
+长时间挂着的 Dialog 应显式设置合理超时，不要只依赖默认十分钟。按钮回调在现实时间 12 小时后过期，
+会话超时则按服务器 tick 计算。
 两后端显示前，若玩家当前只开着生存或创造背包且光标或 2×2 合成输入非空，先走原版关闭清理，
 把物品放回背包，满了掉在脚下，不带入新界面；空背包不额外关闭，外来容器沿用 Paper 的打开规则。
 已知限制：同一存储键的界面仍开着且有未保存改动时，不要为同一键再开一个；先结束旧界面并等待提交，
@@ -2354,8 +2493,8 @@ These edit diagnostics do not ask for a restart.
 An annotation comment that is exactly one `{key}` token (surrounding whitespace ignored) is resolved
 from the module catalogue. Start-up and reload rewrite, in the current language, only the comment
 lines above a token entry that the framework can identify as its own (a save, an operator change and a panel edit rewrite no
-comment; a key one of them inserts gets its comment): the entry's comment, as a whole
-or as its trailing run of lines, equal byte for byte to what the framework writes (the entry's
+comment; a key one of them inserts gets its comment): as of 7.3, every contiguous run in the key's
+comment block, even across a blank line separating it from the key, that equals byte for byte what the framework writes (the entry's
 column, `#`, a space and the text) for the token's text in a catalogue the module's jar ships, for the text the
 module resolves now, or for the bare token. Equality is the only test; the same text without the space
 after `#` or at another column is the operator's. Every other comment line - a note an operator wrote above a token entry, a framework comment the

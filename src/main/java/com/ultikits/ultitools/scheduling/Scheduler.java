@@ -36,10 +36,12 @@ public interface Scheduler {
     /**
      * Returns the context following an entity as it moves. Tasks of an entity that is removed from
      * the server are not run and end RETIRED: a non-player entity that dies, despawns or is discarded,
-     * or a player who quits. A player who dies and respawns, and any entity changing dimension, keeps
-     * its tasks.
+     * or a player who quits. A repeating task keeps the same handle across a player's death and
+     * respawn or an entity's dimension change. If the entity is temporarily unavailable at a due tick,
+     * that run is skipped and the next attempt is one period later. A one-shot delivery that Paper
+     * cannot run because the entity is unavailable ends RETIRED.
      *
-     * <p>On an entity that is already removed, run, runLater and runRepeating return a handle that is
+     * <p>On an entity that is permanently removed, run, runLater and runRepeating return a handle that is
      * already RETIRED (its completion fails with TaskRetiredException), supply returns a future already
      * failed with TaskRetiredException, and execute throws RejectedExecutionException.
      */

@@ -87,7 +87,8 @@ class ChestOpenFailureSafetyTest extends ChestTestFixture {
         assertThat(session.isOpen()).isFalse();
         tick();
         assertThat(session.result().toCompletableFuture())
-                .isCompletedWithValue(new UiResult.Closed<Ack>(CloseReason.INTERRUPTED));
+                .isCompletedWithValue(new UiResult.Closed<Ack>(!reopen && failure.equals("offline")
+                        ? CloseReason.DISCONNECTED : CloseReason.INTERRUPTED));
         assertThat(writes).hasValue(1);
         assertThat(results).hasValue(1);
         assertThat(box.state()).isEqualTo(ContainerState.ENDED);

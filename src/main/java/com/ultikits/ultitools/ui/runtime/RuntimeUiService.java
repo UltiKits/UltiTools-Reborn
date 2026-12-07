@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.logging.LogRecord;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -211,9 +212,11 @@ final class RuntimeUiService implements UiService, ContainerHost {
         private void drop(int index) {
             ItemStack rest = remaining.get(index);
             if (!rest.isEmpty()) {
-                player.getWorld().dropItemNaturally(player.getLocation(), rest.clone());
-                dropped.set(index, rest);
-                remaining.set(index, ItemStack.empty());
+                Item spawned = player.getWorld().dropItemNaturally(player.getLocation(), rest.clone());
+                if (spawned.isValid()) {
+                    dropped.set(index, rest);
+                    remaining.set(index, ItemStack.empty());
+                }
             }
         }
         Delivery answer() { return new Delivery(nonempty(given), nonempty(dropped), nonempty(remaining)); }

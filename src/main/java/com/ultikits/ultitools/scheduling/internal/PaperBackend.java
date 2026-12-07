@@ -20,7 +20,11 @@ public interface PaperBackend {
     /** Schedules once on the region owning the chunk after at least one tick. */
     ScheduledTask region(World world, int chunkX, int chunkZ, Consumer<ScheduledTask> task, long delayTicks);
 
-    /** Schedules once on an entity, or returns null if that entity has already retired. */
+    /**
+     * Schedules once on an entity, or returns null if its scheduler has permanently retired.
+     * Paper can invoke {@code retired} for a single delivery while the entity is temporarily removed.
+     * Scheduling again on that same entity distinguishes a skipped delivery from a retired scheduler.
+     */
     @Nullable ScheduledTask entity(Entity entity, Consumer<ScheduledTask> task, Runnable retired, long delayTicks);
 
     /** Schedules once on the async pool, using nanoseconds rather than server ticks. */
