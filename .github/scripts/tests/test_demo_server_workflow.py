@@ -39,6 +39,14 @@ class DemoServerWorkflowTests(unittest.TestCase):
                 self.assertNotIn('continue-on-error', step)
                 self.assertNotIn('if', step)
 
+    def test_also_install_module_requires_an_executed_server_report(self):
+        check, = [step for step in self.steps
+                  if 'check_testkit_integration_tests.py' in step.get('run', '')]
+        self.assertGreater(self.steps.index(check), self.steps.index(self.verify))
+        self.assertIn('--require-executed also-install-module "$package.ModuleAServerIT"', check['run'])
+        self.assertNotIn('continue-on-error', check)
+        self.assertNotIn('if', check)
+
     def test_job_has_only_read_access_and_narrow_caches(self):
         self.assertEqual(self.job['permissions'], {'contents': 'read'})
         self.assertEqual(self.job['name'], 'Demo module on real Paper')
@@ -105,7 +113,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             'demo-server': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
                             install, before, 'Run the demo and external plugin server tests',
                             'Check the real-server test passed and print startup/shutdown milliseconds',
-                            'Check external plugin tests ran', after],
+                            'Check test kit server tests ran', after],
         }.items():
             with self.subTest(job=job):
                 self.assertNotIn('continue-on-error', self.jobs[job])
@@ -167,7 +175,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                                 expected += prefix + ['testkit/pom.xml']
                                 expected += [f'failsafe:{goal}@{execution}'
                                              for execution in ('bukkit-external-plugin', 'paper-external-plugin',
-                                                               'also-install-plugin')
+                                                               'also-install-plugin', 'also-install-module')
                                              for goal in ('integration-test', 'verify')]
                             self.assertEqual(args.read_text().splitlines(), expected)
                             args.unlink()

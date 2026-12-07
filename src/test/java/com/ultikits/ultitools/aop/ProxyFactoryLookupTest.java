@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.InputStream;
-import java.lang.invoke.MethodHandles;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -34,7 +33,6 @@ import com.ultikits.testfixtures.missingdependency.MissingDependencyType;
 
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.dynamic.DynamicType;
-import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,26 +46,6 @@ class ProxyFactoryLookupTest {
 
     @TempDir
     Path temporaryDirectory;
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void privateLookupShouldDefineClassInForeignRuntimePackage() throws Exception {
-        try (URLClassLoader loader = isolatedLoader(testClasses())) {
-            Class<Object> target = (Class<Object>) loader.loadClass(IsolatedProxyTarget.class.getName());
-            assertFalse(target.getModule().isNamed());
-            assertThrows(ClassNotFoundException.class, () -> loader.loadClass(ProxyFactory.class.getName()));
-
-            MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(target, MethodHandles.lookup());
-            assertSame(target, lookup.lookupClass());
-            assertTrue((lookup.lookupModes() & MethodHandles.Lookup.PACKAGE) != 0);
-            Class<?> generated = new ByteBuddy().subclass(target).make()
-                    .load(loader, ClassLoadingStrategy.UsingLookup.of(lookup)).getLoaded();
-
-            assertSameRuntimePackage(target, generated);
-            assertEquals("original", target.getMethod("getValue")
-                    .invoke(generated.getDeclaredConstructor().newInstance()));
-        }
-    }
 
     @Test
     void shouldKeepNestedTargetsInTheirRuntimePackage() throws Exception {

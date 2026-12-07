@@ -179,6 +179,7 @@ class ReleaseValidationTests(unittest.TestCase):
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.
             ("snapshot-publish.yml", "snapshot-publish"),  # Indexed deferral, not a staging ZIP.
             ("random-order-tests.yml", "random-order"),  # Unit-test replay, no staging or release probe.
+            ("devdoc-snippets.yml", "compare"),  # Documentation snippet comparison only, no Central staging.
         }
         found = set()
         for path in sorted(WORKFLOWS.glob("*.yml")):

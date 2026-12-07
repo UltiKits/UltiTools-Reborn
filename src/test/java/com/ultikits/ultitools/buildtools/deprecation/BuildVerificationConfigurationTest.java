@@ -290,6 +290,15 @@ class BuildVerificationConfigurationTest {
     }
 
     @Test
+    void jacocoDoesNotExcludeNestedClassesOrUseTheDeadEntityPattern() throws Exception {
+        String patterns = "/project/build/plugins/plugin[artifactId='jacoco-maven-plugin']//excludes/exclude";
+        assertThat(value(pom(), "count(" + patterns
+                + "[. = '**/*$$*' or . = '**/*$*' or . = '**/entity/*Entity.class'])"))
+                .as("JaCoCo exclusions that drop nested classes or match no entity classes")
+                .isEqualTo("0");
+    }
+
+    @Test
     void bothDependabotEcosystemsTargetMain() throws IOException {
         for (Map<String, Object> update : dependabotUpdates()) {
             assertThat(update).as("explicit integration target for %s", update.get("package-ecosystem"))
