@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
@@ -74,6 +75,8 @@ class HiddenCommandRepliesTest {
         executor = new Fixture();
         player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(new UUID(0, 1));
+        when(player.locale()).thenReturn(Locale.ENGLISH);
+        when(player.hasPermission("fixture.use")).thenReturn(true);
         doAnswer(call -> replies.add(Component.text(call.getArgument(0, String.class)))).when(player).sendMessage(anyString());
         doAnswer(call -> replies.add(call.getArgument(0))).when(player).sendMessage(any(Component.class));
         source = CommandTestSupport.source(player);
@@ -102,7 +105,7 @@ class HiddenCommandRepliesTest {
         }).when(plugins).registerEvents(any(HiddenCommandListener.class), eq(plugin));
         var lifecycle = CommandTestSupport.lifecycle(plugin);
         engine = new CommandEngine(new StringNativeArgumentTypes(), Logger.getAnonymousLogger());
-        engine.register(executor, "fixture", executor, "fixture", "", false, List.of("hidden", "alternate"));
+        engine.register(executor, "fixture", executor, "fixture", "fixture.use", false, List.of("hidden", "alternate"));
         engine.register(executor, "fixture", new Locked(), "locked", "fixture.root", false, List.of("locked"));
         verify(plugins, never()).registerEvents(any(HiddenCommandListener.class), eq(plugin));
         var manager = new CommandManager(engine);
@@ -121,13 +124,8 @@ class HiddenCommandRepliesTest {
 
     @ParameterizedTest
     @CsvSource({
-        "secret, missing, 0, true",
-        "SECRET, MISSING, 0, false",
         "secret extra arguments, missing extra arguments, 0, true",
         "SECRET extra arguments, MISSING extra arguments, 0, false",
-        "shared secret, shared missing, 0, true",
-        "shared SECRET, shared MISSING, 0, false",
-        "SHARED SECRET, SHARED MISSING, 1, false",
         "shared secret extra arguments, shared missing extra arguments, 0, true",
         "number not-a-number, missing not-a-number, 0, true",
         "NUMBER not-a-number, MISSING not-a-number, 0, false",
@@ -135,7 +133,7 @@ class HiddenCommandRepliesTest {
         "CONSOLE, MISSING, 0, false",
         "console extra arguments, missing extra arguments, 0, true",
         "operator, missing, 0, true",
-        "SHARED secret, SHARED missing, 1, false"
+        "SHARED secret extra, SHARED missing extra, 1, false"
     })
     void hiddenAndMissingCommandsSendIdenticalOrderedReplies(String hidden, String missing, int retries,
             boolean nativeRefusal) throws Exception {
@@ -166,21 +164,54 @@ class HiddenCommandRepliesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"hidden", "alternate", "ultitools:hidden", "ultitools:alternate"})
-    void exactHiddenLiteralUsesTheRegisteredListenerForEveryDeliveredLabel(String label) throws Exception {
-        assertThat(eventDispatcher.execute(label + " missing", source)).isEqualTo(1);
-        List<Component> expected = List.copyOf(replies);
-        assertThat(expected).isNotEmpty();
-        replies.clear();
-        assertThatThrownBy(() -> eventDispatcher.execute(label + " secret", source)).isInstanceOf(CommandSyntaxException.class);
+    @ValueSource(strings = {"4", "SECRET", "SHARED SECRET", "typed 4 SECRET", "typed 4 secret"})
+    void fallbackNamesTheMissingPermissionWithoutExecutingTheMapping(String input) throws Exception {
+        assertThat(eventDispatcher.execute("hidden " + input, source)).isEqualTo(1);
+
+        assertThat(replies).extracting(CommandMessageTestSupport::plain)
+                .containsExactly("Executing this command requires fixture.secret permission");
+        assertThat(executor.hiddenCalls).isZero();
+        assertThat(executor.visibleCalls).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "4 extra"})
+    void invalidInputStillGetsUnknownCommandAndHelp(String input) throws Exception {
+        assertThat(eventDispatcher.execute("hidden " + input, source)).isEqualTo(1);
+
+        assertThat(replies).extracting(CommandMessageTestSupport::plain)
+                .containsExactly("Unknown command, please enter /hidden help for help", "help: shared open");
+        assertThat(executor.hiddenCalls).isZero();
+    }
+
+    @Test void theRegisteredTreeStillHidesBranchesFromTheClient() {
+        var root = eventDispatcher.getRoot().getChild("hidden");
+        assertThat(root.canUse(source)).isTrue();
+        assertThat(root.getChild("value").canUse(source)).isFalse();
+        assertThat(root.getChild("secret").canUse(source)).isFalse();
+        assertThat(root.getChild("shared").canUse(source)).isTrue();
+
+        when(player.hasPermission("fixture.secret")).thenReturn(true);
+
+        assertThat(root.getChild("value").canUse(source)).isTrue();
+        assertThat(root.getChild("secret").canUse(source)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"hidden, secret", "alternate, secret", "ultitools:hidden, secret", "ultitools:alternate, secret",
+        "hidden, number 4"})
+    void exactHiddenLiteralUsesTheRegisteredListenerForEveryDeliveredLabel(String label, String suffix) throws Exception {
+        String input = label + " " + suffix;
+        assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
         assertThat(replies).isEmpty();
-        UnknownCommandEvent event = event(label + " secret");
+        UnknownCommandEvent event = event(input);
 
         assertThat(listener).isNotNull();
         listener.onUnknownCommand(event);
 
         assertThat(event.message()).isNull();
-        assertThat(replies).containsExactlyElementsOf(expected);
+        assertThat(replies).extracting(CommandMessageTestSupport::plain)
+                .containsExactly("Executing this command requires fixture.secret permission");
         assertThat(executor.hiddenCalls).isZero();
         verify(plugins).registerEvents(any(HiddenCommandListener.class), eq(plugin));
     }
@@ -236,7 +267,7 @@ class HiddenCommandRepliesTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"secret, 0", "SECRET, 1", "shared secret, 0", "SHARED SECRET, 1"})
+    @CsvSource({"secret, 0", "SECRET, 1", "shared secret, 0", "SHARED SECRET, 1", "4, 0", "number 4, 0", "typed 4 SECRET, 1"})
     void authorizedSenderStillExecutesTheHiddenMappingOnce(String input, int retries) throws Exception {
         when(player.hasPermission("fixture.secret")).thenReturn(true);
 
@@ -263,19 +294,21 @@ class HiddenCommandRepliesTest {
         return new UnknownCommandEvent(source, input, VANILLA_ERROR);
     }
 
-    @CmdExecutor(alias = "hidden")
+    @CmdExecutor(alias = "hidden", permission = "fixture.use")
     static class Fixture extends BaseCommandExecutor {
         int hiddenCalls;
         int visibleCalls;
         Fixture() { super(ValidatorChain.builder().build()); }
         @CmdMapping(format = "secret", permission = "fixture.secret")
         public void secret() { hiddenCalls++; }
+        @CmdMapping(format = "<value>", permission = "fixture.secret")
+        public void value(@CmdParam("value") int value) { hiddenCalls++; }
         @CmdMapping(format = "shared secret", permission = "fixture.secret")
         public void sharedSecret() { hiddenCalls++; }
         @CmdMapping(format = "number <value>", permission = "fixture.secret")
         public void number(@CmdParam("value") int value) { hiddenCalls++; }
         @CmdTarget(CmdTarget.CmdTargetType.CONSOLE)
-        @CmdMapping(format = "console")
+        @CmdMapping(format = "console", permission = "fixture.secret")
         public void console() { hiddenCalls++; }
         @CmdMapping(format = "operator", requireOp = true)
         public void operator() { hiddenCalls++; }
