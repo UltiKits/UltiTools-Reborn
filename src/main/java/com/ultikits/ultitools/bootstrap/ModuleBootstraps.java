@@ -98,7 +98,10 @@ final class ModuleBootstraps {
             return 0;
         }
         try {
-            contributions.accept(runOne(source, bootstrapper, loader, logger, contributions, jarAdmission));
+            contributions.accept(runOne(source, bootstrapper, loader, logger, contributions, jarAdmission == null));
+            if (jarAdmission != null) {
+                jarAdmission.markBootstrapContributionsAccepted(root);
+            }
         } catch (VirtualMachineError failure) {
             throw failure;
         } catch (Throwable cause) { // NOPMD - a module failure must never abort the framework bootstrap
@@ -124,9 +127,8 @@ final class ModuleBootstraps {
     }
 
     private static ModuleContributions runOne(ModuleSource source, String className, ClassLoader loader,
-                                              Logger logger, ContributionRegistry registry, @Nullable ModuleJarAdmission jarAdmission)
+                                              Logger logger, ContributionRegistry registry, boolean classDirectory)
             throws Throwable {
-        boolean classDirectory = jarAdmission == null;
         Thread thread = Thread.currentThread();
         ClassLoader previous = thread.getContextClassLoader();
         try {
@@ -147,11 +149,7 @@ final class ModuleBootstraps {
             ModuleContributions contributions = new ModuleContributions(moduleName(root, source.descriptor()), root,
                     classDirectory);
             try {
-                var context = new Context(contributions, logger);
-                if (jarAdmission != null) {
-                    jarAdmission.markBootstrapInvoked(root);
-                }
-                hook.bootstrap(context);
+                hook.bootstrap(new Context(contributions, logger));
             } finally {
                 contributions.seal();
                 var refusal = contributions.worldgenRefusal();

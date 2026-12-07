@@ -121,8 +121,8 @@ class CloudCredentialRejectionOrderTest {
                     messages.add(record.getMessage());
                 }
             }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() { /* No buffer. */ }
+            @Override public void close() { /* No owned resource. */ }
         };
         logger.addHandler(handler);
         try {

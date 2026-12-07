@@ -3,24 +3,32 @@ package com.ultikits.ultitools.config.convert;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
+import org.bukkit.Bukkit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
@@ -33,6 +41,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.TestHelper;
 
 class ConverterDiscoveryTest {
@@ -383,6 +392,48 @@ class ConverterDiscoveryTest {
     @ConfigConverterFor(Value.class)
     public static class FailingConverter extends ValidConverter {
         public FailingConverter() { throw new ConfigurationException(ErrorCode.CONFIG_PARSE_FAILED, "Invalid fixture YAML"); }
+    }
+
+    @Test
+    void converterConstructorKeepsItsSpecificCodeWhenCauseIsGeneric() {
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(GenericFailingConverter.class, null)) {
+            var failure = org.junit.jupiter.api.Assertions.assertThrowsExactly(ConfigurationException.class,
+                    () -> ConverterRegistry.prepareModule(plugin, new String[]{FIRST, SECOND}, getClass().getClassLoader()));
+            assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.CONFIG_CONVERTER_DECLARATION_INVALID);
+            assertThat(failure).hasMessageContaining(GenericFailingConverter.class.getName())
+                    .hasMessageContaining("constructor threw").hasMessageContaining("bad fixture configuration");
+            assertThat(ConverterRegistry.hasModule(plugin)).isFalse();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void startupRefusalLogsTheSpecificConverterCodeWhenItsConstructorThrowsAGenericCode() throws Exception {
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<ConfigSourceScan> scanner = scanner(GenericFailingConverter.class, null);
+                MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            var failure = assertThrowsExactly(ConfigurationException.class,
+                    () -> ConverterRegistry.prepareModule(plugin, new String[]{SECOND}, getClass().getClassLoader()));
+            assertThat(failure.getCause()).isInstanceOf(InvocationTargetException.class);
+            assertThat(failure.getCause().getCause()).isInstanceOfSatisfying(ConfigurationException.class,
+                    cause -> assertThat(cause.getErrorCode()).isEqualTo(ErrorCode.CONFIG_ERROR));
+
+            Method logFailure = PluginManager.class.getDeclaredMethod("logPluginInitializationFailure", String.class,
+                    Throwable.class);
+            logFailure.setAccessible(true);
+            logFailure.invoke(null, "FixtureModule", failure);
+
+            var message = ArgumentCaptor.forClass(String.class);
+            verify(logger).log(eq(Level.WARNING), message.capture(), any(Throwable.class));
+            assertThat(message.getValue()).startsWith("[ULTI-5006] ").contains("Cannot initialize plugin for FixtureModule",
+                    GenericFailingConverter.class.getName(), "bad fixture configuration");
+        }
+    }
+
+    @ConfigConverterFor(Value.class)
+    public static class GenericFailingConverter extends ValidConverter {
+        public GenericFailingConverter() { throw new ConfigurationException("bad fixture configuration"); }
     }
 
     @ConfigEntity("config/good.yml")

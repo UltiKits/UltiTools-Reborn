@@ -44,14 +44,13 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
             if (current instanceof UltiToolsException coded) {
                 ErrorCode code = errorCodeOf(coded);
-                // Each area's x000 code is its generic fallback, not a more specific diagnosis.
-                if (code != null && code.getCode() % 1000 != 0) {
+                if (code != null && !isAreaFallback(code)) {
                     return new Diagnostic(code, whatHappened);
                 }
             } else if (current.getClass() == IllegalStateException.class) {
                 // Some boundaries must keep a JDK exception type, so they carry the code in the message.
                 Diagnostic rendered = readRendered(messageOf(current));
-                if (rendered != null && rendered.code().getCode() % 1000 != 0) {
+                if (rendered != null && !isAreaFallback(rendered.code())) {
                     return new Diagnostic(rendered.code(), whatHappened);
                 }
             }
@@ -212,9 +211,9 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
     }
 
     /**
-     * Looks through wrappers for the innermost coded failure other than {@code ULTI-6001},
-     * which is used only if no more specific code is found. Framework exceptions carry their code
-     * explicitly. A complete rendered diagnostic is also recognised on exact
+     * Looks through wrappers for the innermost specific code, then the innermost generic area code
+     * ({@code x000}), then {@code ULTI-6001} if neither is found. Framework exceptions carry their
+     * code explicitly. A complete rendered diagnostic is also recognised on exact
      * {@link IllegalStateException} and {@link ClassNotFoundException} instances, not their subclasses.
      */
     public static Optional<Diagnostic> findIn(@Nullable Throwable failure) {
@@ -223,6 +222,7 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         Throwable current = failure;
         // Bound traversal even for throwables with cyclic or synthetic cause chains.
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
+            Diagnostic candidate = null;
             if (current instanceof UltiToolsException coded) {
                 ErrorCode error = errorCodeOf(coded);
                 if (error != null && (selected == null || error != ErrorCode.PLUGIN_LOAD_FAILED)) {
@@ -231,14 +231,14 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
                             && description.startsWith(POST_CONSTRUCT_FAILURE)) {
                         callback = description;
                     }
-                    selected = new Diagnostic(error, description);
+                    candidate = new Diagnostic(error, description);
                 }
             } else if (current.getClass() == IllegalStateException.class
                     || current.getClass() == ClassNotFoundException.class) {
-                Diagnostic rendered = readRendered(messageOf(current));
-                if (rendered != null && (selected == null || rendered.code() != ErrorCode.PLUGIN_LOAD_FAILED)) {
-                    selected = rendered;
-                }
+                candidate = readRendered(messageOf(current));
+            }
+            if (candidate != null && shouldSelect(selected, candidate.code())) {
+                selected = candidate;
             }
         }
         // A deeper typed cause can supply the code and detail without hiding the callback location.
@@ -246,6 +246,21 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
             selected = new Diagnostic(selected.code(), callback + ": " + selected.whatHappened());
         }
         return Optional.ofNullable(selected);
+    }
+
+    private static boolean shouldSelect(@Nullable Diagnostic selected, ErrorCode candidate) {
+        if (selected == null) {
+            return true;
+        }
+        if (candidate == ErrorCode.PLUGIN_LOAD_FAILED) {
+            return false;
+        }
+        return !isAreaFallback(candidate) || selected.code() == ErrorCode.PLUGIN_LOAD_FAILED
+                || isAreaFallback(selected.code());
+    }
+
+    private static boolean isAreaFallback(ErrorCode code) {
+        return code.getCode() % 1000 == 0;
     }
 
     /** Recognizes only a complete diagnostic, not a code or a guidance label mentioned in prose. */

@@ -233,15 +233,19 @@ public final class ConverterRegistry {
         } catch (InvocationTargetException failure) {
             Diagnostic diagnostic = Diagnostic.fromFailure(code,
                     "Config converter " + converterClass.getName() + " constructor threw", failure);
+            if (diagnostic.code().getCode() % 1000 == 0) {
+                diagnostic = new Diagnostic(code, diagnostic.whatHappened());
+            }
             throw new ConfigurationException(diagnostic.code(), diagnostic.render(), failure);
         } catch (NoSuchMethodException failure) {
             throw new ConfigurationException(code, new Diagnostic(code, "Config converter " + converterClass.getName()
                     + " does not declare a public no-argument constructor").render(), failure);
-        } catch (ReflectiveOperationException e) {
-            String reason = e instanceof InstantiationException ? "the converter class cannot be instantiated"
-                    : "the converter constructor is not accessible";
+        } catch (InstantiationException failure) {
             throw new ConfigurationException(code, new Diagnostic(code, "Could not construct config converter "
-                    + converterClass.getName() + ": " + reason).render(), e);
+                    + converterClass.getName() + ": the converter class cannot be instantiated").render(), failure);
+        } catch (IllegalAccessException failure) {
+            throw new ConfigurationException(code, new Diagnostic(code, "Could not construct config converter "
+                    + converterClass.getName() + ": the converter constructor is not accessible").render(), failure);
         } catch (LinkageError failure) {
             ModuleScanDiagnostics.recordSkippedClass(owner.diagnosticLabel(), converterClass.getName(), failure);
             return;

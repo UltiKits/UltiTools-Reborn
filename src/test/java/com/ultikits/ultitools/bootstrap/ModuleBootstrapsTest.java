@@ -6,6 +6,7 @@ import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.jar;
 import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.mockito.Mockito.mock;
 
 import java.net.URL;
 import java.nio.file.Path;
@@ -18,9 +19,11 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 
+import org.bukkit.Bukkit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.exceptions.Diagnostic;
@@ -28,6 +31,8 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
+import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
 
 class ModuleBootstrapsTest {
     @TempDir Path temporary;
@@ -38,12 +43,16 @@ class ModuleBootstrapsTest {
     private static Logger capturingLogger(List<LogRecord> records) {
         Logger capture = Logger.getAnonymousLogger();
         capture.setUseParentHandlers(false);
-        capture.addHandler(new Handler() {
+        capture.addHandler(captureHandler(records));
+        return capture;
+    }
+
+    private static Handler captureHandler(List<LogRecord> records) {
+        return new Handler() {
             @Override public void publish(LogRecord record) { records.add(record); }
             @Override public void flush() { /* No buffer. */ }
             @Override public void close() { /* No owned resource. */ }
-        });
-        return capture;
+        };
     }
 
     private void assertBootstrapLog(Throwable cause, ErrorCode code, String jar, String bootstrapper) {
@@ -189,9 +198,10 @@ class ModuleBootstrapsTest {
     }
 
     @Test
-    void discoveryWarnsAboutEarlyHooksOnlyIfTheyWereActuallyInvoked() throws Exception {
+    void discoveryWarnsAboutEarlyHooksOnlyIfTheirContributionsWereAccepted() throws Exception {
         Path ran = jar(temporary.resolve("ran.jar"), descriptor("Ran", "fixture.RanHook")
-                .replace("main: fixture.RanMain\n", ""), Collections.singletonMap("fixture.RanHook", hook("fixture.RanHook", null)));
+                .replace("main: fixture.RanMain\n", ""), Collections.singletonMap("fixture.RanHook",
+                        BootstrapFixtures.contentHook("fixture.RanHook", null)));
         Path neverRan = jar(temporary.resolve("never-ran.jar"), descriptor("NeverRan", "fixture.MissingHook")
                 .replace("main: fixture.NeverRanMain\n", ""), Collections.emptyMap());
         ModuleJarAdmission admission = admission(ran, neverRan);
@@ -199,32 +209,86 @@ class ModuleBootstrapsTest {
             assertThat(runAll(admission, loader, logger).failures).containsOnlyKeys(neverRan);
         }
 
-        com.ultikits.ultitools.utils.MockBukkitHelper.ensureCleanState();
-        org.mockbukkit.mockbukkit.MockBukkit.mock();
-        Logger server = org.bukkit.Bukkit.getLogger();
-        Handler capture = new Handler() {
-            @Override public void publish(LogRecord record) { logs.add(record); }
-            @Override public void flush() { }
-            @Override public void close() { }
-        };
+        discover(admission);
+        assertThat(refusalFor(ran)).contains("early hook already ran", "until the next restart");
+        assertThat(refusalFor(neverRan)).doesNotContain("early hook already ran");
+    }
+
+    @Test
+    void discoveryDoesNotWarnWhenHookThrowsAfterDeclaringContent() throws Exception {
+        Path bad = jar(temporary.resolve("throwing.jar"), descriptor("Broken", "fixture.ThrowingHook")
+                .replace("main: fixture.BrokenMain\n", ""), Collections.singletonMap("fixture.ThrowingHook",
+                        BootstrapFixtures.contentHook("fixture.ThrowingHook", "java/lang/IllegalStateException")));
+        ModuleJarAdmission admission = admission(bad);
+        try (ModuleClassLoader loader = loader(bad)) {
+            assertThat(runAll(admission, loader, logger).failures).containsOnlyKeys(bad);
+            assertThat(admission.inspect(bad.toFile()).getBootstrapFailure()).hasMessage("fixture failure");
+        }
+        discover(admission);
+        assertDiagnostic(refusalFor(bad), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING, "throwing.jar");
+        assertThat(refusalFor(bad)).doesNotContain("early hook already ran", "until the next restart");
+    }
+
+    @Test
+    void discoveryDoesNotWarnWhenHookContentConflictsAtAcceptance() throws Exception {
+        Path owner = jar(temporary.resolve("a-owner.jar"), descriptor("Clash", "fixture.OwnerHook"),
+                Collections.singletonMap("fixture.OwnerHook", BootstrapFixtures.contentHook("fixture.OwnerHook", null)));
+        Path conflict = jar(temporary.resolve("z-conflict.jar"), descriptor("Clash", "fixture.ConflictHook")
+                .replace("main: fixture.ClashMain\n", ""), Collections.singletonMap("fixture.ConflictHook",
+                        BootstrapFixtures.contentHook("fixture.ConflictHook", null)));
+        ModuleJarAdmission admission = admission(owner, conflict);
+        try (ModuleClassLoader loader = loader(owner, conflict)) {
+            assertThat(runAll(admission, loader, logger).failures).containsOnlyKeys(conflict);
+            assertThat(admission.inspect(conflict.toFile()).getBootstrapFailure())
+                    .isExactlyInstanceOf(IllegalArgumentException.class).hasMessageContaining("already declared by another module");
+        }
+        discover(admission);
+        assertDiagnostic(refusalFor(conflict), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING, "z-conflict.jar");
+        assertThat(refusalFor(conflict)).doesNotContain("early hook already ran", "until the next restart");
+    }
+
+    @Test
+    void discoveryDoesNotRepeatTheRestartWarningFromPaperRegistrationFailure() throws Exception {
+        Path module = jar(temporary.resolve("paper-failure.jar"), descriptor("PaperFailure", "fixture.PaperHook"),
+                Collections.singletonMap("fixture.PaperHook", BootstrapFixtures.contentHook("fixture.PaperHook", null)));
+        ModuleJarAdmission admission = admission(module);
+        ContributionRegistry contributions = new ContributionRegistry(admission, logger);
+        try (ModuleClassLoader loader = loader(module)) {
+            assertThat(ModuleBootstraps.runAll(admission, loader, logger, contributions).failures).isEmpty();
+            var failure = new IllegalStateException("Paper registry rejected the entry");
+            contributions.composeEnchantments((key, definition) -> { throw failure; }, mock(ComposeTags.class));
+            assertThat(admission.inspect(module.toFile()).getBootstrapFailure()).isSameAs(failure);
+        }
+        assertThat(refusalFor(module)).contains("failed while Paper registered", "stay until the next restart.");
+        discover(admission);
+        assertThat(refusalFor(module)).contains("see the earlier bootstrap error.")
+                .doesNotContain("early hook already ran", "until the next restart");
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private void discover(ModuleJarAdmission admission) throws Exception {
+        MockBukkitHelper.ensureCleanState();
+        MockBukkit.mock();
+        Logger server = Bukkit.getLogger();
+        Handler capture = captureHandler(logs);
         server.addHandler(capture);
         logs.clear();
         try {
-            var manager = new com.ultikits.ultitools.manager.PluginManager(admission);
-            var discovery = manager.getClass().getDeclaredMethod("discoverModuleClasses", java.io.File.class);
+            var manager = new PluginManager(admission);
+            var discovery = PluginManager.class.getDeclaredMethod("discoverModuleClasses", java.io.File.class);
             discovery.setAccessible(true);
             assertThat(discovery.invoke(manager, temporary.toFile())).isEqualTo(true);
         } finally {
             server.removeHandler(capture);
-            com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();
+            MockBukkitHelper.safeUnmock();
         }
-        assertThat(logs).filteredOn(record -> record.getLevel() == Level.SEVERE)
-                .filteredOn(record -> record.getMessage().contains("'ran.jar'"))
-                .singleElement().satisfies(record -> assertThat(record.getMessage())
-                        .contains("early hook already ran", "until the next restart"));
-        assertThat(logs).filteredOn(record -> record.getLevel() == Level.SEVERE)
-                .filteredOn(record -> record.getMessage().contains("'never-ran.jar'"))
-                .singleElement().satisfies(record -> assertThat(record.getMessage()).doesNotContain("early hook already ran"));
+    }
+
+    private String refusalFor(Path jar) {
+        List<String> refusals = logs.stream().filter(record -> record.getLevel() == Level.SEVERE)
+                .map(LogRecord::getMessage).filter(message -> message.contains("'" + jar.getFileName() + "'")).toList();
+        assertThat(refusals).hasSize(1);
+        return refusals.getFirst();
     }
 
     @Test
@@ -232,8 +296,13 @@ class ModuleBootstrapsTest {
         Path module = jar(temporary.resolve("parent.jar"), descriptor("Parent", "java.lang.String"), Collections.emptyMap());
         try (ModuleClassLoader loader = loader(module)) {
             ModuleBootstraps.Run run = runAll(admission(module), loader, logger);
-            assertThat(run.failures.get(module)).isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("java.lang.String");
+            assertThat(run.failures).containsOnlyKeys(module);
+            Throwable failure = run.failures.get(module);
+            assertThat(failure).isExactlyInstanceOf(IllegalStateException.class).hasMessage(
+                    new Diagnostic(ErrorCode.MODULE_BOOTSTRAPPER_CLASS_FOREIGN,
+                            "JAR 'parent.jar' declares bootstrapper: 'java.lang.String', "
+                                    + "but the class is not in this module's JAR.").render());
+            assertBootstrapLog(failure, ErrorCode.MODULE_BOOTSTRAPPER_CLASS_FOREIGN, "parent.jar", "java.lang.String");
         }
     }
 

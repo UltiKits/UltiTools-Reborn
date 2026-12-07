@@ -2,7 +2,10 @@ package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.extension.RegisterExtension;
 import java.io.File;
@@ -68,29 +71,28 @@ class PluginManagerLegacyModuleLoadTest {
     private static final int INSTALLED_API_LEVEL = 710;
 
     @Test
-    void dependencyRefusalsOnlyWarnForJarsWhoseHooksRan() throws Exception {
+    void dependencyRefusalsOnlyWarnForJarsWithAcceptedHookContributions() throws Exception {
         Path missingServerPlugin = writeDependencyFixture("MissingServerPlugin", "depend: [AbsentServerPlugin]\n");
         Path missingModule = writeDependencyFixture("MissingModule", "", "AbsentModule");
         Path cycle = writeDependencyFixture("Cycle", "", "SecondCycle");
         Path secondCycle = writeDependencyFixture("SecondCycle", "", "Cycle");
         Path clean = writeDependencyFixture("Clean", "");
         ModuleJarAdmission admission = new ModuleJarAdmission();
-        for (Path invoked : List.of(missingServerPlugin, missingModule, cycle, clean)) {
-            admission.markBootstrapInvoked(invoked);
+        for (Path accepted : List.of(missingServerPlugin, missingModule, cycle, clean)) {
+            admission.markBootstrapContributionsAccepted(accepted);
         }
-        var manager = new PluginManager(admission);
+        var manager = spy(new PluginManager(admission));
         try (URLClassLoader loader = new URLClassLoader(new URL[] {missingServerPlugin.toUri().toURL(),
                 missingModule.toUri().toURL(), cycle.toUri().toURL(), secondCycle.toUri().toURL(), clean.toUri().toURL()},
                 getClass().getClassLoader())) {
-            assertThat(manager.register(loader.loadClass("fixture.MissingServerPlugin").asSubclass(UltiToolsPlugin.class)))
-                    .isFalse();
+            injectUltiToolsClassLoader(loader);
             Class<? extends UltiToolsPlugin> cleanClass = loader.loadClass("fixture.Clean").asSubclass(UltiToolsPlugin.class);
-            Method sort = PluginManager.class.getDeclaredMethod("sortPluginsByDependencies", List.class);
-            sort.setAccessible(true);
-            assertThat(sort.invoke(manager, List.of(loader.loadClass("fixture.MissingModule"),
-                    loader.loadClass("fixture.Cycle"), loader.loadClass("fixture.SecondCycle"), cleanClass)))
-                    .isEqualTo(List.of(cleanClass));
+            doReturn(true).when(manager).register(cleanClass);
+            assertThat(manager.discoverModuleClasses(tempDir)).isTrue();
+            manager.loadDiscoveredModules();
+            verify(manager).register(cleanClass);
         }
+        assertThat(bukkitLogs).extracting(LogRecord::getMessage).contains("[UltiTools-API] Succeeded loaded 1, Failed 4.");
         assertThat(bukkitLogs).extracting(LogRecord::getMessage).filteredOn(message -> message.contains("early hook already ran"))
                 .hasSize(2).anyMatch(message -> message.contains("MissingServerPlugin"))
                 .anyMatch(message -> message.contains("MissingModule.jar"))
@@ -171,6 +173,7 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(line.getMessage())
                 .contains(OLDER_API)
                 .doesNotContain(NEWER_API)
+                .contains("How to fix: Install or rebuild a module compatible with the running UltiTools API")
                 .contains("version 1.2.0")
                 .contains("api-version 700")
                 .contains("Where to read: META-INF/ultitools-docs/errors/ULTI-6011.md")
@@ -241,6 +244,10 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(loadWithInstalledApiLevel(jar, defs, INSTALLED_API_LEVEL)).isNull();
 
         LogRecord line = onlySevereNaming(jar.getName());
+        assertThat(line.getMessage().lines().findFirst().orElseThrow()).startsWith(
+                "[ULTI-6011] What happened: Module 'UltiFuture.jar' (version 9.0.0, api-version 9999) declares main: '"
+                        + LEGACY_MAIN + "', but it requires a newer UltiTools-API (api-version 9999; "
+                        + "the installed UltiTools-API is at api-version 710) -- refusing to load.");
         assertThat(line.getMessage())
                 .contains(NEWER_API)
                 .contains("api-version 9999")

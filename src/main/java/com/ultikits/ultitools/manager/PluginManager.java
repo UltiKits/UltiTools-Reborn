@@ -1651,7 +1651,7 @@ public class PluginManager {
 
         if (admission.getBootstrapFailure() != null) {
             Bukkit.getLogger().log(Level.SEVERE, "[UltiTools-API] "
-                    + FrameworkMessages.plain(MODULE_BOOTSTRAP_FAILED, Arg.string("module", pluginJar.getName())) + bootstrapHint);
+                    + FrameworkMessages.plain(MODULE_BOOTSTRAP_FAILED, Arg.string("module", pluginJar.getName())));
             return null;
         }
 
@@ -1741,7 +1741,7 @@ public class PluginManager {
     }
 
     private String bootstrapRefusalHint(@Nullable File jar, boolean nameJar) {
-        if (jar == null || !moduleJarAdmission.wasBootstrapInvoked(jar)) {
+        if (jar == null || !moduleJarAdmission.shouldWarnAboutBootstrapContributions(jar)) {
             return "";
         }
         return " " + (nameJar ? "'" + jar.getName() + "': " : "")
