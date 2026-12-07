@@ -361,18 +361,15 @@ Additional 6.x migration differences:
   that name is already used). Such fallbacks can make otherwise-invalid input appear valid to
   the client. They have no custom suggestions and do not ask the server for completion.
   An exact-case unavailable literal is rejected by Brigadier before a framework callback runs;
-  the framework handles that syntax event through the same reply path. Unavailable subcommands
-  behave as nonexistent for that sender, including when typed explicitly.
-  中文补充：没有权限或不允许该发送者使用的子命令，对该发送者表现为不存在；硬输入的回复也相同。
-- **Known limitation:** a command that has both a root-level catch-all argument and a
-  permission-gated subcommand answers a sender without that permission with the unknown-command
-  reply and help when they type the subcommand's name. Neither business mapping executes; other
-  words are still handled by the catch-all argument, so such a command does not fully hide that
-  the name is special. Developers who need command-name secrecy should not put these two
-  forms at the same level.
-  中文补充：**已知限制：**同一层同时有根级任意文字参数与受权限限制的子命令时，无权限发送者
-  输入该子命令名会收到未知指令回复与帮助，两种业务都不执行；其他词仍由任意文字参数处理，
-  因而无法完全隐藏这个名称的特殊性。需要保密命令名的模块作者不要把这两种形式放在同一层。
+  the framework handles that syntax event through the same reply path. Through 7.2, unavailable
+  subcommands behaved as nonexistent for that sender, including when typed explicitly.
+- As of 7.3, when the root is usable and the complete input matches a branch blocked only by its
+  `@CmdMapping` permission, the reply names the missing permission. The branch does not execute,
+  and the input does not fall through to a competing catch-all argument. Root access, sender-type
+  and OP restrictions, and completion filtering are unchanged.
+  中文补充：自 7.3 起，根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，
+  回复会指出缺少的权限。分支不会执行，也不会转而执行同级任意文字参数的映射。根命令权限、
+  发送者类型与 OP 限制及补全过滤均不变。
 - Every literal position is case-insensitive, including literals following typed arguments.
   An argument or fallback callback gives a same-position literal priority regardless of case,
   then re-dispatches at most once through the same live binding and validator chain. Argument
@@ -1084,9 +1081,12 @@ _暂无条目。_
 
 ### Commands
 
-_No entries yet._
-
-_暂无条目。_
+- When the root is usable and the full input matches a branch blocked only by its
+  `@CmdMapping` permission, the framework names the missing permission instead of
+  returning an unknown-command or usage reply. The branch does not execute, and
+  completion filtering is unchanged. Genuinely unmatched input keeps the existing reply rules.
+  中文补充：根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，框架会指出
+  缺少的权限，而不是回复未知指令或用法。分支不会执行，补全过滤不变。真正未匹配的输入仍走原有回复路径。
 
 ### Module uninstall
 
