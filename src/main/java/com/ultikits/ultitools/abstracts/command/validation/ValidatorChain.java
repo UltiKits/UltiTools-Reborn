@@ -174,6 +174,7 @@ public final class ValidatorChain {
      * propagating. With no pending failure, rethrows the first hook failure after running all hooks.
      */
     @ApiStatus.Internal
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public static void notifyRefused(CommandContext context, List<CommandValidator> passedValidators,
                                      Throwable pending) {
         if (passedValidators == null) {

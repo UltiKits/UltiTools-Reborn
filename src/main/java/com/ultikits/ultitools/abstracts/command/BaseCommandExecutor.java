@@ -663,9 +663,6 @@ public abstract class BaseCommandExecutor {
         } catch (Exception failure) {
             Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
             reportCommandExecutionError(context, method, cause, triggerCtx);
-            if (cause instanceof Error error) {
-                throw error;
-            }
             return false;
         }
     }
@@ -676,6 +673,7 @@ public abstract class BaseCommandExecutor {
      * releasing its lock (#568). Hook failures are suppressed on a pending failure, or the first
      * hook failure is rethrown afterwards, with later ones suppressed.
      */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static void completeAll(CommandContext context, List<CommandValidator> ranValidators,
                                     boolean commandSucceeded, Throwable pending) {
         Throwable first = pending;

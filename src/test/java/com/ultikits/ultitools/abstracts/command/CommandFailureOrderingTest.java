@@ -36,12 +36,15 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 @ExtendWith(CommandTestExtension.class)
 class CommandFailureOrderingTest {
-    @Test
-    void panelGetsOneAttributedCommandFailureAndKeepsTheSevereLog() {
+    @ParameterizedTest
+    @ValueSource(strings = {"boom", "error"})
+    void bodyFailureIsContainedReportedOnceAndUnlocks(String command) throws NoSuchMethodException {
         ErrorReportCollector collector = mock(ErrorReportCollector.class);
         TestHelper.mockUltiToolsInstance(plugin -> Mockito.when(plugin.getErrorReportCollector()).thenReturn(collector));
         UltiPanelLogTransmitter transmitter = mock(UltiPanelLogTransmitter.class);
@@ -49,18 +52,31 @@ class CommandFailureOrderingTest {
         handler.setEnabledLevels(Set.of("error"));
         Logger logger = Logger.getLogger(BaseCommandExecutor.class.getName());
         var executor = new Fixture();
-        CommandSender sender = mock(CommandSender.class);
+        Player sender = mock(Player.class);
+        UUID id = UUID.randomUUID();
+        Mockito.when(sender.getUniqueId()).thenReturn(id);
+        String lockKey = Fixture.class.getMethod(command).toString();
+        Throwable failure = command.equals("error") ? executor.bodyError : executor.failure;
+        executor.addValidator(new CommandValidator() {
+            @Override public int getOrder() { return 400; }
+            @Override public ValidationResult validate(CommandContext context) {
+                assertThat(executor.getLockValidator().isLocked(id, lockKey)).isTrue();
+                return ValidationResult.success();
+            }
+        });
 
         logger.addHandler(handler);
         try {
-            CommandTestSupport.dispatch(executor, sender, null, "probe", new String[]{"boom"});
+            assertThatCode(() -> CommandTestSupport.dispatch(executor, sender, null, "probe", new String[]{command}))
+                    .doesNotThrowAnyException();
 
-            verify(collector).reportErrorFromClass(same(executor.failure), eq(Fixture.class), argThat(context ->
+            assertThat(executor.getLockValidator().isLocked(id, lockKey)).isFalse();
+            verify(collector).reportErrorFromClass(same(failure), eq(Fixture.class), argThat(context ->
                     context.getTriggerType() == TriggerContext.TriggerType.COMMAND
-                            && "boom".equals(context.getTriggerDetail())));
+                            && command.equals(context.getTriggerDetail())));
             verifyNoMoreInteractions(collector);
-            verify(transmitter).sendLog(eq("error"), contains("Command execution failed: boom"),
-                    any(), same(executor.failure));
+            verify(transmitter).sendLog(eq("error"), contains("Command execution failed: " + command),
+                    any(), same(failure));
         } finally {
             logger.removeHandler(handler);
         }
@@ -121,9 +137,14 @@ class CommandFailureOrderingTest {
 
     static class Fixture extends BaseCommandExecutor {
         private final IllegalStateException failure = new IllegalStateException("command body failed");
+        private final Error bodyError = new NoClassDefFoundError("command dependency unavailable");
 
         @CmdMapping(format = "boom")
+        @UsageLimit(UsageLimit.LimitType.SENDER)
         public void boom() { throw failure; }
+        @CmdMapping(format = "error")
+        @UsageLimit(UsageLimit.LimitType.SENDER)
+        public void error() { throw bodyError; }
         @CmdMapping(format = "locked")
         @UsageLimit(UsageLimit.LimitType.SENDER)
         public void locked() { throw new IllegalStateException("a refused command must not run"); }

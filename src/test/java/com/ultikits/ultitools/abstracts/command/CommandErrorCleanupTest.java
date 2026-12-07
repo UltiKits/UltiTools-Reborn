@@ -123,26 +123,6 @@ class CommandErrorCleanupTest {
         assertFalse(isLocked());
     }
 
-    @Test
-    void commandBodyErrorPropagatesAndReleasesTheLock() {
-        var fixture = new Fixture(ValidatorChain.builder().add(lock).build());
-        fixture.bodyFailure = new AssertionError("body failed");
-
-        assertSame(fixture.bodyFailure, assertThrows(Error.class, () -> fixture.invokeTyped(context)));
-        assertFalse(isLocked());
-    }
-
-    @Test
-    void commandBodyErrorSurvivesACompletionHookError() {
-        Error hookFailure = new AssertionError("completion hook failed");
-        var fixture = new Fixture(chainWithHookError(hookFailure).build());
-        fixture.bodyFailure = new AssertionError("body failed");
-
-        assertSame(fixture.bodyFailure, assertThrows(Error.class, () -> fixture.invokeTyped(context)));
-        assertArrayEquals(new Throwable[]{hookFailure}, fixture.bodyFailure.getSuppressed());
-        assertFalse(isLocked());
-    }
-
     private ValidatorChain.Builder chainWithHookError(Error failure) {
         return ValidatorChain.builder().add(new CommandValidator() {
             @Override public ValidationResult validate(CommandContext invocation) {
@@ -168,7 +148,6 @@ class CommandErrorCleanupTest {
     class Fixture extends BaseCommandExecutor {
         private Error bindingFailure;
         private RuntimeException bindingException;
-        private Error bodyFailure;
 
         Fixture(ValidatorChain chain) {
             super(chain);
@@ -189,11 +168,8 @@ class CommandErrorCleanupTest {
         @UsageLimit(UsageLimit.LimitType.ALL)
         public void go() {
             assertTrue(isLocked());
-            if (bodyFailure != null) {
-                throw bodyFailure;
-            }
         }
 
-        @Override protected void handleHelp(CommandSender sender) {}
+        @Override protected void handleHelp(CommandSender sender) { /* Not exercised. */ }
     }
 }
