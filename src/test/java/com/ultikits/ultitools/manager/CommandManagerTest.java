@@ -122,7 +122,7 @@ class CommandManagerTest {
                 eq("root.permission"), eq(false), eq(List.of("test", "alias")));
         assertThat(description.getValue()).isEqualTo(DESCRIPTION);
     }
-    @Test void externalCommandsUseTheirNameAndDoNotTranslateDescriptions() {
+    @Test void externalCommandsUseTheirConnectionAndDoNotTranslateDescriptions() {
         var executor = new Fixture();
         container.registerSingleton("automatic", executor);
         ((AliasingContainer) container).alias("alias", executor);
@@ -131,7 +131,7 @@ class CommandManagerTest {
         when(adapter.getPluginName()).thenReturn("external");
         manager.registerAllExternal(adapter);
         ArgumentCaptor<String> description = ArgumentCaptor.forClass(String.class);
-        verify(engine).register(eq("external"), eq("external"), same(executor), description.capture(),
+        verify(engine).register(same(adapter), eq("external"), same(executor), description.capture(),
                 eq("root.permission"), eq(false), eq(List.of("test", "alias")));
         assertThat(description.getValue()).isEqualTo(DESCRIPTION);
         verifyNoMoreInteractions(engine);

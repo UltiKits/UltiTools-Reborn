@@ -108,6 +108,7 @@ public class UltiToolsAPITest {
     @Test
     void onPluginDisable_disconnectsConnectedPlugin() {
         ExternalPluginAdapter adapter = new ExternalPluginAdapter(mockPlugin);
+        adapter.setConnected(true);
         UltiToolsAPI.registerAdapter(mockPlugin, adapter);
         assertThat(UltiToolsAPI.isConnected(mockPlugin)).isTrue();
 

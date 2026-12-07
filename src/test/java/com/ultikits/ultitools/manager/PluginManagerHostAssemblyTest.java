@@ -21,6 +21,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonObject;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.ultikits.testfixtures.externalscan.ScanLifecyclePlugin;
 import com.ultikits.testfixtures.externalunwind.UnwindOwnedEntity;
 import com.ultikits.testfixtures.hostassembly.external.AssemblyPlugin;
@@ -31,6 +33,7 @@ import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.EventListener;
+import com.ultikits.ultitools.annotations.ModuleEventHandler;
 import com.ultikits.ultitools.annotations.PlayerCache;
 import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.annotations.Table;
@@ -39,6 +42,8 @@ import com.ultikits.ultitools.annotations.command.RunAsync;
 import com.ultikits.ultitools.aop.ProxyOf;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.command.BrigadierCommand;
+import com.ultikits.ultitools.command.engine.CommandEngine;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.config.ConfigOwner;
@@ -46,6 +51,7 @@ import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.HandlerEntry;
 import com.ultikits.ultitools.events.EventBus;
+import com.ultikits.ultitools.events.EventPriority;
 import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
@@ -63,6 +69,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -76,7 +83,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -228,7 +234,7 @@ class PluginManagerHostAssemblyTest {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
         UltiToolsAPI.connect(plugin);
         var failure = new IllegalStateException("listener removal failed");
-        doThrow(failure).when(listeners).unregisterAllExternal(plugin.getName());
+        doThrow(failure).when(listeners).unregisterExternalOwner(externalOwnerOf(plugin));
         var logger = mock(Logger.class);
 
         try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
@@ -251,7 +257,7 @@ class PluginManagerHostAssemblyTest {
         UltiToolsAPI.connect(plugin);
         var listenerFailure = new IllegalStateException("listener removal failed");
         var taskFailure = new IllegalStateException("task cancellation failed");
-        doThrow(listenerFailure).when(listeners).unregisterAllExternal(plugin.getName());
+        doThrow(listenerFailure).when(listeners).unregisterExternalOwner(externalOwnerOf(plugin));
         doThrow(taskFailure).when(tasks).cancelAll(externalOwnerOf(plugin));
         var logger = mock(Logger.class);
 
@@ -272,7 +278,7 @@ class PluginManagerHostAssemblyTest {
         UltiToolsAPI.connect(plugin);
         var failure = new IllegalStateException("listener removal failed");
         if (failTeardown) {
-            doThrow(failure).when(listeners).unregisterAllExternal(plugin.getName());
+            doThrow(failure).when(listeners).unregisterExternalOwner(externalOwnerOf(plugin));
         }
         var logger = mock(Logger.class);
 
@@ -377,67 +383,41 @@ class PluginManagerHostAssemblyTest {
     }
 
     @Test
-    void shutdownDoesNotRepeatDetachWhenDisconnectHasOnlyRemovedTheApiEntry() throws Exception {
+    void shutdownDoesNotRepeatDetachWhenDisconnectStillOwnsTheApiEntry() {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
         UltiToolsAPI.connect(plugin);
-        var entryRemoved = new CountDownLatch(1);
-        var resumeDisconnect = new CountDownLatch(1);
         when(UltiTools.getInstance().getPluginManager()).thenAnswer(call -> {
-            entryRemoved.countDown();
-            assertThat(resumeDisconnect.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+            manager.close();
+            verify(tasks, never()).cancelAll(externalOwnerOf(plugin));
             return manager;
         });
 
-        try (var worker = Executors.newSingleThreadExecutor()) {
-            var disconnected = worker.submit(() -> UltiToolsAPI.disconnect(plugin));
-            try {
-                assertThat(entryRemoved.await(5, TimeUnit.SECONDS)).isTrue();
-                assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
-                manager.close();
-            } finally {
-                resumeDisconnect.countDown();
-            }
-            disconnected.get(5, TimeUnit.SECONDS);
-        }
+        UltiToolsAPI.disconnect(plugin);
 
+        assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
         verify(tasks).cancelAll(externalOwnerOf(plugin));
-        verify(commands).unregisterAllExternal(plugin.getName());
+        verify(commands).unregisterExternalOwner(externalOwnerOf(plugin));
     }
 
     @Test
-    void staleShutdownSnapshotDoesNotRepeatAnInFlightDetach() throws Exception {
+    void staleShutdownSnapshotDoesNotRepeatACompletedDetach() {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
         UltiToolsAPI.connect(plugin);
-        var detachStarted = new CountDownLatch(1);
-        var resumeDetach = new CountDownLatch(1);
-        var first = new AtomicBoolean(true);
-        doAnswer(call -> {
-            if (first.getAndSet(false)) {
-                detachStarted.countDown();
-                assertThat(resumeDetach.await(5, TimeUnit.SECONDS)).isTrue();
-            }
-            return null;
-        }).when(tasks).cancelAll(externalOwnerOf(plugin));
-
-        try (var worker = Executors.newSingleThreadExecutor();
-                var api = mockStatic(UltiToolsAPI.class, CALLS_REAL_METHODS)) {
-            var disconnected = new AtomicReference<Future<?>>();
+        try (var api = mockStatic(UltiToolsAPI.class, CALLS_REAL_METHODS)) {
             api.when(() -> UltiToolsAPI.isConnected(plugin)).thenAnswer(call -> {
-                disconnected.set(worker.submit(() -> UltiToolsAPI.disconnect(plugin)));
-                assertThat(detachStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                UltiToolsAPI.disconnect(plugin);
                 return call.callRealMethod();
             });
-            try {
-                manager.close();
-            } finally {
-                resumeDetach.countDown();
-            }
-            assertThat(disconnected.get()).isNotNull();
-            disconnected.get().get(5, TimeUnit.SECONDS);
+            manager.close();
+            api.verify(() -> UltiToolsAPI.isConnected(plugin));
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
         }
 
+        assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
         verify(tasks).cancelAll(externalOwnerOf(plugin));
-        verify(commands).unregisterAllExternal(plugin.getName());
+        verify(commands).unregisterExternalOwner(externalOwnerOf(plugin));
     }
 
     @Test
@@ -572,7 +552,7 @@ class PluginManagerHostAssemblyTest {
         plugin.product = product;
         UltiToolsAPI.connect(plugin);
         doThrow(taskFailure).when(tasks).cancelAll(externalOwnerOf(plugin));
-        doThrow(commandFailure).when(commands).unregisterAllExternal(plugin.getName());
+        doThrow(commandFailure).when(commands).unregisterExternalOwner(externalOwnerOf(plugin));
         return catchThrowable(() -> UltiToolsAPI.disconnect(plugin));
     }
 
@@ -1033,6 +1013,118 @@ class PluginManagerHostAssemblyTest {
 
     private static final class CheckpointEvent extends ModuleEvent {}
 
+    @Test
+    void disconnectReleasesNamedEventBusSubscriptionsMadeAfterConnecting() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var received = new AtomicBoolean();
+        UltiToolsAPI.connect(plugin);
+        try {
+            events.subscribe(CheckpointEvent.class, EventPriority.NORMAL, false,
+                    plugin.getName(), event -> received.set(true));
+            events.publish(new CheckpointEvent());
+            assertThat(received.getAndSet(false)).isTrue();
+        } finally {
+            UltiToolsAPI.disconnect(plugin);
+        }
+        events.publish(new CheckpointEvent());
+        assertThat(received.get()).isFalse();
+    }
+
+    @Test
+    void claimedDataFolderKeepsOnlyTheStillAttachedScopes() {
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        var oldScope = DataScope.forExternal(plugin.getName(), plugin.getDataFolder(), Set.of());
+        var newScope = DataScope.forExternal(plugin.getName(), plugin.getDataFolder(), Set.of());
+        var oldLifetime = new RegistrationLedger();
+        var newLifetime = new RegistrationLedger();
+        var failure = new IllegalStateException("replacement failed");
+        manager.registerExternalScope(plugin.getDataFolder(), oldScope, oldLifetime);
+        manager.registerExternalScope(plugin.getDataFolder(), newScope, newLifetime);
+        assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isSameAs(newScope);
+
+        newLifetime.unwind(failure);
+        assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isSameAs(oldScope);
+
+        manager.registerExternalScope(plugin.getDataFolder(), newScope, newLifetime);
+        oldLifetime.unwind(failure, new ArrayList<>());
+        assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isSameAs(newScope);
+        newLifetime.unwind(failure);
+        assertThat(manager.findScopeForDataFolder(plugin.getDataFolder())).isNull();
+        assertThat(failure.getSuppressed()).isEmpty();
+    }
+
+    @Test
+    void oldExternalTeardownKeepsSameNameReplacementRegistrations() {
+        var framework = UltiTools.getInstance();
+        CommandTestSupport.lifecycle(framework);
+        var engine = new CommandEngine();
+        when(framework.getCommandManager()).thenReturn(new CommandManager(engine));
+        when(framework.getListenerManager()).thenReturn(new ListenerManager());
+        var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
+        when(framework.getPluginLoader()).thenReturn(plugin.getPluginLoader());
+        var oldAdapter = new ExternalPluginAdapter(plugin);
+        var oldProbe = new ConnectionProbe("oldconnection");
+        var replacement = new ExternalPluginAdapter(plugin);
+        var newProbe = new ConnectionProbe("newconnection");
+        attachWithProbe(oldAdapter, oldProbe);
+        assertThat(engine.ownerByLabel("oldconnection")).isNotNull();
+        assertThat(isRegistered(oldProbe)).isTrue();
+        events.publish(new CheckpointEvent());
+        assertThat(oldProbe.deliveries).isOne();
+
+        doAnswer(call -> {
+            attachWithProbe(replacement, newProbe);
+            return null;
+        }).when(tasks).cancelAll(oldAdapter);
+
+        try {
+            manager.unregisterExternal(oldAdapter);
+
+            events.publish(new CheckpointEvent());
+            assertThat(List.of(engine.ownerByLabel("oldconnection") == null, !isRegistered(oldProbe),
+                    oldProbe.deliveries == 1, engine.ownerByLabel("newconnection") != null,
+                    isRegistered(newProbe), newProbe.deliveries == 1,
+                    replacement.getDataScope() != null
+                            && manager.findScopeForDataFolder(plugin.getDataFolder()) == replacement.getDataScope()))
+                    .as("old command, listener and EventBus released; new command, listener, EventBus and folder retained")
+                    .containsOnly(true);
+        } finally {
+            manager.unregisterExternal(replacement);
+        }
+    }
+
+    private void attachWithProbe(ExternalPluginAdapter adapter, ConnectionProbe probe) {
+        var context = new SimpleContainer();
+        context.registerSingleton("connectionProbe", probe);
+        new HostAssembly(new ExternalHost(manager, adapter, new Class<?>[0]), context).attach();
+    }
+
+    private static boolean isRegistered(ConnectionProbe probe) {
+        return Arrays.stream(PlayerJoinEvent.getHandlerList().getRegisteredListeners())
+                .anyMatch(listener -> listener.getListener() == probe);
+    }
+
+    @EventListener
+    public static class ConnectionProbe implements Listener, BrigadierCommand {
+        private final String label;
+        private int deliveries;
+
+        ConnectionProbe(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public LiteralCommandNode<CommandSourceStack> node() {
+            return LiteralArgumentBuilder.<CommandSourceStack>literal(label).executes(context -> 1).build();
+        }
+
+        @EventHandler
+        public void onJoin(PlayerJoinEvent event) { }
+
+        @ModuleEventHandler
+        public void onCheckpoint(CheckpointEvent event) { deliveries++; }
+    }
+
     @ParameterizedTest
     @MethodSource("attachmentCheckpoints")
     void rollbackAfterEverySharedAssemblyStep(HostAssembly.Step failedStep, boolean module) throws Exception {
@@ -1126,7 +1218,7 @@ class PluginManagerHostAssemblyTest {
                 verify(commands).unregisterAll(module);
             } else {
                 verify(commands).registerAllExternal(adapter);
-                verify(commands).unregisterAllExternal(adapter.getPluginName());
+                verify(commands).unregisterExternalOwner(adapter);
             }
         }
         if (failedStep.compareTo(HostAssembly.Step.LISTENERS) >= 0) {
@@ -1135,12 +1227,12 @@ class PluginManagerHostAssemblyTest {
                 verify(listeners).unregisterAll(module);
             } else {
                 verify(listeners).registerAllExternal(adapter);
-                verify(listeners).unregisterAllExternal(adapter.getPluginName());
+                verify(listeners).unregisterExternalOwner(adapter);
             }
         }
     }
 
-    private static Object externalOwnerOf(JavaPlugin plugin) {
-        return argThat(owner -> owner instanceof ExternalPluginAdapter adapter && adapter.getJavaPlugin().equals(plugin));
+    private static ExternalPluginAdapter externalOwnerOf(JavaPlugin plugin) {
+        return argThat(adapter -> adapter.getJavaPlugin().equals(plugin));
     }
 }

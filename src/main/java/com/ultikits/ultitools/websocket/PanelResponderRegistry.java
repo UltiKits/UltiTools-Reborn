@@ -155,9 +155,7 @@ public class PanelResponderRegistry {
      * so a responder call that blocks can never delay a deadline. {@code
      * setRemoveOnCancelPolicy(true)} makes a cancelled deadline — the fast path, when the request
      * settles before its deadline — leave the queue synchronously inside {@code cancel()}, rather
-     * than lingering until its scheduled time. There is no {@code CompletableFuture.orTimeout} on
-     * the Java 8 bytecode target this framework compiles to (that method is Java 9+), which is why
-     * the deadline is hand-scheduled here rather than chained.
+     * than lingering until its scheduled time.
      */
     private final ScheduledThreadPoolExecutor timeoutScheduler = createTimeoutScheduler();
 
@@ -388,6 +386,8 @@ public class PanelResponderRegistry {
      * <p>
      * A module that registered nothing is a no-op: nothing is removed and nothing is thrown.
      * {@code moduleName == null} is also a no-op.
+     * External plugins using the name-based registration API are still cleaned up by name on
+     * disconnect, before that name becomes available for another {@code UltiToolsAPI.connect}.
      *
      * @param moduleName the module whose responders should be removed, possibly {@code null}
      */

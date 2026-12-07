@@ -28,6 +28,8 @@ public class CommandManager {
     private static final String CORE_OWNER = "UltiTools";
     private final CommandEngine engine;
     private final List<BaseCommandExecutor> coreExecutors = new ArrayList<>();
+    private final Set<ExternalPluginAdapter> externalOwners =
+            Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 
     /** Creates the Paper-backed command manager. */
     public CommandManager() { this(new CommandEngine()); }
@@ -98,6 +100,7 @@ public class CommandManager {
     public void close() {
         engine.close();
         coreExecutors.clear();
+        externalOwners.clear();
     }
 
     /** Drains explicitly registered core executors before any framework service shuts down. */
@@ -125,7 +128,7 @@ public class CommandManager {
      */
     public void registerAllExternal(ExternalPluginAdapter adapter) {
         if (adapter.getContext() != null) {
-            registerBeans(adapter.getPluginName(), adapter.getPluginName(), adapter.getContext(), null);
+            registerBeans(adapter, adapter.getPluginName(), adapter.getContext(), null);
         }
     }
 
@@ -149,7 +152,21 @@ public class CommandManager {
      * Releases only this external plugin's command bindings.
      * @param pluginName the external owner name
      */
-    public void unregisterAllExternal(String pluginName) { engine.unregister(pluginName); }
+    public void unregisterAllExternal(String pluginName) {
+        for (ExternalPluginAdapter adapter : List.copyOf(externalOwners)) {
+            if (adapter.getPluginName().equals(pluginName)) {
+                unregisterExternalOwner(adapter);
+            }
+        }
+        engine.unregister(pluginName);
+    }
+
+    /** Releases the command bindings of one external connection. */
+    @ApiStatus.Internal
+    public void unregisterExternalOwner(ExternalPluginAdapter adapter) {
+        externalOwners.remove(adapter);
+        engine.unregister(adapter);
+    }
 
     private void registerExecutor(Object owner, String ownerName, BaseCommandExecutor executor, UltiToolsPlugin module) {
         CmdExecutor annotation = annotation(executor);
@@ -166,8 +183,15 @@ public class CommandManager {
     private void registerOwned(Object owner, String ownerName, Object executor, Runnable registration) {
         try {
             registration.run();
+            if (owner instanceof ExternalPluginAdapter adapter) {
+                externalOwners.add(adapter);
+            }
         } catch (CommandCompilationException failure) {
-            engine.unregister(owner);
+            if (owner instanceof ExternalPluginAdapter adapter) {
+                unregisterExternalOwner(adapter);
+            } else {
+                engine.unregister(owner);
+            }
             var diagnostic = failure.diagnostic();
             ErrorCode code = diagnostic == null ? ErrorCode.COMMAND_REGISTRATION_FAILED : diagnostic.code();
             String detail = diagnostic == null

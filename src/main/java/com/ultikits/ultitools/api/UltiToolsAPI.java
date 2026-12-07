@@ -1,12 +1,15 @@
 package com.ultikits.ultitools.api;
 
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
@@ -36,6 +39,7 @@ import com.ultikits.ultitools.manager.PluginManager;
  */
 public final class UltiToolsAPI {
     private static final Map<JavaPlugin, ExternalPluginAdapter> adapters = new ConcurrentHashMap<>();
+    private static final Set<ExternalPluginAdapter> disconnecting = ConcurrentHashMap.newKeySet();
 
     private UltiToolsAPI() {}
 
@@ -81,7 +85,7 @@ public final class UltiToolsAPI {
             throw new IllegalStateException("UltiTools is not loaded! Declare UltiTools as a dependency: dependencies.server.UltiTools in paper-plugin.yml, or depend: [UltiTools] in plugin.yml");
         }
         ExternalPluginAdapter adapter = new ExternalPluginAdapter(plugin);
-        if (adapters.putIfAbsent(plugin, adapter) != null) {
+        if (!reserveConnection(plugin, adapter)) {
             Bukkit.getLogger().log(Level.WARNING,
                     "[UltiTools-API] Plugin " + plugin.getName() + " is already connected. Ignoring duplicate connect().");
             return;
@@ -103,6 +107,28 @@ public final class UltiToolsAPI {
                 "[UltiTools-API] External plugin connected: " + plugin.getName() + " v" + adapter.getVersion());
     }
 
+    private static boolean reserveConnection(JavaPlugin plugin, ExternalPluginAdapter adapter) {
+        synchronized (adapters) {
+            if (findConnectionByName(adapter.getPluginName()) != null) {
+                return false;
+            }
+            return adapters.putIfAbsent(plugin, adapter) == null;
+        }
+    }
+
+    private static ExternalPluginAdapter findConnectionByName(String name) {
+        return adapters.values().stream().filter(adapter -> adapter.getPluginName().equals(name)).findFirst().orElse(null);
+    }
+
+    /** Resolves the external connection for a name-based registration. Only EventBus may call this. */
+    @ApiStatus.Internal
+    public static Object resolveEventOwner(MethodHandles.Lookup registry, String name) {
+        if (registry.lookupClass() != EventBus.class || (registry.lookupModes() & MethodHandles.Lookup.ORIGINAL) == 0) {
+            throw new IllegalArgumentException("Event ownership resolution requires an original EventBus lookup");
+        }
+        return findConnectionByName(name);
+    }
+
     private static IllegalStateException connectionFailure(JavaPlugin plugin, String reason, Exception cause) {
         String firstLine = reason == null ? "" : reason.lines().findFirst().orElse("");
         return new IllegalStateException("Failed to connect plugin " + plugin.getName() + " to UltiTools"
@@ -111,16 +137,23 @@ public final class UltiToolsAPI {
 
     /**
      * Disconnect an external Bukkit plugin from UltiTools framework.
+     * The connection stays listed until teardown finishes; calls to {@code connect} for the
+     * same name during teardown are ignored. Panel responders registered by name are still
+     * removed by name, before the name is available to a new connection.
      *
      * @param plugin the external JavaPlugin to disconnect
+     * @throws IllegalStateException if called off the server thread
      */
     public static void disconnect(JavaPlugin plugin) {
         disconnect(plugin, true);
     }
 
     private static void disconnect(JavaPlugin plugin, boolean propagateFailure) {
-        ExternalPluginAdapter adapter = adapters.remove(plugin);
-        if (adapter == null) {
+        if (Bukkit.getServer() != null && !Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("External plugin disconnect must run on the server thread");
+        }
+        ExternalPluginAdapter adapter = adapters.get(plugin);
+        if (adapter == null || !adapter.isConnected() || !disconnecting.add(adapter)) {
             return;
         }
         try {
@@ -140,6 +173,8 @@ public final class UltiToolsAPI {
             }
         } finally {
             adapter.setConnected(false);
+            adapters.remove(plugin, adapter);
+            disconnecting.remove(adapter);
         }
         try {
             Bukkit.getLogger().log(Level.INFO,

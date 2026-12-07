@@ -1036,9 +1036,22 @@ _暂无条目。_
 
 ### External plugin connections
 
-_No entries yet._
+- `UltiToolsAPI.disconnect(this)` now throws `IllegalStateException` off the server thread,
+  before releasing any resources. Call it from `onDisable`, or schedule it with
+  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` while the plugin
+  is enabled. Do not wait for that scheduled disconnect from an async command being drained.
+- The connection remains visible to `isConnected` until teardown finishes; `connect` ignores
+  a name that is still connected or being torn down. Reconnect only after `disconnect` returns.
+  Commands, Bukkit listeners, EventBus handlers and data-folder claims are released by
+  connection. Panel responders are still released by name, before reconnection can proceed.
 
-_暂无条目。_
+- 不在服务器线程调用 `UltiToolsAPI.disconnect(this)` 会先抛出 `IllegalStateException`，不释放任何资源。
+  请在 `onDisable` 调用，或在插件仍启用时用
+  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` 调度；
+  不要在等待退出的异步命令里同步等待这次断开。
+- 在拆除完成前，`isConnected` 仍返回真，`connect` 忽略已连接或正在拆除的同名插件。
+  请等 `disconnect` 返回后再重连。命令、Bukkit 监听器、EventBus 处理器和数据目录占用按连接释放；
+  面板响应器仍按名释放，在重连前完成。
 
 ### Configuration
 
@@ -1142,7 +1155,7 @@ _暂无条目。_
   settings from field defaults; it does not copy bundled YAML. Call `saveResource` before
   `connect` if the plugin requires a bundled template. If a configuration entity fails validation,
   its initialization batch does not write any files. Disconnect reports unsaved changes and does not save them.
-  Call `UltiToolsAPI.disconnect(this)` on the server thread; off-thread disconnect does not release configuration entities.
+  Call `UltiToolsAPI.disconnect(this)` on the server thread. See [External plugin connections](#external-plugin-connections) for the 7.3 thread check.
 - `@ConditionalOnConfig` on external plugin components no longer registers by default. It reads
   the named file relative to the plugin's data folder at connect, using the same rules as a module.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.

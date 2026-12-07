@@ -7,6 +7,9 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
@@ -53,6 +56,8 @@ public class ExternalPluginIntegrationTest {
         // Set up mock Bukkit server
         Server mockServer = mock(Server.class);
         when(mockServer.getLogger()).thenReturn(Logger.getLogger("MockServer"));
+        Thread serverThread = Thread.currentThread();
+        when(mockServer.isPrimaryThread()).thenAnswer(call -> Thread.currentThread() == serverThread);
         lenient().when(mockServer.getVersion()).thenReturn("MockBukkit (MC: 1.21.11)");
         lenient().when(mockServer.getBukkitVersion()).thenReturn("1.21.11-R0.1-SNAPSHOT");
         setStaticField(Bukkit.class, "server", mockServer);
@@ -92,6 +97,59 @@ public class ExternalPluginIntegrationTest {
     @Nested
     @DisplayName("UltiToolsAPI Connection Lifecycle")
     class ConnectionLifecycle {
+
+        @Test
+        void offThreadDisconnectDoesNotBeginTeardown() throws Exception {
+            var plugins = mock(PluginManager.class);
+            when(mockUltiTools.getPluginManager()).thenReturn(plugins);
+            UltiToolsAPI.connect(mockExternalPlugin);
+            var adapter = UltiToolsAPI.getAdapter(mockExternalPlugin);
+
+            try (var worker = Executors.newSingleThreadExecutor()) {
+                var failure = worker.submit(() -> catchThrowable(() -> UltiToolsAPI.disconnect(mockExternalPlugin)));
+
+                assertThat(failure.get(5, TimeUnit.SECONDS)).isInstanceOf(IllegalStateException.class);
+                assertThat(UltiToolsAPI.isConnected(mockExternalPlugin)).isTrue();
+                assertThat(adapter.isConnected()).isTrue();
+                verify(plugins, never()).unregisterExternal(any());
+            } finally {
+                UltiToolsAPI.disconnect(mockExternalPlugin);
+            }
+            verify(plugins).unregisterExternal(adapter);
+        }
+
+        @Test
+        void staysConnectedAndRejectsReconnectUntilTeardownFinishes() {
+            var plugins = mock(PluginManager.class);
+            when(mockUltiTools.getPluginManager()).thenReturn(plugins);
+            JavaPlugin replacement = createMockPlugin(mockExternalPlugin.getName(), "com.example.test.Replacement");
+            UltiToolsAPI.connect(mockExternalPlugin);
+            var adapter = UltiToolsAPI.getAdapter(mockExternalPlugin);
+            var connectedDuringTeardown = new AtomicBoolean();
+            var replacementConnectedEarly = new AtomicBoolean();
+            var reentered = new AtomicBoolean();
+            doAnswer(call -> {
+                if (reentered.getAndSet(true)) {
+                    throw new AssertionError("Disconnect started teardown a second time");
+                }
+                connectedDuringTeardown.set(UltiToolsAPI.isConnected(mockExternalPlugin));
+                UltiToolsAPI.disconnect(mockExternalPlugin);
+                UltiToolsAPI.connect(mockExternalPlugin);
+                UltiToolsAPI.connect(replacement);
+                replacementConnectedEarly.set(UltiToolsAPI.isConnected(replacement));
+                return null;
+            }).when(plugins).unregisterExternal(adapter);
+
+            UltiToolsAPI.disconnect(mockExternalPlugin);
+
+            assertThat(connectedDuringTeardown.get()).isTrue();
+            assertThat(replacementConnectedEarly.get()).isFalse();
+            assertThat(UltiToolsAPI.isConnected(mockExternalPlugin)).isFalse();
+            verify(plugins).registerExternal(any(), any(Class[].class));
+            UltiToolsAPI.connect(replacement);
+            assertThat(UltiToolsAPI.isConnected(replacement)).isTrue();
+            UltiToolsAPI.disconnect(replacement);
+        }
 
         @Test
         void isConnected_returnsFalseBeforeConnect() {
@@ -279,10 +337,11 @@ public class ExternalPluginIntegrationTest {
 
             Field externalListenerMapField = ListenerManager.class.getDeclaredField("externalListenerMap");
             externalListenerMapField.setAccessible(true); // NOPMD
-            Map<String, ?> externalListenerMap = (Map<String, ?>) externalListenerMapField.get(listenerManager);
+            Map<ExternalPluginAdapter, ?> externalListenerMap =
+                    (Map<ExternalPluginAdapter, ?>) externalListenerMapField.get(listenerManager);
             assertThat(externalListenerMap)
                     .as("an empty container must not add a tracking entry for the plugin")
-                    .doesNotContainKey(adapter.getPluginName());
+                    .doesNotContainKey(adapter);
 
             assertThatCode(() -> listenerManager.unregisterAllExternal(adapter.getPluginName()))
                     .as("unregistering a plugin that never registered anything must not throw")

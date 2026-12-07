@@ -23,6 +23,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.entities.HandlerEntry;
 import com.ultikits.ultitools.entities.Subscription;
 import com.ultikits.ultitools.manager.PluginManager;
@@ -97,7 +98,7 @@ public class EventBus {
                          Method method, Object instance) {
         method.setAccessible(true); // NOPMD - required for handler invocation
         addHandler(eventType, ownerModule, ownerInstance,
-                owner -> new HandlerEntry(eventType, priority, ignoreCancelled, ownerModule, owner, method, instance));
+                owner -> new OwnedHandler(eventType, priority, ignoreCancelled, ownerModule, owner, method, instance));
     }
 
     /**
@@ -110,10 +111,10 @@ public class EventBus {
     /**
      * Register a programmatic handler with full options.
      * <p>
-     * As of 6.3.0 the handler is recorded against a module instance (#506, #562 item 1): the module
-     * the framework is loading on this thread, if any; otherwise the copy listed as loaded under
-     * {@code ownerModule} (the first listed when more than one is); otherwise none, and it is filed
-     * under the name only. Unloading or superseding that copy releases it. Prefer {@link
+     * The handler is recorded against the host the framework is loading on this thread, if any;
+     * otherwise the loaded module under {@code ownerModule} (#506, #562 item 1); otherwise the
+     * external connection under that name (as of 7.3.0). With no matching host it is filed by name
+     * only. Releasing the owning host releases the handler. Prefer {@link
      * #subscribe(Class, EventPriority, boolean, String, UltiToolsPlugin, Consumer)} when the module
      * instance is at hand.
      */
@@ -126,18 +127,15 @@ public class EventBus {
     /**
      * Register a programmatic handler and record the module instance that owns it (#506), so
      * {@link #unregisterByOwnerInstance(UltiToolsPlugin)} releases it whatever name it was filed
-     * under. Without an instance, a handler subscribed while the framework loads a module (see
-     * {@link #beginRegistrationScope(UltiToolsPlugin)}) is recorded against that module; one
-     * subscribed later is recorded against the copy listed as loaded under {@code ownerModule}
-     * ({@link PluginManager#findRegistrationOwner(String)}), and filed under the name only when no
-     * copy is listed under it (#562 item 1).
+     * under. Without an explicit instance, ownership follows the same rules as
+     * {@link #subscribe(Class, EventPriority, boolean, String, Consumer)}.
      *
      * @param eventType       the event type handled
      * @param priority        the dispatch priority
      * @param ignoreCancelled whether a cancelled event skips this handler
      * @param ownerModule     the owning module's name, used by {@link #unregisterAll(String)}
-     * @param ownerInstance   the owning module instance; {@code null} records the loading module, if
-     *                        any, otherwise the copy listed under {@code ownerModule}, if any
+     * @param ownerInstance   the owning module instance; {@code null} resolves ownership from the
+     *                        current registration scope or {@code ownerModule}
      * @param consumer        the handler
      * @param <T>             the event type
      * @return a subscription for manual unsubscribe
@@ -148,7 +146,7 @@ public class EventBus {
                                                            boolean ignoreCancelled, String ownerModule,
                                                            UltiToolsPlugin ownerInstance, Consumer<T> consumer) {
         var removal = addHandler(eventType, ownerModule, ownerInstance,
-                owner -> new HandlerEntry(eventType, priority, ignoreCancelled, ownerModule, owner, consumer));
+                owner -> new OwnedHandler(eventType, priority, ignoreCancelled, ownerModule, owner, consumer));
         return new Subscription() {
             @Override
             public void unsubscribe() {
@@ -163,16 +161,35 @@ public class EventBus {
     }
 
     private HandlerRemoval addHandler(Class<? extends ModuleEvent> eventType, String ownerModule,
-            UltiToolsPlugin explicitOwner, Function<UltiToolsPlugin, HandlerEntry> createEntry) {
+            UltiToolsPlugin explicitOwner, Function<Object, HandlerEntry> createEntry) {
         var removal = new HandlerRemoval(eventType);
         if (!PluginManager.recordScopedRegistration(MethodHandles.lookup(), (owner, token) -> {
-            UltiToolsPlugin module = token instanceof UltiToolsPlugin scoped ? scoped : null;
-            removal.add(createEntry.apply(explicitOwner != null ? explicitOwner : module));
+            removal.add(createEntry.apply(explicitOwner != null ? explicitOwner : token));
             return removal;
         }, null)) {
             removal.add(createEntry.apply(ownerInstanceOrScope(explicitOwner, ownerModule)));
         }
         return removal;
+    }
+
+    private static final class OwnedHandler extends HandlerEntry {
+        private final Object ownerToken;
+
+        private OwnedHandler(Class<? extends ModuleEvent> eventType, EventPriority priority, boolean ignoreCancelled,
+                String ownerModule, Object ownerToken, Method method, Object instance) {
+            super(eventType, priority, ignoreCancelled, ownerModule, moduleOwner(ownerToken), method, instance);
+            this.ownerToken = ownerToken;
+        }
+
+        private OwnedHandler(Class<? extends ModuleEvent> eventType, EventPriority priority, boolean ignoreCancelled,
+                String ownerModule, Object ownerToken, Consumer<? extends ModuleEvent> consumer) {
+            super(eventType, priority, ignoreCancelled, ownerModule, moduleOwner(ownerToken), consumer);
+            this.ownerToken = ownerToken;
+        }
+
+        private static UltiToolsPlugin moduleOwner(Object ownerToken) {
+            return ownerToken instanceof UltiToolsPlugin module ? module : null;
+        }
     }
 
     private final class HandlerRemoval implements Runnable {
@@ -224,11 +241,18 @@ public class EventBus {
      * @since 6.3.0
      */
     public void unregisterByOwnerInstance(UltiToolsPlugin ownerInstance) {
+        unregisterByOwnerInstance((Object) ownerInstance);
+    }
+
+    /** Releases handlers owned by one framework host instance, including an external connection. */
+    @ApiStatus.Internal
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    public void unregisterByOwnerInstance(Object ownerInstance) {
         if (ownerInstance == null) {
             return;
         }
         for (CopyOnWriteArrayList<HandlerEntry> list : handlers.values()) {
-            list.removeIf(entry -> entry.getOwnerInstance() == ownerInstance);
+            list.removeIf(entry -> entry instanceof OwnedHandler owned && owned.ownerToken == ownerInstance);
         }
     }
 
@@ -335,9 +359,9 @@ public class EventBus {
     /**
      * The module instance a registration is recorded against: the one it names; otherwise the
      * module the framework is loading on this thread; otherwise the copy listed as loaded under
-     * {@code ownerModule} (#562 item 1); otherwise none.
+     * {@code ownerModule} (#562 item 1); otherwise the external connection listed under that name.
      */
-    private UltiToolsPlugin ownerInstanceOrScope(UltiToolsPlugin ownerInstance, String ownerModule) {
+    private Object ownerInstanceOrScope(UltiToolsPlugin ownerInstance, String ownerModule) {
         if (ownerInstance != null) {
             return ownerInstance;
         }
@@ -347,7 +371,8 @@ public class EventBus {
         }
         UltiTools framework = UltiTools.getInstance();
         PluginManager modules = framework == null ? null : framework.getPluginManager();
-        return modules == null ? null : modules.findRegistrationOwner(ownerModule);
+        var module = modules == null ? null : modules.findRegistrationOwner(ownerModule);
+        return module != null ? module : UltiToolsAPI.resolveEventOwner(MethodHandles.lookup(), ownerModule);
     }
 
     // --- Dispatch ---

@@ -274,13 +274,12 @@ public class PluginManager {
     private record EntityClaim(String pluginName, int scopes) {}
 
     /**
-     * External plugin data folder (canonical path) -&gt; the {@link DataScope} minted for it,
-     * populated by {@link #registerExternal(ExternalPluginAdapter, Class[])}. Backs {@link
-     * #findScopeForDataFolder} and the folder-collision refusal in {@code registerExternalScope}.
+     * External plugin data folder (canonical path) -&gt; its {@link DataScope} claims, oldest first.
+     * The latest claim answers {@link #findScopeForDataFolder}; all claims must have the same name.
      * (Before 6.4.0 it also let the removed {@code DataStore.getOperator(File, Class)} overload
      * resolve its caller back to a scope, D-18.)
      */
-    private final Map<String, DataScope> externalScopesByFolder = new ConcurrentHashMap<>();
+    private final Map<String, List<DataScope>> externalScopesByFolder = new ConcurrentHashMap<>();
 
     private final Map<UltiToolsPlugin, HostAssembly> attachedModules =
             Collections.synchronizedMap(new IdentityHashMap<>());
@@ -2436,36 +2435,30 @@ public class PluginManager {
      * {@link #findScopeForDataFolder} can resolve a data folder back to a scope (D-18) -- the same canonical-path keying 02-02's Task 2 used for the
      * SQLite pool map, so two spellings of the same folder resolve to one entry.
      * <p>
-     * Refuses (02-14 Task 2) rather than silently replacing when the canonical path already maps
-     * to a DIFFERENT plugin's scope -- {@code externalScopesByFolder} used a plain {@code .put()}
-     * before this, so wrapping another plugin (all public calls -- {@code new
-     * ExternalPluginAdapter(Bukkit.getPluginManager().getPlugin("Victim"))}) and calling the
-     * public {@code registerExternal} would displace the victim's legitimate scope here, poisoning
-     * the D-18 reverse lookup {@link #findScopeForDataFolder} answers. Re-registration by
-     * the SAME plugin (matched by name) is idempotent, not refused -- a plugin reconnecting after
-     * {@link #unregisterExternal(ExternalPluginAdapter)} must not be permanently locked out.
+     * Refuses a folder already claimed by a different plugin name. Same-name connections each
+     * record their own scope. The newest claim answers the lookup; an older claim remains
+     * available if the newer connection fails while the older one is still registered.
      *
-     * @param dataFolder the external plugin's own data folder
-     * @param scope      the scope just minted for it
-     * @throws PluginModuleException fail-closed, when {@code dataFolder} already maps to a
-     *                                DIFFERENT plugin's registered scope (02-14)
+     * @param path  the canonical path of the external plugin's data folder
+     * @param scope the scope just minted for it
+     * @throws PluginModuleException if the folder is already claimed by a different plugin name
      */
-    private void registerExternalScope(File dataFolder, DataScope scope) {
-        String path = canonicalPath(dataFolder);
-        // putIfAbsent, not get()-then-put(): atomic check-and-insert, so two concurrent
-        // registrations for the same folder can't both observe "nothing registered yet" and both
-        // proceed to write -- the same race a plain get()/put() pair would leave open.
-        DataScope existing = externalScopesByFolder.putIfAbsent(path, scope);
-        if (existing != null && !existing.getPluginName().equals(scope.getPluginName())) {
-            throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
-                    "Refusing to register external plugin '" + scope.getPluginName() + "' for data folder '"
-                            + path + "': already registered to '" + existing.getPluginName() + "' -- an "
-                            + "external scope registration cannot displace an existing one.");
-        }
-        // existing == null: this call's putIfAbsent just inserted scope, nothing left to do.
-        // existing != null && same plugin name: idempotent re-registration -- the map keeps the
-        // ALREADY-registered scope (putIfAbsent never overwrites on a hit); same plugin, so this
-        // is a no-op rather than an attack.
+    private void registerExternalScope(String path, DataScope scope) {
+        externalScopesByFolder.compute(path, (key, existing) -> {
+            if (existing == null) {
+                return List.of(scope);
+            }
+            String registeredName = existing.getLast().getPluginName();
+            if (!registeredName.equals(scope.getPluginName())) {
+                throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                        "Refusing to register external plugin '" + scope.getPluginName() + "' for data folder '"
+                                + key + "': already registered to '" + registeredName + "' -- an "
+                                + "external scope registration cannot displace an existing one.");
+            }
+            List<DataScope> updated = new ArrayList<>(existing);
+            updated.add(scope);
+            return List.copyOf(updated);
+        });
     }
 
     /**
@@ -2475,9 +2468,9 @@ public class PluginManager {
      * @return the registered scope, or {@code null} if the folder matches no registered adapter
      */
     public DataScope findScopeForDataFolder(File dataFolder) {
-        return externalScopesByFolder.get(canonicalPath(dataFolder));
+        List<DataScope> scopes = externalScopesByFolder.get(canonicalPath(dataFolder));
+        return scopes == null ? null : scopes.getLast();
     }
-
 
     private static String canonicalPath(File folder) {
         try {
@@ -3622,10 +3615,14 @@ public class PluginManager {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     void registerExternalScope(File folder, DataScope scope, RegistrationLedger ledger) {
-        registerExternalScope(folder, scope);
-        ledger.push("unregister the data scope", () -> externalScopesByFolder.computeIfPresent(canonicalPath(folder),
-                (key, registered) -> registered == scope ? null : registered));
+        String path = canonicalPath(folder);
+        registerExternalScope(path, scope);
+        ledger.push("unregister the data scope", () -> externalScopesByFolder.computeIfPresent(path, (key, registered) -> {
+            List<DataScope> remaining = registered.stream().filter(registeredScope -> registeredScope != scope).toList();
+            return remaining.isEmpty() ? null : remaining;
+        }));
     }
 
     /**

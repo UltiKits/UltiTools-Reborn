@@ -9,6 +9,7 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.jetbrains.annotations.ApiStatus;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -18,7 +19,7 @@ import java.util.function.Consumer;
  */
 public class ListenerManager {
     private final Map<UltiToolsPlugin, List<Listener>> listenerListMap = new HashMap<>();
-    private final Map<String, List<Listener>> externalListenerMap = new HashMap<>();
+    private final Map<ExternalPluginAdapter, List<Listener>> externalListenerMap = new IdentityHashMap<>();
 
     /**
      * Register listener.
@@ -117,7 +118,7 @@ public class ListenerManager {
     public void registerAllExternal(ExternalPluginAdapter adapter) {
         registerBeans(adapter.getContext(), listener -> {
             Bukkit.getServer().getPluginManager().registerEvents(listener, UltiTools.getInstance());
-            externalListenerMap.computeIfAbsent(adapter.getPluginName(), k -> new ArrayList<>()).add(listener);
+            externalListenerMap.computeIfAbsent(adapter, owner -> new ArrayList<>()).add(listener);
         });
     }
 
@@ -128,7 +129,17 @@ public class ListenerManager {
      * @since 6.2.2
      */
     public void unregisterAllExternal(String pluginName) {
-        List<Listener> listeners = externalListenerMap.remove(pluginName);
+        for (ExternalPluginAdapter adapter : List.copyOf(externalListenerMap.keySet())) {
+            if (adapter.getPluginName().equals(pluginName)) {
+                unregisterExternalOwner(adapter);
+            }
+        }
+    }
+
+    /** Releases the Bukkit listeners of one external connection. */
+    @ApiStatus.Internal
+    public void unregisterExternalOwner(ExternalPluginAdapter adapter) {
+        List<Listener> listeners = externalListenerMap.remove(adapter);
         if (listeners == null) return;
         for (Listener listener : listeners) {
             HandlerList.unregisterAll(listener);
