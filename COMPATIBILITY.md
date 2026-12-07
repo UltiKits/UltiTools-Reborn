@@ -1026,6 +1026,74 @@ publish a catalogue cannot replace an external catalogue either.
 拒绝连接时不写消息参考副本；断开连接不删除消息文件。
 消息命名空间已被框架、模块或另一个外部目录占用时，连接被拒绝；外部目录先发布时，后加载的标准模块也不能占用它。
 
+## 7.3
+
+### Scheduling
+
+_No entries yet._
+
+_暂无条目。_
+
+### External plugin connections
+
+_No entries yet._
+
+_暂无条目。_
+
+### Configuration
+
+_No entries yet._
+
+_暂无条目。_
+
+### Chest UI and items
+
+_No entries yet._
+
+_暂无条目。_
+
+### Lifecycle and services
+
+_No entries yet._
+
+_暂无条目。_
+
+### Diagnostics and error pages
+
+_No entries yet._
+
+_暂无条目。_
+
+### Documentation-only notes
+
+_No entries yet._
+
+_暂无条目。_
+
+### Tests and CI
+
+_No entries yet._
+
+_暂无条目。_
+
+### Release tooling and build
+
+_No entries yet._
+
+_暂无条目。_
+
+### Commands
+
+_No entries yet._
+
+_暂无条目。_
+
+### Module uninstall
+
+_No entries yet._
+
+_暂无条目。_
+
 ## 7.2
 
 ### Demo module
