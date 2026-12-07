@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -300,9 +301,26 @@ public final class OperatorFileWriter {
         return stage(file, owned, expectedFingerprint, edit, files, null);
     }
 
-    @SuppressWarnings("PMD.NPathComplexity") // Every refusal of the write gate is decided here, in the order the class describes.
     private static Staged stage(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
             AtomicConfigWriter.FileOperations files, StrictYamlPublication.Target strict) throws IOException {
+        Staged verified = verifyWrite(file, owned, expectedFingerprint, edit, strict != null, false, null);
+        if (verified.isPending()) { verified.stagePublication(files, strict); }
+        return verified;
+    }
+
+    /** Runs the normal byte gate without creating a temporary file; publishes only on a later commit. */
+    @ApiStatus.Internal
+    public static Result prepareStartupWrite(Path file, OwnedPaths owned, String expectedFingerprint,
+            Consumer<ConfigDocument> edit, byte[] projected, BiConsumer<byte[], Staged> retain) {
+        Staged verified = verifyWrite(file, owned, expectedFingerprint, edit, false, true, projected);
+        if (!verified.isPending()) { return verified.settledResult(); }
+        retain.accept(verified.rendered.getBytes(StandardCharsets.UTF_8), verified);
+        return written(verified.rendered, verified.candidate, verified.read);
+    }
+
+    @SuppressWarnings("PMD.NPathComplexity")
+    private static Staged verifyWrite(Path file, OwnedPaths owned, String expectedFingerprint,
+            Consumer<ConfigDocument> edit, boolean strict, boolean startup, byte[] projected) {
         Path absolute = file.toAbsolutePath();
         Snapshot snapshot;
         ConfigDocument candidate;
@@ -311,7 +329,7 @@ public final class OperatorFileWriter {
         // What the gate is doing, so a runtime failure's refusal names the step that failed (gate-1 F7, 17-74).
         String step = READING;
         try {
-            snapshot = Snapshot.read(file, owned, expectedFingerprint, strict != null);
+            snapshot = Snapshot.read(file, owned, expectedFingerprint, strict, startup, projected);
             if (snapshot.failure != null) {
                 if (ANCHORED.equals(snapshot.reason)) {
                     return Staged.settled(refuseAnchored(absolute, owned));
@@ -338,7 +356,7 @@ public final class OperatorFileWriter {
             step = RENDERING;
             fault(Step.RENDER);
             rendered = candidate.render();
-            if (rendered.equals(snapshot.text) && !(strict != null && ABSENT.equals(snapshot.fingerprint))) {
+            if (rendered.equals(snapshot.text) && !(strict && ABSENT.equals(snapshot.fingerprint))) {
                 return Staged.settled(new Result(Outcome.UNCHANGED, "", candidate, snapshot.fingerprint, snapshot.fingerprint));
             }
             step = CHECKING;
@@ -358,17 +376,8 @@ public final class OperatorFileWriter {
             return Staged.settled(refuse(absolute, owned, Collections.<String>emptyList(),
                     runtimeFailure(owned, step, failure)));
         }
-        if (strict == null && ABSENT.equals(snapshot.fingerprint)) {
-            Path parent = absolute.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-        }
-        Publication temporary = strict != null ? new StrictPublication(strict.stage(rendered))
-                : new LegacyPublication(files == null ? AtomicConfigWriter.stage(file, rendered)
-                        : AtomicConfigWriter.stage(file, rendered, files));
         return new Staged(file, absolute, owned, keys, rendered, candidate, snapshot.fingerprint,
-                ABSENT.equals(snapshot.fingerprint) ? null : snapshot.text, temporary);
+                ABSENT.equals(snapshot.fingerprint) ? null : snapshot.text);
     }
 
     /**
@@ -434,7 +443,7 @@ public final class OperatorFileWriter {
         private final ConfigDocument candidate;
         private final String read;
         private final String readText;
-        private final Publication temporary;
+        private Publication temporary;
         private boolean finished;
         /** Whether this write replaced or created the target (the published state). */
         private boolean published;
@@ -446,7 +455,7 @@ public final class OperatorFileWriter {
         private boolean notPutBack;
 
         private Staged(Path file, Path absolute, OwnedPaths owned, List<String> keys, String rendered,
-                ConfigDocument candidate, String read, String readText, Publication temporary) {
+                ConfigDocument candidate, String read, String readText) {
             this.settled = null;
             this.file = file;
             this.absolute = absolute;
@@ -456,7 +465,6 @@ public final class OperatorFileWriter {
             this.candidate = candidate;
             this.read = read;
             this.readText = readText;
-            this.temporary = temporary;
         }
 
         private Staged(Result settled) {
@@ -475,6 +483,16 @@ public final class OperatorFileWriter {
 
         static Staged settled(Result result) {
             return new Staged(result);
+        }
+
+        private void stagePublication(AtomicConfigWriter.FileOperations files, StrictYamlPublication.Target strict)
+                throws IOException {
+            if (strict == null && ABSENT.equals(read) && absolute.getParent() != null) {
+                Files.createDirectories(absolute.getParent());
+            }
+            temporary = strict != null ? new StrictPublication(strict.stage(rendered))
+                    : new LegacyPublication(files == null ? AtomicConfigWriter.stage(file, rendered)
+                            : AtomicConfigWriter.stage(file, rendered, files));
         }
 
         /**
@@ -527,6 +545,7 @@ public final class OperatorFileWriter {
                 throw new IllegalStateException("A staged config write is committed or discarded only once");
             }
             finished = true;
+            if (temporary == null) { stagePublication(null, null); }
             boolean creating = ABSENT.equals(read);
             synchronized (AtomicConfigWriter.WRITE_LOAD_LOCK) {
                 Throwable primary = null;
@@ -632,7 +651,7 @@ public final class OperatorFileWriter {
                 return true;
             }
             finished = true;
-            return temporary.discard();
+            return temporary == null || temporary.discard();
         }
     }
 
@@ -776,11 +795,13 @@ public final class OperatorFileWriter {
         private Outcome failure;
         private String reason;
 
-        static Snapshot read(Path file, OwnedPaths owned, String expectedFingerprint, boolean strict) {
+        static Snapshot read(Path file, OwnedPaths owned, String expectedFingerprint, boolean strict,
+                boolean startup, byte[] projected) {
             Snapshot snapshot = new Snapshot();
-            ConfigLoadResult loaded = strict ? ConfigDocument.loadForStrictWrite(file) : ConfigDocument.load(file);
+            ConfigLoadResult loaded = startup ? ConfigDocument.loadForStartup(file, projected)
+                    : strict ? ConfigDocument.loadForStrictWrite(file) : ConfigDocument.load(file);
             if (loaded.state() == ConfigLoadResult.State.LOADED) {
-                snapshot.readLoaded(file, loaded, strict);
+                snapshot.readLoaded(file, loaded, strict, projected);
             } else if (loaded.state() != ConfigLoadResult.State.ABSENT) {
                 snapshot.fail(Outcome.REFUSED, UNREADABLE);
             }
@@ -791,11 +812,11 @@ public final class OperatorFileWriter {
         }
 
         /** Reads the bytes the load parsed; a second read that differs means the file moved in between. */
-        private void readLoaded(Path file, ConfigLoadResult loaded, boolean strict) {
+        private void readLoaded(Path file, ConfigLoadResult loaded, boolean strict, byte[] projected) {
             absent = false;
             byte[] bytes;
             try {
-                bytes = readOrNull(file, strict);
+                bytes = projected != null ? projected : readOrNull(file, strict);
             } catch (IOException e) {
                 fail(Outcome.REFUSED, UNREADABLE);
                 return;
@@ -995,8 +1016,16 @@ public final class OperatorFileWriter {
             return "the file's layout would change (byte-order mark or final line break)";
         }
         Side left = new Side(original, before, lines(text));
+        ConfigDocument written = owned.hasCommentRanges() ? parseOrNull(rendered) : candidate;
+        if (written == null) { return COMMENT_NOT_LOCATED; }
+        for (List<String> path : changes.comments) {
+            if (owned.commentRanges(path) != null
+                    && !candidate.blockCommentAsWritten(path).equals(written.blockCommentAsWritten(path))) {
+                return COMMENT_NOT_LOCATED;
+            }
+        }
         Side right = new Side(candidate, after, lines(rendered));
-        failure = markSpans(left, right, changes, owned);
+        failure = markSpans(left, right, changes, owned, written);
         for (int i = 0; failure == null && i < expanded.size(); i++) {
             failure = markExpandedSection(left, right, expanded.get(i), hasByteOrderMark(text), hasByteOrderMark(rendered));
         }
@@ -1053,11 +1082,11 @@ public final class OperatorFileWriter {
 
     /** Checks 2 and 5: marks every owned span on both sides, refusing a span that shares a line with an unowned key. */
     @SuppressWarnings("PMD.NPathComplexity") // Value and comment spans are marked on both sides, each refusal kept separate.
-    private static String markSpans(Side left, Side right, Changes changes, OwnedPaths owned) {
+    private static String markSpans(Side left, Side right, Changes changes, OwnedPaths owned, ConfigDocument written) {
         for (List<String> path : changes.values) {
             boolean present = left.document.contains(path);
             boolean stays = right.document.contains(path);
-            int[] comment = present && stays && changes.comments.contains(path)
+            int[] comment = present && stays && changes.comments.contains(path) && owned.commentRanges(path) == null
                     ? ownedCommentLines(owned, left, right, path) : new int[] {0, 0};
             if (comment == null) {
                 return COMMENT_NOT_LOCATED;
@@ -1076,7 +1105,13 @@ public final class OperatorFileWriter {
             }
         }
         for (List<String> path : changes.comments) {
-            if (!changes.values.contains(path)) {
+            OwnedPaths.CommentRanges ranges = owned.commentRanges(path);
+            if (ranges != null && left.document.contains(path)) {
+                if (!left.markCommentRanges(left.document, path, ranges.before())
+                        || !right.markCommentRanges(written, path, ranges.after())) {
+                    return COMMENT_NOT_LOCATED;
+                }
+            } else if (!changes.values.contains(path)) {
                 int[] comment = ownedCommentLines(owned, left, right, path);
                 String failure = comment == null ? COMMENT_NOT_LOCATED : left.markComment(path, comment[0]);
                 if (failure == null) {
@@ -1180,6 +1215,18 @@ public final class OperatorFileWriter {
             }
             mark(first, keyLine);
             return null;
+        }
+
+        boolean markCommentRanges(ConfigDocument located, List<String> path, Map<Integer, Integer> ranges) {
+            for (var range : ranges.entrySet()) {
+                List<Integer> source = located.commentSourceLines(path, range.getKey(), range.getValue());
+                if (source == null) { return false; }
+                for (int line : source) {
+                    if (nodes.containsKey(line) || !commentOrBlank(lines, line, line + 1)) { return false; }
+                    mark(line, line + 1);
+                }
+            }
+            return true;
         }
 
         /**
