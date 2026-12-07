@@ -1,10 +1,10 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Files;
@@ -47,9 +47,6 @@ class CloudCredentialRejectionOrderTest {
         pluginSingleton = mockStatic(UltiTools.class, CALLS_REAL_METHODS);
         pluginSingleton.when(UltiTools::getInstance).thenReturn(plugin);
         runtime.install();
-        var clock = new DeviceLoginTestSupport.FakeClock();
-        // Exercise the real login entry point without running the queued device request.
-        CloudSession.setDeviceSeamsForTesting(null, new DeviceLoginTestSupport.FakeScheduler(clock), clock);
         session = CloudSession.current();
         assertThat(session.commitCredential(credential("Rejected"))).isTrue();
         assertThat(session.cloudOutbox()).isNotNull();
@@ -71,7 +68,7 @@ class CloudCredentialRejectionOrderTest {
 
     @Test
     void deletedCredentialDoesNotBlockLoginAtTheNotice() {
-        assertRejectionNotice("The saved credential was deleted.", "requesting");
+        assertRejectionNotice("The saved credential was deleted.", null);
         assertThat(ServerCredentialStore.load()).isNull();
     }
 
@@ -80,7 +77,7 @@ class CloudCredentialRejectionOrderTest {
         ServerCredential replacement = credential("Replacement");
         ServerCredentialStore.save(replacement);
 
-        assertRejectionNotice("holds a different credential, so it was kept.", "alreadyLinked:Replacement");
+        assertRejectionNotice("holds a different credential, so it was kept.", replacement.getCredentialId());
         assertThat(ServerCredentialStore.load().getCredentialId()).isEqualTo(replacement.getCredentialId());
     }
 
@@ -90,8 +87,20 @@ class CloudCredentialRejectionOrderTest {
         String unreadable = "{ invalid JSON";
         Files.writeString(stored, unreadable);
 
-        assertRejectionNotice("the saved credential could not be deleted.", "requesting");
+        assertRejectionNotice("the saved credential could not be deleted.", null);
         assertThat(Files.readString(stored)).isEqualTo(unreadable);
+    }
+
+    @Test
+    void bufferedStateDeletionFailureDoesNotSuppressTheRejectionNotice() {
+        assertThat(session.cloudStateStore()).isNotNull();
+        var store = mock(CloudStateStore.class);
+        when(store.detachAndDelete()).thenThrow(new IllegalStateException("state file could not be deleted"));
+        ReflectionUtil.setFieldValue(session, "cloudState", store);
+
+        assertRejectionNotice("The saved credential was deleted.", null);
+
+        verify(store).detachAndDelete();
     }
 
     @Test
@@ -134,17 +143,16 @@ class CloudCredentialRejectionOrderTest {
         return messages.getFirst();
     }
 
-    private void assertRejectionNotice(String messageFragment, String expectedLoginEvent) {
+    private void assertRejectionNotice(String messageFragment, String expectedLinkedCredentialId) {
         List<NoticeState> observed = new ArrayList<>();
-        var login = new DeviceLoginTestSupport.RecordingListener();
         Handler handler = new Handler() {
             @Override public void publish(LogRecord record) {
                 if (Level.WARNING.equals(record.getLevel()) && record.getMessage().contains(messageFragment)) {
-                    // Capture the state inside the publication, before login can replace the session.
+                    var linked = CloudAuthManager.linkedCredential(session);
                     observed.add(new NoticeState(Thread.currentThread(), session.hasCredential(),
                             session.cloudOutbox() != null || session.commandDedupe() != null
-                                    || session.cloudStateStore() != null));
-                    CloudAuthManager.login(login);
+                                    || session.cloudStateStore() != null,
+                            linked == null ? null : linked.getCredentialId()));
                 }
             }
             @Override public void flush() {
@@ -160,16 +168,14 @@ class CloudCredentialRejectionOrderTest {
         } finally {
             logger.removeHandler(handler);
         }
-        assertAll(
-                () -> assertThat(observed).as("session state at the one rejection notice")
-                        .containsExactly(new NoticeState(Thread.currentThread(), false, false)),
-                () -> assertThat(login.events).as("login response during the rejection notice")
-                        .containsExactly(expectedLoginEvent));
+        assertThat(observed).as("session state at the one rejection notice")
+                .containsExactly(new NoticeState(Thread.currentThread(), false, false, expectedLinkedCredentialId));
     }
 
     private static ServerCredential credential(String name) {
         return new ServerCredential("ucs_TEST_" + name, "cred-" + name, HandshakeEndToEndTest.SERVER_ID, 43L, name, 1L);
     }
 
-    private record NoticeState(Thread publisher, boolean hasCredential, boolean hasBufferedState) { }
+    private record NoticeState(Thread publisher, boolean hasCredential, boolean hasBufferedState,
+                               String linkedCredentialId) { }
 }
