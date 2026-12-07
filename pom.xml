@@ -36,6 +36,10 @@
     <properties>
         <log4j.version>2.26.0</log4j.version>
         <java.version>25</java.version>
+        <!-- Test-only Kotlin toolchain. The published artifact has no Kotlin dependency: this
+             version compiles the Kotlin fixture matrix under src/test/kotlin, so the framework's
+             Kotlin support is exercised by real Kotlin bytecode in the standard build. -->
+        <kotlin.version>2.5.0</kotlin.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Default excluded test groups - override with -DexcludedGroups= to run isolated tests -->
         <excludedGroups>isolated</excludedGroups>
@@ -113,6 +117,29 @@
                     <encoding>UTF-8</encoding>
                     <sourceDirectory>src/main/java</sourceDirectory>
                 </configuration>
+            </plugin>
+            <!-- Kotlin test fixtures only. Bound to process-test-sources so the generated classes
+                 exist in target/test-classes before maven-compiler-plugin compiles the Java tests
+                 that reference them. The framework's main sources stay pure Java. -->
+            <plugin>
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-maven-plugin</artifactId>
+                <version>${kotlin.version}</version>
+                <executions>
+                    <execution>
+                        <id>kotlin-test-compile</id>
+                        <phase>process-test-sources</phase>
+                        <goals>
+                            <goal>test-compile</goal>
+                        </goals>
+                        <configuration>
+                            <sourceDirs>
+                                <sourceDir>${project.basedir}/src/test/kotlin</sourceDir>
+                            </sourceDirs>
+                            <jvmTarget>${java.version}</jvmTarget>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -890,6 +917,15 @@
             <artifactId>adventure-key</artifactId>
             <version>5.2.0</version>
             <scope>provided</scope>
+        </dependency>
+        <!-- Test-only Kotlin runtime for the Kotlin fixture matrix under src/test/kotlin. It is
+             never shaded and never compiled against by framework code: Kotlin support is detected
+             structurally (see KotlinDetector), so no framework class imports kotlin.*. -->
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-stdlib</artifactId>
+            <version>${kotlin.version}</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
