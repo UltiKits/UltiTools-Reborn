@@ -42,12 +42,6 @@ public final class DialogBackend implements UiBackend {
         answers = new DialogAnswers(logger);
     }
 
-    /** Creates the Paper presenter without registering it or constructing any registry objects. */
-    public static DialogBackend paper(Messages messages, Logger logger,
-                                      Function<? super UiSession<?>, String> ownerNames) {
-        return new DialogBackend(messages, new PaperDialogPresenter(), logger, ownerNames);
-    }
-
     @Override public Key id() { return Key.key("ultitools", "dialog"); }
     @Override public int priority() { return 100; }
 

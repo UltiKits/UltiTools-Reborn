@@ -155,8 +155,8 @@ class JsonStoreTest {
             verifyNoInteractions(async);
             String warning = language.equals("en")
                     ? "datasource.flushRate in config.yml is -5, so periodic JSON flushes are off; "
-                    + "data is written only when the server stops. Set it to a positive number of seconds and restart the server."
-                    : "config.yml 里 datasource.flushRate 配置为 -5，JSON 周期落盘已关闭，数据只在停服时写入。请将其设置为正数秒后重启服务器。";
+                    + "normal shutdown still attempts a final flush. Set it to a positive number of seconds and restart the server."
+                    : "config.yml 里 datasource.flushRate 配置为 -5，JSON 周期落盘已关闭，正常停服时仍会尝试最后一次落盘。请将其设置为正数秒后重启服务器。";
             verify(logger).log(Level.WARNING, warning);
 
             // A later construction with a valid rate can still initialize the scheduler.

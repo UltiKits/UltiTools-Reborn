@@ -62,8 +62,9 @@ class ConfigThreeWayReloadTest {
         write("mine: operator\ntheirs: base\nrate: 1.5\nsecret: replacement\nentries:\n  keep: base\n  remove: base\n");
         entity.reload();
         assertThat(entity.mine).isEqualTo("operator"); assertThat(entity.secret).isEqualTo("replacement");
-        assertThat(warnings).anySatisfy(text -> assertThat(text).contains("reload.yml", "mine", "discarded"));
-        assertThat(warnings).anySatisfy(text -> assertThat(text).contains("secret", "<redacted>").doesNotContain("sensitive-token"));
+        assertThat(warnings).singleElement().satisfies(text -> assertThat(text)
+                .contains("ULTI-5021", "reload.yml", "mine", "discarded", "; ", "secret", "<redacted>")
+                .doesNotContain("sensitive-token"));
         assertThat(entity.isModifiedSinceSnapshot()).isFalse();
     }
     @Test void semanticEqualNumericDiskDoesNotDiscardMemoryOrWarn() throws Exception {

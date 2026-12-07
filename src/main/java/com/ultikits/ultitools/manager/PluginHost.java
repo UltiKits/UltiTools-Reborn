@@ -394,13 +394,13 @@ final class ExternalHost implements PluginHost {
 
     private void recordCommandCleanup(CommandManager commands, RegistrationLedger ledger) {
         if (commands != null) {
-            ledger.push("unregister commands", () -> commands.unregisterAllExternal(name()));
+            ledger.push("unregister commands", () -> commands.unregisterExternalOwner(adapter));
         }
     }
 
     private void recordListenerCleanup(ListenerManager listeners, RegistrationLedger ledger) {
         if (listeners != null) {
-            ledger.push("unregister listeners", () -> listeners.unregisterAllExternal(name()));
+            ledger.push("unregister listeners", () -> listeners.unregisterExternalOwner(adapter));
         }
     }
 
@@ -413,7 +413,7 @@ final class ExternalHost implements PluginHost {
         var events = framework.getEventBus();
         var responders = framework.getPanelResponderRegistry();
         if (events != null) {
-            ledger.pushForDetach("unregister EventBus handlers", () -> events.unregisterAll(name()));
+            ledger.pushForDetach("unregister EventBus handlers", () -> events.unregisterByOwnerInstance(adapter));
         }
         if (responders != null) {
             ledger.pushForDetach("unregister panel responders", () -> responders.unregisterAll(name()));

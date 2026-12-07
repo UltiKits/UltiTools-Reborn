@@ -70,6 +70,8 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      *   <li>SQLite and MySQL bind {@code value%}, {@code %value} or {@code %value%} to SQL
      *       {@code LIKE} without an {@code ESCAPE} clause, so {@code %} and {@code _} in {@code value}
      *       act as wildcards under the database's rules, and letter case follows the database.
+     *       MySQL normally treats backslash as the pattern escape (unless disabled by SQL mode);
+     *       SQLite treats it as literal when there is no {@code ESCAPE} clause.
      *       {@code column} is put into the SQL as given, without checking the entity's
      *       {@code @Column} mappings: pass only a column name fixed by your code, never user input.
      *       A name the database rejects throws {@link DataAccessException} with

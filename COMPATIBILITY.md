@@ -1039,21 +1039,85 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### External plugin connections
 
-_No entries yet._
+- `UltiToolsAPI.disconnect(this)` now throws `IllegalStateException` off the server thread,
+  before releasing any resources. Call it from `onDisable`, or schedule it with
+  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` while the plugin
+  is enabled. Do not wait for that scheduled disconnect from an async command being drained.
+- The connection remains visible to `isConnected` until teardown finishes; `connect` ignores
+  a name that is still connected or being torn down. Reconnect only after `disconnect` returns.
+  Commands, Bukkit listeners and data-folder claims are released by connection. EventBus
+  teardown releases the connection's handlers and any handlers filed only under its plugin name,
+  including subscriptions made before `connect` or during teardown. It does not release handlers
+  belonging to a replacement connection. Panel responders are still released by name, before
+  reconnection can proceed.
 
-_暂无条目。_
+- 不在服务器线程调用 `UltiToolsAPI.disconnect(this)` 会先抛出 `IllegalStateException`，不释放任何资源。
+  请在 `onDisable` 调用，或在插件仍启用时用
+  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` 调度；
+  不要在等待退出的异步命令里同步等待这次断开。
+- 在拆除完成前，`isConnected` 仍返回真，`connect` 忽略已连接或正在拆除的同名插件。
+  请等 `disconnect` 返回后再重连。命令、Bukkit 监听器和数据目录占用按连接释放。EventBus 会释放
+  该连接的处理器，以及仅按该插件名登记的处理器，包括在 `connect` 前或拆除期间登记的订阅。
+  新连接的处理器不会被旧连接释放。面板响应器仍按名释放，在重连前完成。
 
 ### Configuration
 
-_No entries yet._
+- Modules loaded by the framework and plugins calling `UltiToolsAPI.connect(this)` prepare
+  configuration before checking bindings, but write missing defaults and refresh comments only
+  after validation passes. A binding refusal leaves existing configuration bytes unchanged and
+  missing files absent, including bundled module configuration. The in-process test kit uses the
+  framework load path. Direct construction outside that path still initializes files immediately.
+- A host's `save()` calls on its own configuration during loading (for example, in `@PostConstruct`)
+  join the prepared batch: they reach disk only after binding validation passes. Outside that
+  host's loading scope, `save()` still writes immediately. Settings are committed before module
+  activation, so defaults already written remain on disk if `registerSelf()` returns `false` or
+  throws, just as in 7.2.
+- Known limitation: if an operator edits or creates a configuration file after it has passed the
+  write check, or if a later I/O error prevents writing it, the running host still uses its
+  prepared configuration for startup and keeps the same component registration decisions. The
+  framework does not overwrite the operator's newer file. Check the warning, resolve the write
+  problem or confirm the on-disk settings, then restart to use them.
+- Startup and reload refresh every exact, contiguous match for a framework comment anywhere in
+  its key's comment block, including matches separated from the key by blank lines. Other lines
+  are unchanged. Conflicts within one file on reload produce one `ULTI-5021` warning.
 
-_暂无条目。_
+- 框架加载模块和外部插件调用 `UltiToolsAPI.connect(this)` 时，先准备配置并校验绑定，再补写缺失的默认值和刷新注释。绑定校验拒绝时，既有配置字节不变，缺失文件（包括模块自带的配置文件）也不会创建。进程内测试包使用框架加载路径；在该路径之外直接构造模块仍会立即初始化文件。
+- 宿主在加载期间对自身配置调用 `save()`（例如在 `@PostConstruct` 中调用）时，变更并入准备批次，绑定校验通过后才落盘。宿主加载范围外的 `save()` 仍立即写入。配置在模块激活前提交，因此 `registerSelf()` 返回 `false` 或抛出异常时，已写入的默认值仍留在磁盘上，与 7.2 相同。
+- 已知限制：写入检查通过后，如果运营者修改或创建了同名文件，或后续 I/O 错误导致写入失败，本次启动仍使用准备好的配置，不改变组件注册结果。框架不会覆盖运营者更新的文件。请查看告警，修复写入问题或确认磁盘上的配置，然后重启使其生效。
+- 启动和重载会刷新配置项注释块内所有逐字匹配的连续框架注释，即使与配置项隔着空行。其他行保持原样。同一文件的重载冲突合并为一条 `ULTI-5021` 警告。
 
 ### Chest UI and items
 
-_No entries yet._
+- `UiService.show(...)` ends with `DISCONNECTED` for either backend when the viewer is already
+  offline at the call or is offline when the scheduled first-open task runs. A rejected chest open
+  or title reopen (for example a cancelled open event) still ends with `INTERRUPTED`.
+- Calling `DeclarativeGui.open()` again after a close outcome is chosen but before the result
+  arrives throws `IllegalStateException`. Wait for the result before reopening the same page.
+- A `PLAYER_HEAD` with a `PROFILE` renders `ItemSpec.name` in `CUSTOM_NAME` with italic disabled,
+  so the supplied name takes precedence over the profile name. A rendered head given to a player
+  behaves like a custom-named item. Other items still use `ITEM_NAME`; explicit data patches win.
+- While a chest grid displays a storage binding, it cancels drops from bound slots and of the cursor
+  outside the window. Drops from the player's inventory slots remain vanilla. Template-only and
+  unbound grids still allow outside cursor drops.
+- Overflow drops that fail to spawn (for example a protection plugin cancels the event) appear in
+  `Delivery.undelivered()`, not `dropped()`. The same items reach the container's `UndeliveredHandler`
+  on a storage return.
+- A boss-bar lifetime rounds up to a whole number of 250 ms steps. The default bar now disappears
+  after 100 steps (500 ticks, or 25 seconds at 20 TPS), not 101. Notification methods may be called
+  from any thread; a boss-bar submission after scheduler shutdown throws `RejectedExecutionException`.
 
-_暂无条目。_
+- 调用 `UiService.show(...)` 时观看者已离线，或首次打开任务运行时观看者离线，两种后端均以
+  `DISCONNECTED` 结束。箱子打开或改标题重开被拒绝（例如打开事件被取消）仍返回 `INTERRUPTED`。
+- 上一个声明式页面会话已选定关闭结果但尚未交付时，再次调用 `DeclarativeGui.open()` 会抛出
+  `IllegalStateException`。请等待结果交付后再重新打开同一页面。
+- 带 `PROFILE` 的 `PLAYER_HEAD` 用关闭斜体的 `CUSTOM_NAME` 渲染 `ItemSpec.name`，指定名字优先于
+  档案名。发给玩家时按自定义命名物品处理。其他物品仍用 `ITEM_NAME`，显式数据组件补丁仍优先。
+- 箱子网格显示存储绑定时，取消从绑定格丢弃以及把光标物品丢到窗外；从玩家背包格丢弃仍走原版。
+  只有模板绑定或没有绑定的网格仍允许把光标物品丢到窗外。
+- 背包装不下的物品若未生成掉落实体（例如保护插件取消事件），计入 `Delivery.undelivered()` 而非
+  `dropped()`。归还存储物品时，同一批未送达物品会交给容器的 `UndeliveredHandler`。
+- Boss 栏时长向上取整到 250 毫秒的整数步。默认 100 步后消失（500 tick，在 20 TPS 下为 25 秒），
+  不再多一步。通知方法可从任意线程调用；调度器关闭后再提交 Boss 栏会抛出 `RejectedExecutionException`。
 
 ### Lifecycle and services
 
@@ -1075,9 +1139,21 @@ _暂无条目。_
 
 ### Documentation-only notes
 
-_No entries yet._
+- **AOP proxy naming (modules and connected external plugins).** Leave the JVM property
+  `net.bytebuddy.naming` unset so Byte Buddy uses its default random suffixes. With `fixed` or
+  `caller`, a second proxy class for the same target can reuse the first name and fail with
+  `LinkageError`.
+- **Module catalogue reloads.** `/ul reload` and `/ul reload <module>` re-read the bundled catalogue
+  from the module JAR on disk as well as the overrides. If the running module's JAR has been
+  replaced or removed, the reload can read another version's bundled messages or find none.
+  Stop the server before replacing or removing a module JAR.
 
-_暂无条目。_
+- **AOP 代理命名（模块和已连接的外部插件）。** 不要设置 JVM 属性 `net.bytebuddy.naming`，
+  让 Byte Buddy 使用默认的随机后缀。设为 `fixed` 或 `caller` 时，同一目标的第二个代理类可能
+  重用第一个类名并触发 `LinkageError`。
+- **模块消息目录重载。** `/ul reload` 和 `/ul reload <模块>` 除了读覆盖文件，也会从磁盘上的模块 JAR
+  重读随包消息。运行中的模块 JAR 若被替换或删除，重载可能读到另一版本的随包消息，或读不到任何随包消息。
+  请先停服，再替换或删除模块 JAR。
 
 ### Tests and CI
 
@@ -1160,15 +1236,15 @@ Held player-link expiry notices use the handler registered at delivery time, not
   settings from field defaults; it does not copy bundled YAML. Call `saveResource` before
   `connect` if the plugin requires a bundled template. If a configuration entity fails validation,
   its initialization batch does not write any files. Disconnect reports unsaved changes and does not save them.
-  Call `UltiToolsAPI.disconnect(this)` on the server thread; off-thread disconnect does not release configuration entities.
+  Call `UltiToolsAPI.disconnect(this)` on the server thread. See [External plugin connections](#external-plugin-connections) for the 7.3 thread check.
 - `@ConditionalOnConfig` on external plugin components no longer registers by default. It reads
   the named file relative to the plugin's data folder at connect, using the same rules as a module.
   Verify that the named key is `true` for components you need, or use `negate = true` for the reverse.
 - External plugins can bind `@Scheduled` timings and `@CmdCD` cooldowns to an entry on their own
   registered configuration entity. Invalid bindings or out-of-range values refuse `connect`; the
-  bound value is not rewritten. As with modules, configuration initialization can fill missing
-  defaults or refresh framework comments before binding validation. Only modules must declare a
-  module API level.
+  bound value is not rewritten. In 7.2, configuration initialization could write missing defaults
+  or refresh framework comments before binding validation; see Configuration under 7.3 for the
+  new write order. Only modules must declare a module API level.
 
 ### External plugin reloads
 
@@ -1520,6 +1596,10 @@ successfully with an empty module set.
 - **A stop during world loading can undo a pending update.** Updates are applied before worlds load,
   but confirmed only after modules finish loading during enable. A stop or crash in that interval leaves
   the update unconfirmed; the next start restores the previous JAR. Let startup finish before stopping.
+- **A later refusal does not prevent the early hook from running.** For example, a module checked
+  for a missing hard dependency during enable may already have run its early hook before worlds
+  loaded. Its accepted enchantment, tag, or data-pack contributions can remain for that start,
+  even though the module is not enabled.
 - **A failed module hook is not a separate class sandbox.** Its module is not enabled, but its JAR remains
   on the shared module class path. Other modules that use its classes can still be affected, especially
   by a failed static initializer. Do not initialize shared libraries that need Bukkit during bootstrap.
@@ -1527,6 +1607,9 @@ successfully with an empty module set.
   during enable; undeclared plugins are not guaranteed to be visible. A dependency's own loader may expose
   its transitive dependencies (for example through Vault). Such incidental visibility is not a supported
   dependency declaration and must not be relied on.
+
+中文补充：模块可能已在世界加载前执行早期钩子，之后却在启用阶段被拒绝（例如缺少硬依赖）。
+即使模块未启用，框架已接受的附魔、标签或数据包贡献在本次启动中仍可能保留。
 
 ## Module bootstrap content channels (as of 7.0.0)
 
@@ -1718,8 +1801,9 @@ The result follows the existing viewer-context delivery path; the framework does
 inventory. Showing the next framework screen still ends the old session with `REPLACED`; explicit session
 close, owner unload and timeout retain `CLOSED_BY_CODE`, `OWNER_UNLOADED` and `TIMED_OUT` for both backends.
 Paper has no notification for other ways a Dialog can be displaced, such as another plugin showing its own
-Dialog, so those still rely on `TIMED_OUT`. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout
-instead of relying on the ten-minute default.
+Dialog, so those still rely on `TIMED_OUT`. Timeout dismisses the visible Dialog, including one shown by
+another plugin. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout instead of relying on
+the ten-minute default. Button callbacks expire after 12 hours of wall-clock time; session timeouts count ticks.
 
 Before showing either backend, if the player's current menu is their own survival or creative backpack and
 its cursor or 2x2 crafting inputs are nonempty, the framework closes that menu through vanilla's cleanup:
@@ -1737,8 +1821,9 @@ and showing the key again. The framework does not merge independent container co
 Dialog（通知、确认、选择、表单）在玩家死亡、换世界或另一个物品栏打开时以 `INTERRUPTED` 结束，
 取消的死亡与打开事件不打断；结果沿原玩家上下文投递，不关闭外来新窗口。两后端的框架替换仍是
 `REPLACED`，显式关闭、模块卸载、超时仍分别为 `CLOSED_BY_CODE`、`OWNER_UNLOADED`、`TIMED_OUT`。
-其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；长时间挂着的 Dialog 应显式设置合理超时，
-不要只依赖默认十分钟。
+其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；超时会关闭当时可见的 Dialog，包括其他插件的 Dialog。
+长时间挂着的 Dialog 应显式设置合理超时，不要只依赖默认十分钟。按钮回调在现实时间 12 小时后过期，
+会话超时则按服务器 tick 计算。
 两后端显示前，若玩家当前只开着生存或创造背包且光标或 2×2 合成输入非空，先走原版关闭清理，
 把物品放回背包，满了掉在脚下，不带入新界面；空背包不额外关闭，外来容器沿用 Paper 的打开规则。
 已知限制：同一存储键的界面仍开着且有未保存改动时，不要为同一键再开一个；先结束旧界面并等待提交，
@@ -2058,14 +2143,15 @@ value (`{}`, `~`, `null`, `!!null`) is refused as `the section <key> (line N) is
 framework does not change; to have keys added below it, delete that value so the line ends after the colon, or add the keys
 by hand` ([#610](https://github.com/UltiKits/UltiTools-Reborn/issues/610) item 2). A section left with no value at all (`messages:`) is not refused: the keys
 are put back below it ([#620](https://github.com/UltiKits/UltiTools-Reborn/issues/620), "The write contract"). Measured
-layouts that refuse (each pinned by a test, `OperatorFileWriterLayoutRefusalListTest`):
+layouts that refuse (pinned by `OperatorFileWriterLayoutRefusalListTest` unless noted):
 
 - a line holding only spaces, and a file holding only spaces;
 - a trailing space after a value or after a section key (`interval: 300 `);
 - an inline comment aligned with several spaces (`enabled: true    # note`; one space before `#` is kept);
 - more than one space after a colon (`key:  value`), and spaces inside flow brackets (`worlds: [ world ]`);
 - a document start marker `---` or end marker `...`;
-- changing or removing a block scalar value (`|`, `|-` or `>`) when its trailing separator lines would be lost.
+- changing or removing a block scalar value (`|`, `|-` or `>`) when its trailing separator lines would be lost
+  (pinned by `OperatorFileWriterTest#blockScalarSeparatorLinesAreNeverRemoved`).
   An unchanged block scalar followed by empty lines does not prevent inserting a missing default key
   ([#883](https://github.com/UltiKits/UltiTools-Reborn/issues/883)); its original spelling and separators are retained.
   Every other unowned byte must still be preserved, or the existing WARN refuses the write;
@@ -2444,8 +2530,8 @@ These edit diagnostics do not ask for a restart.
 An annotation comment that is exactly one `{key}` token (surrounding whitespace ignored) is resolved
 from the module catalogue. Start-up and reload rewrite, in the current language, only the comment
 lines above a token entry that the framework can identify as its own (a save, an operator change and a panel edit rewrite no
-comment; a key one of them inserts gets its comment): the entry's comment, as a whole
-or as its trailing run of lines, equal byte for byte to what the framework writes (the entry's
+comment; a key one of them inserts gets its comment): as of 7.3, every contiguous run in the key's
+comment block, even across a blank line separating it from the key, that equals byte for byte what the framework writes (the entry's
 column, `#`, a space and the text) for the token's text in a catalogue the module's jar ships, for the text the
 module resolves now, or for the bare token. Equality is the only test; the same text without the space
 after `#` or at another column is the operator's. Every other comment line - a note an operator wrote above a token entry, a framework comment the
@@ -2880,10 +2966,13 @@ leave the file unchanged. Add the missing key by hand when a write is refused.
 - Command and `@ExceptionCatch` failures identify the loaded module by the concrete executor or
   bean class's JAR, including proxied beans and modules sharing a package and class loader. Missing,
   ambiguous or unmatched JAR sources remain unattributed (`moduleName: null`); packages and descriptions
-  are never used to guess ownership. Existing `ErrorReportCollector#reportError` remains available;
-  `reportErrorFromClass(Throwable, Class<?>, TriggerContext)` entry point resolves ownership.
+  are never used to guess ownership. Removing or moving a module JAR while the server is running can
+  lose that attribution. Stop the server before changing module JARs.
 - A missing or invalid module `identify-string` falls back to a valid, trimmed, lower-case `plugin.yml`
-  name for error reports. A valid identify-string still wins.
+  name. This fallback applies both to error reports and to the module identifier used to declare panel
+  responders. A valid `identify-string` still wins; this rule is for modules, not connected external plugins.
+- Error reports are grouped by exception fingerprint and module identifier, not by individual beans.
+  Unattributed reports with the same fingerprint share one group.
 - Error text uses the gateway's UTF-16 length limits without splitting surrogate pairs. Log timestamps
   are clamped to the protocol range (0 through 8,640,000,000,000,000 milliseconds), so one invalid timestamp
   cannot invalidate the whole batch. Log messages remain bounded in memory and by negotiated UTF-8 byte limits.

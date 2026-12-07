@@ -16,10 +16,14 @@ public final class ClickDecoder {
 
     /** Returns exactly one decision for an input. Unrecognised item actions never move bound items. */
     public static ClickDecision decode(ClickInput input) {
+        return decode(input, false);
+    }
+
+    static ClickDecision decode(ClickInput input, boolean storageBound) {
         if (!known(input.action()) || !known(input.click())) { return CANCEL; }
         return switch (input.kind()) {
             case PLAYER_STORAGE -> storage(input);
-            case OUTSIDE -> outside(input.action());
+            case OUTSIDE -> outside(input.action(), storageBound);
             case ICON -> input.click() == ClickType.DOUBLE_CLICK
                     ? CANCEL : new ClickDecision.Report(input.slot(), clickKind(input.click()));
             case BOUND_EDITABLE, BOUND_VIEW -> bound(input);
@@ -54,9 +58,10 @@ public final class ClickDecoder {
         };
     }
 
-    private static ClickDecision outside(InventoryAction action) {
+    private static ClickDecision outside(InventoryAction action, boolean storageBound) {
         return switch (action) {
-            case NOTHING, DROP_ALL_CURSOR, DROP_ONE_CURSOR -> ALLOW;
+            case NOTHING -> ALLOW;
+            case DROP_ALL_CURSOR, DROP_ONE_CURSOR -> storageBound ? CANCEL : ALLOW;
             default -> CANCEL;
         };
     }

@@ -67,7 +67,8 @@ class DialogEscapePolicyTest {
         DialogMapper mapper = new DialogMapper(messages);
         assertThat(mapper.map(Notice.builder(Text.plain("t")).build(), viewer, DialogBackend.ESCAPE_CLOSES).escapeCloses()).isFalse();
         assertThat(mapper.map(Confirm.builder(Text.plain("t")).build(), viewer, DialogBackend.ESCAPE_CLOSES).escapeCloses()).isFalse();
-        assertThat(DialogBackend.paper(messages, logger, runtime::ownerName).priority()).isEqualTo(100);
+        assertThat(new DialogBackend(messages, new PaperDialogPresenter(), logger, runtime::ownerName).priority())
+                .isEqualTo(100);
     }
 
     @Test
