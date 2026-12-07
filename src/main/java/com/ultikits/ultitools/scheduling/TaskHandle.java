@@ -28,7 +28,7 @@ public interface TaskHandle {
 
     /**
      * Completes when the task will never run again: normally after a successful one-shot;
-     * exceptionally with its thrown exception for {@link TaskState#FAILED},
+     * exceptionally with its thrown exception or {@link Error} for {@link TaskState#FAILED},
      * {@link java.util.concurrent.CancellationException} for {@link TaskState#CANCELLED}
      * (including owner unload), or {@link TaskRetiredException} for {@link TaskState#RETIRED}.
      *

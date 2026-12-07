@@ -77,6 +77,48 @@ class EntityRetirementTest {
         assertThat(runs).hasValue(1);
     }
 
+    @Test
+    void repeatingPlayerTaskSkipsUnavailableTicksAndResumesOnTheSameHandle() {
+        Entity player = server.addPlayer("respawning-player");
+        AtomicInteger runs = new AtomicInteger();
+        TaskHandle task = scheduler.entity(player).runRepeating(Duration.ZERO, Ticks.of(20),
+                ignored -> runs.incrementAndGet());
+        server.getScheduler().performTicks(1);
+        assertThat(runs).hasValue(1);
+
+        backend.setTemporarilyRemoved(player, true);
+        server.getScheduler().performTicks(40);
+        assertThat(runs).hasValue(1);
+        assertThat(task.state()).isEqualTo(TaskState.SCHEDULED);
+        assertThat(task.completion().toCompletableFuture()).isNotDone();
+
+        backend.setTemporarilyRemoved(player, false);
+        server.getScheduler().performTicks(19);
+        assertThat(runs).hasValue(1);
+        server.getScheduler().performTicks(1);
+        assertThat(runs).hasValue(2);
+        backend.retire(player);
+        assertRetired(task);
+        server.getScheduler().performTicks(40);
+        assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    void unloadingOwnerCancelsARepeatWaitingForAnUnavailablePlayer() {
+        Entity player = server.addPlayer("unavailable-player");
+        backend.setTemporarilyRemoved(player, true);
+        AtomicInteger runs = new AtomicInteger();
+        TaskHandle task = scheduler.entity(player).runRepeating(Duration.ZERO, Ticks.of(20),
+                ignored -> runs.incrementAndGet());
+        server.getScheduler().performTicks(1);
+
+        scheduler.retire();
+        assertThat(task.state()).isEqualTo(TaskState.CANCELLED);
+        backend.setTemporarilyRemoved(player, false);
+        server.getScheduler().performTicks(40);
+        assertThat(runs).hasValue(0);
+    }
+
     private void retireInsideBody(Entity entity) {
         AtomicInteger runs = new AtomicInteger();
         AtomicInteger bodyReturns = new AtomicInteger();
