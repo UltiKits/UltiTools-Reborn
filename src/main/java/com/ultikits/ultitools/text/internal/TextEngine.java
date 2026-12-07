@@ -171,7 +171,23 @@ public final class TextEngine implements AutoCloseable {
         published.put(namespace, new Published(Objects.requireNonNull(owner, "owner"), prepared.pluginName(),
                 prepared.loaded().catalogue(), prepared, current));
         prepared.loaded().diagnostics().forEach(logger::warning);
-        loader.writeReferences(prepared.loaded(), prepared.overrideDirectory()).forEach(logger::warning);
+    }
+
+    /** Writes a successfully activated module's reference files if it still owns the publication. */
+    @ApiStatus.Internal
+    public synchronized void writeModuleReferences(String namespace, Object owner) {
+        Published current = published.get(namespace);
+        if (current != null && ownedBy(current, owner) && current.prepared() != null) {
+            writeReferences(current.prepared(), "module '" + current.pluginName() + "'");
+        }
+    }
+
+    private void writeReferences(Prepared prepared, String ownerDescription) {
+        try {
+            loader.writeReferences(prepared.loaded(), prepared.overrideDirectory()).forEach(logger::warning);
+        } catch (UncheckedIOException unreadable) {
+            logger.log(Level.WARNING, "Could not refresh message references for " + ownerDescription, unreadable);
+        }
     }
 
     /** Claims an exclusive namespace before bean creation, without writing any files. */
@@ -209,12 +225,7 @@ public final class TextEngine implements AutoCloseable {
                 }
                 Prepared prepared = Objects.requireNonNull(current.prepared());
                 prepared.loaded().diagnostics().forEach(logger::warning);
-                try {
-                    loader.writeReferences(prepared.loaded(), prepared.overrideDirectory()).forEach(logger::warning);
-                } catch (UncheckedIOException unreadable) {
-                    logger.log(Level.WARNING, "Could not refresh message references for external plugin '"
-                            + current.pluginName() + "'", unreadable);
-                }
+                TextEngine.this.writeReferences(prepared, "external plugin '" + current.pluginName() + "'");
             }
         }
 

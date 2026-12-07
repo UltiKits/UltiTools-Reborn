@@ -157,6 +157,14 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         }
     }
 
+    /** Writes this module's framework-owned message references after successful activation. */
+    @ApiStatus.Internal
+    public final void writeMessageReferences() {
+        if (textEngine != null && preparedMessages != null) {
+            textEngine.writeModuleReferences(preparedMessages.loaded().catalogue().namespace(), this);
+        }
+    }
+
     /** Restores the prior message catalogue when an accepted candidate subsequently fails to load. */
     @ApiStatus.Internal
     public final void rollbackMessagePublication() {

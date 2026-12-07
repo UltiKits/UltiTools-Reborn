@@ -5,12 +5,15 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.services.NotificationService;
 import com.ultikits.ultitools.text.Messages;
@@ -59,7 +62,7 @@ public class InMemoryNotificationService implements NotificationService {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(message, "message");
         player.sendMessage(messages.render(message, player));
-        playSound(player, sound);
+        playNotificationSound(player, sound);
     }
 
     @Override
@@ -71,7 +74,7 @@ public class InMemoryNotificationService implements NotificationService {
         Component renderedTitle = messages.render(title, player);
         Component renderedSubtitle = messages.render(subtitle, player);
         player.showTitle(Title.title(renderedTitle, renderedSubtitle, times));
-        playSound(player, sound);
+        playNotificationSound(player, sound);
     }
 
     @Override
@@ -128,6 +131,26 @@ public class InMemoryNotificationService implements NotificationService {
             handle.cancel();
         } else {
             bar.progress((float) ((double) remaining / steps));
+        }
+    }
+
+    private void playNotificationSound(Player player, @Nullable Sound sound) {
+        if (sound == null) {
+            return;
+        }
+        TaskContext context = scheduler.entity(player);
+        Runnable playback = () -> {
+            if (player.isOnline()) {
+                playSound(player, sound);
+            }
+        };
+        if (context.isCurrentThread()) {
+            playback.run();
+            return;
+        }
+        try {
+            context.run(playback);
+        } catch (IllegalPluginAccessException | RejectedExecutionException ignored) {
         }
     }
 

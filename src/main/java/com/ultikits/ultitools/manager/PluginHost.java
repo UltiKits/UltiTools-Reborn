@@ -161,7 +161,7 @@ final class ModuleHost implements PluginHost {
             RegistrationLedger lifetime) {
         lifetime.push("withdraw the message catalogue", plugin::rollbackMessagePublication);
         plugin.publishMessageCatalogue();
-        return null;
+        return plugin::writeMessageReferences;
     }
 
     @Override
