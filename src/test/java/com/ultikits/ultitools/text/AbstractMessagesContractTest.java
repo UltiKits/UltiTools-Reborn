@@ -344,6 +344,34 @@ public abstract class AbstractMessagesContractTest {
     }
 
     @Test
+    void namespaceRelativeHelpers_forwardArguments() {
+        // The zero-argument calls above cannot tell a helper that forwards its args from one that
+        // drops them, so exercise each helper with a template that needs an argument.
+        MessageKey welcome = MessageKey.of("sample", "welcome");
+        fixture.put(welcome, Locale.ENGLISH, "Hello, <name>!");
+        fixture.put(welcome, Locale.CHINESE, "你好，<name>！");
+        Arg name = Arg.string("name", "Alex");
+
+        assertThat(plain(messages.render(messages.text("welcome", name), Locale.US)))
+                .isEqualTo("Hello, Alex!");
+        assertThat(plain(messages.render(messages.text("welcome", name), Locale.SIMPLIFIED_CHINESE)))
+                .isEqualTo("你好，Alex！");
+
+        List<Component> chat = new ArrayList<>();
+        List<Component> actionBar = new ArrayList<>();
+        Audience recipient = new Audience() {
+            @Override public void sendMessage(Component message) { chat.add(message); }
+            @Override public void sendActionBar(Component message) { actionBar.add(message); }
+        };
+        messages.sendPath(recipient, "welcome", name);
+        messages.sendActionBarPath(recipient, "welcome", name);
+        messages.sendActionBar(recipient, welcome, name);
+        assertThat(chat.stream().map(AbstractMessagesContractTest::plain)).containsExactly("你好，Alex！");
+        assertThat(actionBar.stream().map(AbstractMessagesContractTest::plain))
+                .containsExactly("你好，Alex！", "你好，Alex！");
+    }
+
+    @Test
     void defaultMethods_nullArguments_areRejectedByName() {
         Audience viewer = server.getConsoleSender();
         Text text = Text.of(GREETING);

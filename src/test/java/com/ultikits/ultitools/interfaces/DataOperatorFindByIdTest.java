@@ -19,7 +19,9 @@ class DataOperatorFindByIdTest {
 
         assertThat(operator.findById("id")).containsSame(entity);
         assertThat(operator.findById("missing")).isEmpty();
-        assertThat(operator.findById(null)).isEmpty();
+        // findById(null) is deliberately not asserted. The default delegates to getById(null), and
+        // a mock's answer for that says nothing about what a real backend does with a null id, so
+        // asserting empty here would invent a contract the API does not claim.
     }
 
     private static final class Entity extends BaseDataEntity<String> {
