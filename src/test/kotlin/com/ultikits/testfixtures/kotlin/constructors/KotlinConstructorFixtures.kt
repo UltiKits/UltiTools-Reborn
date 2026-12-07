@@ -7,12 +7,19 @@ open class KotlinDependency(val label: String = "dependency") {
     override fun toString(): String = "KotlinDependency($label)"
 }
 
+/** A second injectable type, itself all-default so it is constructible without arguments. */
+class KotlinDefaultedParam(val tag: String = "tag")
+
 /**
- * Partial default arguments: only [name] has a default, so Kotlin emits the real
- * (KotlinDependency) constructor plus a synthetic bridge with four parameters - and no no-arg
- * constructor. Selecting the widest constructor would pick the bridge.
+ * Partial default arguments: only [extra] has a default, so Kotlin emits the real
+ * (KotlinDependency, KotlinDefaultedParam) constructor plus a synthetic bridge with four
+ * parameters - and no no-arg constructor. Selecting the widest constructor would pick the bridge,
+ * whose DefaultConstructorMarker parameter cannot be resolved.
  */
-class KotlinPartialDefaultsComponent(val dependency: KotlinDependency, val name: String = "partial")
+class KotlinPartialDefaultsComponent(
+    val dependency: KotlinDependency,
+    val extra: KotlinDefaultedParam = KotlinDefaultedParam()
+)
 
 /** A constructor explicitly marked @Autowired. */
 class KotlinAutowiredConstructorComponent @Autowired constructor(val dependency: KotlinDependency) {
@@ -55,6 +62,16 @@ class KotlinMissingDependency
 
 /** One constructor whose only parameter cannot be resolved. */
 class KotlinUnresolvableComponent(val missing: KotlinMissingDependency)
+
+/** Two constructors, neither satisfiable: the failure must describe both candidates. */
+class KotlinMultipleUnresolvableComponent {
+    constructor(first: KotlinMissingDependency)
+
+    constructor(second: KotlinOtherMissingDependency)
+}
+
+/** The second missing type, so the two constructors above have distinct signatures. */
+class KotlinOtherMissingDependency
 
 /** Two parameters supplied explicitly through registerBean(Class, Object...). */
 class KotlinExplicitArgumentsComponent(val dependency: KotlinDependency, val name: String)

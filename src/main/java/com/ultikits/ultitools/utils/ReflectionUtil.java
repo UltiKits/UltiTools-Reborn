@@ -193,6 +193,11 @@ public final class ReflectionUtil {
 
         // Fuzzy match - find a constructor with the same parameter count and compatible types
         for (java.lang.reflect.Constructor<?> constructor : clazz.getDeclaredConstructors()) {
+            if (KotlinDetector.isKotlinSyntheticConstructor(constructor)) {
+                // A Kotlin default-argument bridge is not a constructor an author can call with
+                // these arguments; matching it would later fail on its marker parameter.
+                continue;
+            }
             Class<?>[] ctorParamTypes = constructor.getParameterTypes();
             if (ctorParamTypes.length == params.length) {
                 boolean match = true;

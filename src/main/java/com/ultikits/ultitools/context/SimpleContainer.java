@@ -23,6 +23,7 @@ import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Component;
 import com.ultikits.ultitools.annotations.ComponentScan;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
@@ -36,6 +37,7 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.KotlinDetector;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
@@ -1379,42 +1381,19 @@ public class SimpleContainer {
             return constructor.newInstance(constructorArgs);
         }
 
-        // Try no-arg constructor first, fall back to constructor auto-wiring
-        try {
-            Constructor<?> constructor = beanClass.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            return constructor.newInstance();
-        } catch (NoSuchMethodException e) {
-            return createBeanWithConstructorInjection(beanClass);
-        }
-    }
-
-    private static String beanSubject(String name, BeanDefinition definition) {
-        Class<?> type = definition.getBeanClass();
-        return "'" + name + "'" + (type == null ? "" : " (" + type.getName() + ")");
+        return instantiateWithSelectedConstructor(beanClass);
     }
 
     /**
-     * Create bean using constructor auto-wiring.
-     * Resolves constructor parameters from the container.
+     * Creates the bean through the constructor selected by {@link #selectConstructor(Class, List)},
+     * resolving every parameter from this container.
      *
      * @param beanClass the class to instantiate
-     * @return new bean instance
+     * @return the constructed bean
      */
-    private Object createBeanWithConstructorInjection(Class<?> beanClass) {
-        Constructor<?>[] constructors = beanClass.getDeclaredConstructors();
-        // Pick the constructor with the most parameters
-        Constructor<?> bestConstructor = null;
-        for (Constructor<?> c : constructors) {
-            if (bestConstructor == null || c.getParameterCount() > bestConstructor.getParameterCount()) {
-                bestConstructor = c;
-            }
-        }
-        if (bestConstructor == null) {
-            throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED,
-                    "No constructor found for: " + beanClass.getName());
-        }
-        Class<?>[] paramTypes = bestConstructor.getParameterTypes();
+    private Object instantiateWithSelectedConstructor(Class<?> beanClass) {
+        Constructor<?> selected = selectConstructor(beanClass, realConstructors(beanClass));
+        Class<?>[] paramTypes = selected.getParameterTypes();
         Object[] args = new Object[paramTypes.length];
         for (int i = 0; i < paramTypes.length; i++) {
             args[i] = getBean(paramTypes[i]);
@@ -1424,14 +1403,217 @@ public class SimpleContainer {
                     " for bean: " + beanClass.getName());
             }
         }
-        bestConstructor.setAccessible(true);
+        selected.setAccessible(true);
         try {
-            return bestConstructor.newInstance(args);
+            return selected.newInstance(args);
         } catch (Exception e) {
             throw Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
                     "Failed to instantiate via constructor injection: " + beanClass.getName(), e)
                     .asContainerException(e);
         }
+    }
+
+    /**
+     * Every declared constructor the container may use, in declaration order.
+     * <p>
+     * Kotlin emits a synthetic bridge constructor when a primary constructor has default
+     * arguments: it carries two extra parameters (a bit mask and a
+     * {@code DefaultConstructorMarker}) and is not a constructor an author declared. Selecting it
+     * would fail on the marker parameter, so it is excluded. A Java class has no synthetic
+     * constructors and is unaffected.
+     *
+     * @param beanClass the class whose constructors are read
+     * @return the usable constructors, possibly empty
+     */
+    private static List<Constructor<?>> realConstructors(Class<?> beanClass) {
+        List<Constructor<?>> candidates = new ArrayList<>();
+        for (Constructor<?> constructor : beanClass.getDeclaredConstructors()) {
+            if (!KotlinDetector.isKotlinSyntheticConstructor(constructor)) {
+                candidates.add(constructor);
+            }
+        }
+        return candidates;
+    }
+
+    /**
+     * Selects the constructor to auto-wire.
+     * <p>
+     * The order is deterministic and preserves the pre-7.4 no-arg preference:
+     * <ol>
+     *   <li>exactly one constructor annotated {@code @Autowired} wins; more than one is a
+     *       declaration error;</li>
+     *   <li>a class with one usable constructor uses it;</li>
+     *   <li>a no-arg constructor is preferred when present, as before;</li>
+     *   <li>exactly one constructor whose parameters all resolve uses it;</li>
+     *   <li>several satisfiable constructors keep the previous "widest wins" behaviour, with one
+     *       WARNING naming the alternatives so an author can annotate the intended one;</li>
+     *   <li>none satisfiable fails, naming every candidate and its missing parameter types.</li>
+     * </ol>
+     * Resolvability is decided without instantiating a dependency, so a rejected constructor does
+     * not create beans on the way to its own failure.
+     *
+     * @param beanClass  the class being constructed
+     * @param candidates the usable constructors from {@link #realConstructors(Class)}
+     * @return the constructor to use
+     * @throws ContainerException when no constructor can be chosen
+     */
+    private Constructor<?> selectConstructor(Class<?> beanClass, List<Constructor<?>> candidates) {
+        if (candidates.isEmpty()) {
+            throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED,
+                    "No constructor found for: " + beanClass.getName());
+        }
+
+        List<Constructor<?>> autowired = new ArrayList<>();
+        for (Constructor<?> candidate : candidates) {
+            if (candidate.isAnnotationPresent(Autowired.class)) {
+                autowired.add(candidate);
+            }
+        }
+        if (autowired.size() > 1) {
+            throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED,
+                    "Bean " + beanClass.getName() + " declares " + autowired.size()
+                            + " constructors annotated @Autowired (" + describeConstructors(beanClass, autowired)
+                            + "). Annotate exactly one constructor with @Autowired.");
+        }
+        if (autowired.size() == 1) {
+            return autowired.get(0);
+        }
+
+        if (candidates.size() == 1) {
+            return candidates.get(0);
+        }
+
+        for (Constructor<?> candidate : candidates) {
+            if (candidate.getParameterCount() == 0) {
+                return candidate;
+            }
+        }
+
+        List<Constructor<?>> resolvable = new ArrayList<>();
+        for (Constructor<?> candidate : candidates) {
+            if (unresolvableTypes(candidate).isEmpty()) {
+                resolvable.add(candidate);
+            }
+        }
+        if (resolvable.size() == 1) {
+            return resolvable.get(0);
+        }
+        if (resolvable.size() > 1) {
+            Constructor<?> widest = resolvable.get(0);
+            for (Constructor<?> candidate : resolvable) {
+                if (candidate.getParameterCount() > widest.getParameterCount()) {
+                    widest = candidate;
+                }
+            }
+            if (countConstructorsWithParameterCount(resolvable, widest.getParameterCount()) > 1) {
+                LOGGER.warning("Bean " + beanClass.getName() + " declares several satisfiable "
+                        + "constructors (" + describeConstructors(beanClass, resolvable) + "); the "
+                        + "container selected " + describeConstructor(beanClass, widest) + " because it "
+                        + "has the most parameters. Annotate the intended constructor with @Autowired "
+                        + "to remove the ambiguity.");
+            }
+            return widest;
+        }
+
+        throw unresolvableConstructorFailure(beanClass, candidates);
+    }
+
+    /**
+     * Builds the failure for a class whose constructors are all missing dependencies, naming the
+     * first missing type in the historical message shape and every candidate for diagnosis.
+     */
+    private ContainerException unresolvableConstructorFailure(Class<?> beanClass, List<Constructor<?>> candidates) {
+        Set<String> lines = new LinkedHashSet<>();
+        String firstMissing = null;
+        for (Constructor<?> candidate : candidates) {
+            List<Class<?>> missing = unresolvableTypes(candidate);
+            if (firstMissing == null && !missing.isEmpty()) {
+                firstMissing = missing.get(0).getName();
+            }
+            lines.add("  - " + describeConstructor(beanClass, candidate) + " requires "
+                    + describeTypes(missing));
+        }
+        String headline = "Cannot resolve constructor parameter "
+                + (firstMissing == null ? "<unknown>" : firstMissing)
+                + " for bean: " + beanClass.getName();
+        return new ContainerException(ErrorCode.DEPENDENCY_INJECTION_FAILED,
+                headline + "; candidates:\n" + String.join("\n", lines)
+                        + "\nRegister the missing type or annotate one constructor with @Autowired.");
+    }
+
+    /**
+     * Returns the parameter types of {@code constructor} that this container cannot resolve.
+     * <p>
+     * Only presence is checked, so deciding between candidates never creates a bean. A primitive
+     * parameter is always reported: a bean cannot be injected into one.
+     */
+    private List<Class<?>> unresolvableTypes(Constructor<?> constructor) {
+        List<Class<?>> missing = new ArrayList<>();
+        for (Class<?> parameterType : constructor.getParameterTypes()) {
+            if (!canResolveType(parameterType)) {
+                missing.add(parameterType);
+            }
+        }
+        return missing;
+    }
+
+    /**
+     * Whether {@link #getBean(Class)} would find a binding for {@code type}, without creating one.
+     * <p>
+     * Mirrors the lookup's own sources: an explicit type binding or supplier, any bean name
+     * assignable to the type (singleton, definition or typed supplier), and, because
+     * {@link #getBeanNamesForType(Class)} already folds in the parent's names, only the parent's
+     * explicit type bindings need a separate walk.
+     */
+    private boolean canResolveType(Class<?> type) {
+        if (type.isPrimitive()) {
+            return false;
+        }
+        if (typeMappings.containsKey(type) || typeSuppliers.containsKey(type)) {
+            return true;
+        }
+        if (getBeanNamesForType(type).length > 0) {
+            return true;
+        }
+        return parent != null && parent.canResolveType(type);
+    }
+
+    private static long countConstructorsWithParameterCount(List<Constructor<?>> constructors, int parameterCount) {
+        long count = 0;
+        for (Constructor<?> constructor : constructors) {
+            if (constructor.getParameterCount() == parameterCount) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static String describeConstructors(Class<?> beanClass, List<Constructor<?>> constructors) {
+        List<String> described = new ArrayList<>();
+        for (Constructor<?> constructor : constructors) {
+            described.add(describeConstructor(beanClass, constructor));
+        }
+        return String.join(", ", described);
+    }
+
+    private static String describeConstructor(Class<?> beanClass, Constructor<?> constructor) {
+        return beanClass.getSimpleName() + "(" + describeTypes(Arrays.asList(constructor.getParameterTypes())) + ")";
+    }
+
+    private static String describeTypes(List<Class<?>> types) {
+        if (types.isEmpty()) {
+            return "no parameters";
+        }
+        List<String> names = new ArrayList<>();
+        for (Class<?> type : types) {
+            names.add(type.getName());
+        }
+        return String.join(", ", names);
+    }
+
+    private static String beanSubject(String name, BeanDefinition definition) {
+        Class<?> type = definition.getBeanClass();
+        return "'" + name + "'" + (type == null ? "" : " (" + type.getName() + ")");
     }
 
     /**
@@ -1443,9 +1625,7 @@ public class SimpleContainer {
      * @return matching constructor
      */
     private Constructor<?> findMatchingConstructor(Class<?> beanClass, Object[] args) throws NoSuchMethodException {
-        Constructor<?>[] constructors = beanClass.getDeclaredConstructors();
-        
-        for (Constructor<?> constructor : constructors) {
+        for (Constructor<?> constructor : realConstructors(beanClass)) {
             Class<?>[] paramTypes = constructor.getParameterTypes();
             if (paramTypes.length != args.length) {
                 continue;
