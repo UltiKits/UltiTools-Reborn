@@ -260,8 +260,12 @@ jobs:
               PROJECT_POM|HELPER_JAR|PROPERTIES|STAGING_DIR|DEFERRED_DIR|OUTPUT_DIR) printf -v "$KEY" '%s' "$VALUE" ;;
             esac
           done < "$RUNNER_TEMP/central-$ARTIFACT_ID.env"
+          PROFILE_ARGS=()
+          if [[ "$ARTIFACT_ID" == UltiTools-API ]]; then
+            PROFILE_ARGS=(-Pcentral-publishing)
+          fi
           if ! {
-            mvn -B -f "$PROJECT_POM" \
+            mvn -B -f "$PROJECT_POM" "${PROFILE_ARGS[@]}" \
               -Dmaven.ext.class.path="$HELPER_JAR" -DretainedArtifacts.properties="$PROPERTIES" \
               -DstagingDirectory="$STAGING_DIR" -DdeferredDirectory="$DEFERRED_DIR" -DoutputDirectory="$OUTPUT_DIR" \
               org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish \

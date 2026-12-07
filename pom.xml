@@ -690,18 +690,6 @@
                 </executions>
             </plugin>
             <plugin>
-                <groupId>org.sonatype.central</groupId>
-                <artifactId>central-publishing-maven-plugin</artifactId>
-                <version>0.9.0</version>
-                <extensions>true</extensions>
-                <!-- No autoPublish or waitUntil here: a POM value overrides the -D options of the command
-                     that uploads, so the release workflow could not keep its upload user-managed (#1165).
-                     The publishing command alone decides; release_artifacts.py refuses a POM that sets them. -->
-                <configuration>
-                    <publishingServerId>ultikits-sonatype</publishingServerId>
-                </configuration>
-            </plugin>
-            <plugin>
                 <groupId>com.ultikits</groupId>
                 <artifactId>ultitools-maven-plugin</artifactId>
                 <version>2.1.0</version>
@@ -1017,6 +1005,25 @@
     </dependencies>
 
     <profiles>
+        <profile>
+            <id>central-publishing</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.9.0</version>
+                        <extensions>true</extensions>
+                        <!-- No autoPublish or waitUntil here: a POM value overrides the -D options of the command
+                             that uploads, so the release workflow could not keep its upload user-managed (#1165).
+                             The publishing command alone decides; release_artifacts.py refuses a POM that sets them. -->
+                        <configuration>
+                            <publishingServerId>ultikits-sonatype</publishingServerId>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <!--
             发布 profile：GPG 签名只在这里激活，别处一律不签。
             只有 Maven Central 需要签名产物，而私钥只存在于发布环境。
