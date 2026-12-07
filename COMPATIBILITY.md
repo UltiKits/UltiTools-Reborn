@@ -1059,9 +1059,13 @@ _暂无条目。_
 
 ### Player-link event handlers
 
-_No entries yet._
+Completion and expiry callbacks for modules and external plugins use the handler registered when the worker
+delivers the event. A handler removed while the event is queued is not called; a handler registered after arrival
+can receive it if registered before delivery. With no handler, completions keep the existing no-handler result,
+and expiries are dropped with a warning and no reply.
 
-_暂无条目。_
+模块与外部插件的玩家绑定完成事件和过期事件，都由工作线程在投递时读取当前处理器。事件排队期间移除的处理器不会被调用；
+事件到达后、投递前注册的处理器可以收到事件。投递时若没有处理器，完成事件沿用原有无处理器结果；过期事件记警告后丢弃，不回复。
 
 ### Container re-registration
 
