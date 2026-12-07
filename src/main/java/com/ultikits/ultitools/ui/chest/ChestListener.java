@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.chest;
 
+import com.ultikits.ultitools.ui.ContainerKind;
 import com.ultikits.ultitools.ui.Gesture;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSlot;
@@ -42,7 +43,10 @@ public final class ChestListener implements Listener {
         boolean previouslyCancelled = event.isCancelled();
         event.setCancelled(true);
         if (previouslyCancelled || !accepts(screen, event.getView())) { screen.synchronizeClient(); return; }
-        ClickDecision decision = ClickDecoder.decode(input(screen, event));
+        ClickInput input = input(screen, event);
+        boolean storageBound = input.kind() == SlotKind.OUTSIDE && screen.grid().bindings().values().stream()
+                .anyMatch(binding -> binding.container().kind() == ContainerKind.STORAGE);
+        ClickDecision decision = ClickDecoder.decode(input, storageBound);
         if (decision instanceof ClickDecision.Allow) {
             event.setCancelled(false);
             screen.reopenLater();

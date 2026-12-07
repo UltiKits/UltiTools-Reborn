@@ -3,6 +3,7 @@ package com.ultikits.ultitools.services.impl;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.entity.Player;
@@ -92,18 +93,19 @@ public class InMemoryNotificationService implements NotificationService {
             throw new IllegalArgumentException("duration must be positive");
         }
         Component name = messages.render(message, player);
-        float decrement = STEP.toNanos() / (float) duration.toNanos();
+        long steps = Math.ceilDiv(duration.toNanos(), STEP.toNanos());
         // Unlike Executor.execute, run returns a retired handle for an already removed player.
-        scheduler.entity(player).run(() -> showBossBar(player, name, color, overlay, sound, decrement));
+        scheduler.entity(player).run(() -> showBossBar(player, name, color, overlay, sound, steps));
     }
 
     private void showBossBar(Player player, Component name, BossBar.Color color,
-            BossBar.Overlay overlay, @Nullable Sound sound, float decrement) {
+            BossBar.Overlay overlay, @Nullable Sound sound, long steps) {
         UUID uuid = player.getUniqueId();
         BossBar bar = replaceBar(player, bars.get(uuid), name, color, overlay);
         playSound(player, sound);
+        AtomicLong remaining = new AtomicLong(steps);
         TaskHandle countdown = scheduler.entity(player).runRepeating(STEP, STEP,
-                handle -> tick(player, bar, handle, decrement));
+                handle -> tick(player, bar, handle, remaining.decrementAndGet(), steps));
         ActiveBar current = new ActiveBar(bar, countdown);
         bars.put(uuid, current);
         countdown.completion().whenComplete((ignored, failure) -> bars.remove(uuid, current));
@@ -120,13 +122,12 @@ public class InMemoryNotificationService implements NotificationService {
         return bar;
     }
 
-    private void tick(Player player, BossBar bar, TaskHandle handle, float decrement) {
-        float progress = bar.progress() - decrement;
-        if (progress <= 0) {
+    private void tick(Player player, BossBar bar, TaskHandle handle, long remaining, long steps) {
+        if (remaining == 0) {
             player.hideBossBar(bar);
             handle.cancel();
         } else {
-            bar.progress(progress);
+            bar.progress((float) ((double) remaining / steps));
         }
     }
 

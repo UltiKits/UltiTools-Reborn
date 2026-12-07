@@ -95,6 +95,17 @@ class DeclarativeGuiTest {
         assertThat(page.closes).hasValue(1);
         assertThat(page.open()).isNotSameAs(session);
     }
+    @Test void openingAgainWhileThePreviousResultIsPendingIsRejected() {
+        Page page = new Page(harness.ui(), harness, viewer);
+        GridSession session = harness.open(page);
+        session.close();
+        assertThat(session.isOpen()).isFalse();
+        assertThat(session.result().toCompletableFuture()).isNotDone();
+        assertThatThrownBy(page::open).isInstanceOf(IllegalStateException.class);
+        assertThat(page.builds).hasValue(1);
+        harness.drain();
+        assertThat(page.open()).isNotSameAs(session);
+    }
     @Test void failedFirstBuildShowsNothingAndCanRetry() {
         UiService ui = mock(UiService.class);
         Page page = new Page(ui, harness, viewer); page.fail = true;

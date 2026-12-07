@@ -55,6 +55,8 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -404,6 +406,30 @@ class UiRuntimeTest {
         assertThat(delivery.dropped()).isEmpty();
         assertThat(delivery.undelivered()).containsExactly(new ItemStack(Material.STONE, 6));
         warning(failure);
+    }
+    @Test void refusedOverflowDropIsUndeliveredButValidDropStillCounts() {
+        Player recipient = mock(Player.class);
+        when(recipient.getUniqueId()).thenReturn(viewer.getUniqueId());
+        when(recipient.isOnline()).thenReturn(true);
+        PlayerInventory inventory = mock(PlayerInventory.class);
+        when(recipient.getInventory()).thenReturn(inventory);
+        when(inventory.getStorageContents()).thenReturn(new ItemStack[] { new ItemStack(Material.STONE, 62) });
+        World world = mock(World.class);
+        when(recipient.getWorld()).thenReturn(world);
+        Item refused = mock(Item.class);
+        Item spawned = mock(Item.class);
+        when(spawned.isValid()).thenReturn(true);
+        ItemStack overflow = new ItemStack(Material.STONE, 6);
+        ItemStack next = new ItemStack(Material.DIRT, 5);
+        when(world.dropItemNaturally(eq(null), eq(overflow))).thenReturn(refused);
+        when(world.dropItemNaturally(eq(null), eq(next))).thenReturn(spawned);
+
+        CompletionStage<Delivery> pending = service.deliver(recipient, List.of(new ItemStack(Material.STONE, 8), next));
+        settle();
+        Delivery delivery = completed(pending);
+        assertThat(delivery.given()).containsExactly(new ItemStack(Material.STONE, 2));
+        assertThat(delivery.undelivered()).containsExactly(overflow);
+        assertThat(delivery.dropped()).containsExactly(next);
     }
     @Test void unload_flushesOwedDeliveriesBeforeWritesAndRejectsForeignThreadDelivery() {
         runtime.close();
