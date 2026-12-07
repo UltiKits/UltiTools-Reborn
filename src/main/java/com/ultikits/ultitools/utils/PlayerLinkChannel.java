@@ -511,22 +511,30 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         if (!first) {
             return;
         }
-        Owner owner = handler.get();
-        if (owner == null) {
+        Owner ownerAtArrival = handler.get();
+        if (ownerAtArrival == null) {
             return;
         }
         final CloudPlayerLinks.LinkExpiry expiry = new CloudPlayerLinks.LinkExpiry(request.replyTo(),
                 player.uuid, player.name, expiryReason(reason));
-        final CloudPlayerLinks.LinkEventHandler target = owner.handler;
-        Runnable delivery = () -> handlerThread.execute(() -> target.onExpired(expiry));
         synchronized (ledger) {
             Pending pending = pendingCreates.get(request.replyTo());
             if (pending != null) {
+                String expiryId = request.id();
+                Runnable delivery = () -> handlerThread.execute(() -> {
+                    Owner current = handler.get();
+                    if (current == null) {
+                        LOGGER.warning("UltiCloud: link expiry " + expiryId
+                                + " was dropped because no player-link handler is registered.");
+                        return;
+                    }
+                    current.handler.onExpired(expiry);
+                });
                 pending.hold(new Held(null, delivery));
                 return;
             }
         }
-        delivery.run();
+        handlerThread.execute(() -> ownerAtArrival.handler.onExpired(expiry));
     }
 
     /**
