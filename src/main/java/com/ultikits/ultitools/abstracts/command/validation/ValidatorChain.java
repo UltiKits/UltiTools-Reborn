@@ -108,10 +108,10 @@ public final class ValidatorChain {
      * Validates the context through all validators in the chain.
      * Stops at the first failure.
      *
-     * <p>A runtime exception thrown from a validator's {@link CommandValidator#shouldValidate} or
+     * <p>A runtime exception or error thrown from a validator's {@link CommandValidator#shouldValidate} or
      * {@link CommandValidator#validate} refuses the dispatch: every validator that already passed
      * receives {@link CommandValidator#onRefused} once, in chain order, and then the original
-     * exception propagates unchanged, with any exception a refusal hook threw attached to it as
+     * failure propagates unchanged, with any failure a refusal hook threw attached to it as
      * suppressed. The throwing validator itself, and every validator after it, receives nothing
      * (#568 for {@code validate}; case 49 for {@code shouldValidate}).
      *
@@ -131,7 +131,7 @@ public final class ValidatorChain {
                     continue;
                 }
                 result = validator.validate(context);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 // #568: a validator that throws refuses the dispatch as surely as one that returns a
                 // failure, so the validators that already passed -- a UsageLockValidator that took
                 // its lock -- must hear of it before the exception leaves the chain. The applicability
@@ -157,7 +157,7 @@ public final class ValidatorChain {
      * in order, for a dispatch refused after they passed and before the mapped method ran (#568).
      * Every hook runs even when an earlier one throws, so one validator's failing hook cannot keep a
      * later validator -- a {@code UsageLockValidator} -- from releasing what it holds; the first
-     * exception a hook threw is rethrown afterwards, with any later ones suppressed on it.
+     * failure a hook threw is rethrown afterwards, with any later ones suppressed on it.
      *
      * @param context          the command context
      * @param passedValidators the validators that passed for this dispatch, in chain order; may be
@@ -166,36 +166,40 @@ public final class ValidatorChain {
      */
     @ApiStatus.Internal
     public static void notifyRefused(CommandContext context, List<CommandValidator> passedValidators) {
-        RuntimeException failure = notifyRefused(context, passedValidators, null);
-        if (failure != null) {
-            throw failure;
-        }
+        notifyRefused(context, passedValidators, null);
     }
 
     /**
-     * Runs every refusal hook; returns the first exception a hook threw, or attaches it to
-     * {@code pending} (an exception already on its way out) and returns {@code null}.
+     * Runs every refusal hook, suppressing hook failures on {@code pending} if a failure is already
+     * propagating. With no pending failure, rethrows the first hook failure after running all hooks.
      */
-    private static RuntimeException notifyRefused(CommandContext context, List<CommandValidator> passedValidators,
-                                                  RuntimeException pending) {
+    @ApiStatus.Internal
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    public static void notifyRefused(CommandContext context, List<CommandValidator> passedValidators,
+                                     Throwable pending) {
         if (passedValidators == null) {
-            return null;
+            return;
         }
-        RuntimeException first = null;
+        Throwable first = pending;
         for (CommandValidator passed : passedValidators) {
             try {
                 passed.onRefused(context);
-            } catch (RuntimeException e) {
-                if (pending != null) {
-                    pending.addSuppressed(e);
-                } else if (first == null) {
+            } catch (RuntimeException | Error e) {
+                if (first == null) {
                     first = e;
-                } else {
+                } else if (first != e) {
                     first.addSuppressed(e);
                 }
             }
         }
-        return first;
+        if (pending == null) {
+            if (first instanceof RuntimeException exception) {
+                throw exception;
+            }
+            if (first instanceof Error error) {
+                throw error;
+            }
+        }
     }
 
     /**
@@ -203,10 +207,10 @@ public final class ValidatorChain {
      * Does not stop at the first failure.
      *
      * <p>A returned result, valid or not, calls no refusal hook: the caller owns refusal for it.
-     * A runtime exception thrown from a validator's {@link CommandValidator#shouldValidate} or
+     * A runtime exception or error thrown from a validator's {@link CommandValidator#shouldValidate} or
      * {@link CommandValidator#validate} is handled as in {@link #validate}: every validator that
      * already passed receives {@link CommandValidator#onRefused} once, in chain order, and then the
-     * original exception propagates unchanged, with any exception a refusal hook threw attached to
+     * original failure propagates unchanged, with any failure a refusal hook threw attached to
      * it as suppressed (case 49).
      *
      * @param context the command context to validate
@@ -226,7 +230,7 @@ public final class ValidatorChain {
                     continue;
                 }
                 result = validator.validate(context);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 // Same boundary as validate(): a validator that took something (a lock) must hear
                 // of the refusal before the exception leaves the chain (case 49).
                 notifyRefused(context, passedValidators, e);

@@ -1029,9 +1029,14 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### Chest UI: repeated clicks
 
-_No entries yet._
+Use `GridItem.repeatable()` or the `repeatable()` builder method of `ItemDisplay` and `TextButton`
+to bypass the 250 ms same-slot left-click throttle for that icon. Existing icons keep the throttle.
+A vanilla double-click can run a repeatable icon's action twice if the client sends two `LEFT` events;
+the `DOUBLE_CLICK` event itself is still cancelled.
 
-_暂无条目。_
+使用 `GridItem.repeatable()` 或 `ItemDisplay`、`TextButton` 构建器的 `repeatable()`，可对该图标关闭同槽左键的 250 毫秒节流。
+已有图标默认保留节流。如果原版客户端在一次双击中发出两个 `LEFT`，开启连点的图标会执行两次动作；
+`DOUBLE_CLICK` 事件本身仍会被取消。
 
 ### Chest UI: storage container gestures
 
@@ -1047,9 +1052,13 @@ _暂无条目。_
 
 ### Commands: Error handling and failure reports
 
-_No entries yet._
+- Refusal and completion hooks still release `@UsageLimit` locks when validation, parameter binding, scheduling, or another hook throws an `Error`. When an earlier failure is already propagating, later hook failures are attached to it as suppressed.
+- A command-body failure, including an `Error`, stays within the dispatch as in 7.3. It is reported once, using the executor's module attribution when available. Its `SEVERE` log still appears in the console and panel log stream without creating a duplicate error report.
 
-_暂无条目。_
+中文补充：
+
+- 校验、参数绑定、调度或其他钩子抛出 `Error` 时，拒绝与完成钩子仍会释放 `@UsageLimit` 锁。如果先前的故障正在传播，后续钩子故障会作为附加异常保留，不会取代原故障。
+- 命令体失败（包括 `Error`）与 7.3 一样，不会逃出命令分发。失败只上报一次；能识别模块时，报告会标明归属。控制台和面板日志流仍显示 `SEVERE` 日志，不再重复生成错误报告。
 
 ### Error reports, notifications and message references
 

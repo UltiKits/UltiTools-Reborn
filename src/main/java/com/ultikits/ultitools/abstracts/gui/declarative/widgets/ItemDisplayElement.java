@@ -22,7 +22,8 @@ public class ItemDisplayElement extends RenderObjectElement {
     }
 
     private static GridItem item(ItemDisplay widget) {
-        return widget.getClickHandler() == null ? GridItem.of(widget.getIcon())
+        GridItem item = widget.getClickHandler() == null ? GridItem.of(widget.getIcon())
                 : GridItem.of(widget.getIcon(), widget.getClickHandler());
+        return widget.allowsRepeatedLeftClicks() ? item.repeatable() : item;
     }
 }
