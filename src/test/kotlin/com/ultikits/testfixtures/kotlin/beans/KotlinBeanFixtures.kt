@@ -26,6 +26,7 @@ open class KotlinOpenComponent {
 object KotlinObjectConfiguration {
     val constructions: MutableList<String> = mutableListOf()
 
+    /** Records each invocation so the test can prove the factory ran once. */
     @Bean
     fun kotlinConfiguredBean(): KotlinConfiguredBean {
         constructions.add("kotlinConfiguredBean")

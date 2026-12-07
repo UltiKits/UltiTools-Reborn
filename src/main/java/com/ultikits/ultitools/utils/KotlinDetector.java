@@ -115,7 +115,8 @@ public final class KotlinDetector {
                     || !type.isAssignableFrom(instance.getType())) {
                 return null;
             }
-            instance.setAccessible(true);
+            // INSTANCE is public on every Kotlin object and on the Java singleton shape this
+            // convention covers, so the field is readable without altering its visibility.
             return instance.get(null);
         } catch (NoSuchFieldException | IllegalAccessException | SecurityException | LinkageError e) {
             // Not an object declaration, or its initialization failed and is reported by the

@@ -13,6 +13,7 @@ class KotlinDefaultArguments(val first: String = "first", val second: Int = 1)
 
 /** A suspend function compiles to a method with a trailing Continuation parameter. */
 class KotlinSuspendFunction {
+    /** Suspends to prove the trailing Continuation parameter is detectable. */
     suspend fun work(): String = "done"
 }
 

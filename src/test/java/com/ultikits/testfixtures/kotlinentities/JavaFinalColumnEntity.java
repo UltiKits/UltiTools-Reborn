@@ -14,10 +14,6 @@ public class JavaFinalColumnEntity extends BaseDataEntity<String> {
     @Column("label")
     private final String label = "";
 
-    public JavaFinalColumnEntity() {
-        // The data operator uses this constructor when reading rows.
-    }
-
     public String getLabel() {
         return label;
     }

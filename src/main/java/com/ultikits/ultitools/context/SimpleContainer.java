@@ -1480,6 +1480,7 @@ public class SimpleContainer {
      * @return the constructor to use
      * @throws ContainerException when no constructor can be chosen
      */
+    @SuppressWarnings("PMD.NPathComplexity") // A linear decision list: each step is one preference
     private Constructor<?> selectConstructor(Class<?> beanClass, List<Constructor<?>> candidates) {
         if (candidates.isEmpty()) {
             throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED,

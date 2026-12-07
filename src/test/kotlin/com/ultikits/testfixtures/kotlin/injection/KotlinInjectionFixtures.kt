@@ -9,6 +9,7 @@ open class KotlinInjectedDependency(val label: String = "injected")
 open class KotlinMethodInjectionBase {
     var baseDependency: KotlinInjectedDependency? = null
 
+    /** Superclass injection: must run before the subclass declaration. */
     @Autowired
     fun injectBase(dependency: KotlinInjectedDependency) {
         baseDependency = dependency
@@ -20,6 +21,7 @@ class KotlinMethodInjectionComponent : KotlinMethodInjectionBase() {
     var ownDependency: KotlinInjectedDependency? = null
     var ownInvocationCount: Int = 0
 
+    /** Subclass injection: runs once, after the inherited method. */
     @Autowired
     fun injectOwn(dependency: KotlinInjectedDependency) {
         ownDependency = dependency
@@ -31,6 +33,7 @@ class KotlinMethodInjectionComponent : KotlinMethodInjectionBase() {
 open class KotlinOverriddenBase {
     var calls: Int = 0
 
+    /** Cancelled by the unannotated override in [KotlinOverriddenComponent]. */
     @Autowired
     open fun configure(dependency: KotlinInjectedDependency) {
         calls++
@@ -49,6 +52,7 @@ class KotlinOptionalMethodComponent {
     var optionalDependency: KotlinInjectedDependency? = KotlinInjectedDependency("placeholder")
     var invoked: Boolean = false
 
+    /** Optional injection: receives null when no bean is registered. */
     @Autowired(required = false)
     fun injectOptional(dependency: KotlinInjectedDependency?) {
         this.optionalDependency = dependency
@@ -58,6 +62,7 @@ class KotlinOptionalMethodComponent {
 
 /** A required method dependency that is never registered. */
 class KotlinRequiredMethodComponent {
+    /** Required injection whose type is never registered, so the bean is refused. */
     @Autowired
     fun injectMissing(dependency: KotlinMissingInjectionDependency) {
         // Never reached: the container refuses the bean first.
@@ -69,6 +74,7 @@ class KotlinMissingInjectionDependency
 
 /** A method whose body throws, to prove the cause reaches the caller. */
 class KotlinThrowingMethodComponent {
+    /** Throws from the injected method to prove the cause reaches the caller. */
     @Autowired
     fun injectAndFail(dependency: KotlinInjectedDependency) {
         throw IllegalStateException("injected method failed")
