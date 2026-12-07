@@ -2782,14 +2782,14 @@ public class PluginManager {
      * than the framework. Even with AOP installed before the scan, these preconstructed
      * objects are never proxied because they reach the container through {@code registerSingleton}.
      * <p>
-     * As of 6.3.0, {@code registerSingleton} itself refuses to register an instance whose class
+     * As of 6.3.0, {@code registerSingleton} refuses to assemble an instance whose class
      * carries {@code @Transactional} or {@code @ExceptionCatch} — method-level or class-level — for
      * exactly that reason: an annotation that can never take effect must fail the load rather than
      * silently do nothing (D-15). An instance that is already a generated proxy is exempt, since it
-     * already honours its own annotations. {@code registerSingleton} also now fully assembles
-     * (autowires, invokes {@code @PostConstruct}, runs the {@code BeanPostProcessor} chain)
-     * whatever it does accept, unconditionally and regardless of {@link SimpleContainer#refresh()}
-     * state (D-14) — it is only proxying, not assembly, that remains structurally impossible here.
+     * already honours its own annotations. {@code registerSingleton} fully assembles a new
+     * instance (autowires, invokes {@code @PostConstruct}, runs the {@code BeanPostProcessor}
+     * chain) regardless of {@link SimpleContainer#refresh()} state (D-14). An instance already
+     * managed by this container only gains a name and is not assembled again.
      * See issue #308.
      * <p>
      * <b>Class-level scope.</b> A class-level annotation is a default for the methods the

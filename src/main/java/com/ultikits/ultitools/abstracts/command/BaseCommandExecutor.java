@@ -46,6 +46,7 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.annotations.command.RunAsync;
+import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.TriggerContext;
@@ -471,9 +472,9 @@ public abstract class BaseCommandExecutor {
         Object[] methodParams;
         try {
             methodParams = buildMethodParams(context, context.getMatchedMethod());
-        } catch (RuntimeException exception) {
-            notifyRefusedAndRethrow(context, validationResult, exception);
-            throw exception;
+        } catch (RuntimeException | Error failure) {
+            ValidatorChain.notifyRefused(context, validationResult.getPassedValidators(), failure);
+            throw failure;
         }
         if (methodParams == null) {
             notifyRefused(context, validationResult);
@@ -511,20 +512,6 @@ public abstract class BaseCommandExecutor {
      */
     private static void notifyRefused(CommandContext context, ValidatorChain.ChainValidationResult validationResult) {
         ValidatorChain.notifyRefused(context, validationResult.getPassedValidators());
-    }
-
-    /**
-     * {@link #notifyRefused} for a dispatch leaving by {@code cause}: every hook still runs, and a hook
-     * that throws is attached to {@code cause} as suppressed rather than replacing it.
-     */
-    private static void notifyRefusedAndRethrow(CommandContext context,
-                                                ValidatorChain.ChainValidationResult validationResult,
-                                                RuntimeException cause) {
-        try {
-            notifyRefused(context, validationResult);
-        } catch (RuntimeException hookFailure) {
-            cause.addSuppressed(hookFailure);
-        }
     }
 
     /**
@@ -604,13 +591,9 @@ public abstract class BaseCommandExecutor {
                                           Runnable schedule) {
         try {
             schedule.run();
-        } catch (RuntimeException | Error e) {
-            try {
-                ValidatorChain.notifyRefused(context, ranValidators);
-            } catch (RuntimeException hookFailure) {
-                e.addSuppressed(hookFailure);
-            }
-            throw e;
+        } catch (RuntimeException | Error failure) {
+            ValidatorChain.notifyRefused(context, ranValidators, failure);
+            throw failure;
         }
     }
 
@@ -618,11 +601,6 @@ public abstract class BaseCommandExecutor {
      * Runs the matched command method plus its surrounding bookkeeping (audit-user context,
      * post-action validator hooks, error reporting, the WIRE-12 completion flag) -- the body of
      * the {@link Runnable} {@link #executeCommand} schedules.
-     * <p>
-     * Split out of {@code executeCommand} purely to bring the enclosing method's
-     * NPathComplexity back under threshold; the control flow below, and therefore the runtime
-     * behaviour, is unchanged from before the extraction (refactor only, per D-01/D-02/T-02-REP
-     * design notes that used to live on the anonymous {@code run()} this replaces).
      *
      * @since 6.3.0
      */
@@ -648,12 +626,12 @@ public abstract class BaseCommandExecutor {
                     context.isPlayer() ? context.getPlayer().getUniqueId() : null);
             try {
                 boolean commandSucceeded = false;
+                Throwable pending = null;
                 try {
-                    method.setAccessible(true);
-                    method.invoke(this, params);
-                    commandSucceeded = true;
-                } catch (Exception e) {
-                    reportCommandExecutionError(context, method, e, triggerCtx);
+                    commandSucceeded = invokeMappedMethod(context, method, params, triggerCtx);
+                } catch (RuntimeException | Error failure) {
+                    pending = failure;
+                    throw failure;
                 } finally {
                     // Post-actions run once per validator that passed for THIS invocation, in
                     // chain order, whether the mapped method succeeded or threw.
@@ -661,7 +639,7 @@ public abstract class BaseCommandExecutor {
                     // acquisition happened inside its validate() step (acquire-as-you-validate),
                     // so it is no longer named by field here either -- lockValidator.releaseLock
                     // is reached only via onComplete, only for a validator that actually ran.
-                    completeAll(context, ranValidators, commandSucceeded);
+                    completeAll(context, ranValidators, commandSucceeded, pending);
                 }
             } finally {
                 AuditableDataEntity.swapCurrentUser(previousUser);
@@ -676,27 +654,47 @@ public abstract class BaseCommandExecutor {
         }
     }
 
+    private boolean invokeMappedMethod(CommandContext context, Method method, Object[] params,
+                                       TriggerContext triggerCtx) {
+        try {
+            method.setAccessible(true);
+            method.invoke(this, params);
+            return true;
+        } catch (Exception failure) {
+            Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
+            reportCommandExecutionError(context, method, cause, triggerCtx);
+            return false;
+        }
+    }
+
     /**
      * Calls every validator's {@code onComplete} in chain order. Each runs even when an earlier one
      * throws, so one validator's failing hook cannot keep a later {@code UsageLockValidator} from
-     * releasing its lock (#568); the first exception is rethrown afterwards, later ones suppressed.
+     * releasing its lock (#568). Hook failures are suppressed on a pending failure, or the first
+     * hook failure is rethrown afterwards, with later ones suppressed.
      */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static void completeAll(CommandContext context, List<CommandValidator> ranValidators,
-                                    boolean commandSucceeded) {
-        RuntimeException first = null;
+                                    boolean commandSucceeded, Throwable pending) {
+        Throwable first = pending;
         for (CommandValidator ranValidator : ranValidators) {
             try {
                 ranValidator.onComplete(context, commandSucceeded);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 if (first == null) {
                     first = e;
-                } else {
+                } else if (first != e) {
                     first.addSuppressed(e);
                 }
             }
         }
-        if (first != null) {
-            throw first;
+        if (pending == null) {
+            if (first instanceof RuntimeException exception) {
+                throw exception;
+            }
+            if (first instanceof Error error) {
+                throw error;
+            }
         }
     }
 
@@ -752,15 +750,14 @@ public abstract class BaseCommandExecutor {
     /**
      * Logs the exception and best-effort reports it to {@link ErrorReportCollector}, then attempts
      * the user-facing failure message for a command method that threw. Split out of
-     * {@link #invokeCommandBody} for the same NPathComplexity reason as that extraction.
+     * {@link #invokeMappedMethod} to keep reporting separate from reflection.
      *
      * @since 6.3.0
      */
-    private void reportCommandExecutionError(CommandContext context, Method method, Exception e,
+    private void reportCommandExecutionError(CommandContext context, Method method, Throwable cause,
                                               TriggerContext triggerCtx) {
-        Throwable cause = e.getCause() != null ? e.getCause() : e;
-        Logger.getLogger(BaseCommandExecutor.class.getName())
-                .log(Level.SEVERE, "Command execution failed: " + method.getName(), e);
+        SystemLogHandler.logWithDirectErrorReport(Logger.getLogger(BaseCommandExecutor.class.getName()),
+                "Command execution failed: " + method.getName(), cause);
         // Report to error collector
         try {
             UltiTools instance = UltiTools.getInstance();

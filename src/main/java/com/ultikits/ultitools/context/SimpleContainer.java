@@ -221,14 +221,30 @@ public class SimpleContainer {
         }
     }
 
+    private boolean isPublishedSingleton(Object instance) {
+        synchronized (singletonCreationOrder) {
+            return singletonCreationOrder.containsKey(instance);
+        }
+    }
+
+    private void addSingletonAlias(String name, Object instance) {
+        unresolvableBeans.remove(name);
+        addSingleton(name, instance);
+        invalidateResolvedTypeCache();
+    }
+
     /**
-     * Registers a singleton instance, fully assembling it before storage.
+     * Registers a singleton instance, fully assembling a new instance before storage.
+     * <p>
+     * For an instance already managed by this container, registration binds another name to
+     * that exact instance without changing existing type bindings or its destruction order.
+     * Bean post-processors, field injection, and {@code @PostConstruct} are not repeated.
      * <p>
      * Runs the same {@code postProcessBeforeInitialization -> autowireBean -> @PostConstruct ->
      * postProcessAfterInitialization} sequence {@link #createBean} runs for a container-constructed
-     * bean, in that order, before storing -- unconditionally, whether or not {@link #refresh()} has
-     * been called. Before 6.3.0 this method was two lines: {@code addSingleton} plus a type-mapping
-     * write, with no autowiring, no {@code @PostConstruct} invocation, and no
+     * bean, in that order, before storing a newly assembled instance, whether or not
+     * {@link #refresh()} has been called. Before 6.3.0 this method was two lines:
+     * {@code addSingleton} plus a type-mapping write, with no autowiring, no {@code @PostConstruct} invocation, and no
      * {@link BeanPostProcessor} chain -- an object handed in through this method reached the
      * container half-initialised. {@link #refresh()} only pre-instantiates non-lazy singleton
      * <em>definitions</em> and never touches a {@code registerSingleton}-path object, so gating
@@ -236,11 +252,11 @@ public class SimpleContainer {
      * entities, the {@code @Configuration} instance, and the {@code @Bean} products -- all
      * registered <em>before</em> {@code refresh()} runs -- exactly as uninjected as before (D-14).
      * <p>
-     * The bean actually stored, and returned by a later {@link #getBean(String)}, is whichever
+     * On first assembly, the bean stored and returned by a later {@link #getBean(String)} is the
      * reference {@code postProcessAfterInitialization} last returned -- not necessarily
      * {@code instance} itself, if a registered {@link BeanPostProcessor} substitutes it.
      * <p>
-     * <b>Refuses {@code instance} outright when its class carries {@code @Transactional} or
+     * <b>Refuses to assemble {@code instance} when its class carries {@code @Transactional} or
      * {@code @ExceptionCatch} -- method-level or class-level -- that it can never honour (D-15).</b>
      * A ByteBuddy proxy is the bean itself in this framework's design; there is no separate
      * delegate target, so a proxy can never be retrofitted onto an object the caller already
@@ -276,13 +292,17 @@ public class SimpleContainer {
      *
      * @param name instance name
      * @param instance instance object
-     * @throws com.ultikits.ultitools.exceptions.ContainerException if {@code instance}'s class
-     *         carries an AOP annotation it can never honour (D-15), or if a required
-     *         {@code @Autowired} dependency on it cannot be resolved (D-08)
+     * @throws com.ultikits.ultitools.exceptions.ContainerException if assembly is needed and
+     *         {@code instance}'s class carries an AOP annotation it can never honour (D-15),
+     *         or if a required {@code @Autowired} dependency cannot be resolved (D-08)
      */
     public void registerSingleton(String name, Object instance) {
         boolean standIn = isTestStandIn(instance);
         if (!standIn) {
+            if (isPublishedSingleton(instance)) {
+                addSingletonAlias(name, instance);
+                return;
+            }
             refuseIfAopAnnotated(instance);
         }
 
@@ -1218,6 +1238,12 @@ public class SimpleContainer {
             LOGGER.fine("Creating bean: " + name);
 
             Object bean = instantiateBean(definition);
+            if (definition.getFactoryMethod() != null && !isTestStandIn(bean) && isPublishedSingleton(bean)) {
+                if (definition.isSingleton()) {
+                    addSingletonAlias(name, bean);
+                }
+                return bean;
+            }
 
             // Add to level 3 cache for early reference support (before autowiring)
             // This allows other beans being created to get a reference to this bean
