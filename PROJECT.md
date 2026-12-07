@@ -78,6 +78,11 @@ All commands run from the repository root.
   `mvn package ultitools:install -Dultitools.deploy.folder=/path/to/server/plugins`.
   Without an override, that explicit goal uses `target/deploy/`. **Never hard-code a local path into
   `pom.xml`** — see "Public repository hygiene".
+- Kotlin fixture code lives in `src/test/kotlin` and is compiled by `kotlin-maven-plugin`
+  (`kotlin.version` in `pom.xml`) during `process-test-sources`, before the Java tests are compiled.
+  The framework itself and its published artifact have no Kotlin dependency; `kotlin-stdlib` is test
+  scope only. Kotlin support is detected structurally by `KotlinDetector`, so framework code never
+  imports `kotlin.*`.
 
 ## CI
 

@@ -1100,6 +1100,51 @@ and expiries are dropped with a warning and no reply.
   为某个名称注册的单例 supplier 生成实例并由容器发布后，该实例已算托管；将同一个对象传给 `registerSingleton`
   只会添加名称，不会组装该实例。
 
+### Kotlin modules
+
+As of 7.4.0 the framework serves Kotlin module code without depending on or shading a Kotlin runtime.
+
+- **Constructor selection.** The synthetic bridge constructor Kotlin emits for default arguments is never
+  selected. A constructor annotated `@Autowired` wins; more than one is a declaration error; a class with one
+  usable constructor uses it; a real no-arg constructor keeps its previous preference; a sole satisfiable
+  constructor is used; several satisfiable constructors keep the previous widest choice and log one WARNING
+  naming the alternatives. Satisfiability is decided against the container's bindings without instantiating
+  anything. Java classes with several constructors therefore keep their old choice unless one is annotated.
+- **`object` declarations.** A Kotlin `object` is used through its published `INSTANCE` for module main classes,
+  scanned components, `@Configuration` classes, `@ConfigEntity` entities and `@ContextEntry` types. Lifecycle
+  callbacks, injection and configuration binding run on that one instance.
+- **`@Autowired` methods.** Method injection is now performed after field injection, superclass declarations
+  first. An unannotated subclass override cancels the inherited injection; a static annotated method is a
+  declaration error. Java modules that silently relied on method annotations being ignored will now see them run.
+- **AOP diagnostics.** Kotlin classes and methods are final by default, so the remedies now name the Kotlin
+  remedy (`open class`, `open fun`, or the `all-open` compiler plugin with the framework's annotations as
+  markers) instead of advising a Java-only keyword. A `suspend` method carrying `@Transactional` or
+  `@ExceptionCatch` fails the module load with its own `SUSPEND_METHOD` diagnosis instead of silently receiving
+  no advice.
+- **Data entities.** A Kotlin `@Table` entity must be persistable: mutable `var` columns, no delegated backing
+  field and a usable no-arg constructor (give every property a default, or add a secondary no-arg constructor).
+  An unsupported shape is refused at `DataScope` registration with one message naming every violation. Java
+  entities are not inspected and keep their existing behaviour.
+- **Runtime packaging.** The published artifact has no Kotlin dependency. A module that uses Kotlin brings its
+  own runtime; the repository's Kotlin compiler and stdlib are test-scope only.
+
+中文补充：
+
+- **构造器选择。** Kotlin 为默认参数生成的合成桥接构造器不再参与选择。标注 `@Autowired` 的构造器优先；多于一个视为声明错误；
+  只有一个可用构造器时直接使用；存在真实无参构造器时保持原来的优先；只有唯一可满足的构造器时使用它；多个可满足时沿用「参数最多者」
+  并输出一条列出候选的 WARNING。可满足性只检查容器绑定，不实例化任何依赖。因此 Java 类除新增 `@Autowired` 外行为不变。
+- **`object` 声明。** Kotlin `object` 通过其 `INSTANCE` 作为模块主类、被扫描组件、`@Configuration` 类、`@ConfigEntity`
+  实体和 `@ContextEntry` 类型使用；生命周期回调、注入与配置绑定都作用于该唯一实例。
+- **`@Autowired` 方法。** 字段注入之后执行方法注入，父类声明先于子类。子类未注解的重写会取消父类注入；static 注解方法视为声明错误。
+  原先依赖「方法标注被忽略」的 Java 模块现在会真正执行这些方法。
+- **AOP 诊断。** Kotlin 类与方法默认 final，因此修复建议改为 `open class`、`open fun`，或使用以框架注解为 marker 的
+  `all-open` 编译器插件，不再建议删除 Java 的 `final` 关键字。`suspend` 方法上的 `@Transactional` 或 `@ExceptionCatch`
+  会以独立的 `SUSPEND_METHOD` 诊断使模块加载失败，而不是静默失效。
+- **数据实体。** Kotlin `@Table` 实体必须可持久化：列属性用可变的 `var`，不使用委托字段，并且存在可用的无参构造器
+  （给每个属性默认值，或补一个 secondary 无参构造器）。不支持的形状在 `DataScope` 注册期被拒绝，并在一条消息中列出所有违规。
+  Java 实体不做检查，行为保持不变。
+- **运行时打包。** 发布产物不依赖 Kotlin；使用 Kotlin 的模块自带运行时。仓库内的 Kotlin 编译器与 stdlib 仅用于测试。
+
 ### Documentation-only notes
 
 - **Notification boss bars.** If the framework is disabled through a plugin manager or `/reload` while players stay online, visible bars stay until those players reconnect. Restart the server instead.
