@@ -20,7 +20,11 @@ import org.jetbrains.annotations.ApiStatus;
  * {@code run} returns; that is still not inline. Whether two executions of one repeating async task
  * can overlap is not specified in 7.0.
  *
- * <p>On an entity that is already removed, run, runLater and runRepeating return a handle that is
+ * <p>An {@link Error} thrown by a task body is handled as a task failure, as described by each
+ * submission method. It does not escape the delivery callback. An {@code Error} thrown while
+ * submitting the initial delivery instead propagates to the submitting caller.
+ *
+ * <p>On an entity that is permanently removed, run, runLater and runRepeating return a handle that is
  * already RETIRED (its completion fails with TaskRetiredException), supply returns a future already
  * failed with TaskRetiredException, and execute throws RejectedExecutionException.
  */
@@ -43,9 +47,12 @@ public interface TaskContext extends Executor {
     TaskHandle runLater(Duration delay, Runnable task);
 
     /**
-     * Runs after the initial delay and then at the given period until cancelled, retired or unloaded.
-     * The consumer receives its own handle and may cancel itself. An exception from one execution
-     * is logged with the owner's name and does not stop repetition.
+     * Runs after the initial delay and then at a fixed rate, not a fixed delay, until cancelled,
+     * retired or unloaded. The next delivery is scheduled before running the current body, so the
+     * period does not guarantee a minimum gap after the body finishes. A delayed execution can
+     * shorten the interval between async starts. The consumer receives its own handle and may cancel
+     * itself. A failure from one execution, including an {@link Error}, is logged with the owner's
+     * name and does not stop repetition.
      * @throws IllegalArgumentException if the initial delay is negative, or the period is less than
      *         one tick for a tick context or not positive for async
      * @throws java.util.concurrent.RejectedExecutionException if the owner is unloaded

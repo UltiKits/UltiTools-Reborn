@@ -338,7 +338,9 @@ way every row in that section's own reconciliation note accounts for — all are
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
+| ultitools.task.entity-repeat | A repeating entity task keeps its handle across player death and respawn or a dimension change, skipping unavailable runs without replaying them; a player disconnect or permanent entity removal still retires the task | gate | a module or connected external plugin submits `scheduler.entity(entity).runRepeating(...)` | n/a | n/a | internal | none | TaskRecord#schedule, Context#deliver |
 | ultitools.task.player-cache-sweep | Periodically evict expired `@PlayerCache`-backed state every 6,000 server ticks (nominally five minutes at 20 TPS), independent of any player quitting — but only for a bean that opts in by implementing `PlayerCacheManager.ExpiringPlayerCache`; an ordinary `@PlayerCache` field on a bean that does not implement it is never touched by this task | scheduled | runs automatically after an initial 6,000-tick delay and then every 6,000 ticks | n/a | n/a | internal | none | PlayerCacheManager#sweepExpiredEntries |
+| ultitools.task.scheduled-failure-owner | A literal `@Scheduled` invocation logs a WARNING with the method and owning module, connected plugin or framework name when the body throws | gate | a managed bean throws from its annotated method | n/a | n/a | admin | none | TaskManager#scanAndSchedule |
 
 **Reconciliation note:** the line-start form of the canonical command reports exactly one
 `@Scheduled` site in this repository, and this is that one row — the count balances exactly.

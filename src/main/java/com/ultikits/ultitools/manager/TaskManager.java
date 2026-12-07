@@ -53,7 +53,7 @@ import org.jetbrains.annotations.Nullable;
  * a host config key is scheduled from the key's value (seconds, times 20) and kept as a
  * {@link BoundTask} handle in {@link #boundTasks}, so {@link #rescheduleBound(UltiToolsPlugin)}
  * can find that one method's task again after {@code /ul reload}. A method with no binding takes
- * the literal scheduling path, with the same timing values and log line.
+ * the literal scheduling path with the same timing values.
  *
  * @since 6.2.0
  */
@@ -223,23 +223,21 @@ public class TaskManager {
         // override without @Scheduled is not scheduled). Spring's ScheduledAnnotationBeanPostProcessor
         // selects over the hierarchy the same way. The three load-time checks below walk the same set.
 
-        List<Method> methods = ReflectionUtil.getAllMethods(targetClass);
-        methods.sort(Comparator.comparing(Method::getName)
-                .thenComparing(Method::getParameterTypes,
-                        (left, right) -> Arrays.compare(left, right, Comparator.comparing(Class::getName))));
-        for (Method method : methods) {
+        String ownerName = scheduler.owner();
+        for (Method method : sortedMethods(targetClass)) {
             Scheduled scheduled = method.getAnnotation(Scheduled.class);
             if (scheduled == null) {
                 continue;
             }
 
-            if (!checkSignatureOrWarn(targetClass, method)) {
+            String methodName = scheduledMethodName(targetClass, method);
+            if (!checkSignatureOrWarn(methodName, method, ownerName)) {
                 continue;
             }
 
             if (ConfigBindings.isBound(scheduled)) {
                 if (owner == null) {
-                    throw bindingWithoutConfigOwner(targetClass, method);
+                    throw bindingWithoutConfigOwner(methodName, ownerName);
                 }
                 scheduleBound(owner, bean, targetClass, method, scheduled, scheduler);
                 continue;
@@ -253,8 +251,8 @@ public class TaskManager {
                     targetMethod.invoke(bean);
                 } catch (Exception e) {
                     Bukkit.getLogger().log(Level.WARNING,
-                            String.format("[UltiTools-API] Error executing @Scheduled method '%s.%s'",
-                                    targetClass.getSimpleName(), targetMethod.getName()), e);
+                            String.format("[UltiTools-API] Error executing @Scheduled method '%s' of owner '%s'",
+                                    methodName, ownerName), e);
                 }
             };
             TaskContext context = scheduled.async() ? scheduler.async() : scheduler.global();
@@ -274,10 +272,22 @@ public class TaskManager {
             // probe to establish something this line already knew. There are 16 @Scheduled
             // methods across the whole ecosystem, so this is a bounded amount of startup output.
             Bukkit.getLogger().log(Level.INFO,
-                    String.format("[UltiTools-API] Registered @Scheduled task: %s.%s (delay=%d, period=%d, async=%s)",
-                            targetClass.getSimpleName(), method.getName(),
-                            scheduled.delay(), scheduled.period(), scheduled.async()));
+                    String.format("[UltiTools-API] Registered @Scheduled task: %s (delay=%d, period=%d, async=%s)"
+                                    + " for owner '%s'",
+                            methodName, scheduled.delay(), scheduled.period(), scheduled.async(), ownerName));
         }
+    }
+
+    private static List<Method> sortedMethods(Class<?> targetClass) {
+        List<Method> methods = ReflectionUtil.getAllMethods(targetClass);
+        methods.sort(Comparator.comparing(Method::getName)
+                .thenComparing(Method::getParameterTypes,
+                        (left, right) -> Arrays.compare(left, right, Comparator.comparing(Class::getName))));
+        return methods;
+    }
+
+    private static String scheduledMethodName(Class<?> targetClass, Method method) {
+        return targetClass.getSimpleName() + "." + method.getName();
     }
 
     /**
@@ -546,7 +556,7 @@ public class TaskManager {
      */
     static void validateConfigBindings(ConfigOwner owner, Object bean) {
         Class<?> targetClass = ProxyFactory.unwrap(bean.getClass());
-        for (Method method : ReflectionUtil.getAllMethods(targetClass)) {
+        for (Method method : sortedMethods(targetClass)) {
             Scheduled scheduled = method.getAnnotation(Scheduled.class);
             if (scheduled != null && isSchedulableSignature(method) && ConfigBindings.isBound(scheduled)) {
                 BoundTask.resolveAtLoad(owner, bean, targetClass, method, scheduled);
@@ -562,10 +572,10 @@ public class TaskManager {
      */
     static String firstBoundMethod(Object bean) {
         Class<?> targetClass = ProxyFactory.unwrap(bean.getClass());
-        for (Method method : ReflectionUtil.getAllMethods(targetClass)) {
+        for (Method method : sortedMethods(targetClass)) {
             Scheduled scheduled = method.getAnnotation(Scheduled.class);
             if (scheduled != null && isSchedulableSignature(method) && ConfigBindings.isBound(scheduled)) {
-                return targetClass.getSimpleName() + "." + method.getName();
+                return scheduledMethodName(targetClass, method);
             }
         }
         return null;
@@ -577,17 +587,17 @@ public class TaskManager {
      *
      * @return {@code true} if {@code method} takes no parameters and returns void
      */
-    private static boolean checkSignatureOrWarn(Class<?> targetClass, Method method) {
+    private static boolean checkSignatureOrWarn(String methodName, Method method, String ownerName) {
         if (method.getParameterCount() != 0) {
             Bukkit.getLogger().log(Level.WARNING,
-                    String.format("[UltiTools-API] @Scheduled method '%s.%s' must have no parameters. Skipping.",
-                            targetClass.getSimpleName(), method.getName()));
+                    String.format("[UltiTools-API] @Scheduled method '%s' of owner '%s' must have no parameters. Skipping.",
+                            methodName, ownerName));
             return false;
         }
         if (method.getReturnType() != void.class && method.getReturnType() != Void.class) {
             Bukkit.getLogger().log(Level.WARNING,
-                    String.format("[UltiTools-API] @Scheduled method '%s.%s' must return void. Skipping.",
-                            targetClass.getSimpleName(), method.getName()));
+                    String.format("[UltiTools-API] @Scheduled method '%s' of owner '%s' must return void. Skipping.",
+                            methodName, ownerName));
             return false;
         }
         return true;
@@ -599,11 +609,11 @@ public class TaskManager {
                 && (method.getReturnType() == void.class || method.getReturnType() == Void.class);
     }
 
-    private static PluginModuleException bindingWithoutConfigOwner(Class<?> targetClass, Method method) {
+    private static PluginModuleException bindingWithoutConfigOwner(String methodName, String ownerName) {
         return new PluginModuleException(ErrorCode.CONFIG_ERROR, String.format(
-                "Invalid config binding on %s.%s: a config-bound @Scheduled requires a module "
+                "Invalid config binding on %s of owner '%s': a config-bound @Scheduled requires a module "
                         + "or a connected external plugin as its configuration owner",
-                targetClass.getSimpleName(), method.getName()));
+                methodName, ownerName));
     }
 
     /**
@@ -654,7 +664,7 @@ public class TaskManager {
          */
         static BoundTask resolveAtLoad(ConfigOwner configOwner, Object bean, Class<?> targetClass, Method method,
                                        Scheduled scheduled) {
-            String owner = targetClass.getSimpleName() + "." + method.getName();
+            String owner = scheduledMethodName(targetClass, method) + " (owner: " + configOwner.name() + ")";
             ConfigBindings.checkShape(owner, scheduled);
             ConfigBindings.Source period = scheduled.periodKey().isEmpty() ? null
                     : ConfigBindings.resolve(configOwner, owner, scheduled.config(), scheduled.periodKey());

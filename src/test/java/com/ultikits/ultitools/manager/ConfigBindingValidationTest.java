@@ -644,7 +644,7 @@ class ConfigBindingValidationTest {
         void configClassNotRegisteredIsRefused() {
             when(configManager.getConfigEntities(module, BindingTimingConfig.class)).thenReturn(Collections.emptyList());
 
-            assertEquals("Invalid config binding on ValidScheduledBean.tick: binds key 'timer.period' of "
+            assertEquals("Invalid config binding on ValidScheduledBean.tick (owner: TimingModule): binds key 'timer.period' of "
                     + "BindingTimingConfig, which is not registered for module 'TimingModule'",
                     refusalOf(new ValidScheduledBean()));
         }

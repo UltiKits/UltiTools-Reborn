@@ -80,6 +80,9 @@ class InMemeryTeleportServiceTest {
         org.bukkit.plugin.Plugin host = MockBukkit.createMockPlugin();
         PaperBackend backend = spy(PaperBackend.live(host));
         doAnswer(call -> {
+            if (call.getArgument(0) instanceof PlayerMock player && !player.isOnline()) {
+                return null;
+            }
             entityRetirements.add(call.getArgument(2, Runnable.class));
             return call.callRealMethod();
         }).when(backend).entity(any(), any(), any(), org.mockito.ArgumentMatchers.anyLong());

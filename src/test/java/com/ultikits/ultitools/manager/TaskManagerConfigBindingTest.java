@@ -318,7 +318,7 @@ class TaskManagerConfigBindingTest {
             taskManager.registerScheduledMethods(module, new BoundPeriodBean());
 
             assertEquals(Collections.singletonList(
-                            "[UltiTools-API] Registered config-bound @Scheduled task: BoundPeriodBean.tick "
+                            "[UltiTools-API] Registered config-bound @Scheduled task: BoundPeriodBean.tick (owner: TimingModule) "
                                     + "(delay=0, period=60, async=false, config=BindingTimingConfig, "
                                     + "periodKey=timer.period=3s)"),
                     messagesAt(Level.INFO));
@@ -332,12 +332,13 @@ class TaskManagerConfigBindingTest {
     class LiteralPathUnchanged {
 
         @Test
-        @DisplayName("the literal registration log line is byte-identical to 6.2.x")
-        void literalRegistrationLogLineIsByteIdentical() {
+        @DisplayName("the literal registration log names the owner and retains the timing")
+        void literalRegistrationLogLineNamesTheOwner() {
             taskManager.registerScheduledMethods(module, new LiteralBean());
 
             assertEquals(Collections.singletonList(
-                            "[UltiTools-API] Registered @Scheduled task: LiteralBean.tick (delay=7, period=20, async=false)"),
+                            "[UltiTools-API] Registered @Scheduled task: LiteralBean.tick (delay=7, period=20, async=false)"
+                                    + " for owner 'TimingModule'"),
                     messagesAt(Level.INFO));
         }
 

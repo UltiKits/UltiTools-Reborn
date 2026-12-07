@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 
 import org.bukkit.Bukkit;
@@ -36,6 +38,7 @@ import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
 import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.testutil.BindingTimingConfig;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -58,6 +61,7 @@ class TaskManagerInheritedScheduledTest {
     private TaskManager taskManager;
     private UltiToolsPlugin module;
     private final List<String> registrations = new ArrayList<>();
+    private final List<String> failures = new ArrayList<>();
     private Handler capture;
 
     /** A base service whose subclass is the bean. */
@@ -121,6 +125,23 @@ class TaskManagerInheritedScheduledTest {
         // Inherits the bound boundTick().
     }
 
+    public static class FailingService {
+        @Scheduled
+        public void tick() {
+            throw new IllegalStateException("test failure");
+        }
+    }
+
+    public static class InvalidBoundService {
+        @Scheduled(periodKey = "timer.alpha")
+        public void alphaTick() {
+        }
+
+        @Scheduled(periodKey = "timer.zeta")
+        public void zetaTick() {
+        }
+    }
+
     @BeforeEach
     void setUp() {
         MockBukkitHelper.ensureCleanState();
@@ -135,6 +156,10 @@ class TaskManagerInheritedScheduledTest {
             public void publish(LogRecord record) {
                 if (record.getMessage() != null && record.getMessage().contains("Registered @Scheduled task")) {
                     registrations.add(record.getMessage());
+                }
+                if (record.getLevel() == Level.WARNING && record.getMessage() != null
+                        && record.getMessage().contains("Error executing @Scheduled")) {
+                    failures.add(record.getMessage());
                 }
             }
 
@@ -238,5 +263,47 @@ class TaskManagerInheritedScheduledTest {
     void loadTimeBindingChecksSeeTheInheritedMethod() {
         assertEquals("ConcreteBoundService.boundTick", TaskManager.firstBoundMethod(new ConcreteBoundService()),
                 "firstBoundMethod must see the bound method the abstract base declares");
+    }
+
+    @Test
+    void scheduledFailureNamesTheModuleAndExternalOwners() {
+        ExternalPluginAdapter adapter = mock(ExternalPluginAdapter.class);
+        when(adapter.getPluginName()).thenReturn("ExternalPlugin");
+        taskManager.registerScheduledMethods(module, new FailingService());
+        taskManager.registerScheduledMethods(ConfigOwner.forExternal(adapter, null, null), new FailingService());
+        taskManager.registerScheduledMethodsCore(new FailingService());
+        server.getScheduler().performTicks(1);
+
+        assertThat(failures).satisfiesExactlyInAnyOrder(
+                line -> assertThat(line).contains("FailingService.tick", "'InheritModule'"),
+                line -> assertThat(line).contains("FailingService.tick", "'ExternalPlugin'"),
+                line -> assertThat(line).contains("FailingService.tick", "'UltiTools'"));
+    }
+
+    @Test
+    void firstBoundMethodUsesRegistrationOrder() throws NoSuchMethodException {
+        Class<InvalidBoundService> service = InvalidBoundService.class;
+        List<Method> reverseOrder = List.of(service.getMethod("zetaTick"), service.getMethod("alphaTick"));
+        try (var scans = mockStatic(ReflectionUtil.class, CALLS_REAL_METHODS)) {
+            scans.when(() -> ReflectionUtil.getAllMethods(service))
+                    .thenAnswer(ignored -> new ArrayList<>(reverseOrder));
+            assertThat(TaskManager.firstBoundMethod(new InvalidBoundService()))
+                    .isEqualTo("InvalidBoundService.alphaTick");
+        }
+    }
+
+    @Test
+    void bindingValidationReportsTheFirstInvalidMethodInRegistrationOrder() throws NoSuchMethodException {
+        Class<InvalidBoundService> service = InvalidBoundService.class;
+        List<Method> reverseOrder = List.of(service.getMethod("zetaTick"), service.getMethod("alphaTick"));
+        ConfigOwner owner = UltiToolsPlugin.configOwner(module);
+        InvalidBoundService bean = new InvalidBoundService();
+        try (var scans = mockStatic(ReflectionUtil.class, CALLS_REAL_METHODS)) {
+            scans.when(() -> ReflectionUtil.getAllMethods(service))
+                    .thenAnswer(ignored -> new ArrayList<>(reverseOrder));
+            assertThatThrownBy(() -> TaskManager.validateConfigBindings(owner, bean))
+                    .isInstanceOf(PluginModuleException.class)
+                    .hasMessageContainingAll("InvalidBoundService.alphaTick", "InheritModule");
+        }
     }
 }
