@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
 import com.ultikits.ultitools.annotations.Final;
 import com.ultikits.ultitools.annotations.Transactional;
+import com.ultikits.testfixtures.kotlin.aop.KotlinSuspendTransactionalService;
 import com.ultikits.ultitools.aop.crosspackage.PackagePrivateBase;
 
 @DisplayName("AopEligibility Tests")
@@ -311,7 +313,7 @@ class AopEligibilityTest {
 
         // Calls both sides and compares them, rather than restating the modifiers. An earlier
         // version of this test claimed to do that but only ever called isProxyable, so it asserted
-        // nothing about check(). check() reports all five rules today - including shadowing, which
+        // nothing about check(). check() reports all six rules today - including shadowing, which
         // it briefly did not - so agreement is total and the fixtures below cover every one.
         @Test
         @DisplayName("Should agree with check on every rule except the one check omits")
@@ -349,7 +351,7 @@ class AopEligibilityTest {
         }
     }
 
-    // D-36: the five proxy-eligibility rules exist once, as a rule enum check() and isProxyable()
+    // D-36: the six proxy-eligibility rules exist once, as a rule enum check() and isProxyable()
     // both walk. These tests exercise the property the enum is supposed to guarantee - kind
     // agreement between the two paths, bean-class relativity, the final-class short circuit, and
     // that the boolean path never pays for a description string it never returns.
@@ -358,14 +360,20 @@ class AopEligibilityTest {
     class RuleConsolidation {
 
         @Test
-        @DisplayName("Should report each of the five rules with its own kind, and isProxyable agrees")
+        @DisplayName("Should report each of the six rules with its own kind, and isProxyable agrees")
         void shouldReportEachRuleWithItsOwnKind() throws Exception {
             Method staticMethod = HasStaticMethod.class.getDeclaredMethod("staticMethod");
             Method privateMethod = HasPrivateMethod.class.getDeclaredMethod("privateMethod");
             Method finalMethod = HasFinalMethod.class.getDeclaredMethod("finalMethod");
             Method shadowed = AnnotatedGenericBase.class.getDeclaredMethod("handle", Object.class);
             Method inaccessible = PackagePrivateBase.class.getDeclaredMethod("packagePrivateHelper");
+            Method suspendMethod = Arrays.stream(KotlinSuspendTransactionalService.class.getDeclaredMethods())
+                    .filter(method -> method.getName().equals("work"))
+                    .findFirst()
+                    .orElseThrow();
 
+            assertRuleAgreement(suspendMethod, KotlinSuspendTransactionalService.class,
+                    AopEligibility.Problem.Kind.SUSPEND_METHOD);
             assertRuleAgreement(staticMethod, HasStaticMethod.class,
                     AopEligibility.Problem.Kind.STATIC_METHOD);
             assertRuleAgreement(privateMethod, HasPrivateMethod.class,
@@ -391,7 +399,7 @@ class AopEligibilityTest {
         }
 
         @Test
-        @DisplayName("Should agree a method violating none of the five rules is eligible")
+        @DisplayName("Should agree a method violating none of the six rules is eligible")
         void shouldAgreeNoViolation() throws Exception {
             Method ok = Clean.class.getDeclaredMethod("ok");
             assertTrue(AopEligibility.check(Clean.class, Collections.singleton(ok)).isEmpty());

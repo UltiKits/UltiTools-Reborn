@@ -18,7 +18,7 @@ import java.util.List;
  * stop repeating it (D-37).
  * <p>
  * The bean class travels with the methods rather than being re-derived by each consumer, because
- * two of {@link AopEligibility}'s five rules are relative to it - a method is not intrinsically
+ * two of {@link AopEligibility}'s six rules are relative to it - a method is not intrinsically
  * unproxyable, it is unproxyable <em>from a particular subclass</em>. Passing the two separately
  * is how they would drift apart later.
  * <p>

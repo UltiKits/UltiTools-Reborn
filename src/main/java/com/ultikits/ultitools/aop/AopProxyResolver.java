@@ -2,6 +2,7 @@ package com.ultikits.ultitools.aop;
 
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.KotlinDetector;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import java.lang.annotation.Annotation;
@@ -205,17 +206,29 @@ public class AopProxyResolver {
         for (AopEligibility.Problem problem : anythingAsked
                 ? AopEligibility.check(beanClass, annotated)
                 : java.util.Collections.<AopEligibility.Problem>emptyList()) {
+            // A suspend function is refused outright even when it is the only annotated method:
+            // the proxy cannot intercept it, and a transaction or exception handler that silently
+            // never runs is the failure mode this diagnosis exists to remove.
             if (problem.getKind() == AopEligibility.Problem.Kind.FINAL_CLASS
-                    || problem.getKind() == AopEligibility.Problem.Kind.SEALED_CLASS) {
-                if (somethingWouldBeProxied) {
+                    || problem.getKind() == AopEligibility.Problem.Kind.SEALED_CLASS
+                    || problem.getKind() == AopEligibility.Problem.Kind.SUSPEND_METHOD) {
+                if (problem.getKind() == AopEligibility.Problem.Kind.SUSPEND_METHOD
+                        || somethingWouldBeProxied) {
                     blocking.add(problem);
                 } else {
                     // Dropping the class restriction would not make these methods interceptable.
                     String restriction = problem.getKind() == AopEligibility.Problem.Kind.FINAL_CLASS
                             ? "final" : "sealed";
+                    String kotlinRemedy = KotlinDetector.isKotlinClass(beanClass)
+                            ? " This is a Kotlin class, and Kotlin classes are final by default: "
+                                    + "declare it 'open class " + beanClass.getSimpleName()
+                                    + "' or apply the Kotlin all-open compiler plugin with the "
+                                    + "framework's AOP annotations as markers."
+                            : "";
                     LOGGER.warning("AOP annotations on " + beanClass.getName()
                             + " have no effect: the class is " + restriction + ", so no proxy can be generated, "
-                            + "and none of its annotated methods could be intercepted in any case.");
+                            + "and none of its annotated methods could be intercepted in any case."
+                            + kotlinRemedy);
                 }
             } else {
                 LOGGER.warning("AOP annotation ignored on " + beanClass.getName()
@@ -424,6 +437,14 @@ public class AopProxyResolver {
                     + " covers no method of " + beanClass.getName() + " and has no effect: "
                     + (sawUnreachable
                             ? "every method it would cover is one no inheritance proxy can reach."
+                                    + (KotlinDetector.isKotlinClass(beanClass)
+                                            ? " This is a Kotlin class, and Kotlin methods are "
+                                                    + "final by default: declare the class "
+                                                    + "'open class " + beanClass.getSimpleName()
+                                                    + "', declare the annotated method 'open fun', "
+                                                    + "or apply the Kotlin all-open compiler plugin "
+                                                    + "with the framework's AOP annotations as markers."
+                                            : "")
                             : "the only methods it would cover are excluded from class-level "
                                     + "coverage because swallowing them would produce a silent "
                                     + "wrong answer."));
