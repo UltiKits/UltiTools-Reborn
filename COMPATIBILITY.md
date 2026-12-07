@@ -361,18 +361,15 @@ Additional 6.x migration differences:
   that name is already used). Such fallbacks can make otherwise-invalid input appear valid to
   the client. They have no custom suggestions and do not ask the server for completion.
   An exact-case unavailable literal is rejected by Brigadier before a framework callback runs;
-  the framework handles that syntax event through the same reply path. Unavailable subcommands
-  behave as nonexistent for that sender, including when typed explicitly.
-  中文补充：没有权限或不允许该发送者使用的子命令，对该发送者表现为不存在；硬输入的回复也相同。
-- **Known limitation:** a command that has both a root-level catch-all argument and a
-  permission-gated subcommand answers a sender without that permission with the unknown-command
-  reply and help when they type the subcommand's name. Neither business mapping executes; other
-  words are still handled by the catch-all argument, so such a command does not fully hide that
-  the name is special. Developers who need command-name secrecy should not put these two
-  forms at the same level.
-  中文补充：**已知限制：**同一层同时有根级任意文字参数与受权限限制的子命令时，无权限发送者
-  输入该子命令名会收到未知指令回复与帮助，两种业务都不执行；其他词仍由任意文字参数处理，
-  因而无法完全隐藏这个名称的特殊性。需要保密命令名的模块作者不要把这两种形式放在同一层。
+  the framework handles that syntax event through the same reply path. Through 7.2, unavailable
+  subcommands behaved as nonexistent for that sender, including when typed explicitly.
+- As of 7.3, when the root is usable and the complete input matches a branch blocked only by its
+  `@CmdMapping` permission, the reply names the missing permission. The branch does not execute,
+  and the input does not fall through to a competing catch-all argument. Root access, sender-type
+  and OP restrictions, and completion filtering are unchanged.
+  中文补充：自 7.3 起，根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，
+  回复会指出缺少的权限。分支不会执行，也不会转而执行同级任意文字参数的映射。根命令权限、
+  发送者类型与 OP 限制及补全过滤均不变。
 - Every literal position is case-insensitive, including literals following typed arguments.
   An argument or fallback callback gives a same-position literal priority regardless of case,
   then re-dispatches at most once through the same live binding and validator chain. Argument
@@ -1030,9 +1027,15 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### Scheduling
 
-_No entries yet._
+- Repeating entity tasks retain their handle across player death and respawn or dimension changes. They skip unavailable runs instead of catching up; permanent removal or disconnect still retires them.
+- Documentation correction: the 7.0–7.2 `Scheduler.entity` Javadoc said entity tasks survive player death and respawn or a dimension change. A one-shot delivery that Paper skips because the entity is unavailable ends `RETIRED`, for example when `runLater` is due after a player dies and Paper cannot deliver it. The one-shot behavior is unchanged.
+- `@Scheduled` registration and failure diagnostics name the owner. Per-bean config binding checks use the same method order as task registration.
+- `TaskContext.runRepeating` is fixed-rate, not fixed-delay. An `Error` from a task body is handled like any other body failure; an `Error` submitting the initial delivery propagates to the caller. These timing and failure rules are unchanged.
 
-_暂无条目。_
+- 玩家死亡重生或实体切换维度时，重复任务保留原句柄。实体暂不可用时跳过该次执行，不补跑；实体永久移除或玩家断线仍会使任务退役。
+- 文档更正：7.0–7.2 的 `Scheduler.entity` Javadoc 称玩家死亡重生或实体切换维度时会保留实体任务。如果 Paper 因实体不可用而跳过一次性投递，任务会进入 `RETIRED`，例如 `runLater` 在玩家死亡后到期且 Paper 无法投递时。一次性任务的行为未变。
+- `@Scheduled` 的注册与失败诊断会标明所属者。单个 Bean 的配置绑定检查与任务注册采用相同的方法顺序。
+- `TaskContext.runRepeating` 按固定频率而非固定延迟调度。任务体抛出的 `Error` 按其他任务体失败处理；提交首次投递时抛出的 `Error` 交给调用方。这两项行为未改变。
 
 ### External plugin connections
 
@@ -1081,9 +1084,15 @@ _暂无条目。_
 
 ### Lifecycle and services
 
-_No entries yet._
+- Each container calls `@PreDestroy` in reverse singleton creation order, once per managed instance even when it has aliases.
+- Framework shutdown logs a failed teardown step and continues with the remaining steps in their existing order.
+- Command scheduler submission failures, including an `Error`, release the sender's usage lock before propagating.
+- Instant and delayed teleports record the player's previous position and give success feedback only when Paper reports success. A refused teleport shows a generic failure title and leaves the last successful teleport record unchanged. `TeleportService` signatures are unchanged.
 
-_暂无条目。_
+- 每个容器按单例创建的逆序调用 `@PreDestroy`。即使同一个托管实例有多个别名，也只销毁一次。
+- 框架停服时记录失败的清理步骤，并按原有顺序继续执行剩余步骤。
+- 命令提交给调度器时抛出异常或 `Error`，框架先释放该发送者的使用锁，再向上传播失败。
+- 即时传送和延迟传送都只在 Paper 报告成功时记录出发位置并给出成功反馈。被拒绝的传送显示通用失败标题，并保留上次成功的传送记录。`TeleportService` 的方法签名不变。
 
 ### Diagnostics and error pages
 
@@ -1111,15 +1120,24 @@ _暂无条目。_
 
 ### Commands
 
-_No entries yet._
-
-_暂无条目。_
+- When the root is usable and the full input matches a branch blocked only by its
+  `@CmdMapping` permission, the framework names the missing permission instead of
+  returning an unknown-command or usage reply. The branch does not execute, and
+  completion filtering is unchanged. Genuinely unmatched input keeps the existing reply rules.
+  中文补充：根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，框架会指出
+  缺少的权限，而不是回复未知指令或用法。分支不会执行，补全过滤不变。真正未匹配的输入仍走原有回复路径。
 
 ### Module uninstall
 
 At restart, queued uninstall matches a JAR by byte size and SHA-256, not modification time. A byte-identical copy is still removed; different content is kept, and an unreadable file stays queued for retry. To keep the module, run `/upm revoke <module>` before restarting, or use `/upm install <identify-string> <version>` to request the exact compatible catalogue version already running.
 
 重启时按 JAR 的字节大小和 SHA-256 匹配待卸载记录，不按修改时间判断。字节相同的副本仍会被删除；内容不同则保留，无法读取时保留卸载记录供下次重试。要保留模块，请在重启前执行 `/upm revoke <模块>`，或用 `/upm install <标识字符串> <版本>` 指定目录中与服务器兼容的当前运行版本。
+
+### Player-link expiry
+
+Held player-link expiry notices use the handler registered at delivery time, not the handler of a module that unloaded or an external plugin that disconnected while the notice was held. If no handler is registered at delivery, the notice is dropped.
+
+暂存的玩家绑定过期通知使用投递时登记的处理器，不再通知暂存期间已卸载的模块或已断开的外部插件。投递时没有处理器则丢弃该通知。
 
 ## 7.2
 
