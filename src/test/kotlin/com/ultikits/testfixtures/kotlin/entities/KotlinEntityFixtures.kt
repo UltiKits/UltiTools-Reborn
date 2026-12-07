@@ -30,3 +30,7 @@ class KotlinLateinitEntity : BaseDataEntity<String>() {
     @Column("label")
     lateinit var label: String
 }
+
+/** An object declaration cannot be a data entity: its constructor is private. */
+@Table("ulti_kotlin_object_entity")
+object KotlinObjectEntity : BaseDataEntity<String>()

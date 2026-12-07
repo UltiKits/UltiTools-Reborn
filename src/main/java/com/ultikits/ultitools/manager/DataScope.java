@@ -76,6 +76,10 @@ public final class DataScope {
     }
 
     DataScope(String pluginName, File dataFolder, Set<Class<?>> ownedEntities, DirectoryScan directoryScan) {
+        // Registration is the only moment the complete entity set is known, and the only place
+        // an internal module and an external plugin share. Refuse a Kotlin shape the data layer
+        // cannot persist before the scope can be used to ask for an operator.
+        KotlinEntityShapeValidator.validate(ownedEntities);
         this.directoryScan = directoryScan;
         this.pluginName = pluginName;
         this.dataFolder = dataFolder;
