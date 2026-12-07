@@ -1029,9 +1029,14 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### Chest UI: repeated clicks
 
-_No entries yet._
+Use `GridItem.repeatable()` or the `repeatable()` builder method of `ItemDisplay` and `TextButton`
+to bypass the 250 ms same-slot left-click throttle for that icon. Existing icons keep the throttle.
+A vanilla double-click can run a repeatable icon's action twice if the client sends two `LEFT` events;
+the `DOUBLE_CLICK` event itself is still cancelled.
 
-_暂无条目。_
+使用 `GridItem.repeatable()` 或 `ItemDisplay`、`TextButton` 构建器的 `repeatable()`，可对该图标关闭同槽左键的 250 毫秒节流。
+已有图标默认保留节流。如果原版客户端在一次双击中发出两个 `LEFT`，开启连点的图标会执行两次动作；
+`DOUBLE_CLICK` 事件本身仍会被取消。
 
 ### Chest UI: storage container gestures
 
