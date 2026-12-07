@@ -77,7 +77,7 @@ class KotlinEntityShapeTest {
 
     @Test
     @DisplayName("Java entities are not inspected, so an existing shape keeps working")
-    void javaEntityIsNotInspecte() {
+    void javaEntityIsNotInspected() {
         assertThatCode(() -> scope(JavaFinalColumnEntity.class)).doesNotThrowAnyException();
     }
 
