@@ -390,7 +390,7 @@ upm:
     no_jar: "<red><module> 正在运行，但在 <folder> 里没有识别出它的 JAR，无法加入待生效清单。没有做任何改动。"
     not_found: "<red>卸载失败！请检查是否拼写正确！"
     not_recorded: "<red>未能把 <module> 的卸载加入待生效清单：<error>。没有做任何改动。"
-    queued: "<green>已加入待生效清单：<module> 将在下次重启时卸载，删除 <files>。重启前它照常运行。可用 /upm revoke <module> 撤销。"
+    queued: "<green>已加入待生效清单：<module> 将在下次重启时卸载，删除 <files>。重启前它照常运行。可用 /upm revoke <module> 撤销。如果目录中有与服务器兼容的当前运行版本，也可以用 /upm install [标识字符串] [版本] 指定该版本来撤销卸载。"
     refused:
       ambiguous: "<red>不能卸载 <module>：多个已加载模块声明了这个名字（<modules>）。请指定其中一个模块；没有做任何改动。"
       held_for_operator: "<red>不能卸载 <module>：有一项变更需要手动处理。见 <file>。没有做任何改动。"

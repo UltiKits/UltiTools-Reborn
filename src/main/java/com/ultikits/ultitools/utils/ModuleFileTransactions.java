@@ -2292,20 +2292,20 @@ public final class ModuleFileTransactions {
     }
 
     /**
-     * Whether a file is still the one an uninstall recorded: same size, same modification time,
-     * same content. A copy put back after the uninstall has a new timestamp even when its bytes are
-     * the same. Three outcomes, not two: a file whose content or metadata cannot be read is neither
-     * confirmed the same nor confirmed different.
+     * Whether a file still matches the recorded size and SHA-256. A changed timestamp does not
+     * cancel the removal, and an unchanged timestamp cannot substitute for hashing the file.
+     * The timestamp is still read so that a metadata read failure defers the uninstall, just like
+     * a content read failure: the file is neither confirmed the same nor confirmed different.
      */
     private static RecordedIdentity recordedIdentity(Removal removal, File file) {
         if (removal.sha256 == null) {
             return RecordedIdentity.DIFFERENT;
         }
         try {
-            if (Files.size(file.toPath()) != removal.size
-                    || Files.getLastModifiedTime(file.toPath()).toMillis() != removal.lastModified) {
+            if (Files.size(file.toPath()) != removal.size) {
                 return RecordedIdentity.DIFFERENT;
             }
+            Files.getLastModifiedTime(file.toPath());
             return removal.sha256.equals(readSha256(file)) ? RecordedIdentity.SAME : RecordedIdentity.DIFFERENT;
         } catch (IOException e) {
             return new RecordedIdentity(false, e);
