@@ -27,7 +27,7 @@ public enum ErrorCode {
     // ===== Container/IoC Errors (2000-2999) =====
     BEAN_CREATION_FAILED(2000, "Bean creation failed",
             "If a static initializer failed, fix the initializer. Otherwise, fix the constructor, lifecycle, "
-                    + "scan, or proxy failure named in the cause; for AOP, use a supported annotation on an "
+                    + "scan, or proxy failure named in the message; for AOP, use a supported annotation on an "
                     + "overridable bean and method."),
     BEAN_NOT_FOUND(2001, "Bean not found",
             "Register the requested bean in the visible container and make the lookup name or type match the "
@@ -73,7 +73,7 @@ public enum ErrorCode {
             "Stop the server, back up the affected store and journal, then restore a consistent backup or "
                     + "follow the recovery message to quarantine the named record before restarting."),
     CONNECTION_FAILED(3005, "Database connection failed",
-            "Correct the configured database endpoint, credentials, or file access named in the cause, and "
+            "Correct the configured database endpoint, credentials, or file access named in the message, and "
                     + "make sure the backend can supply a connection."),
     TRANSACTION_FAILED(3006, "Transaction failed",
             "Use a writable transaction for writes, and fix the reported database, lock, deadline, or JSON "
@@ -129,7 +129,7 @@ public enum ErrorCode {
                     + "also declare the required API level."),
     CONFIG_LOAD_FAILED(5001, "Configuration load failed",
             "Restore the missing resource or file access, or fix the failing configuration constructor or "
-                    + "load step named in the cause before retrying."),
+                    + "load step named in the message before retrying."),
     CONFIG_SAVE_FAILED(5002, "Configuration save failed",
             "Restore write access and available space for the named file's directory, then retry the save "
                     + "without discarding the existing configuration."),
@@ -138,8 +138,7 @@ public enum ErrorCode {
                     + "reload."),
     CONFIG_VALIDATION_FAILED(5004, "Configuration validation failed",
             "Correct the named value or invalid constraint declaration; if a key is written in two forms, "
-                    + "keep only one representation. If the framework cannot read the field, make it reflectively "
-                    + "accessible."),
+                    + "keep only one representation."),
 
     // ===== Plugin Errors (6000-6999) =====
     PLUGIN_ERROR(6000, "Plugin error",
@@ -149,7 +148,7 @@ public enum ErrorCode {
             "Fix the descriptor, classpath, startup cause, or registration conflict named in the error before "
                     + "attempting to load the module again."),
     PLUGIN_UNLOAD_FAILED(6002, "Plugin unload failed",
-            "Fix the cleanup step named in the cause, and verify that the module releases its tasks and "
+            "Fix the cleanup step named in the message, and verify that the module releases its tasks and "
                     + "resources before trying to reload it."),
     PLUGIN_DEPENDENCY_ERROR(6003, "Plugin dependency error",
             "Install and enable a compatible version of the named dependency, or correct the module's "
@@ -235,8 +234,8 @@ public enum ErrorCode {
             "Make the annotated class implement ConfigConverter and supply a public no-argument "
                     + "constructor that succeeds."),
     CONFIG_CONVERTER_MISSING(5007, "No converter covers a declared config field type",
-            "Register a converter for the missing type with @ConfigConverterFor in the module's "
-                    + "scan packages, or use a supported plain-data field type."),
+            "Register a converter for the missing type with @ConfigConverterFor in the host's "
+                    + "scan packages, or use a supported plain-data field type such as Map<String, Object>."),
     CONFIG_DEFAULT_CONVERSION_FAILED(5008, "Declared config default cannot be converted",
             "Correct the named field's declared default and make its converter read the same "
                     + "plain-data shape that it writes."),
@@ -315,7 +314,7 @@ public enum ErrorCode {
     MODULE_JAR_ENTITY_SCAN_FAILED(6016, "Module archive could not be scanned for entities",
             "Check the named JAR and the first scan cause, then replace an unreadable archive or "
                     + "supply the dependency required by the entity classes."),
-    MODULE_CLASSES_SKIPPED(6017, "Module classes were skipped during scanning",
+    MODULE_CLASSES_SKIPPED(6017, "Classes were skipped during startup scanning",
             "Correct the named classes' packaging or names, supply missing runtime dependencies, or "
                     + "rebuild against the running API; then restart to scan the corrected JAR."),
     MODULE_LEGACY_LOAD_ORDER_ACTIVE(6018, "Legacy module order bypasses dependency resolution",

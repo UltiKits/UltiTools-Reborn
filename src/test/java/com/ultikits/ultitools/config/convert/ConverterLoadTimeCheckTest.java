@@ -34,8 +34,8 @@ class ConverterLoadTimeCheckTest {
                 .hasMessage("[ULTI-5007] What happened: Module 'FixtureModule', file 'config/recipes.yml', key 'recipes' ("
                         + Recipes.class.getName() + "#recipes): no config converter for " + RecipeDefinitionLike.class.getName()
                         + " (declared as Map<String, RecipeDefinitionLike>)"
-                        + "\nHow to fix: Register a converter for the missing type with @ConfigConverterFor in the module's "
-                        + "scan packages, or use a supported plain-data field type."
+                        + "\nHow to fix: Register a converter for the missing type with @ConfigConverterFor in the host's "
+                        + "scan packages, or use a supported plain-data field type such as Map<String, Object>."
                         + "\nWhere to read: META-INF/ultitools-docs/errors/ULTI-5007.md in the UltiTools-API JAR");
         assertThat(Files.exists(file)).isFalse();
     }

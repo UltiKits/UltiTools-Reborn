@@ -1065,6 +1065,8 @@ class PluginDependencyResolverTest {
             assertEquals(Set.of("PluginWithMissingDep"), ex.getRefusedPlugins());
             assertDiagnostic(ex.getMessage(), ErrorCode.PLUGIN_DEPENDENCY_ERROR,
                 "PluginWithMissingDep", "MissingPlugin");
+            assertEquals("[ULTI-6003] What happened: Plugin 'PluginWithMissingDep' requires dependency "
+                    + "'MissingPlugin' which is not available", ex.getMessage().lines().findFirst().orElseThrow());
         }
 
         @Test

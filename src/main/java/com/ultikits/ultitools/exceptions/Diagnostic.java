@@ -16,7 +16,8 @@ import java.util.logging.Logger;
 
 /**
  * Formats an occurrence of an error as a description, a repair, and a documentation reference.
- * {@link #asContainerException} stores the rendered text as the exception message, and
+ * Framework exceptions and the load boundaries that keep exact JDK exception types can store
+ * the rendered text as their message (for example, {@link #asContainerException}).
  * {@code UltiToolsException#getFormattedMessage} returns such a rendered message unchanged.
  * Repeated guidance in a nested cause is removed only when displayed.
  *
@@ -42,15 +43,14 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         Throwable current = cause;
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
             if (current instanceof UltiToolsException coded) {
-                ErrorCode code = coded.getErrorCode();
-                // Each area's x000 code is its generic fallback, not a more specific diagnosis.
-                if (code != null && code.getCode() % 1000 != 0) {
+                ErrorCode code = errorCodeOf(coded);
+                if (code != null && !isAreaFallback(code)) {
                     return new Diagnostic(code, whatHappened);
                 }
             } else if (current.getClass() == IllegalStateException.class) {
                 // Some boundaries must keep a JDK exception type, so they carry the code in the message.
                 Diagnostic rendered = readRendered(messageOf(current));
-                if (rendered != null && rendered.code().getCode() % 1000 != 0) {
+                if (rendered != null && !isAreaFallback(rendered.code())) {
                     return new Diagnostic(rendered.code(), whatHappened);
                 }
             }
@@ -189,7 +189,7 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         return diagnostic == null ? message : diagnostic.whatHappened();
     }
 
-    /** Adds context to a failure without repeating the cause's fix and documentation lines. */
+    /** Adds context to the failure selected by {@link #findIn(Throwable, ErrorCode)}, without repeating guidance. */
     public static Diagnostic fromFailure(ErrorCode fallback, String context, Throwable failure) {
         return findIn(failure, fallback)
                 .map(cause -> new Diagnostic(cause.code(), context + ": " + cause.whatHappened()))
@@ -211,9 +211,10 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
     }
 
     /**
-     * Looks through wrappers for a more specific failure. Framework exceptions carry their code
-     * explicitly. The bootstrap and class-loader boundaries must keep their exact JDK exception
-     * types, so there we recognise only a complete diagnostic, not a code mentioned in prose.
+     * Looks through wrappers for the innermost specific code, then the innermost generic area code
+     * ({@code x000}), then {@code ULTI-6001} if neither is found. Framework exceptions carry their
+     * code explicitly. A complete rendered diagnostic is also recognised on exact
+     * {@link IllegalStateException} and {@link ClassNotFoundException} instances, not their subclasses.
      */
     public static Optional<Diagnostic> findIn(@Nullable Throwable failure) {
         Diagnostic selected = null;
@@ -221,22 +222,23 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         Throwable current = failure;
         // Bound traversal even for throwables with cyclic or synthetic cause chains.
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
+            Diagnostic candidate = null;
             if (current instanceof UltiToolsException coded) {
-                ErrorCode error = coded.getErrorCode();
+                ErrorCode error = errorCodeOf(coded);
                 if (error != null && (selected == null || error != ErrorCode.PLUGIN_LOAD_FAILED)) {
                     String description = describe(coded);
                     if (callback == null && coded instanceof ContainerException
                             && description.startsWith(POST_CONSTRUCT_FAILURE)) {
                         callback = description;
                     }
-                    selected = new Diagnostic(error, description);
+                    candidate = new Diagnostic(error, description);
                 }
             } else if (current.getClass() == IllegalStateException.class
                     || current.getClass() == ClassNotFoundException.class) {
-                Diagnostic rendered = readRendered(messageOf(current));
-                if (rendered != null && (selected == null || rendered.code() != ErrorCode.PLUGIN_LOAD_FAILED)) {
-                    selected = rendered;
-                }
+                candidate = readRendered(messageOf(current));
+            }
+            if (candidate != null && shouldSelect(selected, candidate.code())) {
+                selected = candidate;
             }
         }
         // A deeper typed cause can supply the code and detail without hiding the callback location.
@@ -244,6 +246,21 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
             selected = new Diagnostic(selected.code(), callback + ": " + selected.whatHappened());
         }
         return Optional.ofNullable(selected);
+    }
+
+    private static boolean shouldSelect(@Nullable Diagnostic selected, ErrorCode candidate) {
+        if (selected == null) {
+            return true;
+        }
+        if (candidate == ErrorCode.PLUGIN_LOAD_FAILED) {
+            return false;
+        }
+        return !isAreaFallback(candidate) || selected.code() == ErrorCode.PLUGIN_LOAD_FAILED
+                || isAreaFallback(selected.code());
+    }
+
+    private static boolean isAreaFallback(ErrorCode code) {
+        return code.getCode() % 1000 == 0;
     }
 
     /** Recognizes only a complete diagnostic, not a code or a guidance label mentioned in prose. */
@@ -277,6 +294,16 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         } catch (VirtualMachineError fatal) {
             throw fatal;
         } catch (Throwable unavailable) { // NOPMD - a module exception's accessor can itself fail
+            return null;
+        }
+    }
+
+    private static @Nullable ErrorCode errorCodeOf(UltiToolsException failure) {
+        try {
+            return failure.getErrorCode();
+        } catch (VirtualMachineError fatal) {
+            throw fatal;
+        } catch (Throwable unavailable) { // NOPMD - an override must not replace the original failure
             return null;
         }
     }

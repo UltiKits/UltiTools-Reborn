@@ -132,15 +132,21 @@ class CommandCompilationIsolationTest {
         var cause = new CommandCompilationException("hand-written tree detail");
         com.ultikits.ultitools.command.BrigadierCommand tree = () -> { throw cause; };
         var context = new SimpleContainer();
+        context.registerSingleton("earlier", new Earlier());
         context.registerSingleton("tree", tree);
+        Module owner = module("fixture", context);
         try {
+            commands.register(owner, Earlier.class);
+            assertThat(commands.getPluginByLabel("earlier")).isSameAs(owner);
             var failure = org.junit.jupiter.api.Assertions.assertThrows(
                     com.ultikits.ultitools.exceptions.PluginModuleException.class,
-                    () -> commands.registerAll(module("fixture", context)));
+                    () -> commands.registerAll(owner));
             assertThat(failure.getCause()).isSameAs(cause);
             assertThat(failure.getErrorCode().getCode()).isEqualTo(4022);
-            assertSingleLineDiagnostic(failure.getMessage(), failure.getErrorCode(), "Cannot register command for fixture",
+            assertSingleLineDiagnostic(failure.getMessage(), failure.getErrorCode(),
+                    "Cannot register command for fixture; every command of fixture was unregistered:",
                     "executor " + tree.getClass().getName() + ": hand-written tree detail");
+            assertThat(commands.getPluginByLabel("earlier")).isNull();
         } finally {
             commands.close();
         }

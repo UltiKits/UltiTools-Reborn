@@ -45,14 +45,23 @@ public final class DataScope {
             return new DirectoryScan(root, scanPackages, entity -> "In a class directory, automatic discovery covers only "
                     + "these scan packages and their subpackages: " + String.join(", ", scanPackages)
                     + ". A module JAR is scanned in full. Add the class to @UltiToolsModule(additionalEntities = {"
-                    + entity.getSimpleName() + ".class}), keeping existing entries, "
+                    + sourceName(entity) + ".class}), keeping existing entries, "
                     + "or move the entity under one of the listed scan packages.");
         }
 
         static DirectoryScan forExternal(Path root, String pkg) {
             return new DirectoryScan(root, List.of(pkg), entity -> "In a class directory, automatic discovery covers only "
                     + pkg + " and its subpackages; this entity is outside that package. Use UltiToolsAPI.connect(plugin, "
-                    + entity.getSimpleName() + ".class) or move the entity under " + pkg + ".");
+                    + sourceName(entity) + ".class) or move the entity under " + pkg + ".");
+        }
+
+        private static String sourceName(Class<?> entity) {
+            String canonical = entity.getCanonicalName();
+            if (canonical == null) {
+                return entity.getSimpleName();
+            }
+            String pkg = entity.getPackageName();
+            return pkg.isEmpty() ? canonical : canonical.substring(pkg.length() + 1);
         }
 
         boolean excludesTable(Class<?> entity) {

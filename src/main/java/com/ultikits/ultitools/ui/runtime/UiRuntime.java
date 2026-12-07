@@ -298,7 +298,10 @@ public final class UiRuntime implements AutoCloseable {
         record.setThrown(failure);
         log(record);
     }
-    void log(LogRecord record) { logger.log(record); }
+    void log(LogRecord record) {
+        record.setLoggerName(logger.getName());
+        logger.log(record);
+    }
     static void rethrowFatal(Throwable failure) {
         if (failure instanceof VirtualMachineError fatal) { throw fatal; }
     }
