@@ -581,11 +581,18 @@ public final class CloudPlayerLinks {
     /**
      * Receives completions and expiries of this server's links.
      *
-     * <p>Methods run on a framework worker thread, never on the primary thread. The framework calls
-     * {@link #onCompleted} for every completion whose result it has not recorded yet, including ones
-     * redelivered after a restart; the result must be persisted by the framework before the gateway
-     * is told, so a module never needs its own persistence. Answering with a future that never
-     * completes, or that fails, sends no result, and the gateway asks again later.</p>
+     * <p>Methods run on a framework worker thread, never on the primary thread. As of 7.4.0, the
+     * worker selects the currently registered handler just before invoking it. This applies to both
+     * module and external plugin handlers. A handler registered after an event arrives can receive it
+     * if registered before delivery. Removing a handler while the event is still queued prevents the
+     * call, but does not cancel work already started.</p>
+     *
+     * <p>If there is no handler at delivery, a completion gets the no-handler result
+     * ({@code auth_plugin_unavailable} when provisioning is requested, {@code not_requested}
+     * otherwise); an expiry is dropped with a warning and no reply. A completion with an existing
+     * recorded result is answered from that record instead of calling the handler. The framework
+     * persists new results before replying to the gateway. A future that never completes or fails
+     * sends no result, and the gateway asks again later.</p>
      *
      * @since 6.3.1
      */

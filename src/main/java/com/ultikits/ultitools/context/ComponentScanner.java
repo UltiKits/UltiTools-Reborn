@@ -576,12 +576,11 @@ public class ComponentScanner {
      * The bean name is derived from {@code @Bean}'s {@code name()}/{@code value()} (D-06) via
      * {@link #resolveBeanNames(Method)}, falling back to the method's own name exactly as before
      * this attribute took effect. The <b>first</b> resolved name is registered through
-     * {@link SimpleContainer#registerSingleton(String, Object)}, which fully assembles the
-     * instance (D-14); any remaining names are bound as aliases to that <em>same, already
-     * assembled</em> reference via the package-visible
-     * {@link SimpleContainer#addSingleton(String, Object)} -- deliberately not a second
-     * {@code registerSingleton} call per name, which after D-14 would re-run autowiring and
-     * {@code @PostConstruct} once per alias on what should be one bean.
+     * {@link SimpleContainer#registerSingleton(String, Object)}, which assembles a new instance
+     * (D-14) or only binds the name if the returned instance is already managed. Any remaining
+     * names are bound via {@link SimpleContainer#addSingleton(String, Object)} to the reference
+     * stored under the first name, which may differ from the factory's return value after bean
+     * post-processing.
      */
     private void processBeanMethod(Object configInstance, Method method) {
         try {
