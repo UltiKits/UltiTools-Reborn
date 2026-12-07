@@ -73,6 +73,11 @@ public @interface CmdParam {
      * according to the usual rules. When the node has a continuation, the client sees a word and
      * can still offer later completions after a word it can parse. Special characters may be marked
      * red in that case, but the vanilla client can still submit the command.
+     * <p>
+     * The server reader separates tokens at {@link Character#isWhitespace(char)}. A no-break space
+     * ({@code U+00A0}) can therefore stay inside a player's raw token. Paper's console dispatch
+     * ({@code normalizeSpace}) and the panel's remote-command normalizer ({@code canonicalCommandLine})
+     * can turn it into a regular separator before parsing, splitting the same input into two tokens.
      *
      * @return whether to read this token verbatim
      * @since 7.4.0

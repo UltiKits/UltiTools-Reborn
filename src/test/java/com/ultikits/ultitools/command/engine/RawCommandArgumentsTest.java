@@ -163,24 +163,34 @@ class RawCommandArgumentsTest {
     @CmdExecutor(alias = "test", permission = "")
     static class ConflictingStrings extends TestExecutor {
         @CmdMapping(format = "<value> first")
-        public void first(@CmdParam(value = "value", raw = true) String value) {}
+        public void first(@CmdParam(value = "value", raw = true) String value) {
+            // The conflicting mappings must fail before either handler runs.
+        }
 
         @CmdMapping(format = "<value> second")
-        public void second(@CmdParam("value") String value) {}
+        public void second(@CmdParam("value") String value) {
+            // The conflicting mappings must fail before either handler runs.
+        }
     }
 
     @CmdExecutor(alias = "test", permission = "")
     static class ConflictingCustomValues extends TestExecutor {
         @CmdMapping(format = "<value> first")
-        public void first(@CmdParam(value = "value", raw = true) CustomValue value) {}
+        public void first(@CmdParam(value = "value", raw = true) CustomValue value) {
+            // The conflicting mappings must fail before either handler runs.
+        }
 
         @CmdMapping(format = "<value> second")
-        public void second(@CmdParam("value") CustomValue value) {}
+        public void second(@CmdParam("value") CustomValue value) {
+            // The conflicting mappings must fail before either handler runs.
+        }
     }
 
     abstract static class TestExecutor extends BaseCommandExecutor {
         TestExecutor() { super(ValidatorChain.builder().build()); }
 
-        @Override protected void handleHelp(CommandSender sender) {}
+        @Override protected void handleHelp(CommandSender sender) {
+            // This fixture has no custom help output.
+        }
     }
 }

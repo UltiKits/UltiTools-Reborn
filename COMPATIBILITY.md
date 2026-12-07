@@ -1045,6 +1045,8 @@ _暂无条目。_
   中文补充：自 7.4.0 起，模块和外部插件的命令均可用 `@CmdParam(value = "name", raw = true)` 原样接收单个 `String` 或由已注册 `TypeParser` 解析的参数。保留引号和反斜杠，遇空白停止；默认和贪婪参数的规则不变。
 - A raw parameter without a continuation is advertised as greedy only to avoid red highlighting; extra tokens are still rejected. With a continuation, the client sees a word and can offer further completions after a word it can parse. The vanilla client still submits inputs that it marks red.
   中文补充：无后续节点的原样参数仅在客户端按贪婪参数显示以避免标红，多余词元仍会被服务端拒绝。有后续节点时客户端按单词显示，并能在可解析的单词后补全；原版客户端仍会发送标红的输入。
+- Known limitation: A no-break space (`U+00A0`) can stay inside a single raw token sent by a player. Paper's console dispatch (`normalizeSpace`) and the panel's remote-command normalizer (`canonicalCommandLine`) turn it into a regular separator before parsing, so the same text can split into two tokens.
+  中文补充：已知限制：玩家发送的原样词元可保留其中的不换行空格（`U+00A0`）。Paper 控制台分派（`normalizeSpace`）和面板远程命令（`canonicalCommandLine`）会在解析前将它换成普通分隔符，同一段输入可能被拆成两个词元。
 - As of 7.4.0, when matching a permission-restricted branch for a reply, the framework reads custom argument tokens without calling the registered `TypeParser`. That reply does not establish that the parser would accept the value. Since 7.3.0, senders who can use the root may confirm a guessed subcommand exists and learn its permission; do not rely on mapping permissions to keep branch names secret.
   中文补充：自 7.4.0 起，缺权限诊断匹配受限分支时只读取自定义参数的词元，不调用已注册的 `TypeParser`；诊断回复不代表解析器会接受该值。自 7.3.0 起，能使用根命令的发送者可从回复确认猜测的子命令是否存在，并得知所需权限；不要依赖映射权限隐藏分支名称。
 
