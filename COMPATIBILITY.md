@@ -1065,9 +1065,18 @@ _暂无条目。_
 
 ### Container re-registration
 
-_No entries yet._
+- Registering an instance already managed by the same container, including returning it from an
+  `@Bean` method, now binds another name without rerunning bean post-processors, field injection,
+  or `@PostConstruct`. Code that relied on re-registration to repeat initialization should call
+  its own initialization logic explicitly. An alias no longer replaces an existing by-type
+  binding: if A and then B are registered for the same class, aliasing A still leaves B bound by
+  type. Use `registerType` to replace that binding explicitly. `@PreDestroy` still runs once per
+  managed singleton instance.
 
-_暂无条目。_
+- 在同一容器中再次注册已托管的实例（包括 `@Bean` 方法返回该实例）现在只绑定另一个名称，不再运行
+  Bean 后处理器、字段注入或 `@PostConstruct`。依赖重复注册来再次初始化的代码应显式调用自己的初始化逻辑。
+  别名也不再覆盖已有的按类型绑定：先注册 A，再注册同类的 B，随后为 A 加别名，按该类查找仍得到 B。
+  需要替换类型绑定时，请显式调用 `registerType`。`@PreDestroy` 仍按托管单例实例执行一次。
 
 ### Documentation-only notes
 
