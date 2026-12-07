@@ -36,6 +36,7 @@ class TeleportTitleMessagesTest {
         when(player.locale()).thenReturn(Locale.forLanguageTag(code));
         var location = new Location(server.addSimpleWorld("titles"), 0, 64, 0);
         when(player.getLocation()).thenReturn(location);
+        when(player.teleport(location)).thenReturn(true);
         try (var support = new CommandMessageTestSupport(code.equals("en") ? "zh" : "en");
              var scope = FrameworkMessages.overrideForTests(support.messages(), Locale.ENGLISH)) {
             InMemeryTeleportService.setTeleportingStatus(player.getUniqueId(), true);

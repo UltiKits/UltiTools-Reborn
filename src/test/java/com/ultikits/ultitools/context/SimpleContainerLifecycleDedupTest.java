@@ -3,7 +3,9 @@ package com.ultikits.ultitools.context;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,6 +21,28 @@ import com.ultikits.ultitools.annotations.PreDestroy;
 
 @DisplayName("SimpleContainer lifecycle callback de-duplication")
 class SimpleContainerLifecycleDedupTest {
+
+    @Test
+    void destroysSingletonsInReverseCreationOrderWithoutMovingAliasedInstances() {
+        List<String> destroyed = new ArrayList<>();
+        SimpleContainer container = new SimpleContainer();
+        DestroyRecorder first = new DestroyRecorder("first", destroyed);
+        container.registerSingleton("a", first);
+        container.registerSupplier("b", () -> new DestroyRecorder("second", destroyed));
+        container.getBean("b");
+        container.registerSingleton("c", first);
+
+        container.close();
+
+        assertEquals(List.of("second", "first"), destroyed);
+    }
+
+    private record DestroyRecorder(String name, List<String> destroyed) {
+        @PreDestroy
+        void destroy() {
+            destroyed.add(name);
+        }
+    }
 
     public static class BaseBean {
         public static int initCount;
