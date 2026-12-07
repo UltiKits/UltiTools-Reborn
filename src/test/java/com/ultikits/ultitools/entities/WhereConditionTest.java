@@ -35,6 +35,42 @@ class WhereConditionTest {
     }
 
     @Test
+    void testStaticFactoriesMatchBuilder() {
+        // Every factory must carry all three parts of the condition, not just the comparison:
+        // a factory that silently dropped column or value would still pass a comparison-only
+        // assertion while building a condition that queries the wrong column.
+        WhereCondition eq = WhereCondition.eq("name", "test");
+        assertEquals("name", eq.getColumn());
+        assertEquals("test", eq.getValue());
+        assertEquals(Comparison.EQUAL, eq.getComparison());
+
+        WhereCondition gt = WhereCondition.gt("age", 18);
+        assertEquals("age", gt.getColumn());
+        assertEquals(18, gt.getValue());
+        assertEquals(Comparison.GREATER, gt.getComparison());
+
+        WhereCondition lt = WhereCondition.lt("age", 18);
+        assertEquals("age", lt.getColumn());
+        assertEquals(18, lt.getValue());
+        assertEquals(Comparison.LESS, lt.getComparison());
+
+        WhereCondition contains = WhereCondition.contains("name", "es");
+        assertEquals("name", contains.getColumn());
+        assertEquals("es", contains.getValue());
+        assertEquals(Comparison.INCLUDE, contains.getComparison());
+
+        WhereCondition startsWith = WhereCondition.startsWith("name", "te");
+        assertEquals("name", startsWith.getColumn());
+        assertEquals("te", startsWith.getValue());
+        assertEquals(Comparison.STARTSWITH, startsWith.getComparison());
+
+        WhereCondition endsWith = WhereCondition.endsWith("name", "st");
+        assertEquals("name", endsWith.getColumn());
+        assertEquals("st", endsWith.getValue());
+        assertEquals(Comparison.ENDSWITH, endsWith.getComparison());
+    }
+
+    @Test
     void testSetters() {
         WhereCondition condition = WhereCondition.builder().build();
         condition.setColumn("age");
