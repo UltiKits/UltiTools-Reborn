@@ -18,6 +18,7 @@ import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.text.internal.ModuleTexts;
+import com.ultikits.ultitools.utils.KotlinDetector;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -192,7 +193,9 @@ final class ModuleHost implements PluginHost {
         }
         Class<?> type = entry.value();
         try {
-            context.getBeanFactory().registerSingleton(type.getSimpleName(), type.getDeclaredConstructor().newInstance());
+            Object objectInstance = KotlinDetector.objectInstance(type);
+            context.getBeanFactory().registerSingleton(type.getSimpleName(),
+                    objectInstance != null ? objectInstance : type.getDeclaredConstructor().newInstance());
         } catch (Exception failure) {
             Bukkit.getLogger().log(Level.WARNING, Diagnostic.fromFailure(ErrorCode.BEAN_CONTEXT_ENTRY_CREATION_FAILED,
                     "Module '" + name() + "' could not create @ContextEntry " + type.getName(), failure).render());

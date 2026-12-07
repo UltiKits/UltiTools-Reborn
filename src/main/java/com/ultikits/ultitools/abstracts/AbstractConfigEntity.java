@@ -62,6 +62,7 @@ import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.ConfigChangeListener;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.utils.KotlinDetector;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import lombok.AccessLevel;
@@ -3114,6 +3115,12 @@ public abstract class AbstractConfigEntity {
      * @throws ConfigurationException if neither constructor resolves
      */
     private AbstractConfigEntity constructSibling() {
+        Object objectInstance = KotlinDetector.objectInstance(this.getClass());
+        if (objectInstance instanceof AbstractConfigEntity) {
+            // A Kotlin `object` config entity is its own only instance; constructing a sibling
+            // would need the private constructor and would duplicate its state.
+            return (AbstractConfigEntity) objectInstance;
+        }
         try {
             try {
                 return this.getClass().getDeclaredConstructor(String.class).newInstance(configFilePath);

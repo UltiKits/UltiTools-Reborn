@@ -34,6 +34,7 @@ import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
+import com.ultikits.ultitools.utils.KotlinDetector;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -537,7 +538,10 @@ public class ComponentScanner {
             String beanName = getBeanName(clazz);
             Object configInstance = container.getSingleton(beanName, false);
             if (!clazz.isInstance(configInstance)) {
-                configInstance = clazz.getDeclaredConstructor().newInstance();
+                Object objectInstance = KotlinDetector.objectInstance(clazz);
+                // A Kotlin `object` configuration already exists; its @Bean methods must run on
+                // that instance, and reflecting its private constructor would create a second one.
+                configInstance = objectInstance != null ? objectInstance : clazz.getDeclaredConstructor().newInstance();
                 container.registerSingleton(beanName, configInstance);
                 Object registered = container.getSingleton(beanName, false);
                 if (registered != null && registered != configInstance) {

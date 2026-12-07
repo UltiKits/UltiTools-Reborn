@@ -1374,6 +1374,17 @@ public class SimpleContainer {
         if (aopProxyResolver != null) {
             beanClass = aopProxyResolver.resolve(beanClass);
         }
+
+        // A Kotlin `object` is a singleton with a private constructor. Its published INSTANCE is
+        // the object the author's own code sees, so the container must return that instance
+        // instead of reflecting a second copy into existence. This runs after AOP resolution: an
+        // object carrying an AOP annotation is a final class and is refused there with the
+        // Kotlin-specific remedy.
+        Object objectInstance = KotlinDetector.objectInstance(beanClass);
+        if (objectInstance != null) {
+            return objectInstance;
+        }
+
         Object[] constructorArgs = definition.getConstructorArgValues();
         if (constructorArgs != null && constructorArgs.length > 0) {
             Constructor<?> constructor = findMatchingConstructor(beanClass, constructorArgs);

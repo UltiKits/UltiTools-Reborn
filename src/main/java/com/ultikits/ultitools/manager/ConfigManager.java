@@ -15,6 +15,7 @@ import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.utils.DependencyUtils;
+import com.ultikits.ultitools.utils.KotlinDetector;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -530,6 +531,12 @@ public class ConfigManager {
 
     private static AbstractConfigEntity instantiateScannedConfig(Class<?> configClass, String path)
             throws InstantiationException, InvocationTargetException, IllegalAccessException, NoSuchMethodException {
+        Object objectInstance = KotlinDetector.objectInstance(configClass);
+        if (objectInstance instanceof AbstractConfigEntity) {
+            // A Kotlin `object` config entity is already constructed; binding happens on its
+            // INSTANCE, exactly as it would on a separately constructed entity.
+            return (AbstractConfigEntity) objectInstance;
+        }
         try {
             return (AbstractConfigEntity) configClass.getDeclaredConstructor(String.class).newInstance(path);
         } catch (NoSuchMethodException missingPathConstructor) {

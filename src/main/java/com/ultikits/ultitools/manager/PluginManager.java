@@ -113,6 +113,7 @@ import com.ultikits.ultitools.manager.PluginDependencyResolver.CircularDependenc
 import com.ultikits.ultitools.manager.PluginDependencyResolver.MissingDependencyException;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
+import com.ultikits.ultitools.utils.KotlinDetector;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -3012,8 +3013,15 @@ public class PluginManager {
         Set<UltiToolsPlugin> before = configs == null ? Collections.emptySet() : configs.registeredOwners(pluginClass);
         UltiToolsPlugin plugin;
         try {
-            Constructor<? extends UltiToolsPlugin> constructor = pluginClass.getDeclaredConstructor();
-            plugin = constructor.newInstance();
+            Object objectInstance = KotlinDetector.objectInstance(pluginClass);
+            if (objectInstance instanceof UltiToolsPlugin) {
+                // A Kotlin `object` main class: the declaration's own instance is the module, and
+                // its private constructor must not be reflected a second time.
+                plugin = (UltiToolsPlugin) objectInstance;
+            } else {
+                Constructor<? extends UltiToolsPlugin> constructor = pluginClass.getDeclaredConstructor();
+                plugin = constructor.newInstance();
+            }
         } catch (Exception | Error failure) {
             if (configs != null) {
                 for (UltiToolsPlugin candidate : configs.registeredOwners(pluginClass)) {
