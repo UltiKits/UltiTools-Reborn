@@ -34,12 +34,16 @@ class TextEngineReadOnlyDataFolderTest {
         logger.setUseParentHandlers(false);
         logger.addHandler(new Handler() {
             @Override public void publish(LogRecord record) {
-                if (record.getLevel() == Level.WARNING) {
+                if (Level.WARNING.equals(record.getLevel())) {
                     warnings.add(record);
                 }
             }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() {
+                // Records are captured immediately, so there is no buffer to flush.
+            }
+            @Override public void close() {
+                // This in-memory handler owns no resources to close.
+            }
         });
         var resolver = new ConfiguredLocaleResolver(() -> "en", () -> "en", logger);
 

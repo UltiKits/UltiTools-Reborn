@@ -290,6 +290,8 @@ class UltiCloudDocSnippetsTest {
         assertPageShows(PANEL_ZH, "module-responders");
     }
 
+    // These examples compile but are not invoked; keep the private visibility shown in the docs.
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     abstract static class ExternalPlugin extends JavaPlugin {
         // docs-snippet:external-plugin-responders:begin
         private void registerPanelResponders() {
