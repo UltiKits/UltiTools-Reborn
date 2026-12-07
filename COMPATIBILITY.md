@@ -1025,6 +1025,56 @@ publish a catalogue cannot replace an external catalogue either.
 拒绝连接时不写消息参考副本；断开连接不删除消息文件。
 消息命名空间已被框架、模块或另一个外部目录占用时，连接被拒绝；外部目录先发布时，后加载的标准模块也不能占用它。
 
+## 7.4
+
+### Chest UI: repeated clicks
+
+_No entries yet._
+
+_暂无条目。_
+
+### Chest UI: storage container gestures
+
+_No entries yet._
+
+_暂无条目。_
+
+### Commands: verbatim arguments and permission diagnosis
+
+_No entries yet._
+
+_暂无条目。_
+
+### Commands: Error handling and failure reports
+
+_No entries yet._
+
+_暂无条目。_
+
+### Error reports, notifications and message references
+
+_No entries yet._
+
+_暂无条目。_
+
+### Player-link event handlers
+
+_No entries yet._
+
+_暂无条目。_
+
+### Container re-registration
+
+_No entries yet._
+
+_暂无条目。_
+
+### Documentation-only notes
+
+_No entries yet._
+
+_暂无条目。_
+
 ## 7.3
 
 ### Scheduling
