@@ -126,6 +126,60 @@ class PlayerLinkEndToEndTest {
     }
 
     @Test
+    void heldExpiryDoesNotCallReleasedModuleHandler() {
+        var released = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        links.setHandler(plugin, released);
+        var future = createLink();
+        String createId = Frames.last(recording, "player.link.create").get("id").getAsString();
+        var expiry = Frames.fixture("fixtures/agent/player.link.expired/valid/expired.json", createId);
+
+        dispatch(expiry, recording);
+        assertThat(future).isNotDone();
+        assertThat(released.calls()).isEmpty();
+        assertThat(ledger.idsAtPersist).hasSize(1);
+        assertThat(ledger.idsAtPersist.getFirst()).containsExactly(expiry.get("id").getAsString());
+
+        links.removeHandler(plugin);
+        dispatch(Frames.fixture("fixtures/agent/player.link.created/valid/url.json", createId), recording);
+
+        assertThat(future).isCompleted();
+        assertThat(future.join().linkId()).isEqualTo(createId);
+        assertThat(released.calls()).isEmpty();
+    }
+
+    @Test
+    void heldExpiryReachesReplacementExternalHandler() {
+        var released = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        var replacement = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        links.setHandler(plugin, released);
+        var future = createLink();
+        String createId = Frames.last(recording, "player.link.create").get("id").getAsString();
+        var expiry = Frames.fixture("fixtures/agent/player.link.expired/valid/expired.json", createId);
+
+        dispatch(expiry, recording);
+        assertThat(future).isNotDone();
+        assertThat(released.calls()).isEmpty();
+
+        links.removeHandler(plugin);
+        JavaPlugin external = Mockito.mock(JavaPlugin.class);
+        try (var api = Mockito.mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(external)).thenReturn(true);
+            links.setHandler(external, replacement);
+        }
+        dispatch(Frames.fixture("fixtures/agent/player.link.created/valid/url.json", createId), recording);
+
+        assertThat(future).isCompleted();
+        assertThat(future.join().linkId()).isEqualTo(createId);
+        assertThat(replacement.calls()).containsExactly("expired");
+        assertThat(replacement.expiry().get().linkId()).isEqualTo(createId);
+        assertThat(replacement.expiry().get().reason()).isEqualTo(ExpiryReason.EXPIRED);
+        assertThat(released.calls()).isEmpty();
+
+        dispatch(expiry, recording);
+        assertThat(replacement.calls()).containsExactly("expired");
+    }
+
+    @Test
     @DisplayName("a completion reaches the owner's handler and its result is persisted before it is sent")
     void completionReachesTheHandlerAndIsRecorded() throws Exception {
         CompletableFuture<LinkCreation> future = createLink();

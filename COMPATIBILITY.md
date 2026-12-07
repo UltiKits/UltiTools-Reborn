@@ -1123,6 +1123,12 @@ At restart, queued uninstall matches a JAR by byte size and SHA-256, not modific
 
 重启时按 JAR 的字节大小和 SHA-256 匹配待卸载记录，不按修改时间判断。字节相同的副本仍会被删除；内容不同则保留，无法读取时保留卸载记录供下次重试。要保留模块，请在重启前执行 `/upm revoke <模块>`，或用 `/upm install <标识字符串> <版本>` 指定目录中与服务器兼容的当前运行版本。
 
+### Player-link expiry
+
+Held player-link expiry notices use the handler registered at delivery time, not the handler of a module that unloaded or an external plugin that disconnected while the notice was held. If no handler is registered at delivery, the notice is dropped.
+
+暂存的玩家绑定过期通知使用投递时登记的处理器，不再通知暂存期间已卸载的模块或已断开的外部插件。投递时没有处理器则丢弃该通知。
+
 ## 7.2
 
 ### Demo module
