@@ -93,7 +93,7 @@ public final class ItemSpec {
         return amount;
     }
 
-    /** Returns text for ITEM_NAME (the non-italic default name), or absent. */
+    /** Returns the deferred item name, or absent; see {@link Builder#name(Text)} for rendering. */
     public @Nullable Text name() {
         return name;
     }
@@ -208,13 +208,18 @@ public final class ItemSpec {
             return this;
         }
 
-        /** Sets the deferred name, or clears it with null. */
+        /**
+         * Sets the deferred name, or clears it with null. Normally rendered as {@code ITEM_NAME}; for a
+         * {@code PLAYER_HEAD} with a {@code PROFILE} it is rendered as {@code CUSTOM_NAME} with italic disabled
+         * so it takes precedence over the profile name. If given to a player, that head behaves like a
+         * custom-named item. Explicit {@code CUSTOM_NAME} data patches still take precedence.
+         */
         public Builder name(@Nullable Text name) {
             this.name = name;
             return this;
         }
 
-        /** Sets a translated name with uniquely named arguments. */
+        /** Sets a translated name with uniquely named arguments; see {@link #name(Text)} for rendering. */
         public Builder name(MessageKey key, Arg... args) {
             Objects.requireNonNull(key, "key");
             Objects.requireNonNull(args, "args");

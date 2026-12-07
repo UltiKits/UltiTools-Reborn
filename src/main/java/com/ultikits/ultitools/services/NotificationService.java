@@ -16,7 +16,7 @@ import net.kyori.adventure.title.Title;
 /**
  * Sends short-lived notifications to one player: chat, title, action bar and a
  * self-expiring boss bar. Text is rendered in the player's resolved locale.
- * Methods may be called from any thread.
+ * Methods may be called from any thread. No notification is delivered to an offline player.
  *
  * <p>Required arguments reject {@code null} with a {@link NullPointerException}
  * naming the parameter; an optional sound may be {@code null}.
@@ -107,7 +107,7 @@ public interface NotificationService extends BaseService {
     /**
      * Shows a boss bar that empties over {@code duration} and then disappears. A player has at most
      * one such bar: a new call replaces its text, colour and overlay and restarts the countdown.
-     * The bar also disappears when the player leaves.
+     * The bar appears on the player's next tick and disappears when the player leaves.
      *
      * @param player recipient
      * @param message deferred text
@@ -116,6 +116,7 @@ public interface NotificationService extends BaseService {
      * @param overlay bar overlay
      * @param sound optional sound
      * @throws IllegalArgumentException if {@code duration} is zero or negative
+     * @throws java.util.concurrent.RejectedExecutionException if the framework scheduler has shut down
      */
     void sendBossBarNotification(Player player, Text message, Duration duration,
             BossBar.Color color, BossBar.Overlay overlay, @Nullable Sound sound);

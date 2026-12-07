@@ -55,7 +55,8 @@ public abstract class DeclarativeGui {
      * Synchronously builds the first complete frame, then shows it. Later frames update the same session.
      * Calling this while the page is open returns that session; after its result arrives the page may reopen.
      * @return the grid session
-     * @throws IllegalStateException if not on the viewer's owning thread, or called re-entrantly during opening
+     * @throws IllegalStateException if not on the viewer's owning thread, called re-entrantly during opening,
+     *         or called after the previous session chose a close outcome but before its result arrives
      */
     public final GridSession open() {
         if (!renderer.getScheduler().isOnMainThread()) {
@@ -64,6 +65,9 @@ public abstract class DeclarativeGui {
         if (initialized) {
             if (session == null) {
                 throw new IllegalStateException("The declarative screen is already opening");
+            }
+            if (!session.isOpen()) {
+                throw new IllegalStateException("Wait for the previous declarative screen's result before reopening");
             }
             return session;
         }

@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
  * @param <T> value type
  * @param value the non-null answer
  * @param label the displayed label
- * @param tooltip optional explanatory text
+ * @param tooltip optional explanatory text for a {@link Choice} button; not shown in a form's {@link ChoiceInput}
  */
 public record ChoiceOption<T>(T value, Text label, @Nullable Text tooltip) {
     /** Rejects a null value or label. */

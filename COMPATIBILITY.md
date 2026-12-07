@@ -1051,9 +1051,36 @@ _暂无条目。_
 
 ### Chest UI and items
 
-_No entries yet._
+- `UiService.show(...)` ends with `DISCONNECTED` for either backend when the viewer is already
+  offline at the call or is offline when the scheduled first-open task runs. A rejected chest open
+  or title reopen (for example a cancelled open event) still ends with `INTERRUPTED`.
+- Calling `DeclarativeGui.open()` again after a close outcome is chosen but before the result
+  arrives throws `IllegalStateException`. Wait for the result before reopening the same page.
+- A `PLAYER_HEAD` with a `PROFILE` renders `ItemSpec.name` in `CUSTOM_NAME` with italic disabled,
+  so the supplied name takes precedence over the profile name. A rendered head given to a player
+  behaves like a custom-named item. Other items still use `ITEM_NAME`; explicit data patches win.
+- While a chest grid displays a storage binding, it cancels drops from bound slots and of the cursor
+  outside the window. Drops from the player's inventory slots remain vanilla. Template-only and
+  unbound grids still allow outside cursor drops.
+- Overflow drops that fail to spawn (for example a protection plugin cancels the event) appear in
+  `Delivery.undelivered()`, not `dropped()`. The same items reach the container's `UndeliveredHandler`
+  on a storage return.
+- A boss-bar lifetime rounds up to a whole number of 250 ms steps. The default bar now disappears
+  after 100 steps (500 ticks, or 25 seconds at 20 TPS), not 101. Notification methods may be called
+  from any thread; a boss-bar submission after scheduler shutdown throws `RejectedExecutionException`.
 
-_暂无条目。_
+- 调用 `UiService.show(...)` 时观看者已离线，或首次打开任务运行时观看者离线，两种后端均以
+  `DISCONNECTED` 结束。箱子打开或改标题重开被拒绝（例如打开事件被取消）仍返回 `INTERRUPTED`。
+- 上一个声明式页面会话已选定关闭结果但尚未交付时，再次调用 `DeclarativeGui.open()` 会抛出
+  `IllegalStateException`。请等待结果交付后再重新打开同一页面。
+- 带 `PROFILE` 的 `PLAYER_HEAD` 用关闭斜体的 `CUSTOM_NAME` 渲染 `ItemSpec.name`，指定名字优先于
+  档案名。发给玩家时按自定义命名物品处理。其他物品仍用 `ITEM_NAME`，显式数据组件补丁仍优先。
+- 箱子网格显示存储绑定时，取消从绑定格丢弃以及把光标物品丢到窗外；从玩家背包格丢弃仍走原版。
+  只有模板绑定或没有绑定的网格仍允许把光标物品丢到窗外。
+- 背包装不下的物品若未生成掉落实体（例如保护插件取消事件），计入 `Delivery.undelivered()` 而非
+  `dropped()`。归还存储物品时，同一批未送达物品会交给容器的 `UndeliveredHandler`。
+- Boss 栏时长向上取整到 250 毫秒的整数步。默认 100 步后消失（500 tick，在 20 TPS 下为 25 秒），
+  不再多一步。通知方法可从任意线程调用；调度器关闭后再提交 Boss 栏会抛出 `RejectedExecutionException`。
 
 ### Lifecycle and services
 
@@ -1718,8 +1745,9 @@ The result follows the existing viewer-context delivery path; the framework does
 inventory. Showing the next framework screen still ends the old session with `REPLACED`; explicit session
 close, owner unload and timeout retain `CLOSED_BY_CODE`, `OWNER_UNLOADED` and `TIMED_OUT` for both backends.
 Paper has no notification for other ways a Dialog can be displaced, such as another plugin showing its own
-Dialog, so those still rely on `TIMED_OUT`. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout
-instead of relying on the ten-minute default.
+Dialog, so those still rely on `TIMED_OUT`. Timeout dismisses the visible Dialog, including one shown by
+another plugin. Give long-lived Dialogs a suitable explicit `ShowOptions` timeout instead of relying on
+the ten-minute default. Button callbacks expire after 12 hours of wall-clock time; session timeouts count ticks.
 
 Before showing either backend, if the player's current menu is their own survival or creative backpack and
 its cursor or 2x2 crafting inputs are nonempty, the framework closes that menu through vanilla's cleanup:
@@ -1737,8 +1765,9 @@ and showing the key again. The framework does not merge independent container co
 Dialog（通知、确认、选择、表单）在玩家死亡、换世界或另一个物品栏打开时以 `INTERRUPTED` 结束，
 取消的死亡与打开事件不打断；结果沿原玩家上下文投递，不关闭外来新窗口。两后端的框架替换仍是
 `REPLACED`，显式关闭、模块卸载、超时仍分别为 `CLOSED_BY_CODE`、`OWNER_UNLOADED`、`TIMED_OUT`。
-其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；长时间挂着的 Dialog 应显式设置合理超时，
-不要只依赖默认十分钟。
+其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；超时会关闭当时可见的 Dialog，包括其他插件的 Dialog。
+长时间挂着的 Dialog 应显式设置合理超时，不要只依赖默认十分钟。按钮回调在现实时间 12 小时后过期，
+会话超时则按服务器 tick 计算。
 两后端显示前，若玩家当前只开着生存或创造背包且光标或 2×2 合成输入非空，先走原版关闭清理，
 把物品放回背包，满了掉在脚下，不带入新界面；空背包不额外关闭，外来容器沿用 Paper 的打开规则。
 已知限制：同一存储键的界面仍开着且有未保存改动时，不要为同一键再开一个；先结束旧界面并等待提交，
