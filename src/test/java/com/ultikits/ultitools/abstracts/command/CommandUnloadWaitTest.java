@@ -12,12 +12,14 @@ import static org.mockito.Mockito.when;
 import com.ultikits.ultitools.abstracts.command.validation.CommandValidator;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.RunAsync;
+import com.ultikits.ultitools.annotations.command.UsageLimit;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,6 +33,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -235,6 +238,26 @@ class CommandUnloadWaitTest {
     }
 
     @Test
+    void schedulerErrorReleasesThePerSenderLockBeforePropagating() {
+        var executor = new Fixture();
+        var player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        var error = new AssertionError("scheduler submission failed");
+        when(CommandRuntime.scheduler().async().run(any(Runnable.class)))
+                .thenThrow(error)
+                .thenAnswer(call -> {
+                    call.getArgument(0, Runnable.class).run();
+                    return mock(TaskHandle.class);
+                });
+
+        assertThatThrownBy(() -> CommandTestSupport.dispatch(executor, player, null, "probe", new String[] {"locked"}))
+                .isSameAs(error);
+        CommandTestSupport.dispatch(executor, player, null, "probe", new String[] {"locked"});
+
+        assertThat(executor.finished.getCount()).isZero();
+    }
+
+    @Test
     void completionBeforeSubmissionReturnsDoesNotLeaveAPhantomInvocation() {
         var executor = new Fixture();
         AtomicInteger completions = new AtomicInteger();
@@ -359,6 +382,10 @@ class CommandUnloadWaitTest {
         @RunAsync
         @CmdMapping(format = "fast")
         public void fast() { finished.countDown(); }
+        @RunAsync
+        @UsageLimit(UsageLimit.LimitType.SENDER)
+        @CmdMapping(format = "locked")
+        public void locked() { finished.countDown(); }
         @Override protected void handleHelp(CommandSender sender) { /* Not exercised. */ }
     }
 }

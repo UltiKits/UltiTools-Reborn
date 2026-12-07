@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -57,6 +58,8 @@ public class SimpleContainer {
     // === Three-level cache for circular dependency resolution ===
     // Level 1: Complete singleton objects (fully initialized)
     private final Map<String, Object> singletonObjects = new ConcurrentHashMap<>();
+    private final Map<Object, Long> singletonCreationOrder = new IdentityHashMap<>();
+    private long nextSingletonOrder;
     // Level 2: Early singleton objects (instantiated but not fully initialized - exposed for circular ref)
     private final Map<String, Object> earlySingletonObjects = new ConcurrentHashMap<>();
     // Level 3: Singleton factories (ObjectFactory for creating early refs)
@@ -199,9 +202,23 @@ public class SimpleContainer {
      * @param singletonObject fully initialized singleton
      */
     protected void addSingleton(String beanName, Object singletonObject) {
-        singletonObjects.put(beanName, singletonObject);
+        publishSingleton(beanName, singletonObject);
         singletonFactories.remove(beanName);
         earlySingletonObjects.remove(beanName);
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private void publishSingleton(String beanName, Object singletonObject) {
+        synchronized (singletonCreationOrder) {
+            Object previous = singletonObjects.put(beanName, singletonObject);
+            if (previous != null && previous != singletonObject
+                    && singletonObjects.values().stream().noneMatch(bean -> bean == previous)) {
+                singletonCreationOrder.remove(previous);
+            }
+            if (!singletonCreationOrder.containsKey(singletonObject)) {
+                singletonCreationOrder.put(singletonObject, nextSingletonOrder++);
+            }
+        }
     }
 
     /**
@@ -475,7 +492,7 @@ public class SimpleContainer {
             bean = supplier.get();
             BeanScope scope = beanScopes.getOrDefault(name, BeanScope.SINGLETON);
             if (scope == BeanScope.SINGLETON) {
-                singletonObjects.put(name, bean);
+                publishSingleton(name, bean);
             }
             return bean;
         }
@@ -805,7 +822,8 @@ public class SimpleContainer {
     /**
      * Close the container.
      * <p>
-     * {@code @PreDestroy} runs once per managed singleton <em>instance</em>, not once per name: an object
+     * {@code @PreDestroy} runs in reverse order of completed singleton creation, once per managed
+     * singleton <em>instance</em>, not once per name: an object
      * bound under several names (a {@code @Bean(name = {primary, alias})} product, or any other
      * {@link #addSingleton} alias) is released once (C50).
      * A nested close on the releasing thread returns immediately. Another caller waits up to ten
@@ -883,13 +901,21 @@ public class SimpleContainer {
     private void closeBeans() {
         LOGGER.fine("Closing container...");
         
-        // Invoke @PreDestroy methods once on each distinct singleton instance (C50)
-        for (Object bean : distinctManagedSingletonInstances()) {
+        List<Object> beans;
+        synchronized (singletonCreationOrder) {
+            beans = distinctManagedSingletonInstances();
+            beans.sort(Comparator.comparingLong(singletonCreationOrder::get));
+        }
+        for (Object bean : beans.reversed()) {
             invokePreDestroyMethods(bean);
         }
         
         // Clear three-level cache
-        singletonObjects.clear();
+        synchronized (singletonCreationOrder) {
+            singletonObjects.clear();
+            singletonCreationOrder.clear();
+            nextSingletonOrder = 0;
+        }
         earlySingletonObjects.clear();
         singletonFactories.clear();
         testStandIns.clear();

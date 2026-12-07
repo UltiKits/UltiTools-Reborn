@@ -946,82 +946,91 @@ public class UltiTools extends JavaPlugin {
         // #621: the very first step -- from here an inbound panel message, a completing handshake
         // and every scheduler hand-off from the WebSocket thread is dropped with one FINE line,
         // instead of scheduling a task the scheduler refuses for a disabled plugin.
-        PluginInitiationUtils.stopAcceptingPanelMessages();
+        runDisableStep("stop accepting panel messages", PluginInitiationUtils::stopAcceptingPanelMessages);
         // Core executors are constructed outside the root container. Drain them while every
         // framework service is still available; module/root drains reuse this remaining allowance.
-        CommandRuntime.beginShutdown();
-        getCommandManager().awaitCoreAsyncCommands();
+        runDisableStep("begin command shutdown", CommandRuntime::beginShutdown);
+        runDisableStep("wait for core async commands", () -> getCommandManager().awaitCoreAsyncCommands());
         // Phase 19 D19-032, the same shape of race: the start-up update check runs on an async task
         // that can still be looking things up now. Stopping it cancels the task if it has not
         // started; a running check makes no further lookup and logs nothing at INFO or above, and
         // what it throws once this plugin's JAR closes stays at FINE. Not waited for: an HTTP call
         // cannot be interrupted, and waiting could hold the shutdown for the 30-second read timeout.
         if (updateManager != null) {
-            updateManager.stop();
+            runDisableStep("stop the update check", updateManager::stop);
         }
         // Stop this enable's independent background scheduler before tearing down services.
         if (metrics != null) {
-            metrics.shutdown();
+            runDisableStep("shut down metrics", metrics::shutdown);
             metrics = null;
         }
         shutdownFrameworkServices();
 
-        PluginInitiationUtils.stopCredentialSchedulers();
-        stopWebsocket();
+        runDisableStep("stop credential schedulers", PluginInitiationUtils::stopCredentialSchedulers);
+        runDisableStep("stop the WebSocket", () -> stopWebsocket());
         if (pluginManager != null) {
-            pluginManager.close();
+            runDisableStep("close the plugin manager", pluginManager::close);
         }
         // Plan 22-21: after the modules unloaded (each releases its player-link handler); the field is kept, so a late
         // call still reaches a stopped API that answers NOT_CONNECTED.
         if (cloudFeatures != null) {
-            cloudFeatures.shutdown();
+            runDisableStep("shut down cloud features", cloudFeatures::shutdown);
         }
         if (dependenceManagers != null) {
-            dependenceManagers.closeContext();
+            runDisableStep("close the root container", dependenceManagers::closeContext);
         }
-        getCommandManager().close();
-        DataStoreManager.close();
+        runDisableStep("close the command manager", () -> getCommandManager().close());
+        runDisableStep("close data stores", DataStoreManager::close);
         if (configManager != null) {
             // Writes nothing: names, once, configuration changes still registered that were never saved (17-65).
-            configManager.reportUnsavedAtStop();
+            runDisableStep("report unsaved configuration", configManager::reportUnsavedAtStop);
         }
-        Bukkit.getServicesManager().unregisterAll(this);
+        runDisableStep("unregister Bukkit services", () -> Bukkit.getServicesManager().unregisterAll(this));
         if (ultiToolsClassLoader != null) {
-            try {
-                ultiToolsClassLoader.close();
-            } catch (IOException e) {
-                getLogger().log(Level.WARNING, "Failed to close module classloader", e);
-            }
+            runDisableStep("close the module classloader", ultiToolsClassLoader::close);
         }
         // Keep the current instance available to all teardown steps above.
         if (ultiTools == this) {
-            TabCompletionManager.reset();
-            LogStreamManager.reset();
+            runDisableStep("reset tab completion", TabCompletionManager::reset);
+            runDisableStep("reset log streaming", LogStreamManager::reset);
             ultiTools = null;
         }
     }
 
     /** Keeps the existing service shutdown order separate from the remaining module teardown. */
     private void shutdownFrameworkServices() {
-        EarlyLogCapture.release();
-        ConsoleMirror.uninstall();
+        runDisableStep("release early log capture", EarlyLogCapture::release);
+        runDisableStep("uninstall console mirroring", ConsoleMirror::uninstall);
         if (eventBus != null) {
-            eventBus.shutdown();
+            runDisableStep("shut down the event bus", eventBus::shutdown);
         }
         if (errorReportCollector != null) {
-            errorReportCollector.shutdown();
+            runDisableStep("shut down error reporting", errorReportCollector::shutdown);
         }
         if (logStreamManager != null) {
-            logStreamManager.shutdown();
+            runDisableStep("shut down log streaming", logStreamManager::shutdown);
         }
         // Detach this enable's FileHandler before another enable installs its replacement.
         if (remoteActionLog != null) {
-            remoteActionLog.shutdown();
+            runDisableStep("shut down the remote action log", remoteActionLog::shutdown);
         }
         // Stop the registry's timeout executor rather than leaking it across reloads.
         if (panelResponderRegistry != null) {
-            panelResponderRegistry.shutdown();
+            runDisableStep("shut down panel responders", panelResponderRegistry::shutdown);
         }
+    }
+
+    private void runDisableStep(String step, DisableStep action) {
+        try {
+            action.run();
+        } catch (IOException | RuntimeException | Error failure) {
+            getLogger().log(Level.WARNING, "Failed to " + step + " during shutdown", failure);
+        }
+    }
+
+    @FunctionalInterface
+    private interface DisableStep {
+        void run() throws IOException;
     }
 
     /**
