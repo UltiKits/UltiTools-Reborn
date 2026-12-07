@@ -2,7 +2,10 @@ package com.ultikits.ultitools.devdocs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -21,36 +24,37 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
+import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
 /**
- * The Java code blocks of the UltiCloud developer documentation (plan 22-27), compiled and run here.
+ * The Java code blocks of the UltiCloud developer documentation, compiled here.
  * <p>
  * Each block a documentation page shows lives in this class between a pair of
- * {@code docs-snippet:<name>:begin} / {@code :end} marker comments, as an inner class written exactly as a
- * module would write it, and a test runs it against the real public API. A page marks the block it shows
+ * {@code docs-snippet:<name>:begin} / {@code :end} marker comments. Tests run the module examples against
+ * the public API; the external plugin examples are compile-checked. A page marks the block it shows
  * with the HTML comment {@code <!-- UltiCloudDocSnippetsTest: <name> -->} on the line before the fence;
  * when the system property {@value #DEVDOC_ROOT_PROPERTY} names a checkout of the documentation
  * repository, the page tests assert that the block equals the snippet text (indentation removed), so the
- * page and the compiled code cannot drift apart. Without the property (the framework's own CI has no
- * documentation checkout) the page comparisons are skipped by assumption and only the compile-and-run
- * tests run.
+ * page and the compiled code cannot drift apart. The daily documentation workflow compares against
+ * the documentation {@code alpha} branch. Without the property, only the page comparisons are skipped.
  * <p>
  * Run with the comparison:
  * {@code mvn -B test -Dtest=UltiCloudDocSnippetsTest -Dultitools.devdoc.root=/path/to/UltiTools-Dev-Doc}.
  */
-@DisplayName("UltiCloud documentation snippets compile, run and match the pages (6.3.1)")
+@DisplayName("UltiCloud documentation snippets compile and match the pages")
 class UltiCloudDocSnippetsTest {
 
     /** The system property naming the documentation checkout's root directory. */
@@ -61,7 +65,7 @@ class UltiCloudDocSnippetsTest {
 
     private static final Path COMPATIBILITY = Paths.get("COMPATIBILITY.md");
     private static final Path LEDGER = Paths.get("compatibility/archive/6.x/deprecations.json");
-    private static final String COMPATIBILITY_HEADING = "## UltiCloud protocol 2.1.0 (as of 6.3.1)";
+    private static final String ULTI_CLOUD_631_FIXTURE = "/devdocs/ulticloud-6.3.1-removals.txt";
 
     private static final String PANEL_EN = "docs/src/guide/advanced/panel-integration.md";
     private static final String PANEL_ZH = "docs/src/zh/guide/advanced/panel-integration.md";
@@ -210,29 +214,31 @@ class UltiCloudDocSnippetsTest {
         assertPageShows(PLAYER_LINK_ZH, "player-link-handler");
     }
 
-    // docs-snippet:sensitive-commands:begin
-    public class SensitiveCommands {
-
-        /** Call from registerSelf() with UltiTools.getInstance().getSensitiveCommandRegistry(). */
-        public void register(SensitiveCommandRegistry registry) {
-            registry.register("login", "l", "register", "reg", "changepassword");
-        }
+    private static void registerSensitiveCommands() {
+        // docs-snippet:sensitive-commands:begin
+        // In registerSelf(): names and aliases, not full command lines.
+        UltiTools.getInstance().getSensitiveCommandRegistry().register("privateaction", "paction");
+        // docs-snippet:sensitive-commands:end
     }
-    // docs-snippet:sensitive-commands:end
 
     @Test
     @DisplayName("sensitive commands: the registered names are redacted on their way to UltiCloud")
     void sensitiveCommandsRun() {
         SensitiveCommandRegistry registry = new SensitiveCommandRegistry();
-        new SensitiveCommands().register(registry);
+        UltiTools framework = mock(UltiTools.class);
+        when(framework.getSensitiveCommandRegistry()).thenReturn(registry);
+        try (var singleton = mockStatic(UltiTools.class)) {
+            singleton.when(UltiTools::getInstance).thenReturn(framework);
+            registerSensitiveCommands();
+        }
 
-        assertThat(registry.registeredNames()).containsExactly("changepassword", "l", "login", "reg", "register");
-        assertThat(registry.redactCommandLine("/login hunter2")).isEqualTo("/login ***");
-        assertThat(registry.isSensitive("/UltiLogin:L hunter2")).isTrue();
-        assertThat(registry.redactText("Steve issued server command: /register pw pw"))
-                .isEqualTo("Steve issued server command: /register ***");
+        assertThat(registry.registeredNames()).containsExactly("paction", "privateaction");
+        assertThat(registry.redactCommandLine("/privateaction example-argument")).isEqualTo("/privateaction ***");
+        assertThat(registry.isSensitive("/Example:PACTION example-argument")).isTrue();
+        assertThat(registry.redactText("Steve issued server command: /paction first second"))
+                .isEqualTo("Steve issued server command: /paction ***");
         assertThat(registry.redactCommandLine("/msg Alex hi")).isEqualTo("/msg Alex hi");
-        assertThat(SensitiveCommandRegistry.commandName("/Essentials:SPAWN now")).isEqualTo("spawn");
+        assertThat(SensitiveCommandRegistry.commandName("/Example:SPAWN now")).isEqualTo("spawn");
     }
 
     @Test
@@ -242,55 +248,36 @@ class UltiCloudDocSnippetsTest {
         assertPageShows(PANEL_ZH, "sensitive-commands");
     }
 
-    // docs-snippet:module-responders:begin
-    public class MailResponders {
-
-        /** Call from registerSelf(); the framework releases the responders when the module unloads. */
-        public void register(PanelResponderRegistry registry, UltiToolsPlugin module) {
-            // Answers module.request { module: "ultimail", action: "inbox.count", params, actor }.
-            registry.registerResponder("ultimail.inbox.count", data -> {
-                JsonObject actor = data.getAsJsonObject("actor");
-                JsonObject reply = new JsonObject();
-                reply.addProperty("userId", actor.get("userId").getAsLong());
-                reply.addProperty("unread", 3);
-                return CompletableFuture.completedFuture(reply);
-            }, module.getPluginName(), module);
-
-            // Completing with null answers ok with data: null.
-            registry.registerResponder("ultimail.inbox.clear",
-                    data -> CompletableFuture.completedFuture(null), module.getPluginName(), module);
+    abstract static class ExampleModule extends UltiToolsPlugin {
+        // docs-snippet:module-responders:begin
+        @Override
+        public boolean registerSelf() {
+            UltiTools.getInstance().getPanelResponderRegistry().registerResponder(
+                    "example.status", data -> CompletableFuture.completedFuture(new JsonPrimitive("ready")),
+                    getPluginName(), this);
+            return true;
         }
+        // docs-snippet:module-responders:end
     }
-    // docs-snippet:module-responders:end
 
     @Test
-    @DisplayName("module responders: reached by identifier and action, answer an object or no content")
+    @DisplayName("module responders: reached by identifier and action")
     void moduleRespondersRun() throws Exception {
         PanelResponderRegistry registry = new PanelResponderRegistry();
-        try {
-            UltiToolsPlugin module = mock(UltiToolsPlugin.class);
-            when(module.getPluginName()).thenReturn("UltiMail");
-            when(module.getIdentifyString()).thenReturn("ultimail");
-            new MailResponders().register(registry, module);
+        try (var singleton = mockStatic(UltiTools.class)) {
+            UltiTools framework = mock(UltiTools.class);
+            when(framework.getPanelResponderRegistry()).thenReturn(registry);
+            singleton.when(UltiTools::getInstance).thenReturn(framework);
+            ExampleModule module = mock(ExampleModule.class, CALLS_REAL_METHODS);
+            doReturn("Example").when(module).getPluginName();
+            doReturn("example").when(module).getIdentifyString();
+            assertThat(module.registerSelf()).isTrue();
 
-            assertThat(registry.moduleRequestType("ultimail", "inbox.count")).isEqualTo("ultimail.inbox.count");
-            assertThat(registry.moduleRequestType("ultichat", "inbox.count")).isNull();
-
-            JsonObject data = new JsonObject();
-            data.addProperty("folder", "main");
-            JsonObject actor = new JsonObject();
-            actor.addProperty("userId", 42L);
-            actor.add("minecraftUuid", JsonNull.INSTANCE);
-            data.add("actor", actor);
-
-            JsonElement count = registry.dispatch("ultimail.inbox.count", data, "01JBQ0000000000000000000R1")
+            assertThat(registry.moduleRequestType("example", "status")).isEqualTo("example.status");
+            assertThat(registry.moduleRequestType("another", "status")).isNull();
+            JsonElement response = registry.dispatch("example.status", new JsonObject(), "01JBQ0000000000000000000R1")
                     .get(5, TimeUnit.SECONDS);
-            assertThat(count.getAsJsonObject().get("userId").getAsLong()).isEqualTo(42L);
-            assertThat(count.getAsJsonObject().get("unread").getAsInt()).isEqualTo(3);
-
-            JsonElement cleared = registry.dispatch("ultimail.inbox.clear", data, "01JBQ0000000000000000000R2")
-                    .get(5, TimeUnit.SECONDS);
-            assertThat(cleared).isSameAs(JsonNull.INSTANCE);
+            assertThat(response).isEqualTo(new JsonPrimitive("ready"));
         } finally {
             registry.shutdown();
         }
@@ -303,72 +290,70 @@ class UltiCloudDocSnippetsTest {
         assertPageShows(PANEL_ZH, "module-responders");
     }
 
+    // These examples compile but are not invoked; keep the private visibility shown in the docs.
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
+    abstract static class ExternalPlugin extends JavaPlugin {
+        // docs-snippet:external-plugin-responders:begin
+        private void registerPanelResponders() {
+            UltiTools.getInstance().getPanelResponderRegistry().registerResponder(
+                    "example-plugin.status", data -> CompletableFuture.completedFuture(new JsonPrimitive("ready")),
+                    getName());
+        }
+        // docs-snippet:external-plugin-responders:end
+
+        // docs-snippet:external-plugin-player-links:begin
+        private CompletableFuture<CloudPlayerLinks.LinkCreation> requestPlayerLink(
+                UUID playerUuid, String playerName, CloudPlayerLinks.GameAuth gameAuth,
+                Set<CloudPlayerLinks.LinkProof> offeredProofs) {
+            CloudPlayerLinks links = UltiTools.getInstance().getCloudPlayerLinks();
+            return links.create(this, playerUuid, playerName, gameAuth, offeredProofs);
+        }
+
+        private void registerPlayerLinkHandler(CloudPlayerLinks.LinkEventHandler handler) {
+            CloudPlayerLinks links = UltiTools.getInstance().getCloudPlayerLinks();
+            links.setHandler(this, handler);
+        }
+        // docs-snippet:external-plugin-player-links:end
+    }
+
+    @Test
+    void externalPluginRespondersPages() throws IOException {
+        assertPageShows(PANEL_EN, "external-plugin-responders");
+        assertPageShows(PANEL_ZH, "external-plugin-responders");
+    }
+
+    @Test
+    void externalPluginPlayerLinksPages() throws IOException {
+        assertPageShows(PANEL_EN, "external-plugin-player-links");
+        assertPageShows(PANEL_ZH, "external-plugin-player-links");
+    }
+
     // ---------------------------------------------------------------------------------------------
-    // COMPATIBILITY.md 6.3.1 section (D-29, checker B-W8)
+    // Historical 6.3.1 removals
     // ---------------------------------------------------------------------------------------------
 
     @Test
-    @DisplayName("COMPATIBILITY.md: the 6.3.1 UltiCloud section names every 6.3.1 ledger key with its 6.4.0 removal")
-    void compatibilityNamesEveryLedgerKey() throws IOException {
-        List<String> keys = sinceSixThreeOneKeys();
-        assertThat(keys).as("since-6.3.1 keys in compatibility/archive/6.x/deprecations.json").isNotEmpty();
-        List<String> section = lines(compatibilitySection());
-        List<String> missing = new ArrayList<>();
-        List<String> withoutRemoval = new ArrayList<>();
-        for (String key : keys) {
-            String row = null;
-            for (String line : section) {
-                if (line.contains("`" + key + "`")) {
-                    row = line;
-                    break;
-                }
-            }
-            if (row == null) {
-                missing.add(key);
-            } else if (!row.contains("6.4.0")) {
-                withoutRemoval.add(key);
+    void historicalRemovalsAgreeWithLedger() throws IOException {
+        JsonArray ledger = JsonParser.parseString(read(LEDGER)).getAsJsonArray();
+        List<String> removals = new ArrayList<>();
+        for (JsonElement element : ledger) {
+            JsonObject entry = element.getAsJsonObject();
+            if (entry.has("since") && entry.get("since").getAsString().startsWith("6.3.1")) {
+                removals.add(entry.get("key").getAsString() + " " + entry.get("removedIn").getAsString());
             }
         }
-        assertThat(missing).as("ledger keys the section does not name").isEmpty();
-        assertThat(withoutRemoval).as("ledger keys whose row does not say 6.4.0").isEmpty();
+        try (var fixture = getClass().getResourceAsStream(ULTI_CLOUD_631_FIXTURE)) {
+            assertThat(fixture).as(ULTI_CLOUD_631_FIXTURE).isNotNull();
+            List<String> rows = new String(fixture.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+            assertThat(removals).as("6.3.1 keys and removal versions in %s", LEDGER)
+                    .isNotEmpty().containsExactlyInAnyOrderElementsOf(rows);
+        }
     }
 
     @Test
     @DisplayName("COMPATIBILITY.md keeps LF line endings")
     void compatibilityKeepsLf() throws IOException {
         assertThat(read(COMPATIBILITY)).as("COMPATIBILITY.md holds a carriage return").doesNotContain("\r");
-    }
-
-    /** The {@code ## UltiCloud protocol 2.1.0 (as of 6.3.1)} section of COMPATIBILITY.md, up to the next heading of its level. */
-    static String compatibilitySection() throws IOException {
-        List<String> lines = lines(read(COMPATIBILITY));
-        int begin = indexOf(lines, COMPATIBILITY_HEADING, 0);
-        assertThat(begin).as("heading '%s' in COMPATIBILITY.md", COMPATIBILITY_HEADING).isGreaterThanOrEqualTo(0);
-        int end = lines.size();
-        boolean inFence = false;
-        for (int i = begin + 1; i < lines.size(); i++) {
-            if (lines.get(i).startsWith("```")) {
-                inFence = !inFence;
-            }
-            if (!inFence && lines.get(i).startsWith("## ")) {
-                end = i;
-                break;
-            }
-        }
-        return String.join("\n", lines.subList(begin, end));
-    }
-
-    /** Every frozen 6.x ledger key whose {@code since} is 6.3.1, before the 7.0.0 baseline reset. */
-    static List<String> sinceSixThreeOneKeys() throws IOException {
-        JsonArray ledger = JsonParser.parseString(read(LEDGER)).getAsJsonArray();
-        List<String> keys = new ArrayList<>();
-        for (JsonElement element : ledger) {
-            JsonObject entry = element.getAsJsonObject();
-            if (entry.has("since") && entry.get("since").getAsString().startsWith("6.3.1")) {
-                keys.add(entry.get("key").getAsString());
-            }
-        }
-        return keys;
     }
 
     // ---------------------------------------------------------------------------------------------
