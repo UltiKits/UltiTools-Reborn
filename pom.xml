@@ -421,6 +421,9 @@
                              that still exists.
                              When removing public API, add its exact exclusion together with its removal ledger record. -->
                         <excludes>
+                            <!-- Internal helpers and catalogue keys are not module-facing API. -->
+                            <exclude>com.ultikits.ultitools.utils.ClassLoaderUtils#isValidClassName(java.lang.String)</exclude>
+                            <exclude>com.ultikits.ultitools.interfaces.impl.data.DataKeys#DATASTORE_FLUSH_RATE_NEGATIVE</exclude>
                         </excludes>
                     </parameter>
                 </configuration>

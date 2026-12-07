@@ -84,48 +84,43 @@ public final class ModuleScanDiagnostics {
      * the per-class detail at {@link Level#FINE} with {@code cause} attached — matching the shape
      * the GEN-07 audit evaluator (D-14) also uses, so the two diagnostics read as one pattern.
      * <p>
-     * A {@code null} or blank {@code scanKey} or {@code className} is ignored entirely — neither
+     * A {@code null} or blank {@code ownerLabel} or {@code className} is ignored entirely — neither
      * the accumulator nor the FINE detail record it — rather than producing a summary entry reading
      * the literal text {@code "null"}.
      *
-     * @param scanKey the module name or base package; external entity scans prefix the plugin name
-     *                or JAR basename with NUL to keep a separate accumulator without altering the log label
+     * @param ownerLabel the scan owner's display label, including its kind (for example {@code Plugin 'Example'})
      * @param className   the class that failed to load or initialize
      * @param cause       the exception the scan caught; may be {@code null}
      */
-    public static void recordSkippedClass(String scanKey, String className, Throwable cause) {
-        if (isBlank(scanKey) || isBlank(className)) {
+    public static void recordSkippedClass(String ownerLabel, String className, Throwable cause) {
+        if (isBlank(ownerLabel) || isBlank(className)) {
             return;
         }
         SKIPPED_CLASSES_BY_SCAN
-                .computeIfAbsent(scanKey, key -> new CopyOnWriteArrayList<>())
+                .computeIfAbsent(ownerLabel, key -> new CopyOnWriteArrayList<>())
                 .add(describeFailure(className, cause));
         DIAGNOSTICS_LOGGER.log(Level.FINE,
-                scanOwnerLabel(scanKey) + " could not load or initialize scanned class '" + className + "'", cause);
+                ownerLabel + " could not load or initialize scanned class '" + className + "'", cause);
     }
 
     /**
      * Emits ONE {@link Level#SEVERE} summary for the scan only if at least one class was recorded
      * since the last call, then resets the accumulator so a subsequent clean scan never repeats it.
      *
-     * @param scanKey the key passed to {@link #recordSkippedClass(String, String, Throwable)}
+     * @param ownerLabel the label passed to {@link #recordSkippedClass(String, String, Throwable)}
      */
-    public static void emitSummary(String scanKey) {
-        if (isBlank(scanKey)) {
+    public static void emitSummary(String ownerLabel) {
+        if (isBlank(ownerLabel)) {
             return;
         }
-        List<String> skipped = SKIPPED_CLASSES_BY_SCAN.remove(scanKey);
+        List<String> skipped = SKIPPED_CLASSES_BY_SCAN.remove(ownerLabel);
         if (skipped == null || skipped.isEmpty()) {
             return;
         }
-        String message = scanOwnerLabel(scanKey) + " skipped " + skipped.size()
+        String message = ownerLabel + " skipped " + skipped.size()
                 + " class(es) that failed to load or initialize during startup and continued loading without "
                 + "them: " + String.join(", ", skipped) + ".";
         DIAGNOSTICS_LOGGER.log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED, message).render());
-    }
-
-    private static String scanOwnerLabel(String scanKey) {
-        return scanKey.charAt(0) == '\0' ? "Plugin '" + scanKey.substring(1) + "'" : "Module '" + scanKey + "'";
     }
 
     private static String describeFailure(String className, Throwable cause) {

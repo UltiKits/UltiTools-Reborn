@@ -1305,9 +1305,9 @@ public class SimpleContainer {
             unresolvableBeans.put(name, e);
             boolean failedInitializer = isFailedStaticInitializer(e);
             if (!failedInitializer) {
-                SkippedBeanDiagnostics.warn(displayName, definition.getBeanClass(), e, LOGGER);
+                SkippedBeanDiagnostics.warn(diagnosticOwnerLabel(), definition.getBeanClass(), e, LOGGER);
             }
-            ModuleScanDiagnostics.recordSkippedClass(displayName, definition.getBeanClass().getName(), e);
+            ModuleScanDiagnostics.recordSkippedClass(diagnosticOwnerLabel(), definition.getBeanClass().getName(), e);
             ErrorCode code = failedInitializer ? ErrorCode.BEAN_CREATION_FAILED : ErrorCode.MODULE_CLASSES_SKIPPED;
             String reason = failedInitializer ? "its class's static initializer failed."
                     : "its class references a symbol absent from the classpath.";
@@ -1771,7 +1771,7 @@ public class SimpleContainer {
             // PluginManager-keyed one -- three independent accumulator keys, matching the
             // multi-keyed-accumulator design plan 07-04 already established. A container with no
             // skipped bean never invokes the emitter at all.
-            ModuleScanDiagnostics.emitSummary(displayName);
+            ModuleScanDiagnostics.emitSummary(diagnosticOwnerLabel());
         }
     }
 
@@ -1820,6 +1820,13 @@ public class SimpleContainer {
         scanModuleComponentsFromSource(module, testBoot, PluginCodeSource.resolve(module), basePackages);
     }
 
+    @Nullable String diagnosticOwnerLabel() {
+        if (conditionalConfigOwner != null) {
+            return conditionalConfigOwner.diagnosticLabel();
+        }
+        return displayName == null || displayName.isBlank() ? null : "Module '" + displayName + "'";
+    }
+
     /** Scans the same resolved code source as module entity discovery. */
     @ApiStatus.Internal
     public void scanModuleComponentsFromSource(Class<? extends UltiToolsPlugin> module, @Nullable BootstrapResult testBoot,
@@ -1839,8 +1846,8 @@ public class SimpleContainer {
         }
         var scanSources = List.copyOf(sources);
         testModuleScanSources = scanSources.size() > 1 ? scanSources : List.of();
-        new ComponentScanner(this, plan).scanSources(scanSources, module.getClassLoader(),
-                scanOwnerName(module.getName()), basePackages);
+        new ComponentScanner(this, plan).scanOwnedSources(scanSources, module.getClassLoader(),
+                "Module '" + scanOwnerName(module.getName()) + "'", basePackages);
     }
 
     /** Scans the external plugin's package using the class that supplies its code location, if any. */
@@ -1854,8 +1861,8 @@ public class SimpleContainer {
     /** Scans the same resolved code source as external plugin entity discovery. */
     @ApiStatus.Internal
     public void scanExternalComponentsFromSource(@Nullable PluginCodeSource source, ClassLoader owner, String basePackage) {
-        new ComponentScanner(this).scanSources(source == null ? List.of() : List.of(source), owner,
-                scanOwnerName("external plugin"), basePackage);
+        new ComponentScanner(this).scanOwnedSources(source == null ? List.of() : List.of(source), owner,
+                "Plugin '" + scanOwnerName("external plugin") + "'", basePackage);
     }
 
     /** Sets the scan-time owner without making the internal owner available as a bean; returns its ledger cleanup. */
