@@ -6,7 +6,16 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Command parameter annotation.
+ * Binds a parameter to a named placeholder in {@link CmdMapping}.
+ * <p>
+ * For a single {@code String} argument, a leading double quote starts a quoted value:
+ * {@code "a b"} supplies {@code a b} as one argument without the delimiters. Within the quotes,
+ * {@code \"} and {@code \\} represent a double quote and a backslash, respectively. An unclosed
+ * quoted value is a syntax error; a double quote inside an unquoted token is literal. A custom
+ * {@code TypeParser} receives the parsed token and cannot recover the delimiters. There is no
+ * per-parameter verbatim option. A terminal {@code <name...>} bound to {@code String} receives
+ * the remaining text, including any quotes. A terminal {@code String[]} splits that text on
+ * whitespace without treating quotes as delimiters.
  *
  * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#quick-start">Command Excutor</a>
  */
