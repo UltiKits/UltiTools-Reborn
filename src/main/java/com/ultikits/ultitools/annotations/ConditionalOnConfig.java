@@ -14,7 +14,8 @@ import java.lang.annotation.Target;
  * counts as true: a string such as {@code "true"}, a missing key or file, or a file that cannot
  * be read or parsed counts as {@code false}.
  * A false result skips the component unless {@code negate = true}, which reverses the decision.
- * If the file holds the path in more than one form, the framework refuses to load the module.
+ * If the file holds the path in more than one form, the framework refuses the module load or
+ * external plugin connection.
  *
  * <p>For example, given a {@code config/config.yml} relative to the owning host's configuration
  * folder, the following checks {@code enabled: true} under {@code features.warp} in that file:
