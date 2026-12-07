@@ -295,7 +295,7 @@ public final class AopEligibility {
      * six conditions as two separately maintained {@code if}/{@code else if} chains, kept in sync
      * only by a javadoc sentence asking a human to remember. Each constant here supplies both
      * halves - {@link #violates(Method, Class)} and {@link #describe(Method, Class)} - as abstract
-     * members, so a sixth rule fails to compile until both exist. That is what replaces the
+     * members, so a seventh rule fails to compile until both exist. That is what replaces the
      * sentence.
      * <p>
      * The two halves have deliberately different costs. {@code violates} does no string work at
@@ -488,8 +488,6 @@ public final class AopEligibility {
         public enum Kind {
             /** The class itself is final and cannot be subclassed. */
             FINAL_CLASS,
-            /** An annotated method is a Kotlin suspend function the proxy cannot advise. */
-            SUSPEND_METHOD,
             /** An annotated method is final and cannot be overridden. */
             FINAL_METHOD,
             /** An annotated method is private and cannot be intercepted. */
@@ -501,7 +499,9 @@ public final class AopEligibility {
             /** An annotated method is hidden by a nearer declaration, usually a bridge. */
             SHADOWED_METHOD,
             /** The class is sealed and does not permit a generated proxy subclass. */
-            SEALED_CLASS
+            SEALED_CLASS,
+            /** An annotated method is a Kotlin suspend function the proxy cannot advise. */
+            SUSPEND_METHOD
         }
 
         private final Kind kind;

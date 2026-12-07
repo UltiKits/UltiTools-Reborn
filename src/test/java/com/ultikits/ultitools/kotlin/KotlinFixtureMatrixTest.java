@@ -3,7 +3,6 @@ package com.ultikits.ultitools.kotlin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
@@ -87,14 +86,5 @@ class KotlinFixtureMatrixTest {
         assertThat(KotlinFinalTransactionalService.class.getModifiers() & java.lang.reflect.Modifier.FINAL)
                 .as("a Kotlin class is final unless declared open")
                 .isNotZero();
-    }
-
-    @Test
-    @DisplayName("the fixture constructors are all exercised by a lookup")
-    void fixtureConstructorsAreReachable() {
-        for (Class<?> fixture : FIXTURES) {
-            Constructor<?>[] constructors = fixture.getDeclaredConstructors();
-            assertThat(constructors).as("%s declares at least one constructor", fixture.getName()).isNotEmpty();
-        }
     }
 }

@@ -1398,13 +1398,25 @@ public class SimpleContainer {
     /**
      * Creates the bean through the constructor selected by {@link #selectConstructor(Class, List)},
      * resolving every parameter from this container.
+     * <p>
+     * A no-arg constructor is invoked without a wrapper here, exactly as the former fast path
+     * did: its {@link java.lang.reflect.InvocationTargetException} reaches
+     * {@link #doCreateBean}'s existing diagnostic handling, which preserves a nested error code
+     * (for example a config validation failure raised by the constructor) and attaches the
+     * reflection cause. Wrapping it here would replace that diagnosis with a generic
+     * bean-creation failure.
      *
      * @param beanClass the class to instantiate
      * @return the constructed bean
+     * @throws ReflectiveOperationException when a no-arg constructor cannot be invoked
      */
-    private Object instantiateWithSelectedConstructor(Class<?> beanClass) {
+    private Object instantiateWithSelectedConstructor(Class<?> beanClass) throws ReflectiveOperationException {
         Constructor<?> selected = selectConstructor(beanClass, realConstructors(beanClass));
         Class<?>[] paramTypes = selected.getParameterTypes();
+        if (paramTypes.length == 0) {
+            selected.setAccessible(true);
+            return selected.newInstance();
+        }
         Object[] args = new Object[paramTypes.length];
         for (int i = 0; i < paramTypes.length; i++) {
             args[i] = getBean(paramTypes[i]);
@@ -1516,13 +1528,14 @@ public class SimpleContainer {
                     widest = candidate;
                 }
             }
-            if (countConstructorsWithParameterCount(resolvable, widest.getParameterCount()) > 1) {
-                LOGGER.warning("Bean " + beanClass.getName() + " declares several satisfiable "
-                        + "constructors (" + describeConstructors(beanClass, resolvable) + "); the "
-                        + "container selected " + describeConstructor(beanClass, widest) + " because it "
-                        + "has the most parameters. Annotate the intended constructor with @Autowired "
-                        + "to remove the ambiguity.");
-            }
+            LOGGER.warning("Bean " + beanClass.getName() + " declares several satisfiable "
+                    + "constructors (" + describeConstructors(beanClass, resolvable) + "); the "
+                    + "container selected " + describeConstructor(beanClass, widest) + " because it "
+                    + "has the most parameters"
+                    + (countConstructorsWithParameterCount(resolvable, widest.getParameterCount()) > 1
+                            ? ", and it is the first of the equally wide candidates"
+                            : "")
+                    + ". Annotate the intended constructor with @Autowired to remove the ambiguity.");
             return widest;
         }
 
