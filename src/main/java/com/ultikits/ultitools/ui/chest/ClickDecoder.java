@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.ui.chest;
 
 import com.ultikits.ultitools.ui.ClickKind;
+import com.ultikits.ultitools.ui.ContainerSpec.StorageGesture;
 import com.ultikits.ultitools.ui.Gesture;
+import java.util.Set;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.jetbrains.annotations.ApiStatus;
@@ -20,7 +22,20 @@ public final class ClickDecoder {
     }
 
     static ClickDecision decode(ClickInput input, boolean storageBound) {
+        return decode(input, storageBound, Set.of());
+    }
+
+    static ClickDecision decode(ClickInput input, boolean storageBound, Set<StorageGesture> enabled) {
         if (!known(input.action()) || !known(input.click())) { return CANCEL; }
+        if (input.click() == ClickType.DOUBLE_CLICK && input.action() == InventoryAction.COLLECT_TO_CURSOR
+                && input.cursor() != CursorState.EMPTY && enabled.contains(StorageGesture.COLLECT_TO_CURSOR)) {
+            if (input.kind() == SlotKind.PLAYER_STORAGE) { return apply(new Gesture.CollectToCursor(null)); }
+            if (input.kind() == SlotKind.BOUND_EDITABLE) { return apply(new Gesture.CollectToCursor(input.slot())); }
+        }
+        if (input.kind() == SlotKind.BOUND_EDITABLE && input.click() == ClickType.SWAP_OFFHAND
+                && enabled.contains(StorageGesture.OFFHAND_SWAP) && swapAction(input.action())) {
+            return apply(new Gesture.OffhandSwap(input.slot()));
+        }
         return switch (input.kind()) {
             case PLAYER_STORAGE -> storage(input);
             case OUTSIDE -> outside(input.action(), storageBound);
@@ -89,9 +104,13 @@ public final class ClickDecoder {
 
     private static ClickDecision hotbar(ClickInput input) {
         if (input.hotbar() < 0 || input.hotbar() > 8) { return CANCEL; }
-        return switch (input.action()) {
-            case HOTBAR_SWAP, HOTBAR_MOVE_AND_READD -> apply(new Gesture.HotbarSwap(input.slot(), input.hotbar()));
-            default -> CANCEL;
+        return swapAction(input.action()) ? apply(new Gesture.HotbarSwap(input.slot(), input.hotbar())) : CANCEL;
+    }
+
+    private static boolean swapAction(InventoryAction action) {
+        return switch (action) {
+            case HOTBAR_SWAP, HOTBAR_MOVE_AND_READD -> true;
+            default -> false;
         };
     }
 

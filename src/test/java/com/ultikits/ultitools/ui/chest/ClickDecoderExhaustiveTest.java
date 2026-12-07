@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.chest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ultikits.ultitools.ui.ClickKind;
+import com.ultikits.ultitools.ui.ContainerSpec.StorageGesture;
 import com.ultikits.ultitools.ui.Gesture;
 import com.ultikits.ultitools.ui.GridSlot;
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -71,6 +73,38 @@ class ClickDecoderExhaustiveTest {
                     ? new ClickDecision.Apply(new Gesture.HotbarSwap(SLOT, hotbar)) : CANCEL;
             assertThat(ClickDecoder.decode(input)).isEqualTo(expected);
         }
+    }
+
+    @Test void optInsChangeOnlyTheirOwnActionAndArea() {
+        int combinations = 0;
+        for (ClickInput input : allInputs()) {
+            for (Set<StorageGesture> enabled : List.of(Set.<StorageGesture>of(),
+                    Set.of(StorageGesture.COLLECT_TO_CURSOR), Set.of(StorageGesture.OFFHAND_SWAP),
+                    Set.of(StorageGesture.CROSS_DRAG), EnumSet.allOf(StorageGesture.class))) {
+                combinations++;
+                ClickDecision expected = expectedWithOptIns(input, enabled);
+                ClickDecision actual = ClickDecoder.decode(input, false, enabled);
+                if (!expected.equals(actual)) {
+                    assertThat(actual).as("%s with %s", input, enabled).isEqualTo(expected);
+                }
+            }
+        }
+        assertThat(combinations).isEqualTo(25 * 14 * 6 * 3 * 2 * 5);
+    }
+
+    private static ClickDecision expectedWithOptIns(ClickInput input, Set<StorageGesture> enabled) {
+        boolean bound = input.kind() == SlotKind.BOUND_EDITABLE;
+        if (enabled.contains(StorageGesture.COLLECT_TO_CURSOR) && input.click() == ClickType.DOUBLE_CLICK
+                && input.action() == InventoryAction.COLLECT_TO_CURSOR && input.cursor() != CursorState.EMPTY
+                && (bound || input.kind() == SlotKind.PLAYER_STORAGE)) {
+            return new ClickDecision.Apply(new Gesture.CollectToCursor(bound ? SLOT : null));
+        }
+        if (enabled.contains(StorageGesture.OFFHAND_SWAP) && input.click() == ClickType.SWAP_OFFHAND && bound
+                && (input.action() == InventoryAction.HOTBAR_SWAP
+                || input.action() == InventoryAction.HOTBAR_MOVE_AND_READD)) {
+            return new ClickDecision.Apply(new Gesture.OffhandSwap(SLOT));
+        }
+        return expected(input);
     }
 
     private static List<ClickInput> allInputs() {

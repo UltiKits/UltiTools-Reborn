@@ -88,6 +88,8 @@ public final class FrameworkSlotContainer implements SlotContainer {
     @Override public String owner() { return owner.name(); }
     @Override public int size() { return spec.size(); }
     @Override public ContainerKind kind() { return spec.kind(); }
+    @ApiStatus.Internal
+    public Set<ContainerSpec.StorageGesture> storageGestures() { return spec.storageGestures(); }
     @Override public ContainerState state() { checkThread(); return state; }
     @Override public ItemStack get(int index) { checkThread(); return StackMath.copy(contents.get(index)); }
     @Override public List<ItemStack> contents() { checkThread(); return StackMath.copies(contents); }

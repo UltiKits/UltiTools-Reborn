@@ -7,6 +7,7 @@ import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.BindingMode;
 import com.ultikits.ultitools.ui.ContainerChange;
 import com.ultikits.ultitools.ui.ContainerKind;
+import com.ultikits.ultitools.ui.ContainerSpec.StorageGesture;
 import com.ultikits.ultitools.ui.Gesture;
 import com.ultikits.ultitools.ui.GestureEngine;
 import com.ultikits.ultitools.ui.Grid;
@@ -18,6 +19,7 @@ import com.ultikits.ultitools.ui.TransferKind;
 import com.ultikits.ultitools.ui.ViewerItems;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +60,7 @@ final class ConservingGestureEngine implements GestureEngine {
             case Gesture.QuickMoveOut move -> quickOut(grid, plan, move);
             case Gesture.QuickMoveIn move -> quickIn(grid, plan, move);
             case Gesture.Spread spread -> spread(grid, plan, spread);
+            case Gesture.Atomic atomic -> { return applyAtomic(grid, side, plan, atomic); }
         }
         return plan.publish(side);
     }
@@ -73,8 +76,10 @@ final class ConservingGestureEngine implements GestureEngine {
         if (requested <= 0) { return 0; }
         TransferDecision decision = container(binding).decide(plan.viewer, kind, binding.index(), item, requested);
         decision.message().filter(plan.sent::add).ifPresent(message -> {
-            try { notifier.accept(plan.viewer, message); }
-            catch (Exception | LinkageError failure) { container(binding).warn("Refusal notification failed", failure); }
+            plan.notifyRefusal(() -> {
+                try { notifier.accept(plan.viewer, message); }
+                catch (Exception | LinkageError failure) { container(binding).warn("Refusal notification failed", failure); }
+            });
         });
         return decision.allowedAmount(requested);
     }
@@ -176,33 +181,174 @@ final class ConservingGestureEngine implements GestureEngine {
         for (SlotBinding binding : targets) { put(plan, binding, plan.side.cursor(), each, -1); }
     }
 
+    private boolean applyAtomic(Grid grid, ViewerItems side, Plan plan, Gesture.Atomic gesture) {
+        AtomicUpdates updates = new AtomicUpdates();
+        plan.atomic = updates;
+        boolean accepted = false;
+        try {
+            accepted = switch (gesture) {
+                case Gesture.CollectToCursor collect -> collect(grid, plan, collect);
+                case Gesture.OffhandSwap swap -> offhand(grid, plan, swap);
+                case Gesture.CrossDrag drag -> crossDrag(grid, plan, drag);
+            };
+        } finally {
+            if (!accepted) { updates.originals.forEach((binding, item) -> container(binding).replace(binding.index(), item)); }
+            updates.refusals.forEach(Runnable::run);
+        }
+        return accepted && plan.publish(side);
+    }
+
+    private @Nullable SlotBinding enabled(Grid grid, GridSlot slot, StorageGesture gesture) {
+        SlotBinding binding = editable(grid, slot);
+        return binding != null && container(binding).storageGestures().contains(gesture) ? binding : null;
+    }
+
+    private boolean collect(Grid grid, Plan plan, Gesture.CollectToCursor gesture) {
+        if (gesture.origin() != null && enabled(grid, gesture.origin(), StorageGesture.COLLECT_TO_CURSOR) == null) {
+            return false;
+        }
+        List<SlotBinding> sources = grid.bindings().keySet().stream().sorted(Comparator.comparingInt(GridSlot::index))
+                .map(slot -> enabled(grid, slot, StorageGesture.COLLECT_TO_CURSOR)).filter(Objects::nonNull).toList();
+        return !sources.isEmpty() && collectPass(plan, sources, false) && collectPass(plan, sources, true);
+    }
+
+    private boolean collectPass(Plan plan, List<SlotBinding> sources, boolean fullStacks) {
+        for (SlotBinding binding : sources) {
+            ItemStack item = plan.item(binding);
+            int moved = collectAmount(plan.side.cursor(), item, fullStacks);
+            if (moved == 0) { continue; }
+            if (allowed(plan, binding, TransferKind.TAKE_OUT, item, moved) != moved) { return false; }
+            plan.remove(binding, item, moved);
+            addToCursor(plan, moved);
+        }
+        int size = plan.side.inventorySize();
+        for (int offset = 0; offset < size; offset++) {
+            int index = (offset + 9) % size;
+            ItemStack item = plan.side.slot(index);
+            int moved = collectAmount(plan.side.cursor(), item, fullStacks);
+            if (moved > 0) {
+                plan.side.slot(index, amount(item, count(item) - moved));
+                addToCursor(plan, moved);
+            }
+        }
+        return true;
+    }
+
+    private static int collectAmount(ItemStack cursor, ItemStack item, boolean fullStacks) {
+        if (cursor.isEmpty() || item.isEmpty() || !cursor.isSimilar(item)
+                || (count(item) >= item.getMaxStackSize()) != fullStacks) { return 0; }
+        return Math.min(StackMath.room(cursor, item), count(item));
+    }
+
+    private static void addToCursor(Plan plan, int moved) {
+        ItemStack cursor = plan.side.cursor();
+        plan.side.cursor(amount(cursor, count(cursor) + moved));
+    }
+
+    private boolean offhand(Grid grid, Plan plan, Gesture.OffhandSwap gesture) {
+        SlotBinding binding = enabled(grid, gesture.slot(), StorageGesture.OFFHAND_SWAP);
+        if (binding == null) { return false; }
+        ItemStack held = plan.item(binding);
+        ItemStack source = StackMath.copy(plan.viewer.getInventory().getItemInOffHand());
+        int take = count(held);
+        int put = count(source);
+        ItemStack empty = ItemStack.empty();
+        if (held.equals(source) || take > playerRoom(plan, empty, held) || put > StackMath.room(empty, source)) {
+            return false;
+        }
+        if (allowed(plan, binding, TransferKind.TAKE_OUT, held, take) != take
+                || allowed(plan, binding, TransferKind.PUT_IN, source, put) != put) { return false; }
+        plan.remove(binding, held, take);
+        plan.add(binding, source, put);
+        plan.offhand = held;
+        return true;
+    }
+
+    private boolean crossDrag(Grid grid, Plan plan, Gesture.CrossDrag gesture) {
+        if (gesture.boundSlots().isEmpty() || gesture.playerSlots().isEmpty()) { return false; }
+        int size = plan.side.inventorySize();
+        if (gesture.playerSlots().stream().anyMatch(index -> index < 0 || index >= size || index >= 36)) { return false; }
+        List<SlotBinding> targets = new ArrayList<>();
+        for (GridSlot slot : gesture.boundSlots().stream().sorted(Comparator.comparingInt(GridSlot::index)).toList()) {
+            SlotBinding binding = enabled(grid, slot, StorageGesture.CROSS_DRAG);
+            if (binding == null) { return false; }
+            targets.add(binding);
+        }
+        ItemStack source = plan.side.cursor();
+        int total = targets.size() + gesture.playerSlots().size();
+        if (count(source) < total) { return false; }
+        int each = gesture.one() ? 1 : count(source) / total;
+        int remaining = count(source);
+        for (int index : gesture.playerSlots()) {
+            ItemStack previous = plan.side.slot(index);
+            int moved = Math.min(each, playerRoom(plan, previous, source));
+            if (moved > 0) { plan.side.slot(index, amount(source, count(previous) + moved)); }
+            remaining -= moved;
+        }
+        for (SlotBinding binding : targets) {
+            int moved = Math.min(each, StackMath.room(plan.item(binding), source));
+            if (allowed(plan, binding, TransferKind.PUT_IN, source, moved) != moved) { return false; }
+            plan.add(binding, source, moved);
+            remaining -= moved;
+        }
+        if (remaining < count(source)) { plan.side.cursor(amount(source, remaining)); }
+        return true;
+    }
+
+    private static int playerRoom(Plan plan, ItemStack previous, ItemStack source) {
+        int room = plan.viewer.getInventory().getMaxStackSize() - count(previous);
+        return Math.min(Math.max(0, room), StackMath.room(previous, source));
+    }
+
+    private static final class AtomicUpdates {
+        final Map<SlotBinding, ItemStack> originals = new LinkedHashMap<>();
+        final List<Runnable> refusals = new ArrayList<>();
+    }
+
     private static final class Plan {
         final Player viewer;
         final ViewerCopy side;
         final Set<Text> sent = new LinkedHashSet<>();
         private final List<Applied> transfers = new ArrayList<>();
         private final Set<FrameworkSlotContainer> changed = new LinkedHashSet<>();
+        private @Nullable AtomicUpdates atomic;
+        private @Nullable ItemStack offhand;
         Plan(Player viewer, ViewerItems side) { this.viewer = viewer; this.side = new ViewerCopy(side); }
         ItemStack item(SlotBinding binding) { return binding.container().get(binding.index()); }
         void remove(SlotBinding binding, ItemStack item, int moved) {
             if (moved <= 0) { return; }
-            container(binding).replace(binding.index(), amount(item, count(item) - moved));
+            replace(binding, amount(item, count(item) - moved));
             record(binding, TransferKind.TAKE_OUT, item, moved);
         }
         void add(SlotBinding binding, ItemStack item, int moved) {
             if (moved <= 0) { return; }
-            container(binding).replace(binding.index(), amount(item, count(item(binding)) + moved));
+            replace(binding, amount(item, count(item(binding)) + moved));
             record(binding, TransferKind.PUT_IN, item, moved);
+        }
+        private void replace(SlotBinding binding, ItemStack next) {
+            if (atomic != null) { atomic.originals.computeIfAbsent(binding, this::item); }
+            container(binding).replace(binding.index(), next);
+        }
+        void notifyRefusal(Runnable notification) {
+            if (atomic == null) { notification.run(); }
+            else { atomic.refusals.add(notification); }
         }
         private void record(SlotBinding binding, TransferKind kind, ItemStack item, int moved) {
             FrameworkSlotContainer target = container(binding);
-            target.record(viewer, kind, item, moved);
+            if (atomic == null) { target.record(viewer, kind, item, moved); }
             transfers.add(new Applied(target, new ContainerChange(viewer, kind, binding.index(), item, moved)));
             changed.add(target);
         }
         boolean publish(ViewerItems target) {
-            if (transfers.isEmpty()) { return false; }
-            side.publish(target);
+            if (transfers.isEmpty() && (atomic == null || !side.modified)) { return false; }
+            if (atomic == null || side.modified) { side.publish(target); }
+            if (offhand != null) { viewer.getInventory().setItemInOffHand(offhand); }
+            if (atomic != null) {
+                transfers.forEach(applied -> {
+                    ContainerChange change = applied.change();
+                    applied.container().record(viewer, change.kind(), change.item(), change.amount());
+                });
+            }
             transfers.forEach(applied -> applied.container().changed(applied.change()));
             changed.forEach(FrameworkSlotContainer::redraw);
             return true;
@@ -212,16 +358,17 @@ final class ConservingGestureEngine implements GestureEngine {
 
     private static final class ViewerCopy implements ViewerItems {
         private ItemStack cursor;
+        private boolean modified;
         private final List<ItemStack> slots = new ArrayList<>();
         ViewerCopy(ViewerItems source) {
             cursor = StackMath.copy(source.cursor());
             for (int index = 0; index < source.inventorySize(); index++) { slots.add(StackMath.copy(source.slot(index))); }
         }
         @Override public ItemStack cursor() { return StackMath.copy(cursor); }
-        @Override public void cursor(ItemStack item) { cursor = StackMath.copy(item); }
+        @Override public void cursor(ItemStack item) { cursor = StackMath.copy(item); modified = true; }
         @Override public int inventorySize() { return slots.size(); }
         @Override public ItemStack slot(int index) { return StackMath.copy(slots.get(index)); }
-        @Override public void slot(int index, ItemStack item) { slots.set(index, StackMath.copy(item)); }
+        @Override public void slot(int index, ItemStack item) { slots.set(index, StackMath.copy(item)); modified = true; }
         void write(int index, ItemStack item) {
             if (index < 0) { cursor(item); } else { slot(index, item); }
         }

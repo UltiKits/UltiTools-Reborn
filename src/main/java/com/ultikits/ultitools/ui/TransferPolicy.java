@@ -17,6 +17,15 @@ import java.util.Objects;
  * A policy or refusal callback must not change the viewer's inventory or cursor during a gesture; the engine
  * can overwrite those changes when it writes back its own copies.
  *
+ * <p>As of 7.4.0, a storage container can opt in with {@link ContainerSpec.Builder#allowGestures}. A double-click
+ * proposes a take-out for each matching bound stack it needs; an offhand swap uses the same take-out/put-in
+ * order as a number-key swap; a cross-area drag proposes a put-in for each bound target that has room.
+ * Stack capacity is applied before asking the policy. For these opt-in gestures, any refusal, including an
+ * {@code allowAtMost} that permits less than requested, cancels the entire gesture. No items, contribution
+ * records or change listeners are updated on refusal, even if earlier proposals were allowed. Until the
+ * gesture commits, only the bound contents reflect earlier approved steps, not the contribution records
+ * or the viewer's items. Player-only steps do not call a container policy.
+ *
  * <p>Chest input is routed before a transfer policy runs. The policy sees only the transfers of a gesture
  * routed to the container engine, not cancelled inputs or vanilla actions:
  * <table>
@@ -26,14 +35,20 @@ import java.util.Objects;
  * <tr><td>Left/right, supported Shift move or number-key swap</td><td>Bound slot</td><td>Container gesture</td></tr>
  * <tr><td>Shift move into the grid</td><td>Player storage</td><td>Container gesture</td></tr>
  * <tr><td>Normal pickup, placement or swap; slot drop</td><td>Player storage</td><td>Vanilla</td></tr>
- * <tr><td>Slot drop, offhand swap or double-click collect</td><td>Bound slot</td><td>Cancelled</td></tr>
- * <tr><td>Double-click collect</td><td>Player storage</td><td>Cancelled</td></tr>
+ * <tr><td>Slot drop</td><td>Bound slot</td><td>Cancelled</td></tr>
+ * <tr><td>Offhand swap</td><td>Bound slot</td><td>Atomic container gesture only at an editable storage binding
+ * with {@code OFFHAND_SWAP}; otherwise cancelled</td></tr>
+ * <tr><td>Double-click collect</td><td>Bound slot or player storage</td><td>Atomic container gesture when
+ * started at an editable storage binding with {@code COLLECT_TO_CURSOR}, or in player storage while one is
+ * visible. Only those bindings and player storage are scanned. Otherwise cancelled</td></tr>
  * <tr><td>Cursor drop</td><td>Outside the window</td><td>Cancelled if the grid has a storage binding;
  * otherwise vanilla</td></tr>
  * <tr><td>Click</td><td>Icon or empty slot</td><td>No vanilla move; eligible icons dispatch actions</td></tr>
  * <tr><td>Drag</td><td>Bound slots only</td><td>Container gesture</td></tr>
  * <tr><td>Drag</td><td>Player storage only</td><td>Vanilla</td></tr>
- * <tr><td>Drag</td><td>Any other set of slots, including mixed areas</td><td>Cancelled</td></tr>
+ * <tr><td>Drag</td><td>Bound slots and player storage</td><td>Atomic container gesture if every bound target is
+ * an editable storage binding with {@code CROSS_DRAG}; otherwise cancelled</td></tr>
+ * <tr><td>Drag</td><td>Any other set of slots</td><td>Cancelled</td></tr>
  * </tbody>
  * </table>
  */

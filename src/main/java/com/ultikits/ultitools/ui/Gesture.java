@@ -3,11 +3,12 @@ package com.ultikits.ultitools.ui;
 import java.util.Objects;
 import java.util.Set;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** A decoded player gesture on a grid screen. Internal; may change in any release. */
 @ApiStatus.Internal
 public sealed interface Gesture permits Gesture.Pickup, Gesture.Place, Gesture.SwapWithCursor,
-        Gesture.HotbarSwap, Gesture.QuickMoveOut, Gesture.QuickMoveIn, Gesture.Spread {
+        Gesture.HotbarSwap, Gesture.QuickMoveOut, Gesture.QuickMoveIn, Gesture.Spread, Gesture.Atomic {
     /** Left (all) or right (half, rounded up) on a bound slot with an empty cursor. */
     record Pickup(GridSlot slot, boolean half) implements Gesture {
         public Pickup { Objects.requireNonNull(slot, "slot"); }
@@ -42,5 +43,24 @@ public sealed interface Gesture permits Gesture.Pickup, Gesture.Place, Gesture.S
     /** Cursor drag over top slots only; {@code one}: one per slot, else split evenly. */
     record Spread(Set<GridSlot> slots, boolean one) implements Gesture {
         public Spread { slots = Set.copyOf(Objects.requireNonNull(slots, "slots")); }
+    }
+
+    /** Opt-in storage gestures that reject partial policy approval. */
+    sealed interface Atomic extends Gesture permits CollectToCursor, OffhandSwap, CrossDrag { }
+
+    /** Double-click to collect; {@code origin} is null when clicked in the player's storage. */
+    record CollectToCursor(@Nullable GridSlot origin) implements Atomic { }
+
+    /** Exchange a bound stack and the viewer's offhand stack. */
+    record OffhandSwap(GridSlot slot) implements Atomic {
+        public OffhandSwap { Objects.requireNonNull(slot, "slot"); }
+    }
+
+    /** Drag into both bound slots and player storage slots (converted, not raw view indexes). */
+    record CrossDrag(Set<GridSlot> boundSlots, Set<Integer> playerSlots, boolean one) implements Atomic {
+        public CrossDrag {
+            boundSlots = Set.copyOf(Objects.requireNonNull(boundSlots, "boundSlots"));
+            playerSlots = Set.copyOf(Objects.requireNonNull(playerSlots, "playerSlots"));
+        }
     }
 }
