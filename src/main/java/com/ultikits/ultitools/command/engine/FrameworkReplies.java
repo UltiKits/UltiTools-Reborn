@@ -8,6 +8,7 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.Message;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -264,7 +265,7 @@ final class FrameworkReplies {
             StringReader reader, CommandSourceStack source) {
         if (!original.canUse(source)) return null;
         try {
-            Step step = unavailable == null ? next(parent, reader, source, child -> !child.canUse(source)) : unavailable;
+            Step step = unavailable == null ? next(parent, reader, source, child -> !child.canUse(source), true) : unavailable;
             while (step != null) {
                 var node = step.node();
                 reader.setCursor(step.end());
@@ -273,7 +274,7 @@ final class FrameworkReplies {
                     return node.getCommand() instanceof CommandTreeCompiler.MappingCommand mapping
                             ? CommandAccess.missingMappingPermission(executor.getClass(), mapping.method(), source) : null;
                 }
-                step = next(node, reader, source, child -> true);
+                step = next(node, reader, source, child -> true, true);
             }
         } catch (CommandSyntaxException | RuntimeException invalid) {
             return null;
@@ -283,40 +284,39 @@ final class FrameworkReplies {
 
     private static Step next(CommandNode<CommandSourceStack> parent, StringReader reader, CommandSourceStack source)
             throws CommandSyntaxException {
-        return next(parent, reader, source, child -> child.canUse(source));
+        return next(parent, reader, source, child -> child.canUse(source), false);
     }
 
     private static Step next(CommandNode<CommandSourceStack> parent, StringReader reader, CommandSourceStack source,
-            Predicate<CommandNode<CommandSourceStack>> includeArgument)
+            Predicate<CommandNode<CommandSourceStack>> includeArgument, boolean diagnosePermission)
             throws CommandSyntaxException {
         StringReader word = new StringReader(reader);
         LiteralCommandNode<CommandSourceStack> literal = literal(parent, token(word));
         if (literal != null) return new Step(literal, word.getCursor(), literal.getLiteral());
         for (var child : parent.getChildren()) {
             if (child instanceof ArgumentCommandNode<CommandSourceStack, ?> argument && includeArgument.test(child)) {
-                Step step = argument(argument, reader, source);
+                Step step = argument(argument, reader, source, diagnosePermission);
                 if (step != null) return step;
             }
         }
         return null;
     }
 
-    private static Step argument(ArgumentCommandNode<CommandSourceStack, ?> node, StringReader reader, CommandSourceStack source)
+    private static Step argument(ArgumentCommandNode<CommandSourceStack, ?> node, StringReader reader,
+            CommandSourceStack source, boolean diagnosePermission)
             throws CommandSyntaxException {
         StringReader trial = new StringReader(reader);
+        ArgumentType<?> type = node.getType();
+        if (diagnosePermission && type instanceof TypeParserArgumentType<?> custom) type = custom.tokenType();
         try {
-            node.getType().parse(trial, source);
+            type.parse(trial, source);
             if (trial.getCursor() > reader.getCursor() && (!trial.canRead() || Character.isWhitespace(trial.peek()))) {
                 return new Step(node, trial.getCursor(), null);
             }
         } catch (CommandSyntaxException failure) {
-            if (customParser(node)) throw failure;
+            if (type instanceof TypeParserArgumentType<?>) throw failure;
         }
         return null;
-    }
-
-    private static boolean customParser(ArgumentCommandNode<CommandSourceStack, ?> node) {
-        return node.getType() instanceof TypeParserArgumentType<?>;
     }
 
     private static String token(StringReader reader) {

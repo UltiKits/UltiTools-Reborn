@@ -154,7 +154,7 @@ final class CommandTreeCompiler {
         names.add(name);
         ArgumentMapping argument;
         try {
-            argument = ArgumentMapping.of(parameter.getType(), greedy, nativeTypes);
+            argument = ArgumentMapping.of(parameter.getType(), greedy, parameter.getAnnotation(CmdParam.class).raw(), nativeTypes);
         } catch (CommandCompilationException failure) {
             var diagnostic = failure.diagnostic();
             throw invalid(diagnostic == null ? ErrorCode.COMMAND_ARGUMENT_TYPE_UNMAPPED : diagnostic.code(),
@@ -191,7 +191,7 @@ final class CommandTreeCompiler {
 
     private static String parameterDescription(String name, ArgumentMapping argument, boolean includeType) {
         return "'" + name + "'" + (includeType ? " (" + argument.javaType().getTypeName()
-                + (argument.greedy() ? ", greedy" : "") + ")" : "");
+                + (argument.greedy() ? ", greedy" : argument.raw() ? ", raw" : "") + ")" : "");
     }
 
     private static Map<String, Parameter> parameters(Method method) {
@@ -210,7 +210,7 @@ final class CommandTreeCompiler {
         List<Method> uses = methods(spec);
         ArgumentBuilder<CommandSourceStack, ?> builder = spec.argument == null
                 ? LiteralArgumentBuilder.<CommandSourceStack>literal(spec.name)
-                : argumentBuilder(spec.name, spec.argument.type(), suggestions, uses);
+                : argumentBuilder(spec.name, spec.argument.typeForNode(spec.children.isEmpty()), suggestions, uses);
         builder.requires(source -> uses.isEmpty()
                 || uses.stream().anyMatch(method -> CommandAccess.suggestible(owner, method, source)));
         if (spec.method != null) builder.executes(new MappingCommand(spec.method, path, null, invocation));
