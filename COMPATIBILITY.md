@@ -1047,9 +1047,13 @@ _暂无条目。_
 
 ### Commands: Error handling and failure reports
 
-_No entries yet._
+- Refusal and completion hooks still release `@UsageLimit` locks when a validator, command body, or another hook throws an `Error`. The original failure propagates; later hook failures are suppressed on it.
+- A command-body failure is reported once, using the executor's module attribution when available. Its `SEVERE` log still appears in the console and panel log stream without creating a duplicate error report.
 
-_暂无条目。_
+中文补充：
+
+- 校验器、命令体或其他钩子抛出 `Error` 时，拒绝与完成钩子仍会释放 `@UsageLimit` 锁。原故障继续传播，后续钩子故障附在原故障上。
+- 命令体失败只上报一次；能识别模块时，报告会标明归属。控制台和面板日志流仍显示 `SEVERE` 日志，不再重复生成错误报告。
 
 ### Error reports, notifications and message references
 
