@@ -112,12 +112,8 @@ class RuntimeSession<R> implements UiSession<R> {
         if (!isOpen()) { return; }
         try {
             if (!viewer.isOnline()) {
-                if (intent instanceof Grid) {
-                    takeBindings();
-                    requestClose(CloseReason.INTERRUPTED);
-                } else {
-                    requestClose(CloseReason.DISCONNECTED);
-                }
+                takeBindings();
+                requestClose(CloseReason.DISCONNECTED);
                 return;
             }
             UiBackend selected = runtime.select(this);

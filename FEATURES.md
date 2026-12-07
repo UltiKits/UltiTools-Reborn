@@ -309,6 +309,16 @@ and likewise reconcile against no annotation.
 | ultitools.external.transactional-service | From 7.1.0 an external plugin's managed `@Transactional` service runs with its own transaction manager even when a `@Configuration` class first creates the service during scanning | gate | Call an external probe's injected `@Transactional` service through its scanned command on Paper 26.3 with SQLite | n/a | n/a | internal | detailed | PluginManager#wireTransactional |
 | ultitools.external.host-services | Each external connection has its own injected `Scheduler` and `UiService`. Disconnect ends its UI sessions and retires both submitted and `@Scheduled` tasks before `@PreDestroy` | gate | Open a screen and run both kinds of tasks from an external probe on Paper, then disable the plugin; the screen closes and both tasks stop | n/a | n/a | internal | detailed | PluginManager#bindHostServices; HostAssembly#detach |
 
+## Chest UI and items
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|----|---------|------|--------------|------------|--------|------|--------|--------|
+| ultitools.ui.boss-bar-steps | The default boss bar expires after 100 five-tick steps, with no extra step | scheduled | Send a default boss-bar notification to an online player | n/a | n/a | player | detailed | InMemoryNotificationService#tick |
+| ultitools.ui.deliver-overflow | Overflow that cannot spawn remains undelivered, including when settling a storage return | persistence | Return a contributed stack to a player with full storage while a listener cancels the drop | n/a | n/a | internal | detailed | RuntimeUiService$DeliveryWork#drop |
+| ultitools.ui.profiled-head-name | A named player head with a profile shows the supplied, non-italic name instead of the profile owner's name | gui | Hover over a profiled player head built with `ItemSpec.Builder#name` | n/a | n/a | player | detailed | PaperItemRenderer#applyName |
+| ultitools.ui.show-offline | First-open requests for an offline viewer end with `DISCONNECTED` for either backend | gui | Submit a grid or dialog for an offline viewer or disconnect the viewer before the scheduled open | n/a | n/a | internal | detailed | RuntimeUiService#show, RuntimeSession#openTask |
+| ultitools.ui.storage-drops | A chest grid with a storage binding blocks bound-slot and outside cursor drops but allows player storage slot drops | gui | Try all three drop routes in a grid with a displayed storage binding | n/a | n/a | player | detailed | ChestListener#onClick, ClickDecoder#decode |
+
 ## Native sounds
 
 The framework uses Paper’s native sound API. Exercise the framework-owned service through a compatible module or a purpose-built 7.0 probe;

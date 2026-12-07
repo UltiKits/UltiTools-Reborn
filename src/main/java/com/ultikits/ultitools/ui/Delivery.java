@@ -15,6 +15,6 @@ public record Delivery(List<ItemStack> given, List<ItemStack> dropped, List<Item
     @Override public List<ItemStack> given() { return ContainerSpec.copyItems(given, "given"); }
     /** Items dropped at the player's feet; copies. */
     @Override public List<ItemStack> dropped() { return ContainerSpec.copyItems(dropped, "dropped"); }
-    /** Items that could not be delivered; copies. */
+    /** Items that could not be delivered, including overflow drops refused by another plugin; copies. */
     @Override public List<ItemStack> undelivered() { return ContainerSpec.copyItems(undelivered, "undelivered"); }
 }

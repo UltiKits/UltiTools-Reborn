@@ -20,6 +20,9 @@ import org.jetbrains.annotations.Nullable;
  * Before opening from the player's own backpack, nonempty cursor or crafting inputs are returned by
  * vanilla menu cleanup to the backpack (overflow drops at the player's feet), never carried into the grid.
  * Empty backpacks and foreign containers do not receive an extra framework close.
+ * <p>The chest backend does not dispatch double-click events on icons. It also ignores another left click
+ * on the same icon slot less than 250 ms after its last accepted left click, measured in real time.
+ * Updating a grid does not reset the throttle, and there is no opt-out.
  */
 public final class Grid implements UiIntent<Ack> {
     /** The fixed number of columns. */
