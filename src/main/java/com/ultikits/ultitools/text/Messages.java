@@ -54,8 +54,8 @@ public interface Messages {
      * namespace, and an invalid path fails the same way {@link #key(String)} does.
      * <p>
      * A view without a namespace of its own -- an external plugin that bundles no catalogue --
-     * resolves {@code path} under {@value MessageKey#FRAMEWORK_NAMESPACE}, the framework namespace,
-     * the same one {@link #namespace()} then returns.
+     * currently resolves {@code path} under {@value MessageKey#FRAMEWORK_NAMESPACE}, the framework
+     * namespace, which {@link #namespace()} also currently returns. This namespace is not guaranteed.
      * <p>
      * Use this to build deferred text for {@link #send(Audience, Text)},
      * {@link #sendActionBar(Audience, Text)}, {@link #shared(Text)} or an
@@ -95,9 +95,8 @@ public interface Messages {
 
     /**
      * Sends chat text for a namespace-relative path.
-     * Shorthand for {@code send(audience, text(path, args))}, so a view without a namespace of its
-     * own resolves {@code path} under {@value MessageKey#FRAMEWORK_NAMESPACE} as
-     * {@link #text(String, Arg...)} documents.
+     * Shorthand for {@code send(audience, text(path, args))}; see {@link #text(String, Arg...)}
+     * for namespace resolution.
      * <p>
      * This is deliberately not an overload of {@link #send(Audience, Text)} or
      * {@link #send(Audience, MessageKey, Arg...)}: an overload taking {@code String} would make
