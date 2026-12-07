@@ -16,9 +16,11 @@ import org.jetbrains.annotations.ApiStatus;
  * session open.
  *
  * <p>{@code show} to a viewer who is offline returns a session that is already not open, with
- * {@code Closed(DISCONNECTED)} chosen; its result completes in a task of the global context. A viewer who
- * is online at {@code show} but offline when the first-open task runs also gets this result, for either
- * backend. A viewer who quits ends the session with {@link CloseReason#DISCONNECTED}.
+ * {@code Closed(DISCONNECTED)} chosen; its result completes in a task of the global context. At
+ * {@code MONITOR} priority, the quit listener closes all of the viewer's sessions with
+ * {@link CloseReason#DISCONNECTED}, including sessions that have not opened yet. For either backend,
+ * the first-open task can only discover that the viewer has gone offline if {@code show} is called
+ * after quit handling or concurrently with it from another thread. It selects the same close reason.
  *
  * <p>Both backends first close the player's own backpack menu if its cursor or crafting inputs are nonempty,
  * letting vanilla return items to storage or drop overflow. Empty backpacks receive no extra close.
