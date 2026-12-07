@@ -16,7 +16,8 @@ import java.util.logging.Logger;
 
 /**
  * Formats an occurrence of an error as a description, a repair, and a documentation reference.
- * {@link #asContainerException} stores the rendered text as the exception message, and
+ * Framework exceptions and the load boundaries that keep exact JDK exception types can store
+ * the rendered text as their message (for example, {@link #asContainerException}).
  * {@code UltiToolsException#getFormattedMessage} returns such a rendered message unchanged.
  * Repeated guidance in a nested cause is removed only when displayed.
  *
@@ -42,7 +43,7 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         Throwable current = cause;
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
             if (current instanceof UltiToolsException coded) {
-                ErrorCode code = coded.getErrorCode();
+                ErrorCode code = errorCodeOf(coded);
                 // Each area's x000 code is its generic fallback, not a more specific diagnosis.
                 if (code != null && code.getCode() % 1000 != 0) {
                     return new Diagnostic(code, whatHappened);
@@ -189,7 +190,7 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         return diagnostic == null ? message : diagnostic.whatHappened();
     }
 
-    /** Adds context to a failure without repeating the cause's fix and documentation lines. */
+    /** Adds context to the failure selected by {@link #findIn(Throwable, ErrorCode)}, without repeating guidance. */
     public static Diagnostic fromFailure(ErrorCode fallback, String context, Throwable failure) {
         return findIn(failure, fallback)
                 .map(cause -> new Diagnostic(cause.code(), context + ": " + cause.whatHappened()))
@@ -211,9 +212,10 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
     }
 
     /**
-     * Looks through wrappers for a more specific failure. Framework exceptions carry their code
-     * explicitly. The bootstrap and class-loader boundaries must keep their exact JDK exception
-     * types, so there we recognise only a complete diagnostic, not a code mentioned in prose.
+     * Looks through wrappers for the innermost coded failure other than {@code ULTI-6001},
+     * which is used only if no more specific code is found. Framework exceptions carry their code
+     * explicitly. A complete rendered diagnostic is also recognised on exact
+     * {@link IllegalStateException} and {@link ClassNotFoundException} instances, not their subclasses.
      */
     public static Optional<Diagnostic> findIn(@Nullable Throwable failure) {
         Diagnostic selected = null;
@@ -222,7 +224,7 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         // Bound traversal even for throwables with cyclic or synthetic cause chains.
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++, current = causeOf(current)) {
             if (current instanceof UltiToolsException coded) {
-                ErrorCode error = coded.getErrorCode();
+                ErrorCode error = errorCodeOf(coded);
                 if (error != null && (selected == null || error != ErrorCode.PLUGIN_LOAD_FAILED)) {
                     String description = describe(coded);
                     if (callback == null && coded instanceof ContainerException
@@ -277,6 +279,16 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
         } catch (VirtualMachineError fatal) {
             throw fatal;
         } catch (Throwable unavailable) { // NOPMD - a module exception's accessor can itself fail
+            return null;
+        }
+    }
+
+    private static @Nullable ErrorCode errorCodeOf(UltiToolsException failure) {
+        try {
+            return failure.getErrorCode();
+        } catch (VirtualMachineError fatal) {
+            throw fatal;
+        } catch (Throwable unavailable) { // NOPMD - an override must not replace the original failure
             return null;
         }
     }

@@ -19,16 +19,19 @@ import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
+import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 
 class ModuleBootstrapsTest {
     @TempDir Path temporary;
+    @RegisterExtension final FrameworkMessagesExtension frameworkMessages = new FrameworkMessagesExtension();
     private final List<LogRecord> logs = new ArrayList<>();
     private final Logger logger = capturingLogger(logs);
 
@@ -108,6 +111,8 @@ class ModuleBootstrapsTest {
             assertThat(run.failures).containsOnlyKeys(borrower);
             Throwable cause = run.failures.get(borrower);
             assertThat(cause).isExactlyInstanceOf(IllegalStateException.class);
+            assertThat(Diagnostic.readRendered(cause.getMessage()).whatHappened()).isEqualTo(
+                    "JAR 'b-borrower.jar' declares bootstrapper: 'fixture.Shared', but the class is not in this module's JAR.");
             assertThat(admission.inspect(borrower.toFile()).getBootstrapFailure()).isSameAs(cause);
             assertAll(
                     () -> assertDiagnostic(cause.getMessage(), ErrorCode.MODULE_BOOTSTRAPPER_CLASS_FOREIGN,
@@ -184,6 +189,45 @@ class ModuleBootstrapsTest {
     }
 
     @Test
+    void discoveryWarnsAboutEarlyHooksOnlyIfTheyWereActuallyInvoked() throws Exception {
+        Path ran = jar(temporary.resolve("ran.jar"), descriptor("Ran", "fixture.RanHook")
+                .replace("main: fixture.RanMain\n", ""), Collections.singletonMap("fixture.RanHook", hook("fixture.RanHook", null)));
+        Path neverRan = jar(temporary.resolve("never-ran.jar"), descriptor("NeverRan", "fixture.MissingHook")
+                .replace("main: fixture.NeverRanMain\n", ""), Collections.emptyMap());
+        ModuleJarAdmission admission = admission(ran, neverRan);
+        try (ModuleClassLoader loader = loader(ran, neverRan)) {
+            assertThat(runAll(admission, loader, logger).failures).containsOnlyKeys(neverRan);
+        }
+
+        com.ultikits.ultitools.utils.MockBukkitHelper.ensureCleanState();
+        org.mockbukkit.mockbukkit.MockBukkit.mock();
+        Logger server = org.bukkit.Bukkit.getLogger();
+        Handler capture = new Handler() {
+            @Override public void publish(LogRecord record) { logs.add(record); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        server.addHandler(capture);
+        logs.clear();
+        try {
+            var manager = new com.ultikits.ultitools.manager.PluginManager(admission);
+            var discovery = manager.getClass().getDeclaredMethod("discoverModuleClasses", java.io.File.class);
+            discovery.setAccessible(true);
+            assertThat(discovery.invoke(manager, temporary.toFile())).isEqualTo(true);
+        } finally {
+            server.removeHandler(capture);
+            com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();
+        }
+        assertThat(logs).filteredOn(record -> record.getLevel() == Level.SEVERE)
+                .filteredOn(record -> record.getMessage().contains("'ran.jar'"))
+                .singleElement().satisfies(record -> assertThat(record.getMessage())
+                        .contains("early hook already ran", "until the next restart"));
+        assertThat(logs).filteredOn(record -> record.getLevel() == Level.SEVERE)
+                .filteredOn(record -> record.getMessage().contains("'never-ran.jar'"))
+                .singleElement().satisfies(record -> assertThat(record.getMessage()).doesNotContain("early hook already ran"));
+    }
+
+    @Test
     void parentClasspathBootstrapper_cannotMasqueradeAsTheModulesOwnHook() throws Exception {
         Path module = jar(temporary.resolve("parent.jar"), descriptor("Parent", "java.lang.String"), Collections.emptyMap());
         try (ModuleClassLoader loader = loader(module)) {
@@ -216,7 +260,8 @@ class ModuleBootstrapsTest {
             ModuleBootstraps.Run run = runAll(admission(module), loader, logger);
             assertThat(run.failures.get(module)).isInstanceOf(ExceptionInInitializerError.class);
             assertThat(logs).singleElement().satisfies(record -> assertThat(record.getMessage())
-                    .contains("java.lang.ExceptionInInitializerError", "java.lang.IllegalStateException", "initialization cause")
+                    .contains("java.lang.ExceptionInInitializerError", "java.lang.IllegalStateException", "initialization cause",
+                            "Update rollback is checked during enable.")
                     .doesNotContain(": null", "Fix or remove"));
         }
     }

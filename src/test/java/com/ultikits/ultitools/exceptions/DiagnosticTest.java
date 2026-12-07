@@ -10,6 +10,16 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 class DiagnosticTest {
 
     @Test
+    void findInSkipsAThrowingErrorCodeAccessorAndKeepsInspectingCauses() {
+        var nested = new ConfigurationException(ErrorCode.CONFIG_PARSE_FAILED, "Invalid YAML");
+        var wrapper = new ContainerException(ErrorCode.PLUGIN_LOAD_FAILED, "Wrapper", nested) {
+            @Override public ErrorCode getErrorCode() { throw new IllegalStateException("Unusable accessor"); }
+        };
+
+        assertThat(Diagnostic.findIn(wrapper)).contains(new Diagnostic(ErrorCode.CONFIG_PARSE_FAILED, "Invalid YAML"));
+    }
+
+    @Test
     void rendersOccurrenceWithItsFixAndPageInsideApiJar() {
         Diagnostic diagnostic = new Diagnostic(ErrorCode.DEPENDENCY_INJECTION_FAILED,
                 "Cannot inject Clock into report.DailyReport#clock.");

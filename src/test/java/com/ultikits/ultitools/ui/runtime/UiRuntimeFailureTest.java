@@ -79,7 +79,7 @@ class UiRuntimeFailureTest {
         clock = new ManualScheduler.Engine();
         scheduler = new RecordingScheduler(clock.scheduler("UiRuntime"));
         containers = mock(ContainerRuntime.class);
-        logger = Logger.getAnonymousLogger();
+        logger = new Logger(UiRuntimeFailureTest.class.getName(), null) { };
         logger.setUseParentHandlers(false);
         logger.addHandler(new Handler() {
             @Override public void publish(LogRecord record) { warnings.add(record); }
@@ -102,6 +102,16 @@ class UiRuntimeFailureTest {
         }
     }
     private void settle() { clock.advanceTicks(4); }
+
+    @Test void storageContainerWarningCarriesTheRuntimeLoggerName() {
+        var warning = new LogRecord(java.util.logging.Level.WARNING, "Store answer unknown");
+        runtime.log(warning);
+
+        assertThat(warnings).singleElement().satisfies(record -> {
+            assertThat(record.getLoggerName()).isEqualTo(logger.getName());
+            assertThat(record.getMessage()).isEqualTo("Store answer unknown");
+        });
+    }
     private static void assertClosed(UiSession<?> session, CloseReason reason) {
         assertThat(session.result().toCompletableFuture()).isCompletedWithValue(new UiResult.Closed<>(reason));
     }

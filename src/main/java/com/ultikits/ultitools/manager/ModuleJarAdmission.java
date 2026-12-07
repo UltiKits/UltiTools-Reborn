@@ -46,6 +46,16 @@ public final class ModuleJarAdmission {
         inspect(jar.toFile()).bootstrapFailure = failure;
     }
 
+    @ApiStatus.Internal
+    public void markBootstrapInvoked(Path jar) {
+        inspect(jar.toFile()).bootstrapInvoked = true;
+    }
+
+    boolean wasBootstrapInvoked(File jar) {
+        Entry entry = entries.get(jar.toPath().toAbsolutePath().normalize());
+        return entry != null && entry.bootstrapInvoked;
+    }
+
     /** @return a filename-ordered snapshot of metadata already inspected at this start */
     public Map<Path, Entry> entries() {
         List<Path> paths = new ArrayList<>(entries.keySet());
@@ -63,6 +73,7 @@ public final class ModuleJarAdmission {
         private final Integer apiLevel;
         private final boolean apiAllowed;
         private @Nullable Throwable bootstrapFailure;
+        private boolean bootstrapInvoked;
 
         private Entry(PluginYmlReader.PluginYmlInfo metadata) {
             this.metadata = metadata;

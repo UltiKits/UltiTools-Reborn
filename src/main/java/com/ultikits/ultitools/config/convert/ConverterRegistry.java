@@ -4,6 +4,7 @@ import com.google.common.collect.MapMaker;
 import com.google.common.reflect.TypeToken;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
@@ -169,14 +170,14 @@ public final class ConverterRegistry {
             PluginCodeSource source = owner.codeSource();
             for (String scanPackage : union) {
                 converterClasses.addAll(ConfigSourceScan.scanAnnotatedClasses(ConfigConverterFor.class, scanPackage,
-                        loader, source));
+                        loader, source, owner.diagnosticLabel()));
             }
             List<Class<?>> ordered = new ArrayList<>(converterClasses);
             ordered.sort(java.util.Comparator.comparing(Class::getName));
             try {
                 for (Class<?> converterClass : ordered) { candidate.discover(owner, converterClass); }
             } finally {
-                ModuleScanDiagnostics.emitSummary(owner.name());
+                ModuleScanDiagnostics.emitSummary(owner.diagnosticLabel());
             }
             candidate.sealed = true;
             OWNERS.put(key, new Prepared(candidate, union,
@@ -209,7 +210,7 @@ public final class ConverterRegistry {
                     .computeIfAbsent(loader, ignored -> new LinkedHashMap<>());
             for (String scanPackage : packages) {
                 selected.addAll(discovered.computeIfAbsent(scanPackage, name -> Collections.unmodifiableSet(
-                        ConfigSourceScan.scanAnnotatedClasses(ConfigEntity.class, name, loader, owner.codeSource()))));
+                        ConfigSourceScan.scanAnnotatedClasses(ConfigEntity.class, name, loader, owner.codeSource(), owner.diagnosticLabel()))));
             }
         }
         selected.removeIf(entity -> entity.getAnnotation(ConfigEntity.class).value().isEmpty());
@@ -229,11 +230,20 @@ public final class ConverterRegistry {
         ConfigConverter<?> converter;
         try {
             converter = (ConfigConverter<?>) converterClass.getConstructor().newInstance();
+        } catch (InvocationTargetException failure) {
+            Diagnostic diagnostic = Diagnostic.fromFailure(code,
+                    "Config converter " + converterClass.getName() + " constructor threw", failure);
+            throw new ConfigurationException(diagnostic.code(), diagnostic.render(), failure);
+        } catch (NoSuchMethodException failure) {
+            throw new ConfigurationException(code, new Diagnostic(code, "Config converter " + converterClass.getName()
+                    + " does not declare a public no-argument constructor").render(), failure);
         } catch (ReflectiveOperationException e) {
+            String reason = e instanceof InstantiationException ? "the converter class cannot be instantiated"
+                    : "the converter constructor is not accessible";
             throw new ConfigurationException(code, new Diagnostic(code, "Could not construct config converter "
-                    + converterClass.getName() + " using its public no-argument constructor").render(), e);
+                    + converterClass.getName() + ": " + reason).render(), e);
         } catch (LinkageError failure) {
-            ModuleScanDiagnostics.recordSkippedClass(owner.name(), converterClass.getName(), failure);
+            ModuleScanDiagnostics.recordSkippedClass(owner.diagnosticLabel(), converterClass.getName(), failure);
             return;
         }
         register(annotation.value(), converter, annotation.exact());

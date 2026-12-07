@@ -37,8 +37,8 @@ class ErrorCodeDocumentationTest {
         String page = Files.readString(BUNDLE.resolve(code.getDocumentationPath()));
         String[] sections = page.split("\\R" + FIX_HEADING + "\\R", -1);
         assertThat(sections).hasSize(2);
-        assertThat(sections[0]).startsWith("# " + code.getFormattedCode() + ": ")
-                .contains("## What it means", "## Typical causes");
+        assertThat(page.lines().findFirst()).contains("# " + code.getFormattedCode() + ": " + code.getDefaultMessage());
+        assertThat(sections[0]).contains("## What it means", "## Typical causes");
         assertThat(sections[1].strip()).isEqualTo(code.getFixText());
     }
 

@@ -13,6 +13,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -36,7 +37,11 @@ import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.PluginDependency;
+import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
 
+import net.bytebuddy.ByteBuddy;
+import net.bytebuddy.description.annotation.AnnotationDescription;
 import net.bytebuddy.jar.asm.ClassWriter;
 import net.bytebuddy.jar.asm.MethodVisitor;
 import net.bytebuddy.jar.asm.Opcodes;
@@ -61,6 +66,46 @@ class PluginManagerLegacyModuleLoadTest {
     private static final String GENERIC = "but it could not be loaded";
     private static final String NEWER_API = "requires a newer UltiTools-API";
     private static final int INSTALLED_API_LEVEL = 710;
+
+    @Test
+    void dependencyRefusalsOnlyWarnForJarsWhoseHooksRan() throws Exception {
+        Path missingServerPlugin = writeDependencyFixture("MissingServerPlugin", "depend: [AbsentServerPlugin]\n");
+        Path missingModule = writeDependencyFixture("MissingModule", "", "AbsentModule");
+        Path cycle = writeDependencyFixture("Cycle", "", "SecondCycle");
+        Path secondCycle = writeDependencyFixture("SecondCycle", "", "Cycle");
+        Path clean = writeDependencyFixture("Clean", "");
+        ModuleJarAdmission admission = new ModuleJarAdmission();
+        for (Path invoked : List.of(missingServerPlugin, missingModule, cycle, clean)) {
+            admission.markBootstrapInvoked(invoked);
+        }
+        var manager = new PluginManager(admission);
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {missingServerPlugin.toUri().toURL(),
+                missingModule.toUri().toURL(), cycle.toUri().toURL(), secondCycle.toUri().toURL(), clean.toUri().toURL()},
+                getClass().getClassLoader())) {
+            assertThat(manager.register(loader.loadClass("fixture.MissingServerPlugin").asSubclass(UltiToolsPlugin.class)))
+                    .isFalse();
+            Class<? extends UltiToolsPlugin> cleanClass = loader.loadClass("fixture.Clean").asSubclass(UltiToolsPlugin.class);
+            Method sort = PluginManager.class.getDeclaredMethod("sortPluginsByDependencies", List.class);
+            sort.setAccessible(true);
+            assertThat(sort.invoke(manager, List.of(loader.loadClass("fixture.MissingModule"),
+                    loader.loadClass("fixture.Cycle"), loader.loadClass("fixture.SecondCycle"), cleanClass)))
+                    .isEqualTo(List.of(cleanClass));
+        }
+        assertThat(bukkitLogs).extracting(LogRecord::getMessage).filteredOn(message -> message.contains("early hook already ran"))
+                .hasSize(2).anyMatch(message -> message.contains("MissingServerPlugin"))
+                .anyMatch(message -> message.contains("MissingModule.jar"))
+                .anyMatch(message -> message.contains("Cycle.jar") && !message.contains("SecondCycle.jar"))
+                .noneMatch(message -> message.contains("Clean.jar"));
+    }
+
+    private Path writeDependencyFixture(String name, String extraDescriptor, String... modules) throws IOException {
+        String main = "fixture." + name;
+        byte[] definition = new ByteBuddy().subclass(UltiToolsPlugin.class).name(main)
+                .annotateType(AnnotationDescription.Builder.ofType(PluginDependency.class).defineArray("depends", modules).build())
+                .make().getBytes();
+        return BootstrapFixtures.jar(tempDir.toPath().resolve(name + ".jar"),
+                "name: " + name + "\nmain: " + main + "\napi-version: 710\n" + extraDescriptor, Map.of(main, definition));
+    }
 
     @TempDir
     File tempDir;
@@ -120,8 +165,12 @@ class PluginManagerLegacyModuleLoadTest {
         assertThat(loadWith(jar, defs)).isNull();
 
         LogRecord line = onlySevereNaming(jar.getName());
+        assertThat(line.getMessage().lines().findFirst().orElseThrow()).startsWith(
+                "[ULTI-6011] What happened: Module 'UltiLegacy-1.2.0.jar' (version 1.2.0, api-version 700) declares main: '"
+                        + LEGACY_MAIN + "', but it was " + OLDER_API + " and is not compatible with this one -- refusing to load.");
         assertThat(line.getMessage())
                 .contains(OLDER_API)
+                .doesNotContain(NEWER_API)
                 .contains("version 1.2.0")
                 .contains("api-version 700")
                 .contains("Where to read: META-INF/ultitools-docs/errors/ULTI-6011.md")
