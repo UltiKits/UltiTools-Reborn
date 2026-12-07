@@ -167,10 +167,10 @@ public class ConfigManager {
         HostInitialization startup = startupFor(owner);
         if (startup != null) { startup.commit(); }
     }
-
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static HostInitialization startupFor(Object owner) {
         for (HostInitialization startup = HOST_INITIALIZATION.get(); startup != null; startup = startup.previous) {
-            // Each batch belongs to the exact module instance or external adapter, not an equal host.
+            // Use identity: an overridden equals could match another host's batch.
             if (startup.owner == owner && !startup.committed) { return startup; }
         }
         return null;
