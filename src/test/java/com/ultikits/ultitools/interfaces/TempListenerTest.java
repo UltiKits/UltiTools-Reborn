@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.junit.jupiter.api.AfterEach;
@@ -18,8 +19,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import java.util.concurrent.TimeUnit;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.interfaces.TempListener.DefaultTempListenerBuilder;
 import com.ultikits.ultitools.interfaces.impl.SimpleTempListener;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -33,18 +37,25 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 class TempListenerTest {
 
     private ServerMock server;
+    private UltiTools listenerOwner;
 
     @BeforeEach
     void setUp() {
-        com.ultikits.ultitools.utils.MockBukkitHelper.ensureCleanState();
+        MockBukkitHelper.ensureCleanState();
         server = MockBukkit.mock();
         MockBukkit.createMockPlugin();
-        com.ultikits.ultitools.utils.TestHelper.mockUltiToolsInstance();
+        listenerOwner = TestHelper.mockUltiToolsInstance();
     }
 
     @AfterEach
     void tearDown() {
-        com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();
+        try {
+            if (listenerOwner != null) {
+                HandlerList.unregisterAll(listenerOwner);
+            }
+        } finally {
+            MockBukkitHelper.safeUnmock();
+        }
     }
 
     @Nested
