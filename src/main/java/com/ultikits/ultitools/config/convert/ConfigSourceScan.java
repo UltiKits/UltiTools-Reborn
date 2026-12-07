@@ -20,7 +20,7 @@ final class ConfigSourceScan {
     }
 
     static Set<Class<?>> scanAnnotatedClasses(Class<? extends Annotation> annotation, String packageName,
-            ClassLoader loader, @Nullable PluginCodeSource source) {
+            ClassLoader loader, @Nullable PluginCodeSource source, String ownerLabel) {
         if (source == null) {
             return Set.of();
         }
@@ -28,20 +28,20 @@ final class ConfigSourceScan {
         try {
             for (String name : source.classNames(packageName)) {
                 if (name.indexOf('$') < 0) {
-                    addAnnotatedClass(classes, annotation, packageName, loader, source, name);
+                    addAnnotatedClass(classes, annotation, ownerLabel, loader, source, name);
                 }
             }
         } catch (IOException failure) {
             LOGGER.log(Level.WARNING, "Failed to scan configuration package " + packageName + " in " + source.path(),
                     failure);
         } finally {
-            ModuleScanDiagnostics.emitSummary(packageName);
+            ModuleScanDiagnostics.emitSummary(ownerLabel);
         }
         return classes;
     }
 
     private static void addAnnotatedClass(Set<Class<?>> classes, Class<? extends Annotation> annotation,
-            String packageName, ClassLoader loader, PluginCodeSource source, String name) {
+            String ownerLabel, ClassLoader loader, PluginCodeSource source, String name) {
         try {
             Class<?> candidate = loader.loadClass(name);
             if (!source.defines(candidate)) {
@@ -53,8 +53,8 @@ final class ConfigSourceScan {
                 classes.add(candidate);
             }
         } catch (ClassNotFoundException | LinkageError failure) {
-            ModuleScanDiagnostics.recordSkippedClass(packageName, name, failure);
-            LOGGER.log(Level.WARNING, "Failed to load scanned class: " + name, failure);
+            ModuleScanDiagnostics.recordSkippedClass(ownerLabel, name, failure);
+            LOGGER.log(Level.WARNING, ownerLabel + " could not load scanned class " + name, failure);
         }
     }
 }

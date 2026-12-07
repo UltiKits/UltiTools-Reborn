@@ -2,15 +2,21 @@ package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.io.File;
+import java.io.Reader;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Handler;
@@ -18,13 +24,17 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.bootstrap.BootstrapFixtures;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import net.bytebuddy.ByteBuddy;
 
 /**
  * {@link PluginYmlReader#readFromJarFile(File)} tests -- plan 17-30.
@@ -143,6 +153,47 @@ class PluginYmlReaderTest {
             Class<?> loose = loader.loadClass("fixture.Loose");
             LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.read(loose));
             assertThat(warning.getMessage()).contains("plugin.yml").doesNotContain("[ULTI-", "How to fix:");
+        }
+    }
+
+    @Test
+    void malformedDescriptorWithNoExceptionMessageNamesTheException() throws Exception {
+        File jar = writePluginYmlJar("name: Example\n");
+        try (var ignored = mockConstruction(YamlConfiguration.class, (configuration, context) ->
+                doThrow(new InvalidConfigurationException()).when(configuration).load(any(Reader.class)))) {
+            LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.readFromJarFile(jar));
+            assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                    jar.getName(), InvalidConfigurationException.class.getName());
+            assertThat(warning.getMessage()).doesNotContain(": null");
+        }
+    }
+
+    @Test
+    void stagedReadLeavesRefusalReportingToItsCaller() throws Exception {
+        File malformed = writePluginYmlJar("name: [malformed\n");
+        File valid = writePluginYmlJar("name: Example\napi-version: 710\n");
+        Logger logger = Logger.getLogger(PluginYmlReader.class.getName());
+        Handler handler = mock(Handler.class);
+        logger.addHandler(handler);
+        try {
+            assertThat(PluginYmlReader.readFromStagedJar(malformed)).isSameAs(PluginYmlReader.PluginYmlInfo.EMPTY);
+            assertThat(PluginYmlReader.readFromStagedJar(valid).getApiVersion()).isEqualTo("710");
+            verifyNoInteractions(handler);
+        } finally {
+            logger.removeHandler(handler);
+        }
+    }
+
+    @Test
+    void malformedDescriptorOfLoadedModuleUsesTheModuleCode() throws Exception {
+        String main = "fixture.LoadedModule";
+        byte[] definition = new ByteBuddy().subclass(UltiToolsPlugin.class).name(main).make().getBytes();
+        Path archive = BootstrapFixtures.jar(tempDir.toPath().resolve("loaded-module.jar"),
+                "name: [malformed\n", Map.of(main, definition));
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {archive.toUri().toURL()}, getClass().getClassLoader())) {
+            Class<?> module = loader.loadClass(main);
+            LogRecord warning = captureEmptyDescriptorWarning(() -> PluginYmlReader.read(module));
+            assertDiagnostic(warning.getMessage(), ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING, "loaded-module.jar", "plugin.yml");
         }
     }
 

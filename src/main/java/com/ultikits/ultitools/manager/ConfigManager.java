@@ -280,7 +280,7 @@ public class ConfigManager {
             accepted = true;
         } finally {
             endBatch(accepted);
-            ModuleScanDiagnostics.emitSummary(owner.name());
+            ModuleScanDiagnostics.emitSummary(owner.diagnosticLabel());
         }
     }
 
@@ -290,7 +290,7 @@ public class ConfigManager {
         try {
             entity = instantiateScannedConfig(candidate, path);
         } catch (LinkageError failure) {
-            ModuleScanDiagnostics.recordSkippedClass(owner.name(), candidate.getName(), failure);
+            ModuleScanDiagnostics.recordSkippedClass(owner.diagnosticLabel(), candidate.getName(), failure);
             return;
         } catch (InstantiationException | InvocationTargetException | IllegalAccessException | NoSuchMethodException failure) {
             throw ConfigurationException.unconstructable(candidate.getName(), failure);

@@ -18,7 +18,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataStore;
-import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
+import com.ultikits.ultitools.manager.ManagerKeys;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.DataStoreManager;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
@@ -87,7 +87,7 @@ public class JsonStore implements DataStore {
                 int flushRate = plugin.getConfig().getInt("datasource.flushRate");
                 if (flushRate < 0) {
                     if (!negativeFlushRateWarned) {
-                        plugin.getLogger().log(Level.WARNING, FrameworkMessages.plain(DataKeys.DATASTORE_FLUSH_RATE_NEGATIVE,
+                        plugin.getLogger().log(Level.WARNING, FrameworkMessages.plain(ManagerKeys.DATASTORE_FLUSH_RATE_NEGATIVE,
                                 Arg.string("value", Integer.toString(flushRate))));
                         negativeFlushRateWarned = true;
                     }
