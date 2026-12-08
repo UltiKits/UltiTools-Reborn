@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
@@ -50,6 +51,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("#583 F2/F4 -- forwarder swap loses no line; a failed install warns once")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConsoleMirrorSwapAndWarnTest {
 
     private final String pluginLoggerName = "ConsoleMirrorSwapAndWarnTest-" + UUID.randomUUID();

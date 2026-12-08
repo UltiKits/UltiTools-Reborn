@@ -67,6 +67,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 @DisplayName("PluginInstallCommands Enhanced Coverage Tests")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginInstallCommandsEnhancedTest {
 
     private ServerMock server;

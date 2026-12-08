@@ -75,6 +75,7 @@ class MockBukkitPaperSchedulerProbeTest {
             ownership.add(Bukkit.isGlobalTickThread());
             ran.countDown();
         });
+        assertThat(ran.getCount()).as("runNow callback is still pending before the tick").isEqualTo(1);
         server.getScheduler().performOneTick();
         // waitAsyncTasksFinished() may return before a handed-off callback has even started.
         assertThat(ran.await(10, TimeUnit.SECONDS)).as("runNow callback ran after the tick").isTrue();
@@ -91,6 +92,7 @@ class MockBukkitPaperSchedulerProbeTest {
             runs.incrementAndGet();
             ran.countDown();
         }, 49, TimeUnit.MILLISECONDS);
+        assertThat(ran.getCount()).as("49 ms callback is still pending before the tick").isEqualTo(1);
         server.getScheduler().performOneTick();
         assertThat(ran.await(10, TimeUnit.SECONDS)).as("49 ms callback ran after one tick").isTrue();
         assertThat(runs).hasValue(1);

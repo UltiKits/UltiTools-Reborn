@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.InOrder;
 
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * @since 6.3.0
  */
 @DisplayName("UltiToolsPlugin unregister hook ordering through the real PluginManager chain (CR-01/IN-01/WR-03)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginUnregisterViaPluginManagerTest {
 
     private CommandManager mockCommandManager;

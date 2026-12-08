@@ -40,6 +40,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsCommandsTest {
 
     private ServerMock server;

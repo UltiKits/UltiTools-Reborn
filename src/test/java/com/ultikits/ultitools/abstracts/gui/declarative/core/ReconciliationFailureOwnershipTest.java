@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -56,6 +57,7 @@ import static org.mockito.Mockito.when;
  */
 @DisplayName("Child ownership survives reconciliation failures (case d92e7d20)")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ReconciliationFailureOwnershipTest {
 
     private GuiTestHarness harness;

@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.UltiTools;
  */
 @DisplayName("Cloud outbox end to end -- capture, persist, restart, identity cleared")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudOutboxEndToEndTest {
 
     private static final String SERVER_ID = "01JTESTSERVER00000000000000";

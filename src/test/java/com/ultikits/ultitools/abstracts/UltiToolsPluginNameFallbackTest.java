@@ -8,6 +8,7 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -24,6 +25,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * name.
  */
 @DisplayName("UltiToolsPlugin name: 缺失时拒绝加载测试 (D-16)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginNameFallbackTest {
 
     @BeforeEach

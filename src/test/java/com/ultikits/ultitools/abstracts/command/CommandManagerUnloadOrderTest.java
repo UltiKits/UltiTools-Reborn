@@ -29,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CommandManagerUnloadOrderTest {
     @AfterEach
     void cleanup() { MockBukkitHelper.safeUnmock(); }

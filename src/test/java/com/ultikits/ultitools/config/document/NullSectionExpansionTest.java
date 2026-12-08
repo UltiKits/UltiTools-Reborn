@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 import org.yaml.snakeyaml.error.YAMLException;
@@ -47,6 +48,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * than deleted (its comment line stays where it is, under the section), and a section line with a trailing comment
  * written whole.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class NullSectionExpansionTest {
 
     private static final String NOTICE = "Notice shown when a new mail is received";

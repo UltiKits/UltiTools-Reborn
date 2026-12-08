@@ -24,6 +24,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
@@ -37,6 +38,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * once by the manager's own refusal warning and again, with the same reason, by the batch summary line.
  * Reasons never carry a value.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ServerPropertiesSetAllReasonTest {
 
     @TempDir

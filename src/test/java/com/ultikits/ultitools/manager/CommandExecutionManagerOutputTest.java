@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockito.ArgumentCaptor;
@@ -50,6 +51,7 @@ import org.mockito.ArgumentCaptor;
  * the failure messages a {@code command.result} may carry, and the output caps the schema imposes.
  */
 @Timeout(30)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CommandExecutionManagerOutputTest {
     private ServerMock server;
     private YamlConfiguration config;

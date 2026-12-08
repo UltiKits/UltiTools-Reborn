@@ -115,10 +115,12 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.MockedStatic;
 
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerHostAssemblyTest {
     private static final String COMPLETER = "@host-assembly-test";
     private static final Class<?> ENTITY = UnwindOwnedEntity.class;

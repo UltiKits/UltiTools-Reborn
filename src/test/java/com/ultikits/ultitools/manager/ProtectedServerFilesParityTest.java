@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -37,6 +38,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * {@code path_not_allowed} refusal and the file's bytes are never read or replaced.
  */
 @DisplayName("protected server files match the panel's protected list")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ProtectedServerFilesParityTest {
 
     @TempDir

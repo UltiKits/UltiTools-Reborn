@@ -37,6 +37,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PendingChangesHandlerEndToEndTest {
     private static final String CAPABILITY = "upm:pending";
     private static final String LIST = "upm.pending.list";

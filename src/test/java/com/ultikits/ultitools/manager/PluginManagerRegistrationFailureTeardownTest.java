@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -48,6 +49,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  */
 @DisplayName("PluginManager registration teardown on a mid-scan task-registration failure (WR-02, #410)")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // invokes the private attemptPluginRegistration via reflection
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerRegistrationFailureTeardownTest {
 
     private PluginManager pluginManager;

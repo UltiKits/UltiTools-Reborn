@@ -35,6 +35,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("/upm uninstall reply for a deletion deferred to the next start (#518)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ModuleRemovalDeferredCommandTest {
 
     private MockedStatic<PluginInstallUtils> utils;

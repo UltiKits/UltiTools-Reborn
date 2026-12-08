@@ -5,6 +5,7 @@ import static com.ultikits.ultitools.manager.PluginManagerTest.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.extension.ExtendWith;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -55,6 +56,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  */
 @DisplayName("#554: a module whose required plugin is not installed is refused before construction")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerDependPrecheckTest {
     @RegisterExtension
     final FrameworkMessagesExtension frameworkMessages = new FrameworkMessagesExtension();

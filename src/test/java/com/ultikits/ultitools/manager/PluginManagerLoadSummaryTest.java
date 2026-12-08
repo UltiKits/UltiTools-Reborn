@@ -56,6 +56,7 @@ import net.bytebuddy.jar.asm.Opcodes;
 @DisplayName("The boot load summary counts every module JAR that did not load (18-41)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(FrameworkMessagesExtension.class)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class PluginManagerLoadSummaryTest {
 
     private static final String PACKAGE = "com.ultikits.testfixtures.loadsummary.";

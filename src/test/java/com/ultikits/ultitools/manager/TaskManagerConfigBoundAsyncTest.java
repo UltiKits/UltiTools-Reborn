@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -50,6 +51,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("Config-bound async @Scheduled observation and dispatch (#535)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class TaskManagerConfigBoundAsyncTest {
     private UltiToolsPlugin module;
     private BindingTimingConfig config;

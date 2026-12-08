@@ -35,6 +35,7 @@ import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 @DisplayName("Shutdown window: work handed to another thread holds the disable until it ends")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ShutdownHandOffTest {
 
     private static final long STILL_WAITING_MS = 400L;

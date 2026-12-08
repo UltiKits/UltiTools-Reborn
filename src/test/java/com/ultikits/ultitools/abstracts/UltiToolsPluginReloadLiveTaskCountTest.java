@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -47,6 +48,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("reloadSelf() keeps exactly one live task per config-bound @Scheduled method (#531)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // wires a real TaskManager into PluginManager and sets resourceFolderPath
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginReloadLiveTaskCountTest {
 
     private ServerMock server;

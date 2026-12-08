@@ -13,6 +13,7 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.UltiTools;
 
@@ -28,6 +29,7 @@ import com.ultikits.ultitools.UltiTools;
  * {@code ClassCastException: Boolean cannot be cast to Logger}。
  */
 @DisplayName("TestHelper 测试")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class TestHelperTest {
 
     /**

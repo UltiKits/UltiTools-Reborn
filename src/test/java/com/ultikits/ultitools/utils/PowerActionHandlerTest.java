@@ -44,6 +44,7 @@ import static org.mockito.Mockito.when;
  * {@link BukkitPowerExecutor} on MockBukkit's real scheduler.
  */
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PowerActionHandlerTest {
 
     private static final String STOP = "fixtures/agent/server.power/valid/stop.json";

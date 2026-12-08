@@ -14,6 +14,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Handler;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +41,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
  */
 @DisplayName("UltiPanelLogTransmitter (protocol v2 sink)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class UltiPanelLogTransmitterTest {
 
     /** One line as the sink received it. */

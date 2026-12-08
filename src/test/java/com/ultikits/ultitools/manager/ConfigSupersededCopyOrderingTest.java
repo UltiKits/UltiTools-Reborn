@@ -31,10 +31,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 /** Own-JAR metadata identifies the old copy before incoming constructor reads its files. */
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigSupersededCopyOrderingTest {
     @TempDir Path directory;
     private ConfigManager configs;

@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -65,6 +66,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("UltiToolsPlugin.getAllConfigs() diff (D-06 / SILENT-18)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflective invocation of the private initConfig
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginConfigDiffTest {
 
     // Same mocked-abstract-fixture idiom as UltiToolsPluginInitConfigTest (03-01/03-02):

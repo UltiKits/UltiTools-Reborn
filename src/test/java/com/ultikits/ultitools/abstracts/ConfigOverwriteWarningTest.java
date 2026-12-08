@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -38,6 +39,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * it was read is not written, and one warning names those keys, never a value. A panel edit writes exactly the keys
  * the operator named in it, with their consent, and warns about nothing.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigOverwriteWarningTest {
     private static final String PATH = "overwrite.yml";
     @TempDir Path tempDir;

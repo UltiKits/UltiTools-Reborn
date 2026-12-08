@@ -3,6 +3,9 @@ package com.ultikits.ultitools.utils;
 import java.lang.reflect.Field;
 import java.util.function.Consumer;
 
+import org.junit.jupiter.api.extension.AfterAllCallback;
+import org.junit.jupiter.api.extension.BeforeAllCallback;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.mockito.Mockito;
 
 import com.ultikits.ultitools.UltiTools;
@@ -10,8 +13,37 @@ import com.ultikits.ultitools.UltiTools;
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Test helper requires reflection for mocking
 public class TestHelper {
 
+    /** Restores the exact singleton that a fixture class borrowed, including {@code null}. */
+    public static final class UltiToolsStateExtension implements BeforeAllCallback, AfterAllCallback {
+        private static final ExtensionContext.Namespace NAMESPACE =
+                ExtensionContext.Namespace.create(UltiToolsStateExtension.class);
+
+        @Override
+        public void beforeAll(ExtensionContext context) throws ReflectiveOperationException {
+            UltiTools previous = (UltiTools) instanceField().get(null);
+            context.getStore(NAMESPACE).put(context.getUniqueId(), new InstanceSnapshot(previous));
+        }
+
+        @Override
+        public void afterAll(ExtensionContext context) throws ReflectiveOperationException {
+            InstanceSnapshot previous = context.getStore(NAMESPACE).remove(context.getUniqueId(), InstanceSnapshot.class);
+            if (previous != null) {
+                instanceField().set(null, previous.plugin());
+            }
+        }
+
+        private record InstanceSnapshot(UltiTools plugin) { }
+    }
+
+    private static Field instanceField() throws ReflectiveOperationException {
+        Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
+        instanceField.setAccessible(true);
+        return instanceField;
+    }
+
     /**
      * 创建一个 UltiTools mock 并把它装进静态单例字段。
+     * Test classes calling this helper register {@link UltiToolsStateExtension} to restore it.
      *
      * @return 已经发布出去的 mock，方便调用方继续 verify
      */
@@ -66,9 +98,7 @@ public class TestHelper {
             }
 
             // ---- 发布。这一步必须是最后一步 ----
-            Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
-            instanceField.setAccessible(true);
-            instanceField.set(null, mock);
+            instanceField().set(null, mock);
 
             return mock;
         } catch (Exception e) {

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -46,6 +47,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * exercise the same registry, so all three live in one class.
  */
 @DisplayName("PanelResponderRegistry")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PanelResponderRegistryTest {
 
     private static Function<JsonObject, CompletableFuture<JsonObject>> echoResponder() {

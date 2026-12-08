@@ -63,6 +63,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("UltiToolsPlugin lifecycle hook contract (D-01/D-02/D-03, #419/#455)")
 @ExtendWith(FrameworkMessagesExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginLifecycleHookTest {
 
     private CommandManager mockCommandManager;
