@@ -6,12 +6,14 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -57,6 +59,9 @@ public class SimpleContainer {
     // === Three-level cache for circular dependency resolution ===
     // Level 1: Complete singleton objects (fully initialized)
     private final Map<String, Object> singletonObjects = new ConcurrentHashMap<>();
+    private final Map<Object, Long> singletonCreationOrder = new IdentityHashMap<>();
+    private final Map<Object, Object> singletonReplacements = new IdentityHashMap<>();
+    private long nextSingletonOrder;
     // Level 2: Early singleton objects (instantiated but not fully initialized - exposed for circular ref)
     private final Map<String, Object> earlySingletonObjects = new ConcurrentHashMap<>();
     // Level 3: Singleton factories (ObjectFactory for creating early refs)
@@ -101,6 +106,7 @@ public class SimpleContainer {
     // Test-owned objects remain visible to dependency lookup, never to managed lifecycle work.
     private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private List<PluginCodeSource> testModuleScanSources = List.of();
+    private List<BeanInstantiationExtension> beanInstantiationExtensions = List.of();
     private SimpleContainer parent;
     private ClassLoader classLoader;
     private volatile boolean isStarted;
@@ -199,19 +205,87 @@ public class SimpleContainer {
      * @param singletonObject fully initialized singleton
      */
     protected void addSingleton(String beanName, Object singletonObject) {
-        singletonObjects.put(beanName, singletonObject);
-        singletonFactories.remove(beanName);
-        earlySingletonObjects.remove(beanName);
+        publishSingleton(beanName, singletonObject);
+        clearEarlySingleton(beanName);
+    }
+
+    private void publishSingleton(String beanName, Object singletonObject) {
+        synchronized (singletonCreationOrder) {
+            bindSingletonName(beanName, singletonObject);
+            if (!singletonCreationOrder.containsKey(singletonObject)) {
+                singletonCreationOrder.put(singletonObject, nextSingletonOrder++);
+            }
+        }
+    }
+
+    /** Publishes another name for an already published singleton without taking ownership. */
+    void publishSingletonAlias(String name, Object instance) {
+        synchronized (singletonCreationOrder) {
+            bindSingletonName(name, instance);
+        }
+        clearEarlySingleton(name);
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private void bindSingletonName(String name, Object instance) {
+        Object previous = singletonObjects.put(name, instance);
+        if (previous != null && previous != instance
+                && singletonObjects.values().stream().noneMatch(bean -> bean == previous)) {
+            singletonCreationOrder.remove(previous);
+            singletonReplacements.values().removeIf(replacement -> replacement == previous);
+        }
+    }
+
+    private void clearEarlySingleton(String name) {
+        singletonFactories.remove(name);
+        earlySingletonObjects.remove(name);
+    }
+
+    /** Checks the owner of an instance, releasing each lifecycle lock before moving to its parent. */
+    private Object findManagedSingleton(Object instance) {
+        for (SimpleContainer scope = this; scope != null; scope = scope.parent) {
+            synchronized (scope.singletonCreationOrder) {
+                Object managed = scope.singletonCreationOrder.containsKey(instance)
+                        ? instance : scope.singletonReplacements.get(instance);
+                if (managed != null) {
+                    return managed;
+                }
+            }
+        }
+        return null;
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private void rememberSingletonReplacement(Object original, Object replacement) {
+        if (original != null && original != replacement) {
+            synchronized (singletonCreationOrder) {
+                if (singletonCreationOrder.containsKey(replacement)) {
+                    singletonReplacements.put(original, replacement);
+                }
+            }
+        }
+    }
+
+    private void addSingletonAlias(String name, Object instance) {
+        unresolvableBeans.remove(name);
+        publishSingletonAlias(name, instance);
+        invalidateResolvedTypeCache();
     }
 
     /**
-     * Registers a singleton instance, fully assembling it before storage.
+     * Registers a singleton instance, fully assembling a new instance before storage.
+     * <p>
+     * Concurrent registrations of the same new object assemble it once. Re-registering the
+     * original object or its post-processor replacement binds another name to the managed
+     * instance without changing existing type bindings or its destruction order. Bean
+     * post-processors, field injection, and {@code @PostConstruct} are not repeated.
+     * An instance managed by an ancestor is likewise aliased without taking lifecycle ownership.
      * <p>
      * Runs the same {@code postProcessBeforeInitialization -> autowireBean -> @PostConstruct ->
      * postProcessAfterInitialization} sequence {@link #createBean} runs for a container-constructed
-     * bean, in that order, before storing -- unconditionally, whether or not {@link #refresh()} has
-     * been called. Before 6.3.0 this method was two lines: {@code addSingleton} plus a type-mapping
-     * write, with no autowiring, no {@code @PostConstruct} invocation, and no
+     * bean, in that order, before storing a newly assembled instance, whether or not
+     * {@link #refresh()} has been called. Before 6.3.0 this method was two lines:
+     * {@code addSingleton} plus a type-mapping write, with no autowiring, no {@code @PostConstruct} invocation, and no
      * {@link BeanPostProcessor} chain -- an object handed in through this method reached the
      * container half-initialised. {@link #refresh()} only pre-instantiates non-lazy singleton
      * <em>definitions</em> and never touches a {@code registerSingleton}-path object, so gating
@@ -219,11 +293,11 @@ public class SimpleContainer {
      * entities, the {@code @Configuration} instance, and the {@code @Bean} products -- all
      * registered <em>before</em> {@code refresh()} runs -- exactly as uninjected as before (D-14).
      * <p>
-     * The bean actually stored, and returned by a later {@link #getBean(String)}, is whichever
+     * On first assembly, the bean stored and returned by a later {@link #getBean(String)} is the
      * reference {@code postProcessAfterInitialization} last returned -- not necessarily
      * {@code instance} itself, if a registered {@link BeanPostProcessor} substitutes it.
      * <p>
-     * <b>Refuses {@code instance} outright when its class carries {@code @Transactional} or
+     * <b>Refuses to assemble {@code instance} when its class carries {@code @Transactional} or
      * {@code @ExceptionCatch} -- method-level or class-level -- that it can never honour (D-15).</b>
      * A ByteBuddy proxy is the bean itself in this framework's design; there is no separate
      * delegate target, so a proxy can never be retrofitted onto an object the caller already
@@ -259,13 +333,18 @@ public class SimpleContainer {
      *
      * @param name instance name
      * @param instance instance object
-     * @throws com.ultikits.ultitools.exceptions.ContainerException if {@code instance}'s class
-     *         carries an AOP annotation it can never honour (D-15), or if a required
-     *         {@code @Autowired} dependency on it cannot be resolved (D-08)
+     * @throws com.ultikits.ultitools.exceptions.ContainerException if assembly is needed and
+     *         {@code instance}'s class carries an AOP annotation it can never honour (D-15),
+     *         or if a required {@code @Autowired} dependency cannot be resolved (D-08)
      */
-    public void registerSingleton(String name, Object instance) {
+    public synchronized void registerSingleton(String name, Object instance) {
         boolean standIn = isTestStandIn(instance);
         if (!standIn) {
+            Object managed = findManagedSingleton(instance);
+            if (managed != null) {
+                addSingletonAlias(name, managed);
+                return;
+            }
             refuseIfAopAnnotated(instance);
         }
 
@@ -291,6 +370,7 @@ public class SimpleContainer {
         }
 
         addSingleton(name, bean);
+        rememberSingletonReplacement(instance, bean);
         typeMappings.put(bean.getClass(), bean);
         // A newly registered singleton may be a new candidate for some already-resolved
         // interface/superclass type -- invalidate so the next getBean(Class) reconsiders it
@@ -475,7 +555,7 @@ public class SimpleContainer {
             bean = supplier.get();
             BeanScope scope = beanScopes.getOrDefault(name, BeanScope.SINGLETON);
             if (scope == BeanScope.SINGLETON) {
-                singletonObjects.put(name, bean);
+                publishSingleton(name, bean);
             }
             return bean;
         }
@@ -805,7 +885,8 @@ public class SimpleContainer {
     /**
      * Close the container.
      * <p>
-     * {@code @PreDestroy} runs once per managed singleton <em>instance</em>, not once per name: an object
+     * {@code @PreDestroy} runs in reverse order of completed singleton creation, once per managed
+     * singleton <em>instance</em>, not once per name: an object
      * bound under several names (a {@code @Bean(name = {primary, alias})} product, or any other
      * {@link #addSingleton} alias) is released once (C50).
      * A nested close on the releasing thread returns immediately. Another caller waits up to ten
@@ -883,13 +964,22 @@ public class SimpleContainer {
     private void closeBeans() {
         LOGGER.fine("Closing container...");
         
-        // Invoke @PreDestroy methods once on each distinct singleton instance (C50)
-        for (Object bean : distinctManagedSingletonInstances()) {
+        List<Object> beans;
+        synchronized (singletonCreationOrder) {
+            beans = distinctManagedSingletonInstances();
+            beans.sort(Comparator.comparingLong(singletonCreationOrder::get));
+        }
+        for (Object bean : beans.reversed()) {
             invokePreDestroyMethods(bean);
         }
         
         // Clear three-level cache
-        singletonObjects.clear();
+        synchronized (singletonCreationOrder) {
+            singletonObjects.clear();
+            singletonCreationOrder.clear();
+            singletonReplacements.clear();
+            nextSingletonOrder = 0;
+        }
         earlySingletonObjects.clear();
         singletonFactories.clear();
         testStandIns.clear();
@@ -901,6 +991,7 @@ public class SimpleContainer {
         beanTypes.clear();
         beanDefinitions.clear();
         beanPostProcessors.clear();
+        beanInstantiationExtensions = List.of();
         currentlyCreating.clear();
         supplierTypes.clear();
         // Release the by-type resolution cache too (WR-01): it holds both requested Class<?>
@@ -1005,14 +1096,14 @@ public class SimpleContainer {
     }
 
     /**
-     * Get this container's managed singleton instances (not including the parent), each once.
-     * Test stand-ins are caller-owned and omitted from this lifecycle and registration view,
-     * but remain available to dependency lookup.
+     * Get this container's managed singleton instances, each once. Test stand-ins and aliases
+     * to ancestor-owned singletons are omitted from this lifecycle and registration view, but
+     * remain available to dependency lookup.
      * <p>
      * Every per-instance consumer -- {@code @Scheduled} scheduling, {@code @PlayerCache}
      * registration, {@code @ModuleEventHandler} registration and their release -- iterates this
      * view, so it is deduplicated by reference identity: an object bound under several names (a
-     * {@code @Bean(name = {primary, alias})} product, or any other {@link #addSingleton} alias)
+     * {@code @Bean(name = {primary, alias})} product, or any other singleton alias)
      * appears once, while two distinct objects appear twice even if they are {@code equals()}
      * (C50). The names themselves are untouched: each alias still resolves through
      * {@link #getBean(String)} and is still reported by {@link #getBeanNamesForType(Class)}.
@@ -1023,11 +1114,13 @@ public class SimpleContainer {
      * @return unmodifiable collection holding each distinct managed singleton instance once
      */
     public java.util.Collection<Object> getSingletonValues() {
-        return Collections.unmodifiableCollection(distinctManagedSingletonInstances());
+        synchronized (singletonCreationOrder) {
+            return Collections.unmodifiableCollection(distinctManagedSingletonInstances());
+        }
     }
 
     /**
-     * Each distinct managed singleton instance in this container once, by reference identity -- the same
+     * Each distinct owned singleton instance in this container once, by reference identity -- the same
      * {@link IdentityHashMap} technique {@link #getOrderedBeansOfType(Class)} uses, and for the
      * same reason: a bean may override {@code equals()}, and only the same object reached through
      * two names may collapse (C50).
@@ -1038,7 +1131,8 @@ public class SimpleContainer {
         Map<Object, Boolean> seenByIdentity = new IdentityHashMap<>();
         List<Object> distinct = new ArrayList<>();
         for (Object bean : singletonObjects.values()) {
-            if (!isTestStandIn(bean) && seenByIdentity.put(bean, Boolean.TRUE) == null) {
+            if (singletonCreationOrder.containsKey(bean) && !isTestStandIn(bean)
+                    && seenByIdentity.put(bean, Boolean.TRUE) == null) {
                 distinct.add(bean);
             }
         }
@@ -1061,6 +1155,12 @@ public class SimpleContainer {
      */
     public void setClassLoader(ClassLoader classLoader) {
         this.classLoader = classLoader;
+    }
+
+    /** Installs extensions discovered for this host before scanning and creating its beans. */
+    @ApiStatus.Internal
+    public void setBeanInstantiationExtensions(List<BeanInstantiationExtension> extensions) {
+        beanInstantiationExtensions = List.copyOf(extensions);
     }
 
     /**
@@ -1191,7 +1291,32 @@ public class SimpleContainer {
             currentlyCreating.add(name);
             LOGGER.fine("Creating bean: " + name);
 
-            Object bean = instantiateBean(definition);
+            Method factory = definition.getFactoryMethod();
+            boolean possiblyManaged = factory != null;
+            Object original;
+            if (factory != null) {
+                original = factory.invoke(definition.getFactoryBean());
+            } else if (beanInstantiationExtensions.isEmpty()) {
+                original = instantiateBean(definition);
+            } else {
+                original = suppliedInstance(definition.getBeanClass());
+                possiblyManaged = original != null;
+                if (!possiblyManaged) {
+                    original = instantiateFromFilteredConstructors(definition);
+                }
+            }
+            Object bean = original;
+            Object managed = possiblyManaged && !isTestStandIn(original) ? findManagedSingleton(original) : null;
+            if (managed != null) {
+                if (definition.isSingleton()) {
+                    addSingletonAlias(name, managed);
+                    Class<?> declaredType = definition.getBeanClass();
+                    if (!typeSuppliers.containsKey(declaredType)) {
+                        typeMappings.putIfAbsent(declaredType, managed);
+                    }
+                }
+                return managed;
+            }
 
             // Add to level 3 cache for early reference support (before autowiring)
             // This allows other beans being created to get a reference to this bean
@@ -1234,6 +1359,7 @@ public class SimpleContainer {
                                     + " was modified after a circular dependency exposed its early reference.").render());
                 }
                 addSingleton(name, bean);
+                rememberSingletonReplacement(original, bean);
                 typeMappings.put(definition.getBeanClass(), bean);
             }
 
@@ -1279,9 +1405,9 @@ public class SimpleContainer {
             unresolvableBeans.put(name, e);
             boolean failedInitializer = isFailedStaticInitializer(e);
             if (!failedInitializer) {
-                SkippedBeanDiagnostics.warn(displayName, definition.getBeanClass(), e, LOGGER);
+                SkippedBeanDiagnostics.warn(diagnosticOwnerLabel(), definition.getBeanClass(), e, LOGGER);
             }
-            ModuleScanDiagnostics.recordSkippedClass(displayName, definition.getBeanClass().getName(), e);
+            ModuleScanDiagnostics.recordSkippedClass(diagnosticOwnerLabel(), definition.getBeanClass().getName(), e);
             ErrorCode code = failedInitializer ? ErrorCode.BEAN_CREATION_FAILED : ErrorCode.MODULE_CLASSES_SKIPPED;
             String reason = failedInitializer ? "its class's static initializer failed."
                     : "its class references a symbol absent from the classpath.";
@@ -1307,19 +1433,7 @@ public class SimpleContainer {
     }
 
     private Object instantiateBean(BeanDefinition definition) throws ReflectiveOperationException {
-        if (definition.getFactoryMethod() != null) {
-            return definition.getFactoryMethod().invoke(definition.getFactoryBean());
-        }
-
-        // AOP: resolve the class to instantiate BEFORE construction. An inheritance-based
-        // proxy is the bean itself, so it must be the object every later step sees --
-        // @Autowired injection, @PostConstruct, and the singleton cache all act on it.
-        // ByteBuddy copies every constructor of the target, so all three paths below work
-        // unchanged on the generated subclass. See issue #190.
-        Class<?> beanClass = definition.getBeanClass();
-        if (aopProxyResolver != null) {
-            beanClass = aopProxyResolver.resolve(beanClass);
-        }
+        Class<?> beanClass = instantiatedType(definition.getBeanClass());
         Object[] constructorArgs = definition.getConstructorArgValues();
         if (constructorArgs != null && constructorArgs.length > 0) {
             Constructor<?> constructor = findMatchingConstructor(beanClass, constructorArgs);
@@ -1333,8 +1447,64 @@ public class SimpleContainer {
             constructor.setAccessible(true);
             return constructor.newInstance();
         } catch (NoSuchMethodException e) {
-            return createBeanWithConstructorInjection(beanClass);
+            return createBeanWithConstructorInjection(beanClass, beanClass.getDeclaredConstructors());
         }
+    }
+
+    private Class<?> instantiatedType(Class<?> declaredType) {
+        // AOP: resolve the class to instantiate BEFORE construction. An inheritance-based
+        // proxy is the bean itself, so it must be the object every later step sees --
+        // @Autowired injection, @PostConstruct, and the singleton cache all act on it.
+        return aopProxyResolver == null ? declaredType : aopProxyResolver.resolve(declaredType);
+    }
+
+    private Object suppliedInstance(Class<?> declaredType) {
+        for (BeanInstantiationExtension extension : beanInstantiationExtensions) {
+            Object supplied = extension.existingInstance(declaredType);
+            if (supplied != null) {
+                if (!declaredType.isInstance(supplied)) {
+                    throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED, extension.getClass().getName()
+                            + " returned an instance of " + supplied.getClass().getName()
+                            + " that is not assignable to bean type " + declaredType.getName());
+                }
+                return supplied;
+            }
+        }
+        return null;
+    }
+
+    private Object instantiateFromFilteredConstructors(BeanDefinition definition) throws ReflectiveOperationException {
+        Class<?> declaredType = definition.getBeanClass();
+        Class<?> beanClass = instantiatedType(declaredType);
+        List<Constructor<?>> candidates = List.of(beanClass.getDeclaredConstructors());
+        for (BeanInstantiationExtension extension : beanInstantiationExtensions) {
+            List<Constructor<?>> retained = extension.constructorCandidates(declaredType, beanClass, candidates);
+            if (retained == null || retained.isEmpty() || retained.stream().anyMatch(Objects::isNull)
+                    || !candidates.containsAll(retained)) {
+                String reason = retained == null || retained.isEmpty() ? "null or empty" : "not a subset of the input";
+                throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED, extension.getClass().getName()
+                        + " returned a constructor list that is " + reason + " for bean type " + declaredType.getName());
+            }
+            candidates = candidates.stream().filter(retained::contains).toList();
+        }
+
+        Object[] constructorArgs = definition.getConstructorArgValues();
+        if (constructorArgs != null && constructorArgs.length > 0) {
+            Constructor<?> constructor = firstMatchingConstructor(candidates.toArray(Constructor<?>[]::new), constructorArgs);
+            if (constructor == null) {
+                throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED,
+                        "No remaining constructor matches the explicit arguments for bean type " + declaredType.getName());
+            }
+            constructor.setAccessible(true);
+            return constructor.newInstance(constructorArgs);
+        }
+        for (Constructor<?> candidate : candidates) {
+            if (candidate.getParameterCount() == 0) {
+                candidate.setAccessible(true);
+                return candidate.newInstance();
+            }
+        }
+        return createBeanWithConstructorInjection(beanClass, candidates.toArray(Constructor<?>[]::new));
     }
 
     private static String beanSubject(String name, BeanDefinition definition) {
@@ -1347,10 +1517,10 @@ public class SimpleContainer {
      * Resolves constructor parameters from the container.
      *
      * @param beanClass the class to instantiate
+     * @param constructors the eligible constructors in their original order
      * @return new bean instance
      */
-    private Object createBeanWithConstructorInjection(Class<?> beanClass) {
-        Constructor<?>[] constructors = beanClass.getDeclaredConstructors();
+    private Object createBeanWithConstructorInjection(Class<?> beanClass, Constructor<?>[] constructors) {
         // Pick the constructor with the most parameters
         Constructor<?> bestConstructor = null;
         for (Constructor<?> c : constructors) {
@@ -1391,8 +1561,19 @@ public class SimpleContainer {
      * @return matching constructor
      */
     private Constructor<?> findMatchingConstructor(Class<?> beanClass, Object[] args) throws NoSuchMethodException {
-        Constructor<?>[] constructors = beanClass.getDeclaredConstructors();
-        
+        Constructor<?> match = firstMatchingConstructor(beanClass.getDeclaredConstructors(), args);
+        if (match != null) {
+            return match;
+        }
+        // Fall back to exact type matching
+        Class<?>[] paramTypes = new Class[args.length];
+        for (int i = 0; i < args.length; i++) {
+            paramTypes[i] = args[i].getClass();
+        }
+        return beanClass.getDeclaredConstructor(paramTypes);
+    }
+
+    private Constructor<?> firstMatchingConstructor(Constructor<?>[] constructors, Object[] args) {
         for (Constructor<?> constructor : constructors) {
             Class<?>[] paramTypes = constructor.getParameterTypes();
             if (paramTypes.length != args.length) {
@@ -1411,13 +1592,7 @@ public class SimpleContainer {
                 return constructor;
             }
         }
-        
-        // Fall back to exact type matching
-        Class<?>[] paramTypes = new Class[args.length];
-        for (int i = 0; i < args.length; i++) {
-            paramTypes[i] = args[i].getClass();
-        }
-        return beanClass.getDeclaredConstructor(paramTypes);
+        return null;
     }
 
     /**
@@ -1745,7 +1920,7 @@ public class SimpleContainer {
             // PluginManager-keyed one -- three independent accumulator keys, matching the
             // multi-keyed-accumulator design plan 07-04 already established. A container with no
             // skipped bean never invokes the emitter at all.
-            ModuleScanDiagnostics.emitSummary(displayName);
+            ModuleScanDiagnostics.emitSummary(diagnosticOwnerLabel());
         }
     }
 
@@ -1794,6 +1969,13 @@ public class SimpleContainer {
         scanModuleComponentsFromSource(module, testBoot, PluginCodeSource.resolve(module), basePackages);
     }
 
+    @Nullable String diagnosticOwnerLabel() {
+        if (conditionalConfigOwner != null) {
+            return conditionalConfigOwner.diagnosticLabel();
+        }
+        return displayName == null || displayName.isBlank() ? null : "Module '" + displayName + "'";
+    }
+
     /** Scans the same resolved code source as module entity discovery. */
     @ApiStatus.Internal
     public void scanModuleComponentsFromSource(Class<? extends UltiToolsPlugin> module, @Nullable BootstrapResult testBoot,
@@ -1813,8 +1995,8 @@ public class SimpleContainer {
         }
         var scanSources = List.copyOf(sources);
         testModuleScanSources = scanSources.size() > 1 ? scanSources : List.of();
-        new ComponentScanner(this, plan).scanSources(scanSources, module.getClassLoader(),
-                scanOwnerName(module.getName()), basePackages);
+        new ComponentScanner(this, plan).scanOwnedSources(scanSources, module.getClassLoader(),
+                "Module '" + scanOwnerName(module.getName()) + "'", basePackages);
     }
 
     /** Scans the external plugin's package using the class that supplies its code location, if any. */
@@ -1828,8 +2010,8 @@ public class SimpleContainer {
     /** Scans the same resolved code source as external plugin entity discovery. */
     @ApiStatus.Internal
     public void scanExternalComponentsFromSource(@Nullable PluginCodeSource source, ClassLoader owner, String basePackage) {
-        new ComponentScanner(this).scanSources(source == null ? List.of() : List.of(source), owner,
-                scanOwnerName("external plugin"), basePackage);
+        new ComponentScanner(this).scanOwnedSources(source == null ? List.of() : List.of(source), owner,
+                "Plugin '" + scanOwnerName("external plugin") + "'", basePackage);
     }
 
     /** Sets the scan-time owner without making the internal owner available as a bean; returns its ledger cleanup. */

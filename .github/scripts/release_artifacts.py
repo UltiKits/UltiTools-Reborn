@@ -239,6 +239,66 @@ def check_release_readmes(checkout, problems):
                              % (filename, number))
 
 
+def check_release_compatibility(checkout, version, problems):
+    """Check the release's minor-version section against its recorded heading order."""
+    section = version.rsplit(".", 1)[0]
+    order_path = "compatibility/section-order.json"
+    order, _ = load_json_record(checkout / order_path, problems, order_path)
+    expected = order.get(section) if isinstance(order, dict) else None
+    if not isinstance(expected, list) or not expected or not all(
+            isinstance(heading, str) and heading.strip() for heading in expected
+    ) or len(expected) != len(set(expected)):
+        problems.add("compatibility_section_order", f"{order_path} must list unique subsection titles for {section}")
+        return
+
+    filename = "COMPATIBILITY.md"
+    raw = read_regular(checkout / filename, problems, filename)
+    if raw is None:
+        return
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        problems.add("compatibility_not_utf8", f"{filename} must be UTF-8")
+        return
+
+    level_two = re.compile(r"^##[ \t]+(.+?)\s*$")
+    level_three = re.compile(r"^###[ \t]+(.+?)\s*$")
+    fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+    no_entries = re.compile(r"(?<![a-z0-9])no entries yet(?![a-z0-9])", re.IGNORECASE)
+    draft_marker = re.compile(r"(?:TODO|TBD|placeholder)(?:[.!]|:.*)?", re.IGNORECASE)
+    open_fence = None
+    in_section = False
+    section_count = 0
+    headings = []
+    for number, line in enumerate(lines, 1):
+        marker = fence.match(line)
+        if open_fence:
+            if (marker and marker[1].startswith(open_fence) and not marker[2].strip()):
+                open_fence = None
+            continue
+        if marker:
+            open_fence = marker[1]
+            continue
+        heading = level_two.match(line)
+        if heading:
+            in_section = heading[1] == section
+            section_count += in_section
+            continue
+        if not in_section:
+            continue
+        heading = level_three.match(line)
+        if heading:
+            headings.append(heading[1])
+        plain = re.sub(r"^\s*<!--|-->\s*$", "", line).strip(" \t*_`-")
+        if no_entries.search(line) or draft_marker.fullmatch(plain):
+            problems.add("compatibility_placeholder", f"{filename}:{number}: placeholder in the {section} section")
+    if section_count != 1:
+        problems.add("compatibility_release_section", f"{filename} must contain exactly one '## {section}' heading")
+    elif headings != expected:
+        problems.add("compatibility_section_order",
+                     f"{filename} ({section}): expected subsections {expected!r}, found {headings!r}")
+
+
 def open_zip(data, problems, label):
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
@@ -327,15 +387,13 @@ def parse_release_xml(data):
     return parser.close()
 
 
-# The published POM keeps exactly the shape of the UltiTools-API 6.2.5 POM on Maven Central
-# (https://repo1.maven.org/maven2/com/ultikits/UltiTools-API/6.2.5/UltiTools-API-6.2.5.pom), the output of the
-# build's flatten-maven-plugin: these top-level elements, and a build that only declares the Central publisher
-# as a build extension. Anything else (dependencies, repositories, profiles, properties, ...) is refused.
-# Only the top-level element set and <build> are checked: content nested in licenses, developers or scm is
-# not compared with the 6.2.5 POM. Those blocks come unchanged from pom.xml through the flatten plugin.
+# Flattened publication POMs contain only these top-level elements. Older retained POMs, like the
+# UltiTools-API 6.2.5 POM on Central, can also have a build that only declares the Central extension.
+# Neither shape permits dependencies, repositories, profiles, properties, or other build configuration.
 PUBLICATION_POM_ELEMENTS = ("modelVersion", "groupId", "artifactId", "version", "name", "description", "url",
-                            "licenses", "developers", "scm", "build")
+                            "licenses", "developers", "scm")
 PUBLICATION_BUILD_PLUGIN = ("org.sonatype.central", "central-publishing-maven-plugin")
+PUBLICATION_BUILD_PROFILE = "central-publishing"
 PUBLICATION_PLUGIN_ELEMENTS = ("groupId", "artifactId", "version", "extensions")
 
 
@@ -358,13 +416,15 @@ def check_publication_build(build, problems):
 
 
 def check_publication_shape(root, problems):
-    """The retained publication POM must have exactly the top-level elements of the 6.2.5 published POM."""
+    """Require the flattened shape, or the same shape with the legacy publisher extension."""
     names = [local_name(child) for child in root]
-    if sorted(names) != sorted(PUBLICATION_POM_ELEMENTS):
-        problems.add("pom_publication_section", "the publication POM has %s; the 6.2.5 published shape is "
-                     "exactly %s" % (", ".join(sorted(names)), ", ".join(sorted(PUBLICATION_POM_ELEMENTS))))
+    builds = [child for child in root if local_name(child) == "build"]
+    if len(builds) > 1 or sorted(name for name in names if name != "build") != sorted(PUBLICATION_POM_ELEMENTS):
+        problems.add("pom_publication_section", "the publication POM has %s; expected exactly %s, with at most "
+                     "one legacy build section" % (", ".join(sorted(names)), ", ".join(sorted(PUBLICATION_POM_ELEMENTS))))
         return
-    check_publication_build([child for child in root if local_name(child) == "build"][0], problems)
+    if builds:
+        check_publication_build(builds[0], problems)
 
 
 def child_text(element, name):
@@ -762,6 +822,8 @@ def cmd_plan(args):
             checked_project_pom(args.source_checkout, args.source_head, pom, args.version, problems)
         if args.check_readmes:
             check_release_readmes(Path(args.source_checkout), problems)
+        if args.check_compatibility:
+            check_release_compatibility(Path(args.source_checkout), args.version, problems)
     if problems:
         problems.emit()
         return 1
@@ -1744,7 +1806,11 @@ def publication_project_model(checkout, manifest, problems):
         problems.add("pom_unreadable", exc)
         return None
     ns = {"m": "http://maven.apache.org/POM/4.0.0"}
-    plugins = root.findall("m:build/m:plugins/m:plugin", ns)
+    plugin_path = "m:build/m:plugins/m:plugin"
+    plugins = root.findall(plugin_path, ns)
+    for profile in root.findall("m:profiles/m:profile", ns):
+        if profile.findtext("m:id", namespaces=ns) == PUBLICATION_BUILD_PROFILE:
+            plugins.extend(profile.findall(plugin_path, ns))
     versions = [entry.findtext("m:version", namespaces=ns) for entry in plugins
                 if (entry.findtext("m:groupId", namespaces=ns), entry.findtext("m:artifactId", namespaces=ns))
                 == PUBLICATION_BUILD_PLUGIN]
@@ -1920,6 +1986,7 @@ def main(argv=None):
     plan.add_argument("--source-head", required=True)
     plan.add_argument("--version", required=True)
     plan.add_argument("--check-readmes", action="store_true", help="reject pre-release references before building")
+    plan.add_argument("--check-compatibility", action="store_true", help="check the release's compatibility notes")
     plan_mode = plan.add_mutually_exclusive_group()
     plan_mode.add_argument("--framework-only", action="store_true")
     plan_mode.add_argument("--framework-manifest", help="validated release manifest selects the published projects")

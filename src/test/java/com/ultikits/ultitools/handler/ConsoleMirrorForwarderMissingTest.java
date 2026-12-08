@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.manager.UltiPanelLogTransmitter;
@@ -46,6 +47,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("#583 F1 -- the console mirror fails closed without Paper's forwarder")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConsoleMirrorForwarderMissingTest {
 
     private final String pluginLoggerName = "ConsoleMirrorForwarderMissingTest-" + UUID.randomUUID();

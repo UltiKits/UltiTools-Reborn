@@ -93,6 +93,10 @@ with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as fh:
 if os.environ.get("FAKE_MVN_FORBID") == "1":
     sys.stderr.write("fake mvn: a Maven build is forbidden in this mode\n")
     sys.exit(99)
+if "-v" in argv:
+    print("Apache Maven 3.9.9 (fixture)")
+    print("Java version: %s, vendor: Fixture, runtime: fixture" % os.environ.get("FAKE_MAVEN_JAVA", "25.0.5.1"))
+    sys.exit(0)
 root = Path(os.getcwd())
 if any(arg.endswith(":install-file") for arg in argv):
     sys.exit(0)
@@ -174,7 +178,7 @@ import json, os, shutil, subprocess, sys
 from pathlib import Path
 argv = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as fh:
-    fh.write(json.dumps({"tool": "gh", "argv": argv}) + "\n")
+    fh.write(json.dumps({"tool": "gh", "argv": argv, "lc_all": os.environ.get("LC_ALL")}) + "\n")
 state_dir = Path(os.environ["FAKE_GH_STATE"])
 state_file = state_dir / "state.json"
 state = json.loads(state_file.read_text()) if state_file.exists() else {"releases": {}}
@@ -261,7 +265,7 @@ def store(path, name):
 if verb == "view":
     if os.environ.get("FAKE_GH_VIEW_ERROR"):
         sys.stderr.write(os.environ["FAKE_GH_VIEW_ERROR"] + "\n")
-        sys.exit(1)
+        sys.exit(int(os.environ.get("FAKE_GH_VIEW_EXIT", "1")))
     if rel is None:
         sys.stderr.write("release not found\n")
         sys.exit(1)
@@ -318,10 +322,11 @@ if verb == "download":
     failure = os.environ.get("FAKE_GH_DOWNLOAD_ERROR")
     marker = state_dir / "download-failed"
     if failure and (failure == "always" or not marker.exists()):
+        attempt = "retry" if marker.exists() else "first attempt"
         marker.write_text("failed")
         if rel["assets"]:
             (dest / rel["assets"][0]).write_bytes(b"partial download")
-        fail("simulated asset transport error")
+        fail("simulated asset transport error on %s" % attempt)
     for name in rel["assets"]:
         if (dest / name).exists():
             fail("%s already exists locally" % name)
@@ -343,6 +348,12 @@ if verb == "edit":
         tag_origin(tag, rel["target"])
         sys.exit(0)
 fail("unexpected gh call %r" % argv, 96)
+'''
+
+FAKE_SLEEP = r'''#!{python} -I
+import json, os, sys
+with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({"tool": "sleep", "argv": sys.argv[1:]}) + "\n")
 '''
 
 FAKE_GIT = r'''#!{python} -I
@@ -384,7 +395,7 @@ def real_flattened_pom():
                 env["JAVA_HOME"] = os.environ["JAVA_HOME"]
             repository = os.environ.get("MAVEN_REPO_LOCAL")
             repo_args = ["-Dmaven.repo.local=" + repository] if repository else []
-            proc = subprocess.run([REAL_MVN or "mvn", "-o", "-B", "-q"] + repo_args +
+            proc = subprocess.run([REAL_MVN or "mvn", "-o", "-B", "-q", "-Pcentral-publishing"] + repo_args +
                                   ["org.codehaus.mojo:flatten-maven-plugin:flatten"], cwd=str(work), env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
             flattened = work / ".flattened-pom.xml"
@@ -414,7 +425,7 @@ class ReleaseFixture(object):
         self.flattened = self.root / "real-flattened-pom.xml"
         self.flattened.write_bytes(real_flattened_pom())
         self.log.write_text("")
-        for name, source in (("mvn", FAKE_MVN), ("gh", FAKE_GH), ("git", FAKE_GIT)):
+        for name, source in (("mvn", FAKE_MVN), ("gh", FAKE_GH), ("git", FAKE_GIT), ("sleep", FAKE_SLEEP)):
             exe = self.bin / name
             exe.write_text(source.replace("{python}", sys.executable))
             exe.chmod(0o755)
@@ -447,6 +458,14 @@ class ReleaseFixture(object):
         (self.work / "src/main/resources/paper-plugin.yml").write_text(PLUGIN_YML)
         for filename in ("README.md", "README.zh-CN.md"):
             (self.work / filename).write_text(f"Release `{VERSION}`.\n", encoding="utf-8")
+        (self.work / "COMPATIBILITY.md").write_text(
+            "# Compatibility\n\n## 6.3\n\n### API\n\nAPI changes.\n\n### Configuration\n\nConfig changes.\n",
+            encoding="utf-8",
+        )
+        (self.work / "compatibility").mkdir()
+        (self.work / "compatibility/section-order.json").write_text(
+            json.dumps({"6.3": ["API", "Configuration"]}), encoding="utf-8",
+        )
         fixture_scripts = self.work / ".github/scripts"
         fixture_scripts.mkdir(parents=True)
         for script in (RELEASE_SH, HELPER):
@@ -786,6 +805,52 @@ class ReleaseReadmeTests(HandoffTestCase):
         self.assertEqual(self.fx.gh_writes(), [])
 
 
+class ReleaseCompatibilityTests(HandoffTestCase):
+
+    def write_compatibility(self, document):
+        (self.fx.work / "COMPATIBILITY.md").write_text(document, encoding="utf-8")
+        self.fx.git_raw("add", "COMPATIBILITY.md")
+        self.fx.git_raw("commit", "-q", "-m", "Update compatibility notes")
+        self.fx.git_raw("push", "-q", "origin", "main")
+        self.fx.log.write_text("")
+
+    def test_prepare_rejects_incomplete_compatibility_before_build(self):
+        for document, diagnostic in (
+            ("## 6.3\n### API\n_No entries yet._\n### Configuration\n<!-- TODO: fill in -->\n",
+             "compatibility_placeholder"),
+            ("## 6.3\n### Configuration\nConfig.\n### API\nChanges.\n", "compatibility_section_order"),
+            ("## 6.2\n### API\nChanges.\n", "compatibility_release_section"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                self.write_compatibility(document)
+                retain = self.retain.parent / diagnostic
+                result = self.fx.run_release("--prepare", str(retain))
+                self.assert_blocked_without_writes(result, diagnostic)
+                self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
+                self.assertFalse(retain.exists())
+                if diagnostic == "compatibility_placeholder":
+                    self.assertIn("COMPATIBILITY.md:3:", result.stdout.decode())
+                    self.assertIn("COMPATIBILITY.md:5:", result.stdout.decode())
+
+    def test_prepare_accepts_ordered_compatibility_and_ignores_other_versions(self):
+        self.write_compatibility(
+            "## 6.4\n### Draft\n_No entries yet._\n\n"
+            "## 6.3\n### API\nChanges.\n```markdown\n## Sample\n### Example heading\n```\n"
+            "### Configuration\nConfig.\n\n## 6.2\n### Old\n_No entries yet._\n"
+        )
+        self.prepared()
+        self.assertEqual(self.fx.gh_writes(), [])
+
+
+class ReleaseCompatibilityDocumentTests(unittest.TestCase):
+
+    def test_document_matches_recorded_7_4_order(self):
+        helper = runpy.run_path(str(HELPER))
+        problems = helper["Problems"]()
+        helper["check_release_compatibility"](REPO_ROOT, "7.4.0", problems)
+        self.assertEqual(problems.items, [])
+
+
 class TracerHandoffTests(HandoffTestCase):
     """Task 1: one real prepare and retained-asset publication path under a fake remote."""
 
@@ -844,7 +909,7 @@ class TracerHandoffTests(HandoffTestCase):
         verify_calls = [argv for argv in self.fx.calls("mvn") if "verify" in argv]
         self.assertEqual(len(verify_calls), 2)
         framework_verify, kit_verify = verify_calls
-        self.assertEqual(framework_verify, ["-B", "clean", "verify"])
+        self.assertEqual(framework_verify, ["-B", "-Pcentral-publishing", "clean", "verify"])
         self.assertEqual(kit_verify[:3], ["-B", "-f", "testkit/pom.xml"])
         self.assertEqual(kit_verify[4:6], ["clean", "verify"])
         calls = self.fx.calls("mvn")
@@ -1162,6 +1227,7 @@ class TracerHandoffTests(HandoffTestCase):
         output = result.stdout.decode()
         self.assertEqual(result.returncode, 0, output)
         self.assertEqual(self.fx.gh_writes(), [])
+        self.assertIn(["-B", "-Pcentral-publishing", "clean", "verify"], self.fx.calls("mvn"))
         self.assertIn("not acceptance evidence", output)
         listing = [tuple(line.split("\t")) for line in output.splitlines() if "\t" in line]
         self.assertEqual(listing, list(RELEASE_ROLE_LISTING))
@@ -1865,6 +1931,46 @@ class EdgeHandoffTests(HandoffTestCase):
         self.assertFalse(self.retain.exists())
         self.assertEqual([argv for argv in self.fx.calls("mvn") if "verify" in argv], [])
 
+    def test_candidate_modes_stop_when_release_absence_is_not_confirmed(self):
+        cases = (("HTTP 500: Internal Server Error", "1"), ("release not found\ntransport error", "1"),
+                 ("release not found", "2"))
+        for mode in ("--prepare", "--dry-run"):
+            for index, (message, status) in enumerate(cases):
+                with self.subTest(mode=mode, message=message, status=status):
+                    retain = self.retain.with_name("retained-" + str(index))
+                    args = (mode, str(retain)) if mode == "--prepare" else (mode,)
+                    self.fx.log.write_text("")
+                    result = self.fx.run_release(*args, env={"FAKE_GH_VIEW_ERROR": message,
+                                                            "FAKE_GH_VIEW_EXIT": status})
+                    self.assert_blocked_without_writes(result, "Could not inspect release")
+                    self.assertIn(message, result.stdout.decode())
+                    self.assertFalse(retain.exists())
+                    self.assertFalse(any("verify" in argv for argv in self.fx.calls("mvn")))
+
+    def test_candidate_modes_require_maven_to_run_on_jdk_25(self):
+        for args in (("--prepare", str(self.retain)), ("--dry-run",)):
+            for version in ("21.0.9", "26-ea", "250.0.1", "unknown"):
+                with self.subTest(mode=args[0], version=version):
+                    self.fx.log.write_text("")
+                    result = self.fx.run_release(*args, env={"FAKE_MAVEN_JAVA": version})
+                    self.assert_blocked_without_writes(result, "JDK 25")
+                    self.assertIn("JAVA_HOME", result.stdout.decode())
+                    self.assertIn(version, result.stdout.decode())
+                    self.assertFalse(self.retain.exists())
+                    self.assertFalse(any("verify" in argv for argv in self.fx.calls("mvn")))
+
+    def test_prepare_checks_maven_java_version_and_accepts_jdk_25(self):
+        for version in ("25", "25-ea", "25.0.5.1"):
+            with self.subTest(version=version):
+                self.fx.log.write_text("")
+                result = self.fx.run_release("--prepare", str(self.retain.parent / version),
+                                             env={"FAKE_MAVEN_JAVA": version})
+                self.assertEqual(result.returncode, 0, result.stdout.decode())
+                maven = self.fx.calls("mvn")
+                version_check, = (argv for argv in maven if "-v" in argv)
+                verify = next(argv for argv in maven if "verify" in argv)
+                self.assertLess(maven.index(version_check), maven.index(verify))
+
     def test_tag_at_another_commit_blocks_publication(self):
         manifest, authority, uat = self.approved()
         self.fx.tag_origin(TAG, self.fx.git_raw("rev-parse", "HEAD~1"))
@@ -1881,6 +1987,16 @@ class EdgeHandoffTests(HandoffTestCase):
                 result = self.publish(manifest, authority, uat, env={"FAKE_GH_VIEW_ERROR": message})
                 self.assert_blocked_without_writes(result, "Could not inspect release")
 
+    def test_release_inspection_keeps_the_callers_locale(self):
+        manifest, authority, uat = self.approved()
+        self.fx.log.write_text("")
+        result = self.publish(manifest, authority, uat, "--dry-run", env={"LC_ALL": "C.UTF-8"})
+        self.assertEqual(result.returncode, 0, result.stdout.decode())
+        views = [entry for entry in map(json.loads, self.fx.log.read_text().splitlines())
+                 if entry["tool"] == "gh" and entry["argv"][:2] == ["release", "view"]]
+        self.assertTrue(views)
+        self.assertTrue(all(entry["lc_all"] == "C.UTF-8" for entry in views), views)
+
     def test_asset_download_retries_with_a_clean_directory(self):
         manifest, authority, uat = self.approved()
         assets = {name: (self.retain / name).read_bytes() for name in self.expected_assets()}
@@ -1888,7 +2004,11 @@ class EdgeHandoffTests(HandoffTestCase):
         self.fx.log.write_text("")
         result = self.publish(manifest, authority, uat, "--dry-run", env={"FAKE_GH_DOWNLOAD_ERROR": "once"})
         self.assertEqual(result.returncode, 0, result.stdout.decode())
-        self.assertEqual(len([a for a in self.fx.calls("gh") if a[:2] == ["release", "download"]]), 2)
+        retry = [entry for entry in map(json.loads, self.fx.log.read_text().splitlines())
+                 if entry["tool"] == "sleep" or entry["argv"][:2] == ["release", "download"]]
+        self.assertEqual([entry["tool"] for entry in retry], ["gh", "sleep", "gh"])
+        self.assertLessEqual(float(retry[1]["argv"][0]), 5)
+        self.assertGreater(float(retry[1]["argv"][0]), 0)
         self.assertEqual(self.fx.gh_writes(), [])
 
     def test_repeated_download_errors_stop_before_classifying_or_writing(self):
@@ -1898,6 +2018,8 @@ class EdgeHandoffTests(HandoffTestCase):
         self.fx.log.write_text("")
         result = self.publish(manifest, authority, uat, env={"FAKE_GH_DOWNLOAD_ERROR": "always"})
         self.assert_blocked_without_writes(result, "Could not download release assets")
+        self.assertIn("simulated asset transport error on first attempt", result.stdout.decode())
+        self.assertIn("simulated asset transport error on retry", result.stdout.decode())
         self.assertEqual(len([a for a in self.fx.calls("gh") if a[:2] == ["release", "download"]]), 2)
 
     def test_existing_release_with_different_bytes_is_never_replaced(self):

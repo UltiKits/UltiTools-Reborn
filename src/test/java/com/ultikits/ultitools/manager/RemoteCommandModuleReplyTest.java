@@ -49,6 +49,7 @@ import net.kyori.adventure.text.Component;
 @DisplayName("The panel's remote command runs a module command's body inside the dispatch (#541)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class RemoteCommandModuleReplyTest {
 
     private ServerMock server;

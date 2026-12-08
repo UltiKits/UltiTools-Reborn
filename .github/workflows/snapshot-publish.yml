@@ -77,9 +77,8 @@ jobs:
       - name: Deploy snapshot to Central
         # Runs only for kind=snapshot. It re-checks the version itself, so removing or mistyping the
         # condition above can never publish a formal version from a routine push.
-        # Deliberately does not activate the release Maven profile: that profile exists only
-        # to attach GPG signing, and Sonatype performs no validation on snapshot deploys, so
-        # signing is neither required nor meaningful for this job.
+        # Activate central-publishing for the Central snapshot deploy. Leave the separate release
+        # profile off: it attaches GPG signatures, which Central does not require for snapshots.
         if: steps.changes.outputs.product == 'true' && steps.version.outputs.kind == 'snapshot'
         env:
           SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
@@ -91,7 +90,7 @@ jobs:
             echo "::error::project.version [${VERSION}] is not a -SNAPSHOT version -- refusing to publish. This workflow only ever publishes snapshots; releases require an explicit maintainer instruction."
             exit 1
           fi
-          mvn -B deploy -DskipTests
+          mvn -B -Pcentral-publishing deploy -DskipTests
 
       - name: Deploy test kit snapshot to Central
         # The framework deploy also installs the matching API into the runner's local Maven repository.

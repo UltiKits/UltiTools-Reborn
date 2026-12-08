@@ -4,21 +4,15 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
-import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleIds;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
-import java.io.File;
-import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,25 +25,30 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Collects, deduplicates, and rate-limits error reports before they reach the WebSocket.
  * <p>
  * Three-layer protection against DB bloat:
- * 1. Fingerprint dedup within 5-minute window
- * 2. Max 10 unique errors per batch cycle
- * 3. Sampling after 10 total occurrences of same error
+ * 1. Deduplication by exception fingerprint and normalized module identifier within a 5-minute window by default
+ * 2. At most 10 distinct groups per batch cycle by default
+ * 3. Sampling after 10 total occurrences in the same group by default
+ * <p>
+ * Unattributed reports with the same fingerprint share a group. Bean and executor classes can inform
+ * module attribution but do not independently distinguish groups.
  * <p>
  * This class NEVER uses java.util.logging.Logger to prevent circular logging.
  * All internal error output uses System.err.
  * <p>
  * On Paper, System.err does not bypass the logger: {@code SysoutCatcher} re-logs a plugin's
  * System.err line through that plugin's logger, so it can reach {@code SystemLogHandler} (#584).
- * That is safe here because of where the two lines run: {@link #reportError} is called from
+ * That is safe here because of where the diagnostics run: {@link #reportError} is called from
  * {@code SystemLogHandler} (inside its same-thread re-entry guard, which drops the re-logged copy),
  * from command execution, the cooldown validator, the declarative GUI scheduler and the AOP exception
- * interceptor, and the configuration is loaded at start-up and reload. Only the first can run on a
+ * interceptor. Configuration is loaded at start-up and reload, and queue drops are logged after
+ * draining without holding a log-stream lock. Only the log handler can run on a
  * thread holding a lock of the log stream, and there the re-entry guard drops the copy before the
  * transmitter is reached (and {@code UltiPanelLogTransmitter} never takes its batch lock on a thread
  * holding the drain lock); from every other caller the line at worst reaches the stream as an
@@ -79,6 +78,7 @@ public class ErrorReportCollector {
 
     // Queue of unique errors ready to be drained
     private final ConcurrentLinkedQueue<ErrorReport> errorQueue = new ConcurrentLinkedQueue<>();
+    private final AtomicLong queueDrops = new AtomicLong();
 
     // Lifetime occurrence counter per fingerprint and module (never reset, used for sampling)
     private final ConcurrentHashMap<String, AtomicInteger> lifetimeCounters = new ConcurrentHashMap<>();
@@ -144,13 +144,16 @@ public class ErrorReportCollector {
      * @param ctx        trigger context (who/what caused this)
      */
     public void reportError(Throwable throwable, String moduleName, TriggerContext ctx) {
-        reportError(throwable, moduleName, null, ctx);
+        if (enabled && throwable != null) {
+            reportResolvedError(throwable, moduleName, moduleIdentifierOf(moduleName), ctx);
+        }
     }
 
     /**
      * Reports a command or bean failure using its concrete class's JAR to identify its module.
      * Proxy classes are unwrapped before comparing canonical code-source files with the main classes
-     * of currently loaded modules. Neither a shared class loader nor a shared package implies ownership.
+     * of currently loaded modules. Resolution is reused until the loaded module set changes.
+     * Neither a shared class loader nor a shared package implies ownership.
      * A missing, non-JAR, ambiguous or unmatched source stays unattributed; this method never guesses
      * from a class name, command description or stack trace. Reporting is best effort, as for
      * {@link #reportError(Throwable, String, TriggerContext)}.
@@ -165,21 +168,23 @@ public class ErrorReportCollector {
             return;
         }
         try {
-            UltiToolsPlugin owner = moduleOf(sourceClass);
-            reportError(throwable, owner == null ? null : owner.getPluginName(), owner, ctx);
+            UltiTools instance = UltiTools.getInstance();
+            PluginManager modules = instance == null ? null : instance.getPluginManager();
+            PluginManager.ErrorReportOrigin origin = modules == null ? PluginManager.ErrorReportOrigin.UNATTRIBUTED
+                    : modules.errorReportOrigin(sourceClass);
+            reportResolvedError(throwable, origin.name(), origin.identifier(), ctx);
         } catch (RuntimeException unavailable) {
             reportError(throwable, null, ctx);
         }
     }
 
-    private void reportError(Throwable failure, String moduleName, UltiToolsPlugin owner, TriggerContext ctx) {
+    private void reportResolvedError(Throwable failure, String moduleName, String moduleId, TriggerContext ctx) {
         if (!enabled) return;
         if (failure == null) return;
 
         Throwable throwable = Diagnostic.originalFailure(failure);
         try {
             String fingerprint = computeFingerprint(throwable);
-            String moduleId = owner == null ? moduleIdentifierOf(moduleName) : ModuleIds.of(owner);
             String key = groupKeyOf(fingerprint, moduleId);
 
             // Layer 3: Sampling — after N total occurrences per module and error, only accept 1 in M
@@ -201,6 +206,7 @@ public class ErrorReportCollector {
 
             // Queue size check
             if (errorQueue.size() >= MAX_QUEUE_SIZE) {
+                queueDrops.incrementAndGet();
                 return;
             }
 
@@ -263,11 +269,14 @@ public class ErrorReportCollector {
         int limit = Math.min(max, maxErrorsPerBatch);
         List<ErrorReport> drained = new ArrayList<>();
         ErrorReport report;
-        while ((report = errorQueue.poll()) != null && drained.size() < limit * 2) {
+        while (drained.size() < limit * 2 && (report = errorQueue.poll()) != null) {
             drained.add(report);
         }
 
-        if (drained.isEmpty()) return Collections.emptyList();
+        if (drained.isEmpty()) {
+            logQueueDrops();
+            return Collections.emptyList();
+        }
 
         // Final dedup pass — merge only entries with the same fingerprint and module
         Map<String, ErrorReport> merged = new HashMap<>();
@@ -292,10 +301,21 @@ public class ErrorReportCollector {
         for (int i = limit; i < sorted.size(); i++) {
             if (errorQueue.size() < MAX_QUEUE_SIZE) {
                 errorQueue.offer(sorted.get(i));
+            } else {
+                queueDrops.incrementAndGet();
             }
         }
 
+        logQueueDrops();
         return result;
+    }
+
+    private void logQueueDrops() {
+        long dropped = queueDrops.getAndSet(0);
+        if (dropped > 0) {
+            System.err.println("[UltiPanel] ErrorReportCollector: Dropped " + dropped
+                    + " error reports because the queue was full");
+        }
     }
 
     /**
@@ -517,47 +537,6 @@ public class ErrorReportCollector {
         }
         String topClass = frames[0].getClassName();
         return topClass.startsWith("com.ultikits.ultitools.");
-    }
-
-    /** Finds a unique loaded module by physical JAR provenance, never by package or class loader. */
-    private static UltiToolsPlugin moduleOf(Class<?> sourceClass) {
-        File source = jarOf(sourceClass);
-        if (source == null) {
-            return null;
-        }
-        UltiTools instance = UltiTools.getInstance();
-        PluginManager modules = instance == null ? null : instance.getPluginManager();
-        if (modules == null) {
-            return null;
-        }
-        UltiToolsPlugin match = null;
-        for (UltiToolsPlugin module : modules.getPluginList()) {
-            if (module != null && source.equals(jarOf(module.getClass()))) {
-                if (match != null && match != module) {
-                    return null;
-                }
-                match = module;
-            }
-        }
-        return match;
-    }
-
-    /** Missing or non-JAR sources cannot prove ownership (for example exploded test classes). */
-    private static File jarOf(Class<?> type) {
-        if (type == null) {
-            return null;
-        }
-        try {
-            CodeSource source = ProxyFactory.unwrap(type).getProtectionDomain().getCodeSource();
-            URL location = source == null ? null : source.getLocation();
-            if (location == null || !"file".equalsIgnoreCase(location.getProtocol())) {
-                return null;
-            }
-            File file = CodeSourceLocations.toFile(location).getCanonicalFile();
-            return file.isFile() && file.getName().endsWith(".jar") ? file : null;
-        } catch (IOException | RuntimeException unavailable) {
-            return null;
-        }
     }
 
     /**

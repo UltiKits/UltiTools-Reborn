@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -60,6 +61,7 @@ import static org.mockito.Mockito.when;
  * between acknowledgement and execution.
  */
 @Timeout(30)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class RemoteCommandHandlerTest {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 

@@ -9,7 +9,10 @@ import org.junit.jupiter.api.extension.AnnotatedElementContext;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.io.TempDirFactory;
 
-/** Keeps fsync-heavy fixtures off shared disks when tmpfs is available; JUnit owns cleanup. */
+/**
+ * Keeps fsync-heavy fixtures in memory-backed {@code /dev/shm} when it is a writable tmpfs.
+ * JUnit removes the directories during normal teardown; killing the JVM can leave them behind.
+ */
 public final class MemoryTempDirFactory implements TempDirFactory {
     @Override
     public Path createTempDirectory(AnnotatedElementContext element, ExtensionContext context) throws IOException {

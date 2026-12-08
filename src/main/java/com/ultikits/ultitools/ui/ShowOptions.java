@@ -5,7 +5,10 @@ import java.util.Objects;
 import java.util.Optional;
 import org.jetbrains.annotations.Nullable;
 
-/** Options for one show. Immutable. */
+/**
+ * Options for one show. Immutable. Dialog button callbacks expire after 12 hours of wall-clock time;
+ * session timeouts count server ticks, so callbacks can expire while a dialog session is still open.
+ */
 public final class ShowOptions {
     private static final ShowOptions DEFAULTS = new ShowOptions(new Builder());
     private final @Nullable Duration timeout;

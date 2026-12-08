@@ -1,0 +1,16 @@
+{
+  "7.5": [
+    "Bean instantiation extensions",
+    "Ancestor-owned singleton aliases"
+  ],
+  "7.4": [
+    "Chest UI: repeated clicks",
+    "Chest UI: storage container gestures",
+    "Commands: verbatim arguments and permission diagnosis",
+    "Commands: error handling and failure reports",
+    "Error reports, notifications and message references",
+    "Player-link event handlers",
+    "Container re-registration",
+    "Documentation-only notes"
+  ]
+}

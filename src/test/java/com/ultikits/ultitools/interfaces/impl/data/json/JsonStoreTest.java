@@ -155,8 +155,8 @@ class JsonStoreTest {
             verifyNoInteractions(async);
             String warning = language.equals("en")
                     ? "datasource.flushRate in config.yml is -5, so periodic JSON flushes are off; "
-                    + "data is written only when the server stops. Set it to a positive number of seconds and restart the server."
-                    : "config.yml 里 datasource.flushRate 配置为 -5，JSON 周期落盘已关闭，数据只在停服时写入。请将其设置为正数秒后重启服务器。";
+                    + "normal shutdown still attempts a final flush. Set it to a positive number of seconds and restart the server."
+                    : "config.yml 里 datasource.flushRate 配置为 -5，JSON 周期落盘已关闭，正常停服时仍会尝试最后一次落盘。请将其设置为正数秒后重启服务器。";
             verify(logger).log(Level.WARNING, warning);
 
             // A later construction with a valid rate can still initialize the scheduler.
@@ -470,7 +470,7 @@ class JsonStoreTest {
             JsonStore store = new JsonStore(tempDir.resolve("external-store").toString());
             java.io.File dataFolder = Files.createDirectories(tempDir.resolve("external-plugin")).toFile();
             DataOperator<AnnotatedTestData> operator =
-                    store.getOperator(newDataScope("ExternalPlugin", dataFolder, AnnotatedTestData.class),
+                    store.getOperator(newDataScope("ExternalPlugin", dataFolder, java.util.Set.of(AnnotatedTestData.class)),
                             AnnotatedTestData.class);
 
             operator.transaction(() -> operator.insert(named("e1", "journaled")));
@@ -514,17 +514,6 @@ class JsonStoreTest {
                         .forEach(names::add);
             }
             return names;
-        }
-
-        /** {@link com.ultikits.ultitools.manager.DataScope}'s constructor is package-private in another package. */
-        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-        private com.ultikits.ultitools.manager.DataScope newDataScope(String pluginName, java.io.File dataFolder,
-                Class<?>... owned) throws ReflectiveOperationException {
-            java.lang.reflect.Constructor<com.ultikits.ultitools.manager.DataScope> ctor =
-                    com.ultikits.ultitools.manager.DataScope.class.getDeclaredConstructor(
-                            String.class, java.io.File.class, java.util.Set.class);
-            ctor.setAccessible(true);
-            return ctor.newInstance(pluginName, dataFolder, new java.util.HashSet<>(java.util.Arrays.asList(owned)));
         }
     }
 
@@ -574,7 +563,6 @@ class JsonStoreTest {
     }
 
     /** Build a real ownership scope without exposing a new production factory. */
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     private com.ultikits.ultitools.manager.DataScope pluginScope(UltiToolsPlugin plugin) {
         java.util.Set<Class<?>> owned = new java.util.HashSet<>();
         for (Class<?> entity : new Class<?>[]{AnnotatedTestData.class, AnotherAnnotatedTestData.class, NonAnnotatedTestData.class}) {
@@ -582,12 +570,18 @@ class JsonStoreTest {
                 owned.add(entity);
             }
         }
+        return newDataScope(plugin.getPluginName(), tempDir.toFile(), owned);
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private com.ultikits.ultitools.manager.DataScope newDataScope(String pluginName, java.io.File dataFolder,
+            java.util.Set<Class<?>> owned) {
         try {
             java.lang.reflect.Constructor<com.ultikits.ultitools.manager.DataScope> constructor =
                     com.ultikits.ultitools.manager.DataScope.class.getDeclaredConstructor(
                             String.class, java.io.File.class, java.util.Set.class);
             constructor.setAccessible(true);
-            return constructor.newInstance(plugin.getPluginName(), tempDir.toFile(), owned);
+            return constructor.newInstance(pluginName, dataFolder, owned);
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("Cannot construct test DataScope", e);
         }

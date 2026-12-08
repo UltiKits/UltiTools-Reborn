@@ -125,6 +125,46 @@ class ChestBackendClickTest extends ChestTestFixture {
         assertThat(clicks).containsExactly(ClickKind.LEFT);
     }
 
+    @Test void repeatableIconReportsEachRapidLeftClickWithoutChangingTheAdjacentDefault() {
+        List<String> clicks = new ArrayList<>();
+        ItemSpec icon = ItemSpec.builder(Material.DIAMOND).build();
+        open(Grid.builder(Text.plain("Keypad"), 1)
+                .set(GridSlot.ofIndex(0), GridItem.of(icon, event -> clicks.add("repeat:" + event.kind())).repeatable())
+                .set(0, 1, icon, event -> clicks.add("default:" + event.kind())).build());
+        assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
+        assertThat(click(1, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
+        monotonic.set(100_000_000L);
+        assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
+        assertThat(click(1, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isTrue();
+        assertThat(click(0, ClickType.DOUBLE_CLICK, InventoryAction.COLLECT_TO_CURSOR).isCancelled()).isTrue();
+        tick();
+        assertThat(clicks).containsExactly("repeat:LEFT", "default:LEFT", "repeat:LEFT");
+    }
+
+    @Test void changingOnlyRepeatabilityTakesEffectOnTheCurrentGridWithoutResettingClickHistory() {
+        List<ClickKind> clicks = new ArrayList<>();
+        Text title = Text.plain("Switchable");
+        GridSlot slot = GridSlot.ofIndex(0);
+        GridItem icon = GridItem.of(ItemSpec.builder(Material.DIAMOND).build(), event -> clicks.add(event.kind()));
+        Grid defaultGrid = Grid.builder(title, 1).set(slot, icon).build();
+        Grid repeatableGrid = Grid.builder(title, 1).set(slot, icon.repeatable()).build();
+        GridSession session = open(defaultGrid);
+        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        tick();
+        session.update(repeatableGrid);
+        tick();
+        monotonic.set(200_000_000L);
+        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        tick();
+        assertThat(clicks).containsExactly(ClickKind.LEFT, ClickKind.LEFT);
+        session.update(defaultGrid);
+        tick();
+        monotonic.set(300_000_000L);
+        click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        tick();
+        assertThat(clicks).containsExactly(ClickKind.LEFT, ClickKind.LEFT);
+    }
+
     @Test void slowLeftClicksAreIndependentAndOtherSlotsAndRightClicksAreNotDebounced() {
         List<String> clicks = new ArrayList<>();
         open(Grid.builder(Text.plain("Timing"), 1)
@@ -155,11 +195,33 @@ class ChestBackendClickTest extends ChestTestFixture {
         assertThat(clicks).isEmpty();
     }
 
-    @Test void bottomWhitelistAndOutsideDropsStayAllowedButCollectAndBundleAreBlocked() {
+    @Test void storageGridCancelsBoundAndOutsideDropsButKeepsPlayerStorageDrops() {
+        SlotContainer box = container(1, List.of(stack(Material.STONE, 8)));
+        open(grid(box, BindingMode.EDITABLE));
+        player.setItemOnCursor(stack(Material.DIAMOND, 2));
+        player.getInventory().setItem(9, stack(Material.DIRT, 3));
+        for (ClickType click : List.of(ClickType.DROP, ClickType.CONTROL_DROP)) {
+            InventoryAction action = click == ClickType.DROP ? InventoryAction.DROP_ONE_SLOT : InventoryAction.DROP_ALL_SLOT;
+            assertThat(click(0, click, action).isCancelled()).isTrue();
+            assertThat(click(9, click, action).isCancelled()).isFalse();
+        }
+        assertThat(click(-999, ClickType.LEFT, InventoryAction.DROP_ALL_CURSOR).isCancelled()).isTrue();
+        assertThat(click(-999, ClickType.RIGHT, InventoryAction.DROP_ONE_CURSOR).isCancelled()).isTrue();
+        assertThat(box.get(0)).isEqualTo(stack(Material.STONE, 8));
+        assertThat(player.getItemOnCursor()).isEqualTo(stack(Material.DIAMOND, 2));
+    }
+
+    @Test void templateOnlyGridKeepsOutsideCursorDrops() {
+        SlotContainer template = service.container(ContainerSpec.template(1).build());
+        open(grid(template, BindingMode.EDITABLE));
+        assertThat(click(-999, ClickType.LEFT, InventoryAction.DROP_ALL_CURSOR).isCancelled()).isFalse();
+        assertThat(click(-999, ClickType.RIGHT, InventoryAction.DROP_ONE_CURSOR).isCancelled()).isFalse();
+    }
+
+    @Test void bottomWhitelistStaysAllowedButCollectAndBundleAreBlocked() {
         SlotContainer box = container(1, List.of(stack(Material.STONE, 8)));
         open(grid(box, BindingMode.EDITABLE));
         assertThat(click(9, ClickType.LEFT, InventoryAction.PICKUP_ALL).isCancelled()).isFalse();
-        assertThat(click(-999, ClickType.WINDOW_BORDER_LEFT, InventoryAction.DROP_ALL_CURSOR).isCancelled()).isFalse();
         assertThat(click(9, ClickType.DOUBLE_CLICK, InventoryAction.COLLECT_TO_CURSOR).isCancelled()).isTrue();
         assertThat(click(0, ClickType.LEFT, InventoryAction.PICKUP_ALL_INTO_BUNDLE).isCancelled()).isTrue();
         assertThat(box.get(0)).isEqualTo(stack(Material.STONE, 8));

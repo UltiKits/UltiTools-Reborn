@@ -6,6 +6,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
 
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.extension.ExtendWith;
 import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -37,6 +38,7 @@ import com.sun.net.httpserver.HttpServer;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class LegacyTokenCleanupTest {
     @RegisterExtension
     final FrameworkMessagesExtension frameworkMessages = new FrameworkMessagesExtension();

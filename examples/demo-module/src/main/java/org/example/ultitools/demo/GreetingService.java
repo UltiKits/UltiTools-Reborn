@@ -1,7 +1,5 @@
 package org.example.ultitools.demo;
 
-import java.util.UUID;
-
 import org.bukkit.command.CommandSender;
 
 import com.ultikits.ultitools.annotations.Autowired;
@@ -15,24 +13,25 @@ public final class GreetingService implements GreetingActions {
     @Autowired
     private DemoModule module;
     @Autowired
+    private DemoConfig config;
+    @Autowired
     private Messages messages;
 
     private int heartbeatCount;
 
     public String greeting() {
-        return module.getConfig(DemoConfig.class).greeting();
+        return config.greeting();
     }
 
     @Override
     public void greet(CommandSender sender, String recipient) {
-        messages.send(sender, messages.key("greeting.text"),
+        messages.sendPath(sender, "greeting.text",
                 Arg.string("greeting", greeting()), Arg.string("recipient", recipient));
     }
 
     @Override
     public String recordGreeting(String recipient) {
         var record = new GreetingRecord(recipient);
-        record.setId(UUID.randomUUID().toString());
         module.getDataOperator(GreetingRecord.class).insert(record);
         return record.getId();
     }

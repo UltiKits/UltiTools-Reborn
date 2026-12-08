@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.manager.ConfigManager;
@@ -37,6 +38,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("UltiToolsPlugin.initConfig @AliasFor wiring (WIRE-08)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflective invocation of the private initConfig
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginInitConfigTest {
 
     // Abstract fixtures extending UltiToolsPlugin, mocked rather than constructed -- Mockito

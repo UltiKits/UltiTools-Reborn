@@ -89,6 +89,22 @@ class GridTest {
     }
 
     @Test
+    void gridItem_repeatabilityIsAnImmutablePartOfTheValue() {
+        GridAction action = new EqualAction();
+        GridItem original = GridItem.of(ICON, action);
+        GridItem repeatable = original.repeatable();
+        GridItem equal = GridItem.of(ICON, action).repeatable();
+        assertThat(original.allowsRepeatedLeftClicks()).isFalse();
+        assertThat(repeatable.allowsRepeatedLeftClicks()).isTrue();
+        assertThat(repeatable).isEqualTo(equal).isNotEqualTo(original);
+        assertThat(repeatable.hashCode()).isEqualTo(equal.hashCode()).isNotEqualTo(original.hashCode());
+        assertThat(repeatable.icon()).isSameAs(ICON);
+        assertThat(repeatable.action()).containsSame(action);
+        assertThat(repeatable.toString()).contains("repeatable=true");
+        assertThat(original.toString()).contains("repeatable=false");
+    }
+
+    @Test
     void gridAndItems_rejectNullArguments() {
         assertThatNullPointerException().isThrownBy(() -> GridItem.of(null)).withMessage("icon");
         assertThatNullPointerException().isThrownBy(() -> GridItem.of(ICON, null)).withMessage("action");

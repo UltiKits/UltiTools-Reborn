@@ -1,10 +1,13 @@
 package com.ultikits.ultitools.ui.chest;
 
 import com.ultikits.ultitools.ui.ClickKind;
+import com.ultikits.ultitools.ui.ContainerSpec.StorageGesture;
 import com.ultikits.ultitools.ui.Gesture;
+import java.util.Set;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** Translates inventory inputs without accessing or changing any inventory. */
 @ApiStatus.Internal
@@ -16,15 +19,38 @@ public final class ClickDecoder {
 
     /** Returns exactly one decision for an input. Unrecognised item actions never move bound items. */
     public static ClickDecision decode(ClickInput input) {
+        return decode(input, false);
+    }
+
+    static ClickDecision decode(ClickInput input, boolean storageBound) {
+        return decode(input, storageBound, Set.of());
+    }
+
+    static ClickDecision decode(ClickInput input, boolean storageBound, Set<StorageGesture> enabled) {
         if (!known(input.action()) || !known(input.click())) { return CANCEL; }
+        ClickDecision optedIn = optedIn(input, enabled);
+        if (optedIn != null) { return optedIn; }
         return switch (input.kind()) {
             case PLAYER_STORAGE -> storage(input);
-            case OUTSIDE -> outside(input.action());
+            case OUTSIDE -> outside(input.action(), storageBound);
             case ICON -> input.click() == ClickType.DOUBLE_CLICK
                     ? CANCEL : new ClickDecision.Report(input.slot(), clickKind(input.click()));
             case BOUND_EDITABLE, BOUND_VIEW -> bound(input);
             default -> CANCEL;
         };
+    }
+
+    private static @Nullable ClickDecision optedIn(ClickInput input, Set<StorageGesture> enabled) {
+        if (input.click() == ClickType.DOUBLE_CLICK && input.action() == InventoryAction.COLLECT_TO_CURSOR
+                && input.cursor() != CursorState.EMPTY && enabled.contains(StorageGesture.COLLECT_TO_CURSOR)) {
+            if (input.kind() == SlotKind.PLAYER_STORAGE) { return apply(new Gesture.CollectToCursor(null)); }
+            if (input.kind() == SlotKind.BOUND_EDITABLE) { return apply(new Gesture.CollectToCursor(input.slot())); }
+        }
+        if (input.kind() == SlotKind.BOUND_EDITABLE && input.click() == ClickType.SWAP_OFFHAND
+                && enabled.contains(StorageGesture.OFFHAND_SWAP) && swapAction(input.action())) {
+            return apply(new Gesture.OffhandSwap(input.slot()));
+        }
+        return null;
     }
 
     private static boolean known(InventoryAction action) {
@@ -54,9 +80,10 @@ public final class ClickDecoder {
         };
     }
 
-    private static ClickDecision outside(InventoryAction action) {
+    private static ClickDecision outside(InventoryAction action, boolean storageBound) {
         return switch (action) {
-            case NOTHING, DROP_ALL_CURSOR, DROP_ONE_CURSOR -> ALLOW;
+            case NOTHING -> ALLOW;
+            case DROP_ALL_CURSOR, DROP_ONE_CURSOR -> storageBound ? CANCEL : ALLOW;
             default -> CANCEL;
         };
     }
@@ -84,9 +111,13 @@ public final class ClickDecoder {
 
     private static ClickDecision hotbar(ClickInput input) {
         if (input.hotbar() < 0 || input.hotbar() > 8) { return CANCEL; }
-        return switch (input.action()) {
-            case HOTBAR_SWAP, HOTBAR_MOVE_AND_READD -> apply(new Gesture.HotbarSwap(input.slot(), input.hotbar()));
-            default -> CANCEL;
+        return swapAction(input.action()) ? apply(new Gesture.HotbarSwap(input.slot(), input.hotbar())) : CANCEL;
+    }
+
+    private static boolean swapAction(InventoryAction action) {
+        return switch (action) {
+            case HOTBAR_SWAP, HOTBAR_MOVE_AND_READD -> true;
+            default -> false;
         };
     }
 

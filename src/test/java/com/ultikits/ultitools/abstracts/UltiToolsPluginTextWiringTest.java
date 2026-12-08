@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -16,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.testfixtures.textwiring.TextFixtureModule;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Scheduled;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.manager.PluginManager;
@@ -46,7 +48,9 @@ import java.util.jar.JarOutputStream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.translation.GlobalTranslator;
+import org.bukkit.Bukkit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import java.nio.file.Path;
 import java.util.logging.Handler;
@@ -59,6 +63,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginTextWiringTest {
     @TempDir Path temporary;
     private TextEngine engine;
@@ -140,7 +145,7 @@ class UltiToolsPluginTextWiringTest {
         // Capture both the module facade's framework logger and the reload logger, from construction onward.
         try (CapturedLogs logs = new CapturedLogs(frameworkLogger)) {
             UltiToolsPlugin plugin = scaffoldModule();
-            plugin.publishMessageCatalogue();
+            assertThat(register(new PluginManager(), plugin)).isTrue();
             assertThat(plugin.reloadWithReport().isPartial()).isFalse();
             assertThat(logs.records).extracting(LogRecord::getMessage)
                     .noneMatch(text -> text.contains("has no loadable language file"));
@@ -230,7 +235,7 @@ class UltiToolsPluginTextWiringTest {
         setUpModuleEnvironment();
         UltiToolsPlugin module = module("Sample", "greeting: Hello\n");
         module.publishMessageCatalogue();
-        assertThat(temporary.resolve("pluginConfig/Sample/messages/reference/en.yml")).exists();
+        assertThat(temporary.resolve("pluginConfig/Sample/messages/reference")).doesNotExist();
         SimpleContainer child = new SimpleContainer();
         child.setParent(root);
         module.setContext(child);
@@ -256,13 +261,34 @@ class UltiToolsPluginTextWiringTest {
     }
 
     @Test
-    void declinedRegistration_withdrawsThePublishedCatalogue() throws Exception {
+    void refusedScheduleBindingDoesNotWriteReferences() throws Exception {
+        setUpModuleEnvironment();
+        UltiToolsPlugin incoming = spy(module("InvalidSchedule", "greeting: Failed\n"));
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            SimpleContainer context = invocation.getArgument(0);
+            context.registerSingleton("invalidSchedule", new InvalidSchedule());
+            return null;
+        }).when(incoming).setContext(any(SimpleContainer.class));
+
+        try (CapturedLogs logs = new CapturedLogs(Bukkit.getLogger())) {
+            assertThat(register(new PluginManager(), incoming)).isFalse();
+            assertThat(logs.at(Level.WARNING)).anySatisfy(message ->
+                    assertThat(message).contains("InvalidSchedule.tick", "no config class"));
+        }
+        assertThat(shared("invalidschedule:greeting")).isEqualTo("invalidschedule:greeting");
+        assertThat(temporary.resolve("pluginConfig/InvalidSchedule/messages")).doesNotExist();
+    }
+
+    @Test
+    void declinedRegistration_withdrawsCatalogueWithoutWritingReferences() throws Exception {
         setUpModuleEnvironment();
         UltiToolsPlugin incoming = spy(module("Declined", "greeting: Failed\n"));
         doReturn(false).when(incoming).registerSelf();
         assertThat(register(new PluginManager(), incoming)).isFalse();
         verify(incoming).registerSelf();
         assertThat(shared("declined:greeting")).isEqualTo("declined:greeting");
+        assertThat(temporary.resolve("pluginConfig/Declined/messages")).doesNotExist();
     }
 
     @Test
@@ -272,12 +298,15 @@ class UltiToolsPluginTextWiringTest {
         UltiToolsPlugin older = module("Replacement", "greeting: Old\n", "1.0.0");
         assertThat(register(manager, older)).isTrue();
         assertThat(shared("replacement:greeting")).isEqualTo("Old");
+        Path reference = temporary.resolve("pluginConfig/Replacement/messages/reference/en.yml");
+        assertThat(reference).content().contains("greeting: Old");
         UltiToolsPlugin newer = spy(module("Replacement", "greeting: New\n", "2.0.0"));
         doReturn(false).when(newer).registerSelf();
         assertThat(register(manager, newer)).isFalse();
         verify(newer).registerSelf();
         assertThat(manager.getPluginList()).containsExactly(older);
         assertThat(shared("replacement:greeting")).isEqualTo("Old");
+        assertThat(reference).content().contains("greeting: Old");
         older.unregisterSelf();
         assertThat(shared("replacement:greeting")).isEqualTo("replacement:greeting");
     }
@@ -307,6 +336,13 @@ class UltiToolsPluginTextWiringTest {
 
     public static class MessageBean {
         @Autowired Messages messages;
+    }
+
+    public static class InvalidSchedule {
+        @Scheduled(periodKey = "timer.period")
+        public void tick() {
+            // The binding is invalid, so this task must never run.
+        }
     }
 
     private UltiToolsPlugin module(String name, String catalogue) throws Exception {

@@ -2,6 +2,7 @@ package com.ultikits.ultitools.text;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import java.text.NumberFormat;
@@ -322,6 +323,55 @@ public abstract class AbstractMessagesContractTest {
     }
 
     @Test
+    void namespaceRelativeHelpers_renderAndDeliver() {
+        assertThat(plain(messages.render(messages.text("greeting"), Locale.US))).isEqualTo("Hello");
+        assertThat(plain(messages.render(messages.text("greeting"), server.getConsoleSender()))).isEqualTo("你好");
+        assertThat(messages.shared(messages.text("greeting"))).isInstanceOf(TranslatableComponent.class);
+        assertThat(messages.isDefined(messages.key("greeting"), Locale.US)).isTrue();
+        assertThatThrownBy(() -> messages.text("Not A Path")).isInstanceOf(IllegalArgumentException.class);
+
+        List<Component> chat = new ArrayList<>();
+        List<Component> actionBar = new ArrayList<>();
+        Audience recipient = new Audience() {
+            @Override public void sendMessage(Component message) { chat.add(message); }
+            @Override public void sendActionBar(Component message) { actionBar.add(message); }
+        };
+        messages.sendPath(recipient, "greeting");
+        messages.sendActionBarPath(recipient, "greeting");
+        messages.sendActionBar(recipient, GREETING);
+        assertThat(chat.stream().map(AbstractMessagesContractTest::plain)).containsExactly("你好");
+        assertThat(actionBar.stream().map(AbstractMessagesContractTest::plain)).containsExactly("你好", "你好");
+    }
+
+    @Test
+    void namespaceRelativeHelpers_forwardArguments() {
+        // The zero-argument calls above cannot tell a helper that forwards its args from one that
+        // drops them, so exercise each helper with a template that needs an argument.
+        MessageKey welcome = MessageKey.of("sample", "welcome");
+        fixture.put(welcome, Locale.ENGLISH, "Hello, <name>!");
+        fixture.put(welcome, Locale.CHINESE, "你好，<name>！");
+        Arg name = Arg.string("name", "Alex");
+
+        assertThat(plain(messages.render(messages.text("welcome", name), Locale.US)))
+                .isEqualTo("Hello, Alex!");
+        assertThat(plain(messages.render(messages.text("welcome", name), Locale.SIMPLIFIED_CHINESE)))
+                .isEqualTo("你好，Alex！");
+
+        List<Component> chat = new ArrayList<>();
+        List<Component> actionBar = new ArrayList<>();
+        Audience recipient = new Audience() {
+            @Override public void sendMessage(Component message) { chat.add(message); }
+            @Override public void sendActionBar(Component message) { actionBar.add(message); }
+        };
+        messages.sendPath(recipient, "welcome", name);
+        messages.sendActionBarPath(recipient, "welcome", name);
+        messages.sendActionBar(recipient, welcome, name);
+        assertThat(chat.stream().map(AbstractMessagesContractTest::plain)).containsExactly("你好，Alex！");
+        assertThat(actionBar.stream().map(AbstractMessagesContractTest::plain))
+                .containsExactly("你好，Alex！", "你好，Alex！");
+    }
+
+    @Test
     void defaultMethods_nullArguments_areRejectedByName() {
         Audience viewer = server.getConsoleSender();
         Text text = Text.of(GREETING);
@@ -338,6 +388,12 @@ public abstract class AbstractMessagesContractTest {
         assertThatNullPointerException().isThrownBy(() -> messages.send(viewer, GREETING, (Arg[]) null)).withMessage("args");
         assertThatNullPointerException().isThrownBy(() -> messages.sendActionBar(null, text)).withMessage("audience");
         assertThatNullPointerException().isThrownBy(() -> messages.sendActionBar(viewer, null)).withMessage("text");
+        assertThatNullPointerException().isThrownBy(() -> messages.text(null)).withMessage("path");
+        assertThatNullPointerException().isThrownBy(() -> messages.text("greeting", (Arg[]) null)).withMessage("args");
+        assertThatNullPointerException().isThrownBy(() -> messages.sendPath(null, "greeting")).withMessage("audience");
+        assertThatNullPointerException().isThrownBy(() -> messages.sendPath(viewer, null)).withMessage("path");
+        assertThatNullPointerException().isThrownBy(() -> messages.sendActionBarPath(viewer, null)).withMessage("path");
+        assertThatNullPointerException().isThrownBy(() -> messages.sendActionBar(viewer, null, new Arg[0])).withMessage("key");
     }
 
     @Test

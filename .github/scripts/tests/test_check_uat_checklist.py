@@ -38,6 +38,22 @@ class CheckUatChecklistTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1 tables, 1 rows; owners: 1 codex, 0 automated", result.stdout)
 
+    def test_ignores_fenced_examples(self):
+        for example in ("   ````markdown\n| incomplete |\n```\n| still fenced |\n   ````` \n",
+                        "~~~ markdown\n| incomplete |\n~~~\n"):
+            with self.subTest(example=example):
+                result = self.run_checker(example + "\n" + HEADER + "| feature | Run test | codex |\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("1 tables, 1 rows; owners: 1 codex, 0 automated", result.stdout)
+
+    def test_counts_data_rows_without_leading_pipe(self):
+        result = self.run_checker(HEADER + "feature | Run test | codex |\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1 tables, 1 rows; owners: 1 codex, 0 automated", result.stdout)
+
+    def test_rejects_bad_owner_in_row_without_leading_pipe(self):
+        self.assert_rejected(HEADER + "feature | Run test | Codex |\n", "line 3: invalid 'Owned by' value 'Codex'")
+
     def test_missing_cell(self):
         self.assert_rejected(HEADER + "| feature | Run test |\n", "line 3: expected 3 cells, got 2")
 

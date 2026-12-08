@@ -5,10 +5,13 @@ import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.ArgumentType;
@@ -65,6 +68,12 @@ final class CommandTreeCompiler {
 
     CompiledCommand compile(BaseCommandExecutor executor, String description, List<String> aliases,
             String permission, boolean requireOp, Invocation invocation, Command<CommandSourceStack> help) {
+        return compile(executor, description, aliases, permission, requireOp, invocation, help, warning -> {});
+    }
+
+    CompiledCommand compile(BaseCommandExecutor executor, String description, List<String> aliases,
+            String permission, boolean requireOp, Invocation invocation, Command<CommandSourceStack> help,
+            Consumer<String> warn) {
         rejectDuplicateFormats(executor);
         if (aliases.isEmpty()) {
             throw new CommandCompilationException(ErrorCode.COMMAND_LABELS_MISSING,
@@ -76,7 +85,7 @@ final class CommandTreeCompiler {
         methods.sort(Comparator.comparing(Method::toGenericString));
         for (Method method : methods) {
             CmdMapping mapping = method.getAnnotation(CmdMapping.class);
-            if (mapping != null) add(root, executor.getClass(), method, mapping.format());
+            if (mapping != null) add(root, executor.getClass(), method, mapping.format(), warn);
         }
         StringBuilder signature = new StringBuilder(labels.toString());
         signature.append('|').append(permission).append(':').append(requireOp)
@@ -112,13 +121,13 @@ final class CommandTreeCompiler {
         }
     }
 
-    private void add(Spec root, Class<?> owner, Method method, String format) {
+    private void add(Spec root, Class<?> owner, Method method, String format, Consumer<String> warn) {
         String[] parts = format.isBlank() ? new String[0] : format.trim().split("\\s+");
         Map<String, Parameter> parameters = parameters(method);
         Spec current = root;
-        List<String> names = new ArrayList<>();
+        Set<String> names = new HashSet<>();
         for (int i = 0; i < parts.length; i++) {
-            current = addPart(current, owner, method, format, parts, i, parameters, names);
+            current = addPart(current, owner, method, format, parts, i, parameters, names, warn);
         }
         for (String name : parameters.keySet()) {
             if (!names.contains(name)) {
@@ -135,7 +144,7 @@ final class CommandTreeCompiler {
     }
 
     private Spec addPart(Spec parent, Class<?> owner, Method method, String format, String[] parts, int index,
-            Map<String, Parameter> parameters, List<String> names) {
+            Map<String, Parameter> parameters, Set<String> names, Consumer<String> warn) {
         String part = parts[index];
         if (!part.startsWith("<") || !part.endsWith(">")) {
             return child(parent, part.toLowerCase(Locale.ROOT), null, owner, method, format);
@@ -151,14 +160,21 @@ final class CommandTreeCompiler {
             throw invalid(ErrorCode.COMMAND_PARAMETER_BINDING_MISMATCH, owner, method, format,
                     "missing @CmdParam for " + name);
         }
-        names.add(name);
+        boolean firstOccurrence = names.add(name);
+        boolean rawRequested = parameter.getAnnotation(CmdParam.class).raw();
         ArgumentMapping argument;
         try {
-            argument = ArgumentMapping.of(parameter.getType(), greedy, nativeTypes);
+            argument = ArgumentMapping.of(parameter.getType(), greedy, rawRequested, nativeTypes);
         } catch (CommandCompilationException failure) {
             var diagnostic = failure.diagnostic();
             throw invalid(diagnostic == null ? ErrorCode.COMMAND_ARGUMENT_TYPE_UNMAPPED : diagnostic.code(),
                     owner, method, format, diagnostic == null ? failure.getMessage() : diagnostic.whatHappened());
+        }
+        if (firstOccurrence && rawRequested && !argument.raw()) {
+            String reason = greedy ? "it is greedy" : parameter.getType().getTypeName() + " does not use single-token text parsing";
+            warn.accept(method.getDeclaringClass().getName() + "#" + method.getName() + " parameter " + part
+                    + " ignores @CmdParam(raw = true) because " + reason + ". Remove raw = true, or use a non-greedy"
+                    + " String or custom TypeParser argument for verbatim input.");
         }
         return child(parent, name, argument, owner, method, format);
     }
@@ -191,7 +207,7 @@ final class CommandTreeCompiler {
 
     private static String parameterDescription(String name, ArgumentMapping argument, boolean includeType) {
         return "'" + name + "'" + (includeType ? " (" + argument.javaType().getTypeName()
-                + (argument.greedy() ? ", greedy" : "") + ")" : "");
+                + (argument.greedy() ? ", greedy" : argument.raw() ? ", raw" : "") + ")" : "");
     }
 
     private static Map<String, Parameter> parameters(Method method) {
@@ -210,7 +226,7 @@ final class CommandTreeCompiler {
         List<Method> uses = methods(spec);
         ArgumentBuilder<CommandSourceStack, ?> builder = spec.argument == null
                 ? LiteralArgumentBuilder.<CommandSourceStack>literal(spec.name)
-                : argumentBuilder(spec.name, spec.argument.type(), suggestions, uses);
+                : argumentBuilder(spec.name, spec.argument.typeForNode(spec.children.isEmpty()), suggestions, uses);
         builder.requires(source -> uses.isEmpty()
                 || uses.stream().anyMatch(method -> CommandAccess.suggestible(owner, method, source)));
         if (spec.method != null) builder.executes(new MappingCommand(spec.method, path, null, invocation));

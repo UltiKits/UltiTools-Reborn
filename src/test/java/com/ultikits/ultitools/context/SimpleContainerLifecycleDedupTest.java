@@ -2,23 +2,225 @@ package com.ultikits.ultitools.context;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.testfixtures.beanalias.BeanAliasFixtures;
 import com.ultikits.testfixtures.beanalias.BeanAliasFixtures.AliasedLifecycleBean;
 import com.ultikits.testfixtures.crosspackagededup.pkga.PkgPrivateInitBase;
 import com.ultikits.testfixtures.crosspackagededup.pkgb.PkgPrivateInitChild;
+import com.ultikits.testfixtures.existingbean.ExistingBeanConfiguration;
+import com.ultikits.testfixtures.existingbean.ExistingBeanConfiguration.LifecycleBean;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.annotations.PreDestroy;
+import com.ultikits.ultitools.exceptions.ContainerException;
 
 @DisplayName("SimpleContainer lifecycle callback de-duplication")
 class SimpleContainerLifecycleDedupTest {
+
+    @Test
+    void reRegisteringManagedSingletonOnlyAddsAlias() {
+        SimpleContainer container = new SimpleContainer();
+        List<String> processed = new ArrayList<>();
+        container.addBeanPostProcessor(new BeanPostProcessor() {
+            @Override
+            public Object postProcessBeforeInitialization(Object bean, String name) {
+                processed.add("before:" + name);
+                return bean;
+            }
+
+            @Override
+            public Object postProcessAfterInitialization(Object bean, String name) {
+                processed.add("after:" + name);
+                return bean;
+            }
+        });
+        Dependency first = new Dependency();
+        container.registerType(Dependency.class, first);
+        InjectedLifecycleBean bean = new InjectedLifecycleBean();
+        container.registerSingleton("original", bean);
+        assertSame(first, bean.dependency);
+        container.registerType(Dependency.class, new Dependency());
+
+        container.registerSingleton("alias", bean);
+        assertSame(bean, container.getBean("original"));
+        assertSame(bean, container.getBean("alias"));
+        container.close();
+
+        assertEquals(1, bean.initializations());
+        assertEquals(1, bean.destructions());
+        assertSame(first, bean.dependency);
+        assertEquals(List.of("before:original", "after:original"), processed);
+    }
+
+    @Test
+    void aliasRegistrationKeepsExistingConcreteTypeBinding() {
+        SimpleContainer container = new SimpleContainer();
+        LifecycleBean first = new LifecycleBean();
+        LifecycleBean second = new LifecycleBean();
+        container.registerSingleton("first", first);
+        container.registerSingleton("second", second);
+        assertSame(second, container.getBean(LifecycleBean.class));
+
+        container.registerSingleton("firstAlias", first);
+
+        assertSame(first, container.getBean("firstAlias"));
+        assertSame(second, container.getBean(LifecycleBean.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    void originalAndReplacementAreAliasesOfTheManagedBean(boolean fromDefinition) throws NoSuchMethodException {
+        SimpleContainer container = new SimpleContainer();
+        LifecycleBean original = new LifecycleBean();
+        LifecycleBean replacement = new LifecycleBean();
+        List<String> processed = new ArrayList<>();
+        container.addBeanPostProcessor(new BeanPostProcessor() {
+            @Override
+            public Object postProcessAfterInitialization(Object bean, String name) {
+                processed.add(name);
+                return bean == original ? replacement : bean;
+            }
+        });
+        if (fromDefinition) {
+            BeanDefinition definition = new BeanDefinition(LifecycleBean.class);
+            definition.setFactoryBean(original);
+            definition.setFactoryMethod(LifecycleBean.class.getMethod("self"));
+            container.registerBeanDefinition("published", definition);
+        } else {
+            container.registerSingleton("published", original);
+        }
+        assertSame(replacement, container.getBean("published"));
+
+        container.registerSingleton("rawAlias", original);
+        container.registerSingleton("replacementAlias", replacement);
+        assertSame(replacement, container.getBean("rawAlias"));
+        assertSame(replacement, container.getBean("replacementAlias"));
+        container.close();
+
+        assertEquals(List.of("published"), processed);
+        assertEquals(1, original.initializations());
+        assertEquals(0, original.destructions());
+        assertEquals(1, replacement.destructions());
+    }
+
+    @Test
+    void beanMethodReturningManagedSingletonOnlyAddsAlias() {
+        SimpleContainer container = new SimpleContainer();
+        LifecycleBean bean = new LifecycleBean();
+        container.registerSingleton("original", bean);
+        container.setClassLoader(getClass().getClassLoader());
+
+        new ComponentScanner(container).scanPackage(ExistingBeanConfiguration.class.getPackageName());
+
+        assertSame(bean, container.getBean("original"));
+        assertSame(bean, container.getBean("factoryAlias"));
+        container.close();
+        assertEquals(1, bean.initializations());
+        assertEquals(1, bean.destructions());
+    }
+
+    @Test
+    void definitionFactoryReturningManagedSingletonOnlyAddsAlias() throws NoSuchMethodException {
+        SimpleContainer container = new SimpleContainer();
+        LifecycleBean bean = new LifecycleBean();
+        container.registerSingleton("original", bean);
+        BeanDefinition definition = new BeanDefinition(LifecycleBean.class);
+        definition.setFactoryBean(bean);
+        definition.setFactoryMethod(LifecycleBean.class.getMethod("self"));
+        container.registerBeanDefinition("definitionAlias", definition);
+
+        assertSame(bean, container.getBean("original"));
+        assertSame(bean, container.getBean("definitionAlias"));
+        container.close();
+        assertEquals(1, bean.initializations());
+        assertEquals(1, bean.destructions());
+    }
+
+    @Test
+    void definitionFactoryAliasBindsItsDeclaredInterface() throws NoSuchMethodException {
+        SimpleContainer container = new SimpleContainer();
+        FactoryServiceBean original = new FactoryServiceBean();
+        FactoryServiceBean competitor = new FactoryServiceBean();
+        container.registerSingleton("original", original);
+        container.registerSingleton("competitor", competitor);
+        assertThrows(ContainerException.class, () -> container.getBean(FactoryService.class));
+
+        BeanDefinition definition = new BeanDefinition(FactoryService.class);
+        definition.setFactoryBean(original);
+        definition.setFactoryMethod(FactoryServiceBean.class.getMethod("self"));
+        container.registerBeanDefinition("definitionAlias", definition);
+
+        assertSame(original, container.getBean("definitionAlias"));
+        assertSame(original, container.getBean(FactoryService.class));
+        assertSame(competitor, container.getBean(FactoryServiceBean.class));
+    }
+
+    @Test
+    void definitionFactoryAliasKeepsAnExistingDeclaredTypeSupplier() throws NoSuchMethodException {
+        SimpleContainer container = new SimpleContainer();
+        FactoryServiceBean original = new FactoryServiceBean();
+        FactoryServiceBean preferred = new FactoryServiceBean();
+        container.registerSingleton("original", original);
+        container.registerTypeSupplier(FactoryService.class, () -> preferred);
+
+        BeanDefinition definition = new BeanDefinition(FactoryService.class);
+        definition.setFactoryBean(original);
+        definition.setFactoryMethod(FactoryServiceBean.class.getMethod("self"));
+        container.registerBeanDefinition("definitionAlias", definition);
+
+        assertSame(original, container.getBean("definitionAlias"));
+        assertSame(preferred, container.getBean(FactoryService.class));
+    }
+
+    private interface FactoryService { }
+
+    static final class FactoryServiceBean implements FactoryService {
+        public FactoryService self() {
+            return this;
+        }
+    }
+
+    private static class Dependency { }
+
+    private static class InjectedLifecycleBean extends LifecycleBean {
+        @Autowired
+        private Dependency dependency;
+    }
+
+    @Test
+    void destroysSingletonsInReverseCreationOrderWithoutMovingAliasedInstances() {
+        List<String> destroyed = new ArrayList<>();
+        SimpleContainer container = new SimpleContainer();
+        DestroyRecorder first = new DestroyRecorder("first", destroyed);
+        container.registerSingleton("a", first);
+        container.registerSupplier("b", () -> new DestroyRecorder("second", destroyed));
+        container.getBean("b");
+        container.registerSingleton("c", first);
+
+        container.close();
+
+        assertEquals(List.of("second", "first"), destroyed);
+    }
+
+    private record DestroyRecorder(String name, List<String> destroyed) {
+        @PreDestroy
+        void destroy() {
+            destroyed.add(name);
+        }
+    }
 
     public static class BaseBean {
         public static int initCount;

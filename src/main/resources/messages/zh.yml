@@ -42,6 +42,7 @@ module:
     too_low: "模块 '<module>' 声明的 api-version 为 <level:'0'>，低于 UltiTools-API <framework_version> 要求的最低级别 <min_level:'0'>；拒绝加载。"
   bootstrap:
     failed: "模块 '<module>' 在本次启动的引导阶段失败，未加载；原因见前面的引导错误。"
+    ran_before_refusal: "该模块的早期钩子已运行；它注册的内容会保留到下次重启。"
 reload:
   framework_overrides_failed: "无法重读框架消息覆盖文件，将保留已加载的消息并继续重载：<reason>"
   partial: "模块 <module> 只重载了一部分；未重载：<reasons>"
@@ -83,7 +84,7 @@ datastore:
     no_provider: "没有已注册的数据存储提供该类型"
   downgraded: "数据存储降级：config.yml 里 datasource.type 配置为 '<configured>'，实际使用的是 '<actual>'。原因：<reason>"
   player_data_store: "玩家数据将读写 '<store>' 存储；不同后端之间的数据并不互通，如果这不是你要的，请停服修正 config.yml 后重启"
-  flush_rate_negative: "config.yml 里 datasource.flushRate 配置为 <value>，JSON 周期落盘已关闭，数据只在停服时写入。请将其设置为正数秒后重启服务器。"
+  flush_rate_negative: "config.yml 里 datasource.flushRate 配置为 <value>，JSON 周期落盘已关闭，正常停服时仍会尝试最后一次落盘。请将其设置为正数秒后重启服务器。"
 update:
   checking: "正在检查版本更新..."
   framework_available: "UltiTools-API有新版本 <latest> 可用（当前：<current>）"
@@ -389,7 +390,7 @@ upm:
     no_jar: "<red><module> 正在运行，但在 <folder> 里没有识别出它的 JAR，无法加入待生效清单。没有做任何改动。"
     not_found: "<red>卸载失败！请检查是否拼写正确！"
     not_recorded: "<red>未能把 <module> 的卸载加入待生效清单：<error>。没有做任何改动。"
-    queued: "<green>已加入待生效清单：<module> 将在下次重启时卸载，删除 <files>。重启前它照常运行。可用 /upm revoke <module> 撤销。"
+    queued: "<green>已加入待生效清单：<module> 将在下次重启时卸载，删除 <files>。重启前它照常运行。可用 /upm revoke <module> 撤销。如果云端目录中有与服务器兼容的当前运行版本，也可以用 /upm install [标识字符串] [版本] 指定该版本来撤销卸载。"
     refused:
       ambiguous: "<red>不能卸载 <module>：多个已加载模块声明了这个名字（<modules>）。请指定其中一个模块；没有做任何改动。"
       held_for_operator: "<red>不能卸载 <module>：有一项变更需要手动处理。见 <file>。没有做任何改动。"

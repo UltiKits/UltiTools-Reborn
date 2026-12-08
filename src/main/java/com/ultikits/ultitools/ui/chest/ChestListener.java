@@ -1,26 +1,33 @@
 package com.ultikits.ultitools.ui.chest;
 
+import com.ultikits.ultitools.ui.BindingMode;
+import com.ultikits.ultitools.ui.ContainerKind;
+import com.ultikits.ultitools.ui.ContainerSpec.StorageGesture;
 import com.ultikits.ultitools.ui.Gesture;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridSlot;
 import com.ultikits.ultitools.ui.SlotBinding;
 import com.ultikits.ultitools.ui.SlotContainer;
+import com.ultikits.ultitools.ui.container.FrameworkSlotContainer;
 import com.ultikits.ultitools.ui.runtime.UiRuntime;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.LongSupplier;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** Owns all input touching a framework chest, before any module listener runs. */
 @ApiStatus.Internal
@@ -42,7 +49,10 @@ public final class ChestListener implements Listener {
         boolean previouslyCancelled = event.isCancelled();
         event.setCancelled(true);
         if (previouslyCancelled || !accepts(screen, event.getView())) { screen.synchronizeClient(); return; }
-        ClickDecision decision = ClickDecoder.decode(input(screen, event));
+        ClickInput input = input(screen, event);
+        boolean storageBound = input.kind() == SlotKind.OUTSIDE && screen.grid().bindings().values().stream()
+                .anyMatch(binding -> binding.container().kind() == ContainerKind.STORAGE);
+        ClickDecision decision = ClickDecoder.decode(input, storageBound, clickGestures(screen.grid(), input));
         if (decision instanceof ClickDecision.Allow) {
             event.setCancelled(false);
             screen.reopenLater();
@@ -61,7 +71,9 @@ public final class ChestListener implements Listener {
         if (previouslyCancelled || !accepts(screen, event.getView())) { screen.synchronizeClient(); return; }
         Map<Integer, SlotKind> targets = new LinkedHashMap<>();
         event.getRawSlots().forEach(raw -> targets.put(raw, screen.kind(raw)));
-        ClickDecision decision = DragDecoder.decode(event.getType(), targets);
+        InventoryView view = event.getView();
+        ClickDecision decision = DragDecoder.decode(event.getType(), targets, view::convertSlot,
+                raw -> storageGestures(screen.grid().bindings().get(GridSlot.ofIndex(raw))).contains(StorageGesture.CROSS_DRAG));
         if (decision instanceof ClickDecision.Allow) {
             event.setCancelled(false);
             screen.reopenLater();
@@ -76,9 +88,19 @@ public final class ChestListener implements Listener {
         InventoryView view = event.getView();
         ItemStack oldCursor = event.getOldCursor().clone();
         Grid snapshot = runtime.rendered(screen.session());
+        PlayerViewerItems side = new PlayerViewerItems(view, (Player) view.getPlayer());
         Map<SlotContainer, Map<GridSlot, SlotBinding>> bindings = new IdentityHashMap<>();
-        for (int raw : event.getRawSlots()) {
-            GridSlot slot = GridSlot.ofIndex(raw);
+        Map<Integer, ItemStack> playerSlots = new LinkedHashMap<>();
+        Set<GridSlot> boundSlots = switch (gesture) {
+            case Gesture.Spread spread -> spread.slots();
+            case Gesture.CrossDrag cross -> {
+                cross.playerSlots().forEach(index -> playerSlots.put(index, side.slot(index)));
+                yield cross.boundSlots();
+            }
+            default -> Set.of();
+        };
+        if (boundSlots.isEmpty()) { return; }
+        for (GridSlot slot : boundSlots) {
             SlotBinding binding = snapshot.bindings().get(slot);
             if (binding == null) { return; }
             bindings.computeIfAbsent(binding.container(), ignored -> new LinkedHashMap<>()).put(slot, binding);
@@ -87,7 +109,9 @@ public final class ChestListener implements Listener {
         screen.deferDrag(() -> {
             if (!accepts(screen, view) || !screen.showing(screen.session().viewer().getOpenInventory())) { return; }
             if (!view.getCursor().equals(oldCursor) || !unchanged(runtime.rendered(screen.session()), bindings)) { return; }
-            runtime.applyGesture(screen.session(), new PlayerViewerItems(view, (Player) view.getPlayer()), gesture);
+            if (playerSlots.entrySet().stream().anyMatch(slot ->
+                    !slot.getValue().equals(side.slot(slot.getKey())))) { return; }
+            runtime.applyGesture(screen.session(), side, gesture);
         });
     }
 
@@ -101,6 +125,21 @@ public final class ChestListener implements Listener {
             }
         }
         return true;
+    }
+
+    private static Set<StorageGesture> clickGestures(Grid grid, ClickInput input) {
+        if (input.kind() == SlotKind.BOUND_EDITABLE) { return storageGestures(grid.bindings().get(input.slot())); }
+        if (input.kind() == SlotKind.PLAYER_STORAGE && input.action() == InventoryAction.COLLECT_TO_CURSOR
+                && grid.bindings().values().stream().anyMatch(binding ->
+                        storageGestures(binding).contains(StorageGesture.COLLECT_TO_CURSOR))) {
+            return Set.of(StorageGesture.COLLECT_TO_CURSOR);
+        }
+        return Set.of();
+    }
+
+    private static Set<StorageGesture> storageGestures(@Nullable SlotBinding binding) {
+        return binding != null && binding.mode() == BindingMode.EDITABLE
+                && binding.container() instanceof FrameworkSlotContainer container ? container.storageGestures() : Set.of();
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

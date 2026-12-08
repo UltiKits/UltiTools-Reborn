@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * configuration is never overwritten automatically; what code may write, by file type). Each test states the
  * write path it covers and why that path cannot overwrite operator content.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigAutomaticWriteGateTest {
 
     private static final String PATH = "gate.yml";

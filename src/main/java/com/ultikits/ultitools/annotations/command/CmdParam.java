@@ -6,7 +6,17 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Command parameter annotation.
+ * Binds a parameter to a named placeholder in {@link CmdMapping}.
+ * <p>
+ * For a single {@code String} argument, a leading double quote starts a quoted value:
+ * {@code "a b"} supplies {@code a b} as one argument without the delimiters. Within the quotes,
+ * {@code \"} and {@code \\} represent a double quote and a backslash, respectively. An unclosed
+ * quoted value is a syntax error; a double quote inside an unquoted token is literal. A custom
+ * {@code TypeParser} receives the parsed token and cannot recover the delimiters by default.
+ * Use {@link #raw()} to preserve quotes and backslashes in a single token. A terminal
+ * {@code <name...>} bound to {@code String} receives the remaining text, including any quotes.
+ * A terminal {@code <name...>} bound to {@code String[]} splits that text on whitespace without
+ * treating quotes as delimiters.
  *
  * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#quick-start">Command Excutor</a>
  */
@@ -51,4 +61,26 @@ public @interface CmdParam {
      * @see com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager
      */
     String suggest() default "";
+
+    /**
+     * Whether a single {@code String} or custom {@code TypeParser} argument should receive one
+     * whitespace-delimited token as typed, without interpreting quotes or backslashes. Quotes
+     * cannot group spaces when this option is enabled. Other argument types and greedy
+     * {@code <name...>} placeholders keep their existing parsing rules.
+     * <p>
+     * The client sees a raw parameter with no following command nodes as greedy solely to avoid
+     * marking special characters red. The server still reads one token and reports extra text
+     * according to the usual rules. When the node has a continuation, the client sees a word and
+     * can still offer later completions after a word it can parse. Special characters may be marked
+     * red in that case, but the vanilla client can still submit the command.
+     * <p>
+     * The server reader separates tokens at {@link Character#isWhitespace(char)}. A no-break space
+     * ({@code U+00A0}) can therefore stay inside a player's raw token. Paper's console dispatch
+     * ({@code normalizeSpace}) and the panel's remote-command normalizer ({@code canonicalCommandLine})
+     * can turn it into a regular separator before parsing, splitting the same input into two tokens.
+     *
+     * @return whether to read this token verbatim
+     * @since 7.4.0
+     */
+    boolean raw() default false;
 }

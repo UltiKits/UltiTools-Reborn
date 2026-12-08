@@ -3,10 +3,12 @@ package com.ultikits.ultitools.command.engine;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.Message;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -149,7 +151,7 @@ final class FrameworkReplies {
     private int reply(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         if (new CommandInvocation(executor, original.getLiteral()).refused(context)) return Command.SINGLE_SUCCESS;
         Walk walk = walk(context.getInput(), context.getSource());
-        if (!walk.canonical().equals(context.getInput()) && !Boolean.TRUE.equals(retrying.get())) {
+        if (walk.missingPermission() == null && !walk.canonical().equals(context.getInput()) && !Boolean.TRUE.equals(retrying.get())) {
             return redispatchCanonical(context, walk);
         }
         sendReply(context, walk);
@@ -193,7 +195,10 @@ final class FrameworkReplies {
 
     private void sendReply(CommandContext<CommandSourceStack> context, Walk walk) {
         var sender = context.getSource().getSender();
-        if (walk.parseError() != null) {
+        if (walk.missingPermission() != null) {
+            CommandRuntime.messages().send(sender, Text.of(CommandKeys.NO_PERMISSION,
+                    Arg.string("permission", walk.missingPermission())));
+        } else if (walk.parseError() != null) {
             sendArgumentError(sender, walk.parseError());
         } else if (walk.depth() == 0) {
             CommandRuntime.messages().send(sender, Text.of(CommandKeys.UNKNOWN,
@@ -241,11 +246,11 @@ final class FrameworkReplies {
             try {
                 step = next(deepest, reader, source);
             } catch (CommandSyntaxException failure) {
-                return new Walk(deepest, depth, input, failure.getRawMessage());
+                return new Walk(deepest, depth, input, failure.getRawMessage(), null);
             }
             if (step == null || !step.node().canUse(source)) {
                 canonical.append(' ').append(input.substring(start));
-                break;
+                return new Walk(deepest, depth, canonical.toString(), null, missingPermission(deepest, step, reader, source));
             }
             canonical.append(' ').append(step.literal() == null ? input.substring(start, step.end()) : step.literal());
             deepest = step.node();
@@ -253,39 +258,65 @@ final class FrameworkReplies {
             reader.skipWhitespace();
             depth++;
         }
-        return new Walk(deepest, depth, canonical.toString(), null);
+        return new Walk(deepest, depth, canonical.toString(), null, null);
+    }
+
+    private String missingPermission(CommandNode<CommandSourceStack> parent, Step unavailable,
+            StringReader reader, CommandSourceStack source) {
+        if (!original.canUse(source)) return null;
+        try {
+            Step step = unavailable == null ? next(parent, reader, source, child -> !child.canUse(source), true) : unavailable;
+            while (step != null) {
+                var node = step.node();
+                reader.setCursor(step.end());
+                reader.skipWhitespace();
+                if (!reader.canRead()) {
+                    return node.getCommand() instanceof CommandTreeCompiler.MappingCommand mapping
+                            ? CommandAccess.missingMappingPermission(executor.getClass(), mapping.method(), source) : null;
+                }
+                step = next(node, reader, source, child -> true, true);
+            }
+        } catch (CommandSyntaxException | RuntimeException invalid) {
+            return null;
+        }
+        return null;
     }
 
     private static Step next(CommandNode<CommandSourceStack> parent, StringReader reader, CommandSourceStack source)
+            throws CommandSyntaxException {
+        return next(parent, reader, source, child -> child.canUse(source), false);
+    }
+
+    private static Step next(CommandNode<CommandSourceStack> parent, StringReader reader, CommandSourceStack source,
+            Predicate<CommandNode<CommandSourceStack>> includeArgument, boolean diagnosePermission)
             throws CommandSyntaxException {
         StringReader word = new StringReader(reader);
         LiteralCommandNode<CommandSourceStack> literal = literal(parent, token(word));
         if (literal != null) return new Step(literal, word.getCursor(), literal.getLiteral());
         for (var child : parent.getChildren()) {
-            if (child instanceof ArgumentCommandNode<CommandSourceStack, ?> argument && child.canUse(source)) {
-                Step step = argument(argument, reader, source);
+            if (child instanceof ArgumentCommandNode<CommandSourceStack, ?> argument && includeArgument.test(child)) {
+                Step step = argument(argument, reader, source, diagnosePermission);
                 if (step != null) return step;
             }
         }
         return null;
     }
 
-    private static Step argument(ArgumentCommandNode<CommandSourceStack, ?> node, StringReader reader, CommandSourceStack source)
+    private static Step argument(ArgumentCommandNode<CommandSourceStack, ?> node, StringReader reader,
+            CommandSourceStack source, boolean diagnosePermission)
             throws CommandSyntaxException {
         StringReader trial = new StringReader(reader);
+        ArgumentType<?> type = node.getType();
+        if (diagnosePermission && type instanceof TypeParserArgumentType<?> custom) type = custom.tokenType();
         try {
-            node.getType().parse(trial, source);
+            type.parse(trial, source);
             if (trial.getCursor() > reader.getCursor() && (!trial.canRead() || Character.isWhitespace(trial.peek()))) {
                 return new Step(node, trial.getCursor(), null);
             }
         } catch (CommandSyntaxException failure) {
-            if (customParser(node)) throw failure;
+            if (type instanceof TypeParserArgumentType<?>) throw failure;
         }
         return null;
-    }
-
-    private static boolean customParser(ArgumentCommandNode<CommandSourceStack, ?> node) {
-        return node.getType() instanceof TypeParserArgumentType<?>;
     }
 
     private static String token(StringReader reader) {
@@ -314,6 +345,7 @@ final class FrameworkReplies {
         }
     }
 
-    private record Walk(CommandNode<CommandSourceStack> deepest, int depth, String canonical, Message parseError) { }
+    private record Walk(CommandNode<CommandSourceStack> deepest, int depth, String canonical, Message parseError,
+                        String missingPermission) { }
     private record Step(CommandNode<CommandSourceStack> node, int end, String literal) { }
 }

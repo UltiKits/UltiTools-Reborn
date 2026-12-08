@@ -37,6 +37,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.scheduler.BukkitSchedulerMock;
@@ -47,6 +48,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.commands.CloudLoginCommand;
 
 @Timeout(value = 20, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudLogoutRevokeTest {
     static final String UUID = "0123456789abcdef0123456789abcdef";
     static final String SECRET = "ucs_LOGOUT_TEST";
@@ -318,7 +320,8 @@ class CloudLogoutRevokeTest {
         assertThat(fresh.commitCredential(credential("NEW_TEST"))).isTrue();
         replyAllowed.countDown();
         awaitOutcome(outcomes);
-        assertThat(outcomes).containsExactly(CloudAuthManager.LogoutOutcome.REVOKED);
+        assertThat(outcomes).as("legacy revoke must receive the reply; the stub waits at most 5 s for the new commit")
+                .containsExactly(CloudAuthManager.LogoutOutcome.REVOKED);
         assertThat(ServerCredentialStore.load().getCredentialId()).isEqualTo("cred-NEW_TEST");
         assertThat(fresh.getCredential().getCredentialId()).isEqualTo("cred-NEW_TEST");
         assertThat(old.getCredential()).isNull();

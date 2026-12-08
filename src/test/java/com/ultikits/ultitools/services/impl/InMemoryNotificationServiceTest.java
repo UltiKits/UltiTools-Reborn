@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +74,7 @@ class InMemoryNotificationServiceTest {
         messages = new InMemoryMessages("ultitools", new FixedLocaleResolver(Locale.ENGLISH, Optional.empty()));
         player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(player.isOnline()).thenReturn(true);
         when(player.locale()).thenReturn(Locale.SIMPLIFIED_CHINESE);
         MessageKey key = MessageKey.of("anothermodule", "probe.hello");
         messages.put(key, Locale.ENGLISH, "Hello <name>");
@@ -96,7 +98,7 @@ class InMemoryNotificationServiceTest {
     }
 
     @Test
-    void message_rendersInPlayersLocale_andPlaysSoundOnlyWhenGiven() {
+    void message_rendersInPlayersLocale_andDefersSoundToEntityContext() {
         service.sendMessageNotification(player, hello);
         ArgumentCaptor<Component> sent = ArgumentCaptor.forClass(Component.class);
         verify(player).sendMessage(sent.capture());
@@ -104,7 +106,9 @@ class InMemoryNotificationServiceTest {
         verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
 
         Sound sound = sound();
-        service.sendMessageNotification(player, hello, sound);
+        CompletableFuture.runAsync(() -> service.sendMessageNotification(player, hello, sound)).join();
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
+        engine.advanceTicks(1);
         verify(player).playSound(sound, Sound.Emitter.self());
         assertThat(engine.warnings()).isEmpty();
     }
@@ -162,15 +166,77 @@ class InMemoryNotificationServiceTest {
     }
 
     @Test
-    void titleAndSubtitleSoundOverloadsPlayTheSuppliedSound() {
+    void titleAndSubtitleSoundOverloadsDeferSoundToEntityContext() {
         Sound sound = sound();
-        service.sendTitleNotification(player, hello, hello, sound);
-        service.sendSubTitleNotification(player, hello, sound);
+        CompletableFuture.runAsync(() -> {
+            service.sendTitleNotification(player, hello, hello, sound);
+            service.sendSubTitleNotification(player, hello, sound);
+        }).join();
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
+        engine.advanceTicks(1);
         verify(player, times(2)).playSound(sound, Sound.Emitter.self());
         ArgumentCaptor<Title> sent = ArgumentCaptor.forClass(Title.class);
         verify(player, times(2)).showTitle(sent.capture());
         assertThat(sent.getAllValues()).allSatisfy(title ->
                 assertThat(title.times()).isEqualTo(NotificationService.DEFAULT_TITLE_TIMES));
+    }
+
+    @Test
+    void queuedChatAndTitleSoundsAreDroppedWhenThePlayerRetires() {
+        Sound sound = sound();
+        CompletableFuture.runAsync(() -> {
+            service.sendMessageNotification(player, hello, sound);
+            service.sendTitleNotification(player, hello, hello, sound);
+        }).join();
+        engine.retire(player);
+        engine.advanceTicks(1);
+
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void disabledFrameworkDoesNotInterruptTheCallerAfterSendingATitle(boolean ownsPlayer) {
+        Scheduler disabledScheduler = mock(Scheduler.class);
+        TaskContext context = mock(TaskContext.class);
+        when(disabledScheduler.entity(player)).thenReturn(context);
+        when(context.isCurrentThread()).thenReturn(ownsPlayer);
+        when(context.run(any(Runnable.class)))
+                .thenThrow(new IllegalPluginAccessException("Plugin attempted to register task while disabled"));
+        InMemoryNotificationService notifications = new InMemoryNotificationService(messages, disabledScheduler);
+        Sound sound = sound();
+        AtomicBoolean continued = new AtomicBoolean();
+
+        assertDoesNotThrow(() -> {
+            notifications.sendTitleNotification(player, hello, hello, sound);
+            continued.set(true);
+        });
+
+        assertThat(continued.get()).isTrue();
+        verify(player).showTitle(any(Title.class));
+        verify(player, times(ownsPlayer ? 1 : 0)).playSound(sound, Sound.Emitter.self());
+        verify(context, times(ownsPlayer ? 0 : 1)).run(any(Runnable.class));
+    }
+
+    @Test
+    void closedSchedulerDropsOnlyTheChatSound() {
+        engine.close();
+        Sound sound = sound();
+
+        assertDoesNotThrow(() -> CompletableFuture.runAsync(() ->
+                service.sendMessageNotification(player, hello, sound)).join());
+
+        verify(player).sendMessage(any(Component.class));
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
+    }
+
+    @Test
+    void offlinePlayerDoesNotHearSoundEvenOnTheOwningThread() {
+        when(player.isOnline()).thenReturn(false);
+        service.sendMessageNotification(player, hello, sound());
+        engine.advanceTicks(1);
+
+        verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
     }
 
     @Test
@@ -321,10 +387,10 @@ class InMemoryNotificationServiceTest {
         assertThat(bar.color()).isEqualTo(BossBar.Color.GREEN);
         assertThat(bar.overlay()).isEqualTo(BossBar.Overlay.PROGRESS);
         verify(player, never()).playSound(any(Sound.class), any(Sound.Emitter.class));
-        engine.advanceTicks(495);
+        engine.advanceTicks(499);
         verify(player, never()).hideBossBar(any(BossBar.class));
-        // Float subtraction can leave a tiny positive remainder: at most one extra 5-tick step.
-        engine.advanceTicks(10);
+        assertThat(bar.progress()).isEqualTo(0.01f);
+        engine.advanceTicks(1);
         verify(player).hideBossBar(bar);
         assertThat(service.activeBarCount()).isZero();
     }

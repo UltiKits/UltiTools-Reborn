@@ -32,6 +32,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
@@ -66,6 +67,7 @@ import java.util.Comparator;
  * DependenceManagers 测试
  */
 @DisplayName("DependenceManagers 测试")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class DependenceManagersTest {
 
     private AutoCloseable mocks;

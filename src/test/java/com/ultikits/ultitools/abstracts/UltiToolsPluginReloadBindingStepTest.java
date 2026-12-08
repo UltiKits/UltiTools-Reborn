@@ -16,6 +16,7 @@ import java.lang.reflect.Field;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -33,6 +34,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * Same mock-and-reflect idiom as {@code UltiToolsPluginLifecycleHookTest}.
  */
 @DisplayName("UltiToolsPlugin.reloadSelf() config-binding step (#531)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginReloadBindingStepTest {
 
     private ConfigManager configManager;

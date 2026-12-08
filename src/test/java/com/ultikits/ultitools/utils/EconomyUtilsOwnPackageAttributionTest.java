@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.ArgumentCaptor;
 
@@ -40,6 +41,7 @@ import com.ultikits.ultitools.manager.PluginManager;
  */
 @DisplayName("#489: own-package attribution, and one warning per unattributable caller")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class EconomyUtilsOwnPackageAttributionTest {
 
     private Logger logger;

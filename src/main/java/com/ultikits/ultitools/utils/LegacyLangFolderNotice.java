@@ -14,6 +14,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -25,6 +28,7 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 @ApiStatus.Internal
 public final class LegacyLangFolderNotice {
     private static final int DISPLAY_LIMIT = 20;
+    private static final Pattern CONSOLE_CONTROLS = Pattern.compile("[\\p{Cc}\\x{A7}]");
 
     private LegacyLangFolderNotice() {
         // Utility class.
@@ -33,8 +37,9 @@ public final class LegacyLangFolderNotice {
     /**
      * Logs one localized INFO notice if legacy language directories are found. The data folder and
      * {@code pluginConfig} may be symbolic links; their discovered module and {@code lang} entries
-     * are not followed if linked. A filesystem failure is logged at FINE without discarding
-     * directories already found.
+     * are not followed if linked. Unreadable module entries are skipped. Filesystem failures are
+     * logged at FINE without discarding directories already found. Paths use visible escapes
+     * for console control characters and section signs, with line breaks shown as spaces.
      *
      * @param dataFolder the framework data folder
      * @param logger the framework logger
@@ -49,16 +54,17 @@ public final class LegacyLangFolderNotice {
             // Retain the plugin directory name (normally "plugins") without exposing absolute paths.
             Path displayRoot = data.resolve("..").resolve("..").normalize();
             collectLangDirectory(data, displayRoot, folders);
-            collectModuleDirectories(data.resolve("pluginConfig"), displayRoot, folders);
+            collectModuleDirectories(data.resolve("pluginConfig"), displayRoot, folders, logger);
         } catch (DirectoryIteratorException failure) {
-            logger.log(Level.FINE, failure.getCause()::toString);
+            logScanFailure(logger, failure.getCause());
         } catch (IOException | SecurityException failure) {
-            logger.log(Level.FINE, failure::toString);
+            logScanFailure(logger, failure);
         }
         if (!folders.isEmpty() && logger.isLoggable(Level.INFO)) {
             Collections.sort(folders);
             int shown = Math.min(folders.size(), DISPLAY_LIMIT);
-            String summary = String.join(", ", folders.subList(0, shown));
+            String summary = folders.subList(0, shown).stream().map(LegacyLangFolderNotice::visibleText)
+                    .collect(Collectors.joining(", "));
             if (shown < folders.size()) {
                 summary += ", " + FrameworkMessages.plain(UltiToolsKeys.STARTUP_LEGACY_LANG_FOLDERS_MORE,
                         Arg.number("count", folders.size() - shown));
@@ -69,18 +75,31 @@ public final class LegacyLangFolderNotice {
         }
     }
 
-    private static void collectModuleDirectories(Path config, Path displayRoot, List<String> folders)
+    private static void collectModuleDirectories(Path config, Path displayRoot, List<String> folders, Logger logger)
             throws IOException {
         if (!isDirectory(config)) {
             return;
         }
         try (DirectoryStream<Path> modules = Files.newDirectoryStream(config)) {
             for (Path module : modules) {
-                if (isDirectory(module, LinkOption.NOFOLLOW_LINKS)) {
-                    collectLangDirectory(module, displayRoot, folders);
+                try {
+                    if (isDirectory(module, LinkOption.NOFOLLOW_LINKS)) {
+                        collectLangDirectory(module, displayRoot, folders);
+                    }
+                } catch (IOException | SecurityException failure) {
+                    logScanFailure(logger, failure);
                 }
             }
         }
+    }
+
+    private static void logScanFailure(Logger logger, Exception failure) {
+        logger.log(Level.FINE, () -> visibleText(failure.toString()));
+    }
+
+    private static String visibleText(String value) {
+        return CONSOLE_CONTROLS.matcher(value.replaceAll("\\R", " ")).replaceAll(match ->
+                Matcher.quoteReplacement("\\u%04X".formatted((int) match.group().charAt(0))));
     }
 
     private static void collectLangDirectory(Path owner, Path displayRoot, List<String> folders) throws IOException {

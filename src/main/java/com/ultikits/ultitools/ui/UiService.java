@@ -16,8 +16,11 @@ import org.jetbrains.annotations.ApiStatus;
  * session open.
  *
  * <p>{@code show} to a viewer who is offline returns a session that is already not open, with
- * {@code Closed(DISCONNECTED)} chosen; its result completes in a task of the global context. A viewer who
- * quits ends the session with {@link CloseReason#DISCONNECTED}.
+ * {@code Closed(DISCONNECTED)} chosen; its result completes in a task of the global context. At
+ * {@code MONITOR} priority, the quit listener closes all of the viewer's sessions with
+ * {@link CloseReason#DISCONNECTED}, including sessions that have not opened yet. For either backend,
+ * the first-open task can only discover that the viewer has gone offline if {@code show} is called
+ * after quit handling or concurrently with it from another thread. It selects the same close reason.
  *
  * <p>Both backends first close the player's own backpack menu if its cursor or crafting inputs are nonempty,
  * letting vanilla return items to storage or drop overflow. Empty backpacks receive no extra close.
@@ -26,7 +29,8 @@ import org.jetbrains.annotations.ApiStatus;
  *
  * <p>A shown Dialog ends with {@link CloseReason#INTERRUPTED} if the player dies, changes worlds, or another
  * inventory opens. Other plugins' dialogs have no server-side replacement signal, so undetectable interruptions
- * still rely on {@link ShowOptions#timeout()}; give long-lived dialogs a suitable timeout.
+ * still rely on {@link ShowOptions#timeout()}. If another plugin's dialog covers this one, timeout dismisses the
+ * visible dialog even though it belongs to that plugin. Give long-lived dialogs a suitable timeout.
  *
  * <p>Unloading the owning module or disconnecting the owning plugin on the server thread ends every
  * incomplete session of that owner: before the unload or disconnect returns, each screen is closed and each result completed, with
@@ -55,7 +59,7 @@ public interface UiService {
 
     /**
      * Gives {@code items} to {@code player}: into the storage slots of their inventory (never armour or off-hand),
-     * the rest dropped at their feet. Runs in a task of the player's entity context; if that task cannot run because
+     * then attempts to drop the rest at their feet. Runs in a task of the player's entity context; if that task cannot run because
      * the player has quit, or the player is offline when it runs, nothing is given and every item not yet given is in
      * {@link Delivery#undelivered()}. During the owner's unload, a call on the unloading thread gives at once, before
      * it returns; a call from another thread during the unload, or any call after it, gives nothing and returns a

@@ -24,14 +24,22 @@ public class ClassLoaderUtils {
      */
     private static void validateClassName(String className) throws SecurityException {
         if (!isValidClassName(className)) {
-            throw new SecurityException("Invalid class name format: " + className);
+            throw new InvalidClassNameException(className);
         }
     }
     
     /** Checks the name format used by the shared loader without attempting to load a class. */
-    @ApiStatus.Internal
-    public static boolean isValidClassName(String name) {
+    private static boolean isValidClassName(String name) {
         return name != null && VALID_CLASS_NAME_PATTERN.matcher(name).matches();
+    }
+
+    @ApiStatus.Internal
+    public static final class InvalidClassNameException extends SecurityException {
+        @java.io.Serial private static final long serialVersionUID = 1L;
+
+        private InvalidClassNameException(String name) {
+            super("Invalid class name format: " + name);
+        }
     }
 
     /**

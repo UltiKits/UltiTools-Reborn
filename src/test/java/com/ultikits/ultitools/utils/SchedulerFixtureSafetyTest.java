@@ -18,11 +18,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockito.MockedStatic;
 
 @Timeout(30)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class SchedulerFixtureSafetyTest {
     @TempDir
     Path temp;

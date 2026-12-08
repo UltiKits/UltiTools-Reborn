@@ -35,6 +35,7 @@ import static org.mockito.Mockito.lenient;
  * {@link PanelResponderRegistry} and is answered with a schema-valid
  * {@code module.response} carrying the request id in {@code replyTo}.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ModuleRequestEndToEndTest {
     private static final String ID = "01JB2Z8Y3K4M5N6P7Q8R9S0TVW";
     private static final String TYPE = "ultimail.inbox.list";

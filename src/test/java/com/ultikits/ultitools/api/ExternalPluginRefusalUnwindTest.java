@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.testfixtures.configbinding531external.ConnectorPluginFixtureBoundCooldown;
@@ -70,6 +72,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("#537: a refused external registration unwinds what it registered")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reads PluginManager's private registries; resets UltiTools.ultiTools
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ExternalPluginRefusalUnwindTest {
 
     private static final String PASSING_PACKAGE = "com.ultikits.testfixtures.wr01contractgap.ok";
@@ -116,8 +119,9 @@ class ExternalPluginRefusalUnwindTest {
     }
 
     private static long scopesHeldBy(PluginManager pluginManager, String pluginName) throws Exception {
-        Map<Object, DataScope> scopes = registry(pluginManager, "externalScopesByFolder");
-        return scopes.values().stream().filter(scope -> scope.getPluginName().equals(pluginName)).count();
+        Map<Object, List<DataScope>> scopes = registry(pluginManager, "externalScopesByFolder");
+        return scopes.values().stream().flatMap(List::stream)
+                .filter(scope -> scope.getPluginName().equals(pluginName)).count();
     }
 
     private static long ownershipRecordsOf(PluginManager pluginManager, String pluginName) throws Exception {
@@ -300,10 +304,10 @@ class ExternalPluginRefusalUnwindTest {
         events.publish(new RegistrationEvent());
         assertThat(eventBean.deliveries).isZero();
         if (stage.ordinal() >= RegistrationStage.COMMANDS.ordinal()) {
-            verify(commands).unregisterAllExternal(name);
+            verify(commands).unregisterExternalOwner(adapter);
         }
         if (stage == RegistrationStage.LISTENERS) {
-            verify(listeners).unregisterAllExternal(name);
+            verify(listeners).unregisterExternalOwner(adapter);
         }
         reset(cache, events, commands, listeners);
         taskField.set(pluginManager, TaskManagerTestAccess.mockWithHostScheduler());

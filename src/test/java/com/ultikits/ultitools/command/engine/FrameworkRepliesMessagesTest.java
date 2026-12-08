@@ -93,7 +93,8 @@ class FrameworkRepliesMessagesTest {
                     throw new TypeParserArgumentType.ParserFailure("literal <red>").create();
                 }))
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("typed")
-                        .then(RequiredArgumentBuilder.<CommandSourceStack, Value>argument("value", new TypeParserArgumentType<>(parser))))
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, Value>argument("value",
+                                new TypeParserArgumentType<>(parser, new TokenArgumentType()))))
                 .build();
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         dispatcher.getRoot().addChild(new FrameworkReplies(new Fixture(), tree, dispatcher::execute).tree());

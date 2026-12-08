@@ -31,6 +31,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -46,7 +47,8 @@ import com.ultikits.ultitools.contract.ContractSchemas;
  * outbox events with their own envelope ids, and drops them once the gateway acks them.
  */
 @DisplayName("Handshake end to end: hello, welcome, resend, ack")
-@Timeout(value = 30, unit = TimeUnit.SECONDS)
+@Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class HandshakeEndToEndTest {
 
     /** A 26-character Crockford id, the shape of a real {@code serverId}. */

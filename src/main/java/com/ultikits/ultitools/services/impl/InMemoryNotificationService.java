@@ -3,13 +3,17 @@ package com.ultikits.ultitools.services.impl;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.jetbrains.annotations.Nullable;
 
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.services.NotificationService;
 import com.ultikits.ultitools.text.Messages;
@@ -58,7 +62,7 @@ public class InMemoryNotificationService implements NotificationService {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(message, "message");
         player.sendMessage(messages.render(message, player));
-        playSound(player, sound);
+        playNotificationSound(player, sound);
     }
 
     @Override
@@ -70,7 +74,7 @@ public class InMemoryNotificationService implements NotificationService {
         Component renderedTitle = messages.render(title, player);
         Component renderedSubtitle = messages.render(subtitle, player);
         player.showTitle(Title.title(renderedTitle, renderedSubtitle, times));
-        playSound(player, sound);
+        playNotificationSound(player, sound);
     }
 
     @Override
@@ -92,18 +96,19 @@ public class InMemoryNotificationService implements NotificationService {
             throw new IllegalArgumentException("duration must be positive");
         }
         Component name = messages.render(message, player);
-        float decrement = STEP.toNanos() / (float) duration.toNanos();
+        long steps = Math.ceilDiv(duration.toNanos(), STEP.toNanos());
         // Unlike Executor.execute, run returns a retired handle for an already removed player.
-        scheduler.entity(player).run(() -> showBossBar(player, name, color, overlay, sound, decrement));
+        scheduler.entity(player).run(() -> showBossBar(player, name, color, overlay, sound, steps));
     }
 
     private void showBossBar(Player player, Component name, BossBar.Color color,
-            BossBar.Overlay overlay, @Nullable Sound sound, float decrement) {
+            BossBar.Overlay overlay, @Nullable Sound sound, long steps) {
         UUID uuid = player.getUniqueId();
         BossBar bar = replaceBar(player, bars.get(uuid), name, color, overlay);
         playSound(player, sound);
+        AtomicLong remaining = new AtomicLong(steps);
         TaskHandle countdown = scheduler.entity(player).runRepeating(STEP, STEP,
-                handle -> tick(player, bar, handle, decrement));
+                handle -> tick(player, bar, handle, remaining.decrementAndGet(), steps));
         ActiveBar current = new ActiveBar(bar, countdown);
         bars.put(uuid, current);
         countdown.completion().whenComplete((ignored, failure) -> bars.remove(uuid, current));
@@ -120,13 +125,32 @@ public class InMemoryNotificationService implements NotificationService {
         return bar;
     }
 
-    private void tick(Player player, BossBar bar, TaskHandle handle, float decrement) {
-        float progress = bar.progress() - decrement;
-        if (progress <= 0) {
+    private void tick(Player player, BossBar bar, TaskHandle handle, long remaining, long steps) {
+        if (remaining == 0) {
             player.hideBossBar(bar);
             handle.cancel();
         } else {
-            bar.progress(progress);
+            bar.progress((float) ((double) remaining / steps));
+        }
+    }
+
+    private void playNotificationSound(Player player, @Nullable Sound sound) {
+        if (sound == null) {
+            return;
+        }
+        TaskContext context = scheduler.entity(player);
+        Runnable playback = () -> {
+            if (player.isOnline()) {
+                playSound(player, sound);
+            }
+        };
+        if (context.isCurrentThread()) {
+            playback.run();
+            return;
+        }
+        try {
+            context.run(playback);
+        } catch (IllegalPluginAccessException | RejectedExecutionException ignored) {
         }
     }
 

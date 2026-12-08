@@ -49,7 +49,8 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private final ContainerSpec spec;
     private final ContainerHost host;
     private final BooleanSupplier onContainerThread;
-    private final ContributionLedger ledger = new ContributionLedger();
+    private ContributionLedger ledger = new ContributionLedger();
+    private @Nullable ContributionLedger stagedLedger;
     private final Set<UiSession<?>> viewers = Collections.newSetFromMap(new IdentityHashMap<>());
     private List<ItemStack> contents;
     private List<ItemStack> baseline;
@@ -88,11 +89,16 @@ public final class FrameworkSlotContainer implements SlotContainer {
     @Override public String owner() { return owner.name(); }
     @Override public int size() { return spec.size(); }
     @Override public ContainerKind kind() { return spec.kind(); }
+    @ApiStatus.Internal
+    public Set<ContainerSpec.StorageGesture> storageGestures() { return spec.storageGestures(); }
     @Override public ContainerState state() { checkThread(); return state; }
     @Override public ItemStack get(int index) { checkThread(); return StackMath.copy(contents.get(index)); }
     @Override public List<ItemStack> contents() { checkThread(); return StackMath.copies(contents); }
     @Override public boolean isViewed() { checkThread(); return !viewers.isEmpty(); }
-    @Override public ContainerChanges changes() { checkThread(); return ledger.snapshot(); }
+    @Override public ContainerChanges changes() {
+        checkThread();
+        return (stagedLedger == null ? ledger : stagedLedger).snapshot();
+    }
     @Override public void setReadOnly(boolean readOnly) {
         requireMutable();
         state = readOnly ? ContainerState.READ_ONLY : ContainerState.EDITABLE;
@@ -143,9 +149,15 @@ public final class FrameworkSlotContainer implements SlotContainer {
     void record(Player viewer, TransferKind kind, ItemStack item, int moved) {
         checkThread();
         if (kind() == ContainerKind.STORAGE) {
-            if (kind == TransferKind.PUT_IN) { ledger.put(viewer.getUniqueId(), StackMath.amount(item, moved)); }
-            else { ledger.take(viewer.getUniqueId(), item, moved); }
+            if (stagedLedger == null) { stagedLedger = ledger.copy(); }
+            if (kind == TransferKind.PUT_IN) { stagedLedger.put(viewer.getUniqueId(), StackMath.amount(item, moved)); }
+            else { stagedLedger.take(viewer.getUniqueId(), item, moved); }
         }
+    }
+    void finishLedger(boolean commit) {
+        checkThread();
+        if (commit && stagedLedger != null) { ledger = stagedLedger; }
+        stagedLedger = null;
     }
     void changed(ContainerChange change) {
         checkThread();
@@ -257,6 +269,17 @@ public final class FrameworkSlotContainer implements SlotContainer {
         if (ending != null) { return ending; }
         CompletableFuture<EndOutcome> result = new CompletableFuture<>();
         ending = result.minimalCompletionStage();
+        if (!runtime.deferEnd(() -> finishDeferredEnd(result))) { finishEnd(result); }
+        return ending;
+    }
+    private void finishDeferredEnd(CompletableFuture<EndOutcome> result) {
+        try { finishEnd(result); }
+        catch (Exception | LinkageError failure) {
+            result.completeExceptionally(failure);
+            warn("Deferred container end failed", failure);
+        }
+    }
+    private void finishEnd(CompletableFuture<EndOutcome> result) {
         if (kind() == ContainerKind.TEMPLATE) {
             endNow(result, EndOutcome.DISCARDED_TEMPLATE);
         } else if (state == ContainerState.FAILED) {
@@ -271,7 +294,6 @@ public final class FrameworkSlotContainer implements SlotContainer {
             clearAndEnd();
             returned.whenComplete((ignored, failure) -> onThread(() -> result.complete(EndOutcome.RETURNED)));
         }
-        return ending;
     }
     private void endAfterCommit(CompletableFuture<EndOutcome> result) {
         CompletionStage<CommitOutcome> selected = unloadCommit;

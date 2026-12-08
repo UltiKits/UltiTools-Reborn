@@ -3,21 +3,37 @@ package com.ultikits.ultitools.testkit.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertClassFailure;
 import static com.ultikits.ultitools.testkit.internal.InProcessScenarios.assertScenarioSucceeds;
 
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockito.ArgumentCaptor;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
@@ -26,10 +42,96 @@ import fixture.inprocess.FixtureModule;
 import fixture.inprocess.FixtureNote;
 import fixture.inprocess.FixtureSettings;
 import fixture.inprocess.OptionalGreeting;
+import example.alsoinstall.moduleb.AlsoInstallModuleB;
 
 class ConfigAndSQLiteTest {
+    @Test
+    void preservesMaintenanceFilesNextToBundledDefaults(@TempDir Path directory) throws IOException {
+        Path source = Files.createDirectories(directory.resolve("bundled"));
+        Path defaults = source.resolve(CONFIG_FILE);
+        Files.createDirectories(defaults.getParent());
+        Files.writeString(defaults, "speed: 1\n");
+        Path temporary = Files.writeString(defaults.resolveSibling(defaults.getFileName() + ".tmp-0123456789abcdef"), "temporary");
+        Path backup = Files.writeString(defaults.resolveSibling(defaults.getFileName() + ".ultitools-backup-0123456789abcdef"), "backup");
+        Path data = Files.createDirectory(directory.resolve("data"));
+        var override = FractionalFileValue.class.getAnnotation(UltiToolsTest.class).config()[0];
+
+        ConfigOverrides.stage(data, Map.of(FixtureModule.class, new ConfigOverrides.ModuleDefaults("Fixture", source)),
+                List.of(override));
+
+        assertThat(temporary).hasContent("temporary");
+        assertThat(backup).hasContent("backup");
+        assertThat(defaults).hasContent("speed: 1");
+        assertThat(data.resolve("pluginConfig/Fixture").resolve(CONFIG_FILE)).content().contains("speed: 1.5");
+    }
+
+    @Test
+    void stagesDefaultsFromTheMatchingSplitResourceDirectory(@TempDir Path directory) throws Exception {
+        String className = AlsoInstallModuleB.class.getName();
+        String classEntry = className.replace('.', '/') + ".class";
+        Path classes = Files.createDirectory(directory.resolve("classes"));
+        Path resources = Files.createDirectory(directory.resolve("resources"));
+        Path moduleClass = classes.resolve(classEntry);
+        Files.createDirectories(moduleClass.getParent());
+        try (var bytes = AlsoInstallModuleB.class.getResourceAsStream("/" + classEntry)) {
+            Files.copy(bytes, moduleClass);
+        }
+        Path config = resources.resolve(CONFIG_FILE);
+        Files.createDirectories(config.getParent());
+        Files.writeString(config, "speed: 1\n");
+        Files.writeString(resources.resolve("plugin.yml"), "name: SplitFixture\nmain: " + className
+                + "\nversion: 1.0.0\napi-version: 700\n");
+
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), resources.toUri().toURL()},
+                AlsoInstallModuleB.class.getClassLoader()) {
+            Class<?> defineModule() throws ClassNotFoundException { return findClass(className); }
+        }) {
+            var module = loader.defineModule().asSubclass(UltiToolsPlugin.class);
+            var override = mock(ConfigOverride.class);
+            doReturn(module).when(override).module();
+            doReturn(AbstractConfigEntity.class).when(override).entity();
+            when(override.file()).thenReturn(CONFIG_FILE);
+            when(override.key()).thenReturn("speed");
+            when(override.value()).thenReturn("1.5");
+            try (var boot = FrameworkBoot.start(List.of(module), List.of(override), Map.of())) {
+                var framework = (UltiTools) boot.server().getPluginManager().getPlugin("UltiTools");
+                assertThat(framework.getDataFolder().toPath().resolve("pluginConfig/SplitFixture").resolve(CONFIG_FILE))
+                        .content().contains("speed: 1.5");
+            }
+        }
+    }
+
     private static final String CONFIG_FILE = "config/test-options.yml";
     private static final String MODULE_NAME = "InProcessFixture";
+
+    @Test
+    void reportsAnUndeletedServerRootWithoutFailingTeardown() throws IOException {
+        Logger logger = Logger.getLogger("UltiTools-testkit");
+        Handler handler = mock(Handler.class);
+        try (var boot = FrameworkBoot.start(List.of(), List.of(), Map.of())) {
+            Path root = boot.server().getPluginManager().getParentTemporaryDirectory().toPath();
+            logger.addHandler(handler);
+            try (var mockBukkit = mockStatic(MockBukkit.class, invocation -> {
+                Object result = invocation.callRealMethod();
+                if ("unmock".equals(invocation.getMethod().getName())) {
+                    Files.createDirectories(root);
+                }
+                return result;
+            })) {
+                boot.close();
+                assertThat(root).isDirectory();
+                var records = ArgumentCaptor.forClass(LogRecord.class);
+                verify(handler, atLeastOnce()).publish(records.capture());
+                assertThat(records.getAllValues()).anySatisfy(record -> {
+                    assertThat(record.getLevel()).isEqualTo(Level.WARNING);
+                    assertThat(record.getMessage()).contains("ULTI-TEST-INPROC-008", root.toString());
+                });
+            } finally {
+                logger.removeHandler(handler);
+                Files.deleteIfExists(root);
+            }
+        }
+    }
 
     @Test
     void twoClassesReadTheirOwnConfigurationAndSQLiteFiles() throws IOException {

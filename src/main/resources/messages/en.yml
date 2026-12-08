@@ -42,6 +42,7 @@ module:
     too_low: "Module '<module>' declares api-version <level:'0'>, below the minimum <min_level:'0'> required by UltiTools-API <framework_version>; refusing to load."
   bootstrap:
     failed: "Module '<module>' is not loaded because its bootstrap phase failed at this start; see the earlier bootstrap error."
+    ran_before_refusal: "This module's early hook already ran; anything it registered remains until the next restart."
 reload:
   framework_overrides_failed: "Could not reread the framework message override files; keeping the loaded messages and continuing the reload: <reason>"
   partial: "Module <module> reloaded partially; not reloaded: <reasons>"
@@ -83,7 +84,7 @@ datastore:
     no_provider: "no registered data store provides that type"
   downgraded: "Data store downgraded: datasource.type in config.yml is '<configured>', but '<actual>' is actually in use. Reason: <reason>"
   player_data_store: "Player data will be read from and written to the '<store>' store. Data is not shared between backends - if this is not what you want, stop the server, fix config.yml and restart."
-  flush_rate_negative: "datasource.flushRate in config.yml is <value>, so periodic JSON flushes are off; data is written only when the server stops. Set it to a positive number of seconds and restart the server."
+  flush_rate_negative: "datasource.flushRate in config.yml is <value>, so periodic JSON flushes are off; normal shutdown still attempts a final flush. Set it to a positive number of seconds and restart the server."
 update:
   checking: "Checking for updates..."
   framework_available: "UltiTools-API update available: <latest> (current: <current>)"
@@ -389,7 +390,7 @@ upm:
     no_jar: "<red><module> is running, but no JAR in <folder> could be identified as its file, so it cannot be added to the pending changes. Nothing changed."
     not_found: "<red>Uninstall Failed! Please check if the spelling is correct!"
     not_recorded: "<red>Could not add the uninstall of <module> to the pending changes: <error>. Nothing changed."
-    queued: "<green>Added to the pending changes: <module> will be uninstalled at the next restart, deleting <files>. It keeps running until then. Undo with /upm revoke <module>."
+    queued: "<green>Added to the pending changes: <module> will be uninstalled at the next restart, deleting <files>. It keeps running until then. Undo with /upm revoke <module>. If the catalogue offers the exact running version as compatible, /upm install [identify-string] [version] with that version also cancels the uninstall."
     refused:
       ambiguous: "<red>Cannot uninstall <module>: more than one loaded module declares that name (<modules>). Name one of them instead; nothing changed."
       held_for_operator: "<red>Cannot uninstall <module>: a change needs manual attention. See <file>. Nothing changed."

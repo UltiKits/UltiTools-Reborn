@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import java.io.File;
@@ -11,9 +12,11 @@ import java.net.JarURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -21,9 +24,10 @@ import java.util.logging.Logger;
 
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
- * Reads a module's own {@code plugin.yml} straight from its class's code source, given only a
+ * Reads a module's own {@code plugin.yml} from its code source or matching resource directory, given only a
  * bare {@code Class<?>} - before any {@code UltiToolsPlugin} instance exists (D-12). This is the
  * third place in the codebase that would otherwise open a JAR to read {@code plugin.yml};
  * extracting it once here is the point.
@@ -47,7 +51,7 @@ public final class PluginYmlReader {
     }
 
     /**
-     * Reads {@code plugin.yml} for the given class's own code source.
+     * Reads {@code plugin.yml} for the given class's own code source or matching module resource directory.
      *
      * @param pluginClass the class whose containing JAR (or classes directory) should be read;
      *                    may be {@code null}
@@ -67,13 +71,18 @@ public final class PluginYmlReader {
             URL location = src.getLocation();
             File locationFile = CodeSourceLocations.toFile(location);
             if (locationFile != null && locationFile.isDirectory()) {
-                return readFromDirectory(locationFile);
+                Path classes = locationFile.toPath();
+                Path descriptor = UltiToolsPlugin.class.isAssignableFrom(pluginClass)
+                        ? DirectoryModuleDescriptor.find(pluginClass, classes) : classes.resolve(PLUGIN_YML_ENTRY);
+                return readDirectoryDescriptor(descriptor);
             }
-            return readFromJar(location);
+            String moduleJar = locationFile != null && UltiToolsPlugin.class.isAssignableFrom(pluginClass)
+                    ? locationFile.getName() : null;
+            return readFromJar(location, moduleJar);
         } catch (Exception e) {
             // Best-effort only: never let a bad code source take the caller down.
             LOGGER.log(Level.WARNING, "[UltiTools-API] Failed to read plugin.yml for "
-                + pluginClass.getName() + ": " + e.getMessage());
+                + pluginClass.getName() + ": " + describe(e));
             return PluginYmlInfo.EMPTY;
         }
     }
@@ -101,6 +110,15 @@ public final class PluginYmlReader {
      * @since 6.3.0
      */
     public static PluginYmlInfo readFromJarFile(File jarFile) {
+        return readFromJarFile(jarFile, true);
+    }
+
+    @ApiStatus.Internal
+    public static PluginYmlInfo readFromStagedJar(File jarFile) {
+        return readFromJarFile(jarFile, false);
+    }
+
+    private static PluginYmlInfo readFromJarFile(File jarFile, boolean reportWarning) {
         if (jarFile == null || !jarFile.isFile()) {
             return PluginYmlInfo.EMPTY;
         }
@@ -113,7 +131,7 @@ public final class PluginYmlReader {
                 return PluginYmlInfo.EMPTY;
             }
             try (InputStream inputStream = jar.getInputStream(entry)) {
-                return parse(inputStream, jarFile.getName());
+                return parse(inputStream, jarFile.getName(), reportWarning);
             }
         } catch (Exception e) {
             // Codex review, PR #549 round 2 (P2): a SIGNED module jar with a stale or tampered
@@ -124,49 +142,52 @@ public final class PluginYmlReader {
             // subsequent jar's load instead of refusing only this one malformed jar. Matches
             // read(Class)'s own catch-all posture above for the identical reason stated in this
             // class's own javadoc: a single bad archive must never take the whole graph down.
-            LOGGER.log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
-                    "Unreadable plugin.yml in module JAR '" + jarFile.getName() + "': " + e.getMessage()).render());
+            if (reportWarning) {
+                logDescriptorWarning("Unreadable plugin.yml", jarFile.getName(), e);
+            }
             return PluginYmlInfo.EMPTY;
         }
     }
 
-    private static PluginYmlInfo readFromDirectory(File directory) {
-        File ymlFile = new File(directory, PLUGIN_YML_ENTRY);
-        if (!ymlFile.isFile()) {
+    private static PluginYmlInfo readDirectoryDescriptor(Path descriptor) {
+        if (descriptor == null || !Files.isRegularFile(descriptor)) {
             // The common case for test/dev classes directories - silently inert, not a failure.
             return PluginYmlInfo.EMPTY;
         }
-        try (InputStream inputStream = Files.newInputStream(ymlFile.toPath())) {
+        try (InputStream inputStream = Files.newInputStream(descriptor)) {
             return parse(inputStream);
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "[UltiTools-API] Unreadable plugin.yml at "
-                + ymlFile.getAbsolutePath() + ": " + e.getMessage());
+                + descriptor.toAbsolutePath() + ": " + describe(e));
             return PluginYmlInfo.EMPTY;
         }
     }
 
-    private static PluginYmlInfo readFromJar(URL jarLocation) {
+    private static PluginYmlInfo readFromJar(URL jarLocation, String moduleJar) {
         try {
             URL fileUrl = CodeSourceLocations.toFile(jarLocation).toURI().toURL();
             URL entryUrl = new URL("jar:" + fileUrl.toExternalForm() + "!/" + PLUGIN_YML_ENTRY);
             JarURLConnection jarConnection = (JarURLConnection) entryUrl.openConnection();
             try (InputStream inputStream = jarConnection.getInputStream()) {
-                return parse(inputStream);
+                return parse(inputStream, moduleJar, true);
             }
         } catch (Exception e) {
             // Missing entry, unreadable archive, or any other JAR-level failure - inert, not
             // fatal. Paper itself treats a module with no plugin.yml the same way here would.
-            LOGGER.log(Level.WARNING, "[UltiTools-API] No readable plugin.yml in "
-                + jarLocation + ": " + e.getMessage());
+            if (moduleJar != null) {
+                logDescriptorWarning("No readable plugin.yml", moduleJar, e);
+            } else {
+                LOGGER.log(Level.WARNING, "[UltiTools-API] No readable plugin.yml in " + jarLocation + ": " + describe(e));
+            }
             return PluginYmlInfo.EMPTY;
         }
     }
 
     private static PluginYmlInfo parse(InputStream inputStream) {
-        return parse(inputStream, null);
+        return parse(inputStream, null, true);
     }
 
-    private static PluginYmlInfo parse(InputStream inputStream, String moduleJarName) {
+    private static PluginYmlInfo parse(InputStream inputStream, String moduleJar, boolean reportWarning) {
         YamlConfiguration config = new YamlConfiguration();
         try (Reader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
             // Deliberately the instance method, not the static YamlConfiguration.loadConfiguration
@@ -176,10 +197,9 @@ public final class PluginYmlReader {
             // regardless of whether a Bukkit server happens to be mocked in the calling test.
             config.load(reader);
         } catch (IOException | InvalidConfigurationException e) {
-            String message = moduleJarName == null ? "[UltiTools-API] Malformed plugin.yml: " + e.getMessage()
-                    : new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
-                            "Malformed plugin.yml in module JAR '" + moduleJarName + "': " + e.getMessage()).render();
-            LOGGER.log(Level.WARNING, message);
+            if (reportWarning) {
+                logDescriptorWarning("Malformed plugin.yml", moduleJar, e);
+            }
             return PluginYmlInfo.EMPTY;
         }
         String name = config.getString("name");
@@ -197,6 +217,17 @@ public final class PluginYmlReader {
         String apiVersion = config.getString("api-version");
         return new PluginYmlInfo(name, main, loadAfter, softDepend, depend, version, apiVersion,
                 config.getString("bootstrapper"));
+    }
+
+    private static void logDescriptorWarning(String action, String moduleJar, Exception failure) {
+        String details = describe(failure);
+        LOGGER.log(Level.WARNING, moduleJar == null ? "[UltiTools-API] " + action + ": " + details
+                : new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
+                        action + " in module JAR '" + moduleJar + "': " + details).render());
+    }
+
+    private static String describe(Throwable failure) {
+        return Objects.requireNonNullElse(Diagnostic.descriptionOf(failure), failure.getClass().getName());
     }
 
     /**

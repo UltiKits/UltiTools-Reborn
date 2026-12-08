@@ -1,11 +1,14 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -198,6 +201,44 @@ class LegacyLangFolderNoticeTest {
         report("en");
 
         assertThat(infoLine()).contains("plugins/UltiTools/pluginConfig/Ulti Chat/lang").doesNotContain("\n");
+    }
+
+    @Test
+    void consoleControlCharactersInDirectoryNamesAreEscaped() throws Exception {
+        Files.createDirectories(dataFolder.resolve("pluginConfig/Probe\u001B[31m\u00A7c\tName/lang"));
+
+        report("en");
+
+        assertThat(infoLine()).contains("pluginConfig/Probe\\u001B[31m\\u00A7c\\u0009Name/lang")
+                .doesNotContain("\u001B", "\u00A7", "\t");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unreadableModuleDoesNotHideLaterLegacyFolders(boolean securityFailure) throws Exception {
+        Path config = Files.createDirectory(dataFolder.resolve("pluginConfig"));
+        Path denied = Files.createDirectory(config.resolve("Denied\u001B"));
+        Path visible = Files.createDirectories(config.resolve("Visible/lang")).getParent();
+        DirectoryStream<Path> orderedModules = mock();
+        when(orderedModules.iterator()).thenReturn(List.of(denied, visible).iterator());
+        try (var filesystem = mockStatic(Files.class, call -> {
+            if ("newDirectoryStream".equals(call.getMethod().getName()) && config.equals(call.getArgument(0))) {
+                return orderedModules;
+            }
+            if ("readAttributes".equals(call.getMethod().getName()) && denied.resolve("lang").equals(call.getArgument(0))) {
+                if (securityFailure) {
+                    throw new SecurityException(denied.toString());
+                }
+                throw new AccessDeniedException(denied.toString());
+            }
+            return call.callRealMethod();
+        })) {
+            report("en");
+        }
+
+        assertThat(records).extracting(LogRecord::getLevel).containsExactly(Level.FINE, Level.INFO);
+        assertThat(records.getFirst().getMessage()).contains("Denied\\u001B").doesNotContain("\u001B");
+        assertThat(records.getLast().getMessage()).contains("pluginConfig/Visible/lang").doesNotContain("Denied");
     }
 
     @ParameterizedTest

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
@@ -31,7 +32,14 @@ import org.mockbukkit.mockbukkit.ServerMock;
  */
 @DisplayName("ClassLoaderUtils 测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ClassLoaderUtilsTest {
+
+    @Test
+    void classNameValidatorIsNotPublic() throws Exception {
+        assertThat(java.lang.reflect.Modifier.isPublic(ClassLoaderUtils.class
+                .getDeclaredMethod("isValidClassName", String.class).getModifiers())).isFalse();
+    }
 
     private ServerMock server;
 
@@ -93,8 +101,7 @@ class ClassLoaderUtilsTest {
                 try {
                     ClassLoaderUtils.loadClass(className);
                 } catch (ClassNotFoundException e) {
-                    // Acceptable -- e.g. javax.script.ScriptEngine no longer ships on the JDK 21
-                    // toolchain this repository builds against. The point is that SecurityException
+                    // A fixture loader need not expose every class in the list. The point is that SecurityException
                     // (the removed exact-name blacklist layer) is never thrown.
                 } catch (SecurityException e) {
                     fail(

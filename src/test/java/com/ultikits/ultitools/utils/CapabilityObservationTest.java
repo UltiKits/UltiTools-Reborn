@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import java.lang.reflect.Field;
@@ -44,6 +45,7 @@ import static org.mockito.Mockito.when;
 
 @Timeout(30)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CapabilityObservationTest {
     private static final String SERVER_ID = "01JTESTSERVER0000000000000";
     private static final String CREDENTIAL = "ucs_TESTSECRET";

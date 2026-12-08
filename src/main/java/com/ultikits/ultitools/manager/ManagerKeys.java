@@ -12,6 +12,7 @@ public final class ManagerKeys {
     public static final MessageKey MODULE_API_VERSION_INVALID = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.api_version.invalid");
     public static final MessageKey MODULE_API_VERSION_TOO_LOW = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.api_version.too_low");
     public static final MessageKey MODULE_BOOTSTRAP_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.bootstrap.failed");
+    static final MessageKey MODULE_BOOTSTRAP_RAN_BEFORE_REFUSAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "module.bootstrap.ran_before_refusal");
     public static final MessageKey RELOAD_PARTIAL = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.partial");
     public static final MessageKey RELOAD_MODULE_DONE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.module_done");
     public static final MessageKey RELOAD_MODULE_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "reload.module_failed");
@@ -44,6 +45,7 @@ public final class ManagerKeys {
     public static final MessageKey DATASTORE_REASON_NO_PROVIDER = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.reason.no_provider");
     public static final MessageKey DATASTORE_DOWNGRADED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.downgraded");
     public static final MessageKey DATASTORE_PLAYER_DATA_STORE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.player_data_store");
+    public static final MessageKey DATASTORE_FLUSH_RATE_NEGATIVE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "datastore.flush_rate_negative");
     public static final MessageKey UPDATE_CHECKING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "update.checking");
     public static final MessageKey UPDATE_FRAMEWORK_AVAILABLE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "update.framework_available");
     public static final MessageKey UPDATE_DOWNLOAD = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "update.download");

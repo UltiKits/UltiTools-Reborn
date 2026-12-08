@@ -28,7 +28,10 @@
 #       --authority-receipt <file> [--dry-run] [--yes]
 #
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
-#                             Before building, reject pre-release references in either README.
+#                             Before building, reject pre-release references in either README and
+#                             placeholders or misordered subsections in COMPATIBILITY.md.
+#                             Record each new minor section's intended subsection order in
+#                             compatibility/section-order.json using its MAJOR.MINOR heading.
 #                             Retain both JARs, publication POMs, sources and javadoc JARs, plus
 #                             the framework's GitHub Packages POM, in a new directory with one
 #                             public manifest per project. Creates no tag and no release.
@@ -334,6 +337,22 @@ check_formal_version() {
 
 # ---------------------------------------------------------------- tag collision
 
+query_release() {
+    local prefix="$1" status error
+    if gh release view "$TAG" --repo "$GH_REPO" --json tagName,targetCommitish,isDraft,assets \
+        > "${prefix}.json" 2> "${prefix}.error"; then
+        return 0
+    else
+        status=$?
+    fi
+    error="$(<"${prefix}.error")"
+    # gh uses exit 1 for many errors; only its complete not-found diagnostic means absence.
+    if [ "$status" = 1 ] && [ "$error" = "release not found" ]; then
+        return 1
+    fi
+    die "Could not inspect release ${TAG} (gh exit ${status}): ${error}. Stopped without further release changes."
+}
+
 # 三道查，覆盖面不同：
 #   本地 tag —— 上面的 git fetch --tags 已经把远端 tag 拉成本地的了，
 #               所以实际命中的基本都是这一条，它同时覆盖了远端已有 tag 的情况。
@@ -347,7 +366,7 @@ check_tag_free() {
     if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
         die "Tag ${TAG} already exists on the remote."
     fi
-    if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+    if query_release "${WORK_DIR}/tag-check"; then
         die "A GitHub release ${TAG} already exists (possibly a draft)."
     fi
     echo "▶ Checks passed: ${TAG} is not taken"
@@ -356,7 +375,7 @@ check_tag_free() {
 # ---------------------------------------------------------------- build
 
 check_release_projects() {
-    local options=(--check-readmes)
+    local options=(--check-readmes --check-compatibility)
     if [ "$FRAMEWORK_ONLY" = 1 ]; then
         options+=(--framework-only)
     fi
@@ -373,9 +392,20 @@ $(git status --porcelain --untracked-files=normal)"
     [ "$(git rev-parse HEAD)" = "$LOCAL_SHA" ] || die "HEAD moved during the build."
 }
 
+require_maven_jdk_25() {
+    local version_output java_line=$'(^|\n)Java version: ([^,[:space:]]+)'
+    if version_output="$(mvn -B -v 2>&1)" && [[ "$version_output" =~ $java_line ]] \
+        && [[ "${BASH_REMATCH[2]}" =~ ^25([.+-]|$) ]]; then
+        return 0
+    fi
+    die "Release builds require Maven to run on JDK 25. Set JAVA_HOME to your JDK 25 installation, then check mvn -v.
+${version_output}"
+}
+
 build_candidate() {
-    echo "▶ Verifying and building the framework (mvn -B clean verify, including tests)"
-    mvn -B clean verify
+    require_maven_jdk_25
+    echo "▶ Verifying and building the framework (mvn -B -Pcentral-publishing clean verify, including tests)"
+    mvn -B -Pcentral-publishing clean verify
     check_build_checkout
 
     [ "$FRAMEWORK_ONLY" = 0 ] || return 0
@@ -557,21 +587,13 @@ check_tags_point_at_source() {
 # Download whatever a release already holds and compare it byte for byte with the manifest.
 # Sets RELEASE_EXISTS, COMPARE_STATUS, RELEASE_DRAFT and MISSING.
 inspect_release() {
-    local dir="$1" stage="${2:-check}" out rc error asset_count
+    local dir="$1" stage="${2:-check}" out rc asset_count first_error
     RELEASE_EXISTS=0
     COMPARE_STATUS="absent"
     RELEASE_DRAFT="false"
     MISSING=()
-    if LC_ALL=C gh release view "$TAG" --repo "$GH_REPO" --json tagName,targetCommitish,isDraft,assets > "${dir}.json" 2> "${dir}.error"; then
-        rc=0
-    else
-        rc=$?
-        error="$(<"${dir}.error")"
-        # gh uses exit 1 for many errors; only its complete not-found diagnostic means absence.
-        if [ "$rc" = 1 ] && [ "$error" = "release not found" ]; then
-            return 0
-        fi
-        die "Could not inspect release ${TAG} (gh exit ${rc}): ${error}. Stopped without further release changes."
+    if ! query_release "$dir"; then
+        return 0
     fi
     RELEASE_EXISTS=1
     mkdir "$dir"
@@ -580,11 +602,15 @@ inspect_release() {
     # Empty drafts legitimately have nothing to download. For listed assets a transport failure
     # is not evidence of missing remote bytes. Retry once, discarding only our partial download.
     if [ "$asset_count" -gt 0 ] && ! gh release download "$TAG" --repo "$GH_REPO" --dir "$dir" >/dev/null 2> "${dir}.error"; then
+        first_error="$(<"${dir}.error")"
         echo "Release asset download failed; retrying once with a clean download directory." >&2
         rm -rf -- "$dir"
         mkdir "$dir"
+        sleep 1
         gh release download "$TAG" --repo "$GH_REPO" --dir "$dir" >/dev/null 2> "${dir}.error" \
-            || die "Could not download release assets for ${TAG} after two attempts; stopped without classifying this inspection or making further release changes. $(<"${dir}.error")"
+            || die "Could not download release assets for ${TAG} after two attempts; stopped without classifying this inspection or making further release changes.
+First attempt: ${first_error}
+Retry: $(<"${dir}.error")"
     fi
     if out="$(helper compare --release-set --manifest "$MANIFEST" --remote-dir "$dir" --release-json "${dir}.json" --shell)"; then
         rc=0

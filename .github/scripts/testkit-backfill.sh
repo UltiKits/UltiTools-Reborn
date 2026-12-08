@@ -49,6 +49,7 @@ backfill_prepare() {
     printf '<settings/>\n' > "$settings" || die "Could not create isolated Maven settings."
     note "Building the test kit from $TAG against the published framework."
     backfill_check_tag
+    require_maven_jdk_25
     env -u MAVEN_ARGS mvn -B -gs "$settings" -s "$settings" -f testkit/pom.xml \
         "-Dmaven.repo.local=$WORK_DIR/build-maven-repo" clean verify \
         org.apache.maven.plugins:maven-source-plugin:3.4.0:jar-no-fork \

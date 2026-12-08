@@ -37,6 +37,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
@@ -113,6 +114,7 @@ import com.ultikits.ultitools.manager.PluginDependencyResolver.CircularDependenc
 import com.ultikits.ultitools.manager.PluginDependencyResolver.MissingDependencyException;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
+import com.ultikits.ultitools.utils.ModuleIds;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -215,6 +217,9 @@ public class PluginManager {
      */
     private final List<UltiToolsPlugin> pluginList = new CopyOnWriteArrayList<>();
 
+    /** Weak class keys and string-only values for the current loaded-module set, including misses. */
+    private final Map<Class<?>, ErrorReportOrigin> errorReportOrigins = new WeakHashMap<>();
+
     private final List<Class<? extends UltiToolsPlugin>> pluginClassList = new ArrayList<>();
 
     /**
@@ -274,13 +279,12 @@ public class PluginManager {
     private record EntityClaim(String pluginName, int scopes) {}
 
     /**
-     * External plugin data folder (canonical path) -&gt; the {@link DataScope} minted for it,
-     * populated by {@link #registerExternal(ExternalPluginAdapter, Class[])}. Backs {@link
-     * #findScopeForDataFolder} and the folder-collision refusal in {@code registerExternalScope}.
+     * External plugin data folder (canonical path) -&gt; its {@link DataScope} claims, oldest first.
+     * The latest claim answers {@link #findScopeForDataFolder}; all claims must have the same name.
      * (Before 6.4.0 it also let the removed {@code DataStore.getOperator(File, Class)} overload
      * resolve its caller back to a scope, D-18.)
      */
-    private final Map<String, DataScope> externalScopesByFolder = new ConcurrentHashMap<>();
+    private final Map<String, List<DataScope>> externalScopesByFolder = new ConcurrentHashMap<>();
 
     private final Map<UltiToolsPlugin, HostAssembly> attachedModules =
             Collections.synchronizedMap(new IdentityHashMap<>());
@@ -491,13 +495,18 @@ public class PluginManager {
                 continue;
             }
             List<String> names = new ArrayList<>();
+            StringBuilder bootstrapHints = new StringBuilder();
             for (File jar : duplicate.getValue()) {
                 names.add(jar.getName());
+                if (!canonicalPath(jar).equals(canonicalPath(supplier))) {
+                    bootstrapHints.append(bootstrapRefusalHint(jar, true));
+                }
             }
             Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
                     FrameworkMessages.plain(MODULE_DUPLICATE_MAIN_CLASS,
                             Arg.string("main_class", String.valueOf(duplicate.getKey())),
-                            Arg.string("jars", String.join(", ", names)), Arg.string("loaded_from", supplier.getName())))
+                            Arg.string("jars", String.join(", ", names)), Arg.string("loaded_from", supplier.getName()))
+                            + bootstrapHints)
                     .render());
         }
     }
@@ -535,7 +544,8 @@ public class PluginManager {
         String name = pluginYml.getName();
         // #554: a module whose required plugin is not installed is refused before it is
         // initialized, constructed, extracted or scanned.
-        if (refusesForUninstalledRequiredPlugin(pluginYml, pluginClass.getName())) {
+        if (refusesForUninstalledRequiredPlugin(pluginYml, pluginClass.getName(),
+                () -> bootstrapRefusalHint(resolveOwnJarFile(pluginClass), true))) {
             return false;
         }
         Map.Entry<String, Class<? extends UltiToolsPlugin>> previous = beginRegistration(
@@ -548,14 +558,16 @@ public class PluginManager {
     }
 
     private boolean registerClass(Class<? extends UltiToolsPlugin> pluginClass) {
-        UltiToolsPlugin plugin;
-        try {
-            plugin = constructPlugin(pluginClass);
-        } catch (Exception | Error failure) {
-            logPluginInitializationFailure(pluginClass, pluginClass.getName(), failure);
-            return false;
+        try (var startup = ConfigManager.beginModuleInitialization(pluginClass)) {
+            UltiToolsPlugin plugin;
+            try {
+                plugin = constructPlugin(pluginClass);
+            } catch (Exception | Error failure) {
+                logPluginInitializationFailure(pluginClass, pluginClass.getName(), failure);
+                return false;
+            }
+            return registerModule(plugin, pluginClass, classLoader, true);
         }
-        return registerModule(plugin, pluginClass, classLoader, true);
     }
 
     /**
@@ -629,6 +641,11 @@ public class PluginManager {
      */
     private static boolean refusesForUninstalledRequiredPlugin(PluginYmlReader.PluginYmlInfo pluginYml,
             String fallbackName) {
+        return refusesForUninstalledRequiredPlugin(pluginYml, fallbackName, () -> "");
+    }
+
+    private static boolean refusesForUninstalledRequiredPlugin(PluginYmlReader.PluginYmlInfo pluginYml,
+            String fallbackName, Supplier<String> bootstrapHint) {
         List<String> missing = new ArrayList<>();
         for (String required : pluginYml.getDepend()) {
             if (required != null && !required.trim().isEmpty()
@@ -639,15 +656,20 @@ public class PluginManager {
         if (missing.isEmpty()) {
             return false;
         }
-        logMissingRequiredPlugins(pluginYml.getName() != null ? pluginYml.getName() : fallbackName, missing);
+        logMissingRequiredPlugins(pluginYml.getName() != null ? pluginYml.getName() : fallbackName,
+                missing, bootstrapHint.get());
         return true;
     }
 
     /** Logs the one {@link ManagerKeys#MODULE_MISSING_REQUIRED_PLUGIN} line, without a trace (#554). */
     private static void logMissingRequiredPlugins(String moduleName, List<String> missing) {
+        logMissingRequiredPlugins(moduleName, missing, "");
+    }
+
+    private static void logMissingRequiredPlugins(String moduleName, List<String> missing, String bootstrapHint) {
         Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
                 FrameworkMessages.plain(MODULE_MISSING_REQUIRED_PLUGIN, Arg.string("module", String.valueOf(moduleName)),
-                        Arg.string("plugins", String.join(", ", missing)))).render());
+                        Arg.string("plugins", String.join(", ", missing))) + bootstrapHint).render());
     }
 
     /**
@@ -1034,7 +1056,10 @@ public class PluginManager {
             closeStep(plugin.getPluginName(),
                     () -> detachModule(plugin, isNameInUseByAnotherLoadedCopy(plugin), true, plugin.getPluginName()));
         }
-        pluginList.clear();
+        synchronized (errorReportOrigins) {
+            pluginList.clear();
+            errorReportOrigins.clear();
+        }
         pluginClassList.clear();
         if (taskManager != null) {
             closeStep("framework tasks", taskManager::cancelAllCore);
@@ -1160,7 +1185,7 @@ public class PluginManager {
         if (Bukkit.getServer() != null && !Bukkit.isPrimaryThread()) {
             Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
                     String.format("%s: reload was called off the main thread (%s); config-bound @Scheduled and "
-                                    + "@CmdCD values were not applied.",
+                                    + "@CmdCD values were not applied. Run /ul reload from the console or in game.",
                             owner.name(), Thread.currentThread().getName())).render());
             report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_OFF_THREAD));
             return;
@@ -1592,10 +1617,11 @@ public class PluginManager {
      * @return Plugin main class, or {@code null} if the module is refused
      */
     private Class<? extends UltiToolsPlugin> loadPluginMainClass(ClassLoader classLoader, File pluginJar) { // NOPMD - classLoader used implicitly by Class.forName
+        String bootstrapHint = bootstrapRefusalHint(pluginJar, false);
         // Validate jar file security
         if (!SecurityPolicy.isValidModuleJar(pluginJar)) {
             Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_JAR_INVALID,
-                    "Module JAR '" + pluginJar.getName() + "' failed validation; refusing to load.").render());
+                    "Module JAR '" + pluginJar.getName() + "' failed validation; refusing to load." + bootstrapHint).render());
             return null;
         }
 
@@ -1605,7 +1631,7 @@ public class PluginManager {
         if (mainClassName == null || mainClassName.trim().isEmpty()) {
             Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING,
                     "Module '" + pluginJar.getName() + "' has no readable plugin.yml, "
-                            + "or its plugin.yml has no 'main:' entry -- refusing to load.").render());
+                            + "or its plugin.yml has no 'main:' entry -- refusing to load." + bootstrapHint).render());
             return null;
         }
         // #516: kept per main class, whether or not the class loads, so an uninstall can find every
@@ -1633,7 +1659,8 @@ public class PluginManager {
         }
 
         if (admission.getBootstrapFailure() != null) {
-            Bukkit.getLogger().log(Level.SEVERE, "[UltiTools-API] " + FrameworkMessages.plain(MODULE_BOOTSTRAP_FAILED, Arg.string("module", pluginJar.getName())));
+            Bukkit.getLogger().log(Level.SEVERE, "[UltiTools-API] "
+                    + FrameworkMessages.plain(MODULE_BOOTSTRAP_FAILED, Arg.string("module", pluginJar.getName())));
             return null;
         }
 
@@ -1646,7 +1673,7 @@ public class PluginManager {
                     || Modifier.isAbstract(aClass.getModifiers())) {
                 Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_MAIN_TYPE_INVALID,
                         "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
-                                + "' in plugin.yml, but that class is not a concrete UltiToolsPlugin -- refusing to load.")
+                                + "' in plugin.yml, but that class is not a concrete UltiToolsPlugin -- refusing to load." + bootstrapHint)
                         .render());
                 return null;
             }
@@ -1682,7 +1709,7 @@ public class PluginManager {
                 Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_MAIN_CLASS_FOREIGN,
                         "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
                                 + "', but that class belongs to a different module JAR ('" + actualJarFile.getName()
-                                + "') -- refusing to load.").render());
+                                + "') -- refusing to load." + bootstrapHint).render());
                 return null;
             }
             if (actualJarFile != null) {
@@ -1700,24 +1727,34 @@ public class PluginManager {
                 // -- the defect is a version mismatch, not a framework fault.
                 Bukkit.getLogger().log(Level.SEVERE,
                         new Diagnostic(ErrorCode.MODULE_API_LINKAGE_MISMATCH,
-                                frameworkApiMismatchRefusal(pluginJar, ymlInfo, mainClassName, frameworkFailure)).render());
+                                frameworkApiMismatchRefusal(pluginJar, ymlInfo, mainClassName, frameworkFailure) + bootstrapHint).render());
                 Bukkit.getLogger().log(Level.FINE,
                     "[UltiTools-API] Linkage failure behind the refusal of module '" + pluginJar.getName() + "'", e);
                 return null;
             }
-            Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
+            Diagnostic diagnostic = Diagnostic.fromFailure(ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE,
                     "Module '" + pluginJar.getName() + "' declares main: '" + mainClassName
-                            + "' in plugin.yml, but it could not be loaded", e).log(Bukkit.getLogger(), Level.SEVERE, e);
+                            + "' in plugin.yml, but it could not be loaded", e);
+            new Diagnostic(diagnostic.code(), diagnostic.whatHappened() + bootstrapHint).log(Bukkit.getLogger(), Level.SEVERE, e);
             return null;
         } catch (SecurityException e) {
             // Name-format validation or the classloader (for example, package sealing) can reject the class.
-            ErrorCode fallback = ClassLoaderUtils.isValidClassName(mainClassName)
-                    ? ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE : ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING;
-            Bukkit.getLogger().log(Level.WARNING, Diagnostic.fromFailure(fallback,
+            ErrorCode fallback = e instanceof ClassLoaderUtils.InvalidClassNameException
+                    ? ErrorCode.MODULE_DESCRIPTOR_MAIN_MISSING : ErrorCode.MODULE_MAIN_CLASS_UNLOADABLE;
+            Diagnostic diagnostic = Diagnostic.fromFailure(fallback,
                     "Class loading rejected declared main class '" + mainClassName
-                            + "' in plugin.yml for module '" + pluginJar.getName() + "'", e).render());
+                            + "' in plugin.yml for module '" + pluginJar.getName() + "'", e);
+            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(diagnostic.code(), diagnostic.whatHappened() + bootstrapHint).render());
             return null;
         }
+    }
+
+    private String bootstrapRefusalHint(@Nullable File jar, boolean nameJar) {
+        if (jar == null || !moduleJarAdmission.shouldWarnAboutBootstrapContributions(jar)) {
+            return "";
+        }
+        return " " + (nameJar ? "'" + jar.getName() + "': " : "")
+                + FrameworkMessages.plain(MODULE_BOOTSTRAP_RAN_BEFORE_REFUSAL);
     }
 
     /** The framework's own package, in both the dotted and the internal (slash) spelling. */
@@ -1886,18 +1923,18 @@ public class PluginManager {
      * @return every {@code @Table}-annotated class found, never null
      */
     private static Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner) {
-        return scanEntitiesInJar(source, owner, false);
+        return scanEntitiesInJar(source, owner, null);
     }
 
-    private static Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner, boolean externalPlugin) {
+    private static Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner, @Nullable String externalPluginName) {
         File jar = source.path().toFile();
-        return scanEntities(source, List.of(""), owner, jar.getName(), PluginYmlReader.readFromJarFile(jar).getSoftDepend(),
-                externalPlugin);
+        return scanEntities(source, List.of(""), owner, externalPluginName == null ? jar.getName() : externalPluginName,
+                PluginYmlReader.readFromJarFile(jar).getSoftDepend(), externalPluginName != null);
     }
 
     private static Set<Class<?>> scanEntities(PluginCodeSource source, List<String> scanPackages,
             ClassLoader owner, String pluginName, List<String> softDepend, boolean externalPlugin) {
-        String scanKey = externalPlugin ? '\0' + pluginName : pluginName;
+        String ownerLabel = (externalPlugin ? "Plugin '" : "Module '") + pluginName + "'";
         Set<Class<?>> entities = new HashSet<>();
         try {
             Set<String> scanned = new HashSet<>();
@@ -1912,7 +1949,7 @@ public class PluginManager {
                                     + "classes -- the scan continues to completion (the cap is reported here, "
                                     + "not enforced, so no entity is silently dropped).");
                     }
-                    resolveEntityClass(className, pluginName, scanKey, softDepend, owner, source).ifPresent(entities::add);
+                    resolveEntityClass(className, ownerLabel, softDepend, owner, source).ifPresent(entities::add);
                 }
             }
         } catch (IOException | LinkageError | RuntimeException e) {
@@ -1921,11 +1958,12 @@ public class PluginManager {
                         "[UltiTools-API] Failed to scan class directory for entities: " + pluginName, e);
             } else {
                 new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
-                        "Failed to scan module JAR '" + pluginName + "' for entities: " + Diagnostic.descriptionOf(e))
+                        "Failed to scan " + ownerLabel + " JAR for entities: "
+                                + Objects.requireNonNullElse(Diagnostic.descriptionOf(e), e.getClass().getName()))
                         .log(Bukkit.getLogger(), Level.SEVERE, e);
             }
         } finally {
-            ModuleScanDiagnostics.emitSummary(scanKey);
+            ModuleScanDiagnostics.emitSummary(ownerLabel);
         }
         return entities;
     }
@@ -1935,8 +1973,7 @@ public class PluginManager {
      * the source being scanned is eligible for automatic registration.
      *
      * @param className  the dotted class name to load
-     * @param moduleName the name of the scan owner or its JAR
-     * @param scanKey the key for accumulating failures in this scan's summary
+     * @param ownerLabel the name and kind of the scan owner
      * @param softDepend the scanning module's own declared {@code plugin.yml} {@code softdepend:}
      *                   list (UltiEconomy#20); may be empty, never {@code null}
      * @param owner the loader to use when resolving the class name
@@ -1944,12 +1981,12 @@ public class PluginManager {
      * @return the loaded class if it is a {@code @Table} entity, otherwise empty
      */
     private static Optional<Class<?>> resolveEntityClass(
-            String className, String moduleName, String scanKey, List<String> softDepend, ClassLoader owner,
+            String className, String ownerLabel, List<String> softDepend, ClassLoader owner,
             PluginCodeSource source) {
         try {
             Class<?> aClass = ClassLoaderUtils.loadClass(className, owner);
             if (!source.defines(aClass)) {
-                Bukkit.getLogger().fine(() -> "Entity scan of '" + moduleName + "' skipped " + className
+                Bukkit.getLogger().fine(() -> "Entity scan of " + ownerLabel + " skipped " + className
                         + ": it is shadowed by a definition outside " + source.path() + ".");
                 return Optional.empty();
             }
@@ -1966,19 +2003,21 @@ public class PluginManager {
                 // from that accumulator entirely, not merely logged twice.
                 Bukkit.getLogger().log(Level.FINE,
                     "[UltiTools-API] Skipped class during entity scan (declared soft-dependency "
-                        + "plugin is absent or disabled): " + className + " - " + e.getMessage());
+                        + "plugin is absent or disabled): " + className + " - "
+                        + Objects.requireNonNullElse(Diagnostic.descriptionOf(e), e.getClass().getName()));
             } else {
                 // D-19: also accumulated for scanEntitiesInJar's one-SEVERE-per-module summary --
                 // skip-and-continue itself is unchanged.
-                ModuleScanDiagnostics.recordSkippedClass(scanKey, className, e);
+                ModuleScanDiagnostics.recordSkippedClass(ownerLabel, className, e);
                 Bukkit.getLogger().log(Level.FINE,
-                    "[UltiTools-API] Could not load class during entity scan: " + className + " - " + e.getMessage());
+                    "[UltiTools-API] Could not load class during entity scan: " + className + " - "
+                            + Objects.requireNonNullElse(Diagnostic.descriptionOf(e), e.getClass().getName()));
             }
         } catch (SecurityException e) {
             // This includes malformed entry names and classloader rejections such as package sealing.
             Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
-                    "Module JAR '" + moduleName + "' skipped entity class '" + className
-                            + "' after a class loading rejection: " + e.getMessage()).render());
+                    ownerLabel + " skipped entity class '" + className + "' after a class loading rejection: "
+                            + Objects.requireNonNullElse(Diagnostic.descriptionOf(e), e.getClass().getName())).render());
         }
         return Optional.empty();
     }
@@ -2139,24 +2178,63 @@ public class PluginManager {
      * @return the jar file, or null if it cannot be resolved
      */
     private static File resolveOwnJarFile(Class<?> aClass) {
+        return resolveOwnJarFile(aClass, false);
+    }
+
+    private static File resolveOwnJarFile(Class<?> aClass, boolean canonical) {
         try {
             java.security.CodeSource src = aClass.getProtectionDomain().getCodeSource();
-            return resolveJarFile(src == null ? null : src.getLocation());
+            return resolveJarFile(src == null ? null : src.getLocation(), canonical);
         } catch (Exception ignored) {
             return null;
         }
     }
 
     private static @Nullable File resolveJarFile(@Nullable URL location) {
-        if (location == null) {
+        return resolveJarFile(location, false);
+    }
+
+    private static @Nullable File resolveJarFile(@Nullable URL location, boolean canonical) {
+        if (location == null || (canonical && !"file".equalsIgnoreCase(location.getProtocol()))) {
             return null;
         }
         try {
-            File file = new File(location.toURI());
+            File file = canonical ? CodeSourceLocations.toFile(location).getCanonicalFile() : new File(location.toURI());
             return file.isFile() && file.getName().endsWith(".jar") ? file : null;
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    record ErrorReportOrigin(String name, String identifier) {
+        static final ErrorReportOrigin UNATTRIBUTED = new ErrorReportOrigin(null, null);
+    }
+
+    ErrorReportOrigin errorReportOrigin(@Nullable Class<?> sourceClass) {
+        if (sourceClass == null) {
+            return ErrorReportOrigin.UNATTRIBUTED;
+        }
+        synchronized (errorReportOrigins) {
+            return errorReportOrigins.computeIfAbsent(sourceClass, this::resolveErrorReportOrigin);
+        }
+    }
+
+    private ErrorReportOrigin resolveErrorReportOrigin(Class<?> sourceClass) {
+        File source = resolveOwnJarFile(ProxyFactory.unwrap(sourceClass), true);
+        if (source == null) {
+            return ErrorReportOrigin.UNATTRIBUTED;
+        }
+        UltiToolsPlugin match = null;
+        for (UltiToolsPlugin module : getPluginList()) {
+            if (module != null && source.equals(resolveOwnJarFile(ProxyFactory.unwrap(module.getClass()), true))) {
+                if (match != null && match != module) {
+                    return ErrorReportOrigin.UNATTRIBUTED;
+                }
+                match = module;
+            }
+        }
+        return match == null ? ErrorReportOrigin.UNATTRIBUTED
+                : new ErrorReportOrigin(match.getPluginName(), ModuleIds.of(match));
     }
 
     record EntityDiscovery(Set<Class<?>> entities, DataScope.DirectoryScan directory) {}
@@ -2258,7 +2336,7 @@ public class PluginManager {
             entities.addAll(scanExternalEntityDirectory(source, adapter.getScanPackage(), owner, adapter.getPluginName()));
         } else if (source != null) {
             jarFile = source.path().toFile();
-            entities.addAll(scanEntitiesInJar(source, owner, true));
+            entities.addAll(scanEntitiesInJar(source, owner, adapter.getPluginName()));
         }
         if (additionalEntities != null) {
             for (Class<?> entity : additionalEntities) {
@@ -2436,36 +2514,30 @@ public class PluginManager {
      * {@link #findScopeForDataFolder} can resolve a data folder back to a scope (D-18) -- the same canonical-path keying 02-02's Task 2 used for the
      * SQLite pool map, so two spellings of the same folder resolve to one entry.
      * <p>
-     * Refuses (02-14 Task 2) rather than silently replacing when the canonical path already maps
-     * to a DIFFERENT plugin's scope -- {@code externalScopesByFolder} used a plain {@code .put()}
-     * before this, so wrapping another plugin (all public calls -- {@code new
-     * ExternalPluginAdapter(Bukkit.getPluginManager().getPlugin("Victim"))}) and calling the
-     * public {@code registerExternal} would displace the victim's legitimate scope here, poisoning
-     * the D-18 reverse lookup {@link #findScopeForDataFolder} answers. Re-registration by
-     * the SAME plugin (matched by name) is idempotent, not refused -- a plugin reconnecting after
-     * {@link #unregisterExternal(ExternalPluginAdapter)} must not be permanently locked out.
+     * Refuses a folder already claimed by a different plugin name. Same-name connections each
+     * record their own scope. The newest claim answers the lookup; an older claim remains
+     * available if the newer connection fails while the older one is still registered.
      *
-     * @param dataFolder the external plugin's own data folder
-     * @param scope      the scope just minted for it
-     * @throws PluginModuleException fail-closed, when {@code dataFolder} already maps to a
-     *                                DIFFERENT plugin's registered scope (02-14)
+     * @param path  the canonical path of the external plugin's data folder
+     * @param scope the scope just minted for it
+     * @throws PluginModuleException if the folder is already claimed by a different plugin name
      */
-    private void registerExternalScope(File dataFolder, DataScope scope) {
-        String path = canonicalPath(dataFolder);
-        // putIfAbsent, not get()-then-put(): atomic check-and-insert, so two concurrent
-        // registrations for the same folder can't both observe "nothing registered yet" and both
-        // proceed to write -- the same race a plain get()/put() pair would leave open.
-        DataScope existing = externalScopesByFolder.putIfAbsent(path, scope);
-        if (existing != null && !existing.getPluginName().equals(scope.getPluginName())) {
-            throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
-                    "Refusing to register external plugin '" + scope.getPluginName() + "' for data folder '"
-                            + path + "': already registered to '" + existing.getPluginName() + "' -- an "
-                            + "external scope registration cannot displace an existing one.");
-        }
-        // existing == null: this call's putIfAbsent just inserted scope, nothing left to do.
-        // existing != null && same plugin name: idempotent re-registration -- the map keeps the
-        // ALREADY-registered scope (putIfAbsent never overwrites on a hit); same plugin, so this
-        // is a no-op rather than an attack.
+    private void registerExternalScope(String path, DataScope scope) {
+        externalScopesByFolder.compute(path, (key, existing) -> {
+            if (existing == null) {
+                return List.of(scope);
+            }
+            String registeredName = existing.getLast().getPluginName();
+            if (!registeredName.equals(scope.getPluginName())) {
+                throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
+                        "Refusing to register external plugin '" + scope.getPluginName() + "' for data folder '"
+                                + key + "': already registered to '" + registeredName + "' -- an "
+                                + "external scope registration cannot displace an existing one.");
+            }
+            List<DataScope> updated = new ArrayList<>(existing);
+            updated.add(scope);
+            return List.copyOf(updated);
+        });
     }
 
     /**
@@ -2475,9 +2547,9 @@ public class PluginManager {
      * @return the registered scope, or {@code null} if the folder matches no registered adapter
      */
     public DataScope findScopeForDataFolder(File dataFolder) {
-        return externalScopesByFolder.get(canonicalPath(dataFolder));
+        List<DataScope> scopes = externalScopesByFolder.get(canonicalPath(dataFolder));
+        return scopes == null ? null : scopes.getLast();
     }
-
 
     private static String canonicalPath(File folder) {
         try {
@@ -2712,11 +2784,18 @@ public class PluginManager {
     }
 
     void listModule(UltiToolsPlugin plugin) {
-        pluginList.add(plugin);
+        synchronized (errorReportOrigins) {
+            pluginList.add(plugin);
+            errorReportOrigins.clear();
+        }
     }
 
     void delistModule(UltiToolsPlugin plugin) {
-        pluginList.removeIf(listed -> listed == plugin);
+        synchronized (errorReportOrigins) {
+            if (pluginList.removeIf(listed -> listed == plugin)) {
+                errorReportOrigins.clear();
+            }
+        }
     }
 
 
@@ -2757,14 +2836,14 @@ public class PluginManager {
      * than the framework. Even with AOP installed before the scan, these preconstructed
      * objects are never proxied because they reach the container through {@code registerSingleton}.
      * <p>
-     * As of 6.3.0, {@code registerSingleton} itself refuses to register an instance whose class
+     * As of 6.3.0, {@code registerSingleton} refuses to assemble an instance whose class
      * carries {@code @Transactional} or {@code @ExceptionCatch} — method-level or class-level — for
      * exactly that reason: an annotation that can never take effect must fail the load rather than
      * silently do nothing (D-15). An instance that is already a generated proxy is exempt, since it
-     * already honours its own annotations. {@code registerSingleton} also now fully assembles
-     * (autowires, invokes {@code @PostConstruct}, runs the {@code BeanPostProcessor} chain)
-     * whatever it does accept, unconditionally and regardless of {@link SimpleContainer#refresh()}
-     * state (D-14) — it is only proxying, not assembly, that remains structurally impossible here.
+     * already honours its own annotations. {@code registerSingleton} fully assembles a new
+     * instance (autowires, invokes {@code @PostConstruct}, runs the {@code BeanPostProcessor}
+     * chain) regardless of {@link SimpleContainer#refresh()} state (D-14). An instance already
+     * managed by this container only gains a name and is not assembled again.
      * See issue #308.
      * <p>
      * <b>Class-level scope.</b> A class-level annotation is a default for the methods the
@@ -3443,7 +3522,7 @@ public class PluginManager {
                     + "load; every other module still loads. Set "
                     + "-Dultitools.useLegacyPluginLoading=true to restore the old unsorted load "
                     + "order instead (not recommended: modules may fail to initialize in an "
-                    + "unpredictable order).");
+                    + "unpredictable order)." + dependencyRefusalHints(plugins, e.getSortedPrefix()));
             return new ArrayList<>(e.getSortedPrefix());
         } catch (MissingDependencyException e) {
             Bukkit.getLogger().log(Level.SEVERE,
@@ -3455,7 +3534,7 @@ public class PluginManager {
                         + "load; every other module still loads. Set "
                         + "-Dultitools.useLegacyPluginLoading=true to restore the old unsorted load "
                         + "order instead (not recommended: modules may fail to initialize in an "
-                        + "unpredictable order).");
+                        + "unpredictable order)." + dependencyRefusalHints(plugins, e.getSortedPrefix()));
                 return new ArrayList<>(e.getSortedPrefix());
             }
             // #676: an independent cycle in the same start. The baseline exclusion sentence would
@@ -3470,9 +3549,17 @@ public class PluginManager {
                     + "in an unpredictable order).");
             Bukkit.getLogger().log(Level.SEVERE,
                 "[UltiTools-API] Not loaded: "
-                    + String.join(", ", new TreeSet<>(e.getRefusedPlugins())) + ".");
+                    + String.join(", ", new TreeSet<>(e.getRefusedPlugins())) + "."
+                    + dependencyRefusalHints(plugins, e.getSortedPrefix()));
             return new ArrayList<>(e.getSortedPrefix());
         }
+    }
+
+    private String dependencyRefusalHints(List<Class<? extends UltiToolsPlugin>> candidates,
+            List<Class<? extends UltiToolsPlugin>> sortedPrefix) {
+        var retained = new HashSet<>(sortedPrefix);
+        return String.join("", candidates.stream().filter(candidate -> !retained.contains(candidate))
+                .map(PluginManager::resolveOwnJarFile).map(jar -> bootstrapRefusalHint(jar, true)).toList());
     }
 
     /**
@@ -3485,8 +3572,8 @@ public class PluginManager {
      */
     private void logCycleDiagnosis(List<List<String>> cyclePaths) {
         Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY,
-                "Circular dependency detected among plugins: " + cyclePaths.stream()
-                        .map(cycle -> String.join(" -> ", cycle)).collect(java.util.stream.Collectors.joining("; ")) + ".")
+                "Circular dependency detected among plugins: " + String.join("; ", cyclePaths.stream()
+                        .map(cycle -> String.join(" -> ", cycle)).toList()) + ".")
                 .render());
         for (List<String> cyclePath : cyclePaths) {
             Bukkit.getLogger().log(Level.SEVERE,
@@ -3622,10 +3709,14 @@ public class PluginManager {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     void registerExternalScope(File folder, DataScope scope, RegistrationLedger ledger) {
-        registerExternalScope(folder, scope);
-        ledger.push("unregister the data scope", () -> externalScopesByFolder.computeIfPresent(canonicalPath(folder),
-                (key, registered) -> registered == scope ? null : registered));
+        String path = canonicalPath(folder);
+        registerExternalScope(path, scope);
+        ledger.push("unregister the data scope", () -> externalScopesByFolder.computeIfPresent(path, (key, registered) -> {
+            List<DataScope> remaining = registered.stream().filter(registeredScope -> registeredScope != scope).toList();
+            return remaining.isEmpty() ? null : remaining;
+        }));
     }
 
     /**

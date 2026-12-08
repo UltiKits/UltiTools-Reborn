@@ -60,7 +60,7 @@ public class PackageScanUtils {
                     // OutOfMemoryError/StackOverflowError are VirtualMachineError, not
                     // LinkageError, and must keep propagating rather than being swallowed
                     // here.
-                    ModuleScanDiagnostics.recordSkippedClass(packageName, classInfo.getName(), e);
+                    ModuleScanDiagnostics.recordSkippedClass("Package '" + packageName + "'", classInfo.getName(), e);
                     Bukkit.getLogger().log(Level.WARNING,
                             "Failed to load scanned class: " + classInfo.getName(), e);
                 }
@@ -71,7 +71,7 @@ public class PackageScanUtils {
             // D-19: one SEVERE summary for this package's scan, if (and only if) the
             // per-class catch above recorded a skipped class. A healthy scan never invokes
             // the emitter -- see ModuleScanDiagnostics' own class javadoc.
-            ModuleScanDiagnostics.emitSummary(packageName);
+            ModuleScanDiagnostics.emitSummary("Package '" + packageName + "'");
         }
         return classes;
     }

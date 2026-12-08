@@ -10,6 +10,10 @@ import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 final class TokenArgumentType implements CustomArgumentType<String, String> {
     @Override public String parse(StringReader reader) throws CommandSyntaxException {
         if (reader.canRead() && reader.peek() == '"') return reader.readQuotedString();
+        return readUnquotedToken(reader);
+    }
+
+    static String readUnquotedToken(StringReader reader) throws CommandSyntaxException {
         int start = reader.getCursor();
         while (reader.canRead() && !Character.isWhitespace(reader.peek())) reader.skip();
         if (reader.getCursor() == start) throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.readerExpectedSymbol().createWithContext(reader, "token");

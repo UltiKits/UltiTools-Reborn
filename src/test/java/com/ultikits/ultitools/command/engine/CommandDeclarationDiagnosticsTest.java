@@ -71,7 +71,7 @@ class CommandDeclarationDiagnosticsTest {
 
     @Test void argumentMappingReportsGreedyScalarType() {
         var failure = assertThrows(CommandCompilationException.class,
-                () -> ArgumentMapping.of(int.class, true, new PaperNativeArgumentTypes()));
+                () -> ArgumentMapping.of(int.class, true, false, new PaperNativeArgumentTypes()));
         assertSingleLineDiagnostic(failure.getMessage(), COMMAND_GREEDY_TYPE_INVALID, "int", "String or an array");
     }
 

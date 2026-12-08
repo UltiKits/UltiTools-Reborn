@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -43,6 +44,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * outside the written settings.
  */
 @DisplayName("A module save writes only what the module changed, where the file still holds what it read (#599)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigSaveWriteGateTracerTest {
 
     private static final String PATH = "tracer.yml";

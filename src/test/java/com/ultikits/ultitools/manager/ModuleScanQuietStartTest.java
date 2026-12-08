@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.UltiTools;
@@ -63,6 +64,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("Module scans are quiet on a clean start and use only documented diagnostic codes (#557)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ModuleScanQuietStartTest {
 
     private static final Pattern CODE_TOKEN = Pattern.compile("[A-Z]{2,}-[0-9]+");
@@ -239,7 +241,7 @@ class ModuleScanQuietStartTest {
         assertThat(atInfoOrAbove()).singleElement().satisfies(summary -> {
             assertThat(summary.getLevel()).isEqualTo(Level.SEVERE);
             assertDiagnostic(summary.getMessage(), ErrorCode.MODULE_CLASSES_SKIPPED,
-                    "Plugin 'external-entity-scan.jar' skipped 1 class(es)", BrokenScannedClass.class.getName());
+                    "Plugin 'ExternalScanFixture' skipped 1 class(es)", BrokenScannedClass.class.getName());
         });
     }
 

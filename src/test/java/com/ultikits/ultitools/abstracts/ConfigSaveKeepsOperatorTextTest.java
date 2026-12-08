@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -38,6 +39,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * names the key, never a value.
  */
 @DisplayName("Saves keep unconvertible and deleted keys as the operator left them (#596)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigSaveKeepsOperatorTextTest {
 
     private static final String PATH = "keep.yml";

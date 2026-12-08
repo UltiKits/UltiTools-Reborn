@@ -14,6 +14,12 @@ class ServerDiagnosticTest {
     private static final String BUNDLE = "/META-INF/ultitools-docs/";
 
     @Test
+    void unrelatedConfigurationErrorDoesNotSuggestChangingProjectKind() {
+        assertThat(ServerDiagnostic.CONFIGURATION.message("Paper startup and shutdown timeouts must be positive."))
+                .doesNotContain("project kind");
+    }
+
+    @Test
     void everyCodeHasThreePartsAndOnePackagedPage() throws Exception {
         var pages = Arrays.stream(ServerDiagnostic.values()).map(ServerDiagnostic::page).toList();
         assertThat(pages).doesNotHaveDuplicates();

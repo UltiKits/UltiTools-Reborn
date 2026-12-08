@@ -7,6 +7,7 @@ import java.net.JarURLConnection;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,6 +34,7 @@ import com.ultikits.ultitools.bootstrap.UltiToolsBootstrap;
 import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
 import com.ultikits.ultitools.testkit.UltiToolsTest.ModuleCodeSource;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import com.ultikits.ultitools.utils.DirectoryModuleDescriptor;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ServerRoot;
 
@@ -40,7 +42,10 @@ import com.ultikits.ultitools.utils.ServerRoot;
 final class FrameworkBoot implements AutoCloseable {
     static final String REGISTRY_MAPPING = "registries/registry_key_class_relation.json";
     private static final Pattern VERSION = Pattern.compile("(\\d+\\.\\d+)\\.\\d+(?:[-+].+)?");
+    private static final Logger LOGGER = Logger.getLogger("UltiTools-testkit");
+
     private ServerRoot.TestScope root;
+    private Path temporaryRoot;
     private ExternalPlugins externalPlugins;
     private ServerMock server;
     private BootstrapResult bootstrap;
@@ -68,17 +73,20 @@ final class FrameworkBoot implements AutoCloseable {
                 Path source = moduleDirectory(module);
                 var descriptor = PluginYmlReader.read(module);
                 sources.add(new ModuleSource(descriptor, source));
-                defaults.put(module, new ConfigOverrides.ModuleDefaults(descriptor.getName(), source));
+                Path directoryDescriptor = DirectoryModuleDescriptor.find(module, source);
+                defaults.put(module, new ConfigOverrides.ModuleDefaults(descriptor.getName(),
+                        directoryDescriptor == null ? source : directoryDescriptor.getParent()));
             }
             boot.server = MockBukkit.mock();
             // MockBukkit owns a fresh parent directory per server and removes it on unmock.
             // Use that same directory as the framework root so plugin data (including SQLite)
             // and root-relative framework files belong to the same test class.
             File serverRoot = boot.server.getPluginManager().getParentTemporaryDirectory();
+            boot.temporaryRoot = serverRoot.toPath();
             boot.root = ServerRoot.overrideForTestBoot(serverRoot);
             File dataFolder = new File(serverRoot, description.getName() + "-" + description.getVersion());
             boot.bootstrap = UltiToolsBootstrap.prepareWithoutPaperContext(dataFolder,
-                    Logger.getLogger("UltiTools-testkit"), sources, replacements, additionalRoots);
+                    LOGGER, sources, replacements, additionalRoots);
             if (boot.bootstrap.classPathFailure() != null) {
                 throw InProcessDiagnostic.BOOT.failure("Framework bootstrap rejected the test class path.",
                         boot.bootstrap.classPathFailure());
@@ -259,6 +267,10 @@ final class FrameworkBoot implements AutoCloseable {
     private void unmock() {
         if (server != null && MockBukkit.isMocked() && MockBukkit.getMock() == server) {
             MockBukkit.unmock();
+            if (temporaryRoot != null && !Files.notExists(temporaryRoot, LinkOption.NOFOLLOW_LINKS)) {
+                LOGGER.warning(InProcessDiagnostic.TEARDOWN.message(
+                        "Could not confirm removal of the temporary server root " + temporaryRoot + "."));
+            }
         }
     }
 

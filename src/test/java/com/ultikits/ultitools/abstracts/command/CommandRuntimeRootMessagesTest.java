@@ -19,9 +19,11 @@ import java.util.Locale;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
 
 /** No CommandTestExtension or messages override: drives the actual root registration and lookup. */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CommandRuntimeRootMessagesTest {
     @TempDir
     Path temporary;

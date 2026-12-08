@@ -9,12 +9,15 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.websocket.PanelConnectionLog;
 import lombok.Getter;
 import lombok.Setter;
+import org.jetbrains.annotations.ApiStatus;
 
+import java.io.Serial;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 /**
  * System log handler.
@@ -174,6 +177,28 @@ public class SystemLogHandler extends Handler {
     }
 
     /**
+     * Logs a failure whose producer reports it directly with its own attribution and trigger
+     * context. The console and panel log stream still receive the record, but it does not create
+     * another error report.
+     */
+    @ApiStatus.Internal
+    public static void logWithDirectErrorReport(Logger logger, String message, Throwable failure) {
+        LogRecord record = new DirectErrorReportRecord(message);
+        record.setLoggerName(logger.getName());
+        record.setThrown(failure);
+        logger.log(record);
+    }
+
+    private static final class DirectErrorReportRecord extends LogRecord {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private DirectErrorReportRecord(String message) {
+            super(Level.SEVERE, message);
+        }
+    }
+
+    /**
      * The handler the early capture replays its start-up records into when the stream starts
      * ({@code EarlyLogCapture#drainInto}, #487). It applies exactly the filters and mapping of
      * {@link #publish(LogRecord)}, but hands each record to
@@ -249,7 +274,7 @@ public class SystemLogHandler extends Handler {
             // declared surfaces. Before #433 made the levels filter genuinely effective, this
             // coupling existed in code but was unreachable over the network; making one control
             // real must not silently disable the other.
-            if ("error".equals(level) && record.getThrown() != null) {
+            if ("error".equals(level) && record.getThrown() != null && !(record instanceof DirectErrorReportRecord)) {
                 try {
                     UltiTools instance = UltiTools.getInstance();
                     if (instance != null) {

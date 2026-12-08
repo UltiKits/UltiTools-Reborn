@@ -24,6 +24,35 @@ public final class Ticks {
     }
 
     /**
+     * Returns a {@link Duration} equal to {@code Duration.ofSeconds(seconds)}, for code that thinks
+     * in whole seconds. This is a duration, not a tick count: {@code Ticks.seconds(5)} is five
+     * seconds, not five ticks.
+     * @throws IllegalArgumentException if seconds is negative
+     * @since 7.3.0
+     */
+    public static Duration seconds(long seconds) {
+        if (seconds < 0) {
+            throw new IllegalArgumentException("seconds must not be negative");
+        }
+        return Duration.ofSeconds(seconds);
+    }
+
+    /**
+     * Returns a {@link Duration} equal to {@code Duration.ofMinutes(minutes)}, for code that thinks
+     * in whole minutes. This is a duration, not a tick count.
+     * @throws IllegalArgumentException if minutes is negative
+     * @throws ArithmeticException if the minute count overflows a {@code Duration} when converted to
+     *         seconds
+     * @since 7.3.0
+     */
+    public static Duration minutes(long minutes) {
+        if (minutes < 0) {
+            throw new IllegalArgumentException("minutes must not be negative");
+        }
+        return Duration.ofMinutes(minutes);
+    }
+
+    /**
      * Returns whole ticks covering the duration, rounded up: zero to 0, 1 ms to 1,
      * 50 ms to 1, and 51 ms to 2.
      * @throws IllegalArgumentException if the duration is negative

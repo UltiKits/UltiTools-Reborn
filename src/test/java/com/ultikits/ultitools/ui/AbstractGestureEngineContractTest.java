@@ -233,6 +233,9 @@ public abstract class AbstractGestureEngineContractTest extends EditableContract
             case Gesture.QuickMoveOut ignored -> playerBefore.subList(0, 36).stream().anyMatch(target -> accepts(target, held));
             case Gesture.QuickMoveIn move -> before.stream().anyMatch(target -> accepts(target, playerBefore.get(move.playerSlot())));
             case Gesture.Spread spread -> canSpread(before, cursor, spread.one());
+            case Gesture.CollectToCursor _, Gesture.OffhandSwap _, Gesture.CrossDrag _ -> {
+                throw new UnsupportedOperationException("Opt-in storage gestures have a separate conservation contract");
+            }
         };
     }
     private static boolean canSpread(List<ItemStack> before, ItemStack cursor, boolean one) {

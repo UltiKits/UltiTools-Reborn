@@ -955,7 +955,7 @@ final class CloudSession {
                     } else {
                         notice = "UltiCloud rejected the credential this connection used (it was revoked or is no "
                                 + "longer valid). credentials.json now holds a different credential, so it was kept. "
-                                + "Cloud features are stopped; run /ulticloud reconnect to connect with it.";
+                                + "Cloud features are stopped; restart the server to load the saved credential.";
                     }
                 } catch (DataAccessException failure) {
                     notice = "UltiCloud rejected this server's credential, but the saved credential could not be deleted. "
@@ -994,8 +994,7 @@ final class CloudSession {
                 supersededReported = true;
                 PanelConnectionLog.log(Level.WARNING,
                         "UltiCloud closed this server's connection three times because another connection uses the same credential. "
-                        + "Reconnecting has stopped; make sure only one server uses this credential, then restart the server "
-                        + "or run /ulticloud login.");
+                        + "Reconnecting has stopped; make sure only one server uses this credential, then restart the server.");
             }
         }
 

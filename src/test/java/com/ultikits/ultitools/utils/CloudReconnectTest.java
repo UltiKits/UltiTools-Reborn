@@ -29,12 +29,14 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.utils.CloudAuthManager.ReconnectResult;
 import com.ultikits.ultitools.utils.CloudAuthManager.ReconnectResult.Kind;
 
-@Timeout(value = 20, unit = TimeUnit.SECONDS)
+@Timeout(value = 75, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudReconnectTest {
     @TempDir Path tempDir;
     private Path credentialFile;

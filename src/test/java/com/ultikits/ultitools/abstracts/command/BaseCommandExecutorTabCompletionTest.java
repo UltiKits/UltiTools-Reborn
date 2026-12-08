@@ -56,6 +56,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class BaseCommandExecutorTabCompletionTest {
     private static final String MODE_HINT = "command.hint.mode";
     private static final String NOTATION_HINT = "command.hint.notation";

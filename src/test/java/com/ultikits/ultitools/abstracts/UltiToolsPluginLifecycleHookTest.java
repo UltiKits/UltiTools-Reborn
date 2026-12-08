@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
@@ -62,6 +63,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("UltiToolsPlugin lifecycle hook contract (D-01/D-02/D-03, #419/#455)")
 @ExtendWith(FrameworkMessagesExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginLifecycleHookTest {
 
     private CommandManager mockCommandManager;
@@ -152,6 +154,13 @@ class UltiToolsPluginLifecycleHookTest {
         // on a mock that default must run for this suite's onReload() assertions to hold.
         doCallRealMethod().when(plugin).onReload(any(ReloadReport.class));
         return plugin;
+    }
+
+    @Test
+    @DisplayName("registerSelf() defaults to true, so a module with no startup work needs no override")
+    void registerSelfDefaultsToTrue() throws IOException {
+        FixturePlugin plugin = mock(FixturePlugin.class, CALLS_REAL_METHODS);
+        assertThat(plugin.registerSelf()).isTrue();
     }
 
     @Test

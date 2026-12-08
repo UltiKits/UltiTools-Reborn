@@ -16,6 +16,13 @@ final class ContributionLedger {
     private final List<Contribution> entries = new ArrayList<>();
     private final List<ItemStack> taken = new ArrayList<>();
 
+    ContributionLedger copy() {
+        ContributionLedger copy = new ContributionLedger();
+        entries.forEach(entry -> copy.put(entry.player, entry.item));
+        copy.taken.addAll(StackMath.copies(taken));
+        return copy;
+    }
+
     void put(UUID player, ItemStack item) {
         if (!item.isEmpty()) { entries.add(new Contribution(player, StackMath.copy(item))); }
     }

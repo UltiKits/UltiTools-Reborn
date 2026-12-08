@@ -7,7 +7,10 @@ public enum CloseReason {
      * A chest was closed by the game or another plugin, or its first open/title reopen failed.
      * For Dialogs: death, world change, or an uncancelled inventory opening interrupted the screen.
      */ INTERRUPTED,
-    /** The player left the server; this includes a chest CANT_USE followed by a quit in the same tick. */ DISCONNECTED,
+    /**
+     * The player was offline before the first open or left the server, including a chest CANT_USE followed
+     * by a quit in the same tick.
+     */ DISCONNECTED,
     /** Another intent was shown to the same player. */ REPLACED,
     /** {@link ShowOptions#timeout()} elapsed. */ TIMED_OUT,
     /** {@link UiSession#close()} was called. */ CLOSED_BY_CODE,

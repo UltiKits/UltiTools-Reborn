@@ -6,6 +6,7 @@ import com.ultikits.ultitools.ui.Gesture;
 import com.ultikits.ultitools.ui.GridSlot;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -36,6 +37,38 @@ class DragDecoderExhaustiveTest {
         for (DragType type : DragType.values()) {
             assertThat(DragDecoder.decode(type, Map.of())).isEqualTo(new ClickDecision.Cancel());
         }
+    }
+
+    @Test void crossDragRequiresExplicitOptInForEveryEditableBoundTarget() {
+        int combinations = 0;
+        for (DragType type : DragType.values()) {
+            for (Map<Integer, SlotKind> targets : targets()) {
+                Set<SlotKind> areas = EnumSet.copyOf(targets.values());
+                for (Set<Integer> enabled : List.of(Set.<Integer>of(), Set.of(0), Set.of(0, 1, 2))) {
+                    combinations++;
+                    ClickDecision expected = expected(type, targets);
+                    if (areas.equals(Set.of(SlotKind.BOUND_EDITABLE, SlotKind.PLAYER_STORAGE))) {
+                        Set<GridSlot> top = new HashSet<>();
+                        Set<Integer> player = new HashSet<>();
+                        targets.forEach((raw, kind) -> {
+                            if (kind == SlotKind.PLAYER_STORAGE) { player.add(raw + 9); }
+                            else { top.add(GridSlot.ofIndex(raw)); }
+                        });
+                        if (top.stream().map(GridSlot::index).allMatch(enabled::contains)) {
+                            expected = new ClickDecision.Apply(new Gesture.CrossDrag(top, player, type == DragType.SINGLE));
+                        }
+                    }
+                    assertThat(DragDecoder.decode(type, targets, raw -> raw + 9, enabled::contains))
+                            .as("%s %s with %s", type, targets, enabled).isEqualTo(expected);
+                }
+            }
+        }
+        assertThat(combinations).isEqualTo(2 * (6 + 36 + 216) * 3);
+    }
+
+    @Test void invalidConvertedPlayerSlotCancelsRatherThanTouchingEquipment() {
+        assertThat(DragDecoder.decode(DragType.EVEN, Map.of(0, SlotKind.BOUND_EDITABLE, 9, SlotKind.PLAYER_STORAGE),
+                raw -> 40, raw -> true)).isEqualTo(new ClickDecision.Cancel());
     }
 
     private static List<Map<Integer, SlotKind>> targets() {

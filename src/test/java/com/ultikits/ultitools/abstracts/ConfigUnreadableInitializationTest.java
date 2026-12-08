@@ -16,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
@@ -26,6 +27,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /** Real unreadable regular-file registration contract (#470), retrospectively proven against the integration parent. */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigUnreadableInitializationTest {
     private static final String PATH = "unreadable.yml";
     @TempDir Path tempDir;

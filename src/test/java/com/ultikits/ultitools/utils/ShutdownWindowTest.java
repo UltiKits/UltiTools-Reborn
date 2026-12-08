@@ -38,6 +38,7 @@ import com.ultikits.ultitools.entities.Capability;
 @DisplayName("Shutdown window: state-changing requests refused with a failure, reads still served")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ShutdownWindowTest {
 
     @TempDir

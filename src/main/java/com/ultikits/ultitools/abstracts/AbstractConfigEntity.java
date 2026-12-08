@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -40,6 +41,7 @@ import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
+import com.ultikits.ultitools.config.document.ConfigParseException;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.OwnedPaths;
@@ -59,6 +61,7 @@ import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.ConfigChangeListener;
+import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import lombok.AccessLevel;
@@ -227,6 +230,8 @@ public abstract class AbstractConfigEntity {
      * <p>
      * Use it for a change the operator asked for through the module, or for shipped text the module re-renders after
      * a language switch. A failed write leaves the effective baseline as it was, so the change is still unsaved.
+     * During framework loading, a save on the loading host's own configuration joins its prepared batch on the
+     * loading thread. It reaches disk only after binding validation; publication failures are logged at that time.
      *
      * @throws IOException if publishing the verified file fails; the file then holds the bytes it held before, put back
      *                     from its framework backup when an in-place write failed part-way, or - when even that fails -
@@ -352,7 +357,7 @@ public abstract class AbstractConfigEntity {
     @SuppressWarnings("PMD.NPathComplexity") // The save rule classifies every change (on disk, writable, not written) on one read.
     private void saveModuleChanges() throws IOException {
         java.nio.file.Path target = configOwner.configFile(configFilePath).toPath();
-        ConfigLoadResult loaded = ConfigDocument.load(target);
+        ConfigLoadResult loaded = ConfigManager.readStartupConfig(configOwner, target);
         if (protectFailedLoad(loaded)) {
             throw new IOException(configDiagnostic(ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD, "Cannot save file '" + configFilePath + "': current file is " + loaded.state()));
         }
@@ -406,8 +411,9 @@ public abstract class AbstractConfigEntity {
             // Against exactly the bytes checked above: a file that changed since is abandoned by the gate, named once.
             OperatorFileWriter.Result result;
             try {
-                result = OperatorFileWriter.write(target, saveOwnership(toWrite, read), expectedBase(loaded),
-                        candidate -> apply(candidate, toWrite));
+                result = ConfigManager.writeStartupConfig(configOwner, target, saveOwnership(toWrite, read),
+                        expectedBase(loaded), candidate -> apply(candidate, toWrite),
+                        () -> savePublicationFailure(loaded.fingerprint()));
             } catch (IOException failure) {
                 noteFailedWrite(failure);
                 throw failure;
@@ -423,8 +429,8 @@ public abstract class AbstractConfigEntity {
     }
 
     /**
-     * Advances the effective baseline and the last-read entry of exactly the changes the file now holds. The entity
-     * records the bytes the gate wrote as last read only when the gate's read held exactly the bytes this entity last
+     * Advances the effective baseline and last-read entry for the changes written or prepared by the gate. The entity
+     * records the new bytes as last read only when the gate's read held exactly the bytes this entity last
      * bound; otherwise the operator's newer edit stays a change on disk (never a fresh read: 17-63 review WR-01).
      *
      * @param readFingerprint the bytes the write was checked against (storage-layer SHA-256 hex)
@@ -433,8 +439,7 @@ public abstract class AbstractConfigEntity {
      * @param applied         the changes the file now holds
      */
     private void acknowledgeWritten(String readFingerprint, String fingerprint, ConfigDocument onDisk, List<ModuleChange> applied) {
-        boolean bound = savedFileFingerprint != null && readFingerprint != null
-                && entityFingerprint(readFingerprint).equals(savedFileFingerprint);
+        boolean bound = acknowledges(readFingerprint);
         for (ModuleChange change : applied) {
             Field field = change.field;
             RawEntry read = acknowledgedRaw.get(field);
@@ -459,6 +464,39 @@ public abstract class AbstractConfigEntity {
         if (bound) {
             document = onDisk;
             savedFileFingerprint = entityFingerprint(fingerprint);
+        }
+    }
+
+    private boolean acknowledges(String fingerprint) {
+        return savedFileFingerprint != null && fingerprint != null
+                && entityFingerprint(fingerprint).equals(savedFileFingerprint);
+    }
+
+    /** Captures the save metadata, not the host's field values, before advancing the prepared view. */
+    private Consumer<IOException> savePublicationFailure(String readFingerprint) {
+        var baseline = new LinkedHashMap<>(savedSnapshot);
+        var raw = new LinkedHashMap<>(acknowledgedRaw);
+        var fingerprint = savedFileFingerprint;
+        var priorDocument = saveDocumentBeforeAcknowledgement(readFingerprint);
+        return failure -> {
+            synchronized (this) {
+                document = priorDocument;
+                savedSnapshot = baseline;
+                acknowledgedRaw.clear();
+                acknowledgedRaw.putAll(raw);
+                savedFileFingerprint = fingerprint;
+                noteFailedWrite(failure);
+            }
+        };
+    }
+
+    /** If the save will patch the entity's older document in place, keep a separate copy for rollback. */
+    private ConfigDocument saveDocumentBeforeAcknowledgement(String readFingerprint) {
+        if (document == null || acknowledges(readFingerprint)) { return document; }
+        try {
+            return ConfigDocument.parse(document.render());
+        } catch (ConfigParseException failure) {
+            throw new IllegalStateException("Could not retain the last-read document for " + configFilePath, failure);
         }
     }
 
@@ -1298,7 +1336,7 @@ public abstract class AbstractConfigEntity {
 
     /**
      * Writes the framework's comment above {@code field}'s key in {@code target}: for a token comment, only the
-     * run of comment lines {@link #frameworkCommentRun} identifies as the framework's is replaced, and a comment
+     * runs of comment lines {@link #frameworkCommentRanges} identifies as the framework's are replaced, and a comment
      * that is the operator's is left as it is; a literal comment is written only for a key just inserted, which
      * has no comment yet.
      *
@@ -1307,53 +1345,48 @@ public abstract class AbstractConfigEntity {
     private boolean addEntryComment(ConfigDocument target, Field field) {
         String comment = resolvedComment(field);
         if (comment.isEmpty()) { return false; }
-        int run = isTokenComment(field) ? frameworkCommentRun(target, field) : 0;
-        // The operator's comment (#604): kept byte for byte, permanently (maintainer decision 2026-10-04).
-        if (run < 0) { return false; }
         List<String> at = keysIn(target, field);
         List<String> before = target.blockComment(at);
+        Map<Integer, Integer> ranges = isTokenComment(field) ? frameworkCommentRanges(target, field)
+                : Map.of(before.size(), before.size());
+        if (ranges.isEmpty()) { return false; }
         // Merge-inherited entries exist in the plain view but need their own explicit comment owner.
         target.set(at, target.get(at));
-        target.replaceFrameworkComment(at, run, Collections.singletonList(comment));
+        target.replaceFrameworkCommentRanges(at, ranges, Collections.singletonList(comment));
         return !before.equals(target.blockComment(at));
     }
 
     /**
-     * How many of the last comment lines above {@code field}'s key in {@code target} the framework wrote (#604,
-     * maintainer decision 2026-10-04: "only the framework's own comments are rewritten"). The key's comment -
-     * in the byte form it is written in ({@link ConfigDocument#blockCommentAsWritten(List)}), without the blank
-     * lines above it - is the framework's when it equals, as a whole or as its trailing run of lines, the exact
-     * form the framework writes (the key's column, {@code "# "} and the text; identification revision 1, 17-64
-     * review round 1 R1-02) of the token's text in a catalogue the module's jar ships, of a text an earlier module
-     * version shipped for the entry ({@link ConfigEntry#previousComments()}), of the text the module resolves now
-     * (including an active message override), or of the bare {@code {key}} token. Equality is the only test: no prefix, similarity, spacing
-     * or language tolerance, so a note the operator wrote above the framework's lines, a framework comment the
-     * operator edited, or the framework's text written at another column or without the space after {@code #}
-     * is never taken in. Of several matching texts the longest run counts, so a whole-comment match comes first.
-     *
-     * @return the run's length; 0 when the key has no comment (the framework's comment may be inserted); -1 when the
-     *         comment is the operator's and must not be touched
+     * Finds every non-overlapping exact framework rendering in the key's comment block (#604, #1210).
+     * At each position the longest match wins; blank and operator lines are never part of a match.
+     * An otherwise empty block allows insertion immediately above the key.
      */
-    private int frameworkCommentRun(ConfigDocument target, Field field) {
-        List<String> comment = new ArrayList<>(target.blockCommentAsWritten(keysIn(target, field)));
-        while (!comment.isEmpty() && comment.get(0) == null) { comment.remove(0); }
-        if (comment.isEmpty()) { return 0; }
-        int run = -1;
-        for (List<String> known : frameworkRenderings(field)) {
-            int size = known.size();
-            if (size > run && size > 0 && size <= comment.size()
-                    && comment.subList(comment.size() - size, comment.size()).equals(known)) {
-                run = size;
-            }
+    private Map<Integer, Integer> frameworkCommentRanges(ConfigDocument target, Field field) {
+        List<String> comment = target.blockCommentAsWritten(keysIn(target, field));
+        if (comment.stream().allMatch(java.util.Objects::isNull)) {
+            return Map.of(comment.size(), comment.size());
         }
-        return run;
+        Map<Integer, Integer> matches = new LinkedHashMap<>();
+        List<List<String>> renderings = frameworkRenderings(field);
+        for (int start = 0; start < comment.size();) {
+            int end = start;
+            for (List<String> known : renderings) {
+                int after = start + known.size();
+                if (after > end && after <= comment.size() && comment.subList(start, after).equals(known)) {
+                    end = after;
+                }
+            }
+            if (end > start) { matches.put(start, end); }
+            start = Math.max(start + 1, end);
+        }
+        return matches;
     }
 
     /**
      * The module's bundled plain texts, explicitly registered previous comments, the current effective rendering,
      * and the bare token, each in the byte form {@link ConfigDocument#setFrameworkComment} writes.
-     * Overrides count only when they supply the current rendering for this key; legacy custom language files do not
-     * declare ownership. The framework never writes empty comments, so it cannot claim an operator's bare {@code #}.
+     * Overrides count only when they supply the current rendering for this key. The framework never writes empty
+     * comments, so it cannot claim an operator's bare {@code #}.
      */
     private List<List<String>> frameworkRenderings(Field field) {
         String token = field.getAnnotation(ConfigEntry.class).comment().trim();
@@ -1718,7 +1751,8 @@ public abstract class AbstractConfigEntity {
     private void load(boolean initialize) throws IOException {
         warnedCommentKeys.clear();
         commentWriteNotAppliedAtLoad = false;
-        ConfigLoadResult loaded = ConfigDocument.load(configOwner.configFile(configFilePath).toPath());
+        var path = configOwner.configFile(configFilePath).toPath();
+        ConfigLoadResult loaded = initialize ? ConfigManager.readStartupConfig(configOwner, path) : ConfigDocument.load(path);
         String failedCause = initialize ? null : failedLoadCause(loaded);
         if (failedCause != null) {
             // Protected until a later successful load; reload() restores everything else.
@@ -1801,7 +1835,7 @@ public abstract class AbstractConfigEntity {
             }
         } else if (tokenCommentsDiffer(next)) {
             // On a refusal or a failure the file keeps its comments and no save state changes (#603).
-            OperatorFileWriter.Result result = rewriteTokenComments(loaded);
+            OperatorFileWriter.Result result = rewriteTokenComments(loaded, initialize);
             if (result != null && result.applied()) { document = result.document(); bound = result.fingerprint(); }
             else { commentWriteNotAppliedAtLoad = true; }
         }
@@ -1810,9 +1844,9 @@ public abstract class AbstractConfigEntity {
         acknowledgeRaw(document, configEntryFields());
         // The bytes this entity bound or the gate wrote, never a fresh read: a later edit stays a change on disk.
         savedFileFingerprint = entityFingerprint(bound);
-        for (String conflict : conflicts) {
+        if (!conflicts.isEmpty()) {
             LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
-                    "Configuration file '" + configFilePath + "': " + conflict));
+                    "Configuration file '" + configFilePath + "': " + String.join("; ", conflicts)));
         }
     }
 
@@ -1940,7 +1974,7 @@ public abstract class AbstractConfigEntity {
 
     /**
      * Whether a framework token comment in {@code target} differs from what the current language renders,
-     * without changing {@code target}: the framework's own run ({@link #frameworkCommentRun}) compared, in its
+     * without changing {@code target}: the framework's own runs ({@link #frameworkCommentRanges}) compared, in their
      * written byte form, with the current rendering; a comment that is the operator's never differs.
      *
      * @param target the document as read
@@ -1949,20 +1983,19 @@ public abstract class AbstractConfigEntity {
     private boolean tokenCommentsDiffer(ConfigDocument target) {
         for (Field field : configEntryFields()) {
             if (!isTokenComment(field) || !target.contains(keysIn(target, field))) { continue; }
-            int run = frameworkCommentRun(target, field);
-            if (run < 0 || resolvedComment(field).isEmpty()) { continue; }
+            String resolved = resolvedComment(field);
+            if (resolved.isEmpty()) { continue; }
             List<String> current = target.blockCommentAsWritten(keysIn(target, field));
-            if (!current.subList(current.size() - run, current.size()).equals(renderedComment(resolvedComment(field)))) {
-                return true;
+            List<String> desired = renderedComment(resolved);
+            for (var range : frameworkCommentRanges(target, field).entrySet()) {
+                if (!current.subList(range.getKey(), range.getValue()).equals(desired)) { return true; }
             }
         }
         return false;
     }
 
     /**
-     * The token comments of {@code read} the framework may rewrite, each owning only the run of lines
-     * {@link #frameworkCommentRun} identified as the framework's in the file as read (#604): the config write gate
-     * then refuses any write that changes a comment line above that run or of a comment that is the operator's.
+     * The config write gate owns only the ranges {@link #frameworkCommentRanges} identified in the file as read.
      *
      * @param owned the ownership being built
      * @param read  the document as read, holding the bytes the write is checked against
@@ -1970,8 +2003,14 @@ public abstract class AbstractConfigEntity {
     private void ownFrameworkComments(OwnedPaths.Builder owned, ConfigDocument read) {
         for (Field field : configEntryFields()) {
             if (!isTokenComment(field) || !read.contains(keysIn(read, field))) { continue; }
-            int run = frameworkCommentRun(read, field);
-            if (run >= 0) { owned.frameworkComment(keysIn(read, field), run); }
+            String resolved = resolvedComment(field);
+            if (resolved.isEmpty()) { continue; }
+            var ranges = frameworkCommentRanges(read, field);
+            if (ranges.entrySet().stream().anyMatch(range -> range.getKey().equals(range.getValue()))) {
+                owned.frameworkComment(keysIn(read, field), 0);
+            } else if (!ranges.isEmpty()) {
+                owned.frameworkCommentRanges(keysIn(read, field), ranges, renderedComment(resolved).size());
+            }
         }
     }
 
@@ -1987,13 +2026,17 @@ public abstract class AbstractConfigEntity {
      * @param loaded the load being bound (LOADED)
      * @return the gate's result, or {@code null} after an I/O failure
      */
-    private OperatorFileWriter.Result rewriteTokenComments(ConfigLoadResult loaded) {
+    private OperatorFileWriter.Result rewriteTokenComments(ConfigLoadResult loaded, boolean initialize) {
         OwnedPaths.Builder owned = OwnedPaths.builder();
         ownFrameworkComments(owned, loaded.document());
+        var path = configOwner.configFile(configFilePath).toPath();
         try {
-            OperatorFileWriter.Result result = OperatorFileWriter.write(configOwner.configFile(configFilePath).toPath(),
-                    owned.build(), expectedBase(loaded), this::updateTokenComments);
-            return result;
+            if (initialize) {
+                return ConfigManager.writeStartupConfig(configOwner, path, owned.build(), expectedBase(loaded),
+                        this::updateTokenComments,
+                        () -> failure -> initializationNotPublished(loaded.document(), expectedBase(loaded), failure));
+            }
+            return OperatorFileWriter.write(path, owned.build(), expectedBase(loaded), this::updateTokenComments);
         } catch (IOException | RuntimeException failure) {
             if (failure instanceof IOException) { noteFailedWrite((IOException) failure); }
             LOGGER.warning("Cannot rewrite comments in " + configFilePath + ": "
@@ -2013,7 +2056,7 @@ public abstract class AbstractConfigEntity {
      * <p>
      * <b>Why it cannot overwrite operator content.</b> It reads the file afresh and hands the config write gate
      * ({@link OperatorFileWriter}) a comment-only write that owns just the comment lines the framework identifies
-     * as its own above token-commented keys ({@link #frameworkCommentRun}, #604), checked against the bytes of that
+     * as its own above token-commented keys ({@link #frameworkCommentRanges}, #604), checked against the bytes of that
      * fresh read: no value, no key and no other comment line can change, so an operator's invalid value, a key
      * deleted to reset it, a hand-written note and an edit saved after the reload read the file all stay as typed,
      * and a file that changed again before publishing, uses anchors or has a layout the renderer would normalize is
@@ -2042,7 +2085,7 @@ public abstract class AbstractConfigEntity {
             }
             ConfigLoadResult fresh = ConfigDocument.load(configOwner.configFile(configFilePath).toPath());
             if (fresh.state() != ConfigLoadResult.State.LOADED || !tokenCommentsDiffer(fresh.document())) { return; }
-            OperatorFileWriter.Result result = rewriteTokenComments(fresh);
+            OperatorFileWriter.Result result = rewriteTokenComments(fresh, false);
             if (result != null && result.applied() && entityFingerprint(fresh.fingerprint()).equals(savedFileFingerprint)) {
                 // The file held exactly the bytes this entity bound; it now holds them with the refreshed comments.
                 document = result.document();
@@ -2098,15 +2141,26 @@ public abstract class AbstractConfigEntity {
             ownFrameworkComments(builder, read);
             owned = builder.build();
         }
-        OperatorFileWriter.Result result = OperatorFileWriter.write(configOwner.configFile(configFilePath).toPath(),
+        return ConfigManager.writeStartupConfig(configOwner, configOwner.configFile(configFilePath).toPath(),
                 owned, expected, candidate -> {
                     for (Map.Entry<Field, List<String>> entry : at.entrySet()) {
                         candidate.set(entry.getValue(), inserted.get(entry.getKey()));
                         addEntryComment(candidate, entry.getKey());
                     }
                     updateTokenComments(candidate);
-                });
-        return result;
+                }, () -> failure -> initializationNotPublished(read, expected, failure));
+    }
+
+    private void initializationNotPublished(ConfigDocument read, String expected, IOException failure) {
+        synchronized (this) {
+            document = read;
+            acknowledgeRaw(document, configEntryFields());
+            savedFileFingerprint = entityFingerprint(expected);
+            if (failure != null) {
+                lastLoadUnparseable = true;
+                noteFailedWrite(failure);
+            }
+        }
     }
 
     /**

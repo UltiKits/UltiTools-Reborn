@@ -47,6 +47,7 @@ import com.ultikits.ultitools.UltiToolsStartupMessagesTest;
 // A watchdog for stuck transports or agent threads, not a timing assertion.
 @Timeout(60)
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudConnectionLifecycleTest {
     private static final long SIGNAL_WAIT_SECONDS = 15;
     private static final String UUID = "0123456789abcdef0123456789abcdef";
@@ -539,6 +540,10 @@ class CloudConnectionLifecycleTest {
         return executor;
     }
 
+    /**
+     * Drains agent timers, not loopback network delivery. A request count taken immediately after
+     * this is only a snapshot; the stopped state and its description are the no-retry checks.
+     */
     private void advanceAgentTime(long millis) throws Exception {
         agentTime.addAndGet(millis);
         for (ControlledAgentExecutor executor : agentExecutors) {

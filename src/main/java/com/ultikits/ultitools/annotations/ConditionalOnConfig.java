@@ -9,18 +9,20 @@ import java.lang.annotation.Target;
  * Conditionally registers a component based on a YAML config value.
  * <p>
  * When placed on a {@code @Service}, {@code @CmdExecutor}, {@code @EventListener}, or any
- * component class, the framework checks the specified config file and key <b>once</b>, during
- * component scanning at plugin startup. Only a boolean {@code true} counts as true: any other
- * value, a missing key or file, or a file that cannot be read or parsed counts as {@code false}.
+ * component class, the framework checks the specified config file and key <b>once</b> when it
+ * scans the module at load or the external plugin at connect. Only a YAML boolean {@code true}
+ * counts as true: a string such as {@code "true"}, a missing key or file, or a file that cannot
+ * be read or parsed counts as {@code false}.
  * A false result skips the component unless {@code negate = true}, which reverses the decision.
- * If the file holds the path in more than one form, the framework refuses to load the module.
+ * If the file holds the path in more than one form, the framework refuses the module load or
+ * external plugin connection.
  *
- * <p>Usage example:
+ * <p>For example, given a {@code config/config.yml} relative to the owning host's configuration
+ * folder, the following checks {@code enabled: true} under {@code features.warp} in that file:
  * <pre>{@code
- * @CmdExecutor(alias = {"warp"}, permission = "ultikits.tools.command.warp")
- * @ConditionalOnConfig(value = "config/config.yml", path = "enableWarp")
+ * @CmdExecutor(alias = {"warp"})
+ * @ConditionalOnConfig(value = "config/config.yml", path = "features.warp.enabled")
  * public class WarpCommands extends BaseCommandExecutor {
- *     // Only registered if enableWarp: true in config.yml
  * }
  * }</pre>
  *
@@ -31,10 +33,8 @@ import java.lang.annotation.Target;
  * com.ultikits.ultitools.context.ConditionalRegistrationEvaluator} for the reporting mechanism
  * and why re-registering on reload was rejected.
  *
- * <p><b>This is not equivalent to an in-code {@code if (config.isEnabled())} block</b>, which
- * re-reads the config value on every call and therefore does follow a reload. A module author
- * migrating off a hand-written {@code if} block onto this annotation is trading that per-call
- * freshness for load-time simplicity -- know that before switching.
+ * <p>For a feature that must change without restarting, check the current config value in the
+ * component instead of using this annotation to control registration.
  *
  * @since 6.2.0
  */

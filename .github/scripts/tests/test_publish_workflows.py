@@ -47,6 +47,7 @@ import unittest
 import xml.etree.ElementTree as element_tree
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 REPO_ROOT = SCRIPTS.parent.parent
@@ -64,7 +65,10 @@ REAL_GIT = shutil.which("git")
 REAL_GPG = shutil.which("gpg")
 REAL_MVN = shutil.which("mvn")
 PLUGIN_COORDS = ("org.sonatype.central", "central-publishing-maven-plugin", "0.9.0")
+CENTRAL_PROFILE = "central-publishing"
+CENTRAL_PROFILE_ARG = "-P" + CENTRAL_PROFILE
 VERSION = "6.3.0"
+CONSUMER_POMS = ("examples/demo-module/pom.xml", "examples/external-plugin/pom.xml")
 PRIOR = "6.2.5"
 TAG = "v" + VERSION
 BASE = "UltiTools-API-" + VERSION
@@ -98,7 +102,9 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_real_flatten_output_of_this_tree_has_the_published_shape(self):
         # A pom.xml change that alters the flattened POM's shape turns this red before any release.
-        self.assertEqual(self.publication_codes(real_flattened_pom_bytes()), [])
+        raw = real_flattened_pom_bytes()
+        self.assertEqual(self.publication_codes(raw), [])
+        self.assertIsNone(parse_local_pom(raw).find("m:build", POM_NS))
 
     def test_synthetic_extra_or_missing_top_level_elements_are_refused(self):
         real = real_flattened_pom_bytes()
@@ -111,8 +117,13 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertIn("pom_publication_section", self.publication_codes(missing))
 
     def test_synthetic_build_other_than_the_publisher_extension_is_refused(self):
-        real = real_flattened_pom_bytes()
-        plugin = re.search(rb"<plugin>.*?</plugin>", real, flags=re.S).group(0)
+        plugin = ("<plugin><groupId>%s</groupId><artifactId>%s</artifactId><version>%s</version>"
+                  "<extensions>true</extensions></plugin>" % PLUGIN_COORDS).encode()
+        build = b"<build><plugins>" + plugin + b"</plugins></build>"
+        real = real_flattened_pom_bytes().replace(b"</project>", build + b"</project>")
+        self.assertEqual(self.publication_codes(real), [])
+        self.assertIn("pom_publication_section",
+                      self.publication_codes(real.replace(b"</project>", build + b"</project>")))
         variants = {
             "extra-plugin": real.replace(plugin, plugin + b"<plugin><groupId>x</groupId><artifactId>y</artifactId>"
                                          b"<version>1</version><extensions>true</extensions></plugin>"),
@@ -128,6 +139,47 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_source_pom_is_not_a_publication_pom(self):
         self.assertIn("pom_publication_section", self.publication_codes(fixture_pom_bytes()))
+
+    def test_source_only_enables_the_publisher_in_a_dedicated_profile(self):
+        root = parse_local_pom(fixture_pom_bytes())
+        profiles = root.findall("m:profiles/m:profile", POM_NS)
+        selected = [item for item in profiles if item.findtext("m:id", namespaces=POM_NS) == CENTRAL_PROFILE]
+        self.assertEqual(len(selected), 1)
+        profile, = selected
+        self.assertIsNone(profile.find("m:activation", POM_NS))
+        plugin, = profile.findall("m:build/m:plugins/m:plugin", POM_NS)
+        self.assertEqual(tuple(plugin.findtext("m:" + field, namespaces=POM_NS)
+                               for field in ("groupId", "artifactId", "version")), PLUGIN_COORDS)
+        self.assertEqual(plugin.findtext("m:extensions", namespaces=POM_NS), "true")
+        self.assertEqual(plugin.findtext("m:configuration/m:publishingServerId", namespaces=POM_NS),
+                         "ultikits-sonatype")
+        self.assertFalse(any(item.findtext("m:artifactId", namespaces=POM_NS) == PLUGIN_COORDS[1]
+                             for item in root.findall("m:build/m:plugins/m:plugin", POM_NS)))
+
+    def test_testkit_publisher_model_accepts_one_pinned_profile_or_legacy_declaration(self):
+        plugin = ("<plugin><groupId>%s</groupId><artifactId>%s</artifactId><version>%s</version>"
+                  "<extensions>true</extensions></plugin>") % PLUGIN_COORDS
+        build = "<build><plugins>" + plugin + "</plugins></build>"
+        profile = "<profiles><profile><id>" + CENTRAL_PROFILE + "</id>" + build + "</profile></profiles>"
+        manifest = {"group_id": "com.ultikits", "artifact_id": KIT, "version": VERSION, "source_head": "unused"}
+        cases = (("legacy", build, True), ("named profile", profile, True),
+                 ("missing", "", False), ("duplicate", build + profile, False),
+                 ("not pinned", profile.replace(PLUGIN_COORDS[2], "${central.version}"), False),
+                 ("unrelated profile", profile.replace(CENTRAL_PROFILE + "</id>", "other</id>"), False))
+        for label, sections, accepted in cases:
+            with self.subTest(case=label):
+                xml = ('<project xmlns="http://maven.apache.org/POM/4.0.0">' + sections + "</project>").encode()
+                problems = self.helper.Problems()
+                with patch.object(self.helper, "checked_source_pom", return_value=xml):
+                    model = self.helper.publication_project_model(None, manifest, problems)
+                if accepted:
+                    self.assertFalse(problems.items)
+                    root = parse_local_pom(model)
+                    self.assertEqual(root.findtext("m:build/m:plugins/m:plugin/m:version", namespaces=POM_NS),
+                                     PLUGIN_COORDS[2])
+                else:
+                    self.assertIsNone(model)
+                    self.assertIn("publisher_not_declared", [code for code, _ in problems.items])
 
     def test_local_release_xml_refuses_dtds_and_entities(self):
         for raw in (b'<!DOCTYPE project><project/>', b'<!ENTITY x "y"><project/>'):
@@ -167,6 +219,45 @@ class ReleaseValidationTests(unittest.TestCase):
                                           config["key"])
         self.assertEqual(checked, 6)
 
+    def test_random_order_retries_provider_resolution_without_running_tests(self):
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        root = element_tree.parse(REPO_ROOT / "pom.xml")
+        plugin = root.find("m:build/m:plugins/m:plugin[m:artifactId='maven-surefire-plugin']", ns)
+        version = plugin.findtext("m:version", namespaces=ns)
+        workflow = WorkflowParser((WORKFLOWS / "random-order-tests.yml").read_text(encoding="utf-8")).parse()
+        steps = workflow["jobs"]["random-order"]["steps"]
+        (prefetch,) = [step["run"] for step in steps if "dependency:go-offline" in step.get("run", "")]
+        for failures, exit_code in ((2, 0), (3, 1)):
+            with self.subTest(failures=failures), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp)
+                (work / "mvn").write_text(textwrap.dedent("""\
+                    #!/bin/sh
+                    printf '%s\\n' "$*" >> "$CALL_LOG"
+                    [ "${*#*dependency:get}" != "$*" ] || exit 0
+                    [ "$(grep -c dependency:get "$CALL_LOG")" -gt "$FAILURES" ]
+                    """), encoding="utf-8")
+                (work / "sleep").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                for name in ("mvn", "sleep"):
+                    (work / name).chmod(0o755)
+                log = work / "calls"
+                env = dict(os.environ, PATH=f"{work}{os.pathsep}{os.environ['PATH']}",
+                           CALL_LOG=str(log), FAILURES=str(failures))
+                result = subprocess.run([BASH, "-eo", "pipefail", "-c", prefetch], cwd=REPO_ROOT, env=env,
+                                        text=True, capture_output=True, timeout=10, check=False)
+                self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
+                calls = log.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(calls, ["-B -ntp -U dependency:go-offline",
+                                         f"-B -ntp -U dependency:get -Dartifact=org.apache.maven.surefire:"
+                                         f"surefire-junit-platform:{version}"] * 3)
+
+    def test_direct_testkit_failsafe_goals_do_not_depend_on_mockito_agent_resolution(self):
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        root = element_tree.parse(REPO_ROOT / "testkit" / "pom.xml")
+        failsafe = root.find("m:build/m:plugins/m:plugin[m:artifactId='maven-failsafe-plugin']", ns)
+        for arg_line in failsafe.findall(".//m:argLine", ns):
+            self.assertNotIn("org.mockito:mockito-core:jar", arg_line.text or "",
+                             "the real Paper job invokes Failsafe directly, skipping initialize")
+
     def test_staging_jobs_pin_maven_before_every_maven_run(self):
         required = {("maven-ci.yml", "release-tooling"), ("publish-packages.yml", "publish-central")}
         exempt = {
@@ -179,6 +270,7 @@ class ReleaseValidationTests(unittest.TestCase):
             ("publish-packages.yml", "publish-github"),  # deploy-file, not Central staging.
             ("snapshot-publish.yml", "snapshot-publish"),  # Indexed deferral, not a staging ZIP.
             ("random-order-tests.yml", "random-order"),  # Unit-test replay, no staging or release probe.
+            ("devdoc-snippets.yml", "compare"),  # Documentation snippet comparison only, no Central staging.
         }
         found = set()
         for path in sorted(WORKFLOWS.glob("*.yml")):
@@ -347,7 +439,7 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertLess(steps.index(step_named(job, "Cache Maven repository")), steps.index(resolve))
         self.assertLess(steps.index(resolve), suites[0])
         self.assertEqual(resolve["if"], pin["if"])
-        self.assertEqual(resolve["run"], "mvn -B -ntp process-resources dependency:resolve-plugins")
+        self.assertEqual(resolve["run"], "mvn -B -ntp -Pcentral-publishing process-resources dependency:resolve-plugins")
         central = load_workflow(PUBLISH_WORKFLOW)["jobs"]["publish-central"]
         self.assertEqual(step_named(central, pin["name"])["run"], pin["run"])
         test_job = workflow["jobs"]["test"]
@@ -396,6 +488,7 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
         self.assertNotRegex(inline, r'\binstall\b')
         build = step_named(self.job, 'Verify published dependencies')
         for token in ('mktemp -d', '$RUNNER_TEMP', '-Dmaven.repo.local=', '-U', 'examples/demo-module/pom.xml',
+                      'examples/external-plugin/pom.xml',
                       '-Dultitools.version=', '-Dultitools.test.failOnSkip=true', 'verify', 'python3 -I',
                       'check_published_artifacts.py'):
             self.assertIn(token, build['run'])
@@ -424,15 +517,27 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
                          'python3 -I .github/scripts/check_published_artifacts.py "$repo" "$VERSION"')
         with tempfile.TemporaryDirectory() as tmp:
             # Observe the arguments and filter file produced by the actual shell, without downloading anything.
-            probe = 'mvn() { printf "%s\\n" "$@"; }; python3() { return 0; };\n'
+            probe = 'mvn() { printf "%s\\n" "---" "$@"; }; python3() { return 0; };\n'
             run = subprocess.run(['bash', '-e', '-c', probe + build], check=True, text=True, capture_output=True,
                                  env=dict(os.environ, RUNNER_TEMP=tmp, VERSION='7.1.0-SNAPSHOT'))
-            args = run.stdout.splitlines()
             prefix = '-Daether.remoteRepositoryFilter.groupId'
-            self.assertEqual([arg for arg in args if arg.startswith(prefix + '=')], [prefix + '=true'])
-            dirs = [arg.split('=', 1)[1] for arg in args if arg.startswith(prefix + '.basedir=')]
-            self.assertEqual(len(dirs), 1)
-            groups = (Path(dirs[0]) / 'groupId-papermc.txt').read_text().splitlines()
+            _, *invocations = run.stdout.split('---\n')
+            self.assertEqual(len(invocations), len(CONSUMER_POMS))
+            repos, configs = set(), set()
+            for pom, invocation in zip(CONSUMER_POMS, invocations):
+                args = invocation.splitlines()
+                self.assertEqual(args[-3:], ['-f', pom, 'verify'])
+                self.assertIn('-Dultitools.version=7.1.0-SNAPSHOT', args)
+                self.assertIn('-Dultitools.test.failOnSkip=true', args)
+                self.assertEqual([arg for arg in args if arg.startswith(prefix + '=')], [prefix + '=true'])
+                repo_arg, = [arg for arg in args if arg.startswith('-Dmaven.repo.local=')]
+                config_arg, = [arg for arg in args if arg.startswith(prefix + '.basedir=')]
+                repos.add(repo_arg.split('=', 1)[1])
+                configs.add(config_arg.split('=', 1)[1])
+            repo, = repos
+            config, = configs
+            self.assertEqual(Path(repo).parent, Path(tmp))
+            groups = (Path(config) / 'groupId-papermc.txt').read_text().splitlines()
             self.assertCountEqual(groups, ['io.papermc.paper', 'com.mojang', 'net.md-5'])
 
     def test_checks_do_not_ignore_failure(self):
@@ -939,7 +1044,7 @@ def fixture_git(checkout, home, *args):
 
 
 SNAPSHOT_DEPLOYS = {
-    "Deploy snapshot to Central": ["-B", "deploy", "-DskipTests"],
+    "Deploy snapshot to Central": ["-B", CENTRAL_PROFILE_ARG, "deploy", "-DskipTests"],
     "Deploy test kit snapshot to Central": ["-B", "-f", "testkit/pom.xml", "deploy", "-DskipTests"],
 }
 
@@ -956,7 +1061,7 @@ class SnapshotFixture(object):
         scripts.mkdir(parents=True)
         for name in ("ci_changed_paths.py", "check-testkit-version.sh"):
             shutil.copy2(SCRIPTS / name, scripts / name)
-        for path in ("testkit/pom.xml", "examples/demo-module/pom.xml", "src/main/resources/ultitools-libraries.txt"):
+        for path in ("testkit/pom.xml", "src/main/resources/ultitools-libraries.txt", *CONSUMER_POMS):
             (workspace / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO_ROOT / path, workspace / path)
         self.git("init", "-q")
@@ -979,23 +1084,8 @@ class SnapshotFixture(object):
             model = parse_local_pom((REPO_ROOT / path).read_bytes())
             model.find("m:version", POM_NS).text = fixture_version
             (self.root / "workspace" / path).write_bytes(element_tree.tostring(model, encoding="utf-8"))
-        demo_path = self.root / "workspace/examples/demo-module/pom.xml"
-        demo = parse_local_pom(demo_path.read_bytes())
-        demo.find("m:properties/m:ultitools.version", POM_NS).text = version
-        repos = demo.find("m:repositories", POM_NS)
-        if repos is not None:
-            for repo in repos.findall("m:repository[m:id='central-snapshots']", POM_NS):
-                repos.remove(repo)
-        if version.endswith("-SNAPSHOT"):
-            if repos is None:
-                repos = element_tree.SubElement(demo, f'{{{POM_NS["m"]}}}repositories')
-            repos.append(element_tree.fromstring(
-                f'<repository xmlns="{POM_NS["m"]}">'
-                '<id>central-snapshots</id><url>https://central.sonatype.com/repository/maven-snapshots/</url>'
-                '<releases><enabled>false</enabled></releases>'
-                '</repository>'
-            ))
-        demo_path.write_bytes(element_tree.tostring(demo, encoding="utf-8"))
+        for path in CONSUMER_POMS:
+            self.align_example(self.root / "workspace" / path, version)
         env = fixture_git_env(self.root / "home")
         env.update({"PATH": "%s:%s" % (self.root / "bin", os.environ.get("PATH", "/usr/bin:/bin")),
                "HOME": str(self.root / "home"), "FAKE_LOG": str(self.log), "FAKE_PROJECT_VERSION": version,
@@ -1005,6 +1095,25 @@ class SnapshotFixture(object):
         if eval_fail:
             env["FAKE_EVAL_FAIL"] = "1"
         return env
+
+    @staticmethod
+    def align_example(path, version):
+        example = parse_local_pom(path.read_bytes())
+        example.find("m:properties/m:ultitools.version", POM_NS).text = version
+        repos = example.find("m:repositories", POM_NS)
+        if repos is not None:
+            for repo in repos.findall("m:repository[m:id='central-snapshots']", POM_NS):
+                repos.remove(repo)
+        if version.endswith("-SNAPSHOT"):
+            if repos is None:
+                repos = element_tree.SubElement(example, f'{{{POM_NS["m"]}}}repositories')
+            repos.append(element_tree.fromstring(
+                f'<repository xmlns="{POM_NS["m"]}">'
+                '<id>central-snapshots</id><url>https://central.sonatype.com/repository/maven-snapshots/</url>'
+                '<releases><enabled>false</enabled></releases>'
+                '</repository>'
+            ))
+        path.write_bytes(element_tree.tostring(example, encoding="utf-8"))
 
     def context(self):
         return {"secrets": {"SONATYPE_USERNAME": "fixture-user", "SONATYPE_PASSWORD": "fixture-password"},
@@ -1112,6 +1221,18 @@ class SnapshotPublishTests(unittest.TestCase):
                 self.assertEqual(result.status, "failure", result.log)
                 self.assertIn("testkit project version", result.log)
                 self.assertEqual(self.fixture.deploy_calls(), [], result.log)
+
+    def test_external_example_version_drift_is_rejected(self):
+        workspace = self.fixture.root / "workspace"
+        env = self.fixture.env("6.3.1-SNAPSHOT")
+        path = workspace / "examples/external-plugin/pom.xml"
+        example = parse_local_pom(path.read_bytes())
+        example.find("m:properties/m:ultitools.version", POM_NS).text = "6.3.2-SNAPSHOT"
+        path.write_bytes(element_tree.tostring(example, encoding="utf-8"))
+        result = subprocess.run([BASH, ".github/scripts/check-testkit-version.sh"], cwd=workspace,
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("examples/external-plugin/pom.xml ultitools.version must match framework", result.stderr)
 
     def test_malformed_or_empty_version_fails_without_deploy(self):
         for version in ("", "6.3", "6.3.0-RC1", "v6.3.0", "06.3.0", " 6.3.0", "6.3.0\n6.3.1",
@@ -1319,7 +1440,7 @@ def real_flattened_pom_bytes():
             env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(Path.home()), "LANG": "C.UTF-8"}
             if os.environ.get("JAVA_HOME"):
                 env["JAVA_HOME"] = os.environ["JAVA_HOME"]
-            proc = run_maven_respecting_gate([REAL_MVN or "mvn", "-o", "-B", "-q",
+            proc = run_maven_respecting_gate([REAL_MVN or "mvn", "-o", "-B", "-q", CENTRAL_PROFILE_ARG,
                                               "-Dmaven.repo.local=%s" % local_repository(),
                                               "org.codehaus.mojo:flatten-maven-plugin:flatten"], env, work)
             flattened = work / ".flattened-pom.xml"
@@ -1586,7 +1707,8 @@ class CentralInputsTests(unittest.TestCase):
         self.assertEqual(project_pom, work / "project-model" / "pom.xml")
         self.assertEqual(project_pom.read_bytes(), (self.fixture.checkout / "pom.xml").read_bytes())
         self.assertNotEqual(project_pom.read_bytes(), (inputs / PAYLOADS["pom"]).read_bytes())
-        self.assertIn(b"central-publishing-maven-plugin", project_pom.read_bytes())
+        profiles = parse_local_pom(project_pom.read_bytes()).findall("m:profiles/m:profile", POM_NS)
+        self.assertIn(CENTRAL_PROFILE, [profile.findtext("m:id", namespaces=POM_NS) for profile in profiles])
         self.assertNotIn(b"<dependencies>", (inputs / PAYLOADS["pom"]).read_bytes())
         self.assertEqual(values["VERSION"], VERSION)
         self.assertEqual([values["STAGING_DIR"], values["DEFERRED_DIR"], values["OUTPUT_DIR"]],
@@ -1817,7 +1939,10 @@ import org.apache.maven.execution.DefaultMavenExecutionResult;
 import org.apache.maven.execution.MavenExecutionRequest;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Model;
+import org.apache.maven.model.Profile;
+import org.apache.maven.model.building.DefaultModelBuildingRequest;
 import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
+import org.apache.maven.model.profile.DefaultProfileInjector;
 import org.apache.maven.plugin.LegacySupport;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.plugin.descriptor.MojoDescriptor;
@@ -1886,6 +2011,11 @@ public class CentralHandoffProbe {
         Model model;
         try (Reader reader = Files.newBufferedReader(pomFile.toPath())) {
             model = new MavenXpp3Reader().read(reader);
+        }
+        for (Profile profile : model.getProfiles()) {
+            if ("central-publishing".equals(profile.getId())) {
+                new DefaultProfileInjector().injectProfile(model, profile, new DefaultModelBuildingRequest(), null);
+            }
         }
         MavenProject project = new MavenProject(model);
         project.setFile(pomFile);
@@ -2336,7 +2466,7 @@ class ActualCentralHandoffTests(unittest.TestCase):
         settings.write_text("<settings/>\n", encoding="ascii")
 
         def maven(properties, helper_jar, pom):
-            argv = [REAL_MVN, "-B", "-o", "-s", str(settings), "-Dmaven.repo.local=%s" % local_repository(),
+            argv = [REAL_MVN, "-B", "-o", CENTRAL_PROFILE_ARG, "-s", str(settings), "-Dmaven.repo.local=%s" % local_repository(),
                     "-f", str(pom), "-Dmaven.ext.class.path=%s" % helper_jar,
                     "-DretainedArtifacts.properties=%s" % properties,
                     "-DstagingDirectory=%s" % values["STAGING_DIR"], "-DdeferredDirectory=%s" % values["DEFERRED_DIR"],
@@ -2901,9 +3031,16 @@ class PublishWorkflowTests(unittest.TestCase):
 
     def assert_no_lifecycle_build(self):
         for entry in self.fixture.entries("mvn"):
+            argv = entry["argv"]
             for goal in FORBIDDEN_GOALS:
-                self.assertNotIn(goal, entry["argv"], "publication ran a lifecycle build: %r" % entry["argv"])
-            self.assertFalse(any(a.startswith("-P") for a in entry["argv"]), entry["argv"])
+                self.assertNotIn(goal, argv, "publication ran a lifecycle build: %r" % argv)
+            expected_profiles = []
+            if "%s:%s:%s:publish" % PLUGIN_COORDS in argv:
+                model = parse_local_pom(Path(argv[argv.index("-f") + 1]).read_bytes())
+                if model.findtext("m:artifactId", namespaces=POM_NS) == "UltiTools-API":
+                    expected_profiles = [CENTRAL_PROFILE_ARG]
+            self.assertEqual([arg for arg in argv if arg.startswith(("-P", "--activate-profiles"))],
+                             expected_profiles, argv)
         self.assertEqual(self.fixture.entries("mvn-forbidden"), [])
         for entry in self.fixture.entries("gh"):
             self.assertEqual(entry["argv"][:2], ["release", "download"], entry["argv"])
@@ -2932,7 +3069,9 @@ class PublishWorkflowTests(unittest.TestCase):
         central = self.fixture.mvn_goal_calls("org.sonatype.central:central-publishing-maven-plugin:0.9.0:publish")
         github = self.fixture.mvn_goal_calls(DEPLOY_FILE_GOAL)
         self.assertEqual(len(central), 2)
+        self.assertEqual([CENTRAL_PROFILE_ARG in call["argv"] for call in central], [True, False])
         self.assertEqual(len(github), 1)
+        self.assertNotIn(CENTRAL_PROFILE_ARG, github[0]["argv"])
         self.assertLess(calls.index(central[-1]), calls.index(github[0]))
         self.assertTrue((self.fixture.state / "central-published").is_dir())
         self.assertTrue((self.fixture.state / "ghp").is_dir())

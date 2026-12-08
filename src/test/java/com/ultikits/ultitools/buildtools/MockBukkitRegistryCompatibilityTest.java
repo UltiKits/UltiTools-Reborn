@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
 import io.papermc.paper.registry.RegistryKey;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -47,6 +48,7 @@ class MockBukkitRegistryCompatibilityTest {
 
     @Test
     void mockBukkitStartsWithThePinnedPaperRegistrySet() {
+        MockBukkitHelper.ensureCleanState();
         ServerMock server = MockBukkit.mock();
         try {
             assertThat(Bukkit.getServer()).isSameAs(server);

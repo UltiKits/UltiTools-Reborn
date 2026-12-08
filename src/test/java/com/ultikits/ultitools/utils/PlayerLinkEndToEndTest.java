@@ -22,12 +22,15 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -46,6 +49,9 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntSupplier;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -79,8 +85,12 @@ class PlayerLinkEndToEndTest {
         ledger = new TestLedger(() -> Frames.count(recording, "player.link.completed.result"));
         timers = new ManualTimers();
         plugin = Mockito.mock(UltiToolsPlugin.class);
+        installChannel(Runnable::run);
+    }
+
+    private void installChannel(Executor handlerExecutor) {
         channel = new PlayerLinkChannel(() -> recording, ledger, () -> false, () -> OFFSET, timers.service(),
-                Runnable::run);
+                handlerExecutor);
         links = new CloudPlayerLinks(channel);
         router = new AgentMessageRouter(capability -> true, capability -> "not available");
         channel.register(router);
@@ -123,6 +133,136 @@ class PlayerLinkEndToEndTest {
         assertThat(creation.url()).isEqualTo("https://panel.ultikits.com/link#ucl_3q2f9XbK");
         assertThat(creation.expiresAt()).isEqualTo(Instant.ofEpochMilli(1761275400000L - OFFSET));
         assertThat(creation.acceptedProofs()).containsExactly(LinkProof.IN_GAME_SESSION);
+    }
+
+    @Test
+    void heldExpiryDoesNotCallReleasedModuleHandler() {
+        var released = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        links.setHandler(plugin, released);
+        var future = createLink();
+        String createId = Frames.last(recording, "player.link.create").get("id").getAsString();
+        var expiry = Frames.fixture("fixtures/agent/player.link.expired/valid/expired.json", createId);
+
+        dispatch(expiry, recording);
+        assertThat(future).isNotDone();
+        assertThat(released.calls()).isEmpty();
+        assertThat(ledger.idsAtPersist).hasSize(1);
+        assertThat(ledger.idsAtPersist.getFirst()).containsExactly(expiry.get("id").getAsString());
+
+        links.removeHandler(plugin);
+        dispatch(Frames.fixture("fixtures/agent/player.link.created/valid/url.json", createId), recording);
+
+        assertThat(future).isCompleted();
+        assertThat(future.join().linkId()).isEqualTo(createId);
+        assertThat(released.calls()).isEmpty();
+    }
+
+    @Test
+    void heldExpiryReachesReplacementExternalHandler() {
+        var released = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        var replacement = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        links.setHandler(plugin, released);
+        var future = createLink();
+        String createId = Frames.last(recording, "player.link.create").get("id").getAsString();
+        var expiry = Frames.fixture("fixtures/agent/player.link.expired/valid/expired.json", createId);
+
+        dispatch(expiry, recording);
+        assertThat(future).isNotDone();
+        assertThat(released.calls()).isEmpty();
+
+        links.removeHandler(plugin);
+        JavaPlugin external = Mockito.mock(JavaPlugin.class);
+        try (var api = Mockito.mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(external)).thenReturn(true);
+            links.setHandler(external, replacement);
+        }
+        dispatch(Frames.fixture("fixtures/agent/player.link.created/valid/url.json", createId), recording);
+
+        assertThat(future).isCompleted();
+        assertThat(future.join().linkId()).isEqualTo(createId);
+        assertThat(replacement.calls()).containsExactly("expired");
+        assertThat(replacement.expiry().get().linkId()).isEqualTo(createId);
+        assertThat(replacement.expiry().get().reason()).isEqualTo(ExpiryReason.EXPIRED);
+        assertThat(released.calls()).isEmpty();
+
+        dispatch(expiry, recording);
+        assertThat(replacement.calls()).containsExactly("expired");
+    }
+
+    @Test
+    void queuedCompletionDoesNotCallRemovedHandler() {
+        var queued = new ArrayDeque<Runnable>();
+        installChannel(queued::addLast);
+        var released = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        links.setHandler(plugin, released);
+        var completion = Frames.fixtureWithId("fixtures/agent/player.link.completed/valid/web-registration.json",
+                COMPLETED_ID, CREATE_ID);
+
+        dispatch(completion, recording);
+        assertThat(queued).hasSize(1);
+        assertThat(Frames.count(recording, "player.link.completed.result")).isZero();
+        links.removeHandler(plugin);
+        queued.removeFirst().run();
+
+        assertThat(released.calls()).isEmpty();
+        var payload = Frames.last(recording, "player.link.completed.result").getAsJsonObject("payload");
+        assertThat(payload.get("code").getAsString()).isEqualTo("auth_plugin_unavailable");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void queuedExpiryWarnsAndDropsWhenHandlerIsRemoved(boolean held) {
+        var queued = new ArrayDeque<Runnable>();
+        installChannel(queued::addLast);
+        var released = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        links.setHandler(plugin, released);
+        var logger = Logger.getLogger(PlayerLinkChannel.class.getName());
+        var logs = Mockito.mock(Handler.class);
+        logger.addHandler(logs);
+        String expiryId;
+        try {
+            expiryId = enqueueExpiry(held, queued);
+            links.removeHandler(plugin);
+            queued.removeFirst().run();
+        } finally {
+            logger.removeHandler(logs);
+        }
+
+        assertThat(released.calls()).isEmpty();
+        Mockito.verify(logs).publish(Mockito.argThat(record -> record.getLevel() == Level.WARNING
+                && record.getMessage().contains(expiryId)
+                && record.getMessage().contains("no player-link handler is registered")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void queuedExpiryReachesHandlerRegisteredAfterArrival(boolean held) {
+        var queued = new ArrayDeque<Runnable>();
+        installChannel(queued::addLast);
+        enqueueExpiry(held, queued);
+
+        var registered = new RecordingHandler(new AtomicReference<>(), GameAccountResult.CREATED);
+        links.setHandler(plugin, registered);
+        queued.removeFirst().run();
+
+        assertThat(registered.calls()).containsExactly("expired");
+        assertThat(registered.expiry().get().reason()).isEqualTo(ExpiryReason.EXPIRED);
+    }
+
+    private String enqueueExpiry(boolean held, ArrayDeque<Runnable> queued) {
+        String linkId = CREATE_ID;
+        if (held) {
+            createLink();
+            linkId = Frames.last(recording, "player.link.create").get("id").getAsString();
+        }
+        var expiry = Frames.fixture("fixtures/agent/player.link.expired/valid/expired.json", linkId);
+        dispatch(expiry, recording);
+        if (held) {
+            assertThat(queued).isEmpty();
+            dispatch(Frames.fixture("fixtures/agent/player.link.created/valid/url.json", linkId), recording);
+        }
+        assertThat(queued).hasSize(1);
+        return expiry.get("id").getAsString();
     }
 
     @Test

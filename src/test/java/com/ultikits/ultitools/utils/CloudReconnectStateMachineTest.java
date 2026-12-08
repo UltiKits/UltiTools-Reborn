@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -54,6 +55,7 @@ import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
  */
 @DisplayName("云连接重连状态机")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // 测试需要反射读写内部状态，与仓库其它测试类一致
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudReconnectStateMachineTest {
 
     @TempDir

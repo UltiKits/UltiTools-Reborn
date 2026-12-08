@@ -16,7 +16,7 @@ import net.kyori.adventure.title.Title;
 /**
  * Sends short-lived notifications to one player: chat, title, action bar and a
  * self-expiring boss bar. Text is rendered in the player's resolved locale.
- * Methods may be called from any thread.
+ * Methods may be called from any thread. No notification is delivered to an offline player.
  *
  * <p>Required arguments reject {@code null} with a {@link NullPointerException}
  * naming the parameter; an optional sound may be {@code null}.
@@ -32,6 +32,11 @@ public interface NotificationService extends BaseService {
 
     /**
      * Sends a chat message and optionally plays a sound to the player.
+     * The sound plays immediately on the player's owning thread, or on the player's next tick
+     * when called from another thread. Sounds are skipped for players who have left. If the
+     * framework is disabling or its scheduler has shut down and cannot deliver a deferred
+     * sound, only the sound is skipped; the chat message is still sent on the calling thread.
+     *
      * @param player recipient
      * @param message deferred text
      * @param sound optional sound
@@ -49,6 +54,11 @@ public interface NotificationService extends BaseService {
 
     /**
      * Shows a title and subtitle with the given times and optionally plays a sound.
+     * The sound plays immediately on the player's owning thread, or on the player's next tick
+     * when called from another thread. Sounds are skipped for players who have left. If the
+     * framework is disabling or its scheduler has shut down and cannot deliver a deferred
+     * sound, only the sound is skipped; the title is still sent on the calling thread.
+     *
      * @param player recipient
      * @param title deferred title
      * @param subtitle deferred subtitle
@@ -69,6 +79,9 @@ public interface NotificationService extends BaseService {
 
     /**
      * Shows a title and subtitle with the default times and an optional sound.
+     * Sound timing and shutdown behavior match the
+     * {@linkplain #sendTitleNotification(Player, Text, Text, Sound, Title.Times) timed overload}.
+     *
      * @param player recipient
      * @param title deferred title
      * @param subtitle deferred subtitle
@@ -89,6 +102,9 @@ public interface NotificationService extends BaseService {
 
     /**
      * Shows a subtitle and an empty title with an optional sound.
+     * Sound timing and shutdown behavior match the
+     * {@linkplain #sendTitleNotification(Player, Text, Text, Sound, Title.Times) timed title overload}.
+     *
      * @param player recipient
      * @param subtitle deferred subtitle
      * @param sound optional sound
@@ -107,7 +123,7 @@ public interface NotificationService extends BaseService {
     /**
      * Shows a boss bar that empties over {@code duration} and then disappears. A player has at most
      * one such bar: a new call replaces its text, colour and overlay and restarts the countdown.
-     * The bar also disappears when the player leaves.
+     * The bar appears on the player's next tick and disappears when the player leaves.
      *
      * @param player recipient
      * @param message deferred text
@@ -116,6 +132,7 @@ public interface NotificationService extends BaseService {
      * @param overlay bar overlay
      * @param sound optional sound
      * @throws IllegalArgumentException if {@code duration} is zero or negative
+     * @throws java.util.concurrent.RejectedExecutionException if the framework scheduler has shut down
      */
     void sendBossBarNotification(Player player, Text message, Duration duration,
             BossBar.Color color, BossBar.Overlay overlay, @Nullable Sound sound);

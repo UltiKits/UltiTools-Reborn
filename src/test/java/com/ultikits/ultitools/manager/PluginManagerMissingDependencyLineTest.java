@@ -49,6 +49,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("#554: a module whose required plugin is missing gets one line naming it")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(FrameworkMessagesExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerMissingDependencyLineTest {
 
     private static final String REQUIRED_PLUGIN = "FakeVault";

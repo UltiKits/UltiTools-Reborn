@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.extension.ExtendWith;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -57,6 +58,7 @@ import org.mockbukkit.mockbukkit.ServerMock;
  */
 @DisplayName("DataStoreManager 测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class DataStoreManagerTest {
     @RegisterExtension
     final FrameworkMessagesExtension frameworkMessages =
@@ -947,6 +949,17 @@ class DataStoreManagerTest {
             var directory = DataScope.DirectoryScan.forModule(root, "com.ultikits.ultitools.man");
             var scope = new DataScope("Requester", new File("."), Set.of(), directory);
             assertThat(scope.refusalFor(OwnedEntity.class)).hasMessageContaining("@UltiToolsModule(additionalEntities");
+        }
+
+        @Test
+        void classDirectoryAdviceUsesTheSourceNameOfNestedEntities() {
+            var root = com.ultikits.ultitools.utils.CodeSourceLocations.directoryOf(OwnedEntity.class);
+            String nestedName = OwnedEntity.class.getCanonicalName().substring(OwnedEntity.class.getPackageName().length() + 1);
+            var module = new DataScope("Requester", new File("."), Set.of(), DataScope.DirectoryScan.forModule(root, "elsewhere"));
+            var external = new DataScope("Requester", new File("."), Set.of(), DataScope.DirectoryScan.forExternal(root, "elsewhere"));
+
+            assertThat(module.refusalFor(OwnedEntity.class)).hasMessageContaining("additionalEntities = {" + nestedName + ".class}");
+            assertThat(external.refusalFor(OwnedEntity.class)).hasMessageContaining("UltiToolsAPI.connect(plugin, " + nestedName + ".class)");
         }
 
         private void assertGenericRefusal(DataScope.DirectoryScan directory, Class<?> entity) {

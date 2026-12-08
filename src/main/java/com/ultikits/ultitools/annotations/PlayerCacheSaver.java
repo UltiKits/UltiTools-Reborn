@@ -3,7 +3,9 @@ package com.ultikits.ultitools.annotations;
 import java.util.UUID;
 
 /**
- * Optional interface for services with @PlayerCache(saveBeforeRemove = true).
+ * Required on beans with a field annotated {@code @PlayerCache(saveBeforeRemove = true)},
+ * including inherited fields. As of 6.5.0, the framework refuses to register a bean that lacks
+ * this interface.
  * Called before the cache entry is removed on player quit.
  *
  * @since 6.2.0

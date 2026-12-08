@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -53,10 +54,9 @@ import java.util.regex.Pattern;
  * socket. A redelivery of that id finds the recorded result and re-sends it without calling the
  * handler again. A handler that does not answer in time sends nothing, so the gateway redelivers.</p>
  *
- * <p>The result of a handler call is sent on the connection that is live when the handler finishes,
- * not on the one the completion arrived on: the module may work for seconds, long enough for the
- * socket to be replaced. If no connection is open at that moment, nothing is sent and the persisted
- * receipt answers the next redelivery.</p>
+ * <p>A new result prefers the live connection when it is sent, even if there is no handler:
+ * the socket can be replaced while a completion is queued or while a handler is working. If no
+ * connection is open, nothing is sent and the persisted receipt answers the next redelivery.</p>
  */
 final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
     private static final Logger LOGGER = Logger.getLogger(PlayerLinkChannel.class.getName());
@@ -371,23 +371,19 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
             LOGGER.fine("UltiCloud: player.link.completed left for redelivery: the server is shutting down.");
             return;
         }
-        final Runnable exit = exitOnce();
+        Runnable exit = exitOnce();
+        submitCompletion(id, () -> invokeHandler(completion, connection, id, exit), exit);
+    }
+
+    private void submitCompletion(String id, Runnable delivery, Runnable exit) {
         boolean handedOff = false;
         try {
-            Owner owner = handler.get();
-            if (owner == null) {
-                answer(connection, id, noHandlerResult(completion));
-                busyCompletions.remove(id);
-                return;
-            }
-            final CloudPlayerLinks.LinkEventHandler target = owner.handler;
-            handlerThread.execute(new Runnable() {
-                @Override
-                public void run() {
-                    invokeHandler(target, completion, connection, id, exit);
-                }
-            });
+            handlerThread.execute(delivery);
             handedOff = true;
+        } catch (RejectedExecutionException stopped) {
+            busyCompletions.remove(id);
+            LOGGER.warning("UltiCloud: the player-link result for completion " + id
+                    + " was not sent because cloud features are stopping; the gateway will redeliver.");
         } finally {
             if (!handedOff) {
                 exit.run();
@@ -408,11 +404,16 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         };
     }
 
-    private void invokeHandler(CloudPlayerLinks.LinkEventHandler target, CloudPlayerLinks.LinkCompletion completion,
-                               CloudChannel connection, final String id, final Runnable exit) {
+    private void invokeHandler(CloudPlayerLinks.LinkCompletion completion, CloudChannel connection,
+                               final String id, final Runnable exit) {
         boolean handedOff = false;
         try {
-            handedOff = callHandler(target, completion, connection, id, exit);
+            Owner owner = handler.get();
+            if (owner == null) {
+                answer(connection, id, noHandlerResult(completion));
+                return;
+            }
+            handedOff = callHandler(owner.handler, completion, connection, id, exit);
         } finally {
             if (!handedOff) {
                 exit.run();
@@ -467,25 +468,13 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
                 // The module may complete its future on any thread, the server thread included. The result is
                 // persisted (an fsync) and sent on the handler thread, never on the completing thread.
                 final JsonObject outcome = resultOf(result);
-                try {
-                    handlerThread.execute(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                CloudChannel live = channel.get();
-                                answer(live != null && live.isOpen() ? live : connection, id, outcome);
-                            } finally {
-                                busyCompletions.remove(id);
-                                exit.run();
-                            }
-                        }
-                    });
-                } catch (java.util.concurrent.RejectedExecutionException stopped) {
-                    busyCompletions.remove(id);
-                    exit.run();
-                    LOGGER.warning("UltiCloud: the player-link result for completion " + id
-                            + " was not sent because cloud features are stopping; the gateway will redeliver.");
-                }
+                submitCompletion(id, () -> {
+                    try {
+                        answer(connection, id, outcome);
+                    } finally {
+                        exit.run();
+                    }
+                }, exit);
             }
         });
         return true;
@@ -511,14 +500,10 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         if (!first) {
             return;
         }
-        Owner owner = handler.get();
-        if (owner == null) {
-            return;
-        }
         final CloudPlayerLinks.LinkExpiry expiry = new CloudPlayerLinks.LinkExpiry(request.replyTo(),
                 player.uuid, player.name, expiryReason(reason));
-        final CloudPlayerLinks.LinkEventHandler target = owner.handler;
-        Runnable delivery = () -> handlerThread.execute(() -> target.onExpired(expiry));
+        String expiryId = request.id();
+        Runnable delivery = () -> deliverExpiry(expiryId, expiry);
         synchronized (ledger) {
             Pending pending = pendingCreates.get(request.replyTo());
             if (pending != null) {
@@ -527,6 +512,22 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
             }
         }
         delivery.run();
+    }
+
+    private void deliverExpiry(String expiryId, CloudPlayerLinks.LinkExpiry expiry) {
+        try {
+            handlerThread.execute(() -> {
+                Owner current = handler.get();
+                if (current == null) {
+                    LOGGER.warning("UltiCloud: link expiry " + expiryId
+                            + " was dropped because no player-link handler is registered.");
+                } else {
+                    current.handler.onExpired(expiry);
+                }
+            });
+        } catch (RejectedExecutionException stopped) {
+            LOGGER.warning("UltiCloud: link expiry " + expiryId + " was dropped because cloud features are stopping.");
+        }
     }
 
     /**
@@ -551,16 +552,21 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
     }
 
     private void answer(CloudChannel connection, String id, JsonObject result) {
-        synchronized (ledger) {
-            ledger.recordReceipt(id, result);
-            try {
-                ledger.persistNow();
-            } catch (IOException ex) {
-                LOGGER.warning("UltiCloud: could not persist the player-link result " + id
-                        + "; a restart may ask the module again.");
+        try {
+            synchronized (ledger) {
+                ledger.recordReceipt(id, result);
+                try {
+                    ledger.persistNow();
+                } catch (IOException ex) {
+                    LOGGER.warning("UltiCloud: could not persist the player-link result " + id
+                            + "; a restart may ask the module again.");
+                }
             }
+            CloudChannel live = channel.get();
+            sendResult(live != null && live.isOpen() ? live : connection, id, result);
+        } finally {
+            busyCompletions.remove(id);
         }
-        sendResult(connection, id, result);
     }
 
     private void sendResult(CloudChannel connection, String id, JsonObject result) {

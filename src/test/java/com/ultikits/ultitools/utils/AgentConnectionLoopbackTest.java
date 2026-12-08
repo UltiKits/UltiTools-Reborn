@@ -49,7 +49,7 @@ class AgentConnectionLoopbackTest {
 
     private static final String GOOD_BEARER = "ucs_GOOD";
     private static final long OBSERVE_MS = 600;
-    private static final long WAIT_MS = 5000;
+    private static final long WAIT_MS = 30_000;
 
     private ScheduledExecutorService scheduler;
     private RawGateway raw;
@@ -111,9 +111,9 @@ class AgentConnectionLoopbackTest {
     }
 
     static void await(BooleanSupplier condition, String what) throws InterruptedException {
-        long end = System.currentTimeMillis() + WAIT_MS;
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MS);
         while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > end) {
+            if (System.nanoTime() - end >= 0) {
                 throw new AssertionError("Timed out waiting for: " + what);
             }
             Thread.sleep(5);

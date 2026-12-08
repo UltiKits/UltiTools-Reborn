@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -38,6 +39,7 @@ import org.mockbukkit.mockbukkit.ServerMock;
 @DisplayName("TaskManager Tests")
 @Tag("isolated")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class TaskManagerTest {
 
     private ServerMock server;

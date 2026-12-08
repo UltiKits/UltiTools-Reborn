@@ -483,13 +483,19 @@ public class DataEntityTest {
         private TaskHandle runOnNewThread(Runnable r) throws InterruptedException, ExecutionException {
             FutureTask<Void> handler = new FutureTask<>(() -> runWithMockedPlugin(r), null);
             Thread worker = Thread.ofPlatform().daemon().name("current-user-handler").start(handler);
-            try {
-                awaitCompletion(handler, HANDLER_WAIT_NANOS, "the command handler to finish");
-            } finally {
+            try (WorkerCleanup cleanup = () -> {
                 handler.cancel(true);
                 assertTrue(worker.join(Duration.ofSeconds(4)), "Timed out waiting for the command handler to terminate");
+            }) {
+                awaitCompletion(handler, HANDLER_WAIT_NANOS, "the command handler to finish");
             }
             return mock(TaskHandle.class);
+        }
+
+        @FunctionalInterface
+        private interface WorkerCleanup extends AutoCloseable {
+            @Override
+            void close() throws InterruptedException;
         }
 
         private void awaitCompletion(Future<?> completion, long remainingNanos, String description)
@@ -651,7 +657,7 @@ public class DataEntityTest {
         void reusedThreadDoesNotLeakBetweenDispatches() throws Exception {
             ExecutorService pooledWorker =
                     Executors.newSingleThreadExecutor(r -> new Thread(r, "gsd-02-08-pooled-worker"));
-            try {
+            try (WorkerCleanup cleanup = () -> stopAndAwait(pooledWorker, "the reused command worker to terminate")) {
                 CurrentUserProbeExecutor executorA = new CurrentUserProbeExecutor();
                 Player playerA = mock(Player.class);
                 UUID uuidA = UUID.randomUUID();
@@ -666,8 +672,6 @@ public class DataEntityTest {
                 assertTrue(executorB.invoked);
                 assertNull(executorB.observedDuringHandler,
                         "the pooled thread must not carry executorA's user into executorB's dispatch");
-            } finally {
-                stopAndAwait(pooledWorker, "the reused command worker to terminate");
             }
         }
 
@@ -702,14 +706,12 @@ public class DataEntityTest {
             stubOffThreadScheduler(inv -> runOnNewThread(inv.getArgument(0)));
             ExecutorService dispatchers = Executors.newFixedThreadPool(2,
                     Thread.ofPlatform().daemon().name("current-user-dispatch-", 0).factory());
-            try {
+            try (WorkerCleanup cleanup = () -> stopAndAwait(dispatchers, "both command dispatchers to terminate")) {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(18);
                 Future<?> dispatchA = dispatchers.submit(() -> dispatchWithThreadLocalMocks(executorA, playerA, new String[]{}));
                 Future<?> dispatchB = dispatchers.submit(() -> dispatchWithThreadLocalMocks(executorB, playerB, new String[]{}));
                 awaitCompletion(dispatchA, deadline - System.nanoTime(), "player A's command dispatch");
                 awaitCompletion(dispatchB, deadline - System.nanoTime(), "player B's command dispatch");
-            } finally {
-                stopAndAwait(dispatchers, "both command dispatchers to terminate");
             }
 
             executorA.assertOverlapCompleted();
