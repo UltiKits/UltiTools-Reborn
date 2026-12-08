@@ -2,9 +2,8 @@ package com.ultikits.ultitools.text.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.text.MessageKey;
@@ -47,18 +46,18 @@ class TextEngineLifecycleTest {
 
     @Test
     void frameworkCatalogueFailureDoesNotRegisterTranslator() throws Exception {
-        var source = source("failed-framework-catalogue", "greeting: Hello\nbad: [invalid]\n").toUri().toURL();
-        Logger logger = mock(Logger.class);
-        IllegalStateException failure = new IllegalStateException("Catalogue diagnostic failed");
-        doThrow(failure).when(logger).warning(anyString());
+        var source = source("failed-framework-catalogue", "greeting: Hello\n").toUri().toURL();
+        Logger logger = Logger.getAnonymousLogger();
+        Path overrides = mock(Path.class);
+        SecurityException failure = new SecurityException("Catalogue directory access denied");
+        when(overrides.getFileSystem()).thenThrow(failure);
         var resolver = new ConfiguredLocaleResolver(() -> "auto", () -> "zh", logger);
         GlobalTranslator global = GlobalTranslator.translator();
         List<Translator> previousSources = new ArrayList<>();
         global.sources().forEach(previousSources::add);
 
         try {
-            assertThatThrownBy(() -> new TextEngine(resolver, logger, source, temporary.resolve("overrides")))
-                    .isSameAs(failure);
+            assertThatThrownBy(() -> new TextEngine(resolver, logger, source, overrides)).isSameAs(failure);
             assertThat(global.sources()).allMatch(previousSources::contains).hasSameSizeAs(previousSources);
         } finally {
             StreamSupport.stream(global.sources().spliterator(), false)

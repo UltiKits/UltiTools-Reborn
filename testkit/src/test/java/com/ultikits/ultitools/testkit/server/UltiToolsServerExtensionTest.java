@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,6 +116,33 @@ class UltiToolsServerExtensionTest {
             restore("ultitools.test.skipServerTests", beforeSkip);
             restore("basedir", beforeBase);
         }
+    }
+
+    @Test
+    void defaultStarterUsesTheAnnotatedExternalProjectKind() throws IOException {
+        Path plugin = ServerFixtures.jar(project.resolve("missing-dependency.jar"),
+                Map.of("paper-plugin.yml", "name: MissingDependency\n"));
+        String beforeSkip = System.setProperty("ultitools.test.skipServerTests", "false");
+        String beforeEula = System.setProperty("ultitools.test.acceptMojangEula", "true");
+        String beforeBase = System.setProperty("basedir", project.toString());
+        String beforeJar = System.setProperty(ServerArtifacts.MODULE_JAR_PROPERTY, plugin.toString());
+        try {
+            var summary = execute(ExternalProject.class);
+            assertThat(summary.getTestsStartedCount()).isZero();
+            assertThat(summary.getFailures()).singleElement().satisfies(failure ->
+                    assertThat(failure.getException()).hasMessageContainingAll(
+                            "ULTI-TEST-SERVER-018", "needs dependencies.server.UltiTools"));
+        } finally {
+            restore(ServerArtifacts.MODULE_JAR_PROPERTY, beforeJar);
+            restore("basedir", beforeBase);
+            restore("ultitools.test.acceptMojangEula", beforeEula);
+            restore("ultitools.test.skipServerTests", beforeSkip);
+        }
+    }
+
+    @UltiToolsServerTest(projectKind = UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN)
+    static class ExternalProject {
+        @Test void mustNotRun() { fail("An invalid external plugin must fail before Paper startup"); }
     }
 
     @Test

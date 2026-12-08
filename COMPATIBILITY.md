@@ -1111,6 +1111,12 @@ and expiries are dropped with a warning and no reply.
 - **Asynchronous command unload.** A timeout watcher can keep its command context after a module unload until the body finishes, the timeout fires, or the scheduler retires it. This can delay reclaiming the module's class loader; it does not keep the module active.
 - **Repeating entity tasks.** On Paper 26.3, a repeating task can still run during a player's death animation because Paper has not yet retired the entity. Check `isDead()` inside tasks that must skip dead players.
 - **External plugin disconnect.** A custom plugin manager firing `PluginDisableEvent` off the server thread can leave the old connection registered, blocking a later `connect` under the same name. Use normal server-thread disable. A call to `disconnect` from the plugin's own in-flight registration is a no-op; call it after `connect` succeeds.
+
+  After disconnect, `Bukkit.getCommandMap().getCommand(name)` may still return a wrapper that cannot
+  execute the disconnected plugin's command. Use `UltiToolsAPI.isConnected(plugin)` to check the
+  connection instead. Paper creates the wrapper on each lookup from the current Brigadier node, and
+  UltiTools registers command nodes only during Paper's command lifecycle event. Reconnecting with the
+  same command signature reuses the retained node.
 - **Primitive returns in exception advice.** A named or global handler returning `null`, or `defaultValue = "null"`, causes `NullPointerException` when a proxy unboxes the result of a primitive-returning method.
 - **Message namespaces and older servers.** For an external plugin without a bundled catalogue, `Messages.text`, `sendPath` and `sendActionBarPath` currently resolve paths under `ultitools`; this namespace is not guaranteed. On 7.0–7.2, calling a new 7.3 helper from a module constructor or field initializer can fail with `NoSuchMethodError` before the module compatibility check. Keep such calls after that check.
 
@@ -3066,8 +3072,9 @@ leave the file unchanged. Add the missing key by hand when a write is refused.
 - Command and `@ExceptionCatch` failures identify the loaded module by the concrete executor or
   bean class's JAR, including proxied beans and modules sharing a package and class loader. Missing,
   ambiguous or unmatched JAR sources remain unattributed (`moduleName: null`); packages and descriptions
-  are never used to guess ownership. Removing or moving a module JAR while the server is running can
-  lose that attribution. Stop the server before changing module JARs.
+  are never used to guess ownership. As of v7.5.0, resolved ownership (including no match) is reused
+  until the loaded module set changes. Removing or moving a JAR by hand while the server is running
+  can leave stale or missing attribution. Stop the server before changing module JARs.
 - A missing or invalid module `identify-string` falls back to a valid, trimmed, lower-case `plugin.yml`
   name. This fallback applies both to error reports and to the module identifier used to declare panel
   responders. A valid `identify-string` still wins; this rule is for modules, not connected external plugins.

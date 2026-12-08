@@ -20,10 +20,13 @@ public @interface ConfigOverride {
     /** @return the bundled YAML path relative to the module, or empty when using {@link #entity()} */
     String file() default "";
 
-    /** @return the annotated entity declaring the key, or the sentinel when using {@link #file()} */
+    /**
+     * @return the entity declaring the key and the staged YAML path, or the sentinel when using {@link #file()};
+     *         a path chosen by manual module registration is not used
+     */
     Class<? extends AbstractConfigEntity> entity() default AbstractConfigEntity.class;
 
-    /** @return the existing setting's dotted path */
+    /** @return the dotted key in bundled YAML or the path of a declared {@code @ConfigEntry} in entity mode */
     String key();
 
     /** @return one YAML flow value, for example {@code true}, {@code 20} or {@code ["a", "b"]} */

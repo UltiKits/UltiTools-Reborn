@@ -12,6 +12,7 @@ import java.net.JarURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.Collections;
 import java.util.List;
@@ -26,7 +27,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
- * Reads a module's own {@code plugin.yml} straight from its class's code source, given only a
+ * Reads a module's own {@code plugin.yml} from its code source or matching resource directory, given only a
  * bare {@code Class<?>} - before any {@code UltiToolsPlugin} instance exists (D-12). This is the
  * third place in the codebase that would otherwise open a JAR to read {@code plugin.yml};
  * extracting it once here is the point.
@@ -50,7 +51,7 @@ public final class PluginYmlReader {
     }
 
     /**
-     * Reads {@code plugin.yml} for the given class's own code source.
+     * Reads {@code plugin.yml} for the given class's own code source or matching module resource directory.
      *
      * @param pluginClass the class whose containing JAR (or classes directory) should be read;
      *                    may be {@code null}
@@ -70,7 +71,10 @@ public final class PluginYmlReader {
             URL location = src.getLocation();
             File locationFile = CodeSourceLocations.toFile(location);
             if (locationFile != null && locationFile.isDirectory()) {
-                return readFromDirectory(locationFile);
+                Path classes = locationFile.toPath();
+                Path descriptor = UltiToolsPlugin.class.isAssignableFrom(pluginClass)
+                        ? DirectoryModuleDescriptor.find(pluginClass, classes) : classes.resolve(PLUGIN_YML_ENTRY);
+                return readDirectoryDescriptor(descriptor);
             }
             String moduleJar = locationFile != null && UltiToolsPlugin.class.isAssignableFrom(pluginClass)
                     ? locationFile.getName() : null;
@@ -145,17 +149,16 @@ public final class PluginYmlReader {
         }
     }
 
-    private static PluginYmlInfo readFromDirectory(File directory) {
-        File ymlFile = new File(directory, PLUGIN_YML_ENTRY);
-        if (!ymlFile.isFile()) {
+    private static PluginYmlInfo readDirectoryDescriptor(Path descriptor) {
+        if (descriptor == null || !Files.isRegularFile(descriptor)) {
             // The common case for test/dev classes directories - silently inert, not a failure.
             return PluginYmlInfo.EMPTY;
         }
-        try (InputStream inputStream = Files.newInputStream(ymlFile.toPath())) {
+        try (InputStream inputStream = Files.newInputStream(descriptor)) {
             return parse(inputStream);
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "[UltiTools-API] Unreadable plugin.yml at "
-                + ymlFile.getAbsolutePath() + ": " + describe(e));
+                + descriptor.toAbsolutePath() + ": " + describe(e));
             return PluginYmlInfo.EMPTY;
         }
     }
