@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,7 +17,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.logging.Handler;
@@ -218,13 +219,8 @@ class LegacyLangFolderNoticeTest {
         Path config = Files.createDirectory(dataFolder.resolve("pluginConfig"));
         Path denied = Files.createDirectory(config.resolve("Denied\u001B"));
         Path visible = Files.createDirectories(config.resolve("Visible/lang")).getParent();
-        DirectoryStream<Path> orderedModules = new DirectoryStream<>() {
-            @Override
-            public Iterator<Path> iterator() { return List.of(denied, visible).iterator(); }
-
-            @Override
-            public void close() { }
-        };
+        DirectoryStream<Path> orderedModules = mock();
+        when(orderedModules.iterator()).thenReturn(List.of(denied, visible).iterator());
         try (var filesystem = mockStatic(Files.class, call -> {
             if ("newDirectoryStream".equals(call.getMethod().getName()) && config.equals(call.getArgument(0))) {
                 return orderedModules;
