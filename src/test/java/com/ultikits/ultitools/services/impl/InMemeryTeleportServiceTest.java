@@ -331,7 +331,7 @@ class InMemeryTeleportServiceTest {
         verify(player, times(2)).playSound(
                 org.mockito.ArgumentMatchers.eq(location), sounds.capture(),
                 org.mockito.ArgumentMatchers.eq(1f), org.mockito.ArgumentMatchers.eq(0f));
-        assertThat(sounds.getAllValues()).extracting(org.bukkit.Sound::key)
+        assertThat(sounds.getAllValues()).extracting(Sound::key)
                 .containsOnly(net.kyori.adventure.key.Key.key("minecraft:entity.enderman.teleport"));
         var titles = org.mockito.ArgumentCaptor.forClass(net.kyori.adventure.title.Title.class);
         verify(player).showTitle(titles.capture());

@@ -259,6 +259,14 @@ class ReleaseValidationTests(unittest.TestCase):
                                          f"-B -ntp -U dependency:get -Dartifact=org.apache.maven.surefire:"
                                          f"surefire-junit-platform:{version}"] * 3)
 
+    def test_direct_testkit_failsafe_goals_do_not_depend_on_mockito_agent_resolution(self):
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        root = element_tree.parse(REPO_ROOT / "testkit" / "pom.xml")
+        failsafe = root.find("m:build/m:plugins/m:plugin[m:artifactId='maven-failsafe-plugin']", ns)
+        for arg_line in failsafe.findall(".//m:argLine", ns):
+            self.assertNotIn("org.mockito:mockito-core:jar", arg_line.text or "",
+                             "the real Paper job invokes Failsafe directly, skipping initialize")
+
     def test_staging_jobs_pin_maven_before_every_maven_run(self):
         required = {("maven-ci.yml", "release-tooling"), ("publish-packages.yml", "publish-central")}
         exempt = {
