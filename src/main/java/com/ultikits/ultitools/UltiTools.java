@@ -1028,12 +1028,18 @@ public class UltiTools extends JavaPlugin {
         private void run(String step, DisableStep action) {
             try {
                 action.run();
-            } catch (IOException | RuntimeException | Error failure) {
-                if (firstFatalFailure == null && failure instanceof VirtualMachineError fatal) {
+            } catch (VirtualMachineError fatal) {
+                if (firstFatalFailure == null) {
                     firstFatalFailure = fatal;
                 }
-                getLogger().log(Level.WARNING, "Failed to " + step + " during shutdown", failure);
+                logFailure(step, fatal);
+            } catch (IOException | RuntimeException | Error failure) {
+                logFailure(step, failure);
             }
+        }
+
+        private void logFailure(String step, Throwable failure) {
+            getLogger().log(Level.WARNING, "Failed to " + step + " during shutdown", failure);
         }
 
         private void rethrowFatalFailure() {

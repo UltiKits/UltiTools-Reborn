@@ -21,7 +21,7 @@ import java.util.logging.Logger;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
@@ -34,7 +34,8 @@ class FrameworkLegacyFolderIsolationTest {
     void startupDoesNotCreateALegacyFolder() throws Exception {
         PluginDescriptionFile description = description();
         Path data = createDataFolder(description);
-        startFramework(data, description, () -> assertThat(data.resolve("lang")).doesNotExist());
+        boolean absent = observeStartup(data, description, () -> Files.notExists(data.resolve("lang")));
+        assertThat(absent).isTrue();
     }
 
     @Test
@@ -47,11 +48,13 @@ class FrameworkLegacyFolderIsolationTest {
         Files.setLastModifiedTime(legacy, FileTime.from(Instant.parse("2020-01-01T00:00:00Z")));
         FileTime originalTime = Files.getLastModifiedTime(legacy);
 
-        startFramework(data, description, () -> {
-            assertThat(legacy).hasBinaryContent(edited);
-            assertThat(Files.getLastModifiedTime(legacy)).isEqualTo(originalTime);
-        });
+        LegacyFile observed = observeStartup(data, description,
+                () -> new LegacyFile(Files.readAllBytes(legacy), Files.getLastModifiedTime(legacy)));
+        assertThat(observed.bytes()).isEqualTo(edited);
+        assertThat(observed.modified()).isEqualTo(originalTime);
     }
+
+    private record LegacyFile(byte[] bytes, FileTime modified) {}
 
     private Path createDataFolder(PluginDescriptionFile description) throws Exception {
         Path data = Files.createDirectories(temporary.resolve("plugins")
@@ -67,7 +70,8 @@ class FrameworkLegacyFolderIsolationTest {
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-    private static void startFramework(Path data, PluginDescriptionFile description, Executable verifyFiles) throws Exception {
+    private static <T> T observeStartup(Path data, PluginDescriptionFile description, ThrowingSupplier<T> observe)
+            throws Exception {
         MockBukkitHelper.ensureCleanState();
         var server = MockBukkit.mock();
         var previousLedger = ModuleContentLedgers.current();
@@ -85,7 +89,7 @@ class FrameworkLegacyFolderIsolationTest {
                     assertThat(core.getDataFolder()).isEqualTo(data.toFile());
                     assertThat(core.getDependenceManagers().getContext().getBean(LocaleResolver.class).fallback())
                             .isEqualTo(Locale.CHINESE);
-                    assertDoesNotThrow(verifyFiles);
+                    return assertDoesNotThrow(observe);
                 } finally {
                     assertDoesNotThrow(MockBukkit::unmock);
                 }
