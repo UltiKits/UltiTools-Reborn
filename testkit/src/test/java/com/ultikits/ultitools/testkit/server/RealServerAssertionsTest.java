@@ -157,7 +157,8 @@ class RealServerAssertionsTest {
         Path run = Files.createDirectory(temp.resolve("run"));
         Files.writeString(run.resolve("fixture-mode.txt"), mode);
         var module = ServerFixtures.artifacts(fixtures);
-        var artifacts = new ServerArtifacts(module.framework(), module.project(), externalName);
+        var artifacts = externalName == null ? module : new ServerArtifacts(module.framework(), module.project(),
+                UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN, externalName, List.of());
         RealServer server = RealServer.start(run, artifacts,
                 ServerFixtures.paperJar(temp.resolve("fake-paper.jar")), TIMEOUT, allowedErrors);
         try {

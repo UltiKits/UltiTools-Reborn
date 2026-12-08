@@ -1,0 +1,21 @@
+# UltiTools external plugin example
+
+This project is an ordinary Paper plugin, not an UltiTools module. Its `plugin.yml` declares
+`depend: [UltiTools]`. The plugin connects in `onEnable()` and disconnects in `onDisable()`.
+Paper and the UltiTools API are provided by the server; the published UltiTools test kit is a test dependency only.
+
+With JDK 25, run from this directory:
+
+```sh
+mvn -B clean verify -Dultitools.test.failOnSkip=true
+```
+
+`ExternalExamplePluginTest` uses `@UltiToolsTest(externalPlugins = …)` to start UltiTools in-process
+and verify that the example plugin enables and connects. No Paper server or Mojang EULA opt-in is needed for this test.
+Maven resolves the framework and test kit by version, without building UltiTools from source.
+The default version matches this checkout. Pass `-Dultitools.version=<version>` to test a different
+published version that supports the same APIs and Paper baseline. If you copy this POM into your own
+project and set a release version as its default, remove the `central-snapshots` repository entry.
+
+To try the resulting `target/external-plugin-1.0.0.jar` on Paper, put it in `plugins/` alongside the
+UltiTools JAR, not in `plugins/UltiTools/plugins/`.

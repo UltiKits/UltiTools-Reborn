@@ -37,6 +37,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
@@ -113,6 +114,7 @@ import com.ultikits.ultitools.manager.PluginDependencyResolver.CircularDependenc
 import com.ultikits.ultitools.manager.PluginDependencyResolver.MissingDependencyException;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
+import com.ultikits.ultitools.utils.ModuleIds;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -214,6 +216,9 @@ public class PluginManager {
      * iterates cannot fail (#507).
      */
     private final List<UltiToolsPlugin> pluginList = new CopyOnWriteArrayList<>();
+
+    /** Weak class keys and string-only values for the current loaded-module set, including misses. */
+    private final Map<Class<?>, ErrorReportOrigin> errorReportOrigins = new WeakHashMap<>();
 
     private final List<Class<? extends UltiToolsPlugin>> pluginClassList = new ArrayList<>();
 
@@ -1051,7 +1056,10 @@ public class PluginManager {
             closeStep(plugin.getPluginName(),
                     () -> detachModule(plugin, isNameInUseByAnotherLoadedCopy(plugin), true, plugin.getPluginName()));
         }
-        pluginList.clear();
+        synchronized (errorReportOrigins) {
+            pluginList.clear();
+            errorReportOrigins.clear();
+        }
         pluginClassList.clear();
         if (taskManager != null) {
             closeStep("framework tasks", taskManager::cancelAllCore);
@@ -2170,24 +2178,63 @@ public class PluginManager {
      * @return the jar file, or null if it cannot be resolved
      */
     private static File resolveOwnJarFile(Class<?> aClass) {
+        return resolveOwnJarFile(aClass, false);
+    }
+
+    private static File resolveOwnJarFile(Class<?> aClass, boolean canonical) {
         try {
             java.security.CodeSource src = aClass.getProtectionDomain().getCodeSource();
-            return resolveJarFile(src == null ? null : src.getLocation());
+            return resolveJarFile(src == null ? null : src.getLocation(), canonical);
         } catch (Exception ignored) {
             return null;
         }
     }
 
     private static @Nullable File resolveJarFile(@Nullable URL location) {
-        if (location == null) {
+        return resolveJarFile(location, false);
+    }
+
+    private static @Nullable File resolveJarFile(@Nullable URL location, boolean canonical) {
+        if (location == null || (canonical && !"file".equalsIgnoreCase(location.getProtocol()))) {
             return null;
         }
         try {
-            File file = new File(location.toURI());
+            File file = canonical ? CodeSourceLocations.toFile(location).getCanonicalFile() : new File(location.toURI());
             return file.isFile() && file.getName().endsWith(".jar") ? file : null;
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    record ErrorReportOrigin(String name, String identifier) {
+        static final ErrorReportOrigin UNATTRIBUTED = new ErrorReportOrigin(null, null);
+    }
+
+    ErrorReportOrigin errorReportOrigin(@Nullable Class<?> sourceClass) {
+        if (sourceClass == null) {
+            return ErrorReportOrigin.UNATTRIBUTED;
+        }
+        synchronized (errorReportOrigins) {
+            return errorReportOrigins.computeIfAbsent(sourceClass, this::resolveErrorReportOrigin);
+        }
+    }
+
+    private ErrorReportOrigin resolveErrorReportOrigin(Class<?> sourceClass) {
+        File source = resolveOwnJarFile(ProxyFactory.unwrap(sourceClass), true);
+        if (source == null) {
+            return ErrorReportOrigin.UNATTRIBUTED;
+        }
+        UltiToolsPlugin match = null;
+        for (UltiToolsPlugin module : getPluginList()) {
+            if (module != null && source.equals(resolveOwnJarFile(ProxyFactory.unwrap(module.getClass()), true))) {
+                if (match != null && match != module) {
+                    return ErrorReportOrigin.UNATTRIBUTED;
+                }
+                match = module;
+            }
+        }
+        return match == null ? ErrorReportOrigin.UNATTRIBUTED
+                : new ErrorReportOrigin(match.getPluginName(), ModuleIds.of(match));
     }
 
     record EntityDiscovery(Set<Class<?>> entities, DataScope.DirectoryScan directory) {}
@@ -2737,11 +2784,18 @@ public class PluginManager {
     }
 
     void listModule(UltiToolsPlugin plugin) {
-        pluginList.add(plugin);
+        synchronized (errorReportOrigins) {
+            pluginList.add(plugin);
+            errorReportOrigins.clear();
+        }
     }
 
     void delistModule(UltiToolsPlugin plugin) {
-        pluginList.removeIf(listed -> listed == plugin);
+        synchronized (errorReportOrigins) {
+            if (pluginList.removeIf(listed -> listed == plugin)) {
+                errorReportOrigins.clear();
+            }
+        }
     }
 
 

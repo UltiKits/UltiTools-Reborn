@@ -9,7 +9,6 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,7 +32,7 @@ public final class TextEngine implements AutoCloseable {
     private final LocaleResolver resolver;
     private final MessageRenderer renderer;
     private final UltiToolsTranslator translator;
-    private final CatalogueLoader loader = new CatalogueLoader();
+    private final CatalogueLoader loader;
     private final Logger logger;
     private List<String> startupDiagnostics = List.of();
 
@@ -50,17 +49,23 @@ public final class TextEngine implements AutoCloseable {
 
     /** Creates an engine over the current locale configuration. */
     public TextEngine(LocaleResolver resolver, Logger logger) {
-        this(resolver, logger, null);
+        this(resolver, logger, new CatalogueLoader());
     }
 
     /** Publishes the framework catalogue, deferring diagnostics until locale initialization. */
     public TextEngine(LocaleResolver resolver, Logger logger, @Nullable URL codeSource, Path overrideDirectory) {
-        this(resolver, logger, new FrameworkCatalogueSource(codeSource, overrideDirectory));
+        this(resolver, logger, new FrameworkCatalogueSource(codeSource, overrideDirectory), new CatalogueLoader());
     }
 
-    private TextEngine(LocaleResolver resolver, Logger logger, @Nullable FrameworkCatalogueSource source) {
+    TextEngine(LocaleResolver resolver, Logger logger, CatalogueLoader loader) {
+        this(resolver, logger, null, loader);
+    }
+
+    private TextEngine(LocaleResolver resolver, Logger logger, @Nullable FrameworkCatalogueSource source,
+            CatalogueLoader loader) {
         this.resolver = Objects.requireNonNull(resolver, "resolver");
         this.logger = Objects.requireNonNull(logger, "logger");
+        this.loader = Objects.requireNonNull(loader, "loader");
         this.renderer = new MessageRenderer(this::catalogue, resolver, logger);
         this.translator = new UltiToolsTranslator(this, renderer);
         if (source != null) {
@@ -190,15 +195,16 @@ public final class TextEngine implements AutoCloseable {
     public synchronized void writeModuleReferences(String namespace, Object owner) {
         Published current = published.get(namespace);
         if (current != null && ownedBy(current, owner) && current.prepared() != null) {
-            writeReferences(current.prepared(), "module '" + current.pluginName() + "'");
+            refreshReferences(current.prepared(), "module '" + current.pluginName() + "'");
         }
     }
 
-    private void writeReferences(Prepared prepared, String ownerDescription) {
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void refreshReferences(Prepared prepared, String ownerDescription) {
         try {
             loader.writeReferences(prepared.loaded(), prepared.overrideDirectory()).forEach(logger::warning);
-        } catch (UncheckedIOException unreadable) {
-            logger.log(Level.WARNING, "Could not refresh message references for " + ownerDescription, unreadable);
+        } catch (RuntimeException failure) {
+            logger.log(Level.WARNING, "Could not refresh message references for " + ownerDescription, failure);
         }
     }
 
@@ -237,7 +243,7 @@ public final class TextEngine implements AutoCloseable {
                 }
                 Prepared prepared = Objects.requireNonNull(current.prepared());
                 prepared.loaded().diagnostics().forEach(logger::warning);
-                TextEngine.this.writeReferences(prepared, "external plugin '" + current.pluginName() + "'");
+                refreshReferences(prepared, "external plugin '" + current.pluginName() + "'");
             }
         }
 

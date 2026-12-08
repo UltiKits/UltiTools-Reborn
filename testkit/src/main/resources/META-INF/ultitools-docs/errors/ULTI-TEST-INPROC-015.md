@@ -4,6 +4,7 @@
 
 The override does not select one setting on a module listed in `@UltiToolsTest`,
 or another override already covers the same setting.
+An unlisted module targeted by a bean replacement has a separate [error 022](ULTI-TEST-INPROC-022.md).
 
 ## How to fix
 

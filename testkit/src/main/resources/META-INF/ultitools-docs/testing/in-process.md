@@ -26,8 +26,10 @@ class MyModuleTest {
 - Each annotated class gets one server and isolated temporary server root. Use a
   supported Jupiter version; let the extension own MockBukkit start and cleanup.
   Framework startup skips automatic update checks, UltiCloud connections, and metrics.
-- The module descriptor and bundled resources belong at the root of the class
-  directory containing its compiled classes (normally Maven’s `target/classes`).
+- Place the descriptor beside the compiled module classes (normally Maven’s
+  `target/classes`) or, as of v7.5.0, put one `plugin.yml` with the matching `main:`
+  in a separate resource directory on the test classpath. Config overrides read
+  from the selected descriptor's directory.
   List class-directory modules in dependency order. If a required module is
   available only as a dependency JAR, use `@UltiToolsServerTest` instead and list
   that JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId` or a JAR path). Do not
@@ -212,6 +214,8 @@ class MyModuleTest {
   the bundled value looks different: `speed: 1` can be overridden with `1.5`
   for a `double`, and an `int` can accept numeric text. `file` checks only the
   YAML kind. For a custom-converted setting, use `file` with its encoded default.
+  Entity mode writes the path declared by `@ConfigEntity`; it cannot follow a
+  path chosen by manual configuration registration.
 - Supply one YAML flow value, such as `true`, `2`, `"\"true\""` (a string in
   Java source), `[one, two]` or `{enabled: true}`. Untouched values stay at
   their defaults. Unknown, ambiguous or overlapping keys fail class setup
@@ -219,8 +223,9 @@ class MyModuleTest {
   [error 016](../errors/ULTI-TEST-INPROC-016.md). If the kit cannot prepare
   the temporary file, see [error 017](../errors/ULTI-TEST-INPROC-017.md).
 - The overrides only create YAML inside the class's fresh mock plugin data
-  folder. They never update bundled resources, an existing config file or a
-  real server. They apply to UltiTools modules, not to a standalone Paper
+  folder. As of v7.5.0, reading a bundled default does not clean up backup or
+  temporary files in its source directory. Overrides never update bundled resources,
+  an existing config file or a real server. They apply to UltiTools modules, not to a standalone Paper
   plugin's own configuration or a module's bootstrap hook.
 
 ## Use real SQLite in tests
@@ -231,7 +236,8 @@ the test class's temporary server root. As on a server, each module gets its
 own SQLite file. Each annotated class starts with empty storage, so two
 classes loading the same module get different files. The extension closes the
 framework after the class finishes and tries to remove the directory; cleanup is
-best effort and files can remain.
+best effort and files can remain. As of v7.5.0, [warning 008](../errors/ULTI-TEST-INPROC-008.md)
+names the root when its removal cannot be confirmed.
 
 For a module loaded from a class directory, the framework discovers `@Table`
 entities in that directory under the module's scan packages and their subpackages.

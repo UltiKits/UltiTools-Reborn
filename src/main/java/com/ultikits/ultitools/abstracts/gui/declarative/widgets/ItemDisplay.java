@@ -66,7 +66,14 @@ public class ItemDisplay extends RenderObjectWidget {
          * @return this builder
          * @since 7.4.0
          */
-        public Builder repeatable() { repeatable = true; return this; }
+        public Builder repeatable() { return repeatable(true); }
+        /**
+         * Controls the same-slot left-click throttle for this icon in the chest backend.
+         * @param repeatable true to bypass the throttle, false to restore the default throttle
+         * @return this builder
+         * @since 7.5.0
+         */
+        public Builder repeatable(boolean repeatable) { this.repeatable = repeatable; return this; }
         /** @param key the reconciliation key @return this builder */
         public Builder key(@Nullable SlotKey key) { this.key = key; return this; }
         /** @param key the reconciliation key @return this builder */

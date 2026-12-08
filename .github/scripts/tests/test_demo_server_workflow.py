@@ -108,7 +108,8 @@ class DemoServerWorkflowTests(unittest.TestCase):
         for job, names in {
             'demo-module': ['Cache third-party Maven artifacts', clear, reject, imports, install, before,
                             'Verify the demo as a standalone Maven project',
-                            'Check the real-server test skipped for lack of EULA consent', after, remove,
+                            'Check the real-server test skipped for lack of EULA consent',
+                            'Verify the external plugin as a standalone Maven project', after, remove,
                             'Show recorded Maven download errors'],
             'demo-server': ['Restore third-party Maven artifacts', 'Cache verified Paper distribution', reject,
                             install, before, 'Run the demo and external plugin server tests',
@@ -128,6 +129,10 @@ class DemoServerWorkflowTests(unittest.TestCase):
                     self.assertEqual(runs[imports], 'java .github/scripts/CheckDemoImports.java --self-test')
                     self.assertIn('find "$RUNNER_TEMP/m2" -type f -name \'*.lastUpdated\' -delete', runs[clear])
                     self.assertEqual(runs[remove], 'rm -rf -- "$RUNNER_TEMP/m2/com/ultikits"')
+                    external = runs['Verify the external plugin as a standalone Maven project']
+                    for token in ('-Dmaven.repo.local="$RUNNER_TEMP/m2"',
+                                  '-f examples/external-plugin/pom.xml verify', '-Dultitools.test.failOnSkip=true'):
+                        self.assertIn(token, external)
                 for run in runs.values():
                     self.assertNotRegex(run.lower(), r'failsafe-reports|latest\.log')
 

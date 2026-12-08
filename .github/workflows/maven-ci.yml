@@ -288,7 +288,7 @@ jobs:
           !${{ runner.temp }}/m2/com
           ${{ runner.temp }}/m2/com/*
           !${{ runner.temp }}/m2/com/ultikits
-        key: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml') }}
+        key: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml', 'examples/external-plugin/pom.xml') }}
         restore-keys: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-
 
     - name: Clear download records from earlier runs
@@ -326,6 +326,11 @@ jobs:
 
     - name: Check the real-server test skipped for lack of EULA consent
       run: python3 -I .github/scripts/check_demo_server.py skipped
+
+    - name: Verify the external plugin as a standalone Maven project
+      run: |
+        mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/external-plugin/pom.xml verify \
+          -Dultitools.test.failOnSkip=true
 
     - name: Check installed JARs after demo verification
       run: bash .github/scripts/check-demo-jars.sh
@@ -383,7 +388,7 @@ jobs:
           !${{ runner.temp }}/m2/com
           ${{ runner.temp }}/m2/com/*
           !${{ runner.temp }}/m2/com/ultikits
-        key: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml') }}
+        key: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', 'examples/demo-module/pom.xml', 'examples/external-plugin/pom.xml') }}
         restore-keys: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-
 
     - name: Cache verified Paper distribution

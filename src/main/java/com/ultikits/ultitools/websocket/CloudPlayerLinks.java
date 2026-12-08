@@ -584,8 +584,8 @@ public final class CloudPlayerLinks {
      * <p>Methods run on a framework worker thread, never on the primary thread. As of 7.4.0, the
      * worker selects the currently registered handler just before invoking it. This applies to both
      * module and external plugin handlers. A handler registered after an event arrives can receive it
-     * if registered before delivery. Removing a handler while the event is still queued prevents the
-     * call, but does not cancel work already started.</p>
+     * if registered before delivery. Delivery begins when the worker selects the handler. Removing
+     * a handler once delivery has begun does not prevent the call or cancel its work.</p>
      *
      * <p>If there is no handler at delivery, a completion gets the no-handler result
      * ({@code auth_plugin_unavailable} when provisioning is requested, {@code not_requested}
