@@ -523,12 +523,18 @@ public class ComponentScanner {
                 if (member.isSynthetic() || !member.isAnnotationPresent(Autowired.class)) {
                     continue;
                 }
-                String name = member instanceof Constructor<?> ? clazz.getSimpleName() : member.getName();
+                boolean isConstructor = member instanceof Constructor<?>;
+                String name = isConstructor ? clazz.getSimpleName() : member.getName();
                 String parameters = Arrays.stream(member.getParameterTypes()).map(Class::getTypeName)
                         .collect(Collectors.joining(", "));
+                String constructorAdvice = isConstructor
+                        ? " For automatic constructor selection, the container uses the no-argument constructor if present,"
+                                + " otherwise the constructor with the most parameters."
+                                + " For constructor injection, remove @Autowired and keep only the intended parameterized constructor."
+                        : "";
                 LOGGER.warning(() -> prefix + clazz.getName() + "#" + name + "(" + parameters
                         + ") ignores @Autowired because only field injection is supported by that annotation. "
-                        + "Move @Autowired to a field, or remove it to use ordinary constructor injection.");
+                        + "Move @Autowired to a field." + constructorAdvice);
             }
         } catch (LinkageError | TypeNotPresentException unavailable) {
             LOGGER.log(Level.FINE, unavailable, () -> "Cannot inspect @Autowired declarations on " + clazz.getName());

@@ -312,13 +312,18 @@ class PluginOwnSourceScanTest {
             context.registerSingleton("dependency", dependency);
             scanAnnotationProbe(context, loader, module, owner);
 
+            String fieldAdvice = "Move @Autowired to a field.";
+            String constructorAdvice = fieldAdvice + " For automatic constructor selection, the container uses the"
+                    + " no-argument constructor if present, otherwise the constructor with the most parameters."
+                    + " For constructor injection, remove @Autowired and keep only the intended parameterized constructor.";
             assertThat(logs.records).filteredOn(record -> record.getLevel() == Level.WARNING)
                     .extracting(LogRecord::getMessage).satisfiesExactlyInAnyOrder(
-                            autowiredWarning(owner, "MethodOnly#configure()"),
-                            autowiredWarning(owner, "ConstructorOnly#ConstructorOnly(java.util.concurrent.atomic.AtomicInteger)"),
-                            autowiredWarning(owner, "Both#Both()"),
-                            autowiredWarning(owner, "Both#configure()"),
-                            autowiredWarning(owner, "FactoryProduct#configure()"));
+                            autowiredWarning(owner, "MethodOnly#configure()", fieldAdvice),
+                            autowiredWarning(owner, "ConstructorOnly#ConstructorOnly(java.util.concurrent.atomic.AtomicInteger)",
+                                    constructorAdvice),
+                            autowiredWarning(owner, "Both#Both()", constructorAdvice),
+                            autowiredWarning(owner, "Both#configure()", fieldAdvice),
+                            autowiredWarning(owner, "FactoryProduct#configure()", fieldAdvice));
 
             Class<?> methodBean = loader.loadClass(methodOnly.name());
             Class<?> constructorBean = loader.loadClass(constructorOnly.name());
@@ -329,9 +334,9 @@ class PluginOwnSourceScanTest {
         }
     }
 
-    private static Consumer<String> autowiredWarning(String owner, String member) {
+    private static Consumer<String> autowiredWarning(String owner, String member, String advice) {
         return message -> assertThat(message).contains(owner, SHARED + "." + member, "@Autowired",
-                "only field injection is supported", "Move @Autowired to a field");
+                "only field injection is supported").endsWith(advice);
     }
 
     private static Source annotationProbeMain(boolean module) {

@@ -85,8 +85,12 @@ class RawCommandArgumentsTest {
         List<LogRecord> records = new ArrayList<>();
         logger.addHandler(new Handler() {
             @Override public void publish(LogRecord record) { records.add(record); }
-            @Override public void flush() {}
-            @Override public void close() {}
+            @Override public void flush() {
+                // Records go directly into the list, so there is nothing to flush.
+            }
+            @Override public void close() {
+                // The in-memory handler owns no resources to release.
+            }
         });
 
         try (var bukkit = mockStatic(Bukkit.class); var ulti = mockStatic(UltiTools.class)) {
