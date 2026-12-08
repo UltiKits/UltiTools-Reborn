@@ -23,10 +23,11 @@ The same framework contribution process applies to both groups. See the
 
 ## Design first for core additions
 
-If your change adds a **new feature or a new public API** to the core
-(`src/main/**` or `pom.xml`), open an issue to discuss the design first.
-Wait for a maintainer to apply `design:accepted` before opening a pull
-request. You do not need to implement the proposal to start the discussion.
+If you are an external contributor adding a **new feature or a new public
+API** to the core (`src/main/**` or `pom.xml`), open an issue to discuss the
+design first. Wait for a maintainer to apply `design:accepted` before
+opening a pull request or writing code. Maintainers do not need to open
+a design issue for their own core changes.
 
 1. Describe the problem and the proposed design in the issue. If the
    proposal adds an extension point, explain what needs to live in the
@@ -37,9 +38,9 @@ request. You do not need to implement the proposal to start the discussion.
 3. Open the pull request against `main` and put the accepted issue number
    in the template's **Accepted issue** section, for example `#1234`.
 
-Core additions without an accepted issue will be closed with a link to this
-guide. This is about agreeing on the design and its long-term maintenance,
-not about who proposed it.
+External contributors’ pull requests for core additions without an accepted
+issue will be closed with a link to this guide. The design discussion lets
+maintainers agree on what they are willing to maintain before implementation.
 
 **Bug fixes and documentation changes are exempt.** You may open a pull
 request directly and enter `N/A — bug fix` or `N/A — docs` in that section.
@@ -57,12 +58,12 @@ repositories maintained by their contributors. The framework does not
 maintain modules in those repositories.
 
 The framework's compatibility commitment covers only its **public API and
-public extension points**, not implementation internals. After release,
-published API is subject to japicmp binary compatibility checks, which
-compare compiled APIs with a released baseline. See
-[COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility and deprecation
-contract. That commitment does not extend to the modules or integrations
-that use those APIs.
+public extension points**, not implementation internals. The public API is
+covered from its first release. Each `mvn verify` runs japicmp to check
+binary compatibility against the configured baseline for the previous release.
+See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility and
+deprecation contract. That commitment does not extend to the modules or
+integrations that use those APIs.
 
 ## Unmaintained community modules
 
@@ -130,18 +131,20 @@ branch of `UltiTools-Dev-Doc` and update `FEATURES.md` and
 普通 `JavaPlugin`、声明 `depend: [UltiTools]` 并调用
 `UltiToolsAPI.connect(this)` 的外部插件开发者。
 
-- **先讨论设计。** 涉及核心（`src/main/**` 或 `pom.xml`）的新功能或
-  新公开 API，先开 issue，等维护者标记 `design:accepted` 后再开 PR。
-  这个标签表示维护者接受设计，并愿意维护合并后的成果。没有已接受
-  issue 的此类 PR 会被关闭并指向本指南；缺陷修复和文档改动可以直接开 PR。
+- **先讨论设计。** 外部贡献者为核心（`src/main/**` 或 `pom.xml`）添加
+  新功能或新公开 API 时，先开 issue，等维护者标记 `design:accepted` 后
+  再写代码、开 PR。这个标签表示维护者接受设计，并愿意维护合并后的成果。
+  外部贡献者没有已接受 issue 的此类 PR 会被关闭并指向本指南。维护者自己的
+  核心改动无须先开设计 issue；缺陷修复和文档改动也可以直接开 PR。
 - **明确维护范围。** 核心由框架维护者维护，只提供最小扩展点；可选功能
   放在独立仓库，由贡献者维护。框架只承诺公开 API 和公开扩展点的兼容性，
-  发布后由 japicmp 做二进制兼容检查，详见 [COMPATIBILITY.md](COMPATIBILITY.md)。
+  公开 API 自首次发布起受约束，每次 `mvn verify` 都用 japicmp 对照上一
+  发布版本检查二进制兼容性，详见 [COMPATIBILITY.md](COMPATIBILITY.md)。
 - **无人维护条款。** UltiKits 组织下的社区维护模块，若在框架连续发布
   两个次版本后仍没有兼容的新版本，或兼容性 issue 超过 90 天没有模块
   维护者回应，即视为无人维护。模块 README 顶部会标注，
   文档站会撤下推荐链接，仓库会归档为只读。框架维护者不接手，已发布到
-  Maven 的版本照旧可用。
+  Maven 的版本照旧可用。该条款对所有社区维护模块一视同仁。
 - **构建与提交。** 用 JDK 25 和 Maven 运行 `mvn -B clean verify`，PR
   目标为 `main`。按文件保留行尾；注释、Javadoc 和 PR 标题、正文英文
   优先，不扩充 CJK 允许列表。外部贡献者可留空维护者清单。

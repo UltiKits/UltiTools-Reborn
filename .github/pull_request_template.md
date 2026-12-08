@@ -1,9 +1,9 @@
 ## Accepted issue
 
 <!--
-For a core change that adds a feature or public API, enter the issue labeled `design:accepted` (for example, `#1234`).
+If you are an external contributor adding a core feature or public API, enter the issue labeled `design:accepted` (for example, `#1234`).
 For a bug fix or documentation change, enter `N/A — bug fix` or `N/A — docs`.
-核心新功能或新公开 API 请填写已获接受的 issue；缺陷修复或文档改动请按上方填写 N/A。
+For a maintainer's own core change, enter `N/A — maintainer change` if there is no accepted design issue.
 -->
 
 See [CONTRIBUTING.md](https://github.com/UltiKits/UltiTools-Reborn/blob/main/CONTRIBUTING.md) for the design-first policy.
@@ -45,7 +45,7 @@ Put real declarations outside this comment and outside code fences or backticks.
 
 ### Maintainer completes before merge
 
-External contributors can leave this group unchecked. 外部贡献者可不勾选本组。
+External contributors can leave this group unchecked.
 
 - [ ] Documentation synced in `UltiTools-Dev-Doc` (branch `alpha`) if documented behaviour changed
 - [ ] `FEATURES.md` and `UAT-CHECKLIST.md` updated for every feature change in this PR, or N/A with the reason
