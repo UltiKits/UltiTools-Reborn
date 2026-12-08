@@ -22,14 +22,13 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 /** Compiles and runs the usage examples from the public documentation. */
 class DocumentedUsageTest {
 
-    private ServerMock server;
     private World world;
     private PlayerMock player;
 
     @BeforeEach
     void setUp() {
         MockBukkitHelper.ensureCleanState();
-        server = MockBukkit.mock();
+        ServerMock server = MockBukkit.mock();
         world = server.addSimpleWorld("usage-world");
         world.getChunkAt(0, 0);
         player = server.addPlayer("Usage");
