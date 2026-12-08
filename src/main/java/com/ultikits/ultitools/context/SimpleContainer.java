@@ -59,6 +59,7 @@ public class SimpleContainer {
     // Level 1: Complete singleton objects (fully initialized)
     private final Map<String, Object> singletonObjects = new ConcurrentHashMap<>();
     private final Map<Object, Long> singletonCreationOrder = new IdentityHashMap<>();
+    private final Map<Object, Object> singletonReplacements = new IdentityHashMap<>();
     private long nextSingletonOrder;
     // Level 2: Early singleton objects (instantiated but not fully initialized - exposed for circular ref)
     private final Map<String, Object> earlySingletonObjects = new ConcurrentHashMap<>();
@@ -214,6 +215,7 @@ public class SimpleContainer {
             if (previous != null && previous != singletonObject
                     && singletonObjects.values().stream().noneMatch(bean -> bean == previous)) {
                 singletonCreationOrder.remove(previous);
+                singletonReplacements.values().removeIf(replacement -> replacement == previous);
             }
             if (!singletonCreationOrder.containsKey(singletonObject)) {
                 singletonCreationOrder.put(singletonObject, nextSingletonOrder++);
@@ -221,9 +223,20 @@ public class SimpleContainer {
         }
     }
 
-    private boolean isPublishedSingleton(Object instance) {
+    private Object findManagedSingleton(Object instance) {
         synchronized (singletonCreationOrder) {
-            return singletonCreationOrder.containsKey(instance);
+            return singletonCreationOrder.containsKey(instance) ? instance : singletonReplacements.get(instance);
+        }
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private void rememberSingletonReplacement(Object original, Object replacement) {
+        if (original != null && original != replacement) {
+            synchronized (singletonCreationOrder) {
+                if (singletonCreationOrder.containsKey(replacement)) {
+                    singletonReplacements.put(original, replacement);
+                }
+            }
         }
     }
 
@@ -236,9 +249,10 @@ public class SimpleContainer {
     /**
      * Registers a singleton instance, fully assembling a new instance before storage.
      * <p>
-     * For an instance already managed by this container, registration binds another name to
-     * that exact instance without changing existing type bindings or its destruction order.
-     * Bean post-processors, field injection, and {@code @PostConstruct} are not repeated.
+     * Concurrent registrations of the same new object assemble it once. Re-registering the
+     * original object or its post-processor replacement binds another name to the managed
+     * instance without changing existing type bindings or its destruction order. Bean
+     * post-processors, field injection, and {@code @PostConstruct} are not repeated.
      * <p>
      * Runs the same {@code postProcessBeforeInitialization -> autowireBean -> @PostConstruct ->
      * postProcessAfterInitialization} sequence {@link #createBean} runs for a container-constructed
@@ -296,11 +310,12 @@ public class SimpleContainer {
      *         {@code instance}'s class carries an AOP annotation it can never honour (D-15),
      *         or if a required {@code @Autowired} dependency cannot be resolved (D-08)
      */
-    public void registerSingleton(String name, Object instance) {
+    public synchronized void registerSingleton(String name, Object instance) {
         boolean standIn = isTestStandIn(instance);
         if (!standIn) {
-            if (isPublishedSingleton(instance)) {
-                addSingletonAlias(name, instance);
+            Object managed = findManagedSingleton(instance);
+            if (managed != null) {
+                addSingletonAlias(name, managed);
                 return;
             }
             refuseIfAopAnnotated(instance);
@@ -328,6 +343,7 @@ public class SimpleContainer {
         }
 
         addSingleton(name, bean);
+        rememberSingletonReplacement(instance, bean);
         typeMappings.put(bean.getClass(), bean);
         // A newly registered singleton may be a new candidate for some already-resolved
         // interface/superclass type -- invalidate so the next getBean(Class) reconsiders it
@@ -934,6 +950,7 @@ public class SimpleContainer {
         synchronized (singletonCreationOrder) {
             singletonObjects.clear();
             singletonCreationOrder.clear();
+            singletonReplacements.clear();
             nextSingletonOrder = 0;
         }
         earlySingletonObjects.clear();
@@ -1237,12 +1254,19 @@ public class SimpleContainer {
             currentlyCreating.add(name);
             LOGGER.fine("Creating bean: " + name);
 
-            Object bean = instantiateBean(definition);
-            if (definition.getFactoryMethod() != null && !isTestStandIn(bean) && isPublishedSingleton(bean)) {
+            Object original = instantiateBean(definition);
+            Object bean = original;
+            Object managed = definition.getFactoryMethod() == null || isTestStandIn(original)
+                    ? null : findManagedSingleton(original);
+            if (managed != null) {
                 if (definition.isSingleton()) {
-                    addSingletonAlias(name, bean);
+                    addSingletonAlias(name, managed);
+                    Class<?> declaredType = definition.getBeanClass();
+                    if (!typeSuppliers.containsKey(declaredType)) {
+                        typeMappings.putIfAbsent(declaredType, managed);
+                    }
                 }
-                return bean;
+                return managed;
             }
 
             // Add to level 3 cache for early reference support (before autowiring)
@@ -1286,6 +1310,7 @@ public class SimpleContainer {
                                     + " was modified after a circular dependency exposed its early reference.").render());
                 }
                 addSingleton(name, bean);
+                rememberSingletonReplacement(original, bean);
                 typeMappings.put(definition.getBeanClass(), bean);
             }
 
