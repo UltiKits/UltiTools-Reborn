@@ -2,6 +2,8 @@ package com.ultikits.ultitools;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
@@ -93,6 +95,36 @@ class UltiToolsDisableStopsUpdateCheckTest {
         ultiTools.onDisable();
 
         org.mockito.Mockito.verify(commandManager).close();
+    }
+
+    @Test
+    void onDisableRethrowsFirstVirtualMachineErrorAfterRemainingStepsAndReset() throws Exception {
+        var logger = mock(Logger.class);
+        var eventBus = mock(EventBus.class);
+        var pluginManager = mock(PluginManager.class);
+        var firstFailure = new OutOfMemoryError("sentinel update failure");
+        var laterFailure = new StackOverflowError("sentinel event bus failure");
+        when(ultiTools.getLogger()).thenReturn(logger);
+        doThrow(firstFailure).when(updateManager).stop();
+        doThrow(laterFailure).when(eventBus).shutdown();
+        setField("eventBus", eventBus);
+        setField("pluginManager", pluginManager);
+        UltiTools previous = UltiTools.getInstance();
+        setField("ultiTools", ultiTools);
+        try {
+            assertSame(firstFailure, assertThrows(VirtualMachineError.class, ultiTools::onDisable));
+
+            InOrder order = inOrder(updateManager, eventBus, pluginManager, commandManager);
+            order.verify(updateManager).stop();
+            order.verify(eventBus).shutdown();
+            order.verify(pluginManager).close();
+            order.verify(commandManager).close();
+            assertNull(UltiTools.getInstance());
+            verify(logger).log(eq(Level.WARNING), contains("update"), same(firstFailure));
+            verify(logger).log(eq(Level.WARNING), contains("event bus"), same(laterFailure));
+        } finally {
+            setField("ultiTools", previous);
+        }
     }
 
     @Test

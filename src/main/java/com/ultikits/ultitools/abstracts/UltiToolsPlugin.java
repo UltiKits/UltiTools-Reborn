@@ -891,7 +891,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     }
 
     /**
-     * Reload this plugin's configuration and language files.
+     * Reload this module's configuration and message catalogue overrides.
      * <p>
      * Also reports (but does not act on) any {@code @ConditionalOnConfig} drift: the condition
      * is evaluated once, at component-scan time during startup, so a reload can only log that a
