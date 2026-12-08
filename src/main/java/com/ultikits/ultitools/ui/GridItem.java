@@ -54,5 +54,7 @@ public final class GridItem {
     @Override public int hashCode() {
         return 31 * (31 * icon.hashCode() + System.identityHashCode(action)) + Boolean.hashCode(repeatable);
     }
-    @Override public String toString() { return "GridItem[icon=" + icon + ", action=" + action + ']'; }
+    @Override public String toString() {
+        return "GridItem[icon=" + icon + ", action=" + action + ", repeatable=" + repeatable + ']';
+    }
 }

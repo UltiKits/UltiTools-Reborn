@@ -26,7 +26,7 @@ import org.jetbrains.annotations.Nullable;
 public final class FrameworkContainerRuntime implements ContainerRuntime {
     private final BooleanSupplier onContainerThread;
     private final Map<UiOwner, OwnerContainers> owners = new LinkedHashMap<>();
-    private final GestureEngine engine;
+    private final ConservingGestureEngine engine;
     private @Nullable Duration unloadWaitOverride;
 
     /**
@@ -69,6 +69,7 @@ public final class FrameworkContainerRuntime implements ContainerRuntime {
         own(container).detach(Objects.requireNonNull(session, "session"));
     }
     @Override public GestureEngine engine() { return engine; }
+    boolean deferEnd(Runnable end) { return engine.deferEnd(end); }
 
     /** Shortens only the test budget, without replacing the service's absolute deadline. */
     void unloadWaitOverride(Duration wait) {

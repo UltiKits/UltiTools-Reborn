@@ -29,6 +29,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -39,6 +40,7 @@ final class ConservingGestureEngine implements GestureEngine {
     private final BooleanSupplier onContainerThread;
     private final Predicate<SlotContainer> owns;
     private final BiConsumer<Player, Text> notifier;
+    private @Nullable List<Runnable> deferredEnds;
 
     ConservingGestureEngine(BooleanSupplier onContainerThread, Predicate<SlotContainer> owns, BiConsumer<Player, Text> notifier) {
         this.onContainerThread = onContainerThread;
@@ -51,7 +53,29 @@ final class ConservingGestureEngine implements GestureEngine {
         Objects.requireNonNull(viewer, "viewer");
         Objects.requireNonNull(side, "side");
         Objects.requireNonNull(gesture, "gesture");
-        Plan plan = new Plan(viewer, side);
+        if (deferredEnds != null) { return false; }
+        List<Runnable> endings = new ArrayList<>();
+        deferredEnds = endings;
+        try {
+            Plan plan = new Plan(viewer, side, gesture instanceof Gesture.Atomic);
+            try {
+                return propose(grid, plan, gesture) && plan.publish(side);
+            } finally {
+                plan.finish();
+            }
+        } finally {
+            deferredEnds = null;
+            endings.forEach(Runnable::run);
+        }
+    }
+
+    boolean deferEnd(Runnable end) {
+        if (deferredEnds == null) { return false; }
+        deferredEnds.add(end);
+        return true;
+    }
+
+    private boolean propose(Grid grid, Plan plan, Gesture gesture) {
         switch (gesture) {
             case Gesture.Pickup pickup -> pickup(grid, plan, pickup);
             case Gesture.Place place -> place(grid, plan, place);
@@ -60,9 +84,11 @@ final class ConservingGestureEngine implements GestureEngine {
             case Gesture.QuickMoveOut move -> quickOut(grid, plan, move);
             case Gesture.QuickMoveIn move -> quickIn(grid, plan, move);
             case Gesture.Spread spread -> spread(grid, plan, spread);
-            case Gesture.Atomic atomic -> { return applyAtomic(grid, side, plan, atomic); }
+            case Gesture.CollectToCursor collect -> { return collect(grid, plan, collect); }
+            case Gesture.OffhandSwap swap -> { return offhand(grid, plan, swap); }
+            case Gesture.CrossDrag drag -> { return crossDrag(grid, plan, drag); }
         }
-        return plan.publish(side);
+        return true;
     }
     private @Nullable SlotBinding editable(Grid grid, GridSlot slot) {
         SlotBinding binding = grid.binding(slot).orElse(null);
@@ -73,7 +99,7 @@ final class ConservingGestureEngine implements GestureEngine {
         return (FrameworkSlotContainer) binding.container();
     }
     private int allowed(Plan plan, SlotBinding binding, TransferKind kind, ItemStack item, int requested) {
-        if (requested <= 0) { return 0; }
+        if (requested <= 0 || !plan.isSameView()) { return 0; }
         TransferDecision decision = container(binding).decide(plan.viewer, kind, binding.index(), item, requested);
         decision.message().filter(plan.sent::add).ifPresent(message -> {
             plan.notifyRefusal(() -> {
@@ -181,27 +207,6 @@ final class ConservingGestureEngine implements GestureEngine {
         for (SlotBinding binding : targets) { put(plan, binding, plan.side.cursor(), each, -1); }
     }
 
-    private boolean applyAtomic(Grid grid, ViewerItems side, Plan plan, Gesture.Atomic gesture) {
-        AtomicUpdates updates = new AtomicUpdates();
-        plan.atomic = updates;
-        boolean accepted = false;
-        try {
-            accepted = switch (gesture) {
-                case Gesture.CollectToCursor collect -> collect(grid, plan, collect);
-                case Gesture.OffhandSwap swap -> offhand(grid, plan, swap);
-                case Gesture.CrossDrag drag -> crossDrag(grid, plan, drag);
-            };
-            return accepted && plan.publish(side);
-        } finally {
-            try {
-                if (!accepted) { updates.originals.forEach((binding, item) -> container(binding).replace(binding.index(), item)); }
-            } finally {
-                plan.finishLedgers(false);
-            }
-            updates.refusals.forEach(Runnable::run);
-        }
-    }
-
     private @Nullable SlotBinding enabled(Grid grid, GridSlot slot, StorageGesture gesture) {
         SlotBinding binding = editable(grid, slot);
         return binding != null && container(binding).storageGestures().contains(gesture) ? binding : null;
@@ -304,20 +309,26 @@ final class ConservingGestureEngine implements GestureEngine {
         return Math.min(Math.max(0, room), StackMath.room(previous, source));
     }
 
-    private static final class AtomicUpdates {
-        final Map<SlotBinding, ItemStack> originals = new LinkedHashMap<>();
-        final List<Runnable> refusals = new ArrayList<>();
-    }
-
     private static final class Plan {
         final Player viewer;
         final ViewerCopy side;
         final Set<Text> sent = new LinkedHashSet<>();
+        private final InventoryView view;
+        private final boolean atomic;
+        private final Map<SlotBinding, ItemStack> originals = new LinkedHashMap<>();
+        private final List<Runnable> refusals = new ArrayList<>();
         private final List<Applied> transfers = new ArrayList<>();
         private final Set<FrameworkSlotContainer> changed = new LinkedHashSet<>();
-        private @Nullable AtomicUpdates atomic;
         private @Nullable ItemStack offhand;
-        Plan(Player viewer, ViewerItems side) { this.viewer = viewer; this.side = new ViewerCopy(side); }
+        private boolean published;
+
+        Plan(Player viewer, ViewerItems side, boolean atomic) {
+            this.viewer = viewer;
+            view = viewer.getOpenInventory();
+            this.side = new ViewerCopy(side);
+            this.atomic = atomic;
+        }
+        boolean isSameView() { return view == viewer.getOpenInventory(); }
         ItemStack item(SlotBinding binding) { return binding.container().get(binding.index()); }
         void remove(SlotBinding binding, ItemStack item, int moved) {
             if (moved <= 0) { return; }
@@ -330,28 +341,36 @@ final class ConservingGestureEngine implements GestureEngine {
             record(binding, TransferKind.PUT_IN, item, moved);
         }
         private void replace(SlotBinding binding, ItemStack next) {
-            if (atomic != null) { atomic.originals.computeIfAbsent(binding, this::item); }
+            originals.computeIfAbsent(binding, this::item);
             container(binding).replace(binding.index(), next);
         }
         void notifyRefusal(Runnable notification) {
-            if (atomic == null) { notification.run(); }
-            else { atomic.refusals.add(notification); }
+            if (atomic) { refusals.add(notification); }
+            else { notification.run(); }
         }
         private void record(SlotBinding binding, TransferKind kind, ItemStack item, int moved) {
             FrameworkSlotContainer target = container(binding);
             changed.add(target);
-            target.record(viewer, kind, item, moved, atomic != null);
+            target.record(viewer, kind, item, moved);
             transfers.add(new Applied(target, new ContainerChange(viewer, kind, binding.index(), item, moved)));
         }
-        void finishLedgers(boolean commit) { changed.forEach(container -> container.finishLedger(commit)); }
+        private void finishLedgers(boolean commit) { changed.forEach(container -> container.finishLedger(commit)); }
         boolean publish(ViewerItems target) {
-            if (transfers.isEmpty() && (atomic == null || !side.modified)) { return false; }
-            if (atomic == null || side.modified) { side.publish(target); }
+            if (!isSameView() || transfers.isEmpty() && (!atomic || !side.modified)) { return false; }
+            if (!atomic || side.modified) { side.publish(target); }
             if (offhand != null) { viewer.getInventory().setItemInOffHand(offhand); }
-            if (atomic != null) { finishLedgers(true); }
+            finishLedgers(true);
+            published = true;
             transfers.forEach(applied -> applied.container().changed(applied.change()));
             changed.forEach(FrameworkSlotContainer::redraw);
             return true;
+        }
+        void finish() {
+            if (!published) {
+                try { originals.forEach((binding, item) -> container(binding).replace(binding.index(), item)); }
+                finally { finishLedgers(false); }
+            }
+            refusals.forEach(Runnable::run);
         }
     }
     private record Applied(FrameworkSlotContainer container, ContainerChange change) { }
