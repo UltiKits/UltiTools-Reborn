@@ -88,6 +88,8 @@ final class HostAssembly {
             host.recordRegistryCleanup(ledger);
             checkpoint.accept(Step.HOST_SERVICES);
             var source = host.codeSource();
+            context.setBeanInstantiationExtensions(
+                    BeanInstantiationExtensions.discover(source, host.sourceType().getClassLoader(), host.name()));
             var scope = host.createDataScope(source);
             checkpoint.accept(Step.DISCOVER_ENTITIES);
             host.manager().reserveEntityOwnership(scope, lifetime.forStep("release entity ownership"));

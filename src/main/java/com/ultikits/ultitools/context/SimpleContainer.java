@@ -13,6 +13,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -105,6 +106,7 @@ public class SimpleContainer {
     // Test-owned objects remain visible to dependency lookup, never to managed lifecycle work.
     private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private List<PluginCodeSource> testModuleScanSources = List.of();
+    private List<BeanInstantiationExtension> beanInstantiationExtensions = List.of();
     private SimpleContainer parent;
     private ClassLoader classLoader;
     private volatile boolean isStarted;
@@ -964,6 +966,7 @@ public class SimpleContainer {
         beanTypes.clear();
         beanDefinitions.clear();
         beanPostProcessors.clear();
+        beanInstantiationExtensions = List.of();
         currentlyCreating.clear();
         supplierTypes.clear();
         // Release the by-type resolution cache too (WR-01): it holds both requested Class<?>
@@ -1126,6 +1129,12 @@ public class SimpleContainer {
         this.classLoader = classLoader;
     }
 
+    /** Installs extensions discovered for this host before scanning and creating its beans. */
+    @ApiStatus.Internal
+    public void setBeanInstantiationExtensions(List<BeanInstantiationExtension> extensions) {
+        beanInstantiationExtensions = List.copyOf(extensions);
+    }
+
     /**
      * Register one JVM fallback for this container. A request during or after close is ignored;
      * {@link #close()} removes the fallback. To reuse the container, explicitly {@link #start()}
@@ -1254,10 +1263,22 @@ public class SimpleContainer {
             currentlyCreating.add(name);
             LOGGER.fine("Creating bean: " + name);
 
-            Object original = instantiateBean(definition);
+            Method factory = definition.getFactoryMethod();
+            boolean possiblyManaged = factory != null;
+            Object original;
+            if (factory != null) {
+                original = factory.invoke(definition.getFactoryBean());
+            } else if (beanInstantiationExtensions.isEmpty()) {
+                original = instantiateBean(definition);
+            } else {
+                original = suppliedInstance(definition.getBeanClass());
+                possiblyManaged = original != null;
+                if (!possiblyManaged) {
+                    original = instantiateFromFilteredConstructors(definition);
+                }
+            }
             Object bean = original;
-            Object managed = definition.getFactoryMethod() == null || isTestStandIn(original)
-                    ? null : findManagedSingleton(original);
+            Object managed = possiblyManaged && !isTestStandIn(original) ? findManagedSingleton(original) : null;
             if (managed != null) {
                 if (definition.isSingleton()) {
                     addSingletonAlias(name, managed);
@@ -1384,19 +1405,7 @@ public class SimpleContainer {
     }
 
     private Object instantiateBean(BeanDefinition definition) throws ReflectiveOperationException {
-        if (definition.getFactoryMethod() != null) {
-            return definition.getFactoryMethod().invoke(definition.getFactoryBean());
-        }
-
-        // AOP: resolve the class to instantiate BEFORE construction. An inheritance-based
-        // proxy is the bean itself, so it must be the object every later step sees --
-        // @Autowired injection, @PostConstruct, and the singleton cache all act on it.
-        // ByteBuddy copies every constructor of the target, so all three paths below work
-        // unchanged on the generated subclass. See issue #190.
-        Class<?> beanClass = definition.getBeanClass();
-        if (aopProxyResolver != null) {
-            beanClass = aopProxyResolver.resolve(beanClass);
-        }
+        Class<?> beanClass = instantiatedType(definition.getBeanClass());
         Object[] constructorArgs = definition.getConstructorArgValues();
         if (constructorArgs != null && constructorArgs.length > 0) {
             Constructor<?> constructor = findMatchingConstructor(beanClass, constructorArgs);
@@ -1410,8 +1419,64 @@ public class SimpleContainer {
             constructor.setAccessible(true);
             return constructor.newInstance();
         } catch (NoSuchMethodException e) {
-            return createBeanWithConstructorInjection(beanClass);
+            return createBeanWithConstructorInjection(beanClass, beanClass.getDeclaredConstructors());
         }
+    }
+
+    private Class<?> instantiatedType(Class<?> declaredType) {
+        // AOP: resolve the class to instantiate BEFORE construction. An inheritance-based
+        // proxy is the bean itself, so it must be the object every later step sees --
+        // @Autowired injection, @PostConstruct, and the singleton cache all act on it.
+        return aopProxyResolver == null ? declaredType : aopProxyResolver.resolve(declaredType);
+    }
+
+    private Object suppliedInstance(Class<?> declaredType) {
+        for (BeanInstantiationExtension extension : beanInstantiationExtensions) {
+            Object supplied = extension.existingInstance(declaredType);
+            if (supplied != null) {
+                if (!declaredType.isInstance(supplied)) {
+                    throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED, extension.getClass().getName()
+                            + " returned an instance of " + supplied.getClass().getName()
+                            + " that is not assignable to bean type " + declaredType.getName());
+                }
+                return supplied;
+            }
+        }
+        return null;
+    }
+
+    private Object instantiateFromFilteredConstructors(BeanDefinition definition) throws ReflectiveOperationException {
+        Class<?> declaredType = definition.getBeanClass();
+        Class<?> beanClass = instantiatedType(declaredType);
+        List<Constructor<?>> candidates = List.of(beanClass.getDeclaredConstructors());
+        for (BeanInstantiationExtension extension : beanInstantiationExtensions) {
+            List<Constructor<?>> retained = extension.constructorCandidates(declaredType, beanClass, candidates);
+            if (retained == null || retained.isEmpty() || retained.stream().anyMatch(Objects::isNull)
+                    || !candidates.containsAll(retained)) {
+                String reason = retained == null || retained.isEmpty() ? "null or empty" : "not a subset of the input";
+                throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED, extension.getClass().getName()
+                        + " returned a constructor list that is " + reason + " for bean type " + declaredType.getName());
+            }
+            candidates = candidates.stream().filter(retained::contains).toList();
+        }
+
+        Object[] constructorArgs = definition.getConstructorArgValues();
+        if (constructorArgs != null && constructorArgs.length > 0) {
+            Constructor<?> constructor = firstMatchingConstructor(candidates.toArray(Constructor<?>[]::new), constructorArgs);
+            if (constructor == null) {
+                throw new ContainerException(ErrorCode.BEAN_CREATION_FAILED,
+                        "No remaining constructor matches the explicit arguments for bean type " + declaredType.getName());
+            }
+            constructor.setAccessible(true);
+            return constructor.newInstance(constructorArgs);
+        }
+        for (Constructor<?> candidate : candidates) {
+            if (candidate.getParameterCount() == 0) {
+                candidate.setAccessible(true);
+                return candidate.newInstance();
+            }
+        }
+        return createBeanWithConstructorInjection(beanClass, candidates.toArray(Constructor<?>[]::new));
     }
 
     private static String beanSubject(String name, BeanDefinition definition) {
@@ -1424,10 +1489,10 @@ public class SimpleContainer {
      * Resolves constructor parameters from the container.
      *
      * @param beanClass the class to instantiate
+     * @param constructors the eligible constructors in their original order
      * @return new bean instance
      */
-    private Object createBeanWithConstructorInjection(Class<?> beanClass) {
-        Constructor<?>[] constructors = beanClass.getDeclaredConstructors();
+    private Object createBeanWithConstructorInjection(Class<?> beanClass, Constructor<?>[] constructors) {
         // Pick the constructor with the most parameters
         Constructor<?> bestConstructor = null;
         for (Constructor<?> c : constructors) {
@@ -1468,8 +1533,19 @@ public class SimpleContainer {
      * @return matching constructor
      */
     private Constructor<?> findMatchingConstructor(Class<?> beanClass, Object[] args) throws NoSuchMethodException {
-        Constructor<?>[] constructors = beanClass.getDeclaredConstructors();
-        
+        Constructor<?> match = firstMatchingConstructor(beanClass.getDeclaredConstructors(), args);
+        if (match != null) {
+            return match;
+        }
+        // Fall back to exact type matching
+        Class<?>[] paramTypes = new Class[args.length];
+        for (int i = 0; i < args.length; i++) {
+            paramTypes[i] = args[i].getClass();
+        }
+        return beanClass.getDeclaredConstructor(paramTypes);
+    }
+
+    private Constructor<?> firstMatchingConstructor(Constructor<?>[] constructors, Object[] args) {
         for (Constructor<?> constructor : constructors) {
             Class<?>[] paramTypes = constructor.getParameterTypes();
             if (paramTypes.length != args.length) {
@@ -1488,13 +1564,7 @@ public class SimpleContainer {
                 return constructor;
             }
         }
-        
-        // Fall back to exact type matching
-        Class<?>[] paramTypes = new Class[args.length];
-        for (int i = 0; i < args.length; i++) {
-            paramTypes[i] = args[i].getClass();
-        }
-        return beanClass.getDeclaredConstructor(paramTypes);
+        return null;
     }
 
     /**
