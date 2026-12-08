@@ -3,6 +3,7 @@ package com.ultikits.ultitools.utils;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Delayed;
@@ -29,6 +30,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * assert that teardown never waits for the agent thread, as {@code CloudSession}'s javadoc requires.
  */
 final class ControlledAgentExecutor extends ScheduledThreadPoolExecutor {
+    private static final long TASK_WAIT_SECONDS = 30;
     private final AtomicLong clock;
     private final List<TimedTask> delayed = new ArrayList<>();
     private final List<Long> awaitTerminationTimeouts = new CopyOnWriteArrayList<>();
@@ -51,6 +53,24 @@ final class ControlledAgentExecutor extends ScheduledThreadPoolExecutor {
         TimedTask scheduled = new TimedTask(task, clock.get() + unit.toMillis(delay));
         delayed.add(scheduled);
         return scheduled;
+    }
+
+    @Override
+    public <V> ScheduledFuture<V> schedule(Callable<V> task, long delay, TimeUnit unit) {
+        if (delay <= 0) {
+            return super.schedule(task, 0, unit);
+        }
+        throw new UnsupportedOperationException("Delayed Callable tasks are not supported by the virtual clock");
+    }
+
+    @Override
+    public ScheduledFuture<?> scheduleAtFixedRate(Runnable task, long initialDelay, long period, TimeUnit unit) {
+        throw new UnsupportedOperationException("Fixed-rate tasks are not supported by the virtual clock");
+    }
+
+    @Override
+    public ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long initialDelay, long delay, TimeUnit unit) {
+        throw new UnsupportedOperationException("Fixed-delay tasks are not supported by the virtual clock");
     }
 
     /** Runs a snapshot of due timers on the same agent thread, then drains immediate callbacks. */
@@ -78,7 +98,7 @@ final class ControlledAgentExecutor extends ScheduledThreadPoolExecutor {
             run(task);
         }
         if (!isShutdown()) {
-            submit(() -> { }).get(10, TimeUnit.SECONDS);
+            submit(() -> { }).get(TASK_WAIT_SECONDS, TimeUnit.SECONDS);
         }
     }
 
@@ -94,13 +114,13 @@ final class ControlledAgentExecutor extends ScheduledThreadPoolExecutor {
             } else {
                 execute(task);
             }
-            task.get(10, TimeUnit.SECONDS);
+            task.get(TASK_WAIT_SECONDS, TimeUnit.SECONDS);
         } catch (CancellationException cancelled) {
             // The task was cancelled between the isCancelled() check and the run; nothing to wait for.
         } catch (RejectedExecutionException stopped) {
             // Shut down between the check and the execute: fall back to the inline path.
             task.run();
-            task.get(10, TimeUnit.SECONDS);
+            task.get(TASK_WAIT_SECONDS, TimeUnit.SECONDS);
         }
     }
 

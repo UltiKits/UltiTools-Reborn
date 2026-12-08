@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -44,6 +45,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * never printing the value. Before the fix the reasons were "a key this write owns shares line N with a key it does not
  * own" ({@code {}}) and "the write would change keys it does not own" ({@code ~}, {@code null}).
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class EmptySectionRefusalWordingTest {
 
     @TempDir

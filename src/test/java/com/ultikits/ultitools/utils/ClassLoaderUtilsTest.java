@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
@@ -31,6 +32,7 @@ import org.mockbukkit.mockbukkit.ServerMock;
  */
 @DisplayName("ClassLoaderUtils 测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ClassLoaderUtilsTest {
 
     @Test

@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
@@ -47,6 +48,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("ConditionalRegistrationEvaluator drift report (#392, D-01)")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflective field set mirrors the proven idiom
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConditionalRegistrationEvaluatorDriftTest {
 
     @TempDir

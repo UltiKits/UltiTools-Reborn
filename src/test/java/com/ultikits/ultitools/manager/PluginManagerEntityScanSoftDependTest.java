@@ -35,6 +35,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
 import org.mockito.Mockito;
@@ -60,6 +61,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("PluginManager 实体扫描 softdepend 缺失日志级别测试（UltiEconomy#20 / #550）")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerEntityScanSoftDependTest {
 
     @TempDir

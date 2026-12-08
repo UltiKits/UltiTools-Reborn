@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockito.ArgumentCaptor;
@@ -53,6 +54,7 @@ import net.milkbowl.vault.economy.Economy;
  */
 @DisplayName("EconomyUtils honest reporting (D-08, #451)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class EconomyUtilsReportingTest {
 
     private ServerMock server;

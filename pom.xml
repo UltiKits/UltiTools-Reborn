@@ -39,6 +39,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Default excluded test groups - override with -DexcludedGroups= to run isolated tests -->
         <excludedGroups>isolated</excludedGroups>
+        <argLine></argLine>
         <!-- Default API URL for production; override with -Dultitools.api.url=http://localhost:8787 for dev -->
         <ultitools.api.url>https://api.ultikits.com</ultitools.api.url>
         <!--
@@ -163,6 +164,12 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <version>3.11.0</version>
                 <executions>
+                    <execution>
+                        <id>test-agent-paths</id>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
                     <!-- Validate migration names against released JARs, before japicmp runs. -->
                     <execution>
                         <id>migration-release-fixture</id>
@@ -264,6 +271,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
                 <configuration>
+                    <argLine>@{argLine} "-javaagent:${org.mockito:mockito-core:jar}"</argLine>
                     <!-- Exclude tests tagged as 'isolated' - they must run separately -->
                     <!-- To run isolated tests: mvn test -Dtest=JsonStoreTest -DskipExcludedGroups=true -->
                     <excludedGroups>${excludedGroups}</excludedGroups>

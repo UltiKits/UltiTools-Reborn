@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -37,6 +38,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  */
 @DisplayName("Unloading a module releases its player-link handler")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerPlayerLinkReleaseTest {
 
     private static final CloudPlayerLinks.LinkEventHandler HANDLER =

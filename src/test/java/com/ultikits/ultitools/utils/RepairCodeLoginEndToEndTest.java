@@ -33,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -55,6 +56,7 @@ import com.ultikits.ultitools.stub.UltiCloudStub;
 @DisplayName("Re-pair code login: 4401, /ulticloud login <code>, same server record")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the test re-publishes the UltiTools singleton
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class RepairCodeLoginEndToEndTest {
 
     private static final String SERVER_ID = InboundWiringTest.SERVER_ID;

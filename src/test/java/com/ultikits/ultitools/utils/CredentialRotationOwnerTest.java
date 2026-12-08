@@ -24,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -42,6 +43,7 @@ import com.ultikits.ultitools.stub.UltiCloudStub;
 @DisplayName("Credential rotation: one owner for the next connection and the logout")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the test re-publishes the UltiTools singleton
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CredentialRotationOwnerTest {
 
     private static final String SERVER_ID = InboundWiringTest.SERVER_ID;

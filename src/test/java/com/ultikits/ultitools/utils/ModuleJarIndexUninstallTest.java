@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -38,6 +39,7 @@ import com.ultikits.ultitools.manager.PluginManager;
  */
 @DisplayName("/upm uninstall deletes every JAR that declares the module's main class (#516)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ModuleJarIndexUninstallTest {
 
     private static final String MAIN = IndexFixtureModule.class.getName();

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.extension.ExtendWith;
 import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
 import java.lang.reflect.Field;
 import java.util.Map;
@@ -69,6 +70,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
  */
 @DisplayName("InMemeryTeleportService 测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class InMemeryTeleportServiceTest {
     @RegisterExtension
     final FrameworkMessagesExtension frameworkMessages =
@@ -329,7 +331,8 @@ class InMemeryTeleportServiceTest {
         verify(player, times(2)).playSound(
                 org.mockito.ArgumentMatchers.eq(location), sounds.capture(),
                 org.mockito.ArgumentMatchers.eq(1f), org.mockito.ArgumentMatchers.eq(0f));
-        assertThat(sounds.getAllValues()).containsOnly(org.bukkit.Sound.ENTITY_ENDERMAN_TELEPORT);
+        assertThat(sounds.getAllValues()).extracting(org.bukkit.Sound::key)
+                .containsOnly(net.kyori.adventure.key.Key.key("minecraft:entity.enderman.teleport"));
         var titles = org.mockito.ArgumentCaptor.forClass(net.kyori.adventure.title.Title.class);
         verify(player).showTitle(titles.capture());
         assertThat(com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport.plain(titles.getValue().title()))

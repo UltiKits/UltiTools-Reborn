@@ -22,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
@@ -36,6 +37,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * the same reload and returns the report.
  */
 @DisplayName("A module can report a partial reload, and the framework says so (#529)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginPartialReloadTest {
 
     private final List<LogRecord> capturedLogs = new ArrayList<>();

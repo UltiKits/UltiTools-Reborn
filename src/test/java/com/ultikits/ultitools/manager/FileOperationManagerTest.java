@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.AccessDecision;
@@ -40,6 +41,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 @DisplayName("FileOperationManager 测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Test requires reflection for mocking internal state
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class FileOperationManagerTest {
 
     @TempDir

@@ -19,9 +19,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 /** Releasing an unloaded module must not pin or write it; shutdown saves before that release. */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigRegistryReleaseTest {
     @TempDir Path directory;
     private ConfigManager configs;

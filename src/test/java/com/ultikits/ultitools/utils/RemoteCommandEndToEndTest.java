@@ -63,6 +63,7 @@ import static org.mockito.Mockito.when;
 
 @Timeout(30)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class RemoteCommandEndToEndTest {
     private ServerMock server;
     private FrameworkSchedulerTestSession frameworkScheduler;

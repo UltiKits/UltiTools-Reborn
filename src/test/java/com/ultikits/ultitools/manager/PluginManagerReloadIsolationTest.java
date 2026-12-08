@@ -35,6 +35,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("PluginManager.reload() isolates a failing module and names it in the summary (#509)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(FrameworkMessagesExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerReloadIsolationTest {
 
     private PluginManager pluginManager;

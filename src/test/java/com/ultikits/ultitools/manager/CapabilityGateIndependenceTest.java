@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.Capability;
@@ -41,6 +42,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("能力开关与云拆线的对称性")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // tearDown clears the UltiTools singleton
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CapabilityGateIndependenceTest {
 
     private Logger mockLogger;

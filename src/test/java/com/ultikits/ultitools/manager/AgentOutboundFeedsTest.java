@@ -16,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonElement;
@@ -32,6 +33,7 @@ import com.ultikits.ultitools.websocket.CloudLimits;
  */
 @DisplayName("AgentOutboundFeeds: the v2 main-thread sampler")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the test clears the UltiTools singleton
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class AgentOutboundFeedsTest {
 
     @BeforeEach

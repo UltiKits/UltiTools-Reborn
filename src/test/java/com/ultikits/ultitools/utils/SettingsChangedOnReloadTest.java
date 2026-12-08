@@ -33,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -55,6 +56,7 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
 @DisplayName("settings.changed on /ul reload")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the test re-publishes the UltiTools singleton and its fields
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class SettingsChangedOnReloadTest {
 
     static final String SERVER_ID = "01JTESTSERVER0000000000000";

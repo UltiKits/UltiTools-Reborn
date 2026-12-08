@@ -41,6 +41,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CommandCompilationIsolationTest {
     @BeforeEach void setUp() {
         MockBukkitHelper.ensureCleanState();

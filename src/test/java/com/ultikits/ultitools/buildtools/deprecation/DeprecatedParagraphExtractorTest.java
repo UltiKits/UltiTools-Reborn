@@ -115,6 +115,7 @@ class DeprecatedParagraphExtractorTest {
     class CorpusGuardTests {
 
         private final Pattern cjkRange = Pattern.compile("[\\u4e00-\\u9fff]");
+        private final Pattern deprecatedTag = Pattern.compile("\\s*\\*\\s+@deprecated(?:\\s.*)?");
 
         @Test
         @DisplayName("Test 9: no extracted replacement from src/main/java contains a CJK character")
@@ -134,7 +135,12 @@ class DeprecatedParagraphExtractorTest {
             int paragraphsScanned = 0;
             List<String> leaks = new ArrayList<>();
             for (Path file : javaFiles) {
+                long expected;
+                try (var lines = Files.lines(file)) {
+                    expected = lines.filter(deprecatedTag.asMatchPredicate()).count();
+                }
                 List<String> paragraphs = DeprecatedParagraphExtractor.scanDeprecatedParagraphs(file);
+                assertThat(paragraphs).as("one paragraph per @deprecated tag in %s", file).hasSize((int) expected);
                 for (String paragraph : paragraphs) {
                     paragraphsScanned++;
                     String extracted = DeprecatedParagraphExtractor.extractReplacementText(paragraph);
@@ -144,11 +150,6 @@ class DeprecatedParagraphExtractorTest {
                 }
             }
 
-            // Control assertion: a zero-paragraph scan would pass the CJK assertion vacuously.
-            // Removing the eight data-store members in 6.5.0 leaves seven paragraphs. The corpus
-            // shrinks legitimately as APIs are removed; its size is not a compatibility contract.
-            // The focused fixtures above test extraction itself, so require a nonempty production
-            // scan rather than another numeric floor that each removal would need to lower.
             assertThat(paragraphsScanned)
                     .as("expected a nonempty @deprecated corpus in src/main/java")
                     .isPositive();

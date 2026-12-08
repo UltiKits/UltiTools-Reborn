@@ -29,6 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -50,6 +51,7 @@ import com.ultikits.ultitools.contract.ContractSchemas;
  */
 @DisplayName("Wave A REST bodies against the vendored agent-rest contract")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class AgentRestConformanceTest {
 
     private static final String AUTHORIZE_REQUEST_SCHEMA = "schemas/agent-rest/deviceAuthorize.request.schema.json";

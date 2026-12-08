@@ -51,6 +51,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 @DisplayName("#677 a blocking panel responder does not hold the connection thread")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PanelResponderIsolationTracerTest {
 
     private static final String TYPE_A = "modulea.slow";

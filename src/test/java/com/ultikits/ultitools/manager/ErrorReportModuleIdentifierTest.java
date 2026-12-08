@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -32,6 +33,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * free text the server cannot match.
  */
 @DisplayName("error.report.moduleName is the catalogue identifier (22-26 fix, item 8)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ErrorReportModuleIdentifierTest {
 
     private ErrorReportCollector collector;

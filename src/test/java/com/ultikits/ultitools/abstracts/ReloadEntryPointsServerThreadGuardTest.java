@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -40,6 +41,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * reload and the hook's report comes back.
  */
 @DisplayName("Both reload entry points keep the server-thread guard and the reload report")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ReloadEntryPointsServerThreadGuardTest {
 
     private final List<LogRecord> pluginClassLogs = new ArrayList<>();

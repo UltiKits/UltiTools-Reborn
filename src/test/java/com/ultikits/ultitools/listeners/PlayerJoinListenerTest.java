@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import java.util.concurrent.TimeUnit;
 import org.mockito.MockedStatic;
 
@@ -31,6 +32,7 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
  */
 @DisplayName("PlayerJoinListener 测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class PlayerJoinListenerTest {
 
     private ServerMock server;

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.testfixtures.configbinding531external.ConnectorPluginFixtureBoundCooldown;
@@ -33,6 +34,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("registerExternal refuses a cooldown binding to a missing configuration")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflective reset of UltiTools.ultiTools between tests
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ExternalPluginConfigBindingRefusalTest {
 
     @BeforeEach

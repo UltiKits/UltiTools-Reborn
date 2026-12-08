@@ -57,6 +57,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("ulticloud login over RCON answers inside the dispatch (#740)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudLoginRconDispatchTest {
 
     private static final String CONSOLE_NOTICE = "Requesting a device code from UltiCloud. The code and the link will be printed in the server console.";

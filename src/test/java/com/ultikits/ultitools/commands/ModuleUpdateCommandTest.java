@@ -48,6 +48,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("/upm update and uninstall replies for the update transaction (#505)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ModuleUpdateCommandTest {
 
     private MockedStatic<PluginInstallUtils> utils;

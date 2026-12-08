@@ -34,6 +34,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -55,6 +56,7 @@ import com.ultikits.ultitools.manager.PluginManager;
  */
 @DisplayName("An uninstall cancels the module's update by the identity it resolved, on every outcome (round 10)")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UninstallCancelsByIdentityTest {
 
     @TempDir

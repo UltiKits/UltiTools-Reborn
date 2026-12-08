@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -78,6 +79,7 @@ import net.bytebuddy.jar.asm.Type;
  * </ul>
  */
 @DisplayName("No framework path can reach a protocol v1 client")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class NoV1RuntimePathTest {
 
     private static final String CLIENT = "com/ultikits/ultitools/websocket/UltiPanelWebSocketClient";
