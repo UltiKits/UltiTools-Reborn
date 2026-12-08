@@ -337,8 +337,8 @@ class TaskManagerConfigBindingTest {
             taskManager.registerScheduledMethods(module, new LiteralBean());
 
             assertEquals(Collections.singletonList(
-                            "[UltiTools-API] Registered @Scheduled task: LiteralBean.tick (delay=7, period=20, async=false)"
-                                    + " for owner 'TimingModule'"),
+                            "[UltiTools-API] Registered @Scheduled task: LiteralBean.tick (owner: TimingModule) "
+                                    + "(delay=7, period=20, async=false)"),
                     messagesAt(Level.INFO));
         }
 

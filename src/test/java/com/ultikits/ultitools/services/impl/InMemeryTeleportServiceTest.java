@@ -29,6 +29,9 @@ import java.util.logging.Logger;
 
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.event.Listener;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -290,7 +293,16 @@ class InMemeryTeleportServiceTest {
         var current = original.clone().add(20, 0, 20);
         var refusedTarget = current.clone().add(40, 0, 40);
         teleportService.teleport(player, current);
-        doReturn(false).when(player).teleport(refusedTarget);
+        var refusedEvent = new AtomicReference<PlayerTeleportEvent>();
+        server.getPluginManager().registerEvent(PlayerTeleportEvent.class, new Listener() { }, EventPriority.NORMAL,
+                (listener, event) -> {
+                    var teleport = (PlayerTeleportEvent) event;
+                    if (teleport.getPlayer().getUniqueId().equals(player.getUniqueId())
+                            && refusedTarget.equals(teleport.getTo())) {
+                        refusedEvent.set(teleport);
+                        teleport.setCancelled(true);
+                    }
+                }, MockBukkit.createMockPlugin("TeleportRefusalFixture"));
         clearInvocations(player);
 
         if (delayed) {
@@ -303,7 +315,8 @@ class InMemeryTeleportServiceTest {
             teleportService.teleport(player, refusedTarget);
         }
 
-        verify(player).teleport(refusedTarget);
+        assertThat(refusedEvent.get()).isNotNull();
+        assertThat(refusedEvent.get().isCancelled()).isTrue();
         assertThat(player.getLocation()).isEqualTo(current);
         assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(original);
         verify(player, never()).playSound(any(Location.class), any(Sound.class), anyFloat(), anyFloat());

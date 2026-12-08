@@ -1385,8 +1385,8 @@ public abstract class AbstractConfigEntity {
     /**
      * The module's bundled plain texts, explicitly registered previous comments, the current effective rendering,
      * and the bare token, each in the byte form {@link ConfigDocument#setFrameworkComment} writes.
-     * Overrides count only when they supply the current rendering for this key; legacy custom language files do not
-     * declare ownership. The framework never writes empty comments, so it cannot claim an operator's bare {@code #}.
+     * Overrides count only when they supply the current rendering for this key. The framework never writes empty
+     * comments, so it cannot claim an operator's bare {@code #}.
      */
     private List<List<String>> frameworkRenderings(Field field) {
         String token = field.getAnnotation(ConfigEntry.class).comment().trim();

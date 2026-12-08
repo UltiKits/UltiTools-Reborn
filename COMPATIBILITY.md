@@ -1228,11 +1228,13 @@ and expiries are dropped with a warning and no reply.
 
 - Each container calls `@PreDestroy` in reverse singleton creation order, once per managed instance even when it has aliases.
 - Framework shutdown logs a failed teardown step and continues with the remaining steps in their existing order.
+- As of v7.5.0, if a `VirtualMachineError` escapes a framework teardown step, UltiTools rethrows the first such error to Paper after attempting the remaining steps in order. Paper logs it at `SEVERE` and continues its own cleanup. Other teardown failures still only log.
 - Command scheduler submission failures, including an `Error`, release the sender's usage lock before propagating.
 - Instant and delayed teleports record the player's previous position and give success feedback only when Paper reports success. A refused teleport shows a generic failure title and leaves the last successful teleport record unchanged. `TeleportService` signatures are unchanged.
 
 - 每个容器按单例创建的逆序调用 `@PreDestroy`。即使同一个托管实例有多个别名，也只销毁一次。
 - 框架停服时记录失败的清理步骤，并按原有顺序继续执行剩余步骤。
+- 自 v7.5.0 起，如果某个框架清理步骤抛出未被该步骤处理的 `VirtualMachineError`，UltiTools 按顺序尝试剩余步骤后，将第一个此类错误抛给 Paper。Paper 以 `SEVERE` 记录错误并继续自己的清理。其他清理失败仍只记录。
 - 命令提交给调度器时抛出异常或 `Error`，框架先释放该发送者的使用锁，再向上传播失败。
 - 即时传送和延迟传送都只在 Paper 报告成功时记录出发位置并给出成功反馈。被拒绝的传送显示通用失败标题，并保留上次成功的传送记录。`TeleportService` 的方法签名不变。
 

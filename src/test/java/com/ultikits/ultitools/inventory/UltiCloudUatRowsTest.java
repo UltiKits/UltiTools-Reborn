@@ -179,8 +179,8 @@ class UltiCloudUatRowsTest {
             "ultitools.remote.command-blocklist.empty-list",
             "ultitools.config.config-yml",
             "ultitools.remote.command-blocklist.default-nested",
-            "ultitools.playercache.save-without-saver.refused",
-            "ultitools.playercache.save-with-saver.called",
+            "ultitools.module.player-cache.neg-missing-saver",
+            "ultitools.module.player-cache",
             "ultitools.cloud.error-report.module-command",
             "ultitools.cloud.error-report.exception-catch-bean",
             "ultitools.cloud.error-report.non-module-null",
@@ -188,11 +188,11 @@ class UltiCloudUatRowsTest {
             "ultitools.cloud.error-report.same-shape-two-modules",
             "ultitools.cloud.error-report.jar-path-with-space",
             "ultitools.cloud.error-report.truncated-message",
-            "ultitools.cloud.command.blocklist-alias-namespaced",
+            "ultitools.cloud.command.blocklist-alias-registered.neg-namespaced",
             "ultitools.cloud.command.console-only-execute-run",
             "ultitools.cloud.player-action.teleport-once",
             "ultitools.cloud.hello.prerelease-module-version",
-            "ultitools.cloud.capability.renegotiate-on-reload"));
+            "ultitools.cloud.capability-switch-off.neg-file-write"));
 
     /** Rows retired with the old cloud protocol or the legacy language declarations, in either document. */
     static final List<String> RETIRED_IDS = Collections.unmodifiableList(Arrays.asList(
