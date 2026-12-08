@@ -18,6 +18,7 @@ public final class CommandEngine {
     private final CommandBindings bindings;
     private final CommandTreeCompiler compiler;
     private final LifecycleCommandInstaller installer;
+    private final Logger logger;
     private boolean listenerInstalled;
 
     /** Creates the Paper-backed engine. */
@@ -26,6 +27,7 @@ public final class CommandEngine {
     }
 
     CommandEngine(NativeArgumentTypes types, Logger logger) {
+        this.logger = logger;
         bindings = new CommandBindings(logger, () -> Bukkit.getOnlinePlayers().forEach(player -> player.updateCommands()));
         compiler = new CommandTreeCompiler(types);
         installer = new LifecycleCommandInstaller(() -> UltiTools.getInstance().getLifecycleManager(), bindings, logger);
@@ -54,7 +56,8 @@ public final class CommandEngine {
             labels = Arrays.asList(annotation.alias());
         }
         var invocation = new CommandInvocation(executor, labels.getFirst().toLowerCase(Locale.ROOT));
-        var command = compiler.compile(executor, description, labels, permission, requireOp, invocation::run, invocation::help);
+        var command = compiler.compile(executor, description, labels, permission, requireOp, invocation::run,
+                invocation::help, warning -> logger.warning(() -> "Command owner '" + ownerName + "': " + warning));
         var replies = new FrameworkReplies(executor, command.tree(),
                 (input, source) -> bindings.dispatch(command.label(), input, source));
         var decorated = new CompiledCommand(command.label(), command.aliases(), command.description(), replies.tree(), command.signature());

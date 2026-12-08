@@ -2,8 +2,10 @@ package com.ultikits.ultitools.context;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -12,8 +14,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,6 +99,50 @@ class SimpleContainerThreadSafetyTest {
         for (int i = 0; i < threadCount; i++) {
             assertEquals("value" + i, container.getBean("bean" + i));
         }
+    }
+
+    @Test
+    void concurrentRegistrationAssemblesTheSameInstanceOnce() throws InterruptedException, ExecutionException, TimeoutException {
+        CountDownLatch assemblyStarted = new CountDownLatch(1);
+        CountDownLatch releaseAssembly = new CountDownLatch(1);
+        AtomicInteger assemblies = new AtomicInteger();
+        container.addBeanPostProcessor(new BeanPostProcessor() {
+            @Override
+            public Object postProcessBeforeInitialization(Object bean, String name) {
+                if (assemblies.incrementAndGet() == 1) {
+                    assemblyStarted.countDown();
+                    try {
+                        assertTrue(releaseAssembly.await(LATCH_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(interrupted);
+                    }
+                }
+                return bean;
+            }
+        });
+        Object instance = new Object();
+        Future<?> first = executor.submit(() -> container.registerSingleton("original", instance));
+        FutureTask<Void> second = new FutureTask<>(() -> container.registerSingleton("alias", instance), null);
+        try {
+            assertTrue(assemblyStarted.await(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            Thread contender = Thread.ofPlatform().daemon().start(second);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FUTURE_TIMEOUT_SECONDS);
+            while (!second.isDone() && contender.getState() != Thread.State.BLOCKED
+                    && System.nanoTime() < deadline) {
+                contender.join(Duration.ofMillis(1));
+            }
+            assertTrue(second.isDone() || contender.getState() == Thread.State.BLOCKED,
+                    "The second registration must reach the container while the first is assembling");
+        } finally {
+            releaseAssembly.countDown();
+        }
+
+        first.get(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        second.get(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertEquals(1, assemblies.get());
+        assertSame(instance, container.getBean("original"));
+        assertSame(instance, container.getBean("alias"));
     }
 
     @Test

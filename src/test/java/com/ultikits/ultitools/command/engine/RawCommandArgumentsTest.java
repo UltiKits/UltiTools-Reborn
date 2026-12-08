@@ -6,10 +6,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
@@ -24,8 +31,10 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,6 +77,48 @@ class RawCommandArgumentsTest {
 
         execute(fixture, "words \"two  words\" \\tail");
         assertThat(fixture.values).containsExactly("\"two", "words\"", "\\tail");
+    }
+
+    @Test void registrationWarnsOncePerParameterThatDoesNotUseRawParsing() {
+        var logger = Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        List<LogRecord> records = new ArrayList<>();
+        logger.addHandler(new Handler() {
+            @Override public void publish(LogRecord record) { records.add(record); }
+            @Override public void flush() {
+                // Records go directly into the list, so there is nothing to flush.
+            }
+            @Override public void close() {
+                // The in-memory handler owns no resources to release.
+            }
+        });
+
+        try (var bukkit = mockStatic(Bukkit.class); var ulti = mockStatic(UltiTools.class)) {
+            var plugin = mock(UltiTools.class);
+            ulti.when(UltiTools::getInstance).thenReturn(plugin);
+            var lifecycle = CommandTestSupport.lifecycle(plugin);
+            var engine = new CommandEngine(new StringNativeArgumentTypes(), logger);
+            var owner = new Object();
+
+            assertThat(engine.register(owner, "RawWarnings", new Fixture(), "", "", false, List.of("test"))).isTrue();
+            assertThat(engine.ownerByLabel("test")).isSameAs(owner);
+            lifecycle.fire();
+            lifecycle.fire();
+
+            assertThat(records).allSatisfy(record -> assertThat(record.getLevel()).isEqualTo(Level.WARNING))
+                    .extracting(LogRecord::getMessage).satisfiesExactlyInAnyOrder(
+                            rawWarning("integer", "count", "int"),
+                            rawWarning("boxed", "flag", "java.lang.Boolean"),
+                            rawWarning("mode", "mode", "org.bukkit.GameMode"),
+                            rawWarning("player", "target", "org.bukkit.entity.Player"),
+                            rawWarning("text", "tail", "greedy"),
+                            rawWarning("words", "tail", "greedy"));
+        }
+    }
+
+    private static Consumer<String> rawWarning(String method, String placeholder, String reason) {
+        return message -> assertThat(message).contains("RawWarnings", Fixture.class.getName() + "#" + method,
+                "@CmdParam(raw = true)", placeholder, reason, "Remove raw = true");
     }
 
     @ParameterizedTest
@@ -158,6 +209,18 @@ class RawCommandArgumentsTest {
 
         @CmdMapping(format = "words <tail...>")
         public void words(@CmdParam(value = "tail", raw = true) String[] tail) { values = List.of(tail); }
+
+        @CmdMapping(format = "integer <count> <count>")
+        public void integer(@CmdParam(value = "count", raw = true) int count) { values = List.of(Integer.toString(count)); }
+
+        @CmdMapping(format = "boxed <flag>")
+        public void boxed(@CmdParam(value = "flag", raw = true) Boolean flag) { values = List.of(flag.toString()); }
+
+        @CmdMapping(format = "mode <mode>")
+        public void mode(@CmdParam(value = "mode", raw = true) GameMode mode) { values = List.of(mode.name()); }
+
+        @CmdMapping(format = "player <target>")
+        public void player(@CmdParam(value = "target", raw = true) Player target) { values = List.of(target.getName()); }
     }
 
     @CmdExecutor(alias = "test", permission = "")
