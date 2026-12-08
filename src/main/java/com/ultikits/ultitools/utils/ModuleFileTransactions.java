@@ -82,8 +82,8 @@ import com.ultikits.ultitools.manager.ModuleApiLevels;
  * deleting JARs while it runs. At the next start, before any module loads, a file is deleted only
  * if its size and SHA-256 still match. A different file is left alone and its
  * entry dropped; an unreadable file or one that could not be deleted stays recorded for a later
- * start. Size and modification-time checks use checked NIO reads so an I/O failure is not mistaken
- * for a different file. A removal is not queued if its file identity cannot be captured.
+ * start. The modification time is read only to detect metadata read failures, not to decide
+ * whether the file matches. A removal is not queued if its file identity cannot be captured.
  *
  * <p><b>Where the records live.</b> Under the server root, beside the credential store
  * ({@link #transactionsFolder(File)}), not under {@code plugins/}: the panel's file interface can
