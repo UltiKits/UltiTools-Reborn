@@ -35,6 +35,7 @@ public final class TextEngine implements AutoCloseable {
     private final UltiToolsTranslator translator;
     private final CatalogueLoader loader = new CatalogueLoader();
     private final Logger logger;
+    private List<String> startupDiagnostics = List.of();
 
     /**
      * A read-only preparation result: constructing it neither registers nor writes anything.
@@ -52,7 +53,7 @@ public final class TextEngine implements AutoCloseable {
         this(resolver, logger, null);
     }
 
-    /** Creates and publishes the framework catalogue at startup. */
+    /** Publishes the framework catalogue, deferring diagnostics until locale initialization. */
     public TextEngine(LocaleResolver resolver, Logger logger, @Nullable URL codeSource, Path overrideDirectory) {
         this(resolver, logger, new FrameworkCatalogueSource(codeSource, overrideDirectory));
     }
@@ -66,7 +67,9 @@ public final class TextEngine implements AutoCloseable {
             CatalogueLoader.Loaded loaded = loader.withOverrides(
                     loader.load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH, source.codeSource()),
                     source.overrideDirectory());
-            publish(new Prepared("UltiTools framework", source.codeSource(), source.overrideDirectory(), loaded), this);
+            publishPrepared(new Prepared("UltiTools framework", source.codeSource(), source.overrideDirectory(), loaded),
+                    this);
+            startupDiagnostics = loaded.diagnostics();
         }
         GlobalTranslator.translator().addSource(translator);
     }
@@ -76,8 +79,8 @@ public final class TextEngine implements AutoCloseable {
     /** Returns the current fallback locale for the retained legacy-language seam. */
     public Locale fallback() { return resolver.fallback(); }
 
-    /** Refreshes the startup/configuration snapshot and reports why its fallback was chosen. */
-    public void reloadLocaleConfiguration() {
+    /** Refreshes the locale snapshot, reports its fallback choice, and drains startup diagnostics once. */
+    public synchronized void reloadLocaleConfiguration() {
         if (resolver instanceof ConfiguredLocaleResolver configured) {
             configured.reload();
             Locale fallback = configured.fallback();
@@ -87,6 +90,9 @@ public final class TextEngine implements AutoCloseable {
                             Arg.string("language", fallback.toLanguageTag())));
             logger.info(PlainTextComponentSerializer.plainText().serialize(renderer.render(selection, fallback)));
         }
+        List<String> pending = startupDiagnostics;
+        startupDiagnostics = List.of();
+        pending.forEach(logger::warning);
     }
 
     /** Returns a namespace-bound view; lookups always use the latest published snapshot. */
@@ -162,15 +168,21 @@ public final class TextEngine implements AutoCloseable {
 
     /** Publishes accepted module resources, retaining the prior owner until activation succeeds or rolls back. */
     public synchronized void publish(Prepared prepared, Object owner) {
+        if (publishPrepared(prepared, owner)) {
+            prepared.loaded().diagnostics().forEach(logger::warning);
+        }
+    }
+
+    private boolean publishPrepared(Prepared prepared, Object owner) {
         String namespace = prepared.loaded().catalogue().namespace();
         checkNamespace(namespace, prepared.pluginName());
         Published current = published.get(namespace);
         if (current != null && ownedBy(current, owner)) {
-            return;
+            return false;
         }
         published.put(namespace, new Published(Objects.requireNonNull(owner, "owner"), prepared.pluginName(),
                 prepared.loaded().catalogue(), prepared, current));
-        prepared.loaded().diagnostics().forEach(logger::warning);
+        return true;
     }
 
     /** Writes a successfully activated module's reference files if it still owns the publication. */

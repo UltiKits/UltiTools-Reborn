@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mockStatic;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -14,6 +15,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.logging.Handler;
@@ -198,6 +200,49 @@ class LegacyLangFolderNoticeTest {
         report("en");
 
         assertThat(infoLine()).contains("plugins/UltiTools/pluginConfig/Ulti Chat/lang").doesNotContain("\n");
+    }
+
+    @Test
+    void consoleControlCharactersInDirectoryNamesAreEscaped() throws Exception {
+        Files.createDirectories(dataFolder.resolve("pluginConfig/Probe\u001B[31m\u00A7c\tName/lang"));
+
+        report("en");
+
+        assertThat(infoLine()).contains("pluginConfig/Probe\\u001B[31m\\u00A7c\\u0009Name/lang")
+                .doesNotContain("\u001B", "\u00A7", "\t");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unreadableModuleDoesNotHideLaterLegacyFolders(boolean securityFailure) throws Exception {
+        Path config = Files.createDirectory(dataFolder.resolve("pluginConfig"));
+        Path denied = Files.createDirectory(config.resolve("Denied\u001B"));
+        Path visible = Files.createDirectories(config.resolve("Visible/lang")).getParent();
+        DirectoryStream<Path> orderedModules = new DirectoryStream<>() {
+            @Override
+            public Iterator<Path> iterator() { return List.of(denied, visible).iterator(); }
+
+            @Override
+            public void close() { }
+        };
+        try (var filesystem = mockStatic(Files.class, call -> {
+            if ("newDirectoryStream".equals(call.getMethod().getName()) && config.equals(call.getArgument(0))) {
+                return orderedModules;
+            }
+            if ("readAttributes".equals(call.getMethod().getName()) && denied.resolve("lang").equals(call.getArgument(0))) {
+                if (securityFailure) {
+                    throw new SecurityException(denied.toString());
+                }
+                throw new AccessDeniedException(denied.toString());
+            }
+            return call.callRealMethod();
+        })) {
+            report("en");
+        }
+
+        assertThat(records).extracting(LogRecord::getLevel).containsExactly(Level.FINE, Level.INFO);
+        assertThat(records.getFirst().getMessage()).contains("Denied\\u001B").doesNotContain("\u001B");
+        assertThat(records.getLast().getMessage()).contains("pluginConfig/Visible/lang").doesNotContain("Denied");
     }
 
     @ParameterizedTest
