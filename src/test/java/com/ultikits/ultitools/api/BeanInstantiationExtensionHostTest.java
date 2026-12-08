@@ -40,6 +40,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import java.io.IOException;
@@ -63,12 +64,15 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class BeanInstantiationExtensionHostTest {
     private static final String SERVICE = "META-INF/services/com.ultikits.ultitools.context.BeanInstantiationExtension";
+    private static final String WIRED_TWO_ARG = "two-arg:wired:42";
     private static final Logger LOGGER = Logger.getLogger(BeanInstantiationExtensionHostTest.class.getName());
     private static final ClassLoader FRAMEWORK_LOADER = BeanInstantiationExtensionHostTest.class.getClassLoader();
     private static final ClassLoader JAR_PARENT = new ClassLoader(FRAMEWORK_LOADER) {
@@ -134,7 +138,7 @@ class BeanInstantiationExtensionHostTest {
     void noProviderKeepsBothDefaultConstructorPriorities(Host host) throws Exception {
         try (var loader = loader(host, JAR_PARENT, jar("first", host, false));
              var registered = register(host, loader, "first", false)) {
-            assertThat(constructors(registered.context())).containsExactly("no-arg", "two-arg");
+            assertThat(constructors(registered.context())).containsExactly("no-arg", WIRED_TWO_ARG);
         }
     }
 
@@ -143,7 +147,7 @@ class BeanInstantiationExtensionHostTest {
     void choosesTheMostParametersAfterFilteringOutTheNoArgConstructor(Host host) throws Exception {
         try (var loader = loader(host, JAR_PARENT, jar("first", host, false, FilteringProvider.class));
              var registered = register(host, loader, "first", false)) {
-            assertThat(constructors(registered.context())).containsExactly("two-arg", "two-arg");
+            assertThat(constructors(registered.context())).containsExactly(WIRED_TWO_ARG, WIRED_TWO_ARG);
         }
     }
 
@@ -155,7 +159,7 @@ class BeanInstantiationExtensionHostTest {
             var definition = new BeanDefinition(loader.loadClass(FirstChoice.class.getName()));
             definition.setConstructorArgValues(new Object[]{"explicit"});
             registered.context().registerBeanDefinition("explicit", definition);
-            assertThat(selected(registered.context().getBean("explicit"))).isEqualTo("one-arg");
+            assertThat(selected(registered.context().getBean("explicit"))).isEqualTo("one-arg:explicit");
         }
     }
 
@@ -165,7 +169,7 @@ class BeanInstantiationExtensionHostTest {
         try (var loader = loader(host, JAR_PARENT, jar("first", host, false, FilteringProvider.class));
              var registered = register(host, loader, "first", false)) {
             root.registerBeanDefinition("rootChoice", new BeanDefinition(loader.loadClass(FirstChoice.class.getName())));
-            assertThat(selected(registered.context().getBean("choice"))).isEqualTo("two-arg");
+            assertThat(selected(registered.context().getBean("choice"))).isEqualTo(WIRED_TWO_ARG);
             assertThat(selected(root.getBean("rootChoice"))).isEqualTo("no-arg");
         }
     }
@@ -216,7 +220,7 @@ class BeanInstantiationExtensionHostTest {
             assertThat(Collections.list(plainLoader.getResources(SERVICE))).hasSize(1);
             assertThat(plainLoader.loadClass(FilteringProvider.class.getName()))
                     .isSameAs(first.loadClass(FilteringProvider.class.getName()));
-            assertThat(constructors(enabled.context())).containsExactly("two-arg", "two-arg");
+            assertThat(constructors(enabled.context())).containsExactly(WIRED_TWO_ARG, WIRED_TWO_ARG);
             try (var plain = register(host, plainLoader, "second", true)) {
                 assertThat(constructors(plain.context())).containsExactly("no-arg");
                 assertThat(providerConstructions(first)).isEqualTo(1);
@@ -232,8 +236,8 @@ class BeanInstantiationExtensionHostTest {
              var second = register(Host.MODULE, shared, "second", true);
              var first = register(Host.MODULE, shared, "first", false)) {
             assertThat(Collections.list(shared.getResources(SERVICE))).hasSize(2);
-            assertThat(constructors(first.context())).containsExactly("two-arg", "two-arg");
-            assertThat(constructors(second.context())).containsExactly("two-arg");
+            assertThat(constructors(first.context())).containsExactly(WIRED_TWO_ARG, WIRED_TWO_ARG);
+            assertThat(constructors(second.context())).containsExactly(WIRED_TWO_ARG);
             assertThat(providerConstructions(shared)).isEqualTo(2);
             assertThat(shared.loadClass(FilteringProvider.class.getName()).getProtectionDomain()
                     .getCodeSource().getLocation()).isEqualTo(firstJar);
@@ -243,23 +247,20 @@ class BeanInstantiationExtensionHostTest {
     @ParameterizedTest
     @EnumSource(Host.class)
     void brokenProvidersDoNotStopHostRegistrationOrOtherProviders(Host host) throws Exception {
-        List<String> warnings = new ArrayList<>();
-        Handler capture = new Handler() {
-            @Override public void publish(LogRecord record) {
-                if (record.getLevel() == Level.WARNING) {
-                    warnings.add(record.getMessage());
-                }
-            }
-            @Override public void flush() { }
-            @Override public void close() { }
-        };
+        Handler capture = mock(Handler.class);
         LOGGER.addHandler(capture);
         try (var loader = loader(host, JAR_PARENT,
                      jar("first", host, false, BrokenProvider.class, UnlinkableProvider.class, FilteringProvider.class));
              var registered = register(host, loader, "first", false)) {
+            var records = ArgumentCaptor.forClass(LogRecord.class);
+            verify(capture, atLeastOnce()).publish(records.capture());
+            var warnings = records.getAllValues().stream()
+                    .filter(record -> Level.WARNING.equals(record.getLevel()))
+                    .map(LogRecord::getMessage)
+                    .toList();
             assertThat(warnings).anySatisfy(message -> assertThat(message).contains("first", BrokenProvider.class.getName()));
             assertThat(warnings).anySatisfy(message -> assertThat(message).contains("first", UnlinkableProvider.class.getName()));
-            assertThat(constructors(registered.context())).containsExactly("two-arg", "two-arg");
+            assertThat(constructors(registered.context())).containsExactly(WIRED_TWO_ARG, WIRED_TWO_ARG);
         } finally {
             LOGGER.removeHandler(capture);
         }

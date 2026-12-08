@@ -12,6 +12,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.lang.reflect.Constructor;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class InstantiationFixtures {
     private InstantiationFixtures() { }
@@ -41,21 +42,21 @@ public final class InstantiationFixtures {
     @Service("choice")
     public static class FirstChoice extends Choice {
         public FirstChoice() { super("no-arg"); }
-        public FirstChoice(String text) { super("one-arg"); }
-        public FirstChoice(String text, Integer number) { super("two-arg"); }
+        public FirstChoice(String text) { super("one-arg:" + text); }
+        public FirstChoice(String text, Integer number) { super("two-arg:" + text + ":" + number); }
     }
 
     @Service("choice")
     public static class SecondChoice extends Choice {
         public SecondChoice() { super("no-arg"); }
-        public SecondChoice(String text) { super("one-arg"); }
-        public SecondChoice(String text, Integer number) { super("two-arg"); }
+        public SecondChoice(String text) { super("one-arg:" + text); }
+        public SecondChoice(String text, Integer number) { super("two-arg:" + text + ":" + number); }
     }
 
     @Service("greedy")
     public static class GreedyChoice extends Choice {
-        public GreedyChoice(String text) { super("one-arg"); }
-        public GreedyChoice(String text, Integer number) { super("two-arg"); }
+        public GreedyChoice(String text) { super("one-arg:" + text); }
+        public GreedyChoice(String text, Integer number) { super("two-arg:" + text + ":" + number); }
     }
 
     @Service("provided")
@@ -73,11 +74,11 @@ public final class InstantiationFixtures {
     }
 
     public static final class FilteringProvider implements BeanInstantiationExtension {
-        private static int constructions;
+        private static final AtomicInteger CONSTRUCTIONS = new AtomicInteger();
 
-        public FilteringProvider() { constructions++; }
+        public FilteringProvider() { CONSTRUCTIONS.incrementAndGet(); }
 
-        public static int constructions() { return constructions; }
+        public static int constructions() { return CONSTRUCTIONS.get(); }
 
         @Override public Object existingInstance(Class<?> declaredType) {
             return declaredType == ProvidedBean.class ? ProvidedBean.INSTANCE : null;

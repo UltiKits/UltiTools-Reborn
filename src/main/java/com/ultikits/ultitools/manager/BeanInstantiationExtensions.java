@@ -25,19 +25,27 @@ final class BeanInstantiationExtensions {
         if (source == null || source.isDirectory()) {
             return List.of();
         }
-        URL descriptor;
-        try (var jar = new JarFile(source.path().toFile())) {
-            var entry = jar.getJarEntry(DESCRIPTOR);
-            if (entry == null || entry.isDirectory()) {
-                return List.of();
-            }
-            String jarUri = source.path().toUri().toASCIIString().replace("!", "%21");
-            descriptor = URI.create("jar:" + jarUri + "!/" + DESCRIPTOR).toURL();
+        try {
+            URL descriptor = readDescriptor(source);
+            return descriptor == null ? List.of() : loadProviders(descriptor, owner, hostName);
         } catch (IOException failure) {
             warn(hostName, failure);
             return List.of();
         }
+    }
 
+    private static URL readDescriptor(PluginCodeSource source) throws IOException {
+        try (var jar = new JarFile(source.path().toFile())) {
+            var entry = jar.getJarEntry(DESCRIPTOR);
+            if (entry == null || entry.isDirectory()) {
+                return null;
+            }
+            String jarUri = source.path().toUri().toASCIIString().replace("!", "%21");
+            return URI.create("jar:" + jarUri + "!/" + DESCRIPTOR).toURL();
+        }
+    }
+
+    private static List<BeanInstantiationExtension> loadProviders(URL descriptor, ClassLoader owner, String hostName) {
         var scopedLoader = new ClassLoader(null) {
             @Override public Enumeration<URL> getResources(String name) {
                 return DESCRIPTOR.equals(name) ? Collections.enumeration(List.of(descriptor)) : Collections.emptyEnumeration();
