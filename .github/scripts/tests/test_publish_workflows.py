@@ -68,6 +68,7 @@ PLUGIN_COORDS = ("org.sonatype.central", "central-publishing-maven-plugin", "0.9
 CENTRAL_PROFILE = "central-publishing"
 CENTRAL_PROFILE_ARG = "-P" + CENTRAL_PROFILE
 VERSION = "6.3.0"
+CONSUMER_POMS = ("examples/demo-module/pom.xml", "examples/external-plugin/pom.xml")
 PRIOR = "6.2.5"
 TAG = "v" + VERSION
 BASE = "UltiTools-API-" + VERSION
@@ -448,6 +449,7 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
         self.assertNotRegex(inline, r'\binstall\b')
         build = step_named(self.job, 'Verify published dependencies')
         for token in ('mktemp -d', '$RUNNER_TEMP', '-Dmaven.repo.local=', '-U', 'examples/demo-module/pom.xml',
+                      'examples/external-plugin/pom.xml',
                       '-Dultitools.version=', '-Dultitools.test.failOnSkip=true', 'verify', 'python3 -I',
                       'check_published_artifacts.py'):
             self.assertIn(token, build['run'])
@@ -476,15 +478,27 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
                          'python3 -I .github/scripts/check_published_artifacts.py "$repo" "$VERSION"')
         with tempfile.TemporaryDirectory() as tmp:
             # Observe the arguments and filter file produced by the actual shell, without downloading anything.
-            probe = 'mvn() { printf "%s\\n" "$@"; }; python3() { return 0; };\n'
+            probe = 'mvn() { printf "%s\\n" "---" "$@"; }; python3() { return 0; };\n'
             run = subprocess.run(['bash', '-e', '-c', probe + build], check=True, text=True, capture_output=True,
                                  env=dict(os.environ, RUNNER_TEMP=tmp, VERSION='7.1.0-SNAPSHOT'))
-            args = run.stdout.splitlines()
             prefix = '-Daether.remoteRepositoryFilter.groupId'
-            self.assertEqual([arg for arg in args if arg.startswith(prefix + '=')], [prefix + '=true'])
-            dirs = [arg.split('=', 1)[1] for arg in args if arg.startswith(prefix + '.basedir=')]
-            self.assertEqual(len(dirs), 1)
-            groups = (Path(dirs[0]) / 'groupId-papermc.txt').read_text().splitlines()
+            _, *invocations = run.stdout.split('---\n')
+            self.assertEqual(len(invocations), len(CONSUMER_POMS))
+            repos, configs = set(), set()
+            for pom, invocation in zip(CONSUMER_POMS, invocations):
+                args = invocation.splitlines()
+                self.assertEqual(args[-3:], ['-f', pom, 'verify'])
+                self.assertIn('-Dultitools.version=7.1.0-SNAPSHOT', args)
+                self.assertIn('-Dultitools.test.failOnSkip=true', args)
+                self.assertEqual([arg for arg in args if arg.startswith(prefix + '=')], [prefix + '=true'])
+                repo_arg, = [arg for arg in args if arg.startswith('-Dmaven.repo.local=')]
+                config_arg, = [arg for arg in args if arg.startswith(prefix + '.basedir=')]
+                repos.add(repo_arg.split('=', 1)[1])
+                configs.add(config_arg.split('=', 1)[1])
+            repo, = repos
+            config, = configs
+            self.assertEqual(Path(repo).parent, Path(tmp))
+            groups = (Path(config) / 'groupId-papermc.txt').read_text().splitlines()
             self.assertCountEqual(groups, ['io.papermc.paper', 'com.mojang', 'net.md-5'])
 
     def test_checks_do_not_ignore_failure(self):
@@ -1008,7 +1022,7 @@ class SnapshotFixture(object):
         scripts.mkdir(parents=True)
         for name in ("ci_changed_paths.py", "check-testkit-version.sh"):
             shutil.copy2(SCRIPTS / name, scripts / name)
-        for path in ("testkit/pom.xml", "examples/demo-module/pom.xml", "src/main/resources/ultitools-libraries.txt"):
+        for path in ("testkit/pom.xml", "src/main/resources/ultitools-libraries.txt", *CONSUMER_POMS):
             (workspace / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO_ROOT / path, workspace / path)
         self.git("init", "-q")
@@ -1031,23 +1045,8 @@ class SnapshotFixture(object):
             model = parse_local_pom((REPO_ROOT / path).read_bytes())
             model.find("m:version", POM_NS).text = fixture_version
             (self.root / "workspace" / path).write_bytes(element_tree.tostring(model, encoding="utf-8"))
-        demo_path = self.root / "workspace/examples/demo-module/pom.xml"
-        demo = parse_local_pom(demo_path.read_bytes())
-        demo.find("m:properties/m:ultitools.version", POM_NS).text = version
-        repos = demo.find("m:repositories", POM_NS)
-        if repos is not None:
-            for repo in repos.findall("m:repository[m:id='central-snapshots']", POM_NS):
-                repos.remove(repo)
-        if version.endswith("-SNAPSHOT"):
-            if repos is None:
-                repos = element_tree.SubElement(demo, f'{{{POM_NS["m"]}}}repositories')
-            repos.append(element_tree.fromstring(
-                f'<repository xmlns="{POM_NS["m"]}">'
-                '<id>central-snapshots</id><url>https://central.sonatype.com/repository/maven-snapshots/</url>'
-                '<releases><enabled>false</enabled></releases>'
-                '</repository>'
-            ))
-        demo_path.write_bytes(element_tree.tostring(demo, encoding="utf-8"))
+        for path in CONSUMER_POMS:
+            self.align_example(self.root / "workspace" / path, version)
         env = fixture_git_env(self.root / "home")
         env.update({"PATH": "%s:%s" % (self.root / "bin", os.environ.get("PATH", "/usr/bin:/bin")),
                "HOME": str(self.root / "home"), "FAKE_LOG": str(self.log), "FAKE_PROJECT_VERSION": version,
@@ -1057,6 +1056,25 @@ class SnapshotFixture(object):
         if eval_fail:
             env["FAKE_EVAL_FAIL"] = "1"
         return env
+
+    @staticmethod
+    def align_example(path, version):
+        example = parse_local_pom(path.read_bytes())
+        example.find("m:properties/m:ultitools.version", POM_NS).text = version
+        repos = example.find("m:repositories", POM_NS)
+        if repos is not None:
+            for repo in repos.findall("m:repository[m:id='central-snapshots']", POM_NS):
+                repos.remove(repo)
+        if version.endswith("-SNAPSHOT"):
+            if repos is None:
+                repos = element_tree.SubElement(example, f'{{{POM_NS["m"]}}}repositories')
+            repos.append(element_tree.fromstring(
+                f'<repository xmlns="{POM_NS["m"]}">'
+                '<id>central-snapshots</id><url>https://central.sonatype.com/repository/maven-snapshots/</url>'
+                '<releases><enabled>false</enabled></releases>'
+                '</repository>'
+            ))
+        path.write_bytes(element_tree.tostring(example, encoding="utf-8"))
 
     def context(self):
         return {"secrets": {"SONATYPE_USERNAME": "fixture-user", "SONATYPE_PASSWORD": "fixture-password"},
@@ -1164,6 +1182,18 @@ class SnapshotPublishTests(unittest.TestCase):
                 self.assertEqual(result.status, "failure", result.log)
                 self.assertIn("testkit project version", result.log)
                 self.assertEqual(self.fixture.deploy_calls(), [], result.log)
+
+    def test_external_example_version_drift_is_rejected(self):
+        workspace = self.fixture.root / "workspace"
+        env = self.fixture.env("6.3.1-SNAPSHOT")
+        path = workspace / "examples/external-plugin/pom.xml"
+        example = parse_local_pom(path.read_bytes())
+        example.find("m:properties/m:ultitools.version", POM_NS).text = "6.3.2-SNAPSHOT"
+        path.write_bytes(element_tree.tostring(example, encoding="utf-8"))
+        result = subprocess.run([BASH, ".github/scripts/check-testkit-version.sh"], cwd=workspace,
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("examples/external-plugin/pom.xml ultitools.version must match framework", result.stderr)
 
     def test_malformed_or_empty_version_fails_without_deploy(self):
         for version in ("", "6.3", "6.3.0-RC1", "v6.3.0", "06.3.0", " 6.3.0", "6.3.0\n6.3.1",

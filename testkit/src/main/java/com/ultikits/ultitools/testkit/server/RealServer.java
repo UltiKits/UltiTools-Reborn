@@ -23,15 +23,15 @@ public final class RealServer {
     private final Path consoleLog;
     private final ServerProcess process;
     private final List<String> allowedErrors;
-    private final String externalPluginName;
+    private final ServerArtifacts artifacts;
 
     private RealServer(Path directory, Path consoleLog, ServerProcess process, List<String> allowedErrors,
-                       String externalPluginName) {
+                       ServerArtifacts artifacts) {
         this.directory = directory;
         this.consoleLog = consoleLog;
         this.process = process;
         this.allowedErrors = allowedErrors;
-        this.externalPluginName = externalPluginName;
+        this.artifacts = artifacts;
     }
 
     // The extension calls this only after an explicit EULA opt-in.
@@ -51,13 +51,13 @@ public final class RealServer {
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The bundle path is one JVM argument, not shell input.
         var builder = new ProcessBuilder(command);
         builder.directory(directory.toFile());
-        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules, artifacts.externalPluginName());
+        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules, artifacts);
     }
 
     static void stage(Path directory, ServerArtifacts artifacts) {
         try {
             Path plugins = Files.createDirectories(directory.resolve("plugins"));
-            Files.copy(artifacts.framework(), plugins.resolve("UltiTools-API.jar"));
+            Files.copy(artifacts.framework(), plugins.resolve(ServerArtifacts.FRAMEWORK_JAR_NAME));
             artifacts.stageProject(plugins);
             ProbeJar.write(plugins);
             artifacts.stageAdditional(plugins);
@@ -105,9 +105,10 @@ public final class RealServer {
      * @see UltiToolsServerTest#projectKind()
      */
     public void assertExternalPluginConnected() {
-        if (externalPluginName == null) {
+        if (artifacts.kind() != UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN) {
             throw ServerDiagnostic.CONFIGURATION.failure("assertExternalPluginConnected requires projectKind = EXTERNAL_PLUGIN.");
         }
+        String externalPluginName = artifacts.externalPluginName();
         assertState("external-plugin", externalPluginName, ServerDiagnostic.EXTERNAL_NOT_CONNECTED,
                 "Paper does not have '" + externalPluginName + "' enabled or UltiTools does not report it connected.");
     }

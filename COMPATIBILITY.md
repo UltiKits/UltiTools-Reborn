@@ -1111,6 +1111,12 @@ and expiries are dropped with a warning and no reply.
 - **Asynchronous command unload.** A timeout watcher can keep its command context after a module unload until the body finishes, the timeout fires, or the scheduler retires it. This can delay reclaiming the module's class loader; it does not keep the module active.
 - **Repeating entity tasks.** On Paper 26.3, a repeating task can still run during a player's death animation because Paper has not yet retired the entity. Check `isDead()` inside tasks that must skip dead players.
 - **External plugin disconnect.** A custom plugin manager firing `PluginDisableEvent` off the server thread can leave the old connection registered, blocking a later `connect` under the same name. Use normal server-thread disable. A call to `disconnect` from the plugin's own in-flight registration is a no-op; call it after `connect` succeeds.
+
+  After disconnect, `Bukkit.getCommandMap().getCommand(name)` may still return a wrapper that cannot
+  execute the disconnected plugin's command. Use `UltiToolsAPI.isConnected(plugin)` to check the
+  connection instead. Paper creates the wrapper on each lookup from the current Brigadier node, and
+  UltiTools registers command nodes only during Paper's command lifecycle event. Reconnecting with the
+  same command signature reuses the retained node.
 - **Primitive returns in exception advice.** A named or global handler returning `null`, or `defaultValue = "null"`, causes `NullPointerException` when a proxy unboxes the result of a primitive-returning method.
 - **Message namespaces and older servers.** For an external plugin without a bundled catalogue, `Messages.text` and `sendPath` currently resolve paths under `ultitools`; this namespace is not guaranteed. On 7.0–7.2, calling a new 7.3 helper from a module constructor or field initializer can fail with `NoSuchMethodError` before the module compatibility check. Keep such calls after that check.
 

@@ -24,7 +24,8 @@ class ServerArtifactsTest {
         ServerFixtures.jar(project.resolve("target/a custom final name-sources.jar"), "plugin.yml");
         Path other = ServerFixtures.jar(project.resolve("repository/dependency.jar"), "plugin.yml");
         try (var classpath = classpath(framework, module, other)) {
-            assertThat(ServerArtifacts.resolve(classpath, project, null, ProjectKind.MODULE)).isEqualTo(new ServerArtifacts(framework, module));
+            assertThat(ServerArtifacts.resolve(classpath, project, null, ProjectKind.MODULE))
+                    .isEqualTo(ServerFixtures.moduleArtifacts(framework, module));
         }
     }
 
@@ -39,7 +40,7 @@ class ServerArtifactsTest {
             assertThat(failure.diagnostic()).isEqualTo(ServerDiagnostic.ARTIFACT);
             assertThat(failure).hasMessageContaining("mvn verify").hasMessageContaining("ultitools.test.moduleJar");
             assertThat(ServerArtifacts.resolve(classpath, project, "output/module.jar", ProjectKind.MODULE))
-                    .isEqualTo(new ServerArtifacts(framework, module));
+                    .isEqualTo(ServerFixtures.moduleArtifacts(framework, module));
         }
     }
 
