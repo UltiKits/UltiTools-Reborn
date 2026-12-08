@@ -95,6 +95,9 @@ public interface SlotContainer {
      * @throws IllegalStateException unless EDITABLE or READ_ONLY
      */
     List<ItemStack> drain();
-    /** Runs the disposition now; idempotent; the stage completes once the disposition has finished. */
+    /**
+     * Runs the disposition once. As of 7.5.0, a call during a gesture defers disposition until the gesture
+     * commits or rolls back. The returned stage completes once the disposition has finished.
+     */
     CompletionStage<EndOutcome> end();
 }
