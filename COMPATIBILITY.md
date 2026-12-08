@@ -839,6 +839,26 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.5
+
+### Bean instantiation extensions
+
+- `com.ultikits.ultitools.context.BeanInstantiationExtension` is public API and is covered by the
+  binary compatibility gate. A module or an external plugin calling `UltiToolsAPI.connect(this)`
+  opts in with a `META-INF/services/com.ultikits.ultitools.context.BeanInstantiationExtension`
+  descriptor in its own JAR or compiled class directory. No descriptor means no change to container
+  behavior. The container does not create an AOP proxy for an instance supplied by a provider, so
+  annotations such as `@Transactional` do not add advice to an unproxied instance. A provider may
+  also filter constructor candidates to a non-empty subset but cannot change the selection rule:
+  no arguments first, otherwise most parameters. Discovery failures are logged as warnings and
+  ignored. An exception from either callback fails creation of that bean. An invalid candidate list
+  fails bean creation with a diagnostic naming the provider and bean.
+- Modules share a class loader: if two modules declare the same provider class name, both use
+  the copy from the first module JAR containing that class in filename order, regardless of module
+  initialization order. That copy is used even if the bundled adapter versions differ. Use the same
+  adapter version across modules or relocate its package when bundling it. This caveat applies only
+  to modules; connected external plugins use their own plugin class loader.
+
 ## 7.4
 
 ### Chest UI: repeated clicks

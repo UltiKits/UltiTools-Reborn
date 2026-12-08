@@ -1,4 +1,7 @@
 {
+  "7.5": [
+    "Bean instantiation extensions"
+  ],
   "7.4": [
     "Chest UI: repeated clicks",
     "Chest UI: storage container gestures",
