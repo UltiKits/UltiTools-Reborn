@@ -12,6 +12,7 @@ import com.ultikits.ultitools.abstracts.command.validation.CommandValidator;
 import com.ultikits.ultitools.annotations.PlayerCache;
 import com.ultikits.ultitools.annotations.PlayerCacheSaver;
 import com.ultikits.ultitools.annotations.command.CmdCD;
+import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.TriggerContext;
@@ -25,7 +26,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -504,7 +504,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
                 + cmdCD.config().getSimpleName() + " key '" + cmdCD.key() + "', but the framework never resolved "
                 + "that binding for this CooldownValidator; bound cooldowns are resolved when the owning module loads "
                 + "or the external plugin connects");
-        LOGGER.log(Level.SEVERE, cause.getMessage(), cause);
+        SystemLogHandler.logWithDirectErrorReport(LOGGER, cause.getMessage(), cause);
         reportUnresolvedBinding(context, cause);
         return ValidationResult.failure(Text.of(CommandKeys.EXECUTION_FAILED, Arg.string("error", cause.getMessage())),
                 "command.error.cooldown-unresolved");
@@ -516,7 +516,7 @@ public class CooldownValidator implements CommandValidator, PlayerCacheManager.E
             UltiTools instance = UltiTools.getInstance();
             ErrorReportCollector collector = instance == null ? null : instance.getErrorReportCollector();
             if (collector != null) {
-                collector.reportError(cause, null,
+                collector.reportErrorFromClass(cause, context.getExecutorClass(),
                         TriggerContext.command(context.getSender(), context.getCommandName()));
             }
         } catch (RuntimeException ignored) {

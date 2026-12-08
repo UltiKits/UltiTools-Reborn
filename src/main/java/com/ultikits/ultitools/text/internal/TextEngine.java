@@ -175,19 +175,25 @@ public final class TextEngine implements AutoCloseable {
 
     /** Writes a successfully activated module's reference files if it still owns the publication. */
     @ApiStatus.Internal
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public synchronized void writeModuleReferences(String namespace, Object owner) {
         Published current = published.get(namespace);
         if (current != null && ownedBy(current, owner) && current.prepared() != null) {
-            writeReferences(current.prepared(), "module '" + current.pluginName() + "'");
+            String ownerDescription = "module '" + current.pluginName() + "'";
+            try {
+                refreshReferences(current.prepared());
+            } catch (RuntimeException failure) {
+                logReferenceFailure(ownerDescription, failure);
+            }
         }
     }
 
-    private void writeReferences(Prepared prepared, String ownerDescription) {
-        try {
-            loader.writeReferences(prepared.loaded(), prepared.overrideDirectory()).forEach(logger::warning);
-        } catch (UncheckedIOException unreadable) {
-            logger.log(Level.WARNING, "Could not refresh message references for " + ownerDescription, unreadable);
-        }
+    private void refreshReferences(Prepared prepared) {
+        loader.writeReferences(prepared.loaded(), prepared.overrideDirectory()).forEach(logger::warning);
+    }
+
+    private void logReferenceFailure(String ownerDescription, RuntimeException failure) {
+        logger.log(Level.WARNING, "Could not refresh message references for " + ownerDescription, failure);
     }
 
     /** Claims an exclusive namespace before bean creation, without writing any files. */
@@ -225,7 +231,11 @@ public final class TextEngine implements AutoCloseable {
                 }
                 Prepared prepared = Objects.requireNonNull(current.prepared());
                 prepared.loaded().diagnostics().forEach(logger::warning);
-                TextEngine.this.writeReferences(prepared, "external plugin '" + current.pluginName() + "'");
+                try {
+                    refreshReferences(prepared);
+                } catch (UncheckedIOException failure) {
+                    logReferenceFailure("external plugin '" + current.pluginName() + "'", failure);
+                }
             }
         }
 

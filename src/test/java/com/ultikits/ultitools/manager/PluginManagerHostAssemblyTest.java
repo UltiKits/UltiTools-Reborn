@@ -706,9 +706,10 @@ class PluginManagerHostAssemblyTest {
     }
 
     @Test
-    void moduleRollsBackCatalogueWhenReferenceWritingThrowsAfterPublication() throws Exception {
+    void moduleKeepsItsCatalogueWhenReferenceWritingThrowsAfterPublication() throws Exception {
         var module = new AssemblyModule(folder);
-        try (var engine = new TextEngine(mock(LocaleResolver.class), Logger.getAnonymousLogger())) {
+        var logger = mock(Logger.class);
+        try (var engine = new TextEngine(mock(LocaleResolver.class), logger)) {
             String namespace = MessageKey.namespaceFor(module.getPluginName());
             var prepared = engine.prepare(namespace, module.getPluginName(), null, folder, "en");
             setField(UltiToolsPlugin.class, module, "textEngine", engine);
@@ -718,9 +719,16 @@ class PluginManagerHostAssemblyTest {
             var failure = new IllegalStateException("reference write failed");
             doThrow(failure).when(loader).writeReferences(same(prepared.loaded()), same(folder));
 
-            assertThat(manager.register(module)).isFalse();
-            verify(loader).writeReferences(same(prepared.loaded()), same(folder));
-            engine.publishExternal(prepared).withdraw();
+            assertThat(manager.register(module)).isTrue();
+            try {
+                assertThat(manager.getPluginList()).contains(module);
+                verify(loader).writeReferences(same(prepared.loaded()), same(folder));
+                verify(logger).log(WARNING, "Could not refresh message references for module '"
+                        + module.getPluginName() + "'", failure);
+                assertThatThrownBy(() -> engine.publishExternal(prepared)).isInstanceOf(PluginModuleException.class);
+            } finally {
+                manager.unregister(module);
+            }
         }
     }
 

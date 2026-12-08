@@ -3066,8 +3066,9 @@ leave the file unchanged. Add the missing key by hand when a write is refused.
 - Command and `@ExceptionCatch` failures identify the loaded module by the concrete executor or
   bean class's JAR, including proxied beans and modules sharing a package and class loader. Missing,
   ambiguous or unmatched JAR sources remain unattributed (`moduleName: null`); packages and descriptions
-  are never used to guess ownership. Removing or moving a module JAR while the server is running can
-  lose that attribution. Stop the server before changing module JARs.
+  are never used to guess ownership. As of v7.5.0, resolved ownership (including no match) is reused
+  until the loaded module set changes. Removing or moving a JAR by hand while the server is running
+  can leave stale or missing attribution. Stop the server before changing module JARs.
 - A missing or invalid module `identify-string` falls back to a valid, trimmed, lower-case `plugin.yml`
   name. This fallback applies both to error reports and to the module identifier used to declare panel
   responders. A valid `identify-string` still wins; this rule is for modules, not connected external plugins.
