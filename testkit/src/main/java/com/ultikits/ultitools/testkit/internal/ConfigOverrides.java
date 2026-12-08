@@ -95,7 +95,7 @@ final class ConfigOverrides {
     }
 
     private static ConfigDocument loadDefaults(Path source, String file) {
-        var result = ConfigDocument.load(source);
+        var result = ConfigDocument.loadForStartup(source, null);
         return switch (result.state()) {
             case LOADED -> result.document();
             case ABSENT -> ConfigDocument.empty();

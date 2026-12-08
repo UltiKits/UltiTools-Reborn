@@ -19,20 +19,18 @@ import java.util.Set;
 import java.util.zip.ZipFile;
 
 /** Finds Maven's resolved artifacts, rather than guessing from the repository or scanning the build directory. */
-record ServerArtifacts(Path framework, Path project, String externalPluginName, List<AdditionalServerJars.Jar> additional) {
+record ServerArtifacts(Path framework, Path project, ProjectKind kind, String externalPluginName,
+                       List<AdditionalServerJars.Jar> additional) {
     static final String MODULE_JAR_PROPERTY = "ultitools.test.moduleJar";
+    static final String FRAMEWORK_JAR_NAME = "UltiTools-API.jar";
     private static final String FRAMEWORK_CLASS = "com/ultikits/ultitools/UltiTools.class";
     private static final String FRAMEWORK_NAME = "UltiTools";
     static final String PAPER_DESCRIPTOR = "paper-plugin.yml";
     static final String BUKKIT_DESCRIPTOR = "plugin.yml";
-
-    ServerArtifacts(Path framework, Path module) {
-        this(framework, module, null);
-    }
-
-    ServerArtifacts(Path framework, Path project, String externalPluginName) {
-        this(framework, project, externalPluginName, List.of());
-    }
+    private static final String PAPER_DEPENDENCY_FIX = "Use the current form in paper-plugin.yml:\n"
+            + "dependencies: {server: {UltiTools: {load: BEFORE, required: true, join-classpath: true}}}\n"
+            + "Or use the legacy form with explicit server load order:\n"
+            + "dependencies: [{name: UltiTools, required: true}]\nload-after: [{name: UltiTools}]";
 
     static ServerArtifacts resolve(ClassLoader loader, Path projectDirectory, String projectOverride, ProjectKind kind) {
         return resolve(loader, projectDirectory, projectOverride, kind, List.of());
@@ -53,7 +51,7 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName, 
                 if (projectOverride.isBlank() || project.equals(framework) || !isJar(project)
                         || (!external && !hasDescriptor(project, BUKKIT_DESCRIPTOR))) {
                     throw ServerDiagnostic.ARTIFACT.failure(MODULE_JAR_PROPERTY + " does not point to a built "
-                            + role + " JAR: " + project);
+                            + role + " JAR" + (external ? "" : " (needs a root plugin.yml)") + ": " + project);
                 }
             } else {
                 // Failsafe puts the actual packaged project artifact on the test classpath after package.
@@ -65,7 +63,14 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName, 
                         || path.startsWith(target.resolve("ultitools-server")));
                 project = only(projects, "built " + role + " under " + target, "No matching Maven Failsafe artifact was selected.");
             }
-            return new ServerArtifacts(framework, project, external ? externalName(project) : null,
+            if (external) {
+                String filename = project.getFileName().toString();
+                if (FRAMEWORK_JAR_NAME.equalsIgnoreCase(filename) || ProbeJar.FILE_NAME.equalsIgnoreCase(filename)) {
+                    throw ServerDiagnostic.ARTIFACT.failure("External project JAR name '" + filename
+                            + "' is reserved by the test kit. Rename the built JAR: " + project);
+                }
+            }
+            return new ServerArtifacts(framework, project, kind, external ? externalName(project) : null,
                     AdditionalServerJars.resolve(loader, projectDirectory, alsoInstall, framework, project));
         } catch (IOException | URISyntaxException | IllegalArgumentException failure) {
             throw ServerDiagnostic.ARTIFACT.failure("Could not locate the runtime JARs: " + failure.getMessage(), failure);
@@ -73,7 +78,7 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName, 
     }
 
     void stageProject(Path plugins) throws IOException {
-        Path destination = installDirectory(plugins, externalPluginName == null);
+        Path destination = installDirectory(plugins, kind == ProjectKind.MODULE);
         Files.copy(project, destination.resolve(project.getFileName()));
     }
 
@@ -132,10 +137,12 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName, 
             if (!(rawName instanceof String name) || name.isBlank() || name.contains("\n") || name.contains("\r")) {
                 throw ServerDiagnostic.ARTIFACT.failure(descriptor + " in " + project + " needs a non-blank single-line name.");
             }
-            String problem = externalDependencyProblem(content, PAPER_DESCRIPTOR.equals(descriptor));
+            boolean paper = PAPER_DESCRIPTOR.equals(descriptor);
+            String problem = externalDependencyProblem(content, paper);
             if (problem != null) {
-                throw ServerDiagnostic.EXTERNAL_DEPENDENCY.failure("External plugin '" + name + "' in " + descriptor
-                        + " " + problem + ": " + project);
+                String happened = "External plugin '" + name + "' in " + descriptor + " " + problem + ": " + project;
+                throw paper ? ServerDiagnostic.EXTERNAL_DEPENDENCY.failureWithFix(happened, PAPER_DEPENDENCY_FIX)
+                        : ServerDiagnostic.EXTERNAL_DEPENDENCY.failure(happened);
             }
             return name;
         }
@@ -146,7 +153,11 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName, 
             return yamlValue(descriptor, "depend") instanceof List<?> dependencies && dependencies.contains(FRAMEWORK_NAME)
                     ? null : "needs depend: [UltiTools]";
         }
-        Object server = yamlValue(yamlValue(descriptor, "dependencies"), "server");
+        Object dependencies = yamlValue(descriptor, "dependencies");
+        if (dependencies instanceof List<?> legacy) {
+            return legacyDependencyProblem(descriptor, legacy);
+        }
+        Object server = yamlValue(dependencies, "server");
         if (!(yamlValue(server, FRAMEWORK_NAME) instanceof Map<?, ?> dependency)) {
             return "needs dependencies.server.UltiTools";
         }
@@ -160,6 +171,27 @@ record ServerArtifacts(Path framework, Path project, String externalPluginName, 
             return "needs join-classpath: true under dependencies.server.UltiTools";
         }
         return null;
+    }
+
+    private static String legacyDependencyProblem(Object descriptor, List<?> dependencies) {
+        if (dependencies.stream().noneMatch(entry -> legacyServerEntry(entry)
+                && Boolean.TRUE.equals(yamlValue(entry, "required")))) {
+            return "needs an explicit required: true UltiTools dependency for the server in the legacy list";
+        }
+        if (!(yamlValue(descriptor, "load-after") instanceof List<?> after)
+                || after.stream().noneMatch(ServerArtifacts::legacyServerEntry)) {
+            return "needs a server load-after entry for UltiTools with the legacy dependency list";
+        }
+        if (yamlValue(descriptor, "load-before") instanceof List<?> before && before.stream().anyMatch(entry ->
+                FRAMEWORK_NAME.equals(yamlValue(entry, "name")) && !Boolean.TRUE.equals(yamlValue(entry, "bootstrap")))) {
+            return "has a conflicting server load-before entry for UltiTools";
+        }
+        return null;
+    }
+
+    private static boolean legacyServerEntry(Object entry) {
+        return entry instanceof Map<?, ?> fields && FRAMEWORK_NAME.equals(fields.get("name"))
+                && (!fields.containsKey("bootstrap") || Boolean.FALSE.equals(fields.get("bootstrap")));
     }
 
     static Object yamlValue(Object node, String key) {

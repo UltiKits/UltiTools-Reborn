@@ -9,11 +9,8 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
-import java.util.jar.JarEntry;
-import java.util.jar.JarOutputStream;
-
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -52,6 +49,51 @@ class ExternalPluginArtifactsTest {
         assertThat(resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN).externalPluginName()).isEqualTo("PaperFixture");
         assertThat(resolve(null, "target/packaged.jar", ProjectKind.EXTERNAL_PLUGIN).project()).isEqualTo(plugin);
         assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.MODULE)).hasMessageContaining("ULTI-TEST-SERVER-003");
+    }
+
+    @Test
+    void acceptsLegacyPaperDependencyWithExplicitServerLoadAfter() throws Exception {
+        Path plugin = jar("target/legacy-paper.jar", Map.of("paper-plugin.yml", """
+                name: LegacyPaper
+                dependencies: [{name: UltiTools, required: true}]
+                load-after: [{name: UltiTools}]
+                """));
+
+        assertThat(resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN).externalPluginName()).isEqualTo("LegacyPaper");
+    }
+
+    @Test
+    void rejectsLegacyPaperDependenciesWithoutTheRequiredRuntimeOrder() throws IOException {
+        String required = "dependencies: [{name: UltiTools, required: true}]";
+        String loadAfter = "\nload-after: [{name: UltiTools}]";
+        for (String dependencies : List.of(required,
+                "dependencies: [{name: UltiTools}]" + loadAfter,
+                required + loadAfter + "\nload-before: [{name: UltiTools}]",
+                "dependencies: [{name: UltiTools, required: true, bootstrap: true}]" + loadAfter,
+                required + "\nload-after: [{name: UltiTools, bootstrap: true}]")) {
+            Path plugin = jar("target/rejected-legacy.jar", Map.of("paper-plugin.yml", "name: LegacyPaper\n" + dependencies));
+            assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN)).as(dependencies)
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-018",
+                            "dependencies: {server: {UltiTools: {load: BEFORE, required: true, join-classpath: true}}}",
+                            required + loadAfter);
+        }
+    }
+
+    @Test
+    void rejectsReservedExternalJarNamesDuringResolution() throws IOException {
+        for (String filename : List.of("UltiTools-API.jar", "UltiTools-TestProbe.jar")) {
+            Path plugin = jar("target/" + filename, Map.of("plugin.yml", "name: External\ndepend: [UltiTools]"));
+            assertThatThrownBy(() -> resolve(plugin, null, ProjectKind.EXTERNAL_PLUGIN))
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-003", "reserved", filename);
+        }
+    }
+
+    @Test
+    void moduleOverrideRequiresRootPluginDescriptor() throws IOException {
+        Path plugin = jar("target/no-descriptor.jar", Map.of("nested/plugin.yml", "name: ModuleFixture"));
+
+        assertThatThrownBy(() -> resolve(null, plugin.toString(), ProjectKind.MODULE))
+                .hasMessageContainingAll("ULTI-TEST-SERVER-003", "root plugin.yml");
     }
 
     @Test
@@ -169,16 +211,7 @@ class ExternalPluginArtifactsTest {
     }
 
     private Path jar(String relativePath, Map<String, String> entries) throws IOException {
-        Path jar = project.resolve(relativePath);
-        Files.createDirectories(jar.getParent());
-        try (var output = new JarOutputStream(Files.newOutputStream(jar))) {
-            for (var entry : entries.entrySet()) {
-                output.putNextEntry(new JarEntry(entry.getKey()));
-                output.write(entry.getValue().getBytes(UTF_8));
-                output.closeEntry();
-            }
-        }
-        return jar;
+        return ServerFixtures.jar(project.resolve(relativePath), entries);
     }
 
     @UltiToolsServerTest

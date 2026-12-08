@@ -5,7 +5,7 @@ package com.ultikits.ultitools.testkit.server;
 public enum ServerDiagnostic {
     EULA("001", "Read https://aka.ms/MinecraftEULA. If you agree, set ultitools.test.acceptMojangEula=true"
             + " or ULTITOOLS_ACCEPT_MOJANG_EULA=true."),
-    CONFIGURATION("002", "Check the project kind. Use positive integer timeouts, non-blank single-line assertion inputs, and a public HTTP(S) paperContact URL."),
+    CONFIGURATION("002", "Use positive integer timeouts, non-blank single-line assertion inputs, and a public HTTP(S) paperContact URL."),
     ARTIFACT("003", "Run mvn verify with Failsafe and a provided UltiTools-API dependency. If needed,"
             + " pass the exact built project JAR via ultitools.test.moduleJar."),
     DOWNLOAD("004", "Check the named cache lock, cache permissions, or access to Paper Fill and Mojang. Read bundle.log if named, then retry."),
@@ -43,8 +43,12 @@ public enum ServerDiagnostic {
     }
 
     public String message(String happened) {
+        return message(happened, fix);
+    }
+
+    private String message(String happened, String remedy) {
         return "[%s] What happened: %s%nHow to fix: %s%nWhere to read: META-INF/ultitools-docs/%s in the test kit JAR."
-                .formatted(code, happened, fix, page());
+                .formatted(code, happened, remedy, page());
     }
 
     Failure failure(String happened) {
@@ -52,14 +56,18 @@ public enum ServerDiagnostic {
     }
 
     Failure failure(String happened, Throwable cause) {
-        return new Failure(this, happened, cause);
+        return new Failure(this, message(happened), cause);
+    }
+
+    Failure failureWithFix(String happened, String remedy) {
+        return new Failure(this, message(happened, remedy), null);
     }
 
     static final class Failure extends IllegalStateException {
         private final ServerDiagnostic diagnostic;
 
-        private Failure(ServerDiagnostic diagnostic, String happened, Throwable cause) {
-            super(diagnostic.message(happened), cause);
+        private Failure(ServerDiagnostic diagnostic, String message, Throwable cause) {
+            super(message, cause);
             this.diagnostic = diagnostic;
         }
 

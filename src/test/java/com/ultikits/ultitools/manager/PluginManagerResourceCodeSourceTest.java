@@ -1,11 +1,13 @@
 package com.ultikits.ultitools.manager;
 
+import static java.nio.file.StandardOpenOption.APPEND;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.resourcesource.ResourceSourceModule;
@@ -16,6 +18,7 @@ import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
 import org.bukkit.Bukkit;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -46,17 +49,44 @@ class PluginManagerResourceCodeSourceTest {
     private static final String NO_EXTENSION = "config/README";
     private static final String OTHER_RESOURCE = "assets/outside.yml";
     private static final String OTHER_MODULE_CONFIG = "config/other-module.yml";
+    private static final String LINKED_RESOURCE = "res/linked.yml";
     private static final byte[] DEFAULT = "enabled: true\n".getBytes(StandardCharsets.UTF_8);
     private static final byte[] EDITED = "# Operator's comment\r\nenabled: false\r\n".getBytes(StandardCharsets.UTF_8);
     private static final byte[] DATA = {0, 1, -1};
 
     private enum Layout { JAR, DIRECTORY, GRADLE, GRADLE_WITH_OTHER_MODULE }
 
+    @Test
+    void splitDescriptorRefusesMissingDependencyBeforeConstruction(@TempDir Path temp) throws Exception {
+        URL[] sources = fixtureSources(temp, Layout.GRADLE_WITH_OTHER_MODULE);
+        Path descriptor = Path.of(sources[2].toURI()).resolve("plugin.yml");
+        Files.writeString(descriptor, "depend: [MissingFixtureDependency]\n", APPEND);
+        List<LogRecord> logs = new ArrayList<>();
+        var manager = new PluginManager();
+        var bukkitPlugins = mock(org.bukkit.plugin.PluginManager.class);
+        try (var loader = new FixtureLoader(sources); var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(capturingLogger(logs));
+            bukkit.when(Bukkit::getPluginManager).thenReturn(bukkitPlugins);
+            assertThat(manager.register(loader.loadFixture())).isFalse();
+            assertThat(logs).filteredOn(record -> record.getLevel() == Level.WARNING).singleElement()
+                    .satisfies(record -> {
+                        assertThat(record.getMessage()).contains("ULTI-6003");
+                        assertThat(record.getThrown()).isNull();
+                    });
+            verify(bukkitPlugins).getPlugin("MissingFixtureDependency");
+        }
+    }
+
     @ParameterizedTest(name = "resource layout: {0}")
     @EnumSource(Layout.class)
     void registersWithDefaultsWithoutOverwritingOperatorFiles(Layout layout, @TempDir Path temp)
             throws Exception {
         URL[] sources = fixtureSources(temp, layout);
+        if (layout == Layout.DIRECTORY && Files.getFileStore(temp).supportsFileAttributeView("posix")) {
+            Path link = Path.of(sources[0].toURI()).resolve(LINKED_RESOURCE);
+            Files.createDirectories(link.getParent());
+            Files.createSymbolicLink(link, Files.write(temp.resolve("outside.yml"), DEFAULT));
+        }
         Path dataFolder = temp.resolve("UltiTools");
         Path moduleFolder = dataFolder.resolve("pluginConfig").resolve(NAME);
         Path edited = moduleFolder.resolve(EDITED_CONFIG);
@@ -98,13 +128,14 @@ class PluginManagerResourceCodeSourceTest {
                             logs.stream().map(LogRecord::getMessage).toList()).isTrue();
                     check.assertThat(manager.getPluginList()).extracting(UltiToolsPlugin::getPluginName)
                             .containsExactly(NAME);
-                    check.assertThat(severe).as("SEVERE logs during registration").isEmpty();
+                    check.assertThat(severe).as("SEVERE logs from the framework or Bukkit logger during registration").isEmpty();
                     check.assertThat(moduleFolder.resolve(DEFAULT_CONFIG)).hasBinaryContent(DEFAULT);
                     check.assertThat(moduleFolder.resolve(DEFAULT_RESOURCE)).hasBinaryContent(DATA);
                     check.assertThat(edited).hasBinaryContent(EDITED);
                     check.assertThat(moduleFolder.resolve(NO_EXTENSION)).doesNotExist();
                     check.assertThat(moduleFolder.resolve(OTHER_RESOURCE)).doesNotExist();
                     check.assertThat(moduleFolder.resolve(OTHER_MODULE_CONFIG)).doesNotExist();
+                    check.assertThat(moduleFolder.resolve(LINKED_RESOURCE)).doesNotExist();
                     check.assertThat(ResourceHashSidecar.readRecordedHash(moduleFolder.toFile(), DEFAULT_CONFIG))
                             .contains(ResourceHashSidecar.sha256(DEFAULT));
                     check.assertThat(ResourceHashSidecar.readRecordedHash(moduleFolder.toFile(), DEFAULT_RESOURCE))
