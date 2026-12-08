@@ -197,21 +197,18 @@ class CapabilityDescriptionWordingTest {
     }
 
     @Test
-    @DisplayName("config-example.yml：logs 注释携带与 config.yml 相同的修正后语句")
-    void configExampleYmlCarriesTheCorrectedLogsSentence() throws IOException {
+    @DisplayName("config-example.yml retains the corrected logs wording and is English-only")
+    void configExampleYmlRetainsTheCorrectedLogsWordingInEnglishOnly() throws IOException {
         String content = readConfigExampleYmlFromDisk();
 
         assertThat(content.toLowerCase(Locale.ROOT))
                 .as("no line may claim the panel both streams and controls the log")
                 .doesNotContain("stream and control");
         assertThat(content)
-                .as("no line may claim the panel may receive AND control the stream (Chinese)")
-                .doesNotContain("接收并控制");
-        assertThat(content)
                 .as("config-example.yml must carry the same corrected English `logs` sentence as config.yml")
                 .contains("Whether the panel receives the live console log stream.");
         assertThat(content)
-                .as("config-example.yml must carry the same corrected Chinese `logs` sentence as config.yml")
-                .contains("面板是否可以接收实时控制台日志流");
+                .as("config-example.yml must not contain Han text")
+                .doesNotContainPattern("\\p{IsHan}");
     }
 }
