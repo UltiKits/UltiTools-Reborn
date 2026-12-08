@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -43,6 +44,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("SimpleTempListener registration set thread contract")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class SimpleTempListenerRegistrationLockTest {
 
     /** Upper bound for observing a helper thread's state. */

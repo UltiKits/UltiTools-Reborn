@@ -2,6 +2,8 @@ package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -35,13 +37,24 @@ class ControlledAgentExecutorTest {
     }
 
     @Test
+    void unsupportedTimersCannotEscapeOntoTheWallClock() {
+        ControlledAgentExecutor agentExecutor = agentExecutor();
+        Runnable task = () -> { };
+        assertAll(
+                () -> assertThatThrownBy(() -> agentExecutor.schedule(() -> "result", 1, TimeUnit.DAYS))
+                        .isInstanceOf(UnsupportedOperationException.class),
+                () -> assertThatThrownBy(() -> agentExecutor.scheduleAtFixedRate(task, 1, 1, TimeUnit.DAYS))
+                        .isInstanceOf(UnsupportedOperationException.class),
+                () -> assertThatThrownBy(() -> agentExecutor.scheduleWithFixedDelay(task, 1, 1, TimeUnit.DAYS))
+                        .isInstanceOf(UnsupportedOperationException.class));
+    }
+
+    @Test
     void aDueTaskCancelledByAnEarlierOneInTheSameSnapshotIsSkipped() throws Exception {
         ControlledAgentExecutor agentExecutor = agentExecutor();
         AtomicBoolean cancelledTaskRan = new AtomicBoolean();
         ScheduledFuture<?> victim = agentExecutor.schedule(
                 () -> cancelledTaskRan.set(true), 100, TimeUnit.MILLISECONDS);
-        // A block body keeps this lambda a Runnable: an expression body returning boolean binds to
-        // schedule(Callable, ...), which runs on the real clock and outside this virtual one.
         agentExecutor.schedule(() -> { victim.cancel(false); }, 50, TimeUnit.MILLISECONDS);
         clock.addAndGet(100);
 

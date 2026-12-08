@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -41,6 +42,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * several forms, under the one that holds another declared setting of the section; when none or several do, the insert
  * is refused naming the file and the setting.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class InsertUnderDottedSectionTest {
 
     private static final String PATH = "dotted.yml";

@@ -408,17 +408,6 @@ class SQLiteDataStoreTest {
     @DisplayName("getOperator(DataScope, Class) 所有权测试 (D-14, 继承自 DataStore 的 default 方法)")
     class GetOperatorDataScopeTests {
 
-        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-        private com.ultikits.ultitools.manager.DataScope buildScope(
-                String pluginName, java.util.Set<Class<?>> ownedEntities
-        ) throws ReflectiveOperationException {
-            Class<?> dataScopeClass = com.ultikits.ultitools.manager.DataScope.class;
-            java.lang.reflect.Method factory = dataScopeClass.getDeclaredMethod(
-                    "forExternal", String.class, File.class, java.util.Set.class);
-            factory.setAccessible(true);
-            return (com.ultikits.ultitools.manager.DataScope) factory.invoke(null, pluginName, tempDir, ownedEntities);
-        }
-
         @Test
         @DisplayName("继承的 default 方法应该拒绝未拥有的实体")
         void shouldRefuseUnownedEntity() throws ReflectiveOperationException {
@@ -495,14 +484,14 @@ class SQLiteDataStoreTest {
         @DisplayName("getOperator(DataScope, Class) 应该拒绝未拥有的实体，且不产生任何连接池或缓存副作用")
         void shouldRefuseUnownedEntityViaScopeWithNoSideEffects() {
             when(mockPlugin.getPluginName()).thenReturn("unowned-test-plugin");
-            when(mockPluginManager.findOwningPlugin(UnownedEntity.class)).thenReturn("SomeOtherPlugin");
             SQLiteDataStore store = new SQLiteDataStore();
 
             try (MockedConstruction<HikariConfig> mockedConfig = mockConstruction(HikariConfig.class);
                  MockedConstruction<HikariDataSource> mockedDataSource = mockConstruction(HikariDataSource.class);
                  MockedConstruction<SQLiteDataOperator> mockedOperator = mockConstruction(SQLiteDataOperator.class)) {
 
-                assertThatThrownBy(() -> store.getOperator(pluginScope(mockPlugin), UnownedEntity.class))
+                var unrelatedScope = buildScope(mockPlugin.getPluginName(), java.util.Set.of());
+                assertThatThrownBy(() -> store.getOperator(unrelatedScope, UnownedEntity.class))
                         .isInstanceOf(DataAccessException.class)
                         .extracting(e -> ((DataAccessException) e).getErrorCode())
                         .isEqualTo(ErrorCode.ENTITY_NOT_OWNED);
@@ -519,7 +508,6 @@ class SQLiteDataStoreTest {
     }
 
     /** Build a real ownership scope without exposing a new production factory. */
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     private com.ultikits.ultitools.manager.DataScope pluginScope(UltiToolsPlugin plugin) {
         java.util.Set<Class<?>> owned = new java.util.HashSet<>();
         for (Class<?> entity : new Class<?>[]{TestDataEntity.class, AnotherDataEntity.class, ThirdDataEntity.class, NoTableAnnotationEntity.class}) {
@@ -527,12 +515,16 @@ class SQLiteDataStoreTest {
                 owned.add(entity);
             }
         }
+        return buildScope(plugin.getPluginName(), owned);
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private com.ultikits.ultitools.manager.DataScope buildScope(String pluginName, java.util.Set<Class<?>> owned) {
         try {
-            java.lang.reflect.Constructor<com.ultikits.ultitools.manager.DataScope> constructor =
-                    com.ultikits.ultitools.manager.DataScope.class.getDeclaredConstructor(
-                            String.class, File.class, java.util.Set.class);
-            constructor.setAccessible(true);
-            return constructor.newInstance(plugin.getPluginName(), tempDir, owned);
+            var factory = com.ultikits.ultitools.manager.DataScope.class.getDeclaredMethod(
+                    "forExternal", String.class, File.class, java.util.Set.class);
+            factory.setAccessible(true);
+            return (com.ultikits.ultitools.manager.DataScope) factory.invoke(null, pluginName, tempDir, owned);
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("Cannot construct test DataScope", e);
         }

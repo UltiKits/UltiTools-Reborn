@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.testfixtures.beanalias.BeanAliasFixtures;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("PluginManager registers an aliased @Bean's scheduled and event handlers once (C50)")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Installs the task manager on the fixture host.
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerAliasLifecycleTest {
 
     private static final String MODULE_NAME = "AliasModule";

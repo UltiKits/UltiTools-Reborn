@@ -5,11 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.externalmessages.MessagesProbePlugin;
@@ -27,8 +30,10 @@ import com.ultikits.ultitools.manager.PluginListSeeding;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.CatalogueLoader;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
+import com.ultikits.ultitools.text.internal.TextEngineFixture;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -71,6 +76,7 @@ class ExternalPluginMessagesTest {
     private MockedStatic<UltiTools> tools;
     private MockedStatic<Bukkit> bukkit;
     private TextEngine engine;
+    private CatalogueLoader catalogueLoader;
     private SimpleContainer parent;
     private PluginManager manager;
     private Messages frameworkMessages;
@@ -86,7 +92,9 @@ class ExternalPluginMessagesTest {
             return true;
         });
         // Keep the server fallback distinct from English so source-language tests exercise that fallback.
-        engine = new TextEngine(new ConfiguredLocaleResolver(() -> "auto", () -> "de", logger), logger);
+        catalogueLoader = spy(new CatalogueLoader());
+        engine = TextEngineFixture.withLoader(new ConfiguredLocaleResolver(() -> "auto", () -> "de", logger),
+                logger, catalogueLoader);
         frameworkMessages = engine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE);
         parent = new SimpleContainer();
         parent.registerSingleton(Messages.class.getName(), frameworkMessages);
@@ -356,6 +364,28 @@ class ExternalPluginMessagesTest {
 
         UltiToolsAPI.connect(plugin);
         assertThat(messages.resolve("reference/en.yml")).exists();
+    }
+
+    @Test
+    void keepsConnectionAndCatalogueWhenReferenceWritingThrows() throws Exception {
+        JavaPlugin plugin = plugin("ReferenceFailureProbe", CATALOGUE);
+        Path messages = messagesDirectory(plugin);
+        doThrow(new IllegalStateException("reference write failed"))
+                .when(catalogueLoader).writeReferences(any(), eq(messages));
+
+        UltiToolsAPI.connect(plugin);
+
+        assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+        Messages published = binding(plugin).messages();
+        assertThat(published.namespace()).isEqualTo("referencefailureprobe");
+        assertThat(renderFor(published, Locale.US)).isEqualTo("Hello from the plugin");
+        verify(catalogueLoader).writeReferences(any(), eq(messages));
+        assertThat(warnings).containsOnlyOnce("Could not refresh message references for external plugin 'ReferenceFailureProbe'");
+        assertThat(messages.resolve("reference/en.yml")).doesNotExist();
+
+        UltiToolsAPI.disconnect(plugin);
+        assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
+        assertThat(published.isDefined(published.key("greeting"), Locale.ENGLISH)).isFalse();
     }
 
     @Test

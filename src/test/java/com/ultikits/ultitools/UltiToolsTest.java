@@ -17,6 +17,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -37,6 +38,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * Tests for the {@link UltiTools} main plugin class.
  */
 @DisplayName("UltiTools Main Class Tests")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsTest {
 
     @Nested

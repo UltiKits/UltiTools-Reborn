@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -37,6 +38,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * The proof obligation: every line outside the section line and the inserted key's own lines stays byte-identical
  * (terminators included), and a second start writes nothing.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class NullSectionExpansionTracerTest {
 
     private static final String PATH = "mail.yml";

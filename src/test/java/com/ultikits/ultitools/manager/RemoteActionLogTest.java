@@ -27,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -49,6 +50,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("RemoteActionLog：落盘格式、根 logger 隔离、轮转与线程安全")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflection to reach the shared static ACTION_LOG
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class RemoteActionLogTest {
 
     @BeforeEach

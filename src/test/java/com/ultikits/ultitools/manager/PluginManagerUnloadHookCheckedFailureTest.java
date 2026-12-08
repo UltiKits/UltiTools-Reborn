@@ -88,6 +88,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 @DisplayName("Unloading a module whose unload hook throws an undeclared checked exception still releases it")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerUnloadHookCheckedFailureTest {
 
     private static final String FALLBACK_PREFIX = "ultitools";

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -38,6 +39,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * names the file, the key and the layout reason (maintainer decision 2026-10-04, "what code may write, by
  * file type": insert only, never change existing content; verify, or abandon with a warning).
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class OperatorFileWriterTracerTest {
 
     private static final String PATH = "tracer.yml";

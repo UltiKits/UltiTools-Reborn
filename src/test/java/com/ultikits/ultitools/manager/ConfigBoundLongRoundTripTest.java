@@ -34,6 +34,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -68,6 +69,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("config-bound Long field survives a YAML round trip, a second boot and /ul reload (#531 CR-01)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // wires a real TaskManager and sets resourceFolderPath
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigBoundLongRoundTripTest {
 
     private static final String PATH = "config/interest.yml";

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockito.ArgumentCaptor;
@@ -48,6 +49,7 @@ import static org.mockito.Mockito.when;
  * The command itself must still be dispatched with its arguments.
  */
 @Timeout(30)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CommandExecutionManagerSensitiveTest {
 
     private static final String SECRET = "hunter2-zq81";

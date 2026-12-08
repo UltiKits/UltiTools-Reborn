@@ -85,6 +85,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  */
 @DisplayName("Refused config-bound values are reported in the reload report (#595)")
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigBindingReloadReportTest {
 
     private CommandMessageTestSupport textSupport;

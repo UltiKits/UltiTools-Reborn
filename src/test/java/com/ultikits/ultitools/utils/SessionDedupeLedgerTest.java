@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -31,6 +32,7 @@ import com.google.gson.JsonParser;
  * session's set, are bounded with it, and reach {@code cloud-outbox.json} synchronously.
  */
 @DisplayName("SessionDedupeLedger: bounded receipts, synchronous persistence, the current session's state")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class SessionDedupeLedgerTest {
 
     private static final String SERVER = "01JTESTSERVER0000000000000";

@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.manager.EarlyLogCapture;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
@@ -44,6 +45,7 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
  */
 @DisplayName("ConsoleMirror -- the panel log stream mirrors the server console")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConsoleMirrorTest {
 
     private static final String PLUGIN_LOGGER = "ConsoleMirrorTestPlugin";

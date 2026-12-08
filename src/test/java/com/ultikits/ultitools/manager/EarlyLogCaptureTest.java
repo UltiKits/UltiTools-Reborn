@@ -22,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.handler.SystemLogHandler;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("Early boot log lines reach the panel's stream (#487)")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class EarlyLogCaptureTest {
 
     private final Logger bukkitLogger = Logger.getLogger("Minecraft");

@@ -458,6 +458,14 @@ class ReleaseFixture(object):
         (self.work / "src/main/resources/paper-plugin.yml").write_text(PLUGIN_YML)
         for filename in ("README.md", "README.zh-CN.md"):
             (self.work / filename).write_text(f"Release `{VERSION}`.\n", encoding="utf-8")
+        (self.work / "COMPATIBILITY.md").write_text(
+            "# Compatibility\n\n## 6.3\n\n### API\n\nAPI changes.\n\n### Configuration\n\nConfig changes.\n",
+            encoding="utf-8",
+        )
+        (self.work / "compatibility").mkdir()
+        (self.work / "compatibility/section-order.json").write_text(
+            json.dumps({"6.3": ["API", "Configuration"]}), encoding="utf-8",
+        )
         fixture_scripts = self.work / ".github/scripts"
         fixture_scripts.mkdir(parents=True)
         for script in (RELEASE_SH, HELPER):
@@ -795,6 +803,52 @@ class ReleaseReadmeTests(HandoffTestCase):
         self.assertEqual(result.returncode, 0, result.stdout.decode())
         self.assertTrue((self.retain / MANIFEST).is_file())
         self.assertEqual(self.fx.gh_writes(), [])
+
+
+class ReleaseCompatibilityTests(HandoffTestCase):
+
+    def write_compatibility(self, document):
+        (self.fx.work / "COMPATIBILITY.md").write_text(document, encoding="utf-8")
+        self.fx.git_raw("add", "COMPATIBILITY.md")
+        self.fx.git_raw("commit", "-q", "-m", "Update compatibility notes")
+        self.fx.git_raw("push", "-q", "origin", "main")
+        self.fx.log.write_text("")
+
+    def test_prepare_rejects_incomplete_compatibility_before_build(self):
+        for document, diagnostic in (
+            ("## 6.3\n### API\n_No entries yet._\n### Configuration\n<!-- TODO: fill in -->\n",
+             "compatibility_placeholder"),
+            ("## 6.3\n### Configuration\nConfig.\n### API\nChanges.\n", "compatibility_section_order"),
+            ("## 6.2\n### API\nChanges.\n", "compatibility_release_section"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                self.write_compatibility(document)
+                retain = self.retain.parent / diagnostic
+                result = self.fx.run_release("--prepare", str(retain))
+                self.assert_blocked_without_writes(result, diagnostic)
+                self.assertEqual([argv for argv in self.fx.calls("mvn") if "help:evaluate" not in argv], [])
+                self.assertFalse(retain.exists())
+                if diagnostic == "compatibility_placeholder":
+                    self.assertIn("COMPATIBILITY.md:3:", result.stdout.decode())
+                    self.assertIn("COMPATIBILITY.md:5:", result.stdout.decode())
+
+    def test_prepare_accepts_ordered_compatibility_and_ignores_other_versions(self):
+        self.write_compatibility(
+            "## 6.4\n### Draft\n_No entries yet._\n\n"
+            "## 6.3\n### API\nChanges.\n```markdown\n## Sample\n### Example heading\n```\n"
+            "### Configuration\nConfig.\n\n## 6.2\n### Old\n_No entries yet._\n"
+        )
+        self.prepared()
+        self.assertEqual(self.fx.gh_writes(), [])
+
+
+class ReleaseCompatibilityDocumentTests(unittest.TestCase):
+
+    def test_document_matches_recorded_7_4_order(self):
+        helper = runpy.run_path(str(HELPER))
+        problems = helper["Problems"]()
+        helper["check_release_compatibility"](REPO_ROOT, "7.4.0", problems)
+        self.assertEqual(problems.items, [])
 
 
 class TracerHandoffTests(HandoffTestCase):
@@ -1906,11 +1960,16 @@ class EdgeHandoffTests(HandoffTestCase):
                     self.assertFalse(any("verify" in argv for argv in self.fx.calls("mvn")))
 
     def test_prepare_checks_maven_java_version_and_accepts_jdk_25(self):
-        result = self.fx.run_release("--prepare", str(self.retain), env={"FAKE_MAVEN_JAVA": "25.0.5.1"})
-        self.assertEqual(result.returncode, 0, result.stdout.decode())
-        version_check, = (argv for argv in self.fx.calls("mvn") if "-v" in argv)
-        verify = next(argv for argv in self.fx.calls("mvn") if "verify" in argv)
-        self.assertLess(self.fx.calls("mvn").index(version_check), self.fx.calls("mvn").index(verify))
+        for version in ("25", "25-ea", "25.0.5.1"):
+            with self.subTest(version=version):
+                self.fx.log.write_text("")
+                result = self.fx.run_release("--prepare", str(self.retain.parent / version),
+                                             env={"FAKE_MAVEN_JAVA": version})
+                self.assertEqual(result.returncode, 0, result.stdout.decode())
+                maven = self.fx.calls("mvn")
+                version_check, = (argv for argv in maven if "-v" in argv)
+                verify = next(argv for argv in maven if "verify" in argv)
+                self.assertLess(maven.index(version_check), maven.index(verify))
 
     def test_tag_at_another_commit_blocks_publication(self):
         manifest, authority, uat = self.approved()

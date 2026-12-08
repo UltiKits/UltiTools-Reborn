@@ -41,6 +41,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("reloadSelf() reports a failed reload as a failure, never as a success (#509)")
 @ExtendWith(FrameworkMessagesExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginReloadFailureTest {
 
     private final List<LogRecord> capturedLogs = new ArrayList<>();

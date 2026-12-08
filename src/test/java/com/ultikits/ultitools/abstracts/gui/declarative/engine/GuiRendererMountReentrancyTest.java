@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -48,6 +49,7 @@ import static org.mockito.Mockito.when;
  */
 @DisplayName("GuiRenderer coalesces rebuild requests raised during a build (case 2f791fb2)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class GuiRendererMountReentrancyTest {
 
     /** Enough entity ticks for a scheduled frame and its coalesced follow-up. */

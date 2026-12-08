@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -42,6 +43,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  *   <li>an edit below a map group the module removed in memory is refused with a reason, never a runtime error (R4-I3).</li>
  * </ul>
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigPanelCompositeFieldTest {
 
     @TempDir

@@ -31,6 +31,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.plugin.PluginMock;
@@ -59,6 +60,7 @@ import com.ultikits.ultitools.manager.TaskManager;
  */
 @DisplayName("PluginInstallUtils#uninstallPlugin (#503 single unload path, #501 honest delete result)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginInstallUtilsUninstallTest {
 
     private static final String MODULE_NAME = "UninstallFixture";

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -60,6 +61,7 @@ import static org.mockito.Mockito.when;
  */
 @DisplayName("Mount coalescing, GridView repaint and child ownership hold together in one GUI session (issue #679)")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class GuiFrameOwnershipCombinedRegressionTest {
 
     /** Enough ticks for a frame, its coalesced follow-up and the session update. */

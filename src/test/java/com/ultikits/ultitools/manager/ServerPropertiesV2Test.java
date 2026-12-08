@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonArray;
@@ -53,6 +54,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("UltiCloud v2 properties.get / properties.update")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ServerPropertiesV2Test {
 
     private static final String SAMPLE = "motd=A Minecraft Server\n"

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.handler.SystemLogHandler;
@@ -46,6 +47,7 @@ import com.ultikits.ultitools.manager.UltiPanelLogTransmitter;
  */
 @DisplayName("Panel-connection log lines are not sent back to the panel")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // tearDown resets the UltiTools singleton by reflection (#250)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PanelConnectionLogNotRetransmittedTest {
 
     private final List<String> console = new CopyOnWriteArrayList<>();

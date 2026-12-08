@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import java.util.concurrent.TimeUnit;
 
 import com.ultikits.ultitools.UltiTools;
@@ -34,6 +35,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
  */
 @DisplayName("TempListener 接口测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class TempListenerTest {
 
     private ServerMock server;

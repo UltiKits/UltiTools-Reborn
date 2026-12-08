@@ -40,6 +40,7 @@ import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 /** Real connector -> manager -> lifecycle registrar regression; no legacy Bukkit executor cast. */
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConnectorPathRegistrationTest {
     private static final String LABEL = "connectorpathbasecmd";
     private PluginManager pluginManager;

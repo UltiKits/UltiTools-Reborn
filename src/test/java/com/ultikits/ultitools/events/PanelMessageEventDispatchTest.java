@@ -64,6 +64,7 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 @DisplayName("PanelMessageEvent")
 @ExtendWith(PanelReceiverStateExtension.class)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflection to reach package-private test seams, same pattern as CapabilityGateTracerTest
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PanelMessageEventDispatchTest {
 
     @Nested

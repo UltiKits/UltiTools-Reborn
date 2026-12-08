@@ -13,6 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -38,6 +39,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * @since 6.3.0
  */
 @DisplayName("PluginManager.close() isolates one module's unregister() failure from the rest (WR-01)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerCloseFailureIsolationTest {
 
     private PluginManager pluginManager;

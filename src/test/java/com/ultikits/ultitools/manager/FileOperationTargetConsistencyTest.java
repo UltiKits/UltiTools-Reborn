@@ -35,6 +35,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonArray;
@@ -79,6 +80,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("UltiCloud v2 files.*: the authorized object is the object the I/O reaches")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the fixture points the manager at a temp tree
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class FileOperationTargetConsistencyTest {
 
     private static final String ROOTS_KEY = "ultipanel.files.editable-roots";

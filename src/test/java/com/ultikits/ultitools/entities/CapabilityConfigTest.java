@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 
 import com.ultikits.ultitools.UltiTools;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("Capability 配置：默认值、独立解析与迁移")
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflection to reach private test seams
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CapabilityConfigTest {
 
     @TempDir

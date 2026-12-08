@@ -28,6 +28,7 @@ import org.bukkit.Bukkit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
@@ -44,6 +45,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.TestHelper;
 
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConverterDiscoveryTest {
     private static final String FIRST = "fixture.first";
     private static final String SECOND = "fixture.second";

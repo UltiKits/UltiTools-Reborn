@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.plugin.PluginMock;
@@ -29,6 +30,7 @@ import static org.mockito.Mockito.lenient;
  * vendored JSON Schemas, so "the frame was recorded" already means "the frame is schema-valid".
  */
 @DisplayName("UltiCloud v2 telemetry end to end")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class TelemetryEndToEndTest {
     private ServerMock server;
     private ServerMonitorManager monitor;

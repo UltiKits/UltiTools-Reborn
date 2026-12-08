@@ -31,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
@@ -52,6 +53,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * overwrite; see {@code ConfigUnreadableFileTest}).
  */
 @DisplayName("A reload of an unreadable or unparseable config file tells its caller (#589)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigReloadSignalTest {
     private static final String PATH = "config/signal.yml";
     private static final String GOOD = "limit: 25\nname: running\n";

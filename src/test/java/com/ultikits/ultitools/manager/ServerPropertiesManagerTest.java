@@ -24,11 +24,13 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Test requires reflection to clear the global singleton
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ServerPropertiesManagerTest {
 
     private CommandMessageTestSupport messageSupport;

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.handler.SystemLogHandler;
@@ -37,6 +38,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
  */
 @DisplayName("Sensitive-command redaction of the cloud log stream (end to end)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class SensitiveLogRedactionEndToEndTest {
 
     private static final String COMMAND_LOG_MESSAGE = "Steve issued server command: /login hunter2";

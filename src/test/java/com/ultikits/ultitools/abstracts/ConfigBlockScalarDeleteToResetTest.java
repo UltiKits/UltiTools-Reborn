@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -46,6 +47,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * the language switch). The entity below declares UltiMail's settings in UltiMail's order with its English comments;
  * the fixture is the file a fresh install writes.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigBlockScalarDeleteToResetTest {
 
     private static final String PATH = "mail.yml";

@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.testfixtures.configbinding531external.ConnectorPluginFixtureBoundCooldown;
@@ -71,6 +72,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("#537: a refused external registration unwinds what it registered")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reads PluginManager's private registries; resets UltiTools.ultiTools
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ExternalPluginRefusalUnwindTest {
 
     private static final String PASSING_PACKAGE = "com.ultikits.testfixtures.wr01contractgap.ok";
