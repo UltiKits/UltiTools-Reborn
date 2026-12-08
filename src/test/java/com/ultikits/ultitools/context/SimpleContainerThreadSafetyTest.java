@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.context;
 
+import com.ultikits.ultitools.annotations.PreDestroy;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -143,6 +145,53 @@ class SimpleContainerThreadSafetyTest {
         assertEquals(1, assemblies.get());
         assertSame(instance, container.getBean("original"));
         assertSame(instance, container.getBean("alias"));
+    }
+
+    @Test
+    void childCanBorrowFromGrandparentAndCloseWhileGrandparentIsClosing()
+            throws InterruptedException, ExecutionException, TimeoutException {
+        var intermediate = new SimpleContainer(container);
+        var child = new SimpleContainer(intermediate);
+        var destructions = new AtomicInteger();
+        var parentClosing = new CountDownLatch(1);
+        var releaseParent = new CountDownLatch(1);
+        var instance = new OnDestroy(destructions::incrementAndGet);
+        container.registerSingleton("shared", instance);
+        container.registerSingleton("closeBarrier", new OnDestroy(() -> {
+            parentClosing.countDown();
+            assertTrue(releaseParent.await(LATCH_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        }));
+        FutureTask<Void> parentClose = new FutureTask<>(container::close, null);
+        FutureTask<Object> childLookupAndClose = new FutureTask<>(() -> {
+            child.registerSingleton("alias", child.getBean("shared"));
+            var resolved = child.getBean("alias");
+            child.close();
+            return resolved;
+        });
+        try {
+            Thread.ofPlatform().daemon().start(parentClose);
+            assertTrue(parentClosing.await(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            Thread.ofPlatform().daemon().start(childLookupAndClose);
+            assertSame(instance, childLookupAndClose.get(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(0, destructions.get());
+            assertSame(instance, container.getBean("shared"));
+        } finally {
+            releaseParent.countDown();
+            parentClose.get(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+        assertEquals(1, destructions.get());
+    }
+
+    private record OnDestroy(InterruptibleCallback callback) {
+        @PreDestroy
+        void destroy() throws InterruptedException {
+            callback.run();
+        }
+    }
+
+    @FunctionalInterface
+    private interface InterruptibleCallback {
+        void run() throws InterruptedException;
     }
 
     @Test
