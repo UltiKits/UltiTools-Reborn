@@ -239,6 +239,66 @@ def check_release_readmes(checkout, problems):
                              % (filename, number))
 
 
+def check_release_compatibility(checkout, version, problems):
+    """Check the release's minor-version section against its recorded heading order."""
+    section = version.rsplit(".", 1)[0]
+    order_path = "compatibility/section-order.json"
+    order, _ = load_json_record(checkout / order_path, problems, order_path)
+    expected = order.get(section) if isinstance(order, dict) else None
+    if not isinstance(expected, list) or not expected or not all(
+            isinstance(heading, str) and heading.strip() for heading in expected
+    ) or len(expected) != len(set(expected)):
+        problems.add("compatibility_section_order", f"{order_path} must list unique subsection titles for {section}")
+        return
+
+    filename = "COMPATIBILITY.md"
+    raw = read_regular(checkout / filename, problems, filename)
+    if raw is None:
+        return
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        problems.add("compatibility_not_utf8", f"{filename} must be UTF-8")
+        return
+
+    level_two = re.compile(r"^##[ \t]+(.+?)\s*$")
+    level_three = re.compile(r"^###[ \t]+(.+?)\s*$")
+    fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+    no_entries = re.compile(r"(?<![a-z0-9])no entries yet(?![a-z0-9])", re.IGNORECASE)
+    draft_marker = re.compile(r"(?:TODO|TBD|placeholder)(?:[.!]|:.*)?", re.IGNORECASE)
+    open_fence = None
+    in_section = False
+    section_count = 0
+    headings = []
+    for number, line in enumerate(lines, 1):
+        marker = fence.match(line)
+        if open_fence:
+            if (marker and marker[1].startswith(open_fence) and not marker[2].strip()):
+                open_fence = None
+            continue
+        if marker:
+            open_fence = marker[1]
+            continue
+        heading = level_two.match(line)
+        if heading:
+            in_section = heading[1] == section
+            section_count += in_section
+            continue
+        if not in_section:
+            continue
+        heading = level_three.match(line)
+        if heading:
+            headings.append(heading[1])
+        plain = re.sub(r"^\s*<!--|-->\s*$", "", line).strip(" \t*_`-")
+        if no_entries.search(line) or draft_marker.fullmatch(plain):
+            problems.add("compatibility_placeholder", f"{filename}:{number}: placeholder in the {section} section")
+    if section_count != 1:
+        problems.add("compatibility_release_section", f"{filename} must contain exactly one '## {section}' heading")
+    elif headings != expected:
+        problems.add("compatibility_section_order",
+                     f"{filename} ({section}): expected subsections {expected!r}, found {headings!r}")
+
+
 def open_zip(data, problems, label):
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
@@ -762,6 +822,8 @@ def cmd_plan(args):
             checked_project_pom(args.source_checkout, args.source_head, pom, args.version, problems)
         if args.check_readmes:
             check_release_readmes(Path(args.source_checkout), problems)
+        if args.check_compatibility:
+            check_release_compatibility(Path(args.source_checkout), args.version, problems)
     if problems:
         problems.emit()
         return 1
@@ -1924,6 +1986,7 @@ def main(argv=None):
     plan.add_argument("--source-head", required=True)
     plan.add_argument("--version", required=True)
     plan.add_argument("--check-readmes", action="store_true", help="reject pre-release references before building")
+    plan.add_argument("--check-compatibility", action="store_true", help="check the release's compatibility notes")
     plan_mode = plan.add_mutually_exclusive_group()
     plan_mode.add_argument("--framework-only", action="store_true")
     plan_mode.add_argument("--framework-manifest", help="validated release manifest selects the published projects")

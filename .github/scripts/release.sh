@@ -28,7 +28,10 @@
 #       --authority-receipt <file> [--dry-run] [--yes]
 #
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
-#                             Before building, reject pre-release references in either README.
+#                             Before building, reject pre-release references in either README and
+#                             placeholders or misordered subsections in COMPATIBILITY.md.
+#                             Record each new minor section's intended subsection order in
+#                             compatibility/section-order.json using its MAJOR.MINOR heading.
 #                             Retain both JARs, publication POMs, sources and javadoc JARs, plus
 #                             the framework's GitHub Packages POM, in a new directory with one
 #                             public manifest per project. Creates no tag and no release.
@@ -372,7 +375,7 @@ check_tag_free() {
 # ---------------------------------------------------------------- build
 
 check_release_projects() {
-    local options=(--check-readmes)
+    local options=(--check-readmes --check-compatibility)
     if [ "$FRAMEWORK_ONLY" = 1 ]; then
         options+=(--framework-only)
     fi

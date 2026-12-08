@@ -105,6 +105,12 @@ class BuildConfigurationTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
+    def test_only_snapshot_distribution_has_a_maven_deploy_repository(self):
+        distribution = required(POM, "m:distributionManagement", NS)
+        self.assertIsNone(distribution.find("m:repository", NS))
+        self.assertEqual(distribution.findtext("m:snapshotRepository/m:url", namespaces=NS),
+                         "https://central.sonatype.com/repository/maven-snapshots/")
+
     def run_mojo(self, artifact, execution, *args):
         original = required(POM, "m:build/m:plugins/m:plugin[m:artifactId='%s']" % artifact, NS)
         plugin = local_tag(copy.deepcopy(original))
