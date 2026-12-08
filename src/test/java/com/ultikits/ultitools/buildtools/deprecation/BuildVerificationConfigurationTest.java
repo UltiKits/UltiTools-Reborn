@@ -399,9 +399,13 @@ class BuildVerificationConfigurationTest {
         assertThat(jobs.get("demo-module").get("name")).isEqualTo("Standalone demo module");
         List<String> demoCalls = calls(workflowRuns("maven-ci.yml", "demo-module"));
         String versionQuery = "-v)"; // calls() retains the closing parenthesis in $(mvn -v).
-        assertThat(demoCalls).hasSize(4).containsOnlyOnce(versionQuery);
+        assertThat(demoCalls).hasSize(5).containsOnlyOnce(versionQuery);
         assertThat(demoCalls).filteredOn(call -> !versionQuery.equals(call))
                 .allSatisfy(call -> assertThat(call).contains("-Dmaven.repo.local=\"$RUNNER_TEMP/m2\""));
+        for (String example : List.of("demo-module", "external-plugin")) {
+            assertThat(demoCalls).filteredOn(call -> call.contains("-f examples/" + example + "/pom.xml verify"))
+                    .singleElement();
+        }
         List<String> serverCalls = calls(workflowRuns("maven-ci.yml", "demo-server"));
         assertThat(serverCalls).hasSize(4).containsOnlyOnce(versionQuery);
         assertThat(serverCalls).filteredOn(call -> !versionQuery.equals(call))
