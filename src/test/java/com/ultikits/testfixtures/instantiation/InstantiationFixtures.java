@@ -2,6 +2,8 @@ package com.ultikits.testfixtures.instantiation;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.Bean;
+import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.annotations.Service;
@@ -59,9 +61,7 @@ public final class InstantiationFixtures {
         public GreedyChoice(String text, Integer number) { super("two-arg:" + text + ":" + number); }
     }
 
-    @Service("provided")
-    public static class ProvidedBean {
-        public static final ProvidedBean INSTANCE = new ProvidedBean();
+    public static class LifecycleProbe {
         @Autowired private String dependency;
         private int initializations;
         private int destructions;
@@ -71,6 +71,24 @@ public final class InstantiationFixtures {
         public int initializations() { return initializations; }
         public int destructions() { return destructions; }
         public String dependency() { return dependency; }
+    }
+
+    @Service("provided")
+    public static class ProvidedBean extends LifecycleProbe {
+        public static final ProvidedBean INSTANCE = new ProvidedBean();
+    }
+
+    public static class ParentBean extends LifecycleProbe { }
+
+    @Configuration
+    public static class ParentAliasConfiguration {
+        @Autowired private ParentBean parentBean;
+
+        @Bean(name = {"parentAlias", "secondParentAlias"})
+        public ParentBean parentAlias() { return parentBean; }
+
+        @Bean
+        public ParentBean localBean() { return new ParentBean(); }
     }
 
     public static final class FilteringProvider implements BeanInstantiationExtension {

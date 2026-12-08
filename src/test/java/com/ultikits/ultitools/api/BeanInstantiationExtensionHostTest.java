@@ -11,7 +11,10 @@ import com.ultikits.testfixtures.instantiation.InstantiationFixtures.FirstModule
 import com.ultikits.testfixtures.instantiation.InstantiationFixtures.ForeignFilter;
 import com.ultikits.testfixtures.instantiation.InstantiationFixtures.GreedyChoice;
 import com.ultikits.testfixtures.instantiation.InstantiationFixtures.InvalidTarget;
+import com.ultikits.testfixtures.instantiation.InstantiationFixtures.LifecycleProbe;
 import com.ultikits.testfixtures.instantiation.InstantiationFixtures.NullEntryFilter;
+import com.ultikits.testfixtures.instantiation.InstantiationFixtures.ParentAliasConfiguration;
+import com.ultikits.testfixtures.instantiation.InstantiationFixtures.ParentBean;
 import com.ultikits.testfixtures.instantiation.InstantiationFixtures.ProvidedBean;
 import com.ultikits.testfixtures.instantiation.InstantiationFixtures.SecondChoice;
 import com.ultikits.testfixtures.instantiation.InstantiationFixtures.SecondExternal;
@@ -21,6 +24,7 @@ import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.context.BeanDefinition;
+import com.ultikits.ultitools.context.BeanPostProcessor;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.interfaces.DataStore;
@@ -234,6 +238,82 @@ class BeanInstantiationExtensionHostTest {
 
     @ParameterizedTest
     @EnumSource(Host.class)
+    void beanMethodAliasesParentWithoutTakingOwnership(Host host) throws Exception {
+        var fixtures = List.<Class<?>>of(ParentBean.class, ParentAliasConfiguration.class);
+        try (var loader = loader(host, JAR_PARENT, jar("first", host, false, fixtures))) {
+            Class<?> type = loader.loadClass(ParentBean.class.getName());
+            Object parentBean = type.getConstructor().newInstance();
+            root.registerSingleton("parentBean", parentBean);
+            root.registerType(String.class, "new dependency");
+            SimpleContainer child;
+            Object localBean;
+            try (var registered = register(host, loader, "first", false)) {
+                child = registered.context();
+                localBean = child.getBean("localBean");
+                assertThat(child.getBean("parentAlias")).isSameAs(parentBean);
+                assertThat(child.getBean("secondParentAlias")).isSameAs(parentBean);
+                assertThat(type.getMethod("initializations").invoke(parentBean)).isEqualTo(1);
+                assertThat(type.getMethod("dependency").invoke(parentBean)).isEqualTo("wired");
+                assertThat(type.getMethod("initializations").invoke(localBean)).isEqualTo(1);
+                assertThat(type.getMethod("dependency").invoke(localBean)).isEqualTo("new dependency");
+                assertThat(child.getSingletonValues()).contains(localBean).doesNotContain(parentBean);
+            }
+            assertThat(child.containsBean("parentAlias")).isFalse();
+            assertThat(child.containsBean("secondParentAlias")).isFalse();
+            assertThat(root.getBean("parentBean")).isSameAs(parentBean);
+            assertThat(type.getMethod("destructions").invoke(parentBean)).isEqualTo(0);
+            assertThat(type.getMethod("destructions").invoke(localBean)).isEqualTo(1);
+            root.close();
+            assertThat(type.getMethod("destructions").invoke(parentBean)).isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Host.class)
+    void suppliedParentInstanceIsOnlyAliased(Host host) throws Exception {
+        try (var loader = loader(host, JAR_PARENT, jar("first", host, false, FilteringProvider.class))) {
+            Class<?> type = loader.loadClass(ProvidedBean.class.getName());
+            Object bean = type.getField("INSTANCE").get(null);
+            root.registerSingleton("parentProvided", bean);
+            root.registerType(String.class, "new dependency");
+            try (var registered = register(host, loader, "first", false)) {
+                assertThat(registered.context().getBean("provided")).isSameAs(bean);
+                assertThat(type.getMethod("initializations").invoke(bean)).isEqualTo(1);
+                assertThat(type.getMethod("dependency").invoke(bean)).isEqualTo("wired");
+            }
+            assertThat(type.getMethod("destructions").invoke(bean)).isEqualTo(0);
+            root.close();
+            assertThat(type.getMethod("destructions").invoke(bean)).isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Host.class)
+    void suppliedOriginalIsAliasedToThePublishedParentReplacement(Host host) throws Exception {
+        try (var loader = loader(host, JAR_PARENT, jar("first", host, false, FilteringProvider.class))) {
+            Class<?> type = loader.loadClass(ProvidedBean.class.getName());
+            Object original = type.getField("INSTANCE").get(null);
+            Object replacement = type.getConstructor().newInstance();
+            root.addBeanPostProcessor(new BeanPostProcessor() {
+                @Override public Object postProcessBeforeInitialization(Object bean, String name) { return replacement; }
+            });
+            root.registerSingleton("parentProvided", original);
+            try (var registered = register(host, loader, "first", false)) {
+                assertThat(registered.context().getBean("provided")).isSameAs(replacement);
+                registered.context().registerSingleton("rawAlias", original);
+                assertThat(registered.context().getBean("rawAlias")).isSameAs(replacement);
+                assertThat(type.getMethod("initializations").invoke(replacement)).isEqualTo(1);
+                assertThat(type.getMethod("initializations").invoke(original)).isEqualTo(0);
+            }
+            assertThat(type.getMethod("destructions").invoke(replacement)).isEqualTo(0);
+            assertThat(type.getMethod("destructions").invoke(original)).isEqualTo(0);
+            root.close();
+            assertThat(type.getMethod("destructions").invoke(replacement)).isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Host.class)
     void aVisibleProviderDescriptorDoesNotAffectAHostThatDoesNotShipOne(Host host) throws Exception {
         URL firstJar = jar("first", host, false, FilteringProvider.class);
         URL secondJar = jar("second", host, true);
@@ -347,11 +427,20 @@ class BeanInstantiationExtensionHostTest {
     }
 
     private URL jar(String name, Host host, boolean second, Class<?>... providers) throws IOException {
+        return jar(name, host, second, List.of(), providers);
+    }
+
+    private URL jar(String name, Host host, boolean second, List<Class<?>> extraFixtures, Class<?>... providers)
+            throws IOException {
         Path archive = temp.resolve(name + ".jar");
         Class<?> main = mainType(host, second);
         try (var output = new JarOutputStream(Files.newOutputStream(archive))) {
             for (Class<?> fixture : List.of(InstantiationFixtures.class, main, Choice.class,
-                    second ? SecondChoice.class : FirstChoice.class, ProvidedBean.class, InvalidTarget.class)) {
+                    second ? SecondChoice.class : FirstChoice.class, LifecycleProbe.class, ProvidedBean.class,
+                    InvalidTarget.class)) {
+                copyClass(output, fixture);
+            }
+            for (Class<?> fixture : extraFixtures) {
                 copyClass(output, fixture);
             }
             if (!second) {

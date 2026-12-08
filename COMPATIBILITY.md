@@ -859,6 +859,19 @@ publish a catalogue cannot replace an external catalogue either.
   adapter version across modules or relocate its package when bundling it. This caveat applies only
   to modules; connected external plugins use their own plugin class loader.
 
+### Ancestor-owned singleton aliases
+
+- In a module or an external plugin connected through `UltiToolsAPI.connect(this)`, a `@Bean`
+  that returns a singleton already managed by a parent or other ancestor adds only local names
+  for the ancestor's published instance. This also applies when `existingInstance` supplies the
+  object for a singleton definition. If the ancestor published a replacement, registering the
+  original object aliases the replacement, not the original.
+- The child does not run bean post-processors, field injection, or `@PostConstruct` again.
+  Unloading the module or disconnecting the external plugin removes its aliases without running
+  the borrowed instance's `@PreDestroy`. The owner still destroys the instance once when it
+  closes. For resources that need their own child-container lifecycle, return a new instance
+  rather than relying on re-registration of an ancestor's service.
+
 ## 7.4
 
 ### Chest UI: repeated clicks

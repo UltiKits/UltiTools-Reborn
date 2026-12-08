@@ -206,29 +206,53 @@ public class SimpleContainer {
      */
     protected void addSingleton(String beanName, Object singletonObject) {
         publishSingleton(beanName, singletonObject);
-        singletonFactories.remove(beanName);
-        earlySingletonObjects.remove(beanName);
+        clearEarlySingleton(beanName);
     }
 
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private void publishSingleton(String beanName, Object singletonObject) {
         synchronized (singletonCreationOrder) {
-            Object previous = singletonObjects.put(beanName, singletonObject);
-            if (previous != null && previous != singletonObject
-                    && singletonObjects.values().stream().noneMatch(bean -> bean == previous)) {
-                singletonCreationOrder.remove(previous);
-                singletonReplacements.values().removeIf(replacement -> replacement == previous);
-            }
+            bindSingletonName(beanName, singletonObject);
             if (!singletonCreationOrder.containsKey(singletonObject)) {
                 singletonCreationOrder.put(singletonObject, nextSingletonOrder++);
             }
         }
     }
 
-    private Object findManagedSingleton(Object instance) {
+    /** Publishes another name for an already published singleton without taking ownership. */
+    void publishSingletonAlias(String name, Object instance) {
         synchronized (singletonCreationOrder) {
-            return singletonCreationOrder.containsKey(instance) ? instance : singletonReplacements.get(instance);
+            bindSingletonName(name, instance);
         }
+        clearEarlySingleton(name);
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private void bindSingletonName(String name, Object instance) {
+        Object previous = singletonObjects.put(name, instance);
+        if (previous != null && previous != instance
+                && singletonObjects.values().stream().noneMatch(bean -> bean == previous)) {
+            singletonCreationOrder.remove(previous);
+            singletonReplacements.values().removeIf(replacement -> replacement == previous);
+        }
+    }
+
+    private void clearEarlySingleton(String name) {
+        singletonFactories.remove(name);
+        earlySingletonObjects.remove(name);
+    }
+
+    /** Checks the owner of an instance, releasing each lifecycle lock before moving to its parent. */
+    private Object findManagedSingleton(Object instance) {
+        for (SimpleContainer scope = this; scope != null; scope = scope.parent) {
+            synchronized (scope.singletonCreationOrder) {
+                Object managed = scope.singletonCreationOrder.containsKey(instance)
+                        ? instance : scope.singletonReplacements.get(instance);
+                if (managed != null) {
+                    return managed;
+                }
+            }
+        }
+        return null;
     }
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
@@ -244,7 +268,7 @@ public class SimpleContainer {
 
     private void addSingletonAlias(String name, Object instance) {
         unresolvableBeans.remove(name);
-        addSingleton(name, instance);
+        publishSingletonAlias(name, instance);
         invalidateResolvedTypeCache();
     }
 
@@ -255,6 +279,7 @@ public class SimpleContainer {
      * original object or its post-processor replacement binds another name to the managed
      * instance without changing existing type bindings or its destruction order. Bean
      * post-processors, field injection, and {@code @PostConstruct} are not repeated.
+     * An instance managed by an ancestor is likewise aliased without taking lifecycle ownership.
      * <p>
      * Runs the same {@code postProcessBeforeInitialization -> autowireBean -> @PostConstruct ->
      * postProcessAfterInitialization} sequence {@link #createBean} runs for a container-constructed
@@ -1071,14 +1096,14 @@ public class SimpleContainer {
     }
 
     /**
-     * Get this container's managed singleton instances (not including the parent), each once.
-     * Test stand-ins are caller-owned and omitted from this lifecycle and registration view,
-     * but remain available to dependency lookup.
+     * Get this container's managed singleton instances, each once. Test stand-ins and aliases
+     * to ancestor-owned singletons are omitted from this lifecycle and registration view, but
+     * remain available to dependency lookup.
      * <p>
      * Every per-instance consumer -- {@code @Scheduled} scheduling, {@code @PlayerCache}
      * registration, {@code @ModuleEventHandler} registration and their release -- iterates this
      * view, so it is deduplicated by reference identity: an object bound under several names (a
-     * {@code @Bean(name = {primary, alias})} product, or any other {@link #addSingleton} alias)
+     * {@code @Bean(name = {primary, alias})} product, or any other singleton alias)
      * appears once, while two distinct objects appear twice even if they are {@code equals()}
      * (C50). The names themselves are untouched: each alias still resolves through
      * {@link #getBean(String)} and is still reported by {@link #getBeanNamesForType(Class)}.
@@ -1089,11 +1114,13 @@ public class SimpleContainer {
      * @return unmodifiable collection holding each distinct managed singleton instance once
      */
     public java.util.Collection<Object> getSingletonValues() {
-        return Collections.unmodifiableCollection(distinctManagedSingletonInstances());
+        synchronized (singletonCreationOrder) {
+            return Collections.unmodifiableCollection(distinctManagedSingletonInstances());
+        }
     }
 
     /**
-     * Each distinct managed singleton instance in this container once, by reference identity -- the same
+     * Each distinct owned singleton instance in this container once, by reference identity -- the same
      * {@link IdentityHashMap} technique {@link #getOrderedBeansOfType(Class)} uses, and for the
      * same reason: a bean may override {@code equals()}, and only the same object reached through
      * two names may collapse (C50).
@@ -1104,7 +1131,8 @@ public class SimpleContainer {
         Map<Object, Boolean> seenByIdentity = new IdentityHashMap<>();
         List<Object> distinct = new ArrayList<>();
         for (Object bean : singletonObjects.values()) {
-            if (!isTestStandIn(bean) && seenByIdentity.put(bean, Boolean.TRUE) == null) {
+            if (singletonCreationOrder.containsKey(bean) && !isTestStandIn(bean)
+                    && seenByIdentity.put(bean, Boolean.TRUE) == null) {
                 distinct.add(bean);
             }
         }

@@ -626,7 +626,7 @@ public class ComponentScanner {
      * this attribute took effect. The <b>first</b> resolved name is registered through
      * {@link SimpleContainer#registerSingleton(String, Object)}, which assembles a new instance
      * (D-14) or only binds the name if the returned instance is already managed. Any remaining
-     * names are bound via {@link SimpleContainer#addSingleton(String, Object)} to the reference
+     * names are bound via {@link SimpleContainer#publishSingletonAlias(String, Object)} to the reference
      * stored under the first name, which may differ from the factory's return value after bean
      * post-processing.
      */
@@ -640,7 +640,7 @@ public class ComponentScanner {
             if (beanNames.length > 1) {
                 Object assembled = container.getBean(primaryName);
                 for (int i = 1; i < beanNames.length; i++) {
-                    container.addSingleton(beanNames[i], assembled);
+                    container.publishSingletonAlias(beanNames[i], assembled);
                 }
             }
             warnIgnoredAnnotations(bean.getClass());

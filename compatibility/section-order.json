@@ -1,6 +1,7 @@
 {
   "7.5": [
-    "Bean instantiation extensions"
+    "Bean instantiation extensions",
+    "Ancestor-owned singleton aliases"
   ],
   "7.4": [
     "Chest UI: repeated clicks",

@@ -19,8 +19,8 @@ public interface BeanInstantiationExtension {
 
     /**
      * Supplies an existing instance instead of constructing a bean. The first non-null result
-     * is used for ordinary bean assembly without creating an AOP subclass. A same-container
-     * managed singleton is reused without another lifecycle pass.
+     * is used for ordinary bean assembly without creating an AOP subclass. A singleton already
+     * managed by this container or an ancestor is reused without another lifecycle pass.
      *
      * @param declaredType the declared bean class
      * @return an instance assignable to {@code declaredType}, or {@code null} to leave this bean to other extensions or the container
