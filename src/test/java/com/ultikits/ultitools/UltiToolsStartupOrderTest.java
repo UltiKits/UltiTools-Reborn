@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import net.bytebuddy.jar.asm.ClassReader;
 import net.bytebuddy.jar.asm.ClassVisitor;
+import net.bytebuddy.jar.asm.Handle;
 import net.bytebuddy.jar.asm.Label;
 import net.bytebuddy.jar.asm.MethodVisitor;
 import net.bytebuddy.jar.asm.Opcodes;
@@ -44,6 +47,7 @@ class UltiToolsStartupOrderTest {
     private static final String ULTITOOLS = "com/ultikits/ultitools/UltiTools";
     private static final String REGISTRY = "com/ultikits/ultitools/websocket/PanelResponderRegistry";
     private static final String REGISTRY_FIELD = "panelResponderRegistry";
+    private static final String LEGACY_NOTICE = "com/ultikits/ultitools/utils/LegacyLangFolderNotice";
 
     /** Every method of the compiled UltiTools class, by name plus descriptor, with its events in order. */
     private static Map<String, List<Event>> methods;
@@ -151,23 +155,71 @@ class UltiToolsStartupOrderTest {
     }
 
     @Test
-    void legacyLangNoticeRunsOnceOnlyOnEnableAfterLocaleInitialization() {
+    void legacyLangNoticeRunsOnceOnlyOnEnableAfterLocaleInitialization() throws Exception {
         List<Event> enable = findMethod("onEnable");
         List<Event> reload = findMethod("reloadPluginsAndReport");
         List<Event> notices = methods.values().stream().flatMap(List::stream)
-                .filter(event -> event.opcode == Opcodes.INVOKESTATIC && "report".equals(event.name)
-                        && "com/ultikits/ultitools/utils/LegacyLangFolderNotice".equals(event.owner))
+                .filter(event -> isLegacyNotice(event.owner, event.name))
                 .toList();
 
         assertThat(reload).as("compiled full reload exists").isNotEmpty();
         assertThat(reload).anyMatch(event -> event.isOwnCall() && "initializeTextFallback".equals(event.name));
         assertThat(notices).as("the notice has exactly one call site in UltiTools").hasSize(1);
         assertThat(notices.getFirst().method).isEqualTo("onEnable");
+        assertThat(legacyNoticeCallers()).as("notice references in all compiled production classes")
+                .containsExactly(ULTITOOLS + ".onEnable()V");
         Event localeInit = enable.stream().filter(Event::isOwnCall)
                 .filter(event -> "initializeTextFallback".equals(event.name)).findFirst().orElseThrow();
         assertThat(enable.indexOf(notices.getFirst())).isGreaterThan(enable.indexOf(localeInit))
                 .isLessThan(enable.stream().filter(event -> "reportContent".equals(event.name))
                         .mapToInt(enable::indexOf).findFirst().orElseThrow());
+    }
+
+    private static List<String> legacyNoticeCallers() throws Exception {
+        Path classes = Path.of(UltiTools.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        List<String> callers = new ArrayList<>();
+        try (var files = Files.walk(classes)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".class")).toList()) {
+                try (InputStream input = Files.newInputStream(file)) {
+                    ClassReader reader = new ClassReader(input);
+                    reader.accept(new ClassVisitor(Opcodes.ASM9) {
+                        @Override
+                        public MethodVisitor visitMethod(int access, String name, String descriptor,
+                                String signature, String[] exceptions) {
+                            String caller = reader.getClassName() + "." + name + descriptor;
+                            return new MethodVisitor(Opcodes.ASM9) {
+                                @Override
+                                public void visitMethodInsn(int opcode, String owner, String callee,
+                                        String calleeDescriptor, boolean isInterface) {
+                                    recordLegacyNotice(owner, callee);
+                                }
+
+                                @Override
+                                public void visitInvokeDynamicInsn(String name, String descriptor,
+                                        Handle bootstrap, Object... arguments) {
+                                    for (Object argument : arguments) {
+                                        if (argument instanceof Handle handle) {
+                                            recordLegacyNotice(handle.getOwner(), handle.getName());
+                                        }
+                                    }
+                                }
+
+                                private void recordLegacyNotice(String owner, String callee) {
+                                    if (isLegacyNotice(owner, callee)) {
+                                        callers.add(caller);
+                                    }
+                                }
+                            };
+                        }
+                    }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                }
+            }
+        }
+        return callers;
+    }
+
+    private static boolean isLegacyNotice(String owner, String name) {
+        return LEGACY_NOTICE.equals(owner) && "report".equals(name);
     }
 
     // ---- compiled-class walk ----
