@@ -32,7 +32,7 @@ public final class TextEngine implements AutoCloseable {
     private final LocaleResolver resolver;
     private final MessageRenderer renderer;
     private final UltiToolsTranslator translator;
-    private final CatalogueLoader loader = new CatalogueLoader();
+    private final CatalogueLoader loader;
     private final Logger logger;
 
     /**
@@ -48,17 +48,23 @@ public final class TextEngine implements AutoCloseable {
 
     /** Creates an engine over the current locale configuration. */
     public TextEngine(LocaleResolver resolver, Logger logger) {
-        this(resolver, logger, null);
+        this(resolver, logger, new CatalogueLoader());
     }
 
     /** Creates and publishes the framework catalogue at startup. */
     public TextEngine(LocaleResolver resolver, Logger logger, @Nullable URL codeSource, Path overrideDirectory) {
-        this(resolver, logger, new FrameworkCatalogueSource(codeSource, overrideDirectory));
+        this(resolver, logger, new FrameworkCatalogueSource(codeSource, overrideDirectory), new CatalogueLoader());
     }
 
-    private TextEngine(LocaleResolver resolver, Logger logger, @Nullable FrameworkCatalogueSource source) {
+    TextEngine(LocaleResolver resolver, Logger logger, CatalogueLoader loader) {
+        this(resolver, logger, null, loader);
+    }
+
+    private TextEngine(LocaleResolver resolver, Logger logger, @Nullable FrameworkCatalogueSource source,
+            CatalogueLoader loader) {
         this.resolver = Objects.requireNonNull(resolver, "resolver");
         this.logger = Objects.requireNonNull(logger, "logger");
+        this.loader = Objects.requireNonNull(loader, "loader");
         this.renderer = new MessageRenderer(this::catalogue, resolver, logger);
         this.translator = new UltiToolsTranslator(this, renderer);
         if (source != null) {
