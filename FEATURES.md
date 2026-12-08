@@ -305,6 +305,14 @@ startup itself — before the module class loader is built (`ModuleClassPath#mod
 and after module loading returns (`UltiTools` calls `ModuleFileTransactions#observeAfterLoad`) —
 and likewise reconcile against no annotation.
 
+## Registration diagnostics
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|---|---|---|---|---|---|---|---|---|
+| ultitools.registration-diagnostics.autowired | Bean registration during scanning warns once per method or constructor that declares `@Autowired`. The warning identifies the owner and member; field injection and constructor selection are unchanged. | gate | scan a module or connected external plugin with `@Autowired` on a bean method or constructor | n/a | n/a | admin | brief | ComponentScanner#warnIgnoredAutowired |
+| ultitools.registration-diagnostics.cmd-executor | A scanned `@CmdExecutor` class that neither extends `BaseCommandExecutor` nor implements `BrigadierCommand` logs one warning naming the owner and class. It remains a bean, not a command. | gate | scan a module or connected external plugin with an ordinary class annotated `@CmdExecutor` | n/a | n/a | admin | brief | ComponentScanner#warnIgnoredAnnotations |
+| ultitools.registration-diagnostics.raw-argument | Command registration warns once per parameter when `@CmdParam(raw = true)` is ignored, identifying the owner, mapping method and placeholder. The compiled parser is unchanged. | gate | register a command in a module or connected external plugin with `raw = true` on a typed or greedy argument | n/a | n/a | admin | brief | CommandTreeCompiler#addPart, CommandEngine#register |
+
 ## External Plugin API
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |

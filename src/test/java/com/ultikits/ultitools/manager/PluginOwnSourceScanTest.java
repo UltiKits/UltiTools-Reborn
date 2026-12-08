@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Handler;
@@ -30,10 +32,14 @@ import javax.tools.ToolProvider;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.ComponentScanner;
 import com.ultikits.ultitools.context.SimpleContainer;
@@ -247,6 +253,101 @@ class PluginOwnSourceScanTest {
             context.refresh();
 
             assertStarted(context, loader);
+        }
+    }
+
+    @ParameterizedTest(name = "module owner: {0}")
+    @ValueSource(booleans = {true, false})
+    void invalidCommandExecutorWarnsOnceAndRemainsABean(boolean module) throws Exception {
+        String owner = module ? "ModuleProbe" : "ExternalProbe";
+        var misplaced = source(SHARED + ".MisplacedCommand",
+                "@com.ultikits.ultitools.annotations.command.CmdExecutor(alias = \"misplaced\")", "", "");
+        var nativeCommand = source(SHARED + ".NativeCommand",
+                "@com.ultikits.ultitools.annotations.command.CmdExecutor(alias = \"nativecmd\")",
+                "implements com.ultikits.ultitools.command.BrigadierCommand", """
+                public com.mojang.brigadier.tree.LiteralCommandNode<io.papermc.paper.command.brigadier.CommandSourceStack> node() {
+                    return com.mojang.brigadier.builder.LiteralArgumentBuilder
+                            .<io.papermc.paper.command.brigadier.CommandSourceStack>literal("nativecmd").build();
+                }
+                """);
+        Path jar = jar("commands", false, annotationProbeMain(module), misplaced, nativeCommand);
+        try (var loader = loader(jar); var context = container(loader, owner); var logs = new ScanLogs()) {
+            scanAnnotationProbe(context, loader, module, owner);
+
+            assertThat(context.getBean(loader.loadClass(misplaced.name()))).isNotNull();
+            assertThat(context.getBean(loader.loadClass(nativeCommand.name()))).isNotNull();
+            logs.assertOneLog(Level.WARNING, owner, misplaced.name(), "@CmdExecutor",
+                    "will not be registered as a command", "extend BaseCommandExecutor");
+        }
+    }
+
+    @ParameterizedTest(name = "module owner: {0}")
+    @ValueSource(booleans = {true, false})
+    void warnsAboutAutowiredMethodsAndConstructorsDuringRegistration(boolean module) throws Exception {
+        String owner = module ? "ModuleProbe" : "ExternalProbe";
+        var methodOnly = source(SHARED + ".MethodOnly", "@Service", "", """
+                public boolean invoked;
+                @Autowired public void configure() { invoked = true; }
+                """);
+        var constructorOnly = source(SHARED + ".ConstructorOnly", "@Service", "", """
+                public final boolean selectedNoArg;
+                public ConstructorOnly() { selectedNoArg = true; }
+                @Autowired public ConstructorOnly(java.util.concurrent.atomic.AtomicInteger dependency) { selectedNoArg = false; }
+                """);
+        var both = source(SHARED + ".Both", "@Service", "", """
+                @Autowired public Both() {}
+                @Autowired public void configure() {}
+                """);
+        var fieldOnly = source(SHARED + ".FieldOnly", "@Service", "", """
+                @Autowired public java.util.concurrent.atomic.AtomicInteger dependency;
+                """);
+        var factoryProduct = source(SHARED + ".FactoryProduct", "", "", "@Autowired public void configure() {}");
+        var factory = source(SHARED + ".Factory", "@Configuration", "", """
+                @Bean public FactoryProduct product() { return new FactoryProduct(); }
+                """);
+        Path jar = jar("autowired", false, annotationProbeMain(module), methodOnly, constructorOnly, both, fieldOnly,
+                factoryProduct, factory);
+        try (var loader = loader(jar); var context = container(loader, owner); var logs = new ScanLogs()) {
+            var dependency = new AtomicInteger();
+            context.registerSingleton("dependency", dependency);
+            scanAnnotationProbe(context, loader, module, owner);
+
+            assertThat(logs.records).filteredOn(record -> record.getLevel() == Level.WARNING)
+                    .extracting(LogRecord::getMessage).satisfiesExactlyInAnyOrder(
+                            autowiredWarning(owner, "MethodOnly#configure()"),
+                            autowiredWarning(owner, "ConstructorOnly#ConstructorOnly(java.util.concurrent.atomic.AtomicInteger)"),
+                            autowiredWarning(owner, "Both#Both()"),
+                            autowiredWarning(owner, "Both#configure()"),
+                            autowiredWarning(owner, "FactoryProduct#configure()"));
+
+            Class<?> methodBean = loader.loadClass(methodOnly.name());
+            Class<?> constructorBean = loader.loadClass(constructorOnly.name());
+            Class<?> fieldBean = loader.loadClass(fieldOnly.name());
+            assertThat(methodBean.getField("invoked").getBoolean(context.getBean(methodBean))).isFalse();
+            assertThat(constructorBean.getField("selectedNoArg").getBoolean(context.getBean(constructorBean))).isTrue();
+            assertThat(fieldBean.getField("dependency").get(context.getBean(fieldBean))).isSameAs(dependency);
+        }
+    }
+
+    private static Consumer<String> autowiredWarning(String owner, String member) {
+        return message -> assertThat(message).contains(owner, SHARED + "." + member, "@Autowired",
+                "only field injection is supported", "Move @Autowired to a field");
+    }
+
+    private static Source annotationProbeMain(boolean module) {
+        return module ? module(FIRST, SHARED) : source(FIRST, "", "extends org.bukkit.plugin.java.JavaPlugin", "");
+    }
+
+    private static void scanAnnotationProbe(TestContainer context, ModuleClassLoader loader, boolean module, String owner)
+            throws ClassNotFoundException {
+        Class<?> main = loader.loadClass(FIRST);
+        if (module) {
+            context.scanModuleComponents(main.asSubclass(UltiToolsPlugin.class), null, SHARED, "sourcefixture");
+        } else {
+            var adapter = mock(ExternalPluginAdapter.class);
+            when(adapter.getPluginName()).thenReturn(owner);
+            context.bindConditionalConfigOwner(ConfigOwner.forExternal(adapter, null, null));
+            context.scanExternalComponents(main.asSubclass(JavaPlugin.class), SHARED);
         }
     }
 

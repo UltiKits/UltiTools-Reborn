@@ -2,6 +2,8 @@ package com.ultikits.ultitools.context;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
 import java.net.JarURLConnection;
 import java.net.URL;
@@ -18,16 +20,20 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.validation.CmdTargetComposition;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.Bean;
 import com.ultikits.ultitools.annotations.Component;
 import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
+import com.ultikits.ultitools.command.BrigadierCommand;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ContainerException;
@@ -71,6 +77,7 @@ public class ComponentScanner {
 
     private final SimpleContainer container;
     private final Supplier<ConfigOwner> configOwner;
+    private final Set<Class<?>> warnedClasses = new HashSet<>();
     /** The definition recorder exists only for a test module with requested replacements. */
     private final @Nullable TestBeanReplacements testReplacements;
 
@@ -151,6 +158,7 @@ public class ComponentScanner {
                 assembleConfiguration(configurationClasses.get(i), configurationPackages.get(i));
             }
         } finally {
+            warnedClasses.clear();
             // D-19: one SEVERE summary per requested package, if (and only if) a class of it was
             // skipped, in discovery or in assembly. A healthy scan never invokes the emitter at
             // all -- see ModuleScanDiagnostics' own class javadoc.
@@ -486,10 +494,44 @@ public class ComponentScanner {
             if (testReplacements != null) {
                 testReplacements.recordComponent(clazz, beanName);
             }
+            warnIgnoredAnnotations(clazz);
         } catch (Exception e) {
             // A registration failure, not a skip - reported to the panel (D-24).
             Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED, "Failed to register component: " + clazz.getName(), e)
                     .log(LOGGER, Level.SEVERE, e);
+        }
+    }
+
+    private void warnIgnoredAnnotations(Class<?> clazz) {
+        if (!warnedClasses.add(clazz)) {
+            return;
+        }
+        String owner = container.diagnosticOwnerLabel();
+        String prefix = owner == null ? "" : owner + ": ";
+        if (clazz.isAnnotationPresent(CmdExecutor.class) && !BaseCommandExecutor.class.isAssignableFrom(clazz)
+                && !BrigadierCommand.class.isAssignableFrom(clazz)) {
+            LOGGER.warning(() -> prefix + clazz.getName() + " has @CmdExecutor but will not be registered as a command. "
+                    + "To register an annotation-driven command, extend BaseCommandExecutor.");
+        }
+        warnIgnoredAutowired(clazz, prefix, clazz::getDeclaredMethods);
+        warnIgnoredAutowired(clazz, prefix, clazz::getDeclaredConstructors);
+    }
+
+    private static void warnIgnoredAutowired(Class<?> clazz, String prefix, Supplier<? extends Executable[]> members) {
+        try {
+            for (Executable member : members.get()) {
+                if (member.isSynthetic() || !member.isAnnotationPresent(Autowired.class)) {
+                    continue;
+                }
+                String name = member instanceof Constructor<?> ? clazz.getSimpleName() : member.getName();
+                String parameters = Arrays.stream(member.getParameterTypes()).map(Class::getTypeName)
+                        .collect(Collectors.joining(", "));
+                LOGGER.warning(() -> prefix + clazz.getName() + "#" + name + "(" + parameters
+                        + ") ignores @Autowired because only field injection is supported by that annotation. "
+                        + "Move @Autowired to a field, or remove it to use ordinary constructor injection.");
+            }
+        } catch (LinkageError | TypeNotPresentException unavailable) {
+            LOGGER.log(Level.FINE, unavailable, () -> "Cannot inspect @Autowired declarations on " + clazz.getName());
         }
     }
 
@@ -595,6 +637,7 @@ public class ComponentScanner {
                     container.addSingleton(beanNames[i], assembled);
                 }
             }
+            warnIgnoredAnnotations(bean.getClass());
         } catch (ContainerException e) {
             // A malformed @Bean name/value declaration (D-02/D-06) or a hard failure inside
             // registerSingleton (D-08/D-15) must abort the module's scan, not be demoted to an
