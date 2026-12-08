@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -39,7 +43,7 @@ class SelectionThreadingTest {
     }
 
     @Test
-    void liveTerminalOperationsRequireTheServerThread() throws InterruptedException {
+    void liveTerminalOperationsRequireTheServerThread() {
         LiveSelection<Player> live = Players.online();
 
         assertThat(runOffThread(live::toList))
@@ -48,12 +52,12 @@ class SelectionThreadingTest {
                 .isInstanceOf(IllegalStateException.class);
         assertThat(runOffThread(live::exists))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(runOffThread(() -> live.forEach(player -> { })))
+        assertThat(runOffThread(() -> live.forEach(Player::getName)))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
-    void freezingALiveSelectionRequiresTheServerThread() throws InterruptedException {
+    void freezingALiveSelectionRequiresTheServerThread() {
         LiveSelection<Player> live = Players.online();
 
         assertThat(runOffThread(live::snapshot))
@@ -63,7 +67,7 @@ class SelectionThreadingTest {
     }
 
     @Test
-    void snapshotOperationsWorkOffThread() throws InterruptedException {
+    void snapshotOperationsWorkOffThread() {
         PlayerMock player = server.addPlayer("Snapshot");
         player.setLocation(new Location(world, 0, 64, 0));
         SnapshotSelection<Player> snapshot = Players.online().snapshot();
@@ -74,12 +78,12 @@ class SelectionThreadingTest {
                 .isNull();
         assertThat(runOffThread(() -> assertThat(snapshot.first().get()).isSameAs(player)))
                 .isNull();
-        assertThat(runOffThread(() -> snapshot.forEach(candidate -> { })))
+        assertThat(runOffThread(() -> snapshot.forEach(Player::getName)))
                 .isNull();
     }
 
     @Test
-    void factoriesAndEmptySelectionWorkOffThread() throws InterruptedException {
+    void factoriesAndEmptySelectionWorkOffThread() {
         assertThat(runOffThread(() -> {
             Selection<Player> live = Players.online();
             Selection<Player> empty = Selection.empty();
@@ -93,7 +97,7 @@ class SelectionThreadingTest {
     }
 
     @Test
-    void handleAccessRequiresTheServerThread() throws InterruptedException {
+    void handleAccessRequiresTheServerThread() {
         PlayerMock player = server.addPlayer("Handle");
         player.setLocation(new Location(world, 0, 64, 0));
         PlayerHandle handle = Players.of(player.getUniqueId());
@@ -117,23 +121,20 @@ class SelectionThreadingTest {
         server = MockBukkit.mock();
     }
 
-    private static Throwable runOffThread(ThrowingRunnable action) throws InterruptedException {
-        AtomicReference<Throwable> failure = new AtomicReference<>();
-        Thread thread = new Thread(() -> {
-            try {
-                action.run();
-            } catch (Throwable thrown) {
-                failure.set(thrown);
-            }
-        }, "selection-test-worker");
-        thread.start();
-        thread.join(5_000);
-        assertThat(thread.isAlive()).isFalse();
-        return failure.get();
-    }
-
-    @FunctionalInterface
-    private interface ThrowingRunnable {
-        void run() throws Throwable;
+    private static Throwable runOffThread(Runnable action) {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            executor.submit(action).get(5, TimeUnit.SECONDS);
+            return null;
+        } catch (ExecutionException failure) {
+            return failure.getCause();
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Off-thread action was interrupted", failure);
+        } catch (TimeoutException failure) {
+            throw new AssertionError("Off-thread action timed out", failure);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }

@@ -13,6 +13,7 @@ import java.util.function.Predicate;
  */
 final class Pipeline<T> {
 
+    private static final String BASE = "base";
     private static final Pipeline<?> EMPTY = new Pipeline<>(List.of());
 
     private final List<Stage<T>> stages;
@@ -45,7 +46,7 @@ final class Pipeline<T> {
     }
 
     List<T> collect(List<T> base) {
-        Objects.requireNonNull(base, "base");
+        Objects.requireNonNull(base, BASE);
         List<T> result = new ArrayList<>();
         walk(base, item -> {
             result.add(item);
@@ -55,7 +56,7 @@ final class Pipeline<T> {
     }
 
     Optional<T> first(List<T> base) {
-        Objects.requireNonNull(base, "base");
+        Objects.requireNonNull(base, BASE);
         Object[] holder = new Object[1];
         walk(base, item -> {
             holder[0] = item;
@@ -67,7 +68,7 @@ final class Pipeline<T> {
     }
 
     int count(List<T> base) {
-        Objects.requireNonNull(base, "base");
+        Objects.requireNonNull(base, BASE);
         int[] count = {0};
         walk(base, item -> {
             count[0]++;
@@ -77,7 +78,7 @@ final class Pipeline<T> {
     }
 
     boolean exists(List<T> base) {
-        Objects.requireNonNull(base, "base");
+        Objects.requireNonNull(base, BASE);
         boolean[] found = {false};
         walk(base, item -> {
             found[0] = true;
@@ -87,7 +88,7 @@ final class Pipeline<T> {
     }
 
     void forEach(List<T> base, Consumer<? super T> action) {
-        Objects.requireNonNull(base, "base");
+        Objects.requireNonNull(base, BASE);
         Objects.requireNonNull(action, "action");
         walk(base, item -> {
             action.accept(item);
