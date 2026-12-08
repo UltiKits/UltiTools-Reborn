@@ -47,15 +47,11 @@ class GuiRendererGridSnapshotTest {
             Player viewer = MockBukkit.mock().addPlayer();
             GuiRenderer renderer = new GuiRenderer(Text.plain("Repeatable"), 1,
                     new GuiScheduler(clock.scheduler("UltiTools"), viewer), frames::add);
-            renderer.initialize(() -> {
-                ItemDisplay.Builder item = ItemDisplay.builder(icon).slot(0).onClick(action);
-                TextButton.Builder button = TextButton.builder().slot(1).onClick(action);
-                if (repeatable.get()) {
-                    item.repeatable();
-                    button.repeatable();
-                }
-                return Container.builder().children(item.build(), button.build()).build();
-            }, BuildContext.root(viewer, "repeatable", 1));
+            ItemDisplay.Builder itemBuilder = ItemDisplay.builder(icon).slot(0).onClick(action).repeatable();
+            TextButton.Builder buttonBuilder = TextButton.builder().slot(1).onClick(action).repeatable();
+            renderer.initialize(() -> Container.builder().children(
+                    itemBuilder.repeatable(repeatable.get()).build(),
+                    buttonBuilder.repeatable(repeatable.get()).build()).build(), BuildContext.root(viewer, "repeatable", 1));
             repeatable.set(false);
             renderer.scheduleBuild();
             clock.advanceTicks(1);
