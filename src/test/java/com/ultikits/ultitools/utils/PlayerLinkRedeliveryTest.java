@@ -18,13 +18,18 @@ import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkProof;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -358,6 +363,90 @@ class PlayerLinkRedeliveryTest {
         dispatch(completedFrame(COMPLETED, PlayerLinkEndToEndTest.CREATE_ID));
         assertThat(results()).as("the recorded refusal is replayed").hasSize(3);
         assertThat(results().get(2).getAsJsonObject("payload")).isEqualTo(refused.getAsJsonObject("payload"));
+    }
+
+    @Test
+    void queuedCompletionWithoutHandlerRepliesOnTheReplacementConnection() {
+        var queued = new ArrayDeque<Runnable>();
+        var live = new AtomicReference<CloudChannel>(recording);
+        channel = new PlayerLinkChannel(live::get, ledger, () -> false, () -> 0L, timers.service(), queued::addLast);
+        channel.register(router);
+
+        dispatch(completedFrame(COMPLETED, PlayerLinkEndToEndTest.CREATE_ID));
+        assertThat(queued).hasSize(1);
+        assertThat(ledger.receiptFor(COMPLETED)).isNull();
+
+        var replacement = new RecordingChannel();
+        recording.setOpen(false);
+        channel.onChannelClosed();
+        live.set(replacement);
+        queued.removeFirst().run();
+
+        assertThat(recording.frames()).isEmpty();
+        assertThat(replacement.frames()).hasSize(1);
+        var reply = PlayerLinkEndToEndTest.Frames.last(replacement, "player.link.completed.result");
+        assertThat(reply.get("replyTo").getAsString()).isEqualTo(COMPLETED);
+        assertThat(reply.getAsJsonObject("payload").get("code").getAsString()).isEqualTo("auth_plugin_unavailable");
+        assertThat(ledger.receiptFor(COMPLETED).get("code").getAsString()).isEqualTo("auth_plugin_unavailable");
+    }
+
+    @Test
+    void rejectedCompletionWithoutHandlerCanBeRedelivered() {
+        var signal = new ShutdownGateTest.TestSignal();
+        Executor executor = Mockito.mock(Executor.class);
+        Mockito.doThrow(new RejectedExecutionException()).doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(0).run();
+            return null;
+        }).when(executor).execute(Mockito.any(Runnable.class));
+        channel = new PlayerLinkChannel(() -> recording, ledger, () -> false, () -> 0L, timers.service(), executor,
+                signal);
+        channel.register(router);
+        var completion = completedFrame(COMPLETED, PlayerLinkEndToEndTest.CREATE_ID);
+
+        dispatch(completion);
+
+        assertThat(signal.entered).hasValue(1);
+        assertThat(signal.exited).hasValue(1);
+        assertThat(recording.frames()).as("no generic error or completion result on rejection").isEmpty();
+        assertThat(ledger.receiptFor(COMPLETED)).isNull();
+
+        dispatch(completion);
+
+        assertThat(results()).singleElement().satisfies(reply -> {
+            assertThat(reply.get("replyTo").getAsString()).isEqualTo(COMPLETED);
+            assertThat(reply.getAsJsonObject("payload").get("code").getAsString()).isEqualTo("auth_plugin_unavailable");
+        });
+        assertThat(signal.entered).hasValue(2);
+        assertThat(signal.exited).hasValue(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectedExpiryWithoutHandlerIsDropped(boolean held) {
+        Executor executor = Mockito.mock(Executor.class);
+        Mockito.doThrow(new RejectedExecutionException()).when(executor).execute(Mockito.any(Runnable.class));
+        channel = new PlayerLinkChannel(() -> recording, ledger, () -> false, () -> 0L, timers.service(), executor);
+        links = new CloudPlayerLinks(channel);
+        channel.register(router);
+
+        var creation = held ? startCreate() : null;
+        String linkId = held ? PlayerLinkEndToEndTest.Frames.last(recording, "player.link.create").get("id").getAsString()
+                : PlayerLinkEndToEndTest.CREATE_ID;
+        recording.clear();
+        var expiry = PlayerLinkEndToEndTest.Frames.fixture("fixtures/agent/player.link.expired/valid/expired.json", linkId);
+        dispatch(expiry);
+        if (held) {
+            assertThat(creation).isNotDone();
+            Mockito.verifyNoInteractions(executor);
+            dispatch(PlayerLinkEndToEndTest.Frames.fixture("fixtures/agent/player.link.created/valid/url.json", linkId));
+            assertThat(creation).isCompleted();
+            assertThat(creation.join().linkId()).isEqualTo(linkId);
+        }
+
+        assertThat(recording.frames()).as("the rejected expiry sends no error").isEmpty();
+        dispatch(expiry);
+        Mockito.verify(executor).execute(Mockito.any(Runnable.class));
+        assertThat(recording.frames()).as("an expiry is not replied to even on redelivery").isEmpty();
     }
 
     @Test
