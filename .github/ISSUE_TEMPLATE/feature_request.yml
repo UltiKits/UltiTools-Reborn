@@ -4,7 +4,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        非常感谢你能够来为这个插件提出意见，你可以申请开发新功能，或者对现有功能提出优化和改进等等等等！
+        欢迎提出新功能或对现有功能的改进建议。
+        涉及核心（`src/main/**` 或 `pom.xml`）的新功能或新公开 API，请先在本 issue 讨论设计，等维护者标记已接受（`design:accepted`）后再写代码。
+        详情见[贡献指南](https://github.com/UltiKits/UltiTools-Reborn/blob/main/CONTRIBUTING.md)。
   - type: textarea
     id: the-feature-request
     attributes:
@@ -16,8 +18,8 @@ body:
   - type: textarea
     id: proposed-solution
     attributes:
-      label: 解决方案
-      description: 如果你有任何对以上内容的解决方案，可以写在这里，如果能提交相应的 Pull Request 那就更好了
+      label: 设计草案（可选）
+      description: 如果已有想法，可以在这里说明拟议的设计。
   - type: textarea
     id: additional-context
     attributes:
