@@ -116,9 +116,9 @@ what changed and why in **Summary**, list the issues the PR closes in
 **Verification**.
 
 In **For every contributor**, preserve each edited file's line endings
-(`file <path>` before and after). Write comments, Javadoc, and the PR title
-and body in English first, with Chinese as a supplement. Do not add
-entries to `.github/cjk-allowlist.txt`.
+(`file <path>` before and after). Comments and Javadoc under `src/main` are English only.
+Write the PR title and body in English first, with Chinese as a supplement.
+Do not add entries to `.github/cjk-allowlist.txt`.
 
 External contributors can leave **Maintainer completes before merge**
 unchecked. Maintainers sync changed documented behavior to the `alpha`

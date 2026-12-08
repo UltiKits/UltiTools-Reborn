@@ -77,6 +77,15 @@ class ChangedPathsTests(unittest.TestCase):
         self.commit("docs/notpom.xml")
         self.assertEqual(self.classify("push")["tooling"], "false")
 
+    def test_compatibility_release_inputs_run_tooling_without_publishing(self):
+        for path in ("COMPATIBILITY.md", "compatibility/section-order.json"):
+            with self.subTest(path=path):
+                before = self.git("rev-parse", "HEAD")
+                self.commit(path)
+                result = self.classify("push", before=before)
+                self.assertEqual(result["tooling"], "true")
+                self.assertEqual(result["product"], "false")
+
     def test_test_only_change_builds_but_does_not_publish(self):
         self.commit("src/test/java/ExampleTest.java")
         self.assertEqual(self.classify("push"), {"product": "false", "build": "true", "tooling": "false"})

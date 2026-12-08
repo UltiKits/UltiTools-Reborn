@@ -45,20 +45,6 @@ The remaining 6.x deprecation annotations keep their original metadata; their pr
 implicitly authorize deleting those APIs in 7.0. The [historical 6.x examples and exceptions](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md)
 explain that release line, not an exception to these five 7.x rules.
 
-中文补充：**7.0.0 是新的公开 API 基线，不与 6.x 比较。** 仅 `7.0.0-SNAPSHOT` 与 `7.0.0` 发布跳过检查。
-`7.1.0-SNAPSHOT` 起恢复检查，以已发布的 `7.0.0` 为基线；自 `7.2.0-SNAPSHOT` 起，`mvn -B clean verify` 以 Maven Central 上已发布的 `7.1.0` 为基线。
-自 `7.3.0-SNAPSHOT` 起，`mvn -B clean verify` 以 Maven Central 上已发布的 `7.2.0` 为基线。
-自 `7.4.0-SNAPSHOT` 起，`mvn -B clean verify` 以 Maven Central 上已发布的 `7.3.0` 为基线。
-自 `7.5.0-SNAPSHOT` 起，`mvn -B clean verify` 以 Maven Central 上已发布的 `7.4.0` 为基线。
-默认构建测试与废弃登记生成器会拒绝后续版本继续关闭检查或使用低于 7.0.0 的基线；后续正式发布比较此前已发布的基线。
-
-7.x 原样沿用五条规则，但“已发布”从 7.0.0 起算：（1）不改已发布公开 API 的签名；（2）新增参数走重载并保留旧签名；
-（3）谨慎废弃；（4）废弃须标 `@Deprecated(since = "…", forRemoval = true)`；（5）移除只凭该标注，
-并且自警告实际随发布送达起至少跨过一个 MINOR（本基线不早于 7.0.0 起算）。6.x 的台账与移除记录只读归档在
-`compatibility/archive/6.x/`，生成器不消费归档；新基线期间生效 JSON 与 Markdown 仅由当前源码声明生成。
-仍存的 6.x 废弃标注保留原有元数据，不代表已授权在 7.0 删除对应 API。[`6.x` 分支的历史例子与例外](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md)只解释旧版本线，
-不构成这五条 7.x 规则的例外。
-
 **This project's version numbers are a product-stage signal, not a strict semver contract.**
 
 - **PATCH**: small updates and urgent fixes. No public API is removed.
@@ -211,15 +197,6 @@ is missing or not loaded, does not fall back to `world`: Paper's `Location.deser
 `unknown world`; its serialization layer logs the failure and returns null, and the framework's
 Bukkit converter rejects the configuration value with a `ConversionException`.
 
-中文补充：7.0.0 的基准是 **Paper 26.3 build 258 + Java 25**，只对准最新的一个
-Paper 版本，不承诺兼容旧服务器；本文其他位置的 6.x 旧服务器说明不适用于 7.0。Paper 26.3 把位置的世界
-保存为 `world_key`，不写 `world`。`world_key` 是形如 `命名空间:路径` 的键，**不是世界名**；
-读取仍兼容旧 `world`（世界名）。两者共存时 `world_key` 优先。手工修改世界时，应**从一个已在目标世界
-保存过的位置复制 `world_key` 的值**，不要照世界名自己拼；已有的 `world` 也应改为同一世界的名称。
-`world_key` 存在时，只改 `world` 会被忽略。`world_key` 无效或其世界不存在／未加载时，不会回退到
-`world`：Paper 的 `Location.deserialize` 抛出 `unknown world`，其序列化层记录失败并返回 null，
-框架的 Bukkit 转换器随后以 `ConversionException` 拒绝这个配置值。
-
 ## Module API floor 700 and plain module loading (as of 7.0.0)
 
 7.0 removes load-time bytecode adaptation, server-API probing, and both startup and offline
@@ -230,9 +207,10 @@ an audit or a promise to recover an unavailable capability.
 
 Every module must declare an **integer `api-version` of at least `700`** in its own root
 `plugin.yml`. Missing, empty and non-integer values (including `'26.3'`, `1.21` and `abc`) are refused
-before main-class resolution, with one translated SEVERE line showing the actual value (or
-`<missing>` / `<缺失>`). Quoted integers such as `'700'` are accepted. A declaration below `700`
-gets a separate refusal naming the level and minimum. Both messages use the running framework
+before main-class resolution, with one translated SEVERE line showing the actual value or a
+missing-value placeholder: `<missing>` in English and `<缺失>` in Chinese. Quoted integers such
+as `'700'` are accepted. A declaration below `700` gets a separate refusal naming the level and
+minimum. Both messages use the running framework
 version, not a hard-coded release name. A module declaring more than the installed framework's
 level still follows the existing newer-framework refusal. Unreadable or missing `plugin.yml`,
 or a missing `main:`, keeps the existing no-readable-plugin.yml/no-main refusal.
@@ -264,13 +242,6 @@ be accompanied by the existing update rollback to the previous 6.x JAR. The rest
 below the new floor. **Before upgrading the framework, let every pending module update complete
 one startup on the old framework.** Then replace the module builds and upgrade. No defensive
 transaction rewrite is added for this unusual upgrade sequence.
-
-中文补充：7.0 删除加载期适配及启动／离线链接审计。模块必须在自身 `plugin.yml` 声明至少 `700`
-的整数 `api-version`；缺失、空值、`'26.3'`、`1.21`、`abc` 一律拒载，带引号的 `'700'` 有效。
-被拒 JAR 不进入共享类路径，每个只报一次且计入失败数，其他模块继续加载。同主类的新旧副本并存时，
-旧副本被拒、新副本提供类定义；索引保留两份文件身份，不自动删除旧 JAR。请获取重新构建的模块并停服替换，
-不要只改 API 声明。已知限制：升级框架前，先在旧框架下让所有挂起的模块更新完成一次启动确认，避免拒载之外
-再看到一次旧事务回滚。
 
 **Migration guide for module authors.** The fix is a rename or a deletion — never a rewrite:
 
@@ -350,13 +321,6 @@ Additional 6.x migration differences:
   localized “player offline / not found” reply. Paper selectors now reject a missing player rather
   than passing null into a module method; native resolution failures use the framework usage reply.
 
-中文补充：布尔参数现在只接受 `true` / `false`，不再把 `yes` 等输入静默转成 `false`；
-物品参数使用 `minecraft:diamond` 这样的全小写命名空间键，不接受 `DIAMOND` 枚举写法。
-双引号中的 `"a b"` 算一个字符串参数；未闭合的引号是语法错误。数组必须放在末尾并使用
-`<name...>`，非贪婪数组在编译命令时被拒绝。`getParam` 与 `getParamValue` 均返回 `Object`，
-须按声明的参数类型或数组元素类型取值。6.5.0 的内置玩家解析器没有专用的“玩家不在线／不存在”
-提示，而是可能把 null 传给模块；新原生选择器会拒绝找不到的玩家，并由框架给出用法回复。
-
 ### Replies, ownership and lifecycle
 
 - Unmatched input retains the framework's existing unknown-command / usage wording.
@@ -371,9 +335,6 @@ Additional 6.x migration differences:
   `@CmdMapping` permission, the reply names the missing permission. The branch does not execute,
   and the input does not fall through to a competing catch-all argument. Root access, sender-type
   and OP restrictions, and completion filtering are unchanged.
-  中文补充：自 7.3 起，根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，
-  回复会指出缺少的权限。分支不会执行，也不会转而执行同级任意文字参数的映射。根命令权限、
-  发送者类型与 OP 限制及补全过滤均不变。
 - Every literal position is case-insensitive, including literals following typed arguments.
   An argument or fallback callback gives a same-position literal priority regardless of case,
   then re-dispatches at most once through the same live binding and validator chain. Argument
@@ -418,24 +379,6 @@ Additional 6.x migration differences:
   a global data-pack reload automatically.
 - Paper rejects Bukkit plugin reload after a lifecycle handler is installed. This is distinct
   from `/minecraft:reload`, which reloads data packs and delivers another commands event.
-
-中文迁移要点：7.0 保留注解作者模型，但删除 Bukkit 执行器入口、字符串匹配与反射注册。
-自定义类型解析器仍可显式注册；坐标改用 `x y z`。兜底可达时，输错输入继续得到框架提示，
-客户端也可能不再标红；大小写完全匹配但不可用的字面量由 Brigadier 直接拒绝。
-兜底参数名是 `args`（重名时追加下划线），不注册服务器补全；真实参数补全仍保留。
-所有字面位置忽略大小写并优先于同位置参数，最多重新分发一次，参数原样保留：
-`<player>` 旁有 `accept` 时，`Accept` 调用 `accept`，带引号的 `"Accept"` 仍是字符串参数。
-恢复回调可达时会规范化连续或行尾空白；纯字面量末尾只有一个空格时，Brigadier 可能在回调前
-拒绝（如 `ul reload `），这是与 6.5.0 不同的已知限制，控制台／面板应在分发前去掉行尾空格。
-权限与发送者条件过滤客户端命令树；参数提供者和用法回复只列可见映射。但真实补全参数旁若有
-隐藏字面量，服务器仍可能把该字面量合并进补全响应，参数提供者无法删除同级节点的结果。
-需要保密命令名时应避免这种树形布局；名称泄漏不赋予执行权限。
-解绑和同形重新绑定只随真实模块注册、
-注销、替换发生，`/ul reload` 不改变命令注册，条件开关变动仍要求重启。手写树的树外重定向
-目标不受模块卸载控制，也不会随模块实例替换而重新绑定。安装／更新模块 JAR 必须重启：Paper 保留
-已注册参数类型和模块自定义 `TypeParser` 实例，旧解析器和其类加载器可能继续被引用。
-玩家在线期间权限变化不会自动刷新客户端命令树，须重新登录或执行 `/minecraft:reload`；执行时仍实时检查权限。
-模块必须重新编译，不能只修改 `api-version`。
 
 **What to check in code that runs or dispatches commands.**
 
@@ -511,27 +454,6 @@ global/entity callback during unload: the unloading tick thread cannot run that 
 and later framework submissions are refused once its scheduler retires. A module's injected scheduler
 has its own retirement rules. Cooldown seconds remain plain integers without locale grouping.
 
-中文补充：框架命令反馈已改用 `Messages`；`language: auto` 时按各玩家当前客户端语言渲染，
-控制台、命令方块和面板使用后备语言。上列 13 个键都属于 `ultitools` 命名空间，可在
-`plugins/UltiTools/messages/<locale>.yml` 中覆盖；完整的 `/ul reload` 也会重读框架目录覆盖（自 7.0.0 起）。原有回复措辞和
-颜色保留，用法里的 `<target>`、`<words...>` 等参数不会当模板解析；模块帮助及解析器异常原文
-仍归模块所有，两个固定英文解析错误不翻译。校验失败先读取 `getErrorText()`；由 Text 构造的
-失败其 `getErrorMessage()` 为 null，旧 String 工厂及自定义字符串回复继续原样支持。
-`processingMessageKey` 改用带命名空间的 `<namespace>:<path>`，颜色由模块目录决定；非法值
-自 7.1.0 起，每个执行器按方法和非法值的组合只警告一次，回退默认“处理中...”键。
-
-异步命令体仍归框架调度器所有，同步命令已在 global tick 线程时立即执行，否则交给 global；
-只有超时提示跟随玩家实体，其他发送者走 global。命令按时结束会取消看门狗，超时只停止等待、
-提示一次，不取消或中断命令体。整次停服的全部命令执行器共用约 10 秒的剩余等待预算，包含
-完成钩子与锁释放；框架自带执行器显式登记，在 onDisable 开头、任何框架服务关闭前先等待，
-模块与根容器继续使用同一份预算。只有实际等待命令体的时间才扣，服务清理时间不扣，重复开始
-停服不恢复预算。非停服时单个模块卸载，其全部执行器共用一次新的约 10 秒等待预算，不同模块
-先后单独卸载互不影响。命令预算与[界面关停预算](#ui-storage-waits-at-shutdown-as-of-700)互相独立。
-卸载中的执行器拒绝新的异步提交；预算耗尽后其余执行器不再等，仍有运行任务的执行器各警告
-一次（类名、剩余数量），命令体不中断、继续在后台运行。卸载期间不要阻塞等待跳回 global／
-entity 的回调：等待中的 tick 线程无法执行它，框架调度器收回后再提交也会被拒绝；模块注入的
-调度器另按模块生命周期收回。冷却秒数保持无千位分隔符的纯整数。
-
 ## Legacy text system removed (as of 7.0.0)
 
 7.0 has one text system: `Messages`, with dotted keys and MiniMessage values. It removes the
@@ -593,17 +515,6 @@ translations you changed to the new override files manually; there is no automat
 A configured custom name such as `zh-myserver` still selects its official base (`zh`), and an
 unmatched safe name selects `en`, without reading the old file or adding an invalid-locale warning.
 
-中文补充：7.0 移除上述旧类、注解和方法。模块须删掉 `supported()` 的覆盖；调用从 `Localized` 继承的
-`UltiToolsPlugin#supported()` 也无法通过编译。`UltiTools#i18n(String, String)` 同样是从 `Localized`
-继承的，现已移除。内部方法 `UltiToolsPlugin#commitLanguageProvenance()` 更名为 `publishMessageCatalogue()`。
-模块须改为注入 `Messages`，用点分键和 MiniMessage 编写 `messages/<locale>.yml`，格式参数使用
-`Arg.string` 或 `Arg.number`。
-需要服务器后备语言时注入 `LocaleResolver` 并调用 `fallback()`；注释令牌按上一节的约定迁移。
-7.0 启动时只检查 `plugins/UltiTools/lang/`，以及 `plugins/UltiTools/pluginConfig/` 下各直接模块目录里的 `lang/`。
-若发现遗留目录，控制台只记录一行 INFO，最多列出 20 个路径，其余只报数量。检查不递归，也不跟随遇到的模块目录或 `lang` 符号链接；
-框架数据目录与 `pluginConfig` 本身可以是符号链接。`/ul reload` 不触发此检查。框架不读取、修改、重命名或删除旧文件，也不改动这些目录。
-服主改过的翻译需手动搬到新覆盖文件，不会自动导入。`zh-myserver` 仍按 `zh` 选择基础语言，无匹配前缀的安全名称用 `en`。
-
 ## Legacy chest pages and confirmation widgets removed (as of 7.0.0)
 
 7.0 removes `abstracts.gui.BaseInventoryPage`, `abstracts.gui.BasePaginationPage`,
@@ -663,19 +574,6 @@ buttons through the `/ultitools_callback` command), not with callbacks a module 
   (by default about 12 hours after registration), clicking an unused old button can still run action code
   from the unloaded module. In 6.x, these callbacks were retained without an expiry.
 
-中文补充：7.0 删除三个旧箱子页面基类、旧 `widgets.Confirm` 及其聊天／箱子实现、`Buttons`、
-`ViewType` 与 `DependenceManagers#initInventoryAPI`，不保留废弃桥接；模块须按 7.0 重新构建。
-表中通用页面改为 `DeclarativeGui` 的组件树；分页在 `State` 中维护页码，用
-`GridView.items(列表, 构建函数)` 放入当前页切片，由 `TextButton` 通过 `setState(...)` 翻页
-（`GridView` 没有页码 API）；路线切换可用非空 `Navigator.of(context)`
-返回的状态的 `push`、`pop`、`pushReplacement`、`canPop`。确认改用 `ui.Confirm`，结果区分
-`Completed(true/false)` 与 `Closed(reason)`，默认按钮键为 `ui.yes` / `ui.no`，可用 `yes` / `no`
-覆盖；旧按钮枚举无替代类型，文字改用组件标签或 `ui.ok` / `ui.cancel`。框架不再打包
-obliviate-invs、UniversalScheduler，6.x 没有重定位，直接用这些库的模块需自行打包或改写。
-需要“聊天里点一下”时由模块自己发送上述 Adventure 回调，按 UUID 限定目标，两个按钮各限一次：
-默认约 12 小时过期、不经命令管线、动作异常由 Paper 记录、两按钮互相独立（互斥须模块自己保证）、
-卸载模块不会撤销待点回调；模块必须据此安排动作生命周期。
-
 ## Native item and sound APIs (as of 7.0.0)
 
 UltiTools-API 7.0 no longer supplies XSeries or `XVersionUtils`, including the builder overloads
@@ -705,12 +603,6 @@ The unused `Sounds` enum and `Colors.getCode()` are removed; the `Colors` enum i
 `Colors.getGlassPaneMaterial()` is new in 7.0.0 and does not exist in 6.x; code that has to compile on
 both lines uses `Material.<COLOR>_STAINED_GLASS_PANE` directly.
 
-7.0 不再提供 XSeries 与 `XVersionUtils`；保留 XSeries 的模块须自行打包并重定位
-（shade + relocate），UltiTools 模块不能使用 Paper 的 `libraries:`。推荐使用上面的 Paper
-原生材质、音效、附魔和快捷栏上方文字 API。旧 `ItemStackBuilder` 已删除，物品创建改用
-`ItemSpec` 描述和按观看者语言渲染的 `ItemRenderer`，迁移对照见下一小节。
-下面 6.x 小节保留历史行为，不是 7.0 的运行库供应承诺。
-
 ## Item descriptions and storage (as of 7.0.0)
 
 `ItemSpec` describes an item without creating a stack or choosing a viewer's language.
@@ -722,11 +614,6 @@ module child containers inherit the same renderer. Creating a description alone 
 Unknown or block-only item keys fail at render time with `IllegalArgumentException`. Paper validates the
 rendered component values, including its own lore-line limit; the renderer propagates Paper's rejection
 rather than maintaining a second copy of that limit.
-
-中文补充：`ItemSpec` 只描述物品，不创建物品栈，也不提前固定观看者语言。通过 `@Autowired`
-取得 `ItemRenderer`，在展示时按玩家或明确的 `Locale` 渲染；每次得到独立物品栈，渲染需要运行中的 Paper。
-描述本身可脱离服务器创建。渲染器首次取用时才从根容器解析文本与语言服务，模块子容器共用该实例。
-未知键和纯方块键在渲染时抛 `IllegalArgumentException`；说明行等组件限制由 Paper 校验，框架不复制上限规则。
 
 ### Item construction migration
 
@@ -776,19 +663,9 @@ unknown or block-only keys return `null`, but invalid key syntax such as `"DIAMO
 The native `ItemFlag` examples deliberately use the same `addItemFlags(ItemFlag.values())` operation as
 6.x `hideAll()` instead of maintaining a second flag-to-component mapping.
 
-中文补充：旧构建器及其字符串、已有物品入口全部移除，模块须按上表迁移并重新编译。
-名字和说明行放语言文件，以 MiniMessage 描述；`.glint(true)` 只覆盖光效，不添加伪附魔；
-旧 `.hideAll()` 只隐藏各类详情，名字和说明仍显示，渲染后用原生 `addItemFlags(ItemFlag.values())` 保持该行为。
-`.tooltipHidden(true)` 是隐藏整个提示框的新能力，不是 `.hideAll()` 的等价替换。
-字符串材质名用 `Material.matchMaterial`，并排除未知、纯方块和空气；不要把 `"DIAMOND"` 直接传给
-`Key.key`，它会抛异常而不是返回 `null`。数量范围改为 1–99，越界拒绝而非静默截断。
-
 For changes to an existing stack, use Paper's `setData` and `unsetData` directly.
 Pass-through values are applied unchanged, not localized. Patches are applied in insertion order,
 followed by persistent-data markers; a later marker for the same key replaces an earlier one.
-
-中文补充：需要按玩家显示的物品用描述加渲染器；固定组件可用 `Text.literal`，已有物品直接调用
-Paper 的 `setData` / `unsetData`。透传值不翻译，按插入顺序应用，最后写入持久标记，同键后写覆盖。
 
 ### Item text styles
 
@@ -798,10 +675,6 @@ Specify any desired colours in the text rather than relying on a framework colou
 Lore defaults to non-italic only when italic is unset; explicit italic or non-italic styling, including
 styling on part of a line, is preserved and colours are unchanged. This deliberately differs from
 vanilla's default italic lore.
-
-中文补充：名字使用 `ITEM_NAME`，渲染器不追加名字样式；名字和说明行使用同一语言渲染。
-需要指定颜色时请在文本中明确设置，框架不替作者决定颜色；说明行未指定斜体时默认不斜体，
-这与原版默认斜体不同。作者明确指定的斜体或正体（包括一行中只有部分文字的样式）保持原样，颜色不变。
 
 ### Stored item arrays
 
@@ -832,20 +705,6 @@ Real-server UAT must verify historical named, enchanted, marked and container it
   or deserialization security boundary; corrupt or hostile input can exhaust memory, and the legacy reader
   has no class allowlist.
 
-中文补充：`ItemStackUtils` 保留五个静态入口及失败返回 `null` 的约定。7.0 以 Paper 物品字节格式
-加 Base64 写入，读取接受换行；空物品恢复成 `null`，不改变数组长度和空槽位置。
-解码后以 `0xAC 0xED` 开头的内容走私有旧格式读取器，可读 6.x `ItemStackUtils` 保存的对象流，
-但不再生成旧格式，也不承诺支持模块各自的所有存档格式；6.x 读取器不识别新写出的格式。
-单物品方法复用数组格式，读取空数组或首槽为空时返回 `null`；`isValidSerialized` 判断数组能否读出。
-转换失败记 SEVERE 并返回 `null`；单物品读取返回 `null`，既可能是正常空槽，也可能是读取失败，
-不能只凭这个返回值判断存档损坏，需要查看日志，或在需要区分时检查 `deserializeItems` 的数组结果。
-真实 1.21.11 捕获串已有旧读取路径回归测试，但 MockBukkit 不证明 Paper 的跨版本数据升级；
-命名、附魔、自定义标记和容器物品须由 26.3 真机验收证明。
-**升级前备份物品与背包存档**：降级后的旧游戏版本读不了新版本写入的数据，模块若接着照常保存当前背包或空背包，
-可能覆盖原数据。回退时恢复匹配的备份，不要在读取失败后自动保存覆盖。
-此工具仅用于服务器自己保存的可信数据，不接收玩家上传、聊天输入或外部 Java 对象流；读取器不是安全过滤器，
-损坏或恶意输入可能耗尽内存，旧格式读取器没有类白名单。
-
 ## Removed data-store overloads (as of 6.5.0)
 
 The eight data-store members removed are:
@@ -869,10 +728,6 @@ above 10,000 entries; these checks do not sandbox loaded code.
 Module-scan diagnostics still report skipped classes through the plugin logger at `SEVERE`,
 displayed as `ERROR` in the console and `error` in the panel stream. The 6.3.0 history below
 records the audit's behaviour in that release, not its availability in 7.0.0.
-
-中文补充：7.0.0 删除仅作观察的类名过滤审计、启动汇总和上述七个公开方法，不提供替代过滤器或审计配置。
-模块扫描诊断仍通过插件日志报告跳过的类；JAR 结构检查、100 MB 大小上限和 10,000 条目上限保留，
-但并不隔离已加载代码。下方 6.3.0 的历史记录不代表 7.0.0 仍提供该审计。
 
 ## Message catalogues and automatic fallback (as of 7.0.0)
 
@@ -931,9 +786,6 @@ Only `.yml` is read (`.yaml` warns), files must be UTF-8, and a UTF-8 BOM is acc
   `/ul reload` also re-reads the bundled catalogue from the framework JAR on disk. Replacing or
   partially copying the JAR while the server is running can break framework messages until restart;
   stop the server before replacing the JAR.
-  `/ul reload` 同时重读框架覆盖文件与语言配置；日志、重载汇总及模块重载原因使用服务器回退语言，聊天回复与标题使用各玩家的语言。
-  两项语言配置不同时，框架日志与汇总跟随 `fallback-language`。覆盖文件格式错误时会告警并回到内置文案，而不是沿用上一次覆盖；删除覆盖文件也会恢复内置文案。
-  重载也会重读磁盘上框架 JAR 内的目录，运行中替换或只拷贝了一部分可能导致框架消息在重启前异常，请先停服再替换 JAR。
 - **Migration:** 6.x language files, sentence keys, custom language names and operator edits
   are not automatically converted to the new catalogues. Re-create the required overrides
   with dotted keys and MiniMessage syntax; see [Legacy text system removed](#legacy-text-system-removed-as-of-700).
@@ -959,36 +811,6 @@ Only `.yml` is read (`.yaml` warns), files must be UTF-8, and a UTF-8 BOM is acc
   the setting, the next successful reload or startup that can write the file inserts the current text.
   The framework itself registers modules only at startup; if third-party code constructs a replacement
   while the old instance is still running, construction-time comments use the old instance's published catalogue.
-
-中文补充：7.0 的新装 `language` 与 `fallback-language` 均默认 `auto`。玩家跟随客户端语言；后备
-语言只按上述 11 个系统时区 ID 选 `zh`，其他选 `en`，不按时差猜测。云主机和容器常用 UTC，因此
-新装默认英文，与 6.x 出厂中文不同；想要中文只需写 `fallback-language: zh` 并执行完整 `/ul reload`。
-具体后备语言始终优先、不探测时区；后备为 `auto`、空白或缺失时，先取具体 `language`，只有
-`language` 也是自动、空白或缺失时才按时区选。`language: en` 加后备 `auto` 在中国也让控制台用英文；
-`zh-myserver` 等自定义名称的后备取官方前缀语言 `zh`。已有配置继续沿用原语言，绝不改写服主文件。
-若服主从已有文件删去了 `language`，7.0 按 `auto` 处理，不再取 6.x 的中文默认，也不把该键写回。
-时区在启动和配置重载时解析，玩家语言每次投递时读取。
-模块的注释令牌、命令描述及无对应方法的补全提示，只有名称符合 `[a-z0-9_-]+(\.[a-z0-9_-]+)*`
-且最多 128 个字符，才会按服务器后备语言、再按模块源语言查找模块 `messages/` 中的纯文本。
-不符合规则或找不到键时，描述和提示照原文显示，注释保留令牌；每次加载配置（启动以及每次重载）时，每个字段最多告警一次。
-`amount` 之类的单个小写词也是合法路径；若与目录中的顶层消息同名，就会被解析。
-不需要翻译的描述和提示建议写成完整句子，需要翻译时用带点的键。
-6.x 的令牌译文须搬到 `messages/<locale>.yml`；若措辞有变，须把 6.x 的旧文字列入
-`@ConfigEntry(previousComments = …)`，框架才会认出自己写过的注释。仅匹配旧自定义 `lang/`
-译文的既有注释按服主内容保留。旧连接器构造器不准备模块消息目录，注释令牌不解析，描述和提示保持原文；
-要使用消息目录，请改用标准的无参模块构造器。
-
-修改或删除消息覆盖，或切换服务器后备语言后，模块 `config.yml` 里可能仍留着上一次的覆盖文字。
-旧文字不再匹配任何已知渲染时，框架会按服主内容保留。要刷新，只删那一行注释，不要删配置项或留下裸 `#`；
-如果该配置项没有其他相邻注释，下次成功重载或启动且配置文件可写入时，框架会补写当前文字。
-框架只在启动时注册模块；若第三方代码在旧实例运行期间构造替代实例，构造期注释会使用旧实例已发布的目录。
-翻译顺序为请求语言、后备语言、模块源语言、键本身；参数仍按请求语言格式化。服主只改上级覆盖
-文件，`reference/` 是框架每次启动重写的只读参考；`/ul reload <模块>` 重载该模块的覆盖，完整的 `/ul reload` 同时重读框架覆盖。6.x 的语言
-文件、自定义名称和修改不自动迁移，新目录使用点分键与 MiniMessage，不解释 `§` / `&` 颜色码。
-旧接口和文件的替换方式见下方「[7.0 移除旧文本体系](#legacy-text-system-removed-as-of-700)」。
-语言标量键和值一律按文字读取（`yes`、`No`、`123`、`null`、`~` 不做 YAML 类型转换），列表与非标量键
-拒绝并告警，嵌套映射仍用于点分键分组。仅读取 `.yml`，`.yaml` 会告警；文件必须为 UTF-8，允许 BOM。
-只带 `zh_CN.yml` 等地区文件却没有 `zh.yml` 时会提示补基础语言文件，不把地区变体回退规则改成模糊匹配。
 
 ### External plugin messages (as of 7.0.0)
 
@@ -1017,16 +839,6 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
-外部 `JavaPlugin` 在自身 JAR 的 `messages/` 顶层带有 `messages/<locale>.yml` 时，连接后注入绑定自己
-命名空间的 `Messages`。去掉 `.yml` 后的文件名须是文本引擎认可的语言标识（如 `en`、`zh-CN`），
-`messages/config.yml` 等其他随包文件会被忽略。源语言可在 `paper-plugin.yml`（没有时用 `plugin.yml`）
-声明 `source-language`，未声明或无效则用 `en`。未随包提供合法语言文件的插件继承框架实例，但不承诺
-它的命名空间，也不创建消息目录。服主覆盖放在
-`plugins/<插件名>/messages/`，成功连接后生成的 `reference/` 是参考副本，改它不会生效。
-7.2 之前 `/ul reload` 不刷新外部覆盖；插件仍可调用 `UltiToolsAPI.reloadMessages(this)` 只刷新消息。
-拒绝连接时不写消息参考副本；断开连接不删除消息文件。
-消息命名空间已被框架、模块或另一个外部目录占用时，连接被拒绝；外部目录先发布时，后加载的标准模块也不能占用它。
-
 ## 7.4
 
 ### Chest UI: repeated clicks
@@ -1036,36 +848,21 @@ to bypass the 250 ms same-slot left-click throttle for that icon. Existing icons
 A vanilla double-click can run a repeatable icon's action twice if the client sends two `LEFT` events;
 the `DOUBLE_CLICK` event itself is still cancelled.
 
-使用 `GridItem.repeatable()` 或 `ItemDisplay`、`TextButton` 构建器的 `repeatable()`，可对该图标关闭同槽左键的 250 毫秒节流。
-已有图标默认保留节流。如果原版客户端在一次双击中发出两个 `LEFT`，开启连点的图标会执行两次动作；
-`DOUBLE_CLICK` 事件本身仍会被取消。
-
 ### Chest UI: storage container gestures
 
 - `ContainerSpec.Builder.allowGestures(...)` enables double-click collect, offhand swap, and cross-area drag per storage container. All three are off by default. The framework keeps the native event cancelled; if any bound transfer is refused or only partially allowed, the entire gesture leaves the container and viewer items unchanged.
 
-- `ContainerSpec.Builder.allowGestures(...)` 可按存储容器开启双击收集、副手交换和跨区拖拽。三种手势均默认关闭。框架仍取消原版事件；任一绑定格转移被拒绝或只获部分批准，整个手势取消，容器和观看者的物品均不变。
-
 ### Commands: verbatim arguments and permission diagnosis
 
 - As of 7.4.0, module and external-plugin commands can opt a single `String` or an argument backed by a registered `TypeParser` into verbatim input with `@CmdParam(value = "name", raw = true)`. It preserves quotes and backslashes but stops at whitespace. Default and greedy parsing stay unchanged.
-  中文补充：自 7.4.0 起，模块和外部插件的命令均可用 `@CmdParam(value = "name", raw = true)` 原样接收单个 `String` 或由已注册 `TypeParser` 解析的参数。保留引号和反斜杠，遇空白停止；默认和贪婪参数的规则不变。
 - A raw parameter without a continuation is advertised as greedy only to avoid red highlighting; extra tokens are still rejected. With a continuation, the client sees a word and can offer further completions after a word it can parse. The vanilla client still submits inputs that it marks red.
-  中文补充：无后续节点的原样参数仅在客户端按贪婪参数显示以避免标红，多余词元仍会被服务端拒绝。有后续节点时客户端按单词显示，并能在可解析的单词后补全；原版客户端仍会发送标红的输入。
 - Known limitation: A no-break space (`U+00A0`) can stay inside a single raw token sent by a player. Paper's console dispatch (`normalizeSpace`) and the panel's remote-command normalizer (`canonicalCommandLine`) turn it into a regular separator before parsing, so the same text can split into two tokens.
-  中文补充：已知限制：玩家发送的原样词元可保留其中的不换行空格（`U+00A0`）。Paper 控制台分派（`normalizeSpace`）和面板远程命令（`canonicalCommandLine`）会在解析前将它换成普通分隔符，同一段输入可能被拆成两个词元。
 - As of 7.4.0, when matching a permission-restricted branch for a reply, the framework reads custom argument tokens without calling the registered `TypeParser`. That reply does not establish that the parser would accept the value. Since 7.3.0, senders who can use the root may confirm a guessed subcommand exists and learn its permission; do not rely on mapping permissions to keep branch names secret.
-  中文补充：自 7.4.0 起，缺权限诊断匹配受限分支时只读取自定义参数的词元，不调用已注册的 `TypeParser`；诊断回复不代表解析器会接受该值。自 7.3.0 起，能使用根命令的发送者可从回复确认猜测的子命令是否存在，并得知所需权限；不要依赖映射权限隐藏分支名称。
 
-### Commands: Error handling and failure reports
+### Commands: error handling and failure reports
 
 - Refusal and completion hooks still release `@UsageLimit` locks when validation, parameter binding, scheduling, or another hook throws an `Error`. When an earlier failure is already propagating, later hook failures are attached to it as suppressed.
 - A command-body failure, including an `Error`, stays within the dispatch as in 7.3. It is reported once, using the executor's module attribution when available. Its `SEVERE` log still appears in the console and panel log stream without creating a duplicate error report.
-
-中文补充：
-
-- 校验、参数绑定、调度或其他钩子抛出 `Error` 时，拒绝与完成钩子仍会释放 `@UsageLimit` 锁。如果先前的故障正在传播，后续钩子故障会作为附加异常保留，不会取代原故障。
-- 命令体失败（包括 `Error`）与 7.3 一样，不会逃出命令分发。失败只上报一次；能识别模块时，报告会标明归属。控制台和面板日志流仍显示 `SEVERE` 日志，不再重复生成错误报告。
 
 ### Error reports, notifications and message references
 
@@ -1073,17 +870,12 @@ the `DOUBLE_CLICK` event itself is still cancelled.
 - Chat, title and subtitle notification sounds play immediately on the player's owning thread, or on the player's next tick when submitted from another thread. Text delivery is unchanged. If the player leaves or the framework cannot deliver a deferred sound during shutdown, the sound is skipped without a scheduling exception reaching the caller.
 - Modules write `messages/reference/` only after successful activation. Refused modules neither create the reference directory nor change existing copies. The timing for external plugins is unchanged.
 
-中文补充：错误上报取满一批时不再丢掉下一条。聊天、标题和副标题的声音在玩家所属线程立即播放；从其他线程发送则在玩家的下一个 tick 播放。玩家退出或框架停用时不能执行延迟播放，只跳过声音；文字照常发送，调度被拒绝时不会向调用方抛出异常。模块成功启用后才写入 `messages/reference/`，拒载时不创建目录，也不改动已有参考副本；外部插件的行为不变。
-
 ### Player-link event handlers
 
 Completion and expiry callbacks for modules and external plugins use the handler registered when the worker
 delivers the event. A handler removed while the event is queued is not called; a handler registered after arrival
 can receive it if registered before delivery. With no handler, completions keep the existing no-handler result,
 and expiries are dropped with a warning and no reply.
-
-模块与外部插件的玩家绑定完成事件和过期事件，都由工作线程在投递时读取当前处理器。事件排队期间移除的处理器不会被调用；
-事件到达后、投递前注册的处理器可以收到事件。投递时若没有处理器，完成事件沿用原有无处理器结果；过期事件记警告后丢弃，不回复。
 
 ### Container re-registration
 
@@ -1097,17 +889,10 @@ and expiries are dropped with a warning and no reply.
   container has published it, that instance is already managed; passing the same object to
   `registerSingleton` adds only a name and does not assemble it.
 
-- 在同一容器中再次注册已托管的实例（包括 `@Bean` 方法返回该实例）现在只绑定另一个名称，不再运行
-  Bean 后处理器、字段注入或 `@PostConstruct`。依赖重复注册来再次初始化的代码应显式调用自己的初始化逻辑。
-  别名也不再覆盖已有的按类型绑定：先注册 A，再注册同类的 B，随后为 A 加别名，按该类查找仍得到 B。
-  需要替换类型绑定时，请显式调用 `registerType`。`@PreDestroy` 仍按托管单例实例执行一次。
-  为某个名称注册的单例 supplier 生成实例并由容器发布后，该实例已算托管；将同一个对象传给 `registerSingleton`
-  只会添加名称，不会组装该实例。
-
 ### Documentation-only notes
 
 - **Notification boss bars.** If the framework is disabled through a plugin manager or `/reload` while players stay online, visible bars stay until those players reconnect. Restart the server instead.
-- **Diagnostic message fallback.** During failed startup or late shutdown, panel and Cloud diagnostics can show only the message key (`namespace:path`), without its arguments. `FrameworkMessages.plain` falls back on `RuntimeException`; class-loading errors and other `Error`s still propagate.
+- **Diagnostic message fallback.** If looking up or rendering a framework message throws a `RuntimeException`, console, panel and UltiCloud diagnostics can show only the message key (`namespace:path`), without its arguments. This can happen during failed startup or late shutdown. Class-loading errors and other `Error`s still propagate.
 - **Asynchronous command unload.** A timeout watcher can keep its command context after a module unload until the body finishes, the timeout fires, or the scheduler retires it. This can delay reclaiming the module's class loader; it does not keep the module active.
 - **Repeating entity tasks.** On Paper 26.3, a repeating task can still run during a player's death animation because Paper has not yet retired the entity. Check `isDead()` inside tasks that must skip dead players.
 - **External plugin disconnect.** A custom plugin manager firing `PluginDisableEvent` off the server thread can leave the old connection registered, blocking a later `connect` under the same name. Use normal server-thread disable. A call to `disconnect` from the plugin's own in-flight registration is a no-op; call it after `connect` succeeds.
@@ -1118,15 +903,7 @@ and expiries are dropped with a warning and no reply.
   UltiTools registers command nodes only during Paper's command lifecycle event. Reconnecting with the
   same command signature reuses the retained node.
 - **Primitive returns in exception advice.** A named or global handler returning `null`, or `defaultValue = "null"`, causes `NullPointerException` when a proxy unboxes the result of a primitive-returning method.
-- **Message namespaces and older servers.** For an external plugin without a bundled catalogue, `Messages.text` and `sendPath` currently resolve paths under `ultitools`; this namespace is not guaranteed. On 7.0–7.2, calling a new 7.3 helper from a module constructor or field initializer can fail with `NoSuchMethodError` before the module compatibility check. Keep such calls after that check.
-
-- **通知 Boss 栏。** 玩家仍在线时通过插件管理器或 `/reload` 禁用框架，已显示的 Boss 栏会保留到玩家重新连接。请改为重启服务器。
-- **诊断消息回退。** 启动失败或停服后的后台日志中，面板与 UltiCloud 的诊断可能只显示消息键（`namespace:path`），不含参数。`FrameworkMessages.plain` 只在 `RuntimeException` 时回退，类加载错误等 `Error` 仍会传播。
-- **异步命令卸载。** 模块卸载后，超时监视器可能继续持有命令上下文，直到方法体结束、触发超时或调度器使任务退役。这可能延迟回收模块的类加载器，但不会让模块继续处于启用状态。
-- **重复实体任务。** 在 Paper 26.3 上，玩家死亡动画期间实体尚未退役，重复任务仍可能执行。需要跳过死亡玩家时，请在任务体内检查 `isDead()`。
-- **外部插件断开。** 自定义插件管理器在非服务器主线程触发 `PluginDisableEvent` 时，旧连接可能不会被清除，后续同名 `connect` 会被忽略。请在服务器主线程禁用插件。插件自己的登记代码调用 `disconnect` 不会取消连接，请在 `connect` 成功后再调用。
-- **异常处理与基本类型。** 对返回基本类型的方法，按名称指定的处理器或全局处理器返回 `null`，或设置 `defaultValue = "null"`，都会在代理拆箱时触发 `NullPointerException`。
-- **消息命名空间与旧版服务器。** 未随包提供消息目录的外部插件调用 `Messages.text` 或 `sendPath` 时，目前会在 `ultitools` 命名空间解析，不作保证。在 7.0–7.2 中，模块在构造器或字段初始化器调用 7.3 新增的便捷方法，可能先于模块兼容性检查抛出 `NoSuchMethodError`。请在检查通过后调用。
+- **Message namespaces and older servers.** For an external plugin without a bundled catalogue, `Messages.text`, `sendPath` and `sendActionBarPath` currently resolve paths under `ultitools`; this namespace is not guaranteed. On 7.0–7.2, calling a new 7.3 helper from a module constructor or field initializer can fail with `NoSuchMethodError` before the module compatibility check. Keep such calls after that check.
 
 ## 7.3
 
@@ -1136,11 +913,6 @@ and expiries are dropped with a warning and no reply.
 - Documentation correction: the 7.0–7.2 `Scheduler.entity` Javadoc said entity tasks survive player death and respawn or a dimension change. A one-shot delivery that Paper skips because the entity is unavailable ends `RETIRED`, for example when `runLater` is due after a player dies and Paper cannot deliver it. The one-shot behavior is unchanged.
 - `@Scheduled` registration and failure diagnostics name the owner. Per-bean config binding checks use the same method order as task registration.
 - `TaskContext.runRepeating` is fixed-rate, not fixed-delay. An `Error` from a task body is handled like any other body failure; an `Error` submitting the initial delivery propagates to the caller. These timing and failure rules are unchanged.
-
-- 玩家死亡重生或实体切换维度时，重复任务保留原句柄。实体暂不可用时跳过该次执行，不补跑；实体永久移除或玩家断线仍会使任务退役。
-- 文档更正：7.0–7.2 的 `Scheduler.entity` Javadoc 称玩家死亡重生或实体切换维度时会保留实体任务。如果 Paper 因实体不可用而跳过一次性投递，任务会进入 `RETIRED`，例如 `runLater` 在玩家死亡后到期且 Paper 无法投递时。一次性任务的行为未变。
-- `@Scheduled` 的注册与失败诊断会标明所属者。单个 Bean 的配置绑定检查与任务注册采用相同的方法顺序。
-- `TaskContext.runRepeating` 按固定频率而非固定延迟调度。任务体抛出的 `Error` 按其他任务体失败处理；提交首次投递时抛出的 `Error` 交给调用方。这两项行为未改变。
 
 ### External plugin connections
 
@@ -1155,15 +927,6 @@ and expiries are dropped with a warning and no reply.
   including subscriptions made before `connect` or during teardown. It does not release handlers
   belonging to a replacement connection. Panel responders are still released by name, before
   reconnection can proceed.
-
-- 不在服务器线程调用 `UltiToolsAPI.disconnect(this)` 会先抛出 `IllegalStateException`，不释放任何资源。
-  请在 `onDisable` 调用，或在插件仍启用时用
-  `Bukkit.getScheduler().runTask(this, () -> UltiToolsAPI.disconnect(this))` 调度；
-  不要在等待退出的异步命令里同步等待这次断开。
-- 在拆除完成前，`isConnected` 仍返回真，`connect` 忽略已连接或正在拆除的同名插件。
-  请等 `disconnect` 返回后再重连。命令、Bukkit 监听器和数据目录占用按连接释放。EventBus 会释放
-  该连接的处理器，以及仅按该插件名登记的处理器，包括在 `connect` 前或拆除期间登记的订阅。
-  新连接的处理器不会被旧连接释放。面板响应器仍按名释放，在重连前完成。
 
 ### Configuration
 
@@ -1186,11 +949,6 @@ and expiries are dropped with a warning and no reply.
   its key's comment block, including matches separated from the key by blank lines. Other lines
   are unchanged. Conflicts within one file on reload produce one `ULTI-5021` warning.
 
-- 框架加载模块和外部插件调用 `UltiToolsAPI.connect(this)` 时，先准备配置并校验绑定，再补写缺失的默认值和刷新注释。绑定校验拒绝时，既有配置字节不变，缺失文件（包括模块自带的配置文件）也不会创建。进程内测试包使用框架加载路径；在该路径之外直接构造模块仍会立即初始化文件。
-- 宿主在加载期间对自身配置调用 `save()`（例如在 `@PostConstruct` 中调用）时，变更并入准备批次，绑定校验通过后才落盘。宿主加载范围外的 `save()` 仍立即写入。配置在模块激活前提交，因此 `registerSelf()` 返回 `false` 或抛出异常时，已写入的默认值仍留在磁盘上，与 7.2 相同。
-- 已知限制：写入检查通过后，如果运营者修改或创建了同名文件，或后续 I/O 错误导致写入失败，本次启动仍使用准备好的配置，不改变组件注册结果。框架不会覆盖运营者更新的文件。请查看告警，修复写入问题或确认磁盘上的配置，然后重启使其生效。
-- 启动和重载会刷新配置项注释块内所有逐字匹配的连续框架注释，即使与配置项隔着空行。其他行保持原样。同一文件的重载冲突合并为一条 `ULTI-5021` 警告。
-
 ### Chest UI and items
 
 - `UiService.show(...)` ends with `DISCONNECTED` for either backend when the viewer is already
@@ -1211,30 +969,12 @@ and expiries are dropped with a warning and no reply.
   after 100 steps (500 ticks, or 25 seconds at 20 TPS), not 101. Notification methods may be called
   from any thread; a boss-bar submission after scheduler shutdown throws `RejectedExecutionException`.
 
-- 调用 `UiService.show(...)` 时观看者已离线，或首次打开任务运行时观看者离线，两种后端均以
-  `DISCONNECTED` 结束。箱子打开或改标题重开被拒绝（例如打开事件被取消）仍返回 `INTERRUPTED`。
-- 上一个声明式页面会话已选定关闭结果但尚未交付时，再次调用 `DeclarativeGui.open()` 会抛出
-  `IllegalStateException`。请等待结果交付后再重新打开同一页面。
-- 带 `PROFILE` 的 `PLAYER_HEAD` 用关闭斜体的 `CUSTOM_NAME` 渲染 `ItemSpec.name`，指定名字优先于
-  档案名。发给玩家时按自定义命名物品处理。其他物品仍用 `ITEM_NAME`，显式数据组件补丁仍优先。
-- 箱子网格显示存储绑定时，取消从绑定格丢弃以及把光标物品丢到窗外；从玩家背包格丢弃仍走原版。
-  只有模板绑定或没有绑定的网格仍允许把光标物品丢到窗外。
-- 背包装不下的物品若未生成掉落实体（例如保护插件取消事件），计入 `Delivery.undelivered()` 而非
-  `dropped()`。归还存储物品时，同一批未送达物品会交给容器的 `UndeliveredHandler`。
-- Boss 栏时长向上取整到 250 毫秒的整数步。默认 100 步后消失（500 tick，在 20 TPS 下为 25 秒），
-  不再多一步。通知方法可从任意线程调用；调度器关闭后再提交 Boss 栏会抛出 `RejectedExecutionException`。
-
 ### Lifecycle and services
 
 - Each container calls `@PreDestroy` in reverse singleton creation order, once per managed instance even when it has aliases.
 - Framework shutdown logs a failed teardown step and continues with the remaining steps in their existing order.
 - Command scheduler submission failures, including an `Error`, release the sender's usage lock before propagating.
 - Instant and delayed teleports record the player's previous position and give success feedback only when Paper reports success. A refused teleport shows a generic failure title and leaves the last successful teleport record unchanged. `TeleportService` signatures are unchanged.
-
-- 每个容器按单例创建的逆序调用 `@PreDestroy`。即使同一个托管实例有多个别名，也只销毁一次。
-- 框架停服时记录失败的清理步骤，并按原有顺序继续执行剩余步骤。
-- 命令提交给调度器时抛出异常或 `Error`，框架先释放该发送者的使用锁，再向上传播失败。
-- 即时传送和延迟传送都只在 Paper 报告成功时记录出发位置并给出成功反馈。被拒绝的传送显示通用失败标题，并保留上次成功的传送记录。`TeleportService` 的方法签名不变。
 
 ### Diagnostics and error pages
 
@@ -1247,13 +987,6 @@ and expiries are dropped with a warning and no reply.
 - If UltiCloud keeps a replacement credential or stops retrying because another server is using the
   credential, the diagnostic tells the operator to restart rather than retry a login.
 
-- 启动诊断区分插件与模块，指出已安装 JAR 中有误的描述文件，并保留可处理的原因，例如转换器名称及
-  对应的具体错误码。随包错误页标题与错误码一致，界面运行失败使用界面运行时的日志记录器。
-- 如果提前引导钩子的贡献已被接纳，随后模块在扫描时被拒绝，拒绝信息会说明已注册条目保留到重启。
-  如果 Paper 注册阶段本身失败，先前的注册错误已经给出这条提示，扫描时的拒绝信息只指向先前错误。
-- UltiCloud 保留另一份已保存的凭据，或因其他服务器正在使用凭据而停止重试时，诊断会提示服主重启，
-  而不是重新登录。
-
 ### Documentation-only notes
 
 - **AOP proxy naming (modules and connected external plugins).** Leave the JVM property
@@ -1265,33 +998,20 @@ and expiries are dropped with a warning and no reply.
   module's or plugin's JAR has been replaced or removed, the reload can read another version's
   bundled messages or find none. Stop the server before replacing or removing the JAR.
 
-- **AOP 代理命名（模块和已连接的外部插件）。** 不要设置 JVM 属性 `net.bytebuddy.naming`，
-  让 Byte Buddy 使用默认的随机后缀。设为 `fixed` 或 `caller` 时，同一目标的第二个代理类可能
-  重用第一个类名并触发 `LinkageError`。
-- **模块与外部插件消息目录重载。** 重载消息时，框架读取覆盖文件，也会从磁盘上的模块或外部插件 JAR
-  重读随包消息。运行中的模块或插件 JAR 若被替换或删除，重载可能读到另一版本的随包消息，或读不到任何
-  随包消息。请先停服，再替换或删除 JAR。
-
 ### Commands
 
 - When the root is usable and the full input matches a branch blocked only by its
   `@CmdMapping` permission, the framework names the missing permission instead of
   returning an unknown-command or usage reply. The branch does not execute, and
   completion filtering is unchanged. Genuinely unmatched input keeps the existing reply rules.
-  中文补充：根命令可用且完整输入匹配的分支仅因缺少 `@CmdMapping` 权限而被拒绝时，框架会指出
-  缺少的权限，而不是回复未知指令或用法。分支不会执行，补全过滤不变。真正未匹配的输入仍走原有回复路径。
 
 ### Module uninstall
 
 At restart, queued uninstall matches a JAR by byte size and SHA-256, not modification time. A byte-identical copy is still removed; different content is kept, and an unreadable file stays queued for retry. To keep the module, run `/upm revoke <module>` before restarting, or use `/upm install <identify-string> <version>` to request the exact compatible catalogue version already running.
 
-重启时按 JAR 的字节大小和 SHA-256 匹配待卸载记录，不按修改时间判断。字节相同的副本仍会被删除；内容不同则保留，无法读取时保留卸载记录供下次重试。要保留模块，请在重启前执行 `/upm revoke <模块>`，或用 `/upm install <标识字符串> <版本>` 指定云端目录中与服务器兼容的当前运行版本。
-
 ### Player-link expiry
 
 Held player-link expiry notices use the handler registered at delivery time, not the handler of a module that unloaded or an external plugin that disconnected while the notice was held. If no handler is registered at delivery, the notice is dropped.
-
-暂存的玩家绑定过期通知使用投递时登记的处理器，不再通知暂存期间已卸载的模块或已断开的外部插件。投递时没有处理器则丢弃该通知。
 
 ## 7.2
 
@@ -1380,14 +1100,6 @@ Held player-link expiry notices use the handler registered at delivery time, not
     continuing the reload” rather than “continuing to reload modules.”
 - The final console log line now reads “Reload only refreshes configuration and messages.
   Restart the server to install or uninstall plugins.”
-
-7.2 起 `/ul reload` 先重载模块，再逐个重载已连接的外部插件的类型化配置和消息覆盖，分别统计数量。
-配置校验失败时保留原运行值，不通知该配置的监听器，也不刷新该插件的消息覆盖；其他宿主继续重载。
-`/ul reload <名称>` 与补全均支持已连接的外部插件。插件可在连接完成后于服务器线程调用
-`UltiToolsAPI.reload(this)`；其他线程调用只会收到说明拒绝原因的部分重载报告，不改变运行状态。
-`UltiToolsAPI.reloadMessages(this)` 仍可在任意线程调用，只刷新消息。
-中英文帮助和名称未找到提示均提及外部插件；框架消息覆盖读取失败时仍保留已加载消息并继续整个重载。
-控制台末行明确重载只刷新配置和消息，安装或卸载插件仍须重启服务器。
 
 ### External plugin player links
 
@@ -1490,14 +1202,6 @@ by one of its classes and assign it to that module in the test:
 Keep the module's package declarations. The added directory is searched for both components and
 entities within those packages; do not declare a dependency JAR or your test classes as module code.
 
-**自动发现只看自身代码来源。** 模块和连接的外部插件只从自己的 JAR 或编译输出目录发现组件与
-`@Table` 实体。JAR 不需要包目录条目；类加载器若选中其他位置的同名类，扫描会跳过并记日志。
-实体发现仍扫描整个 JAR；编译输出目录仍按扫描包查找。显式实体声明及其归属验证不变。
-`scanBasePackages` 或 `@ComponentScan` 指定的包如果在自身来源没有类，会记录一条点名插件和包的
-`WARNING` 并跳过，不会到其他类路径目录查找，也不会跟随编译输出里的包目录符号链接。
-进程内测试原先隐式使用兄弟输出目录的，若该输出会打入模块 JAR，按上例显式声明，保留原扫描包；
-不要把依赖 JAR 或测试类目录声明为模块代码。
-
 ### UltiCloud capability declarations
 
 While connected, UltiTools checks the entire set of capabilities sent in the UltiCloud hello every five seconds.
@@ -1512,12 +1216,6 @@ separators, and are at most 64 characters. Names such as `My_Plugin`, `My Plugin
 a warning rather than rewritten. Use distinct names and identifiers for external plugins and UltiTools modules.
 If they share an identifier, the first owner in sorted name order keeps the hello declaration, and the collision
 is logged once while it persists. Routing with colliding owners is not supported.
-
-**UltiCloud 能力声明。** 已连接时，每 5 秒检查 `hello` 声明的整个能力集合。连续两次观察到同一个变化后的集合，
-框架会正常重连一次，一般在变化后约 10 秒内触发，另加正常的重连等待。能力开关或可用性变化、响应器晚注册和外部插件注销均适用；
-同一能力下增设响应器不会重连。协议不变，结构化配置编辑器仍只列模块。
-外部插件声明自己的版本，标识符由 `plugin.yml` 的名称去掉首尾空白并转小写后校验；非法则警告并跳过。
-模块与外部插件请使用不同的名称和标识符。标识符冲突时，按属主名称排序后首位保留握手声明，冲突持续期间只警告一次；不支持冲突时的请求路由。
 
 ### Release metadata
 
@@ -1583,33 +1281,6 @@ classes are final by default), make the method overridable and provide a non-pri
 the annotation. Entity and folder conflicts are refused before component creation; a message namespace
 conflict is refused before storage opens. A later scan failure can occur after storage has opened.
 
-**外部插件迁移（7.0.0 → 7.1.0）**：调用 `UltiToolsAPI.connect(this)` 的插件，通过构造器或
-`@Autowired` 字段注入 `Plugin`，或从实际运行类到 `PluginBase` 的任一类（包括主类、作者自己的基类和
-`JavaPlugin`），现在都会得到接入的插件。原先注入 `Plugin`、`PluginBase` 通常得到 UltiTools；原先就用自身
-`JavaPlugin` 或主类的代码不受影响，模块的注入行为也不变。任务和监听器现在归自己的插件，
-`NamespacedKey` 使用自己的命名空间，`getDataFolder()`、`getConfig()`、`saveConfig()`、`saveResource()`
-使用自己的数据目录。升级前请逐处检查注入对象的用途：
-
-1. 找出注入 `Plugin` 或 `PluginBase` 后创建键、读写文件或配置的代码。
-2. 旧键仍在 `ultitools:<key>`，旧文件和设置仍在 `plugins/UltiTools/` 及其 `config.yml`。框架无法辨别归属，不删除也不迁移。
-3. 先读新键，缺失才读旧键、写入新键并保存持有者；保留旧键以便降级。上例用 `block.update()` 保存方块实体。
-4. 停服并备份。只移动自己插件的文件，只从旧 `config.yml` 复制自己的设置。不要移动整个 UltiTools 目录或替换其配置文件。
-
-`@Bean` 方法只把返回对象按实际具体类登记；仅将返回类型声明为 `Plugin`、`PluginBase` 或其他已绑定类，不会覆盖该声明类型的绑定。要注入别的插件，可用自己的类型包装，或用 `getPlugin(...)` 显式查找。
-7.1 中，注入 `CommandExecutor`、`TabExecutor`、`TabCompleter`、`LifecycleEventOwner`、`Namespaced` 时，优先取实现该接口的本地组件，
-没有则得到 UltiTools。要使用自己的命令处理器，可让组件实现所需接口；要取得插件本身，则注入 `Plugin` 或主类。
-Paper 将 `LifecycleEventOwner` 标记为不可自行扩展，请用自己的插件作为生命周期所有者。
-
-7.2 起，本地组件仍优先；三个命令回调接口只查本地组件，没有就不注入。外部插件按类型查找其他依赖时，
-如果父容器返回的是 UltiTools 本体，类型匹配时改用接入的插件（如 `LifecycleEventOwner`、`Namespaced`），不匹配则视为缺席。
-因此，注入具体类 `UltiTools` 时，可选依赖保持未设置，必需依赖会导致连接失败。请改用
-`Bukkit.getPluginManager().getPlugin("UltiTools")` 显式获取。`getBeanNamesForType` 仍会为匹配的类型列出
-`ultiTools`，`getBean("ultiTools")` 仍可按名取得它。模块的注入行为不变。
-
-7.1.0 在扫描前准备好数据作用域及 AOP。扫描时创建的服务现在也会执行事务及异常处理；7.0.0 会忽略这些实例上的注解。
-若有本应被拦截的方法，`final`、`sealed` 或只有私有构造器的类会导致连接失败。让类及目标方法可被继承、覆写，提供非私有构造器，
-或移除注解。Kotlin 类及 Lombok `@Value` 类默认是 `final`。实体或目录冲突早于组件创建，消息命名空间冲突早于存储打开；扫描失败则可能晚于存储打开。
-
 The `UltiTools` main plugin class is no longer `final` but is marked `@ApiStatus.NonExtendable`; subclassing it is unsupported.
 
 After UltiTools finishes disabling normally, `UltiTools.getInstance()` returns `null` instead of the
@@ -1650,13 +1321,6 @@ Module authors and external plugin developers do not need to change anything.
   warning and starts no periodic flush. The normal shutdown checkpoint still saves the JSON data.
   Correct the value and restart.
 
-中文补充：`run`、`runLater`、`execute` 提交的一次性任务抛出异常时，恰好记录一条带拥有者名称与
-原始异常堆栈的 WARNING，句柄进入 `FAILED`，完成阶段以该异常失败。`supply` 的异常只交给返回的
-future；若任务开始后该 future 已被取消，无法再观察到的异常才记录一次 WARNING。重复任务仍每次
-失败记录一条 WARNING，并继续后续执行。`datasource.flushRate` 必须设置为正数秒；负数不再像 6.x
-那样触发一次后台落盘；7.0 会在启动时记录一条警告，不启动周期落盘。正常停服的最终落盘不变；
-请修正该值并重启服务器。
-
 A failed module load also retires that instance's injected scheduler and cancels pending and repeating
 work submitted during bean construction, `@PostConstruct`, or `registerSelf()`. An already running
 one-shot task may finish. This guarantee applies to the module-owned scheduler, not direct Bukkit tasks.
@@ -1673,14 +1337,6 @@ one-shot task may finish. This guarantee applies to the module-owned scheduler, 
   copy. While a redraw is pending, an empty or stale copy can produce `NOTHING` or another unsupported
   action, so that input is ignored even if the real container has changed. Wait for the redraw and
   retry; do not repeatedly force the action or modify the display inventory directly.
-
-中文补充：箱子界面里的物品只是展示副本。框架会先取消点击和拖拽，再通过容器执行真实转移。
-其他插件不得用 `setCancelled(false)` 或 `setResult(ALLOW)` 清掉取消状态，否则原版可能移动展示
-副本并复制物品。出现异常移动时，应在测试服暂时移除修改物品栏、登录冻结或点击事件的插件，
-逐个恢复以定位清除取消状态的监听器，修正该插件的事件处理，不把展示副本当作真实库存。
-数字键与 Shift 移动依赖 Paper 根据展示副本算出的 `InventoryAction`；重绘尚未到达时，空或过期的
-副本可能使动作变成 `NOTHING` 或其他不支持的动作，本次输入因此不生效。请等重绘完成后重试，
-不要反复强制动作，也不要直接修改展示物品栏。
 
 ## Two-stage Paper startup and known limitations (as of 7.0.0)
 
@@ -1712,9 +1368,6 @@ successfully with an empty module set.
   during enable; undeclared plugins are not guaranteed to be visible. A dependency's own loader may expose
   its transitive dependencies (for example through Vault). Such incidental visibility is not a supported
   dependency declaration and must not be relied on.
-
-中文补充：模块可能已在世界加载前执行早期钩子，之后却在启用阶段被拒绝（例如缺少硬依赖）。
-即使模块未启用，框架已接受的附魔、标签或数据包贡献在本次启动中仍可能保留。
 
 ## Module bootstrap content channels (as of 7.0.0)
 
@@ -1781,27 +1434,6 @@ module's JAR and restart the server.
 These channels are experimental because they depend on experimental Paper APIs. Future 7.x releases
 may change them when Paper changes; any such changes will be listed here.
 
-**中文补充：** 模块可在 `plugin.yml` 的 `bootstrapper:` 中声明引导器。用 `enchantments()` 登记新附魔，
-用 `tags()` 增补或建立物品与附魔标签，用 `datapacks()` 声明 JAR 内的数据包；引导器正常返回后才生效。
-新附魔和 `setTag` 的键使用 `MessageKey.namespaceFor` 从模块名得出的命名空间；`addToTag` 可以增补其他
-命名空间的标签。模块自行提供 `datapacks/<包名>/pack.mcmeta`；如 `MyModule` 的 `frost` 包在
-`datapack list` 中显示为 `UltiTools/mymodule.frost`。7.0.0 拒绝任何包含 `worldgen/`、`dimension/`
-或 `dimension_type/` 世界生成数据（含叠加目录）的模块数据包；该模块不加载，待实测后再考虑放开。
-限制不检查 `timeline/` 和 `world_clock/`，移除对这两种注册表的覆盖尚未经验证。
-
-移除模块前请备份世界：加载并保存区块后，物品上的自定义附魔会永久丢失；数据包带来的配方与进度会消失；
-新增的物品分类会失效。UltiTools 数据目录下的 `bootstrap/contributions.json` 和 `bootstrap/datapacks/`
-由框架维护，不要手动编辑。台账记录的是声明，不是 Paper 的写入结果；写入过程中失败时，已写入的内容
-可能留到下次重启。如果模块引导成功却在启用阶段加载失败，只要 JAR 还在且引导成功，每次启动仍会写入其内容。
-要停止写入，请移走该模块的 JAR，再重启服务器。
-
-**已知限制：**
-
-- 启动时，如果模块的标签引用了另一个模块的附魔，而该附魔未能注册，声明标签的模块也会加载失败。
-- 如果模块某次启动失败导致生成的数据包 ZIP 被清理，先前对该包执行的 `datapack disable` 会失效；数据包再次出现时，Paper 会重新启用它。
-
-这些通道依赖 Paper 的实验性接口，后续 7.x 版本如有调整会记在本文。
-
 ## Module changes wait for a restart (as of 7.0.0)
 
 `/upm install`, `/upm update` and `/upm uninstall` record changes for the next start instead of changing running modules. Use `/upm pending` to see them and the results of this start, or `/upm revoke <module>` to undo one entry before restarting. When the server is connected to UltiCloud, its owner can view pending changes and revoke them individually in the panel; there is no server-side switch for this feature. As with `/upm revoke`, entries that failed to apply at the last start, need manual attention on the server, or were left unfinished by the last start cannot be revoked in the panel.
@@ -1848,21 +1480,9 @@ If the content is still needed, revoke the uninstall before restarting. Transact
 
 The `/upm list`, `versions`, `check`, `update`, and `help` replies and the start-up log lines for module updates and transaction records now use the framework's `upm.*` message catalogue. The wording is unchanged. Commands reply in the sender's configured locale; start-up logs use the server's fallback locale. Operators can override the bundled messages in `plugins/UltiTools/messages/<locale>.yml`. The console's `/upm list` now uses the same colours as the player's list where they share a line, except for the uncoloured separator. Each list row is sent as a separate message. If start-up exits before the text engine is ready, transaction reports log only the namespaced message key and its argument values. Installation refusals for licensing or integrity checks now use the message catalogue in the server's fallback locale.
 
-**中文补充：** 安装、更新、卸载先记入待生效清单，运行中的模块不变。用 `/upm pending` 查看，用 `/upm revoke <模块>` 逐项撤销。同一模块只保留一项；安装当前版本会取消待更新或待卸载，卸载尚未生效的安装会抵消安装，卸载也会替换待更新，并取消同一模块仍在进行的下载，即使已有卸载记录。失败项不能撤销，下次请求该模块时会报告。7.0 新装不再像 6.x 那样覆盖同名文件；请移走或删除该文件后重试。卸载不再当场停用，急需停止请重启。新装暂存时核对身份与版本；加载失败（包括引导钩子抛异常）会还原并记录。记录写不进时，启动会尝试在加载前还原；无法还原则会明确警告。卸载时文件身份不符就放弃该文件的删除；模块仍可加载，需要时重新执行卸载命令。每位 OP 本次运行首次上线提示，新增或替换后下次上线可再提示。卸载前若仍需要自定义附魔、数据包或标签，请撤销；附魔会在物品区块加载保存后丢失，数据包配方和进度消失，标签分类失效。事务记录没有调用 `fsync`，断电或系统崩溃可能丢失最近排队的请求，重启后请用 `/upm pending` 核对。目录需在同一文件系统；Windows 上被占用的 JAR 可能要下次启动移除；不支持降级到 6.x。
-
-服务器连接 UltiCloud 时，所有者可以在面板查看并逐项撤销，无需在服务器上开启额外开关。与 `/upm revoke` 一样，上次启动未能应用、需要在服务器上手动处理或上次启动未处理完的条目，都不能从面板撤销。
-
-自 7.3.0 起，启动时按 JAR 的字节大小和 SHA-256 判断文件是否与待卸载记录一致。只修改时间不会撤销卸载；检查所需的元数据或文件内容无法读取时，保留文件并在下次启动时重试。重启前可用 `/upm revoke <模块>` 撤销；如果云端目录中有与服务器兼容的当前运行版本，也可用 `/upm install <标识字符串> <版本>` 指定该版本来撤销。
-
-**已知限制——面板撤销超时。** 如果撤销排在同一连接上一个长时间运行的请求之后，面板即使先显示超时，撤销也可能稍后执行。请先刷新待生效清单，再决定是否重试。
-
-`/upm list`、`versions`、`check`、`update`、`help` 的回复及模块更新与事务记录的启动日志改用 `upm.*` 消息目录，原文不变；命令回复按发送者语言，日志按服务器回退语言，服主可在 `plugins/UltiTools/messages/<语言>.yml` 覆盖，控制台列表也带颜色（分隔线除外），列表改为逐行发送。若启动在文字引擎就绪前提前退出，事务报告只记录带命名空间的消息键和参数值。因许可证或完整性检查而拒绝安装时，日志改用消息目录，并按服务器回退语言输出。
-
 ## UI storage waits at shutdown (as of 7.0.0)
 
 All modules share one approximately 10-second UI-storage wait budget at server stop; only time spent unloading UI storage is charged, not time spent in other module shutdown hooks. Once storage waits exhaust that budget, later modules receive no remaining wait and finish with `UNKNOWN_KEPT_BY_STORE` without returning items, while an ordinary single-module unload retains its own approximately 10-second limit.
-
-中文补充：停服时所有模块的界面存储等待共用约 10 秒预算，只扣除界面存储卸载等待本身的耗时，不扣其他模块卸载钩子的耗时；存储等待耗尽预算后，后面的模块没有剩余等待时间，按 `UNKNOWN_KEPT_BY_STORE` 结束且不退还物品；非停服的单模块卸载仍各有约 10 秒上限。
 
 ### Live-unload waits and Paper watchdog warnings
 
@@ -1879,16 +1499,6 @@ server shutdown or a live module unload can wait about **twenty seconds**, exclu
 Paper can repeat the warning during a live-unload wait (default `watchdog.early-warning-every`:
 5000 milliseconds). These early
 warnings are not emitted during server shutdown.
-
-中文补充：服务器运行中卸载、重载或更新模块时，命令与界面存储等待都发生在服务器线程上。
-如果异步命令体约 10 秒内没有结束，或存储型界面有未保存的改动而存储在这段等待中没有答复，
-Paper 默认的预警延迟（`config/paper-global.yml` 中 `watchdog.early-warning-delay`，10000 毫秒）
-可能触发控制台日志 `The server has not responded for 10 seconds! Creating thread dump` 与线程转储，
-其中能看到框架等待的调用栈。这不是崩溃，等待结束后服务器继续运行；存储未答复的界面会话以
-`OWNER_UNLOADED` 与 `UNKNOWN_KEPT_BY_STORE` 结束。不需要处理服务器本身，应检查那个没有结束的
-命令体或没有答复的存储。命令等待与界面保存等待的预算各自独立，两者都等满时，停服或运行中
-卸载最坏会等待约 20 秒，不含其他清理；运行中卸载等待期间 Paper 可能重复预警
-（`watchdog.early-warning-every` 默认 5000 毫秒）。停服过程中不会发出这种预警。
 
 ## Game-interrupted screens (as of 7.0.0)
 
@@ -1917,22 +1527,6 @@ new screen. An empty backpack causes no extra close, and an already-open foreign
 Paper's normal opening rules. Known limitation: do not open another container for the same storage key while
 an existing screen for that key has unsaved changes; end the old screen and await its commit before reading
 and showing the key again. The framework does not merge independent container copies.
-
-中文补充：箱子 Grid 与绑定容器只有玩家主动关窗才返回 `PLAYER`。Paper 的 `DEATH`、`TELEPORT`、
-`OPEN_NEW`、`PLUGIN`、`UNLOADED`、`UNKNOWN` 均映射为 `INTERRUPTED`（框架已选定自己的结果时除外）；
-`DISCONNECT` 为 `DISCONNECTED`。`CANT_USE` 等待同 tick 的退出事件：退出为 `DISCONNECTED`，否则在
-下一次清理 tick 选 `INTERRUPTED`，不会给存储清理再多加一个 tick；有改动的 COMMIT 仍按原关闭续体保存，
-未改动的不写。首次打开或标题重开被拒绝也立即以 `INTERRUPTED` 结束，即使 Paper 返回非空背包视图。
-Dialog（通知、确认、选择、表单）在玩家死亡、换世界或另一个物品栏打开时以 `INTERRUPTED` 结束，
-取消的死亡与打开事件不打断；结果沿原玩家上下文投递，不关闭外来新窗口。两后端的框架替换仍是
-`REPLACED`，显式关闭、模块卸载、超时仍分别为 `CLOSED_BY_CODE`、`OWNER_UNLOADED`、`TIMED_OUT`。
-其他插件的 Dialog 顶替没有 Paper 通知，继续靠超时；超时会关闭当时可见的 Dialog，包括其他插件的 Dialog。
-长时间挂着的 Dialog 应显式设置合理超时，不要只依赖默认十分钟。按钮回调在现实时间 12 小时后过期，
-会话超时则按服务器 tick 计算。
-两后端显示前，若玩家当前只开着生存或创造背包且光标或 2×2 合成输入非空，先走原版关闭清理，
-把物品放回背包，满了掉在脚下，不带入新界面；空背包不额外关闭，外来容器沿用 Paper 的打开规则。
-已知限制：同一存储键的界面仍开着且有未保存改动时，不要为同一键再开一个；先结束旧界面并等待提交，
-再读取存储并打开。框架不合并两份独立容器副本。
 
 ## Declarative screens use the UI service (as of 7.0.0)
 
@@ -1986,26 +1580,12 @@ A partial last page binds only existing indexes and leaves the remaining area em
 `firstIndex`, or one at/after the end of a nonempty container, is rejected. An empty container accepts
 only `firstIndex(0)`. Negative counts and areas outside a six-row grid are also rejected.
 
-中文补充：**7.0 声明式界面不再继承 obliviate `Gui`，改为向界面服务提交不可变 `Grid`。**
-上表与示例给出旧写法到新写法的对应：构造器传模块自己的 `UiService`、`Scheduler` 与 `Text` 标题；
-不再接受 `InventoryType`。`ItemDisplay` 使用 `ItemSpec`，`TextButton` 的名称和说明使用 `Text`；
-点击改为 `GridAction` / `GridClick`（无参 `Runnable` 仍可用）。删除 `IconWrapper`、`RenderNodeDiffer`
-和 `DiffResult`；`getPlayer()` 改为 `viewer()`，旧打开／点击／关闭事件钩子改为组件动作和
-`onGuiClose(UiResult<Ack>)`。`open()` 返回 `GridSession`，每个界面实例的标题和行数固定。
-状态修改在调用线程立即生效，重建才调度到观看者的实体线程；后台结果应先通过模块调度器切回该线程。
-新增 `ItemSlotArea` 默认只读（`VIEW`），允许移动物品必须显式 `.mode(BindingMode.EDITABLE)`；
-末页不足时只绑定存在的下标，其余留空，不移动或复制容器内容。负起始下标、非空容器中大于等于大小的
-起始下标仍拒绝；空容器仅接受起始下标零，负数量和超出六行网格的区域也拒绝。
-
 ## Adventure chat confirmation callbacks (as of 7.0.0)
 
 `ChatCallbackManager` and its hidden `/ultitools_callback` command are removed. If you
 used that manager directly, migrate to Adventure's `ClickEvent.callback` with
 `ClickCallback.Options.builder().uses(1).build()` for a one-use callback.
 The framework's own chat confirmation (`Confirm.chat`/`ChatConfirm`) is removed as well; see the section above.
-
-中文补充：7.0 删除 `ChatCallbackManager` 与隐藏命令 `/ultitools_callback`，直接使用过它的模块
-须改用 `ClickEvent.callback`；框架自己的 `Confirm.chat` / `ChatConfirm` 也已删除，替代写法见上节。
 
 ## Notifications, toasts and holograms (as of 7.0.0)
 
@@ -2034,16 +1614,6 @@ TextDisplay display = world.spawn(location, TextDisplay.class, d -> {
 // later: display.remove();
 ```
 
-中文补充：7.0.0 删除 `widgets.Toast` 和 `NotificationService#sendToastNotification`，旧实现依赖已弃用、
-跨版本不稳定的服务端内部接口，消息中的引号还可能破坏生成的 JSON。请改用 `sendTitleNotification`、
-`sendActionBarNotification` 或聊天，并在迁移后针对 7.0 重新构建调用方。
-
-`widgets.Hologram` 也被删除，旧实现为每行文字生成一个隐形盔甲架；请改用 Paper 原生 `TextDisplay`，
-单个显示实体即可包含多行文字。示例中的 `messages` 是模块注入的 `Messages` 服务，用于生成共享文本；
-`World#spawn` 必须在拥有目标位置的线程上调用，请先通过模块注入的 `Scheduler` 切换线程，
-并在生成实体前检查可能为 null 的 `Location#getWorld()`。示例关闭实体持久化，调用方负责管理实体，
-不再需要时调用 `display.remove()`。
-
 ### Notification service migration
 
 `NotificationService` renders `Text` with the recipient's resolved locale, including keys from other
@@ -2056,7 +1626,7 @@ are sent on the calling thread; boss-bar creation, replacement, sound and countd
 |---|---|
 | Message, title, subtitle and action-bar `String` arguments | `com.ultikits.ultitools.text.Text` |
 | Boss-bar `int seconds` | Positive `java.time.Duration`; default remains 25 seconds |
-| `org.bukkit.Sound` | `net.kyori.adventure.sound.Sound`, preserving the caller's source, volume and pitch |
+| `org.bukkit.Sound` with a fixed playback volume of 10 | `net.kyori.adventure.sound.Sound`, preserving the caller's source, volume and pitch |
 | Title fade-in / stay / fade-out `int` ticks | Adventure `Title.Times`; defaults remain 500 ms / 2.5 s / 1 s |
 | `boolean` return values | `void`; required null arguments throw NPE naming the parameter, non-positive duration throws `IllegalArgumentException` |
 | Two overloads taking a caller-owned Bukkit `BossBar` | One full overload taking Adventure `BossBar.Color` and `BossBar.Overlay` |
@@ -2098,28 +1668,6 @@ only `UltiSocial` calls the service in production (`SocialListener.java`, three 
 ignored). No module directly constructs `InMemoryNotificationService`, uses its former test hooks,
 looks up either removed alias or supplies a Bukkit boss bar. Modules still need the documented 7.0
 rebuild; these findings do not promise compatibility for old binaries or third-party modules.
-
-中文补充：通知服务改用 `Text` 按收件玩家语言渲染，十二个发送方法均返回 `void`，其中四个抽象方法、
-八个默认便捷重载。文字参数由 `String` 改成 `Text`，Boss 栏秒数由 `int` 改成正 `Duration`，
-声音由 Bukkit `Sound` 改成 Adventure `Sound`，标题 tick 参数改成 `Title.Times`。默认 Boss 栏仍为
-25 秒，标题仍为 500 毫秒 / 2.5 秒 / 1 秒；声音使用调用方提供的来源、音量和音调，不再固定音量 10。
-必需参数为 null 时抛出以参数名为消息的 NPE，非正时长抛出 `IllegalArgumentException`。
-
-两个接收调用方 Bukkit `BossBar` 的重载删除，改为完整重载传入 Adventure 的颜色与样式。
-实现类无参构造器改成 `(Messages, Scheduler)`；更推荐按 `NotificationService` 类型注入。
-`inMemoryNotificationService` 和接口全限定类名字符串两个名称别名删除，请改用类型查询或 `@Autowired`。
-聊天、动作栏与标题保留在调用线程发送；Boss 栏的创建、替换、声音和倒计时全部进入玩家实体上下文。
-通知方法可从任意线程调用。
-同一玩家仍最多一条 Boss 栏，但再次调用会替换文字、颜色、样式并重启唯一倒计时，不再文字不变或加速消失。
-更新步长为 250 毫秒（名义五 tick）；已退出玩家不显示，断线退役自动清理状态，重连后可重新显示。
-
-根容器首次按类型取服务时才构造并缓存，不依赖文本和调度服务的注册行序；7.0 已包含两种引擎。
-自建容器须先注册 `Messages` 与 `Scheduler`，缺失时目前由构造器抛 `messages` / `scheduler` NPE，
-失败不会缓存，补齐后可重试。`@Autowired(required = false)` 不会吞掉已注册供应器抛出的异常。
-模块检查有已知必命中的对照：十五个在用模块中仅 `UltiSocial` 的 `SocialListener.java` 有三处生产聊天调用，
-均不读返回值；直接构造实现类、使用旧测试钩子、查询被删别名或传入 Bukkit Boss 栏的模块调用均未发现。
-请按上表示例迁移并重新构建；玩家或服主提供的内容使用 `Arg.string`，不要拼进 MiniMessage 模板，
-占位符写 `<name>`。本地模块检查不构成旧二进制或第三方模块的兼容承诺。
 
 ## Config layer (6.3.0)
 
@@ -2201,12 +1749,6 @@ it is absent.
 
 Framework-owned files (the `.ultitools-backup-<hex>` backups, `.ultitools-resource-hashes.json`, the credential store,
 module JARs and transaction records) are not operator configuration.
-
-中文补充（写入约定）：**服主写的配置绝不被自动覆盖**（维护者 2026-10-04 的底层规则）。框架或模块的任何代码都不能改动服主在配置文件里写的内容，除非服主明确要求这一改动；框架用不了的值在代码使用前就挑明（警告并拒绝该值、使用声明默认值，或拒绝模块、拒绝启动），绝不靠改写文件“修好”。按文件类型（维护者 2026-10-04 批准的表）：**出厂配置文件**（主配置（例如保存利息设置的 UltiEconomy `config.yml`）、`spawn.yml`、框架自己的 `config.yml` 等）代码只能（1）首次创建不存在的文件；（2）补入文件缺少的声明键和框架自己的注释——只插入，不改已有内容；（3）只写服主明确要求改的那一项（命令、面板、GUI，或服主通过模块做出、由模块保存的改动）；（4）语言切换后重新渲染仍与出厂文字逐字节相同的值，以及删除逐字节未改过的旧版出厂文字行。除此之外一律不写：不在关服、卸载或替换时保存，不做整对象的顺带保存，不修复无效值，不规整排版，不自动清理拆开的含点键，不改服主写的注释。**服主自己创建的文件**（礼包、菜单）只在服主明确创建时创建、明确编辑时只写编辑的部分。所有写入经同一个写入闸门：每次写入声明自己拥有的键（或框架自己的注释行），渲染后其余每个字节必须与读取时相同，且文件仍是读取时的内容；否则不写，一条 WARNING 列出文件、键和原因（排版差异可定位时给出要改的行号；渲染结果无法回读时说明原因，不带行号），从不列值，内存中的值照常使用。服主命令调用的 `saveOperatorChange`/`saveOperatorMapEntry` 被拒绝时抛 `ConfigWriteRefusedException`，命令据此回复“未保存”及原因；面板编辑收到注明原因的错误。服主看到拒绝时：按警告修正它描述的排版或指出的那一行（“文件在读取后已被改动”则先 `/ul reload`），再做一次改动即可，所写内容没有丢失。写入未被拒绝、但发布失败时抛出普通 `IOException`，文件同样保持原来的字节：打开文件后中途失败的写入会在抛出异常前从框架备份放回；连放回也失败时，一条 SEVERE 列出文件和保留的备份，该配置在重载前拒绝一切写入（见 "Rendering and save fallback" 一节，#622）。在该 `IOException` 时回滚内存改动的模块因此与文件保持一致。
-
-中文补充（被清空的节）：删除一个键就是把该设置重置为默认值，下次启动时框架会连同注释把它补回。如果删掉的是某个节里最后一个键，节的键名会单独留在一行、冒号后什么都没有（`messages:`），读作“没有值”。按维护者 2026-10-06 的决定，这多半是误删，框架会把该节的键补回到这一行下面，而不是每次启动都拒绝写入（#620）。这是闸门允许一次写入触碰的、写入自身键之外的唯一一行，而且只限这种形状：该行按原样保留键（包括缩进和引号）、注释文字和换行符，只有空白可能被规整——冒号前的空格、注释前的空格，以及注释后或无注释行末尾的空格（`messages :   # reset  ` 补键后成为 `messages: # reset`）；节的值只会从“没有值”变成恰好是补入的那些键；其余每一行逐字节不变。服主在这一行下面注释掉的子键行留在原处、位于补回的键下面，前提是这些注释行紧跟在节所在行之后、连成一段中间没有空行，并且位于文件在该层级的缩进处（两空格缩进的文件里就是两个空格）。以下三种形状则会在每次启动时被拒绝，一条 WARNING 写明行号，文件不变：节所在行与注释掉的子键之间有空行；两段注释之间隔着空行；子键被注释在比文件缩进更深的位置（两空格文件里的四个空格）。删掉空行或把注释移到文件的缩进处，下次启动就会补回键。服主命令、服主改动和面板编辑在这样一行下面添加键时同样如此，例如在被清空的 `rules:` 下添加第一条规则。写成显式空值的节（`messages: {}`、`messages: ~` 或 `messages: null`）是服主自己写的值，绝不会被改动：在它下面插入会被拒绝，警告会写明该节及其行号，并说明可以怎么做——删掉这个值、让该行在冒号处结束（下次启动即补回键），或手动添加这些键（#610 第 2 项）。
-
-中文补充（给服主）：**要让某个文本设置留空，请写空字符串，不要删除这个键**（维护者 2026-10-06 决定）。写成 `key: ''`：对文本设置，空字符串读作“留空”，启动、重载或保存其他设置时都不会改写它。删除的键会在下次启动时以声明的默认值补回——这是重置设置的方法，不是留空的方法。数字、true/false 等非文本设置没有“留空”的值：`count: ''` 会以一条点名该键的 WARNING 报告（`declared as int: found text …`），内存中使用声明默认值，文件里的 `''` 原样保留。
 
 ### Rendering and save fallback
 
@@ -3030,31 +2572,6 @@ Workaround: write binary values quoted (`blob: !!binary 'YWI='` or `blob: !!bina
 (`tags: !!set {a: null, b: null}`); values in these spellings never block a write of another key. A binary map key has no
 such spelling: keep binary values out of the keys of a file the framework writes.
 
-### 中文补充：6.3.0 配置层迁移
-
-- 扩展点是 `ConfigConverter<T>` 和 `@ConfigConverterFor`，转换器必须是扫描包内带 public 无参构造器的 public 顶层类；扫描器不发现嵌套转换器。它不是 IoC bean。未知声明类型在读取或创建文件前拒绝模块加载。
-- 注解 `path` 中的点仍表示嵌套路径；映射里的 `g.m`、`o.O`、`wave.` 按完整键保存。已经拆开的文件原样读取，不会自动合并，保存也不会删除这些条目，留给服主自己删（维护者 2026-10-04 决定）。完整泛型参与绑定；无效集合元素跳过，无效字段用声明默认值；重载时文件里缺少的键改用声明默认值（上次加载时还在、即服主刚删掉的键警告一次）（模块自上次加载或保存后改过该设置时保留模块的值），两种情况都不改文件，之后的保存也不会补回该键（#596）。允许 null 的引用类型可往返；`Object` 中的 Bukkit 序列化对象读取后仍是普通映射。
-- 非文本键的映射（`Integer`、`Long`、`Boolean`、`UUID` 等标量键）可以加载和写入（#673）。文件已有的条目总按文件里的键文字写入：加引号（`'01'`）、整数写成带点（`1.0`）、指数（`1.0e10`）、别名（`yes`、`off`）或大写的写法都原样保留；只有文件没有的键才按规范文字写入，且该文字必须读回同一个键。保存、面板编辑、`saveOperatorChange` 和 `saveOperatorMapEntry` 都不会改名、改引号、改顺序或改结构，删除条目只删它那一行；`saveOperatorMapEntry("limits", "1")` 能找到文件里写作 `'01'` 的条目。服主手动改写键（`'01'` 改成 `1`）在下次重载时直接采用，不报冲突也不写文件。同一个键在文件中有多种写法（如 `1:` 与 `'01':`）时，模块仍照常加载并给出原有警告，但该设置的所有写入都被拒绝，直到服主删掉多余写法并重载；保存时一条警告列出未写入的改动，服主命令和面板编辑抛出 `ConfigWriteRefusedException`，原因只写文件、设置和键（敏感键之下显示为 `<redacted>`），从不写值。已知限制：（1）服主手动改写某个键（`'01':` 改成 `1:`）时，若模块对同一条目有尚未保存的改动，下次重载保留文件（服主的字节优先，并给出原有的冲突警告），模块对该条目的未保存改动被丢弃；请先保存模块的改动，再手动编辑该条目。（2）服主手动以一种写法加入键（`'01':`），模块在下次重载之前写入同一个键时，可能插入第二种写法（`1:`）；文件随后以两种写法持有同一个键，该设置之后的写入会被拒绝（沿用上述多种写法警告），直到服主删掉一个并重载；请在手动编辑映射键后先重载，再让模块写入。（3）对于键类型把不同文字视为同一个键的 `SortedMap`（如 `BigDecimal` 的 `1.0` 与 `1.00`），多种写法检查按 `equals` 匹配键，因此检测不到这两种写法是同一个键；没有已发布的模块使用这样的映射，请不要用两种数字写法写同一个键。
-- 声明的设置写成带点的扁平键时就是该设置（#612）：模块声明 `@ConfigEntry(path = "features.chat")`，文件写的是 `features.chat: false` 而不是 `features:` / `chat: false` 时，模块读到 `false`；路径的点以任何方式拆分都算（`a.b.c` 写成 `a.b:` / `c: 1` 也可以）。框架不会为这种设置补一份嵌套写法：启动补键、模块保存、服主命令（`saveOperatorChange`、`saveOperatorMapEntry`）和面板编辑都经写入闸门写在该设置所在的那一行，面板也只按设置路径显示一次。`@ConditionalOnConfig` 用同一个文档读取器和同一规则读取，所以启动补键前后读到的都是模块绑定的值；只认布尔值。`isPresentInFile` 同样按此规则判断（扁平点键也算存在）。同一文件里一个设置写了两种形式（例如 `features.chat: false` 和 `features:` / `chat: true`）时，在模块代码运行前拒绝加载该模块（重载则拒绝重载、保留运行中的值），提示说明该设置写了两种形式，只写文件和设置路径，不写值；`@ConditionalOnConfig` 读取的路径即使没有配置实体声明，写了两种形式时同样拒绝该模块的组件扫描。两种形式的值相同也拒绝：若接受相同的两份，之后某次写入只改其中一份，下次启动就会拒绝模块。删掉其中一行再重启即可。此规则只针对声明的设置路径，映射值里的键仍按完整键处理（如上面的 `o.O`）。文件缺少的设置会插入到文件已有的那个节下面，绝不写成该节的第二种形式（#614）：插入位置是文件以节的形式（映射，或没有值的键）持有的、设置路径最长的那段前缀，其余部分写成嵌套键。例如文件写了 `a.b:` / `c: 3`、模块声明了 `a.b.d`，启动补键会把 `d:` 写在 `a.b:` 下面。如果同一节的某个声明设置把路径的剩余部分写成节下的一个带点键（如 `a:` / `  b.c: 3`），缺少的 `a.b.d` 会以同样的方式写在它旁边（`  b.d: 2`），绝不另写嵌套的 `b:` / `d:`（维护者对 #614 修复的第一道审查意见所作的决定）；这样的兄弟设置若拆分方式不同，则按下文拒绝插入。如果文件把这个节写了几种形式，设置会插入到其中唯一一个还持有该节其他声明设置的形式下；没有或不止一个形式持有时拒绝插入：WARNING（服主命令则抛 `ConfigWriteRefusedException`）写明文件、设置和节，从不写值，内存中使用声明默认值。服主命令、服主改动和面板编辑插入设置时同样如此。
-- 保存内容、注释文字、键顺序和支持的文件风格。所有自动写入（创建不存在的文件、补写缺失的声明键、启动或重载时改写框架自己的令牌注释、注册批次落盘）都经过同一个写入闸门：每次写入声明自己拥有的键，渲染后其余每一行必须与读取时逐字节相同（含换行符、BOM 和末尾换行），且文件仍是读取时的内容；否则不写，警告一次（只列文件、键和原因，不列值），内存中使用声明默认值。这些写入不会规整排版：手工对齐的文件缺少的键会一直缺少，每次启动警告一次，直到服主自己补上。使用锚点、别名或合并键的文件不会被自动写入，每次运行只提示一次。框架新建文件时独占创建，绝不替换期间出现的文件。模块的显式保存同样经过写入闸门，只拥有它要写的设置（#599，见下）；服主操作写入和面板编辑同样经过写入闸门，只写它们改的设置或映射条目，不规整排版或展开锚点；闸门拒绝时面板收到注明原因的错误，文件不变（#600）。渲染器只能按一种规范排版写回；改变内容的写入若会改动本次拥有的键之外的任何字节，闸门就会拒绝（启动补键、改写注释、保存、服主操作写入、面板编辑均如此）。没有变化时直接返回未改变，不进行渲染。拒绝改动排版是有意的：规则不允许为了让写入通过而规整服主的排版（维护者授权下编排者 2026-10-05 的决定）。文件保持原样，内存中使用相应值，警告列出键和原因；排版比较可定位时给出要改的行号（“…would change (line N)”或“…shares line N…”）。若渲染结果无法回读，自检会在比较排版行之前拒绝，原因为 `the rendered text would not parse back`，不带行号。实测会拒绝的排版（每种都有测试 `OperatorFileWriterLayoutRefusalListTest` 固定）：只含空格的行或文件；值或节键后面的行尾空格；用多个空格对齐的行内注释（`#` 前只有一个空格的会保留）；冒号后多于一个空格、流式方括号内侧的空格（`[ world ]`）；文档开始标记 `---` 或结束标记 `...`；改动或删除块标量（`|`、`|-` 或 `>`）的值且会丢掉其后的空行；任何列表项之前的块注释（与列表项同列或更深，在第一项或后续项之前，包括紧跟块标量或流式项之后）：改变内容的写入若写另一个键，或保持列表长度不变，就会被拒绝；在普通项或块式映射项之前时，拒绝原因指出行号，在流式项（`- [1, 2]` 或 `- {k: v}`）之前时，原因为 `the rendered text would not parse back`，不带行号；被拒绝时原文件的字节和修改时间均不变（[#619](https://github.com/UltiKits/UltiTools-Reborn/issues/619)，由 `OperatorFileWriterLayoutRefusalListTest.aCommentBeforeAListItemRefusesAnotherKeyWithBytesAndMtimeUnchanged` 固定）；重试前请将该注释移到整个列表的键上方，或删除该注释；拥有整个列表且改变其长度的写入可以通过，但会丢掉列表项注释（同一测试类也固定了这个例外），不保证保留注释；这里指 YAML 注释，不是缩进在块标量内部的 `#` 文本；没有末尾换行的文件里，最后一个值是用 `|`、`|+` 或 `>` 写的块标量（在这种文件末尾它的值没有末尾换行，所以会按 `|-` 或 `>-` 写回；这种文件里其它位置的块标量、以及用 `|-` 或 `>-` 写的最后一个值都会保留——但把文件最后一个值写成以换行结尾的文本的写入会被拒绝，并指出那一行；值永远不会被改动）；一节末尾、空行之后、缩进比下一个键更深的注释，以及任何缩进比下面的键更深的注释；同一文件里两种缩进宽度；混用换行符；续到下一行的普通值、值里的制表符、显式 `? key`、显式标签（`!!str`）；只含 BOM 的文件（原因里注明 BOM）；值为 `null` 且带行内注释的条目（`foo: ~  # placeholder`）被写入改成映射时，YAML 库无法在那里写出该注释，写入被拒绝并指出该键（#624，由 `WriteGateRuntimeFailureTest` 固定）。会保留的排版（其它键的写入照常通过）：`#` 前一个空格的行内注释、后面没有空行的块标量（包括紧跟在它后面、附属于下一个键的注释行，与普通值之后的注释相同，[#592](https://github.com/UltiKits/UltiTools-Reborn/issues/592)），以及未改动、后面跟空行的块标量（补入缺少的默认键时，原有块标量及分隔空行逐字节保留，[#883](https://github.com/UltiKits/UltiTools-Reborn/issues/883)）、内侧无空格的流式映射和列表、带引号的值、全文一致的四空格缩进、与键同列的列表项、全文统一的 CRLF 或 LF、没有末尾换行（含有块标量的文件也一样，上面所说的最后一个值除外）、BOM、`#` 后无空格的注释、多个空行、十六进制数、`~` 和空值；这些保留情形均不包括前面有块注释的任何列表项，不只是流式项（见上）。使用锚点的文件整体拒绝，不按行。改掉警告指出的那一行，下一次写入即可通过。0 字节文件、只有空行的文件、以及只含行首注释（前面可有空行）的文件在闸门看来是空文档：启动时在已有字节之后补入声明的键（没有其它字节需要保留），服主操作写入或面板编辑插入它指定的设置；保存从不插入。只含空格的文件、含缩进注释的纯注释文件和只含 BOM 的文件按排版拒绝（见上），内存使用默认值、模块照常加载；只含制表符、`---` 或 `...` 的文件无法解析，按无法解析的文件保护（永不写入）；块标量后面依次是缩进大于 0 列的注释行、空行、第二个注释行的文件也一样：SnakeYAML 2.2 在这种排版上会在组装节点时抛出异常（[#617](https://github.com/UltiKits/UltiTools-Reborn/issues/617)，未修复）。读取后被删除的文件，服主操作写入或面板编辑会独占地重新创建它，只含指定的设置及其注释。YAML 库在闸门内部抛出的运行时异常（应用写入的修改、渲染文档、为自检重新解析渲染结果时）与闸门无法保留的排版一样按拒绝处理（#624）：不写入；闸门的一条警告列出文件、键、失败的步骤和异常类名，从不含异常消息（消息可能引用文件内容），例如 `the file cannot be written at autoreply.rules.foo: rendering the document failed (EmitterException)`；这些步骤（包括读取文件）中的其它非受检异常同样按拒绝处理；显式写入（`saveOperatorChange`、`saveOperatorMapEntry`、面板编辑）抛出注明键的 `ConfigWriteRefusedException`，自动写入照常在内存中使用声明默认值。库的运行时异常不会传到调用方，按约定在 `IOException` 时回滚的模块因此与文件保持一致。启动时其它非受检异常不会拒绝模块：一条警告列出文件和异常类名，内存中使用声明默认值。语义无变化不写文件，字节和修改时间不变。浮点数按最短可回读十进制判断，不要求二进制精确。
-- 先临时文件、force、原子替换；仅已允许的原子替换/临时创建拒绝才走备份后原地写。备份文件名为 `<文件名>.ultitools-backup-<16 位小写十六进制>`，独占创建；本次运行已为同一文件写过、且内容未变的备份先从当前文件刷新并原子替换，之后才打开目标。写入器不读取、不写入、不删除任何其它文件，服主自己的 `<文件>.bak` 不受影响。原地写入在打开目标之后失败（写到一半中断、force 或关闭失败）不会留下写了一半的目标（#622）：框架先把目标放回原样——按原地方式写回目标在此之前的字节，也就是已 force 的备份里的内容（之所以原地写回，是因为这条退路所替代的原子移动已被拒绝）——再删除该备份，然后才报告 `IOException`；因此文件保持写入前的内容，与在该异常时回滚内存改动的模块一致。面板批次以同样方式放回它打开过的每个文件，并报告失败（#582）。若放回本身也失败：一条 SEVERE 列出文件和备份（从不含内容），备份保留且之后的加载不会删除它；写入该文件的配置在重载重新读取文件之前，把它视为读取后已被改动：`isFileModifiedSinceSnapshot()` 为真，服主操作写入和面板编辑以 `ConfigWriteRefusedException`（“the file changed since it was read: …”）拒绝，`save()` 不写入并以一条 WARNING 列出键。处理方法：对比文件与备份，必要时用备份覆盖文件，然后重载。成功的原地写入所用的备份只在成功严格加载当前文件、且备份内容仍与记录一致时才清理；本次运行未写过或已被改动的同类备份保留，并以 INFO 提示一次。除放回刚失败的那次写入外，不从更早的备份还原，不保证多文件崩溃事务。
-- 读取器无法读取的两种排版（#580、#617，维护者 2026-10-05 决定：只写入文档，不改读取器，不向上游报告）：在 SnakeYAML 2.2 开启注释的实测环境中，框架无法读取以下两种合法的 YAML 排版。在已测的 2.2 环境中，文件按无法解析处理：永不写入，启动时模块使用声明默认值（重载保留运行中的值），已有的 SEVERE 日志指出该文件（`Cannot load <文件>: <解析位置>; file will not be overwritten`）。文件的字节不会丢失，但其中服主的值在排版改正之前不会生效。其一：块锚点的第一个子键之前有注释（`defaults: &defaults` 下一行是 `# 注释`，再下一行才是 `setting: inherited`）——把注释移到锚点键上方或第一个子键之后即可读取。其二：块标量（`|-` 或 `>`）后面依次是缩进大于 0 列的注释行、空行、第二个注释行——删掉两个注释之间的空行（或删掉其中一个注释）即可读取。另外（#628，`OperatorFileWriterTest`）：缺少的设置可连同声明注释插入到无值键（如 `c:`）后面，保留该键及其他未拥有行的字节；支持嵌套、点号节和混合点号键，以及 LF、CRLF、无末尾换行。没有文本的隐式空值不会因解析器的位置标记而占用后面的键所在行；真实的同一行冲突仍会拒绝。要把文字设置留空，请写 `key: ''`；无值键是 null，不是空字符串。
-- 三种 YAML 写法无法通过写入闸门的校验（闸门要求未写入的每一行字节和值都不变）：不加引号的二进制值（`blob: !!binary YWI=`）、块形式的集合（`? a`）、用作映射键的二进制值。它们不影响读取，但同一文件中其它键的写入会被拒绝（一条 WARNING），文件保持原样。变通办法：二进制值加引号（`!!binary 'YWI='`）或写成块字面量（`!!binary |`），集合写成流形式（`!!set {a: null, b: null}`）；二进制映射键没有可用写法，不要在框架会写入的文件中用它作键。
-- 不能读取、不能解析、非 UTF-8 文件不会被任何实体写入路径覆盖；初次失败用默认值，重载失败保留运行值。成功加载才解除保护。单独 `{key}` 注释按模块当前语言目录更新，但只改框架能认出是自己写的注释行：该项注释整体或末尾连续几行，与框架对模块 jar 自带任一语言目录中的文字、模块当前解析出的文字或原样 `{key}` 写出的形式逐字节相同（该项的缩进、`#`、一个空格加文字；只按相等判断，`#` 后缺空格或缩进不同即视为服主所写）；服主在令牌项上方手写的注释、改过的框架注释和字面注释逐字节永久保留（#604，维护者 2026-10-04 决定）。已不在任何自带目录中的旧版措辞，只有模块在`@ConfigEntry(previousComments = {...})`（默认为空）中登记了该文字时才算框架所写：逐字节相同即替换为当前目录文字并从此随语言切换（维护者 2026-10-04 决定）；未登记的原样保留。面板编辑以服主同意为准，只替换它指定的键，不发警告（#600）。框架写的注释行被服主删除（设置本身保留）时，下次启动和下次 `/ul reload` 都会把它写回原位，用当时所选的语言，无论是否切换了语言；但如果该设置正上方还留着服主自己的注释行，这行就是该设置的全部注释、属于服主，框架不会在上面再写。服主写的值、键和行都不会变；切换语言时，该设置以外的框架注释照常跟随切换。这由 `DeletedFrameworkCommentTest` 固定。所以删除注释行去不掉注释：想让令牌设置不带框架注释，请把该行换成自己的注释（哪怕只是一个 `#`），框架认不出是自己的，就会保留，也不会在上面再写。整个设置（注释和键）一起删除时，下次启动会带着默认值和注释写回，位置在剩余设置之后，而不是原来的位置。
-- 模块 `save()` 只写模块自上次加载或保存以来改过的设置，并且只在文件该处仍是框架上次读到或写入的值、且该值正是模块的起始值（能无转换警告地转换为上次加载或保存时的设置值）时才写（#599，维护者 2026-10-04 决定）。声明为 `Map` 的设置按条目写（按声明的映射类型逐层进入嵌套映射），只设置或删除模块增、改、删的条目（空映射或被模块删空的映射整体写，因为它的键行随首条或末条一起变）；其他值——列表、Bukkit `Location`/`Vector` 等 `ConfigurationSerializable`、类型化映射中本身不是映射的条目值——都算一个值，要么整体写入要么不写，文件里不会出现模块与服主各占一部分的值。声明为 `Map<String, Object>` 或原始 `Map` 的设置只拆一层，其下的普通嵌套映射算一个值。重载合并（复合值或列表冲突时整体采用文件的值，只列键名）、面板编辑复合值内的字段（以框架上次读到的整个值加上该字段的改动为写入单位，且仅当写入时文件仍保存着该整个值；否则拒绝并注明设置名“文件在读取后已被改动，请先重载”，不写入）以及 `saveOperatorMapEntry`（键深入到非映射条目内部时抛 `IllegalArgumentException`，不写入）都按同一规则判断什么算一个值。保存从不补写文件缺少的键、从不改写注释、从不删除模块没删的映射条目。因此服主在磁盘上改过的值、删掉的键、框架无法使用的值或列表元素（`interval: 3O0`、`[60, 30, 10, abc]`）以及 拆开的映射条目，无论模块是否改了该设置，保存都不会覆盖（#596）。没写成的改动留在内存，每次保存一条警告列出文件和这些键，不列值；被写入闸门拒绝的键由闸门的警告连同原因列出。其余每一行逐字节不变，否则不写；没有可写内容时不碰文件。“文件仍是读取时的内容”比较的是框架上次读到或写入的文本：服主不经 `/ul reload` 直接在磁盘上改过的设置——哪怕值不变，比如把 `y: 64` 改成 `y: 64.0`——之后模块对该设置的改动不会写入（警告中列出），直到重载重新读取文件；没有任何内容丢失，模块的值留在内存中。`save()` 用于服主通过模块要求的改动，或语言切换后重新渲染出厂文字。
-- 两个服主操作写入方法：`saveOperatorChange(String...)` 只写指定的设置（如 `/setspawn` 指定六个 `spawn.location.*`），`saveOperatorMapEntry(String, String...)` 只写映射设置中的一个条目（如 `/autoreply` 的一条规则；文件缺少时插入，模块映射里已删除时从文件删除；每个映射键是完整键，`play.example` 是一个键）。服主的命令即同意：指定键处以模块的值为准，服主手改过的也替换；文件缺少的指定设置连同注释插入。其余一律不写（模块改过但未指定的设置也不写；用 `saveOperatorChange` 指定整个映射设置会整体写入并丢掉服主手加的条目，只改一个条目的命令应使用 `saveOperatorMapEntry`），写入经写入闸门且只拥有这些键。被拒绝时（文件不可读或无法解析、使用锚点、排版无法逐字节保留、准备写入期间文件被改）抛出 `com.ultikits.ultitools.config.ConfigWriteRefusedException`（`IOException` 子类），消息和 `getReason()` 说明原因、不含任何值；文件保持原样，内存中的值不变且仍未保存。路径不是已声明的配置项，或对非映射设置调用条目方法，抛 `IllegalArgumentException` 且不写。两者都在实体锁下执行，须在服务器主线程调用。
-- `saveOperatorMapEntry(EntryPresence, String, String...)`（#623）：映射条目的写入可附带存在性条件，`MUST_BE_ABSENT` 用于新建条目的命令（如 `/autoreply add`），`MUST_BE_PRESENT` 用于修改已有条目的命令（如 `/autoreply setkeyword`），模块不必用自己的解析器另读一次文件。条件在写入闸门据以校验的同一次读取上判断，闸门在替换文件前还会再核对一次这些字节：服主自加载以来手动添加或删除的条目都能看到，此后保存的改动则让闸门以“文件已被改动”拒绝写入。“存在”指该条目的完整键路径在文件中存在（框架读取该设置的位置：嵌套键或扁平的带点键，#612，再接映射键，每个都是完整键）；值为 `null` 的条目算存在；上级键缺失、为 `null`、为空映射 `{}` 或不是映射时算不存在，缺失、空白或只有注释的文件不含任何条目。条件不成立时不写入（字节和修改时间不变），框架只记 FINE 级日志，并抛出 `com.ultikits.ultitools.config.ConfigEntryPresenceException`（`ConfigWriteRefusedException` 的子类）：`getRequired()` 给出不成立的条件，`getReason()` 给出条目的键路径，从不含值。条件为 `null` 时抛 `IllegalArgumentException`。第一个参数直接写字面量 `null` 的调用（`saveOperatorMapEntry(null, "path", "key")`）因两个重载都匹配而无法编译；请把 `null` 强制转换为所需的类型（此时会抛 `IllegalArgumentException`）。
-- 改用 `isPresentInFile` 查询上次成功加载时的存在性（路径按声明设置路径的方式读取（#612）：按点拆成嵌套键、作为一个扁平带点键或两者混合，文件以任一形式持有该键即算存在，因此含点的完整映射键也能查到），修改声明字段后 `save()`。
-- 迁移示例见上方，转换器必须满足两条互逆等式，不能单向加值或悄悄丢字段。
-- 注册批次验证完成才开始独立写文件；面板批次先验证并经写入闸门暂存全部文件，在进程内失败时回滚，持久存储故障可能阻止恢复；每个文件替换前再核对一次字节，期间被服主保存的文件整批拒绝（`ConfigWriteRefusedException` 注明文件）、服主的保存保留，已替换的文件恢复为核对时的原字节。回滚只处理本批次仍拥有的字节（#673）：本批次没有替换的文件（未执行到，或替换以普通错误失败、文件仍是原字节）回滚时绝不写入或删除，批次失败期间服主的保存保留；已替换的文件仅当仍是本批次写入的字节时才放回，之后被服主保存的保留并警告一次；放回本身失败的文件按 SEVERE 所述连同框架备份保留，回滚不再写它，该配置拒绝一切写入，直到服主比对两者并重载。面板唯一映射路径走整字段类型转换，歧义和未知变更拒绝整个请求；无关内存/磁盘兄弟项保留。
-- 重载三方合并，内存独有改动保留且仍脏，磁盘独有采用，冲突磁盘胜。重载重新读取模块消息覆盖之后、模块自己的重载钩子之前，框架经写入闸门、按重新读取的文件，只把它能认出的自己的注释行改成新语言，不写任何值、键或其它注释行（#594）。仅磁盘该映射未变时保证内存顺序保留，不写文件。初始化、重载和注册表在服务器主线程执行；异步面板回调整体排队，不能阻塞等待。`reloadSelf()` 为 `final`。
-- 框架自己的 `plugins/UltiTools/config.yml` 启动时补入缺少的面板键（能力开关、`ultipanel.commands.blocklist`、`ultipanel.files.editable-roots`、操作日志轮转键）同样经过写入闸门，只插入（#605）。闸门无法逐字节写回的文件（手工对齐、锚点）保持原样，警告一次列出这些键，由 jar 自带 `config.yml` 中的默认值（列出命令黑名单和可编辑根目录）生效。若文件以扁平含点键（如 `ultipanel.capabilities.logs: false`）或含点的节键保存其中某个设置，而插入的嵌套节会在服务器读取时取代它，同样不写入：警告一次，指出文件和该设置（不含任何值），缺少的键使用 jar 默认值。
-- UltiTools 只在 `plugins/bStats/config.yml` 不存在、或已含 `serverUuid` 时启动 bStats（#606）。该文件由所有使用 bStats 的插件共用；无法读取、无法解析或缺少 `serverUuid` 的文件逐字节保持不变，记一行日志说明，本次运行 UltiTools 不发送统计。
-- 面板编辑 `server.properties` 时只替换它指定的那个键所在行的值文字（#607）：键、分隔符、注释、顺序和其它每个字节保持不变（含 UTF-8 的 `motd`），按服务器读取该文件的方式解码和编码（严格 UTF-8，不是 UTF-8 时用 ISO-8859-1），校验后原子写入。同一个键定义在多行、或定义续到下一行时拒绝，原因注明行号（不含值）；`set_all` 回复把它列在 `failed` 中，并在`failureReasons` 字段中给出原因，服务器日志对每个被拒的键只记一次。
-- `com.ultikits.ultitools.config.OperatorFiles` 供模块在服主明确编辑时写入它代为管理的 YAML 文件（礼包、菜单文件）：只写编辑的部分，注释和其它键保留（维护者 2026-10-04 决定）。`read(File)` 返回文件文本（严格 UTF-8）和字节的 SHA-256；`write(Snapshot, Map<List<String>, Object>)` 只写指定的完整键（含点的键是一个键），经写入闸门，且仅当文件仍是快照时的字节，返回 `WRITTEN`、`UNCHANGED`、`FILE_CHANGED` 或 `REFUSED`（排版无法逐字节保留或使用锚点，警告一次列出文件、键和原因）。值必须是普通数据（`ItemStack` 先序列化），否则在碰文件之前抛 `IllegalArgumentException`。它从不创建、删除或重命名文件，不是通用文件 API，也不用于 `@ConfigEntity` 文件。独立选择性入口 `CrashSafeYamlFiles`（#545）提供已有 YAML 指定键编辑与完整新映射的排他创建；不改变旧入口的链接或 fallback 行为。该入口仅支持默认本地 POSIX 文件系统的原生 rename/link 发布，保留九位权限和 owner/group，新文件 0600；非 POSIX 或 Java 暴露 ACL view 时拒绝，原子替换/link 不支持时失败且无退路，不保留所有隐藏 ACL/xattr/安全标签或硬链接关系。无自动恢复或遗留文件扫描，不保证断电与多文件事务；完整边界、并发限制和服主清理步骤见上方英文小节。
-- 面板编辑复合值（Bukkit `Vector`、`Location`，或映射条目中的此类值）内的一个字段时，写入的是文件中原样的整个值、只改该字段，其余字段保持服主写下的字节（`y: 64`、`pitch: 0` 不会变成 `64.0`）。面板发送的整数、或文件中该值其它字段里的整数，在模块自身的值为浮点数的位置按浮点数转换（Bukkit 的 `Vector` 自己不放宽），被编辑的字段按该类型写入（`7` 写成 `7.0`），因此编辑后的文件能被重新加载（#609）。文件中 `Vector` 或 `BlockVector` 坐标里的整数（`y: 64`）按该数字加载：Bukkit 的 `Vector` 只接受 `Double` 坐标，框架只在内存中把 `Vector` 的 `x`、`y`、`z` 放宽为浮点数——文件保持 `y: 64`，未改动的保存不写入，其它类型不放宽。模块在内存中删除且未保存的映射分组，编辑其下的键会被拒绝，注明“not found in memory”。
-- 服务器关闭、模块卸载或卸载删除、模块被新版本替换时，一律不写任何配置（维护者 2026-10-04 决定：生命周期事件不是服主的写入请求，不做整对象的关闭保存或替换保存）。关闭时以及正常卸载或卸载删除时，每个模块在卸载钩子和 `@PreDestroy` 之后、释放之前，凡有从未保存的模块改动的配置各警告一次（列文件和键，不列值），改动随之丢弃；框架最后一步对仍注册的配置同样处理。上次加载无法读取或解析的文件只提示一次。注册替换现有模块实例的新版本副本直接读取现有文件，旧副本的未保存改动或受保护文件不会阻止替换；新副本激活后警告一次丢弃的键。`ConfigManager#saveAll()` 不写入、只报告并标记 `@Deprecated(since = "6.3.0")`。模块应在改动发生时用 `save()` 或 `saveOperatorChange`/`saveOperatorMapEntry` 保存。卸载时释放该模块的配置实体。已知限制：#578 中仍适用的是符号链接后跟 `..` 的临时文件路径；锚点容器与别名注释两项不会发生，因为任何写入路径都不写入使用锚点、别名或合并键的文件。#580（见上文读取器无法读取的排版）和多文件崩溃限制仍存在（#545 的单文件 helper 不解决多文件事务）。登记表同样按此顺序（#562）：新副本通过兼容性检查后、刷新容器和运行 `registerSelf()` 之前，先释放旧副本的面板响应器、EventBus 处理器和补全器；新副本失败时释放它自己的登记、把旧副本的登记原样放回，旧副本照常运行。
-
 ## Default keys after YAML block scalars (as of 6.5.0)
 
 The configuration write gate can insert missing default keys after an unchanged literal (`|`) or folded (`>`)
@@ -3165,7 +2682,6 @@ This section governs the third kind.
   module's one warning for the session. **Module authors: put the main
   class in a package of its own,** such as `com.example.myplugin`.
 
-  中文补充：已知限制（#567）。模块主类所在的包连同其子包都算作该模块的归属根，与声明的扫描根相同。主类放在与其他代码共用的宽泛包里（例如 `com.example`，而其他插件或库也在 `com.example` 下）时，该包内并非该模块的代码可能被记到这个模块名下，并用掉该模块本次运行唯一的一次警告。模块作者请把主类放在自己专用的包里（如 `com.example.myplugin`）。
 - `PluginManager#getConnectedExternalScanPackages()` (#462) and `PluginManager#getModuleBeingRegistered()`
   (#483) are `@ApiStatus.Internal` and public only because the caller is in another package.
   A module never needs to call them.
@@ -3217,9 +2733,6 @@ This section governs the third kind.
   mentions one that needs a newer UltiTools-API. `/upm list` lists every catalogue module; Install on one with no compatible version
   replies with the reason.
 
-  中文补充：云端回答没有兼容版本（HTTP 409）时不下载任何东西，回复说明原因；
-  `/upm versions` 没有兼容版本时打印一行说明范围；更新检查只提示本框架能安装的版本，从不提示需要更新框架的版本。
-  `/upm list` 列出云端的全部模块；对没有兼容版本的模块点“安装”会回复原因。
 - Uninstall also queues deletion of a JAR whose `plugin.yml` `main:` names
   the loaded module's main class, whatever `name:` it declares (#516). A main
   class another loaded module also has is never matched, a file is judged by what it declares at the
@@ -3311,12 +2824,6 @@ This section governs the third kind.
   alone: `getAll`, `exist`, `del` and `page` refuse a `null` condition value
   (#815, see the comparison entry below).
 
-  中文补充：`updateIf` 的期望值为 `null` 时表示 `IS NULL`（#640）：默认 `EQUAL` 比较下，
-  `WhereCondition.builder().column(c).value(null)` 只在库中该列仍未设置时成立——SQLite 与 MySQL 在同一条 `UPDATE` 中使用
-  `<c> IS NULL`，JSON 要求该条目的字段不存在或为 JSON null。因此，对读取时尚未设置的列做比较后写入时，若另一台服务器在
-  读取与写入之间写入了该列，本次写入不生效，另一方的值得以保留。其他比较下的 `null`、实体未映射的列（值为 `null` 时也一样）、
-  `null` id 和 `null` 条件抛 `DataAccessException`。这一含义只属于 `updateIf`：`getAll`、`exist`、`del`、`page` 对 `null`
-  条件值会被拒绝（#815，见下方比较条目）。
 - An update by a non-null id that matches no row writes nothing and says so (#558). `update(T)`, `update(column, value, id)` and `updateAll` log one
   WARNING naming the table and the id each time, on JSON, SQLite and MySQL, and return normally. The caller learns the outcome through
   `int updateCounted(T entity)` on `DataOperator`: `1` for a written row, `0` when no row has the id.
@@ -3352,19 +2859,6 @@ This section governs the third kind.
   and
   [A failed nested `DataOperator#transaction(...)` marks the whole transaction rollback-only](#a-failed-nested-dataoperatortransaction-marks-the-whole-transaction-rollback-only-630). See `ultitools.storage.transaction-failure-paths` in `FEATURES.md`.
 
-  中文补充：事务自身的失败路径再失败时，不会隐式提交（#634）。JDBC 在打开自动提交时会提交尚未结束的事务；只有提交或回滚成功后才恢复自动提交；否则丢弃该连接（HikariCP 连接池
-  会将其剔除，不会把仍处于事务中的连接再交给别人；其他连接直接关闭），框架不会再为该事务发出提交，也不会重试提交。之后保存了什么，
-  取决于失败发生在哪里：操作失败且回滚成功时，未保存任何写入；SQLite 或 MySQL 的回滚失败时（包括外层提交为仅回滚的事务执行的
-  真正回滚），连接被丢弃，框架不发出提交；提交因事务已被标记为仅回滚而抛出 `UnexpectedRollbackException` 时，事务已回滚，
-  其写入均未保存，SQLite、MySQL 和 JSON 都是如此；SQLite 或 MySQL 的提交本身失败（`DataAccessException`，
-  `TRANSACTION_FAILED`）时，结果未知：数据库可能在确认丢失之前已经应用了该提交（例如 MySQL 连接断开），丢弃连接无法撤销它，
-  框架也不会重试提交。因此不能重复写入的代码（支付、奖励）在重试前应先重新读取数据，或使用条件写入（如
-  `DataOperator#updateIf`）。在 JSON 上，失败的提交不会提交任何内容（见
-  [JSON transactions](#json-transactions-630--staged-atomic-and-durable)）。调用方收到原来的异常；事务被标记为仅回滚时收到
-  `UnexpectedRollbackException`。SQLite 表启动时的 id 补全遵循同一规则。`DataOperator#transaction(...)` 遇到 `Error` 时也会回滚：关系型实现回滚后原样抛出同一个 `Error`，JSON 引擎
-  丢弃该事务暂存的写入后原样抛出同一个实例；回滚本身抛出的异常作为 suppressed 附在原异常上，而不是替换它。`@Transactional` 也会在
-  `Error` 时回滚；失败的加入方方法和嵌套作用域见本文后面两个小节。见 `FEATURES.md` 中的
-  `ultitools.storage.transaction-failure-paths`。
 
   **Known limitation — third-party JDBC drivers** (#642): after a rollback fails, the framework
   requests no further commit, but closing the unresolved transaction follows the driver's policy.
@@ -3372,10 +2866,6 @@ This section governs the third kind.
   evicting its connection is a driver-independent rollback guarantee. Use a driver whose close policy
   matches the application's rollback requirements, and verify its behaviour before relying on it.
   A failed commit still has an unknown outcome as described above; closing cannot undo an applied commit.
-
-  中文补充：第三方 JDBC 驱动的已知限制（#642）：回滚失败后，框架不会再请求提交，但关闭未结束事务的结果取决于驱动策略。
-  若第三方驱动在 close 时提交，写入仍可能保存；关闭或剔除连接都不是跨驱动的回滚保证。请使用关闭策略符合应用回滚要求的驱动，
-  并在依赖该行为前验证。提交本身失败时，结果仍如上所述未知；关闭连接无法撤销已应用的提交。
 
 - `WhereCondition` comparisons other than `EQUAL` take effect on SQLite and MySQL (#675).
   `getAll`, `exist`, `page`, `del` and `updateIf`
@@ -3431,29 +2921,6 @@ This section governs the third kind.
   `'12abc'` as 12), while JSON compares that row as text. See `ultitools.storage.where-comparisons`
   in `FEATURES.md`.
 
-  中文补充：`EQUAL` 以外的 `WhereCondition` 比较方式在 SQLite 和 MySQL 上生效（#675）。`getAll`、`exist`、`page`、`del` 和
-  `updateIf` 在所有后端按以下含义应用比较方式，且不改动任何表。`INCLUDE`、`STARTSWITH` 和 `ENDSWITH` 把值作为文本字面匹配，
-  SQLite、MySQL 和 JSON 一致：`%`、`_`、`!` 和 `\` 都是普通字符，不是通配符或转义符。字母大小写和重音取决于后端：
-  SQLite 只忽略 ASCII 字母的大小写；MySQL 按框架建表时使用的 `utf8mb3_general_ci` 排序规则（`DEFAULT CHARSET=utf8`）比较，
-  它同时忽略大小写和重音，因此 `e` 能匹配 `é`；JSON 精确比较。`GREATER` 和 `LESS` 用于 `byte`、`short`、`int`、`long`、
-  `float` 或 `double` 字段（或其包装类型）时，按该类型的数值比较。请以该类型的数字传值（`10`，而不是 `"10"`）：文本值不会被转换，
-  MySQL 会把它与默认文本列按文本比较，于是 `"10"` 排在 `"2"` 之前。在 SQLite 上，列保持默认 `VARCHAR(255)` 类型时同样按类型比较，
-  整数保持 64 位精度，所存的值按读回时的值比较：`0.1f` 这样的 `float` 在该列中保存为 15 位有效数字 `0.100000001490116`，
-  它既不大于也不小于 `0.1f`。这种按读回值的比较只适用于有限数字的值；超出 `double` 范围的数字以及任何文本都按绑定时的值比较。
-  无穷大或 NaN 的 `double`/`float` 值在所有后端都会被拒绝（见下文关于 null 与非有限值的说明）。在 MySQL 上，这种默认文本列按 MySQL 比较文本与数字的方式以双精度比较，超出
-  ±9,007,199,254,740,992（2^53）的整数在那里只是近似比较；需要精确结果时，请为该列声明数值 `type`（例如
-  `@Column(value = "stamp", type = "BIGINT")`）。在 JSON 上按 `double` 比较，超出 ±9,007,199,254,740,992 时同样是近似的。
-  其他类型的字段按数据库比较所存文本的方式比较。特别是，MySQL 默认文本列和
-  JSON 的数值 `EQUAL` 可能同时匹配超出 ±2^53 的相邻整数，因此 `updateIf` 的前提也可能匹配不同于先前读到的值。
-  JSON 用于条件求值的 Gson map 在 equality 回退比较之前就已将数字转为 `double`，声明数值列类型不能恢复它的精确匹配。
-  不要把这类数字用作要求精确匹配的 compare-and-set 标记；MySQL 需要精确整数相等时，请显式声明 `BIGINT` 列。
-  已知限制（只写文档，不改代码）：在 SQLite 上，需要 16 或 17 位有效数字的 `double`（如 `1/3.0`）在默认列中只保存 15 位
-  （`0.333333333333333`），读回和比较都按这个值，因此 `LESS 1/3.0` 会选中写入时为 `1/3.0` 的行，而保留全部数字的 JSON 不会；
-  要保留全部数字，请把该列声明为 `type = "DOUBLE"`。在 SQLite 上，与所存 `float` 前 15 位有效数字相同、之后才不同的任何数值
-  （例如 `Math.nextDown((double) 0.1f)`、10^15 及以上的整数如 `(1L << 53) + 1`，或有 16 位及以上有效数字的小数）会被视为与它相等，因此 `GREATER` 该值不会选中保存 `0.1f` 的行；默认列如此，声明为 `REAL`
-  的列也如此。对 `float` 字段请传 `float` 值。**null 或非有限的条件值在所有后端都会被拒绝（#815、#696）。** `getAll`、`exist`、`page`、`del` 与 `updateIf`（以及 `eq(null)` 会构造此类条件的 `Query`）在 SQLite、MySQL 和 JSON 上一致地于读取、删除或写入之前抛出带 `DATA_ENTITY_INVALID` 的 `DataAccessException`：条件值在任何比较方式下为 `null`，或是无穷大或 NaN 的 `Double`/`Float`。唯一例外是 `updateIf` 中 `EQUAL` 下的 `null` 值，仍表示 `IS NULL`（#640）。JSON 上的 `del(WhereCondition.empty())` 也同样被拒绝（与 SQLite、MySQL 一致），`exist(entity)` 对没有 id 的实体在所有后端都返回 `false`。应先检查值（判空、`Double.isFinite`）或捕获 `DataAccessException`。数值字段的列中若有手工或其他程序写入的非数字文本，在 SQLite 上按其开头的数字比较
-  （`'abc'` 为 0，`'12abc'` 为 12），JSON 则对该行按文本比较。见 `FEATURES.md` 中的 `ultitools.storage.where-comparisons`。
-
 - `PluginManager#getPluginList()` returning an unmodifiable snapshot, and
   `PluginManager#unregister(UltiToolsPlugin)` delisting the module (#507). `getPluginList()` returns a copy taken at the moment of the
   call: it does not change afterwards, and `add`, `remove` and `clear` throw
@@ -3479,8 +2946,6 @@ This section governs the third kind.
   opens before component scanning and the module's singleton registration, so `@PostConstruct` on
   the module and on beans it injects is covered.
 
-  中文补充：任何加载失败都会释放失败副本在这三个登记表中的登记。请在 `registerSelf()` 中登记
-  （它总在加载范围内运行），或传入实例。加载范围在组件扫描与模块单例注册之前打开，因此模块主类及其注入的 Bean 的 `@PostConstruct` 也被覆盖。
 - A registration made after load through the name-only APIs belongs to a module instance (#562
   item 1). `PanelResponderRegistry#registerResponder(type, responder, ownerModule)` and the
   `EventBus` methods that take an `ownerModule` (`subscribe(..., ownerModule, consumer)` and the
@@ -3492,10 +2957,6 @@ This section governs the third kind.
   completer registered after load carries no name and stays unowned. Prefer the overloads
   that take the instance when the module instance is at hand.
 
-  中文补充：模块加载之后通过只带名称的 API 登记的内容属于某个模块实例（#562 第 1 项）。在任何模块加载过程之外
-  （定时任务、命令、监听器中）调用三参数 `registerResponder` 或带 `ownerModule` 的 `EventBus` 方法时，若调用线程上框架正在加载某个模块，记在该模块名下；否则记在以 `ownerModule` 列为已加载的副本名下，
-  列出多个时取最先列出的那个（`PluginManager#findRegistrationOwner(String)`，`@ApiStatus.Internal`）。没有已加载副本的名称
-  仍按名称记录；加载后登记的补全器没有名称，仍不属于任何模块。手上有模块实例时请优先使用带实例的重载。
 - `/ul reload` and a module's reload reporting what actually happened (#509, #529, #502).
   - the per-module line is logged only after the hook returned; when any reload step or the hook
     throws, one SEVERE line names the module and the cause instead, and the failure is rethrown
@@ -3541,7 +3002,6 @@ This section governs the third kind.
   way so the old copy migrates - completes the cleanup. A current file that cannot be opened (permission denied) also keeps
   both files and fails the access. When the current file does not exist yet, the copy is written, read back and compared with the old data before the old file is removed.
 
-  中文补充：两份凭据文件并存时，只有当前文件（服务器根目录下的 `.ultikits/credentials.json`）能被读成凭据文档（任何 JSON 对象，包括 `{}`；JSON 数组如 `[]` 也一样，读取器把它解析为空文档）之后，才会删除 6.3.0 之前的旧副本（`plugins/UltiTools/data.json`）（#672）；以当前文件的内容为准，不会被旧内容覆盖。当前文件为空、只含空白、为 `null`、不是合法 JSON、是字符串或数字而不是对象或数组，或不是普通文件时，两个文件都原样保留，一条 WARNING 写明两个路径（不含任何文件内容），不生成服务器 UUID，也不写入或清除 UltiCloud 令牌；旧副本可读而当前文件不可读期间，`CredentialStore.write` 以 `DataAccessException` 拒绝。修好当前文件（从备份恢复，或把它移开让旧副本迁移）之后的下一次访问会完成清理。当前文件无法打开（权限不足）时同样保留两个文件，并使这次访问失败。当前文件尚不存在时：先写入、读回并与旧数据比较，之后才删除旧文件。
 - **A remote file request uses the object it authorizes** ([#672](https://github.com/UltiKits/UltiTools-Reborn/issues/672)). Each request is resolved on the filesystem once, and that one
   result is both what is judged and what is read, written, listed or deleted. What an operator or a panel author sees:
   a request whose real target lies outside every editable root is refused with the configurable
@@ -3565,10 +3025,6 @@ This section governs the third kind.
   - If the read-back of a migrated credential file does not match what was written, the old copy is kept and one
     WARNING is logged. Do not edit credential files while the server runs.
 
-  中文补充：**远程文件请求使用的就是被授权的那个对象**（#672）。每个请求只在文件系统上解析一次，这一个结果既是被判断的对象，也是被读取、写入、列出或删除的对象。服主和面板作者会看到：真实目标在所有可编辑根之外的请求，以可配置的 `ultipanel.files.editable-roots` 拒绝；无法被安全定位的路径一律拒绝且无法通过配置放行——路径中尚不存在的部分里的 `.` 或 `..`、悬空或循环的符号链接、无法搜索的目录，以及不指向任何普通条目的 `delete`（`/`、`.`、`dir/.`、`dir/..`）；根内指向受保护文件（凭据文件、远程操作日志目录）的符号链接，与该文件本身一样被拒绝；对末端符号链接的 `delete`——无论指向文件、指向目录还是什么都不指向——只删除链接本身，目标及其下的一切不动。已知限制：另一个本地进程若在检查与使用之间把路径中的某一段换成链接，仍可改变这一次请求的去向（面板本身无法创建链接）；服主以其他名称放进可编辑根的、指向凭据文件的硬链接，按路径无法与普通文件区分，所以不要把凭据文件硬链接进可编辑根；在不区分大小写的 macOS 文件系统上，受保护的 `plugins/UltiTools/security` 目录名的大小写变体不会被无条件拒绝层识别。
-
-  中文补充（远程文件 API 的更多已知限制，#691，只写文档不做防御）：`files.delete` 从不删除目录（以 `is_directory` 回复）。`files.*` 处理器先校验路径并回复 `invalid_message`。迁移后的凭据文件读回与写入内容不一致时，保留旧副本并记一条 WARNING。服务器运行期间不要编辑凭据文件。
-
 - **A malformed `ultipanel.commands.blocklist` is rejected whole** ([#672](https://github.com/UltiKits/UltiTools-Reborn/issues/672)). When the
   framework loads the key at server start it accepts only a list of which every element is a string (each trimmed and
   lower-cased); anything else - a scalar, a map, or a list with an element that is a mapping, a nested list, null, a number or
@@ -3577,7 +3033,6 @@ This section governs the third kind.
   key, or `blocklist: ~`, keeps the default. The file is never rewritten. To block nothing, write `[]`; to block a command,
   write it as a string element.
 
-  中文补充：**格式错误的 `ultipanel.commands.blocklist` 会被整体拒绝**（#672）。框架在服务器启动时加载该键，只接受每个元素都是字符串的列表（每项去掉首尾空白并转小写）；其他任何形式——标量、映射，或含映射、嵌套列表、null、数字、布尔元素的列表——都整体忽略，输出一条 WARNING，写明 `ultipanel.commands.blocklist` 和值的种类（不写值本身），随包默认值继续生效（十三条命令）。显式的空列表 `[]` 合法，表示不拦截任何命令；键缺失或写成 `blocklist: ~` 时保留默认值。文件绝不被改写。想不拦截任何命令请写 `[]`；想拦截某条命令，把它写成字符串元素。
 - Configuration writes follow the maintainer's rule that operator-written configuration is never
   overwritten automatically (2026-10-04, "what code may write, by file type";
   [#599](https://github.com/UltiKits/UltiTools-Reborn/issues/599)). Changed without a migration period,
@@ -3610,9 +3065,6 @@ This section governs the third kind.
   the field and its constraint; the operator's file is not rewritten to a default. The in-memory default for an empty
   `@NotEmpty` list, set or map is a separate case, described in the next entry.
 
-  中文补充：**配置约束违规时拒绝加载或重载，不再改写文件**。违反 `@Range`、`@Size`、
-  `@Pattern` 或文本上 `@NotEmpty` 的值会让模块在加载时被拒绝；`/ul reload` 时拒绝这次重载并保留运行中的值，
-  错误会写明字段和约束，不会把服主的文件改写成默认值。空的 `@NotEmpty` 列表、集合或映射在内存中使用默认值，属于下一条说明的独立情况。
 - **`@NotEmpty` on a list, set or map uses a default for an empty value** ([#630](https://github.com/UltiKits/UltiTools-Reborn/issues/630)). A value that a load or reload binds empty - empty or `null` in
   the file, or a list whose every entry failed to bind - is replaced **in memory** by the field's declared default, and
   one WARNING names the file, the key, the value kind, the value as written and the default (both redacted when the
@@ -3633,14 +3085,12 @@ This section governs the third kind.
   map or array type when you need the in-memory default substitution; declaring it as `Object`
   does not make it a container setting. Refusal still leaves the operator's file unchanged.
 
-  中文补充：**`@NotEmpty` 用在列表、集合或映射上会在空值时使用默认值**（#630）。加载或重载时绑定为空的值——文件中为空或为 `null`，或列表中每一项都无法绑定——会在**内存中**改用字段声明的默认值，并输出一条 WARNING，写明文件、键、值的种类、文件中写的值和默认值（字段名、某一级键名，或值与默认值中的映射键像机密时，两者都隐去）。模块照常加载，加载和重载时都不写文件，之后的 `save()` 也不会把默认值写进去。面板显示的是文件中的值（`[]`），而模块运行的是默认值。面板写入会让该值变空时，与其他违规一样被拒绝，什么都不写。服主命令用 `saveOperatorChange` 写这个设置时，写入的是运行中的值（默认值加上服主的改动），替换掉 `[]`：这是服主对该键的明确要求。声明的默认值本身必须满足该字段的约束——非空，并且若字段带 `@Size` 则在其范围内（UltiSideBar 的 `lines` 是 `@NotEmpty @Size(min = 1, max = 15)`）：不满足时属于声明错误，无论文件里写的是什么，加载时都会拒绝该模块并写明字段和约束。文本上的 `@NotEmpty` 拒绝加载并指明字段。写成显式 `null`（`key: ~`）的 `@NotEmpty` 列表在内存中改用声明的默认值并给出同一条警告，文件不写。
 - **`@Range` refuses NaN** ([#625](https://github.com/UltiKits/UltiTools-Reborn/issues/625)). A value must satisfy `min <= value <= max`: NaN is out of every range and
   gets the ordinary out-of-range outcome - the module refuses to load at start, and at `/ul reload` the reload is refused
   and the running values are kept, naming the field, the value and the bounds. `.inf` and `-.inf` are out of
   range for every finite bound; a bound declared as `Double.POSITIVE_INFINITY` (or negative) accepts that
   infinity.
 
-  中文补充：**`@Range` 拒绝 NaN**（#625）。值必须满足 `min <= 值 <= max`：NaN 超出任何范围，按普通越界处理——启动时拒绝加载模块，`/ul reload` 时拒绝这次重载并保留运行中的值，都会写明字段、值和范围。`.inf`、`-.inf` 超出任何有限范围；边界声明为 `Double.POSITIVE_INFINITY`（或负无穷）时接受对应的无穷大。
 - **A constraint annotation the framework cannot check refuses the module at load**
   ([#631](https://github.com/UltiKits/UltiTools-Reborn/issues/631)).
   For a field that is itself a `@ConfigEntry` setting, a declared type that can hold a value the
@@ -3671,15 +3121,10 @@ This section governs the third kind.
     framework does not walk into value types ([#633](https://github.com/UltiKits/UltiTools-Reborn/issues/633)). Validate such fields in the module's converter (skip or refuse the entry
     there).
 
-  中文补充：**框架无法检查的约束注解会让模块在加载时被拒绝**（#631）。对本身就是 `@ConfigEntry` 设置的字段，按其声明类型判断；声明类型若能容纳注解可检查的值（`Object`、`Serializable`、`Comparable`、`CharSequence`、`Number` 或其他被检查种类的父类型），则不算约束错误，加载时绑定的值照常检查；这些类型中只有 `Object` 无需转换器即可绑定，其余类型需要模块转换器（`@ConfigConverterFor`），否则模块会以 `no config converter for ...` 被拒绝；绑定的值若是注解无法读取的种类（`@Range` 下 `Object` 设置里的文本，`@Pattern`、`@Size` 或 `@NotEmpty` 下的数字），按该注解的普通违规处理：启动时拒绝加载，`/ul reload` 时拒绝重载并保留运行中的值；这类字段的规则如下：`@Size` 统计映射的条目数和数组长度（违规时与其他 `@Size` 违规一样拒绝模块）；对 `@NotEmpty`、`@Size`、`@Pattern` 而言，文本指 `String` 或 `char`。只有永远不可能容纳可检查值的声明类型才算声明错误：这类声明会在加载时、读取配置文件之前拒绝模块，一条消息写明每个字段、注解和原因：`@Range` 只检查数字；`@Pattern` 只检查文本；`@Size` 与 `@NotEmpty` 只适用于文本、列表、集合、映射和数组（`List<Integer>` 上的 `@Range` 就属于这种错误：它不适用于列表本身）。配置类中不是 `@ConfigEntry` 设置的字段上的约束同样会被拒绝。**约束注解只对本身就是配置类 `@ConfigEntry` 设置的字段生效。** 值类型的字段、嵌套类的字段，以及转换器产生的任何对象上的注解（例如 `Map<String, Item>` 设置中 `Item` 类字段上的 `@NotEmpty`）既不检查也不报告；框架不会深入值类型（#633）。请在模块的转换器中校验这些字段（在那里跳过或拒绝该条目）。
-
 - **Declarative GUI: one frame runs only the work queued when it starts**. A rebuild
   requested during a frame runs on the next one. **Known limitation:** such a broken page is still retried once
   per tick for as long as it is open, and each failure is logged. Fix the widget: a `State` must not throw from
   `initState`; catch the failure there and render an error state instead.
-
-  中文补充：**声明式 GUI：每一帧只执行该帧开始时已排队的任务**。帧内请求的重建在下一帧执行。**已知限制：**这样的坏页面只要还开着，仍会每个 tick 重试一次，每次失败都会记录日志。
-  请修复该组件：`State` 不应从 `initState` 抛出异常，应在其中捕获失败并渲染错误状态。
 
 ### Behavioral changes that do need one
 
@@ -3763,19 +3208,6 @@ apply where described below. The scheduling, session and diagnostic guidance her
   computed slot wins, including in a multi-leaf cell. Put separately displayed items in separate
   cells instead of relying on collision or click-handler ordering.
 
-  中文补充：**声明式 GUI 的已知限制与编写建议**（[#690](https://github.com/UltiKits/UltiTools-Reborn/issues/690)）。
-  `initState` 先请求重建再抛异常时仍可能逐帧重试，应在组件内处理失败；同级 `SlotKey` 必须稳定且唯一，
-  `State.dispose()` 应幂等且不抛异常，单子组件包装器替换失败后应关闭再重开。通过 `GridSession.close()`
-  请求关闭不会同步拆掉正在构建的树；结果完成时先取消帧并尝试清理，再执行关闭钩子。清理和钩子的异常
-  分别记录包含界面与模块的 WARNING，清理失败不阻止钩子，但可能留下未清理完的子组件。
-  首次构建失败从 `DeclarativeGui.open()` 抛出且不显示界面；结果尚未完成时再次 `open()` 仍返回原会话，
-  即使它已选定关闭结果。`GuiScheduler.flush()` 仅供测试，可能持续清空自重排队的任务。
-  后续帧总在下一 tick 的观看者实体线程执行；普通异常记 WARNING，JVM `Error` 记一次 SEVERE 后原样抛给
-  调度引擎，当前帧剩余任务不执行，失败构建保留上一张完整快照。状态修改本身仍在调用线程立即发生。
-  越界节点和不同格子上的重复容器下标记警告并跳过；同一格子被重复占用时记警告、后者覆盖前者；
-  每个界面实例的同类同位置警告只记一次，重开不重置。每帧新建点击动作会令快照不相等。
-  `GridView` 每格仅应渲染一个叶子，多叶子会被分配相同位置，显式 `.slot(...)` 也不能避开覆盖。
-
 ### Other command and task runtime changes (6.3.0) that need no migration period
 
 - **Active `@CmdCD` cooldowns are kept per executor instance** as well as per mapping (#539). One
@@ -3821,14 +3253,6 @@ apply where described below. The scheduling, session and diagnostic guidance her
   also contains an `Error` from one bean, so the beans after it are still swept. See
   `ultitools.runtime.player-cache-quit` in `FEATURES.md`.
 
-  中文补充：一个 `@PlayerCache` 字段的保存或移除失败，不会中断玩家退出时的清理（#643）。玩家退出时，框架对每个
-  `saveBeforeRemove = true` 的字段调用 `PlayerCacheSaver#savePlayerData`，再从每个 `@PlayerCache` 字段中移除该玩家的条目。
-  每个字段单独处理：失败（任何异常，包括保存方未声明而抛出的受检异常，或 `Error`）
-  记录为一条 WARNING，写明 bean 类、字段和玩家，清理继续进行；保存方在退出清理期间注册或注销被跟踪对象，也不会中断清理。保存失败
-  不会保留条目，条目照样移除，因为 `saveBeforeRemove` 只规定先保存后移除。框架不会重试保存；不能丢失
-  数据的模块需要在 `savePlayerData` 内自行重试或持久化。定期过期清理（`PlayerCacheManager.ExpiringPlayerCache`）同样会拦下单个 bean 抛出的
-  `Error`，其后的 bean 仍会被清理。见 `FEATURES.md` 中的
-  `ultitools.runtime.player-cache-quit`。
 
 - **Command validator lifecycle, inherited `@CmdTarget` scan isolation.**
   The shared-validator lifecycle limits below are documented rather than defended in code.
@@ -3861,15 +3285,8 @@ apply where described below. The scheduling, session and diagnostic guidance her
     types out of command base-class signatures**, or load those command classes only when the
     dependency is present.
 
-  中文补充：命令校验器生命周期、继承的 `@CmdTarget` 扫描隔离。(1) 请勿在执行器之间共用同一个自定义链，
-  尤其不要跨模块共用；每个执行器使用自己的链。(2) 共享校验器在最后一个共用它的执行器被销毁前一直登记在玩家缓存管理器中；不由模块容器
-  销毁的执行器（用 `new` 创建并手动注册）在仍可达时会让它保持登记。垃圾回收本身不会触发注销；后续执行器销毁时才会清理失效的弱引用，
-  再决定释放哪些校验器。如果之后没有其他共用它的执行器被销毁，它会一直登记到服务器关闭。请让容器持有执行器。(3) 继承的 `@CmdTarget` 检查在组件扫描时读取整条父类链：
-  父类方法签名引用了缺失的可选依赖时，目录和 JAR 扫描都会逐类捕获 `NoClassDefFoundError`，跳过该命令类并记录警告与扫描摘要，
-  继续扫描其余类，不会中断整个组件扫描。请让可选依赖的类型不出现在命令基类的方法签名中，或只在依赖存在时加载相应的命令类。
-
 The default teleport service's display name, `InMemeryTeleportService#getName()`, is `TeleportService`;
-its `getResourceFolderName()` still returns `传送服务`, so an existing install keeps its folder.
+`getResourceFolderName()` still returns `传送服务`, so existing installations keep their resource folder.
 
 ### Panel log stream and panel reply changes (6.3.0) that need no migration period
 
@@ -3901,9 +3318,6 @@ its `getResourceFolderName()` still returns `传送服务`, so an existing insta
   while the stream first takes over from the start-up buffer can be missed, and is not counted.
   Anything that must not be missed - an audit, an incident - is read from `logs/latest.log`.
 
-  中文补充：面板日志推送尽力而为，以服务器的 `latest.log` 为准（#583、#571）。日志流只是控制台的便利副本，不是完整记录。
-  在日志流首次接管启动缓冲时，其他线程记下的一条记录可能漏发，且不计数。凡是不能遗漏的内容（审计、事故排查），请以 `logs/latest.log` 为准。
-
 - **Lines about the panel connection are not sent to the panel.** The panel's `error` replies
   and notifications, inbound messages the framework cannot use, the WebSocket client's connect,
   disconnect, heartbeat and reconnect lines, and the warnings about a message that could not be sent
@@ -3927,20 +3341,12 @@ its `getResourceFolderName()` still returns `传送服务`, so an existing insta
   also reported to UltiPanel's error collection, once. `org.apache.logging.log4j:log4j-core` is a
   `provided` dependency which Paper supplies at runtime; it is not shaded, and a module needs nothing new.
 
-  中文补充：找不到 Paper 的日志转发器（`org.bukkit.craftbukkit.util.ForwardLogHandler`，例如分支服务端、重定位了
-  CraftBukkit 的构建，或转发器被替换）时，控制台镜像不安装：否则每条插件日志都会被推送两次。此时每次服务器运行只记一条
-  WARNING，说明面板不会镜像控制台，日志流只包含插件日志（#583）。
-
   **Known limitation — an earlier instance whose disable never ran** (#642): its `ForwardScope`
   wrapper can remain around Paper's forwarder on the JUL root logger. A new instance does not
   recognise that foreign-classloader wrapper as the forwarder, so the "was not found" WARNING does
   not prove that the underlying forwarder is absent. Let UltiTools disable normally; stop and restart
   the server when replacing an instance or recovering from a stale wrapper. Do not replace a running
   plugin instance without its normal disable lifecycle.
-
-  中文补充：旧实例未执行禁用流程时的已知限制（#642）：它的 `ForwardScope` 包装器可能仍在 JUL 根日志器上包着 Paper 的
-  转发器。新实例无法把来自旧类加载器的包装器识别为转发器，因此“was not found”告警不能证明底层转发器不存在。
-  请让 UltiTools 正常完成禁用流程；替换实例或恢复遗留包装器时，停服后重新启动，不要绕过正常禁用流程替换运行中的插件实例。
 
 - **A panel write to a `server.properties` key the file does not hold is refused** with
   `server.properties does not define this key` (#473). Nothing tells a key the running version lacks
@@ -3950,7 +3356,8 @@ its `getResourceFolderName()` still returns `传送服务`, so an existing insta
   text of that one line is replaced - key, separator, comments, order and every other byte kept -
   decoded and encoded as the server reads the file (strict UTF-8, ISO-8859-1 when it is not UTF-8),
   checked, and written atomically. A key defined on more than one line, or continued onto the next
-  line, is refused with a reason naming the lines (no value).
+  line, is refused with a reason naming the lines (no value). The legacy `set_all` result lists
+  these keys in `failed` and gives their reasons in `failureReasons`; the server logs each such refusal only once per batch.
 
 - **Known limitation of panel responder scheduling** (#677). A module's
   responder runs on one of `PanelResponderRegistry`'s worker threads (at most 4 calls at once, at most 64 requests
@@ -3959,13 +3366,10 @@ its `getResourceFolderName()` still returns `传送服务`, so an existing insta
   request, already answered with its timeout error, is queued afterwards and holds one of the 64 waiting slots until a
   worker frees, so a later request can be refused as if the queue were full. No wrong reply is sent.
 
-  中文补充：面板 responder 调度的已知限制（#677）。若接收请求的线程恰好在启动该请求的 3 秒时限与把请求放入队列之间停顿超过
-  3 秒，且 4 个工作线程同时阻塞，这个已按超时答复的请求仍会在之后入队，并占用 64 个等待位置中的一个，直到有工作线程空出；
-  其间后来的请求可能被当作队列已满而拒绝。不会发出错误的回复。
-
 ### JSON transactions (6.3.0) — staged, atomic and durable
 
-In this section a *table* is one entity type of one plugin:
+With `datasource.type: json`, `@Transactional` works on the JSON backend as it does on SQLite and MySQL,
+subject to the JSON-specific behavior below. In this section a *table* is one entity type of one plugin:
 one `@Table`, one folder of `<id>.json` files.
 
 For a transaction opened by `DataOperator#transaction(...)` or by `@Transactional`:
@@ -4167,113 +3571,6 @@ the failure is thrown out of the scheduled flush task and appears in the server 
   server, start-up keeps that plugin's JSON data closed and names the record: apply it on the Linux server
   that wrote it, or move it out of the journal folder and lose its changes.
 
-中文补充：JSON 事务（6.3.0）——暂存、原子、持久。在 `datasource.type: json` 下，`@Transactional` 也像在 SQLite、MySQL 上一样生效。
-本节中的“表”指一个插件的一种实体类型，即一个 `@Table`、一个存放 `<id>.json` 文件的文件夹。
-
-对由 `DataOperator#transaction(...)` 或 `@Transactional` 开启的事务：
-
-- **暂存写入。** 事务内的写入先暂存给该事务，事务自己的读取能看到；其他线程只看到已提交的数据。提交一次性应用暂存的写入，回滚则
-  丢弃它们，且不影响任何已提交的内容。
-- **同一瞬间可见。** 其他线程在同一瞬间看到一次提交对该插件所有表的改动：一次读取要么看到该提交的全部改动，要么一个也看不到。读取可能
-  在提交使改动可见的那一小段纯内存步骤里短暂停顿（无磁盘访问，无模块代码）。
-- **跨表、跨崩溃的原子性。** 覆盖同一插件多张表的事务作为一个整体提交，崩溃之后仍然全有或全无。
-- **`commit` 返回即持久。** `commit` 返回之前，记录该事务全部改动的日志记录已写入并强制落盘，下次启动时重放。什么都没改的事务不写任何
-  东西，也不强制任何落盘。Windows 和 macOS 上的限定条件见下文“按平台的持久性”。
-- **表写锁。** 事务内对某张表的第一次写入会锁住该表，其他写入者要等到事务结束，所以别人不会覆盖事务未提交的改动，也不会插入事务的两次
-  写入之间。默认隔离级别的 `@Transactional` 事务中的读取从不等待表锁。
-- **`transaction(...)` 在第一次读取时锁表。** 由 `DataOperator#transaction(...)`（两个重载都是）开启的事务，在第一次读取或写入
-  某张表时就锁住它（与 `REPEATABLE_READ` 相同），直到事务结束。因此读写同一张表的两个 `transaction(...)` 回调一个接一个地运行，
-  其中的“先读后写”不会丢失更新。`transaction(...)` 中的读取可能等待持有该表的另一个事务，最多 5 秒（与写入一样有上限，见下）。加入活动事务的 `transaction(...)`
-  （在 `@Transactional` 方法或外层 `transaction(...)` 中调用）沿用该事务的隔离级别，与 Spring 中加入现有事务的作用域相同：在默认
-  隔离级别的 `@Transactional` 方法中，它的读取不加表锁。默认隔离级别的 `@Transactional` 不在第一次读取时锁表。
-- **在 `@Transactional` 中，“先读后写”需要 `updateIf` 或更严格的隔离级别。** 默认隔离级别下，两个 `@Transactional` 事务可以读到同一个值，后者再按读到的旧值算出新值写入：这种
-  丢失更新不会被阻止。凭读到的值计算写入的代码应使用 `DataOperator#updateIf`（检查与写入在表锁下一起完成），或
-  `@Transactional(isolation = Isolation.REPEATABLE_READ)` / `Isolation.SERIALIZABLE`，它们像 `DataOperator#transaction(...)` 一样在第一次读取时就锁表。
-- **有上限的等待。** 写入（或在第一次读取时锁表的读取）遇到被锁的表，最多等待 5 秒，或者等到事务的 `@Transactional(timeout = ...)` 截止时间（如果更早），然后抛出
-  `DataAccessException`，消息以 `JSON write failed with a lock-wait timeout` 开头（等待中的读取也是这段文字），该调用不生效。若这次等待会形成环（两个事务互相等待），
-  闭环的那次调用立即失败，消息以 `JSON write failed with a deadlock` 开头。这两种失败都会在抛出异常之前把所在事务标记为只能回滚，
-  因此捕获该异常并不能挽救事务：最外层提交会回滚该事务写入的全部内容，并抛出 `UnexpectedRollbackException`。该事务持有的表锁保留到它结束为止。
-  事务外的普通写入遵循同一等待规则；这样的写入失败时只是失败。
-- **只读。** `readOnly = true` 拒绝写入。这种拒绝不会标记事务：捕获它后事务仍可提交，与 SQLite、MySQL 上一条失败的语句相同。
-- **超时。** `@Transactional(timeout = ...)` 设定截止时间。事务内的每个数据操作都先检查它；截止时间过后开始的操作抛出
-  `DataAccessException`，消息以 `JSON transaction timeout` 开头。该失败在抛出之前把事务标记为只能回滚（与 Spring 在事务截止时间已过时的做法相同），
-  因此捕获它并不能挽救事务：最外层提交会回滚并抛出 `UnexpectedRollbackException`。
-- **传播行为与 SQLite、MySQL 相同。** `REQUIRES_NEW` 与 `NOT_SUPPORTED` 挂起活动事务（连同其暂存的写入和表锁），结束后恢复。唯一的差别：
-  这类方法与被它挂起的调用方在同一线程上运行，而表锁归线程所有，所以它不会等待调用方持有的锁；若它写入调用方已暂存的同一个键，最终保留
-  的是调用方稍后提交的值。（在 JDBC 后端，内层调用会等待自己调用方的行锁，直到锁等待超时。）
-- **加入现有事务的方法。** 在 SQLite、MySQL 和 JSON 上一致：加入活动事务的 `@Transactional` 方法（`REQUIRED`，或在事务中调用的
-  `SUPPORTS`、`MANDATORY`）抛出其 `rollbackFor`/`noRollbackFor` 规则认可的异常时，即使调用方捕获了该异常，整个事务也被标记为仅回滚，
-  最外层提交随后回滚并抛出 `UnexpectedRollbackException`；规则不认可的异常不会使事务无法提交。详见下一小节。
-- **钩子。** `onCreate`、`onUpdate`、`onDelete` 在调用发生时触发，而不是在提交时。
-- **实体 id 即文件名。** 每个实体存为 `<id>.json`。`insert` 创建新 id 时，若该 id 符合下列任一情况，就抛出指明该 id 的
-  `DataAccessException`（`DATA_ENTITY_INVALID`）予以拒绝，事务内外都一样：
-  - 为空串，或含 `/`、`\`、NUL 或其他控制字符（U+0000 至 U+001F、U+007F）；
-  - 是 `.` 或 `..`，或以点或空格结尾；
-  - 是 Windows 设备名（`CON`、`PRN`、`AUX`、`NUL`、`COM1` 至 `COM9`、`LPT1` 至 `LPT9`，以及 `COM` 或 `LPT` 后跟上标
-    `¹`、`²` 或 `³`，不分大小写），无论带不带扩展名：`con.txt` 也会被拒绝，因为检查的是第一个点之前的部分；
-  - 使文件名 `<id>.json` 的 UTF-8 长度超过 255 字节；
-  - 指向服务器自身文件系统无法命名的文件，或其路径规则会把它解读为表文件夹中 `<id>.json` 以外的文件。在 Windows 上即含 `<`、`>`、
-    `:`、`"`、`|`、`?` 或 `*` 的 id，包括以一个字母加冒号开头的 id（如 `c:foo` 或 `p:<uuid>`）：Windows 会把它当作盘符前缀，
-    文件会变成另一个 id 的文件或落到数据文件夹之外。Linux 接受这些字符。
-
-  除最后一条由文件系统自己决定外，其余规则在所有操作系统上都一样。被拒绝的插入不会把事务标记为只能回滚。插入一个已有条目的 id
-  不做任何改动，也永远不会被拒绝；已存在的文件也绝不会因这些规则被改名或重写：它照常加载，对该 id 的读取、更新和删除照常可用。删除一个
-  这些规则会拒绝的已有 id 后再插入它（在同一个事务中也一样）算作创建新 id，会被拒绝：要替换这样的条目，请用 `update`。刷新若遇到文件系统
-  无法命名的 id，会以指明表和 id 的错误失败，且不写入任何东西；启动恢复若在日志记录中遇到这样的 id（例如从 Linux 复制到 Windows 的
-  记录），会以指明该记录、表和 id 的错误拒绝打开该插件的 JSON 数据，不改动任何文件，处理方式与损坏的记录相同（见下一条）。
-- **日志记录损坏。** 启动时若发现已提交的日志记录损坏，该插件的 JSON 数据保持关闭：数据操作会失败，错误信息指明该文件，直到服主把该文件
-  移出日志文件夹。框架不会删除、跳过或应用损坏的记录，其他插件不受影响。在加载时就获取数据操作器的模块
-  会在那次启动时被拒绝加载，所以把文件移走后需要重启服务器；只有在加载完成之后才首次请求数据的插件，会在下一次请求时再次执行恢复，
-  无需重启。
-
-**普通写入。** 事务外的 JSON 写入先放在内存里、在下一次后台刷新时写盘，可能要等待事务的表锁。后台刷新是按插件进行的检查点：
-只写上次检查点之后改动的条目，作为跨该插件所有表的一个整体崩溃原子地写入，然后清空日志。刷新失败时，改动的条目保持待写状态，下次刷新再写；
-失败会从计划的刷新任务中抛出，并出现在服务器日志里。
-
-**模块作者可能注意到：**
-
-- 普通 JSON 写入可能等待事务的表锁，最多 5 秒。
-- 事务可能因锁等待超时或死锁而失败并回滚，框架不会重试。在事务内捕获该错误并不能挽救事务：提交会回滚并抛出
-  `UnexpectedRollbackException`。
-- 改动了数据的提交会在返回前写入并强制落盘一条日志记录，即在提交线程（常常是服务器主线程）上等待磁盘。
-- `DataOperator#transaction(...)` 中的读取可能等待另一个事务的表锁，最多 5 秒。
-- 在 `@Transactional` 方法中，“先读后写”的代码使用 `updateIf` 或 `REPEATABLE_READ`（见上）；默认隔离级别下它可能丢失更新。在
-  `DataOperator#transaction(...)` 中不会。
-- 同一线程上的 `REQUIRES_NEW` 或 `NOT_SUPPORTED` 方法不会等待其调用方的表锁（见上）。
-- 加入方方法被规则认可的失败会把整个事务标记为仅回滚（见上与下一小节）。
-- UUID 字符串作为 id 总是可用。小写字母、数字、`-` 和 `_` 是安全的字符，但由它们组成的 id 若是 Windows 设备名（`con`、`nul`、`aux`、
-  `prn`、`com1` 至 `com9`、`lpt1` 至 `lpt9`，无论带不带扩展名），在所有操作系统上仍会被拒绝。不要用玩家名作为实体 id：`Con` 和
-  `Nul` 都是合法的玩家名。在 Windows 上，含 `<`、`>`、`:`、`"`、`|`、`?` 或 `*` 的 id 会在插入时被拒绝。这些规则会拒绝的已有 id
-  仍可读取、`update` 和删除，但删除后再插入会被拒绝；要替换这样的条目，请用 `update`。只有大小写不同的两个 id，在不区分
-  大小写的文件系统（Windows，以及默认设置的 macOS）上指向同一个文件，会互相覆盖。
-- 一个 `@Table` 值只对应一个实体类。同一插件的两个实体类若声明了相同的 `@Table` 值，会得到两份独立的缓存和两把互不排斥的表锁，它们的写入彼此没有先后保证，上述各项保证在它们之间都不成立。
-- 每个插件的 JSON 表旁边有一个隐藏的 `.ultitools-journal` 文件夹。服务器中是 `plugins/UltiTools/data/<插件名>/.ultitools-journal`；
-  使用外部插件 API 的普通 Bukkit 插件是 `<该插件数据文件夹>/data/.ultitools-journal`；直接基于表文件夹构造的操作器是与该文件夹并列的
-  `<表文件夹>.ultitools-journal`。遍历插件数据文件夹的模块必须跳过它。
-
-**按平台的持久性。**
-
-- “`commit` 返回即持久”取决于文件系统和硬件是否遵守刷盘请求。在 Windows 和 macOS 上，它能抵御服务器崩溃，但断电或操作系统崩溃可能丢失最近的几次完整提交：
-  Windows 不会强制重命名及其所在目录落盘，macOS 的文件强制刷盘并不是真正刷到盘片。丢失的提交是整笔丢失，不会只丢一半。
-- 在 Windows 上，被其他程序（杀毒软件、索引器、备份工具）短暂占用的日志文件移动，最多重试 150 毫秒，之后提交失败。
-- 因真实 I/O 错误而无法强制落盘的目录会以 `WARNING` 记录（`Could not force the directory <目录> to disk ...`）。此时完成的提交已经提交，
-  能抵御服务器崩溃，要等下一次刷新完成后才能抵御断电；遇到该错误的刷新或启动恢复会失败并重试，最终删除后强制落盘失败时日志记录已不存在。
-
-**服主须知：**
-
-- 一个数据文件夹只运行一个服务器进程：两个服务器绝不能同时使用同一个 `plugins` 数据文件夹。
-- 备份时把 `.ultitools-journal` 文件夹与各表文件夹一起备份，或者在服务器停止时备份。`cp dir/*` 这类复制会跳过以点开头的文件夹。
-- 永远不要删除 `.ultitools-journal`，崩溃之后也不要：里面保存着尚未写入表文件的提交。
-- 崩溃之后，手工编辑任何 JSON 数据文件之前先启动一次服务器：启动会重放日志，并会覆盖你的编辑。
-- 断电后发现最新的日志记录损坏，通常说明磁盘或其控制器没有遵守刷盘请求。该插件的 JSON 数据会保持关闭，直到你把指明的文件移出日志文件夹
-  并重启服务器。
-- 某个实体文件持续无法移动（例如被其他程序一直锁着）会使该插件的每次刷新都无法清空日志：记录不断累积，启动恢复变慢，每次失败的刷新都会出现在
-  服务器日志里。日志的删除在 Windows 上不会重试，被占用的文件会使那次刷新失败，下一次刷新再试。
-- 已知限制：若某文件系统允许服务器打开目录却拒绝强制其落盘，该插件的每次刷新都会失败，日志不断增长，重启后在恢复成功之前该插件的数据保持关闭。
-- id 中含 `<`、`>`、`:`、`"`、`|`、`?` 或 `*` 的 JSON 数据文件夹无法从 Linux 复制到
-  Windows：Windows 无法创建这些文件。id 只有大小写不同的数据也无法迁移到 Windows 或默认设置的 macOS 卷：文件会互相冲突。若含这类 id
-  的日志记录到了 Windows 服务器上，启动时该插件的 JSON 数据会保持关闭，错误信息指明该记录：请在写下它的 Linux 服务器上应用它，或把它
-  移出日志文件夹并放弃其中的改动。
 
 ### A failing joined `@Transactional` method rolls back the whole transaction (6.3.0) — changed without a migration period
 
@@ -4310,18 +3607,6 @@ transaction must join it, `rollback()` at a nested depth must mark the transacti
 without ending it, and the outermost `commit()` of a marked transaction must roll back and throw
 `UnexpectedRollbackException`, as both built-in managers do.
 
-中文补充：加入现有事务的 `@Transactional` 方法（默认的 `REQUIRED`，或在事务中调用的 `SUPPORTS`、`MANDATORY`）
-抛出其自身 `rollbackFor`/`noRollbackFor` 规则认可的异常时，整个事务被标记为仅回滚，即使调用方捕获了该异常也是如此；
-最外层提交随后回滚该事务的全部写入（包括调用方自己的写入），并抛出 `UnexpectedRollbackException`。SQLite、MySQL 与
-JSON 行为一致，与失败的嵌套 `DataOperator#transaction(...)` 作用域遵循同一规则。规则不认可的异常（默认规则下的
-受检异常，或列在 `noRollbackFor` 中的类型）不会标记事务，外层方法照常提交双方的写入；外层方法未捕获的失败会回滚，调用方
-收到原来的异常；标记之后，外层方法若抛出其自身规则仍要求提交的异常，调用方收到 `UnexpectedRollbackException`，该异常作为
-suppressed 附在其上；加入现有事务的方法不应用自己的 `isolation`、`readOnly` 和 `timeout`。模块作者的做法：让失败向外传播；把调用方需要承受其失败的工作放进 `REQUIRES_NEW` 方法，它单独提交或回滚；或者在
-加入方方法的 `noRollbackFor` 中列出该异常，以保留其写入。自行以 `TransactionManager` 构造 `TransactionInterceptor` 的代码：
-拦截器会在加入方方法前后调用 `begin()`，再调用 `commit()` 或 `rollback()`，因此活动事务上的 `begin()` 必须加入该事务，
-嵌套层的 `rollback()` 必须只把事务标记为仅回滚而不结束它，被标记事务的最外层 `commit()` 必须回滚并抛出
-`UnexpectedRollbackException`，两个内置管理器均如此。
-
 ### A failed nested `DataOperator#transaction(...)` marks the whole transaction rollback-only (6.3.0)
 
 This is the same rule as the joined `@Transactional` method above, for a nested `DataOperator#transaction(...)`
@@ -4334,12 +3619,6 @@ scope.
 **What a module does.** Let the inner failure propagate, so the transaction rolls back with the original
 exception, or do the work whose failure the caller survives outside the outer transaction (for example in a
 `REQUIRES_NEW` method).
-
-中文补充：嵌套的 `DataOperator#transaction(...)` 失败会把整个事务标记为仅回滚。这与上一小节中加入现有事务的
-`@Transactional` 方法遵循同一规则，只是对象是嵌套的 `DataOperator#transaction(...)` 作用域。在 SQLite、
-MySQL 和 JSON 上一致：内层失败只把事务标记为仅回滚，并不结束它；外层之后的写入仍留在事务内；外层提交回滚全部内容并抛出
-`UnexpectedRollbackException`。模块的做法：让内层失败向外传播，使事务带着原异常回滚；或者把调用方需要承受其失败的工作放在外层
-事务之外（例如放进 `REQUIRES_NEW` 方法）。
 
 ## Binary incompatibilities the removal list cannot cover
 
@@ -4475,8 +3754,6 @@ The elapsed-time busy handler is built for the SQLite JDBC driver Paper ships (#
 - The framework's sensitive-command registry holds `ulticloud`: a line such as `Steve issued server command:
   /ulticloud login <code>` (a player typing the console-only command by mistake) reaches UltiCloud's console
   stream as `/ulticloud ***`. The local console and log files are unchanged.
-
-中文补充：面板的“撤销并重新配对”会撤销该服务器的全部凭据、以 4401 断开连接，并给出一次性代码（10 分钟内有效，绑定同一服务器记录）。在服务器控制台运行 `/ulticloud login <code>` 即可换取新凭据并重连，服务器 ID、名称和历史保持不变；控制台不会显示代码本身。代码已使用、未知或过期时会提示到面板重新生成，或直接运行不带参数的 `/ulticloud login`。
 
 ## UltiCloud v2 on 7.0
 
@@ -4670,8 +3947,11 @@ below). No line ever holds file content or a configuration value.
 
 When the panel's remote console (`command.execute`) runs a
 command a module registered with `UltiTools#getSensitiveCommandRegistry()`, the framework's own records of that
-request do not carry its arguments. The `[Remote command] > ...` echo and the `[Remote command] Blocked: ...` line show the command followed by `***` (the line for a command that throws while being dispatched names only the command, `[Remote command] Command threw an exception: logadmin`, never its arguments), and so do the server console, `logs/latest.log` and the panel's
-log stream, which all receive those lines; the request's line in `plugins/UltiTools/security/action.log.<n>` has the
+request do not carry its arguments. The `[Remote command] > ...` echo and the `[Remote command] Blocked: ...`
+line show the command followed by `***`. The line for a command that throws during dispatch names only the command,
+never its arguments: for example, `[Remote command] Command threw an exception: logadmin` in English or
+`[远程命令] 命令执行异常: logadmin` in Chinese. The server console, `logs/latest.log` and the panel's
+log stream all receive those lines; the request's line in `plugins/UltiTools/security/action.log.<n>` has the
 same text as its `target`. For example, with UltiLogin registering `logadmin`, the panel command
 `logadmin reset Steve <password>` is logged as `[Remote command] > logadmin ***` and recorded with
 `"target":"logadmin ***"`.
@@ -4685,16 +3965,6 @@ same text as its `target`. For example, with UltiLogin registering `logadmin`, t
 - A command that is not registered is logged and recorded exactly as received.
 - Out of scope: a player's own `issued server command` line in the local log files (written by Paper, unchanged
   locally and redacted on the way to UltiCloud), and lines other plugins write.
-
-中文补充：面板远程控制台（`command.execute`）运行模块通过
-`UltiTools#getSensitiveCommandRegistry()` 注册的命令时，框架为该请求写下的记录不包含参数：`[Remote command] > ...`
-回显行和 `[Remote command] Blocked: ...` 行都只显示命令名加 `***`（命令分发时抛出异常的那一行只记命令名，如 `[远程命令] 命令执行异常: logadmin`，不含参数），服务器控制台、`logs/latest.log` 和面板日志流
-（它们都收到这些行）同样如此；`plugins/UltiTools/security/action.log.<n>` 中该请求的 `target` 也是这段文字。例如 UltiLogin
-注册了 `logadmin` 后，面板命令 `logadmin reset Steve <密码>` 记为 `[Remote command] > logadmin ***`，动作日志为
-`"target":"logadmin ***"`。注册名按实际分发的命令匹配（去掉一个前导 `/`、首尾和重复空白（含不换行空格），
-忽略 `namespace:` 前缀和大小写）；命令本身仍带参数分发，回复（`command.result`）不变；未注册的命令照原样记录。
-玩家自己的 `issued server command` 行（由 Paper 写入）
-和其他插件写的行不在此列。
 
 ### Shutdown window
 
@@ -4792,7 +4062,7 @@ take.
   `command.result` `data.output` on success; when dispatch is refused, the captured text is in the
   `command_failed` error's `message` instead. Neither is echoed to the console, its log files or the panel's
   log stream. The console records the audit line (English: `[UltiTools] [Remote command] > <command>`;
-  its text follows the server's `language` setting) and any late output, not a copy
+  its text follows the server's fallback language) and any late output, not a copy
   of the immediate reply (`CommandExecutionManager#execute` writes the audit line;
   `CommandExecutionManager#executeCaptured` captures the reply and forwards late output).
 - **A panel command's late output is not in its result.** `command.result` is sent when the command's dispatch
@@ -4808,11 +4078,11 @@ take.
   Command executors and AOP beans are attributed by their concrete class's JAR (see
   [Error-report ownership and text bounds](#error-report-ownership-and-text-bounds-as-of-650)); an unavailable,
   ambiguous or unmatched source remains unattributed.
-- **A panel command's audit line follows `language`, and a refusal is in `message`.** The console audit line is
-  written through the framework's text catalogue, so it reads `[UltiTools] [Remote command] > <command>` in English
-  and `[UltiTools] [远程命令] > <command>` with the default `language: zh`. The text of a refused command (for
-  example a blocklisted one) is the `message` of the `command_failed` error reply, not `data.output` of a
-  `command.result`.
+- **A panel command's audit line follows the server's fallback language, and a refusal is in `message`.** The console
+  audit line reads `[UltiTools] [Remote command] > <command>` in English and `[UltiTools] [远程命令] > <command>`
+  in Chinese. New installations use automatic fallback: English on UTC hosts or when the time zone is not one
+  of the listed Chinese IDs or aliases. The text of a refused command (for example, a blocklisted one) is the
+  `message` of the `command_failed` error reply, not `data.output` of a `command.result`.
 - **The command blocklist is read when the request is admitted.** A request is checked against the blocklist at
   admission, before it waits for the server thread, so a reload can race that outer check. The resolved
   command is also checked on the server thread just before dispatch, and a command entering `BaseCommandExecutor`
@@ -4914,8 +4184,6 @@ themselves if they want these refusals. To allow those commands, stop the server
 `ultipanel.commands.blocklist` in `plugins/UltiTools/config.yml`, and start it again. Keep the remaining entries;
 `[]` disables the entire configurable list. `/ul reload` does not re-read this list.
 
-中文补充：默认列表包含 `execute`、`return`、`function`，新安装或缺少此键的配置采用默认值。已有列表绝不追加或改写；服务器如需拦截这三项须自行添加。要允许它们，停服后删除列表中对应三行，再启动服务器；`/ul reload` 不会重读此列表。已知限制：`schedule function …` 仍可由调度器稍后执行数据包函数，默认列表不含 `schedule`；如需拦截，请自行加入后重启。
-
 ### Known limitations of panel command hardening
 
 The remote command blocklist is a guard on what the panel command line resolves to, **not a sandbox**. It checks the
@@ -4937,8 +4205,6 @@ The blocklist is loaded at server start: stop the server, edit `ultipanel.comman
 `/ul reload` does not apply a blocklist edit. Checks use the manager's current in-memory policy, including the recheck
 before dispatch; editing a file alone cannot revoke an admitted request. `command_blocked.details.matched` for the
 fixed authentication refusal names `ulticloud`, not a configured blocklist entry.
-
-中文补充：列入命令的任意已注册别名，会同时拦截该命令的其他拼写；修改黑名单须停服、编辑后重新启动，`/ul reload` 不会应用。黑名单只守住面板命令行的解析入口及同步进入框架执行器的嵌套命令，不覆盖经 `execute ... run`、`return run`、`commands.yml` 别名、数据包函数、第三方转派器或命令方块等后续 tick 路径执行的原版／Bukkit 命令。需要禁用这些路径时，应在 `plugins/UltiTools/config.yml` 中设置 `ultipanel.capabilities.commands: false`，而不是把黑名单当成沙箱。
 
 An expiry received before any player-link handler was registered is still consumed; register the handler before
 creating links. The router intentionally has one handler per protocol message type.

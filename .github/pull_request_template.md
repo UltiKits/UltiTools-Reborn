@@ -41,7 +41,7 @@ Put real declarations outside this comment and outside code fences or backticks.
 
 - [ ] Targets `main`; releases are marked by tags
 - [ ] Line endings preserved per file (`file <path>` before and after; this tree is mixed CRLF/LF)
-- [ ] Every comment, javadoc, workflow comment, and this PR's own title and body are English-first with Chinese as a supplement, and nothing was added to `.github/cjk-allowlist.txt`
+- [ ] Comments and Javadoc under `src/main` are English only, and nothing was added to `.github/cjk-allowlist.txt`
 
 ### Maintainer completes before merge
 
