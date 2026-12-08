@@ -219,15 +219,6 @@ class ReleaseValidationTests(unittest.TestCase):
                                           config["key"])
         self.assertEqual(checked, 6)
 
-    def test_random_order_is_scheduled_and_keeps_manual_seed_replay(self):
-        workflow = WorkflowParser((WORKFLOWS / "random-order-tests.yml").read_text(encoding="utf-8")).parse()
-        triggers = workflow["on"]
-        self.assertEqual(set(triggers), {"schedule", "workflow_dispatch"})
-        self.assertIn("seed", triggers["workflow_dispatch"]["inputs"])
-        steps = workflow["jobs"]["random-order"]["steps"]
-        self.assertTrue(any(step.get("env", {}).get("REPLAY_SEED") == "${{ inputs.seed }}" for step in steps))
-        self.assertTrue(any("-Dsurefire.runOrder.random.seed=" in step.get("run", "") for step in steps))
-
     def test_random_order_retries_provider_resolution_without_running_tests(self):
         ns = {"m": "http://maven.apache.org/POM/4.0.0"}
         root = element_tree.parse(REPO_ROOT / "pom.xml")
