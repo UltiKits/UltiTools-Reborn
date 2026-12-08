@@ -207,9 +207,10 @@ an audit or a promise to recover an unavailable capability.
 
 Every module must declare an **integer `api-version` of at least `700`** in its own root
 `plugin.yml`. Missing, empty and non-integer values (including `'26.3'`, `1.21` and `abc`) are refused
-before main-class resolution, with one translated SEVERE line showing the actual value (or
-`<missing>`). Quoted integers such as `'700'` are accepted. A declaration below `700`
-gets a separate refusal naming the level and minimum. Both messages use the running framework
+before main-class resolution, with one translated SEVERE line showing the actual value or a
+missing-value placeholder: `<missing>` in English and `<缺失>` in Chinese. Quoted integers such
+as `'700'` are accepted. A declaration below `700` gets a separate refusal naming the level and
+minimum. Both messages use the running framework
 version, not a hard-coded release name. A module declaring more than the installed framework's
 level still follows the existing newer-framework refusal. Unreadable or missing `plugin.yml`,
 or a missing `main:`, keeps the existing no-readable-plugin.yml/no-main refusal.
@@ -1625,7 +1626,7 @@ are sent on the calling thread; boss-bar creation, replacement, sound and countd
 |---|---|
 | Message, title, subtitle and action-bar `String` arguments | `com.ultikits.ultitools.text.Text` |
 | Boss-bar `int seconds` | Positive `java.time.Duration`; default remains 25 seconds |
-| `org.bukkit.Sound` | `net.kyori.adventure.sound.Sound`, preserving the caller's source, volume and pitch |
+| `org.bukkit.Sound` with a fixed playback volume of 10 | `net.kyori.adventure.sound.Sound`, preserving the caller's source, volume and pitch |
 | Title fade-in / stay / fade-out `int` ticks | Adventure `Title.Times`; defaults remain 500 ms / 2.5 s / 1 s |
 | `boolean` return values | `void`; required null arguments throw NPE naming the parameter, non-positive duration throws `IllegalArgumentException` |
 | Two overloads taking a caller-owned Bukkit `BossBar` | One full overload taking Adventure `BossBar.Color` and `BossBar.Overlay` |
@@ -3285,6 +3286,7 @@ apply where described below. The scheduling, session and diagnostic guidance her
     dependency is present.
 
 The default teleport service's display name, `InMemeryTeleportService#getName()`, is `TeleportService`;
+`getResourceFolderName()` still returns `传送服务`, so existing installations keep their resource folder.
 
 ### Panel log stream and panel reply changes (6.3.0) that need no migration period
 
@@ -3354,7 +3356,8 @@ The default teleport service's display name, `InMemeryTeleportService#getName()`
   text of that one line is replaced - key, separator, comments, order and every other byte kept -
   decoded and encoded as the server reads the file (strict UTF-8, ISO-8859-1 when it is not UTF-8),
   checked, and written atomically. A key defined on more than one line, or continued onto the next
-  line, is refused with a reason naming the lines (no value).
+  line, is refused with a reason naming the lines (no value). The legacy `set_all` result lists
+  these keys in `failed` and gives their reasons in `failureReasons`; the server logs each such refusal only once per batch.
 
 - **Known limitation of panel responder scheduling** (#677). A module's
   responder runs on one of `PanelResponderRegistry`'s worker threads (at most 4 calls at once, at most 64 requests
@@ -3365,7 +3368,8 @@ The default teleport service's display name, `InMemeryTeleportService#getName()`
 
 ### JSON transactions (6.3.0) — staged, atomic and durable
 
-In this section a *table* is one entity type of one plugin:
+With `datasource.type: json`, `@Transactional` works on the JSON backend as it does on SQLite and MySQL,
+subject to the JSON-specific behavior below. In this section a *table* is one entity type of one plugin:
 one `@Table`, one folder of `<id>.json` files.
 
 For a transaction opened by `DataOperator#transaction(...)` or by `@Transactional`:
@@ -3943,8 +3947,11 @@ below). No line ever holds file content or a configuration value.
 
 When the panel's remote console (`command.execute`) runs a
 command a module registered with `UltiTools#getSensitiveCommandRegistry()`, the framework's own records of that
-request do not carry its arguments. The `[Remote command] > ...` echo and the `[Remote command] Blocked: ...` line show the command followed by `***` (the line for a command that throws while being dispatched names only the command, `[Remote command] Command threw an exception: logadmin`, never its arguments), and so do the server console, `logs/latest.log` and the panel's
-log stream, which all receive those lines; the request's line in `plugins/UltiTools/security/action.log.<n>` has the
+request do not carry its arguments. The `[Remote command] > ...` echo and the `[Remote command] Blocked: ...`
+line show the command followed by `***`. The line for a command that throws during dispatch names only the command,
+never its arguments: for example, `[Remote command] Command threw an exception: logadmin` in English or
+`[远程命令] 命令执行异常: logadmin` in Chinese. The server console, `logs/latest.log` and the panel's
+log stream all receive those lines; the request's line in `plugins/UltiTools/security/action.log.<n>` has the
 same text as its `target`. For example, with UltiLogin registering `logadmin`, the panel command
 `logadmin reset Steve <password>` is logged as `[Remote command] > logadmin ***` and recorded with
 `"target":"logadmin ***"`.
@@ -4055,7 +4062,7 @@ take.
   `command.result` `data.output` on success; when dispatch is refused, the captured text is in the
   `command_failed` error's `message` instead. Neither is echoed to the console, its log files or the panel's
   log stream. The console records the audit line (English: `[UltiTools] [Remote command] > <command>`;
-  its text follows the server's `language` setting) and any late output, not a copy
+  its text follows the server's fallback language) and any late output, not a copy
   of the immediate reply (`CommandExecutionManager#execute` writes the audit line;
   `CommandExecutionManager#executeCaptured` captures the reply and forwards late output).
 - **A panel command's late output is not in its result.** `command.result` is sent when the command's dispatch
@@ -4071,10 +4078,11 @@ take.
   Command executors and AOP beans are attributed by their concrete class's JAR (see
   [Error-report ownership and text bounds](#error-report-ownership-and-text-bounds-as-of-650)); an unavailable,
   ambiguous or unmatched source remains unattributed.
-- **A panel command's audit line follows `language`, and a refusal is in `message`.** The console audit line is
-  written through the framework's text catalogue, so it reads `[UltiTools] [Remote command] > <command>` in English
-  example a blocklisted one) is the `message` of the `command_failed` error reply, not `data.output` of a
-  `command.result`.
+- **A panel command's audit line follows the server's fallback language, and a refusal is in `message`.** The console
+  audit line reads `[UltiTools] [Remote command] > <command>` in English and `[UltiTools] [远程命令] > <command>`
+  in Chinese. New installations use automatic fallback: English on UTC hosts or when the time zone is not one
+  of the listed Chinese IDs or aliases. The text of a refused command (for example, a blocklisted one) is the
+  `message` of the `command_failed` error reply, not `data.output` of a `command.result`.
 - **The command blocklist is read when the request is admitted.** A request is checked against the blocklist at
   admission, before it waits for the server thread, so a reload can race that outer check. The resolved
   command is also checked on the server thread just before dispatch, and a command entering `BaseCommandExecutor`

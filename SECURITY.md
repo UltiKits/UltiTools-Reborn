@@ -1,7 +1,5 @@
 # Security Policy
 
-[English](#reporting-a-vulnerability)
-
 ## Supported Versions
 
 Only the **latest released version** receives security fixes. The
