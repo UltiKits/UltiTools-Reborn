@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.testfixtures.configstrandedmulti.pkga.ValidMultiPackageConfigEntity;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
@@ -34,6 +35,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("UltiToolsPlugin.initConfig 跨扫描包的注册表回滚 (CR-01, #358 Part 1)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflective invocation of the private initConfig
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginInitConfigRollbackTest {
 
     @TempDir

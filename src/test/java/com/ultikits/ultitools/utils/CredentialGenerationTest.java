@@ -20,11 +20,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.UltiTools;
 
 @DisplayName("v2 凭据提交与会话身份")
 @Timeout(value = 15, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CredentialGenerationTest {
     @TempDir
     Path tempDir;

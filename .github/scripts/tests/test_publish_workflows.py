@@ -219,6 +219,45 @@ class ReleaseValidationTests(unittest.TestCase):
                                           config["key"])
         self.assertEqual(checked, 6)
 
+    def test_random_order_retries_provider_resolution_without_running_tests(self):
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        root = element_tree.parse(REPO_ROOT / "pom.xml")
+        plugin = root.find("m:build/m:plugins/m:plugin[m:artifactId='maven-surefire-plugin']", ns)
+        version = plugin.findtext("m:version", namespaces=ns)
+        workflow = WorkflowParser((WORKFLOWS / "random-order-tests.yml").read_text(encoding="utf-8")).parse()
+        steps = workflow["jobs"]["random-order"]["steps"]
+        (prefetch,) = [step["run"] for step in steps if "dependency:go-offline" in step.get("run", "")]
+        for failures, exit_code in ((2, 0), (3, 1)):
+            with self.subTest(failures=failures), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp)
+                (work / "mvn").write_text(textwrap.dedent("""\
+                    #!/bin/sh
+                    printf '%s\\n' "$*" >> "$CALL_LOG"
+                    [ "${*#*dependency:get}" != "$*" ] || exit 0
+                    [ "$(grep -c dependency:get "$CALL_LOG")" -gt "$FAILURES" ]
+                    """), encoding="utf-8")
+                (work / "sleep").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                for name in ("mvn", "sleep"):
+                    (work / name).chmod(0o755)
+                log = work / "calls"
+                env = dict(os.environ, PATH=f"{work}{os.pathsep}{os.environ['PATH']}",
+                           CALL_LOG=str(log), FAILURES=str(failures))
+                result = subprocess.run([BASH, "-eo", "pipefail", "-c", prefetch], cwd=REPO_ROOT, env=env,
+                                        text=True, capture_output=True, timeout=10, check=False)
+                self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
+                calls = log.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(calls, ["-B -ntp -U dependency:go-offline",
+                                         f"-B -ntp -U dependency:get -Dartifact=org.apache.maven.surefire:"
+                                         f"surefire-junit-platform:{version}"] * 3)
+
+    def test_direct_testkit_failsafe_goals_do_not_depend_on_mockito_agent_resolution(self):
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        root = element_tree.parse(REPO_ROOT / "testkit" / "pom.xml")
+        failsafe = root.find("m:build/m:plugins/m:plugin[m:artifactId='maven-failsafe-plugin']", ns)
+        for arg_line in failsafe.findall(".//m:argLine", ns):
+            self.assertNotIn("org.mockito:mockito-core:jar", arg_line.text or "",
+                             "the real Paper job invokes Failsafe directly, skipping initialize")
+
     def test_staging_jobs_pin_maven_before_every_maven_run(self):
         required = {("maven-ci.yml", "release-tooling"), ("publish-packages.yml", "publish-central")}
         exempt = {

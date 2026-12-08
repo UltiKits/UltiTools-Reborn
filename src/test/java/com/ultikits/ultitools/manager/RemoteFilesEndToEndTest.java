@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -48,6 +49,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("UltiCloud v2 files.read: fixture frame, guard, content version")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the fixture points the manager at a temp tree
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class RemoteFilesEndToEndTest {
 
     private static final String REQUEST_ID = "01JB2Z8Y3K4M5N6P7Q8R9S0TVW";

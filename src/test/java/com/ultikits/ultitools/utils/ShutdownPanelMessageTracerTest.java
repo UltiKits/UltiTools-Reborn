@@ -67,6 +67,7 @@ import static org.mockito.Mockito.mock;
 @DisplayName("#621 remote requests while UltiTools is disabling")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ShutdownPanelMessageTracerTest {
 
     @TempDir

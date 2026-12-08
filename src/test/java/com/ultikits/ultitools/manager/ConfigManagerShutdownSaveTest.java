@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -50,6 +51,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
  */
 @DisplayName("ConfigManager at server stop writes nothing and names never-saved module changes (#510; 17-65)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConfigManagerShutdownSaveTest {
 
     @TempDir

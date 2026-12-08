@@ -41,6 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CommandFailureOrderingTest {
     @ParameterizedTest
     @ValueSource(strings = {"boom", "error"})

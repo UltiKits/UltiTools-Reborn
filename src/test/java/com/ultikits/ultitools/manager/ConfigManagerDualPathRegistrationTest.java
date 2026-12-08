@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.testfixtures.configdualpath.DualPathConfig;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
@@ -42,6 +43,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("ConfigManager dual-path registration counts a path once (UAT-02)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigManagerDualPathRegistrationTest {
 
     private static final String FIXTURE_PACKAGE = "com.ultikits.testfixtures.configdualpath";

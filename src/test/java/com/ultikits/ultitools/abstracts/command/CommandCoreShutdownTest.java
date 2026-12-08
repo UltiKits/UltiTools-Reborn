@@ -39,6 +39,7 @@ import org.mockito.Mockito;
 
 @Timeout(15)
 @ExtendWith({CommandTestExtension.class, PanelReceiverStateExtension.class})
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CommandCoreShutdownTest {
     @AfterEach
     void cleanup() {

@@ -1,10 +1,8 @@
 name: Random-order unit tests
 
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  schedule:
+    - cron: '23 3 * * 2'
   workflow_dispatch:
     inputs:
       seed:
@@ -18,7 +16,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   random-order:
@@ -37,8 +35,8 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          # No Maven cache on purpose: the release-tooling suite keeps the cached-Maven set fixed and
-          # keys each entry to the pinned-Maven script, so this replay job resolves from a cold cache.
+          # Deliberately cold: test_publish_workflows.py::test_maven_cache_identity_includes_the_maven_pin
+          # inventories the cached Maven setups and checks that their keys include the pinned-Maven script.
 
       - name: Select and record replay seed
         id: seed
@@ -63,10 +61,22 @@ jobs:
               summary.write(f'## Random-order unit tests\n\nSeed: `{seed}`\n\nReplay:\n```sh\n{replay}\n```\n')
           PYTHON
 
-      - name: Resolve Maven dependencies and plugins
+      - name: Resolve Maven dependencies, plugins and the Surefire provider
         run: |
+          surefire_version="$(python3 -I - <<'PYTHON'
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse('pom.xml')
+          version = root.findtext("m:build/m:plugins/m:plugin[m:artifactId='maven-surefire-plugin']/m:version",
+                                  namespaces={'m': 'http://maven.apache.org/POM/4.0.0'})
+          if not version or '${' in version:
+              raise SystemExit('No literal Surefire version in pom.xml')
+          print(version)
+          PYTHON
+          )"
           for attempt in 1 2 3; do
-            if mvn -B -ntp -U dependency:go-offline; then
+            if mvn -B -ntp -U dependency:go-offline &&
+               mvn -B -ntp -U dependency:get "-Dartifact=org.apache.maven.surefire:surefire-junit-platform:$surefire_version"; then
               exit 0
             fi
             if [ "$attempt" -eq 3 ]; then

@@ -152,7 +152,8 @@ class ServerProcessTest {
     /** Exercises the JVM hook in a different test process that intentionally bypasses the JUnit lifecycle. */
     public static final class AbandonedTestJvm {
         public static void main(String[] args) {
-            RealServer.start(Path.of(args[0]), new ServerArtifacts(Path.of(args[1]), Path.of(args[2])), Path.of(args[3]), NORMAL);
+            RealServer.start(Path.of(args[0]), ServerFixtures.moduleArtifacts(Path.of(args[1]), Path.of(args[2])),
+                    Path.of(args[3]), NORMAL);
             System.exit(0);
         }
     }

@@ -34,6 +34,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -61,6 +62,7 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 @DisplayName("Outbound wiring on the live connection")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the test re-publishes the UltiTools singleton
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class OutboundWiringEndToEndTest {
 
     static final String SERVER_ID = "01JTESTSERVER0000000000000";

@@ -50,6 +50,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.translation.GlobalTranslator;
 import org.bukkit.Bukkit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import java.nio.file.Path;
 import java.util.logging.Handler;
@@ -62,6 +63,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsPluginTextWiringTest {
     @TempDir Path temporary;
     private TextEngine engine;

@@ -24,13 +24,16 @@ class RandomOrderWorkflowTest {
     @TempDir Path directory;
 
     @Test
-    void independentCheckCoversMainAndOffersManualReplay() throws Exception {
+    void independentCheckRunsWeeklyAndOffersManualReplay() throws Exception {
         Map<?, ?> workflow = workflow();
         // SnakeYAML's YAML 1.1 resolver reads GitHub's unquoted "on" key as true.
         Map<?, ?> events = (Map<?, ?>) workflow.get(Boolean.TRUE);
-        for (String event : new String[] {"push", "pull_request"}) {
-            assertThat(((Map<?, ?>) events.get(event)).get("branches")).isEqualTo(java.util.Collections.singletonList("main"));
-        }
+        assertThat(events.keySet().stream().map(Object::toString))
+                .containsExactlyInAnyOrder("schedule", "workflow_dispatch");
+        List<?> schedules = (List<?>) events.get("schedule");
+        assertThat(schedules).hasSize(1);
+        assertThat(((Map<?, ?>) schedules.getFirst()).get("cron").toString())
+                .as("a single weekly schedule").matches("\\d{1,2} \\d{1,2} \\* \\* [0-6]");
         Map<?, ?> inputs = (Map<?, ?>) ((Map<?, ?>) events.get("workflow_dispatch")).get("inputs");
         assertThat(inputs.get("seed")).isNotNull();
         Map<?, ?> job = job();

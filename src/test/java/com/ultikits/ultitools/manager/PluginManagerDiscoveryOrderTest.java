@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 /**
@@ -37,6 +38,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
  */
 @DisplayName("The start-up scan reads module JARs in file-name order (#476)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class PluginManagerDiscoveryOrderTest {
 
     private static final List<String> SORTED =

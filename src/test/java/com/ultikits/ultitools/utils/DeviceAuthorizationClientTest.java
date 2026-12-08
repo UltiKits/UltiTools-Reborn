@@ -30,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -44,6 +45,7 @@ import com.ultikits.ultitools.UltiTools;
  */
 @DisplayName("DeviceAuthorizationClient: RFC 8628 outcomes, 429 and Retry-After, no redirects")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class DeviceAuthorizationClientTest {
 
     private static final String SECRET = "ucs_TESTSECRET";

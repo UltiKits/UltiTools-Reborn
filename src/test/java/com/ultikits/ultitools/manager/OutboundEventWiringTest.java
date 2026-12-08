@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -25,6 +26,7 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
  * from the 22-13 encoders. {@link RecordingChannel} validates every frame against the frozen schema.
  */
 @DisplayName("Outbound event payloads from the framework's producers")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class OutboundEventWiringTest {
 
     private ErrorReportCollector collector;

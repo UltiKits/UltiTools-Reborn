@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -36,6 +37,7 @@ import com.google.gson.JsonObject;
  */
 @DisplayName("#677 a responder reply goes only to the connection that admitted the request")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ResponderReplyRecheckTest {
 
     @TempDir

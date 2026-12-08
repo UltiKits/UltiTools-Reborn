@@ -68,6 +68,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the test re-publishes the UltiTools singleton
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class V2OnlySessionTest {
 
     private static final String SERVER_ID = "01JTESTSERVER0000000000000";

@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -64,6 +65,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @DisplayName("PluginManager auto-register @AliasFor wiring (WIRE-08)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // reflective invocation of the private registerBukkit
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerAutoRegisterAliasTest {
 
     // Abstract fixtures extending UltiToolsPlugin, mocked rather than constructed -- Mockito

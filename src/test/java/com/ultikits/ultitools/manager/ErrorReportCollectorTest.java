@@ -5,13 +5,20 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -20,6 +27,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -37,6 +47,7 @@ import org.mockbukkit.mockbukkit.ServerMock;
  * Tests for ErrorReportCollector.
  */
 @DisplayName("ErrorReportCollector")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ErrorReportCollectorTest {
 
     private ServerMock server;
@@ -620,7 +631,7 @@ class ErrorReportCollectorTest {
                         TriggerContext.uncaught("test"));
             }
 
-            // This one should be silently dropped
+            // The total queue size stays bounded.
             collector.reportError(createExceptionAtLine("overflow", 999), "Module",
                     TriggerContext.uncaught("test"));
 
@@ -628,6 +639,42 @@ class ErrorReportCollectorTest {
             JsonArray errors = collector.drainErrors(200);
             // Should not exceed 200 (some may be less due to maxErrorsPerBatch limit)
             assertThat(errors.size()).isLessThanOrEqualTo(200);
+        }
+
+        @Test
+        @ResourceLock(Resources.SYSTEM_ERR)
+        void logsAdmissionAndRequeueDropsOnceWhenProducersRefillTheQueue() {
+            setField(collector, "maxErrorsPerBatch", 2);
+            var queue = spy(new ConcurrentLinkedQueue<ErrorReportCollector.ErrorReport>());
+            setField(collector, "errorQueue", queue);
+            for (int index = 0; index < 200; index++) {
+                collector.reportError(createExceptionAtLine("initial", index), null, null);
+            }
+            collector.reportError(createExceptionAtLine("overflow", 999), null, null);
+
+            var polls = new AtomicInteger();
+            doAnswer(call -> {
+                var report = call.callRealMethod();
+                if (polls.incrementAndGet() == 4) {
+                    for (int index = 200; index < 204; index++) {
+                        collector.reportError(createExceptionAtLine("refill", index), null, null);
+                    }
+                }
+                return report;
+            }).when(queue).poll();
+
+            var captured = new ByteArrayOutputStream();
+            var previous = System.err;
+            try (var stderr = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
+                System.setErr(stderr);
+                assertThat(collector.drainErrors(2).size()).isEqualTo(2);
+                assertThat(queue).hasSize(200);
+                assertThat(collector.drainErrors(2).size()).isEqualTo(2);
+            } finally {
+                System.setErr(previous);
+            }
+            assertThat(captured.toString(StandardCharsets.UTF_8).lines())
+                    .containsExactly("[UltiPanel] ErrorReportCollector: Dropped 3 error reports because the queue was full");
         }
     }
 

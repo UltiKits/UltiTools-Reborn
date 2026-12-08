@@ -2,7 +2,6 @@ package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -15,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +34,8 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.ultitools.UltiTools;
+
 /** Exercises the real fixture lifecycle, without relying on Surefire to pick an unlucky order. */
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Invokes package-private test lifecycles and restores this probe's state.
 class BukkitServerIsolationTest {
@@ -45,15 +47,20 @@ class BukkitServerIsolationTest {
     })
     void bareServerFixtureRestoresThePreviousServer(String className) throws Exception {
         Class<?> owner = loadTestClass(className);
-        Server previous = Bukkit.getServer();
+        Field server = Bukkit.class.getDeclaredField("server");
+        server.setAccessible(true);
+        Server outer = Bukkit.getServer();
+        Server previous = mock(Server.class);
         List<Extension> extensions = extensions(owner);
         ExtensionContext context = context();
         try {
+            server.set(null, previous);
             for (Extension extension : extensions) {
                 if (extension instanceof BeforeAllCallback) {
                     ((BeforeAllCallback) extension).beforeAll(context);
                 }
             }
+            server.set(null, null);
             lifecycle(owner, BeforeAll.class);
             assertThat(Bukkit.getServer()).as("control: the owner's fixture installed a server").isNotNull();
             lifecycle(owner, AfterAll.class);
@@ -65,9 +72,7 @@ class BukkitServerIsolationTest {
             }
             assertThat(Bukkit.getServer()).as("the fixture must not poison the next config test").isSameAs(previous);
         } finally {
-            Field server = Bukkit.class.getDeclaredField("server");
-            server.setAccessible(true);
-            server.set(null, previous);
+            server.set(null, outer);
         }
     }
 
@@ -95,19 +100,55 @@ class BukkitServerIsolationTest {
 
     @Test
     void everyBareServerOwnerRegistersTheRestoringLifecycle() throws Exception {
+        assertFixtureOwnersRestoreState(MockBukkitHelper.ServerStateExtension.class, "Bukkit" + ".setServer(");
+    }
+
+    @Test
+    void everyMockUltiToolsOwnerRegistersTheRestoringLifecycle() throws Exception {
+        assertFixtureOwnersRestoreState(TestHelper.UltiToolsStateExtension.class,
+                "mockUltiToolsInstance" + "(", "new " + "V2StubSession(");
+    }
+
+    @Test
+    void singletonCallbackRestoresNullAndBorrowedInstancesAndMayBeRepeated() throws Exception {
+        Field instance = UltiTools.class.getDeclaredField("ultiTools");
+        instance.setAccessible(true);
+        Object outer = instance.get(null);
+        try {
+            for (UltiTools previous : new UltiTools[] {null, mock(UltiTools.class)}) {
+                instance.set(null, previous);
+                var extension = new TestHelper.UltiToolsStateExtension();
+                ExtensionContext context = context();
+                extension.beforeAll(context);
+                instance.set(null, mock(UltiTools.class));
+                extension.afterAll(context);
+                assertThat(instance.get(null)).as("restore the exact singleton at entry").isSameAs(previous);
+                extension.afterAll(context);
+                assertThat(instance.get(null)).as("a repeated callback leaves the singleton alone").isSameAs(previous);
+            }
+        } finally {
+            instance.set(null, outer);
+        }
+    }
+
+    private static void assertFixtureOwnersRestoreState(Class<? extends Extension> restorer, String... installations)
+            throws Exception {
         Path sources = Paths.get("src/test/java");
         List<Path> owners;
         try (Stream<Path> files = Files.walk(sources)) {
             owners = files.filter(path -> path.toString().endsWith(".java"))
-                    .filter(path -> installsServer(path)).collect(Collectors.toList());
+                    .filter(path -> !path.getFileName().toString().equals("TestHelper.java"))
+                    .filter(path -> !path.getFileName().toString().equals("V2StubSession.java"))
+                    .filter(path -> installsFixture(path, installations)).collect(Collectors.toList());
         }
-        assertThat(owners).as("positive control: the data fixtures are included in this scan").isNotEmpty();
+        assertThat(owners).as("positive control: this scan found tests that install the fixture").isNotEmpty();
         for (Path source : owners) {
             String className = sources.relativize(source).toString().replace(java.io.File.separatorChar, '.')
                     .replaceFirst("\\.java$", "");
             Class<?> owner = loadTestClass(className);
-            assertThat(extensions(owner)).as("%s must restore the server it installs", className)
-                    .anyMatch(extension -> extension instanceof MockBukkitHelper.ServerStateExtension);
+            assertThat(Arrays.stream(owner.getAnnotationsByType(ExtendWith.class))
+                    .flatMap(annotation -> Arrays.stream(annotation.value())))
+                    .as("%s must restore the fixture it installs", className).contains(restorer);
         }
     }
 
@@ -117,12 +158,13 @@ class BukkitServerIsolationTest {
      */
     private static Class<?> loadTestClass(String className) throws ClassNotFoundException {
         // nosemgrep: java.lang.security.audit.unsafe-reflection.unsafe-reflection
-        return Class.forName(className);
+        return Class.forName(className, false, BukkitServerIsolationTest.class.getClassLoader());
     }
 
-    private static boolean installsServer(Path source) {
+    private static boolean installsFixture(Path source, String... installations) {
         try {
-            return new String(Files.readAllBytes(source), StandardCharsets.UTF_8).contains("Bukkit" + ".setServer(");
+            String text = Files.readString(source, StandardCharsets.UTF_8);
+            return Arrays.stream(installations).anyMatch(text::contains);
         } catch (java.io.IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         }
@@ -154,7 +196,7 @@ class BukkitServerIsolationTest {
         when(context.getStore(any())).thenReturn(store);
         doAnswer(call -> { values.put(call.getArgument(0), call.getArgument(1)); return null; })
                 .when(store).put(any(), any());
-        when(store.remove(any(), eq(Server[].class)))
+        when(store.remove(any(), any()))
                 .thenAnswer(call -> values.remove(call.getArgument(0)));
         return context;
     }

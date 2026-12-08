@@ -5,9 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before reporting, follow the [troubleshooting guide](https://doc.ultikits.com/en/guide/essentials/troubleshoot) to check whether it resolves the problem.
-        Reproduce the problem on the [latest release](https://github.com/UltiKits/UltiTools-Reborn/releases/latest) before reporting; state explicitly if you are testing an unreleased build.
-        Follow the [Chinese troubleshooting guide](https://doc.ultikits.com/guide/essentials/troubleshoot) first and reproduce the problem on the latest release. Say explicitly if you are testing an unreleased build. For the historical 5.x source, see the [legacy repository](https://github.com/wisdommen/UltiTools).
+        Before reporting, follow the [troubleshooting guide](https://doc.ultikits.com/en/guide/essentials/troubleshoot) and reproduce the problem on the [latest release](https://github.com/UltiKits/UltiTools-Reborn/releases/latest), stating explicitly if you are testing an unreleased build.
+        For the historical 5.x source, see the [legacy repository](https://github.com/wisdommen/UltiTools).
   - type: textarea
     id: the-problem
     attributes:

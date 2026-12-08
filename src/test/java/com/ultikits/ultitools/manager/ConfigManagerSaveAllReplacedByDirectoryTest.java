@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockbukkit.mockbukkit.MockBukkit;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
  */
 @DisplayName("ConfigManager.saveAll logs, never silently skips, a changed config whose file became a directory (#510)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConfigManagerSaveAllReplacedByDirectoryTest {
 
     private static final String RELATIVE_PATH = "config/ultitools-reborn-510-directory-probe.yml";

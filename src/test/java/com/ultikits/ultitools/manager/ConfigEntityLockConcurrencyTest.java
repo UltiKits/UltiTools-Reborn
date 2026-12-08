@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonObject;
@@ -39,6 +40,7 @@ import com.ultikits.ultitools.exceptions.ConfigurationException;
  */
 @DisplayName("ConfigManager.saveAll and a concurrent panel write never lose a change (#510)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConfigEntityLockConcurrencyTest {
 
     static final AtomicReference<Gate> NEXT_CONSTRUCTION = new AtomicReference<>();

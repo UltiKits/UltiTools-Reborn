@@ -27,6 +27,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -44,6 +45,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * serializable type is widened (maintainer foundational rule of 2026-10-04: an operator's usable value is used as
  * written, never rewritten).
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigVectorWholeNumberTest {
 
     private static final String TEXT = "home:\n  ==: Vector\n  x: 1.0\n  y: 64\n  z: 3.0\n"

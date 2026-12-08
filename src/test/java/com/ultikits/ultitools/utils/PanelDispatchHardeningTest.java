@@ -56,6 +56,7 @@ import static org.mockito.Mockito.when;
 
 @Timeout(30)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PanelDispatchHardeningTest {
     private ServerMock server;
     private CommandExecutionManager manager;

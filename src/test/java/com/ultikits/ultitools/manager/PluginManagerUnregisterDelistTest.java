@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
@@ -45,6 +46,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("PluginManager.unregister delists the module; getPluginList is a snapshot (#507)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerUnregisterDelistTest {
 
     @TempDir
