@@ -1,26 +1,28 @@
-name: ⭐ 意见与建议
-description: 对这款插件有什么想法，还是有什么新功能的要求，请在这里提出
+name: ⭐ Feature request
+description: Suggest a new feature or an improvement to the plugin.
 body:
   - type: markdown
     attributes:
       value: |
-        非常感谢你能够来为这个插件提出意见，你可以申请开发新功能，或者对现有功能提出优化和改进等等等等！
+        Suggestions for new features and improvements are welcome.
+        External contributors: For a new core feature or public API (`src/main/**` or `pom.xml`), discuss the design in this issue first and wait for a maintainer to apply `design:accepted` before writing code.
+        See the [contribution guide](https://github.com/UltiKits/UltiTools-Reborn/blob/main/CONTRIBUTING.md) for details.
   - type: textarea
     id: the-feature-request
     attributes:
-      label: 请求内容
+      label: Request
       description:
-        在这里提出你对插件的意见与建议，可以是要求新功能，也可以是对现有功能的改进
+        Describe the new feature or improvement you would like to see.
     validations:
       required: true
   - type: textarea
     id: proposed-solution
     attributes:
-      label: 解决方案
-      description: 如果你有任何对以上内容的解决方案，可以写在这里，如果能提交相应的 Pull Request 那就更好了
+      label: Design draft (optional)
+      description: If you already have an idea, describe your proposed design here.
   - type: textarea
     id: additional-context
     attributes:
-      label: 附加信息
+      label: Additional context
       description:
-        还有什么想说的吗
+        Is there anything else you would like to add?
