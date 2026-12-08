@@ -272,9 +272,9 @@ public class TaskManager {
             // probe to establish something this line already knew. There are 16 @Scheduled
             // methods across the whole ecosystem, so this is a bounded amount of startup output.
             Bukkit.getLogger().log(Level.INFO,
-                    String.format("[UltiTools-API] Registered @Scheduled task: %s (delay=%d, period=%d, async=%s)"
-                                    + " for owner '%s'",
-                            methodName, scheduled.delay(), scheduled.period(), scheduled.async(), ownerName));
+                    String.format("[UltiTools-API] Registered @Scheduled task: %s (owner: %s) "
+                                    + "(delay=%d, period=%d, async=%s)",
+                            methodName, ownerName, scheduled.delay(), scheduled.period(), scheduled.async()));
         }
     }
 
