@@ -100,6 +100,8 @@ class GridTest {
         assertThat(repeatable.hashCode()).isEqualTo(equal.hashCode()).isNotEqualTo(original.hashCode());
         assertThat(repeatable.icon()).isSameAs(ICON);
         assertThat(repeatable.action()).containsSame(action);
+        assertThat(repeatable.toString()).contains("repeatable=true");
+        assertThat(original.toString()).contains("repeatable=false");
     }
 
     @Test

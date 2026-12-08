@@ -146,16 +146,12 @@ public final class FrameworkSlotContainer implements SlotContainer {
         }
     }
     void replace(int index, ItemStack item) { checkThread(); contents.set(index, StackMath.copy(item)); }
-    void record(Player viewer, TransferKind kind, ItemStack item, int moved, boolean staged) {
+    void record(Player viewer, TransferKind kind, ItemStack item, int moved) {
         checkThread();
         if (kind() == ContainerKind.STORAGE) {
-            ContributionLedger target = ledger;
-            if (staged) {
-                if (stagedLedger == null) { stagedLedger = ledger.copy(); }
-                target = stagedLedger;
-            }
-            if (kind == TransferKind.PUT_IN) { target.put(viewer.getUniqueId(), StackMath.amount(item, moved)); }
-            else { target.take(viewer.getUniqueId(), item, moved); }
+            if (stagedLedger == null) { stagedLedger = ledger.copy(); }
+            if (kind == TransferKind.PUT_IN) { stagedLedger.put(viewer.getUniqueId(), StackMath.amount(item, moved)); }
+            else { stagedLedger.take(viewer.getUniqueId(), item, moved); }
         }
     }
     void finishLedger(boolean commit) {
@@ -273,6 +269,17 @@ public final class FrameworkSlotContainer implements SlotContainer {
         if (ending != null) { return ending; }
         CompletableFuture<EndOutcome> result = new CompletableFuture<>();
         ending = result.minimalCompletionStage();
+        if (!runtime.deferEnd(() -> finishDeferredEnd(result))) { finishEnd(result); }
+        return ending;
+    }
+    private void finishDeferredEnd(CompletableFuture<EndOutcome> result) {
+        try { finishEnd(result); }
+        catch (Exception | LinkageError failure) {
+            result.completeExceptionally(failure);
+            warn("Deferred container end failed", failure);
+        }
+    }
+    private void finishEnd(CompletableFuture<EndOutcome> result) {
         if (kind() == ContainerKind.TEMPLATE) {
             endNow(result, EndOutcome.DISCARDED_TEMPLATE);
         } else if (state == ContainerState.FAILED) {
@@ -287,7 +294,6 @@ public final class FrameworkSlotContainer implements SlotContainer {
             clearAndEnd();
             returned.whenComplete((ignored, failure) -> onThread(() -> result.complete(EndOutcome.RETURNED)));
         }
-        return ending;
     }
     private void endAfterCommit(CompletableFuture<EndOutcome> result) {
         CompletionStage<CommitOutcome> selected = unloadCommit;
