@@ -859,7 +859,7 @@ the `DOUBLE_CLICK` event itself is still cancelled.
 - Known limitation: A no-break space (`U+00A0`) can stay inside a single raw token sent by a player. Paper's console dispatch (`normalizeSpace`) and the panel's remote-command normalizer (`canonicalCommandLine`) turn it into a regular separator before parsing, so the same text can split into two tokens.
 - As of 7.4.0, when matching a permission-restricted branch for a reply, the framework reads custom argument tokens without calling the registered `TypeParser`. That reply does not establish that the parser would accept the value. Since 7.3.0, senders who can use the root may confirm a guessed subcommand exists and learn its permission; do not rely on mapping permissions to keep branch names secret.
 
-### Commands: Error handling and failure reports
+### Commands: error handling and failure reports
 
 - Refusal and completion hooks still release `@UsageLimit` locks when validation, parameter binding, scheduling, or another hook throws an `Error`. When an earlier failure is already propagating, later hook failures are attached to it as suppressed.
 - A command-body failure, including an `Error`, stays within the dispatch as in 7.3. It is reported once, using the executor's module attribution when available. Its `SEVERE` log still appears in the console and panel log stream without creating a duplicate error report.
@@ -892,7 +892,7 @@ and expiries are dropped with a warning and no reply.
 ### Documentation-only notes
 
 - **Notification boss bars.** If the framework is disabled through a plugin manager or `/reload` while players stay online, visible bars stay until those players reconnect. Restart the server instead.
-- **Diagnostic message fallback.** During failed startup or late shutdown, panel and Cloud diagnostics can show only the message key (`namespace:path`), without its arguments. `FrameworkMessages.plain` falls back on `RuntimeException`; class-loading errors and other `Error`s still propagate.
+- **Diagnostic message fallback.** If looking up or rendering a framework message throws a `RuntimeException`, console, panel and UltiCloud diagnostics can show only the message key (`namespace:path`), without its arguments. This can happen during failed startup or late shutdown. Class-loading errors and other `Error`s still propagate.
 - **Asynchronous command unload.** A timeout watcher can keep its command context after a module unload until the body finishes, the timeout fires, or the scheduler retires it. This can delay reclaiming the module's class loader; it does not keep the module active.
 - **Repeating entity tasks.** On Paper 26.3, a repeating task can still run during a player's death animation because Paper has not yet retired the entity. Check `isDead()` inside tasks that must skip dead players.
 - **External plugin disconnect.** A custom plugin manager firing `PluginDisableEvent` off the server thread can leave the old connection registered, blocking a later `connect` under the same name. Use normal server-thread disable. A call to `disconnect` from the plugin's own in-flight registration is a no-op; call it after `connect` succeeds.
@@ -903,7 +903,7 @@ and expiries are dropped with a warning and no reply.
   UltiTools registers command nodes only during Paper's command lifecycle event. Reconnecting with the
   same command signature reuses the retained node.
 - **Primitive returns in exception advice.** A named or global handler returning `null`, or `defaultValue = "null"`, causes `NullPointerException` when a proxy unboxes the result of a primitive-returning method.
-- **Message namespaces and older servers.** For an external plugin without a bundled catalogue, `Messages.text` and `sendPath` currently resolve paths under `ultitools`; this namespace is not guaranteed. On 7.0–7.2, calling a new 7.3 helper from a module constructor or field initializer can fail with `NoSuchMethodError` before the module compatibility check. Keep such calls after that check.
+- **Message namespaces and older servers.** For an external plugin without a bundled catalogue, `Messages.text`, `sendPath` and `sendActionBarPath` currently resolve paths under `ultitools`; this namespace is not guaranteed. On 7.0–7.2, calling a new 7.3 helper from a module constructor or field initializer can fail with `NoSuchMethodError` before the module compatibility check. Keep such calls after that check.
 
 ## 7.3
 

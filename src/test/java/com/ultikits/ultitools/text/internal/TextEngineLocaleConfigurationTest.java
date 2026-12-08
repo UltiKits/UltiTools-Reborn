@@ -39,6 +39,38 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TextEngineLocaleConfigurationTest {
     @TempDir Path temporary;
 
+    @Test
+    void malformedFrameworkOverrideWarnsOnceAfterLocaleInitialization() throws Throwable {
+        Path dataFolder = Files.createDirectories(temporary.resolve("plugins/UltiTools"));
+        Path messages = Files.createDirectory(dataFolder.resolve("messages"));
+        Files.writeString(messages.resolve("en.yml"), "- not a mapping\n");
+        var config = new YamlConfiguration();
+        config.set("fallback-language", "en");
+        List<LogRecord> records = new ArrayList<>();
+        Logger logger = logger(records);
+        var resolver = ConfiguredLocaleResolver.forConfig(() -> config, logger);
+        var root = new SimpleContainer();
+        try (var engine = new TextEngine(resolver, logger,
+                UltiTools.class.getProtectionDomain().getCodeSource().getLocation(), messages)) {
+            root.registerSingleton(TextEngine.class.getName(), engine);
+            UltiTools core = core(config, logger, root);
+            assertThat(records).as("catalogue construction is silent").isEmpty();
+
+            initialize(core);
+
+            assertThat(records).extracting(LogRecord::getLevel).containsExactly(Level.INFO, Level.WARNING);
+            assertThat(records.getFirst().getMessage()).startsWith("Fallback language: en");
+            assertThat(records.getLast().getMessage()).contains("en.yml", "Catalogue root must be a mapping");
+            assertThat(renderReloadMessage(engine)).isEqualTo(expectedReloadMessage(Locale.ENGLISH));
+
+            initialize(core);
+
+            assertThat(records).extracting(LogRecord::getLevel).containsExactly(Level.INFO, Level.WARNING, Level.INFO);
+        } finally {
+            root.close();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"Asia/Shanghai", "UTC"})
     void existingStartupAndReloadSeam_refreshesTheSharedResolverAndReportsItsReason(String initialZone) throws Throwable {
