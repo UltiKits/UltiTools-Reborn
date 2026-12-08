@@ -7,9 +7,11 @@ import java.util.List;
  * Opt-in instance supply and constructor filtering for container-created beans.
  * Package a public implementation with a public no-argument constructor and declare
  * its class name in {@code META-INF/services/com.ultikits.ultitools.context.BeanInstantiationExtension}
- * in the module or connected external plugin's own JAR. If multiple modules declare the
- * same provider class name, each uses the class first resolved by the shared module loader.
+ * in the module or connected external plugin's own JAR or compiled class directory.
+ * If multiple modules declare the same provider class name, each uses the class first
+ * resolved by the shared module loader, which searches module JARs in filename order.
  * Factory methods and entry points constructed outside the bean container do not use this extension.
+ * An exception thrown by either callback fails creation of the corresponding bean.
  *
  * @since 7.5.0
  */

@@ -1109,22 +1109,26 @@ and expiries are dropped with a warning and no reply.
 - `com.ultikits.ultitools.context.BeanInstantiationExtension` is public API and is covered by the
   binary compatibility gate. A module or an external plugin calling `UltiToolsAPI.connect(this)`
   opts in with a `META-INF/services/com.ultikits.ultitools.context.BeanInstantiationExtension`
-  descriptor in its own JAR. No descriptor means no change to container behavior. A provider may
-  supply an existing instance or filter constructor candidates to a non-empty subset. It cannot
-  change the selection rule: no arguments first, otherwise most parameters. A discovery failure
-  warns and skips the failing provider. A provider returning an invalid candidate list fails bean
-  creation with a diagnostic naming the provider and bean.
+  descriptor in its own JAR or compiled class directory. No descriptor means no change to container
+  behavior. The container does not create an AOP proxy for an instance supplied by a provider, so
+  annotations such as `@Transactional` do not add advice to an unproxied instance. A provider may
+  also filter constructor candidates to a non-empty subset but cannot change the selection rule:
+  no arguments first, otherwise most parameters. Discovery failures are logged as warnings and
+  ignored. An exception from either callback fails creation of that bean. An invalid candidate list
+  fails bean creation with a diagnostic naming the provider and bean.
 - Modules share a class loader: if two modules declare the same provider class name, both use
-  the first class resolved by that loader. An adapter version bundled by a later module can thus
-  be superseded by an earlier copy. Use the same adapter version across modules or relocate its
-  package when bundling it. This caveat applies only to modules; connected external plugins use
-  their own plugin class loader.
+  the copy from the first module JAR containing that class in filename order, regardless of module
+  initialization order. That copy is used even if the bundled adapter versions differ. Use the same
+  adapter version across modules or relocate its package when bundling it. This caveat applies only
+  to modules; connected external plugins use their own plugin class loader.
 
 自 v7.5.0 起，`BeanInstantiationExtension` 是受二进制兼容性门禁保护的公开 API。模块或调用
-`UltiToolsAPI.connect(this)` 的外部插件要在自己的 JAR 中提供上述服务声明才会启用；无声明则行为不变。
-实现可提供已有实例，或只保留构造器候选列表的非空子集；选择规则仍是无参优先，否则选参数最多的。
-发现失败会告警并忽略该实现。返回无效候选列表时，Bean 创建失败并点名实现类和 Bean。
-模块共用类加载器，声明同名实现的模块都使用最先解析到的那一份。适配库版本不一致时，后加载模块可能用到先加载的版本。
+`UltiToolsAPI.connect(this)` 的外部插件要在自己的 JAR 或编译后的类目录中提供上述服务声明才会启用；无声明则行为不变。
+容器不会为实现提供的实例创建 AOP 代理，因此 `@Transactional` 等注解不会对原本没有代理的实例应用切面。
+实现也可以只保留构造器候选列表的非空子集；选择规则仍是无参优先，否则选参数最多的。
+发现失败只记录告警并忽略；任一回调抛出异常都会导致对应 Bean 创建失败。返回无效候选列表时，错误会点名实现类和 Bean。
+模块共用类加载器。声明同名实现的模块都使用包含该类、按文件名排序最靠前的模块 JAR 中的那一份，与模块初始化顺序无关。
+即使各模块打包的适配库版本不同，也使用同一份实现。
 建议各模块使用同一版本，或在打包时重定位包名。已连接的外部插件使用自己的插件类加载器，不受此限制。
 
 ### Documentation-only notes

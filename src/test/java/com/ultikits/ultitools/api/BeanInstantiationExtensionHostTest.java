@@ -44,9 +44,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -148,6 +150,29 @@ class BeanInstantiationExtensionHostTest {
         try (var loader = loader(host, JAR_PARENT, jar("first", host, false, FilteringProvider.class));
              var registered = register(host, loader, "first", false)) {
             assertThat(constructors(registered.context())).containsExactly(WIRED_TWO_ARG, WIRED_TWO_ARG);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Host.class)
+    void discoversAProviderDeclaredInTheHostsClassDirectory(Host host) throws Exception {
+        URL directory = classDirectory("first", host, false, FilteringProvider.class);
+        try (var loader = new URLClassLoader(new URL[]{directory}, JAR_PARENT);
+             var registered = register(host, loader, "first", false)) {
+            assertThat(constructors(registered.context())).containsExactly(WIRED_TWO_ARG, WIRED_TWO_ARG);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Host.class)
+    void ignoresAVisibleProviderDeclaredOnlyInAnotherClassDirectory(Host host) throws Exception {
+        URL plain = classDirectory("second", host, true);
+        URL peer = classDirectory("first", host, false, FilteringProvider.class);
+        try (var loader = new URLClassLoader(new URL[]{plain, peer}, JAR_PARENT);
+             var registered = register(host, loader, "second", true)) {
+            assertThat(Collections.list(loader.getResources(SERVICE))).hasSize(1);
+            assertThat(constructors(registered.context())).containsExactly("no-arg");
+            assertThat(providerConstructions(loader)).isEqualTo(0);
         }
     }
 
@@ -344,6 +369,22 @@ class BeanInstantiationExtensionHostTest {
                     + "\nversion: 1.0.0\napi-version: " + (host == Host.MODULE ? "700" : "'26.3'") + "\n");
         }
         return archive.toUri().toURL();
+    }
+
+    private URL classDirectory(String name, Host host, boolean second, Class<?>... providers)
+            throws IOException, URISyntaxException {
+        Path directory = temp.resolve(name + "-classes");
+        try (var archive = FileSystems.newFileSystem(Path.of(jar(name, host, second, providers).toURI()))) {
+            Path sourceRoot = archive.getPath("/");
+            try (var entries = Files.walk(sourceRoot)) {
+                for (Path entry : entries.filter(Files::isRegularFile).toList()) {
+                    Path target = directory.resolve(sourceRoot.relativize(entry).toString());
+                    Files.createDirectories(target.getParent());
+                    Files.copy(entry, target);
+                }
+            }
+        }
+        return directory.toUri().toURL();
     }
 
     private static URLClassLoader loader(Host host, ClassLoader parent, URL... archives) {

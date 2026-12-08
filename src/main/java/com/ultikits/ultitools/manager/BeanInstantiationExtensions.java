@@ -7,6 +7,9 @@ import org.bukkit.Bukkit;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -22,7 +25,7 @@ final class BeanInstantiationExtensions {
     private BeanInstantiationExtensions() { }
 
     static List<BeanInstantiationExtension> discover(PluginCodeSource source, ClassLoader owner, String hostName) {
-        if (source == null || source.isDirectory()) {
+        if (source == null) {
             return List.of();
         }
         try {
@@ -35,6 +38,15 @@ final class BeanInstantiationExtensions {
     }
 
     private static URL readDescriptor(PluginCodeSource source) throws IOException {
+        if (source.isDirectory()) {
+            var descriptor = source.path().resolve(DESCRIPTOR);
+            try {
+                return Files.readAttributes(descriptor, BasicFileAttributes.class).isRegularFile()
+                        ? descriptor.toUri().toURL() : null;
+            } catch (NoSuchFileException missing) {
+                return null;
+            }
+        }
         try (var jar = new JarFile(source.path().toFile())) {
             var entry = jar.getJarEntry(DESCRIPTOR);
             if (entry == null || entry.isDirectory()) {
