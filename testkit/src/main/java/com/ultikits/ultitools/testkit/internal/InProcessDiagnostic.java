@@ -12,7 +12,7 @@ public enum InProcessDiagnostic {
     REGISTRATION("005", "Check the module's registration log, its declared dependencies, and the order in @UltiToolsTest."),
     INJECTION("006", "Use an instance field whose type resolves to one bean in the listed modules; mark genuinely optional fields required = false."),
     UNIMPLEMENTED("007", "Use a MockBukkit-supported operation or verify this behavior on real Paper."),
-    TEARDOWN("008", "Check the cause for a failure in plugin shutdown or MockBukkit cleanup before rerunning."),
+    TEARDOWN("008", "Check the shutdown cause or the reported temporary directory and its permissions before rerunning."),
     EXTERNAL_NOT_CONNECTED("009", "Call UltiToolsAPI.connect(this) in the external plugin's onEnable()."),
     EXTERNAL_BEFORE_FRAMEWORK("010", "Declare UltiTools as a dependency and call connect from onEnable(), after UltiTools is enabled."),
     EXTERNAL_LOAD("011", "Check the external plugin's descriptor, main class and startup exception."),

@@ -31,7 +31,6 @@ import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -57,6 +56,7 @@ import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.ListenerManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
+import com.ultikits.ultitools.utils.DirectoryModuleDescriptor;
 import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.utils.FileUtils;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
@@ -447,67 +447,12 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         CodeSource src = this.getClass().getProtectionDomain().getCodeSource();
         File source = CodeSourceLocations.toFile(src.getLocation());
         if (source.isDirectory()) {
-            return Files.newInputStream(resolveDirectoryDescriptor(source.toPath()));
+            return Files.newInputStream(DirectoryModuleDescriptor.require(getClass(), source.toPath()));
         }
         URL fileUrl = source.toURI().toURL();
         URL url = new URL("jar:" + fileUrl.toExternalForm() + "!/plugin.yml");
         JarURLConnection jarConnection = (JarURLConnection) url.openConnection();
         return jarConnection.getInputStream();
-    }
-
-    /**
-     * Resolves this module's directory descriptor and, through its parent, the bundled resource root.
-     * Supports co-located classes and resources (Maven) and separate classpath directories (Gradle).
-     * Only when the co-located descriptor is absent do we require a unique file-based descriptor
-     * whose {@code main:} exactly names this module class. This lookup only reads files, and the
-     * directory extractor copies from the selected root without replacement, so it cannot overwrite
-     * an existing operator file.
-     */
-    private Path resolveDirectoryDescriptor(Path classes) throws IOException {
-        Path descriptor = classes.resolve("plugin.yml");
-        if (!Files.notExists(descriptor)) {
-            return descriptor;
-        }
-
-        Class<?> moduleClass = getClass();
-        String main = moduleClass.getName();
-        Enumeration<URL> resources = moduleClass.getClassLoader().getResources("plugin.yml");
-        Path match = null;
-        while (resources.hasMoreElements()) {
-            URL resource = resources.nextElement();
-            if (!"file".equals(resource.getProtocol())) {
-                continue;
-            }
-            Path candidate = CodeSourceLocations.toFile(resource).toPath();
-            if (!declaresModuleMain(candidate, main)) {
-                continue;
-            }
-            if (match != null) {
-                throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
-                        "Multiple file-based plugin.yml descriptors declare module class '" + main + "' as 'main:'.");
-            }
-            match = candidate;
-        }
-        if (match == null) {
-            throw new PluginModuleException(ErrorCode.PLUGIN_LOAD_FAILED,
-                    "No matching file-based plugin.yml for module class '" + main
-                            + "'; cannot read the module name. Declare this class as 'main:' in one descriptor.");
-        }
-        return match;
-    }
-
-    private static boolean declaresModuleMain(Path candidate, String moduleClass) {
-        if (!Files.isRegularFile(candidate)) {
-            return false;
-        }
-        try (var reader = new InputStreamReader(Files.newInputStream(candidate))) {
-            YamlConfiguration configuration = new YamlConfiguration();
-            configuration.load(reader);
-            return moduleClass.equals(configuration.getString("main"));
-        } catch (IOException | InvalidConfigurationException ignored) {
-            // An unreadable or invalid descriptor cannot establish ownership of these resources.
-            return false;
-        }
     }
 
     /**
@@ -613,7 +558,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             if (directory) {
                 Path resourceRoot = source.toPath();
                 if (hasModuleDescriptor) {
-                    resourceRoot = resolveDirectoryDescriptor(resourceRoot).getParent();
+                    resourceRoot = DirectoryModuleDescriptor.require(getClass(), resourceRoot).getParent();
                 }
                 saveDirectoryResources(resourceRoot.toRealPath(), hashesToRecord);
             } else {

@@ -11,6 +11,8 @@ public interface BeanOverrides {
     /**
      * Replaces the single matching component or bean factory in this module, before injection.
      * The caller supplies and owns the instance; the framework will not initialize or dispose of it.
+     * The type is a raw class, so it cannot distinguish different generic arguments. Replacing one
+     * binding displaces the original component for its other bindings too.
      *
      * @param module a module main class listed in {@code @UltiToolsTest}
      * @param type the exact dependency type to request in that module

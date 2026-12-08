@@ -5,6 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -42,9 +44,25 @@ final class ServerFixtures {
         return jar;
     }
 
+    static Path jar(Path jar, Map<String, String> entries) throws IOException {
+        Files.createDirectories(jar.getParent());
+        try (var out = new JarOutputStream(Files.newOutputStream(jar))) {
+            for (var entry : entries.entrySet()) {
+                out.putNextEntry(new JarEntry(entry.getKey()));
+                out.write(entry.getValue().getBytes(StandardCharsets.UTF_8));
+                out.closeEntry();
+            }
+        }
+        return jar;
+    }
+
     static ServerArtifacts artifacts(Path directory) throws IOException {
-        return new ServerArtifacts(jar(directory.resolve("resolved-framework.jar"), "paper-plugin.yml",
+        return moduleArtifacts(jar(directory.resolve("resolved-framework.jar"), "paper-plugin.yml",
                 "com/ultikits/ultitools/UltiTools.class"), jar(directory.resolve("example-module.jar"), "plugin.yml"));
+    }
+
+    static ServerArtifacts moduleArtifacts(Path framework, Path module) {
+        return new ServerArtifacts(framework, module, UltiToolsServerTest.ProjectKind.MODULE, null, List.of());
     }
 
     static long awaitPid(Path directory, Duration timeout) throws IOException, InterruptedException {
