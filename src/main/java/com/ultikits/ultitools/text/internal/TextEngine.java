@@ -9,7 +9,6 @@ import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -175,25 +174,20 @@ public final class TextEngine implements AutoCloseable {
 
     /** Writes a successfully activated module's reference files if it still owns the publication. */
     @ApiStatus.Internal
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public synchronized void writeModuleReferences(String namespace, Object owner) {
         Published current = published.get(namespace);
         if (current != null && ownedBy(current, owner) && current.prepared() != null) {
-            String ownerDescription = "module '" + current.pluginName() + "'";
-            try {
-                refreshReferences(current.prepared());
-            } catch (RuntimeException failure) {
-                logReferenceFailure(ownerDescription, failure);
-            }
+            refreshReferences(current.prepared(), "module '" + current.pluginName() + "'");
         }
     }
 
-    private void refreshReferences(Prepared prepared) {
-        loader.writeReferences(prepared.loaded(), prepared.overrideDirectory()).forEach(logger::warning);
-    }
-
-    private void logReferenceFailure(String ownerDescription, RuntimeException failure) {
-        logger.log(Level.WARNING, "Could not refresh message references for " + ownerDescription, failure);
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void refreshReferences(Prepared prepared, String ownerDescription) {
+        try {
+            loader.writeReferences(prepared.loaded(), prepared.overrideDirectory()).forEach(logger::warning);
+        } catch (RuntimeException failure) {
+            logger.log(Level.WARNING, "Could not refresh message references for " + ownerDescription, failure);
+        }
     }
 
     /** Claims an exclusive namespace before bean creation, without writing any files. */
@@ -231,11 +225,7 @@ public final class TextEngine implements AutoCloseable {
                 }
                 Prepared prepared = Objects.requireNonNull(current.prepared());
                 prepared.loaded().diagnostics().forEach(logger::warning);
-                try {
-                    refreshReferences(prepared);
-                } catch (UncheckedIOException failure) {
-                    logReferenceFailure("external plugin '" + current.pluginName() + "'", failure);
-                }
+                refreshReferences(prepared, "external plugin '" + current.pluginName() + "'");
             }
         }
 

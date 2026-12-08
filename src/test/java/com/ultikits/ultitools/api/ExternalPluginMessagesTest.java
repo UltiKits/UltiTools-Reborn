@@ -5,11 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.externalmessages.MessagesProbePlugin;
@@ -27,6 +30,7 @@ import com.ultikits.ultitools.manager.PluginListSeeding;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.CatalogueLoader;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import java.io.IOException;
@@ -356,6 +360,32 @@ class ExternalPluginMessagesTest {
 
         UltiToolsAPI.connect(plugin);
         assertThat(messages.resolve("reference/en.yml")).exists();
+    }
+
+    @Test
+    void keepsConnectionAndCatalogueWhenReferenceWritingThrows() throws Exception {
+        JavaPlugin plugin = plugin("ReferenceFailureProbe", CATALOGUE);
+        Path messages = messagesDirectory(plugin);
+        var loader = spy(new CatalogueLoader());
+        var loaderField = TextEngine.class.getDeclaredField("loader");
+        loaderField.setAccessible(true);
+        loaderField.set(engine, loader);
+        doThrow(new IllegalStateException("reference write failed"))
+                .when(loader).writeReferences(any(), eq(messages));
+
+        UltiToolsAPI.connect(plugin);
+
+        assertThat(UltiToolsAPI.isConnected(plugin)).isTrue();
+        Messages published = binding(plugin).messages();
+        assertThat(published.namespace()).isEqualTo("referencefailureprobe");
+        assertThat(renderFor(published, Locale.US)).isEqualTo("Hello from the plugin");
+        verify(loader).writeReferences(any(), eq(messages));
+        assertThat(warnings).containsOnlyOnce("Could not refresh message references for external plugin 'ReferenceFailureProbe'");
+        assertThat(messages.resolve("reference/en.yml")).doesNotExist();
+
+        UltiToolsAPI.disconnect(plugin);
+        assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
+        assertThat(published.isDefined(published.key("greeting"), Locale.ENGLISH)).isFalse();
     }
 
     @Test
