@@ -14,15 +14,17 @@ import java.util.Objects;
  * both are allowed in full. An opt-in offhand swap instead uses the staging rules below.
  * {@link TransferDecision#allowAtMost(int)} limits the one transfer it answers. Listeners run after the whole
  * gesture. A policy must not call the container's mutators ({@code setReadOnly}, {@code load}, {@code commit},
- * {@code drain}); doing so is not supported.
+ * {@code drain}); doing so is not supported. {@link SlotContainer#drain()} is also unsupported in code invoked
+ * synchronously by the policy, such as the author's own {@code InventoryCloseEvent} listener.
  * A policy or refusal callback must not change the viewer's inventory or cursor during a gesture; the engine
  * can overwrite those changes when it writes back its own copies.
  *
  * <p>As of 7.5.0, a policy may request {@link UiSession#close()} or {@link SlotContainer#end()}. The framework
  * closes the session or runs the disposition only after the gesture has committed or rolled back. Do not wait
- * for either result inside a policy. Use the session API to request a close: Bukkit closes a view immediately
- * when called directly. If the view closes or changes during a policy call, the framework rolls back the
- * gesture without writing to the viewer's inventory or cursor, then runs container cleanup.
+ * for either result inside a policy. Use the session API to request a close; calling Bukkit's
+ * {@code Player.closeInventory()} inside a policy is not supported. If Bukkit still closes or changes the
+ * view during a policy call, the framework rolls back the gesture without writing to the viewer's inventory
+ * or cursor, then runs container cleanup.
  *
  * <p>As of 7.4.0, a storage container can opt in with {@link ContainerSpec.Builder#allowGestures}. A double-click
  * proposes a take-out for each matching bound stack it needs; an offhand swap uses the same take-out/put-in

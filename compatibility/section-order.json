@@ -2,7 +2,8 @@
   "7.6": [
     "Public bean registry",
     "Selection API (experimental)",
-    "Player-link completion delivery"
+    "Player-link completion delivery",
+    "Chest UI: storage container gestures"
   ],
   "7.5": [
     "Bean instantiation extensions",

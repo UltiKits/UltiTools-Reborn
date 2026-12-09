@@ -891,6 +891,16 @@ A shutdown that prevents the result from being saved can cause another call for 
 Module and connected external plugin handlers should deduplicate side effects by
 `LinkCompletion#completionId()` and keep the deduplication state across restarts for at least 24 hours.
 
+### Chest UI: storage container gestures
+
+- If an `onChange` listener drains the container before a deferred `end()` runs, the pending
+  `end()` completes with `EndOutcome.DRAINED` without attempting to return the drained items.
+- Gesture rollback relies on `InventoryView` object identity: a server fork that returns a new
+  view object on each `getOpenInventory()` call rolls back every container gesture.
+- Known limitation: writes to the viewer's cursor, player inventory slots, and offhand are not
+  atomic. Paper's setters do not throw during normal play. If one throws, the framework cannot
+  guarantee item conservation; items may be lost or duplicated.
+
 ## 7.5
 
 ### Bean instantiation extensions
