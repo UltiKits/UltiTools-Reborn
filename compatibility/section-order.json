@@ -3,6 +3,7 @@
     "Public bean registry",
     "Selection API (experimental)",
     "Player-link completion delivery",
+    "Chest UI: storage container gestures",
     "Framework diagnostics"
   ],
   "7.5": [

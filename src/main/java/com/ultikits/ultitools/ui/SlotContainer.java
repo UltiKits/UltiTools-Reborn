@@ -97,7 +97,9 @@ public interface SlotContainer {
     List<ItemStack> drain();
     /**
      * Runs the disposition once. As of 7.5.0, a call during a gesture defers disposition until the gesture
-     * commits or rolls back. The returned stage completes once the disposition has finished.
+     * commits or rolls back. As of 7.6.0, if a change listener drains the container before the deferred
+     * disposition runs, the pending stage completes with {@link EndOutcome#DRAINED} instead.
+     * Otherwise the returned stage completes once the disposition has finished.
      */
     CompletionStage<EndOutcome> end();
 }
