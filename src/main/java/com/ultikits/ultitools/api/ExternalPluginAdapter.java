@@ -9,6 +9,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
+import com.ultikits.ultitools.context.BeanRegistry;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.text.internal.TextEngine;
@@ -37,7 +38,6 @@ public class ExternalPluginAdapter {
     private final File dataFolder;
     @Getter
     private final String scanPackage;
-    @Getter
     @Setter
     private SimpleContainer context;
     @Getter
@@ -66,6 +66,27 @@ public class ExternalPluginAdapter {
         this.dataFolder = javaPlugin.getDataFolder();
         this.scanPackage = extractPackage(this.mainClass);
         this.connected = false;
+    }
+
+    /**
+     * Returns the registry owned by this adapter.
+     *
+     * @return the registry for the external plugin
+     * @since 7.6.0
+     */
+    BeanRegistry getBeanRegistry() {
+        return context;
+    }
+
+    /**
+     * Returns the container created for the wrapped plugin.
+     *
+     * @return the external plugin's container
+     * @deprecated Use {@link UltiToolsAPI#getBeanRegistry(JavaPlugin)} for manual bean registration and lookup.
+     */
+    @Deprecated(since = "7.6.0", forRemoval = true)
+    public SimpleContainer getContext() {
+        return context;
     }
 
     /**

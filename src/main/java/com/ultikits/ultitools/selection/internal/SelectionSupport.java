@@ -1,11 +1,15 @@
 package com.ultikits.ultitools.selection.internal;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 
 /** Shared validation and thread-affinity helpers for the selection API. */
@@ -15,10 +19,11 @@ public final class SelectionSupport {
     }
 
     /**
-     * Requires the calling thread to be the Paper server thread.
+     * Enforces the requirement that calls run on the thread that owns the queried worlds and
+     * entities; on Paper this is the server thread.
      *
-     * @throws IllegalStateException when the server is not running or the caller is not on the
-     *                               server thread
+     * @throws IllegalStateException when the server is not running or the caller does not own
+     *                               the queried worlds and entities
      */
     public static void requireServerThread() {
         if (Bukkit.getServer() == null) {
@@ -98,22 +103,40 @@ public final class SelectionSupport {
         }
 
         /**
-         * Returns whether the given world is the anchor world.
+         * Finds candidates in the same world and radius, ordered by distance and then UUID.
          *
-         * @param other world to compare
-         * @return {@code true} when both worlds have the same UID
+         * @param candidates objects to check
+         * @param radius validated non-negative, finite radius
+         * @param <T> candidate entity type
+         * @return matching entities in distance order
          */
-        public boolean sameWorld(@Nullable World other) {
+        public <T extends Entity> List<T> nearest(Iterable<? extends T> candidates, double radius) {
+            double limit = radius * radius;
+            List<DistanceMatch<T>> matches = new ArrayList<>();
+            for (T candidate : candidates) {
+                if (!sameWorld(candidate.getWorld())) {
+                    continue;
+                }
+                Location location = candidate.getLocation();
+                double distance = distanceSquared(location);
+                if (radius == 0.0 ? atAnchor(location) : distance <= limit) {
+                    matches.add(new DistanceMatch<>(candidate, distance));
+                }
+            }
+            matches.sort(Comparator.comparingDouble(DistanceMatch<T>::distanceSquared)
+                    .thenComparing(match -> match.entity().getUniqueId()));
+            return matches.stream().map(DistanceMatch::entity).toList();
+        }
+
+        private boolean sameWorld(@Nullable World other) {
             return other != null && worldId.equals(other.getUID());
         }
 
-        /**
-         * Returns the squared three-dimensional distance from this anchor to a location.
-         *
-         * @param location candidate location
-         * @return squared distance
-         */
-        public double distanceSquared(Location location) {
+        private boolean atAnchor(Location location) {
+            return location.getX() == x && location.getY() == y && location.getZ() == z;
+        }
+
+        private double distanceSquared(Location location) {
             double dx = location.getX() - x;
             double dy = location.getY() - y;
             double dz = location.getZ() - z;
@@ -128,6 +151,9 @@ public final class SelectionSupport {
          */
         public Location toLocation(World world) {
             return new Location(world, x, y, z);
+        }
+
+        private record DistanceMatch<T extends Entity>(T entity, double distanceSquared) {
         }
     }
 

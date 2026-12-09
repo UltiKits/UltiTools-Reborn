@@ -19,9 +19,10 @@ import com.ultikits.ultitools.selection.internal.SelectionSupport;
 /**
  * Entry points for selecting players.
  *
- * <p>All factory methods return live selections and may be called from any thread. Terminal
- * operations require the Paper server thread; use {@link Selection#snapshot()} there when the
- * result is needed later from another thread.
+ * <p>Selection factories return live selections and may be called from any thread. Terminal
+ * operations must be called on the thread that owns the queried worlds and entities; on Paper
+ * this is the server thread. Use {@link Selection#snapshot()} there when the result is needed
+ * later from another thread.
  *
  * <p>Queries never include offline players. Player names are sorted case-insensitively, with the
  * UUID as a tie-breaker, so that {@link Selection#limit(int)} is deterministic.
@@ -39,18 +40,7 @@ public final class Players {
     }
 
     /**
-     * Selects every player currently online.
-     *
-     * <p>This is a synonym of {@link #online()} and is live.
-     *
-     * @return a live selection of online players
-     */
-    public static LiveSelection<Player> all() {
-        return online();
-    }
-
-    /**
-     * Selects every player currently online, ordered by name.
+     * Selects the players returned by {@link Bukkit#getOnlinePlayers()}, ordered by name.
      *
      * @return a live selection of online players
      */
@@ -113,28 +103,10 @@ public final class Players {
     }
 
     private static List<Player> queryNear(SelectionSupport.SpatialAnchor anchor, double radius) {
-        double limit = radius * radius;
-        List<Player> result = new ArrayList<>();
         if (anchor.resolveWorld() == null) {
-            return result;
+            return List.of();
         }
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!anchor.sameWorld(player.getWorld())) {
-                continue;
-            }
-            if (anchor.distanceSquared(player.getLocation()) <= limit) {
-                result.add(player);
-            }
-        }
-        result.sort((left, right) -> {
-            int byDistance = Double.compare(
-                    anchor.distanceSquared(left.getLocation()),
-                    anchor.distanceSquared(right.getLocation()));
-            return byDistance != 0
-                    ? byDistance
-                    : left.getUniqueId().compareTo(right.getUniqueId());
-        });
-        return result;
+        return anchor.nearest(Bukkit.getOnlinePlayers(), radius);
     }
 
     private static List<Player> queryPermission(String permission) {

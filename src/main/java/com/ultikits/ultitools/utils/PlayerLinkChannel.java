@@ -41,22 +41,35 @@ import java.util.regex.Pattern;
 /**
  * Carries the player-link protocol behind {@link CloudPlayerLinks}: it frames
  * {@code player.link.create}, correlates the answer by envelope id, delivers completions and
- * expiries to the single owner, and records each completion result in the shared ledger
- * before answering the gateway.
+ * expiries to the single owner, and records completion results in the shared ledger.
  *
  * <p>Pending creates are keyed by the envelope id the channel reports for the frame it just sent.
  * A completion whose create is still pending without an answer waits for that answer so the module
  * sees the link before the completion; a completion that arrives after a restart, with no create
  * pending in this run, is delivered straight away.</p>
  *
- * <p>Order of a completion result: the result is recorded and persisted in the ledger under the
- * completion's envelope id before the {@code player.link.completed.result} frame is handed to the
- * socket. A redelivery of that id finds the recorded result and re-sends it without calling the
- * handler again. A handler that does not answer in time sends nothing, so the gateway redelivers.</p>
+ * <p>The gateway uses at-least-once delivery to the framework, not to handlers, within 24 hours of
+ * completion ({@code deliver_until}). A completion not delivered within that window is discarded.
+ * The framework attempts to record and persist the result under the completion's envelope id
+ * before replying. Redelivery replays a retained receipt without calling the handler; replay after
+ * restart requires that the receipt reached disk.</p>
+ *
+ * <p>Without a retained receipt, only a handler registered at delivery can be called. If none is
+ * registered, the framework records and replies with a no-handler result. Once the gateway gets
+ * that result, it stops redelivering, and a handler registered later does not get the completion.
+ * If a handler does not answer in time, the framework sends no result and the gateway can retry
+ * within the delivery window.</p>
+ *
+ * <p>During shutdown, the deadline timer can reject scheduling after the handler has done its work,
+ * the worker can reject the result, or the receipt write can fail or not finish. In these cases the
+ * handler can be called again after restart. Module handlers and external plugin handlers connected
+ * via {@code UltiToolsAPI.connect} should deduplicate by
+ * {@link CloudPlayerLinks.LinkCompletion#completionId()} so repeated calls add no side effects.
+ * Keep the deduplication state across restarts for at least 24 hours.</p>
  *
  * <p>A new result prefers the live connection when it is sent, even if there is no handler:
  * the socket can be replaced while a completion is queued or while a handler is working. If no
- * connection is open, nothing is sent and the persisted receipt answers the next redelivery.</p>
+ * connection is open, nothing is sent and any retained receipt can answer a redelivery.</p>
  */
 final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
     private static final Logger LOGGER = Logger.getLogger(PlayerLinkChannel.class.getName());
@@ -358,11 +371,10 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
     }
 
     /**
-     * Delivers one completion to the module's handler, or answers it when no handler is set. Runs with its own
-     * shutdown permit (22-23 second verification), whichever thread delivers it -- the connection thread, the timer
-     * of a create's deadline, or the connection thread of a later {@code player.link.created} for a held completion --
-     * and returns it only when the handler's work and the receipt have ended; refused, the completion is left for the
-     * gateway to deliver again after the next welcome, exactly as {@link ShutdownGate} leaves it.
+     * Delivers a completion to the registered handler, or answers it when no handler is set. A refused shutdown
+     * permit leaves the completion for redelivery. An admitted delivery releases its permit after answering,
+     * failure or timeout. Shutdown waits only a bounded time for permits, so a permit does not guarantee that
+     * the receipt reaches disk before the server stops.
      */
     private void deliver(final CloudPlayerLinks.LinkCompletion completion, final CloudChannel connection) {
         final String id = completion.completionId();
@@ -421,7 +433,12 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         }
     }
 
-    /** @return whether the permit now belongs to the handler's future (returned by {@code exit} when it settles) */
+    /**
+     * Calls the handler and arranges for its result to be recorded on the worker. A refused deadline or result
+     * submission can leave no receipt even after the handler has completed.
+     *
+     * @return whether the permit now belongs to the handler's future (returned by {@code exit} when it settles)
+     */
     private boolean callHandler(CloudPlayerLinks.LinkEventHandler target, CloudPlayerLinks.LinkCompletion completion,
                                 final CloudChannel connection, final String id, final Runnable exit) {
         CompletableFuture<CloudPlayerLinks.GameAccountResult> answer;
@@ -551,6 +568,7 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
                 CloudPlayerLinks.Failure.INTERNAL_ERROR, message), false);
     }
 
+    /** Attempts to save the receipt before sending the result. A write failure does not prevent a reply. */
     private void answer(CloudChannel connection, String id, JsonObject result) {
         try {
             synchronized (ledger) {
