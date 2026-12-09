@@ -21,6 +21,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * Tracer of plan 17-74 (UltiKits/UltiTools-Reborn#623): an operator's map-entry write made conditional on the entry's
@@ -44,6 +46,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * a rule the operator deleted; a failed condition writes nothing (bytes and modification time stay).
  */
 @DisplayName("saveOperatorMapEntry(EntryPresence, ...): an operator's map-entry write only under its stated condition")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class OperatorMapEntryPreconditionTracerTest {
 
     /**

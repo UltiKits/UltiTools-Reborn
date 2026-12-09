@@ -75,6 +75,7 @@ import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.testutil.BindingTimingConfig;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * #531 load-time and reload-time handling of config bindings on {@code @Scheduled} and
@@ -92,6 +93,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // publishes/clears the UltiTools singleton and reaches private assembly
 @ExtendWith(CommandTestExtension.class)
 @ExtendWith(FrameworkMessagesExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigBindingValidationTest {
 
     private ConfigManager configManager;

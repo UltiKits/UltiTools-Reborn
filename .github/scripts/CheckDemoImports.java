@@ -45,16 +45,16 @@ public class CheckDemoImports {
             throw new IllegalArgumentException("Usage: java .github/scripts/CheckDemoImports.java [--self-test]");
         }
         var api = types(parsePaths(Path.of("src/main/java"), Path.of("testkit/src/main/java")));
-        var demo = parsePaths(Path.of("examples/demo-module/src"));
+        var demo = parsePaths(Path.of("examples/demo-module/src"), Path.of("examples/external-plugin/src"));
         var violations = violations(api, demo);
         for (String violation : violations) {
             System.err.println(violation);
         }
         if (!violations.isEmpty()) {
-            throw new IllegalStateException("Demo sources must name only public UltiTools types.");
+            throw new IllegalStateException("Example sources must name only public UltiTools types.");
         }
         System.out.println("Explicit UltiTools type references checked in " + demo.size()
-                + " demo files; inferred types are not checked.");
+                + " example files; inferred types are not checked.");
     }
 
     private static List<CompilationUnitTree> parsePaths(Path... roots) throws IOException {

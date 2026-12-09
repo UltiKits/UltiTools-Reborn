@@ -844,6 +844,23 @@ class ReleaseCompatibilityTests(HandoffTestCase):
 
 class ReleaseCompatibilityDocumentTests(unittest.TestCase):
 
+    def test_only_standalone_markers_and_unfinished_bullet_entries_are_placeholders(self):
+        helper = runpy.run_path(str(HELPER))
+        with tempfile.TemporaryDirectory() as directory:
+            checkout = Path(directory)
+            (checkout / "compatibility").mkdir()
+            (checkout / "compatibility/section-order.json").write_text('{"7.5": ["API"]}')
+            (checkout / "COMPATIBILITY.md").write_text(
+                "## 7.5\n### API\nThere are no entries yet for optional integrations.\n"
+                "- **First.** TODO\n_No entries yet._\n- **Second.** TODO markers remain valid prose.\n"
+            )
+            problems = helper["Problems"]()
+            helper["check_release_compatibility"](checkout, "7.5.0", problems)
+        self.assertEqual(problems.items, [
+            ("compatibility_placeholder", "COMPATIBILITY.md:4: placeholder in the 7.5 section"),
+            ("compatibility_placeholder", "COMPATIBILITY.md:5: placeholder in the 7.5 section"),
+        ])
+
     def test_document_matches_recorded_7_4_order(self):
         helper = runpy.run_path(str(HELPER))
         problems = helper["Problems"]()

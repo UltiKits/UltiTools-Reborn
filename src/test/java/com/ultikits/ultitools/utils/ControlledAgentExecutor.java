@@ -14,6 +14,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Real single agent thread and socket callbacks; only delayed work needs the test clock to advance.
@@ -34,6 +35,7 @@ final class ControlledAgentExecutor extends ScheduledThreadPoolExecutor {
     private final AtomicLong clock;
     private final List<TimedTask> delayed = new ArrayList<>();
     private final List<Long> awaitTerminationTimeouts = new CopyOnWriteArrayList<>();
+    private final AtomicReference<UnsupportedOperationException> periodicRejection = new AtomicReference<>();
     /** Uncanceled delayed tasks queued when the executor was first shut down, or -1 before that. */
     private int pendingAtShutdown = -1;
 
@@ -65,12 +67,25 @@ final class ControlledAgentExecutor extends ScheduledThreadPoolExecutor {
 
     @Override
     public ScheduledFuture<?> scheduleAtFixedRate(Runnable task, long initialDelay, long period, TimeUnit unit) {
-        throw new UnsupportedOperationException("Fixed-rate tasks are not supported by the virtual clock");
+        throw rejectPeriodic("Fixed-rate");
     }
 
     @Override
     public ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long initialDelay, long delay, TimeUnit unit) {
-        throw new UnsupportedOperationException("Fixed-delay tasks are not supported by the virtual clock");
+        throw rejectPeriodic("Fixed-delay");
+    }
+
+    private UnsupportedOperationException rejectPeriodic(String kind) {
+        var rejection = new UnsupportedOperationException(kind + " tasks are not supported by the virtual clock");
+        periodicRejection.compareAndSet(null, rejection);
+        return rejection;
+    }
+
+    void assertNoPeriodicRejections() {
+        var rejection = periodicRejection.get();
+        if (rejection != null) {
+            throw new AssertionError("The virtual-clock fixture rejected a periodic task", rejection);
+        }
     }
 
     /** Runs a snapshot of due timers on the same agent thread, then drains immediate callbacks. */
@@ -100,6 +115,7 @@ final class ControlledAgentExecutor extends ScheduledThreadPoolExecutor {
         if (!isShutdown()) {
             submit(() -> { }).get(TASK_WAIT_SECONDS, TimeUnit.SECONDS);
         }
+        assertNoPeriodicRejections();
     }
 
     /**

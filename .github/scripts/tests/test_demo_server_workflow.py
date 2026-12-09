@@ -130,8 +130,9 @@ class DemoServerWorkflowTests(unittest.TestCase):
                     self.assertIn('find "$RUNNER_TEMP/m2" -type f -name \'*.lastUpdated\' -delete', runs[clear])
                     self.assertEqual(runs[remove], 'rm -rf -- "$RUNNER_TEMP/m2/com/ultikits"')
                     external = runs['Verify the external plugin as a standalone Maven project']
-                    for token in ('-Dmaven.repo.local="$RUNNER_TEMP/m2"',
-                                  '-f examples/external-plugin/pom.xml verify', '-Dultitools.test.failOnSkip=true'):
+                    for token in ('-Dmaven.repo.local="$RUNNER_TEMP/m2"', 'ET.parse("pom.xml")',
+                                  '-f examples/external-plugin/pom.xml verify',
+                                  '-Dultitools.version="$version"', '-Dultitools.test.failOnSkip=true'):
                         self.assertIn(token, external)
                 for run in runs.values():
                     self.assertNotRegex(run.lower(), r'failsafe-reports|latest\.log')

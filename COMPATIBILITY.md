@@ -1063,7 +1063,7 @@ and expiries are dropped with a warning and no reply.
 
 - Each container calls `@PreDestroy` in reverse singleton creation order, once per managed instance even when it has aliases.
 - Framework shutdown logs a failed teardown step and continues with the remaining steps in their existing order.
-- As of v7.5.0, if a `VirtualMachineError` escapes a framework teardown step, UltiTools rethrows the first such error to Paper after attempting the remaining steps in order. Paper logs it at `SEVERE` and continues its own cleanup. Other teardown failures still only log.
+- As of v7.5.0, if a `VirtualMachineError` (including `InternalError`, `OutOfMemoryError`, `StackOverflowError`, and `UnknownError`) escapes a framework teardown step, UltiTools rethrows the first such error to Paper after attempting the remaining steps in order. Paper logs it at `SEVERE` and continues its own cleanup. Other teardown failures still only log. During this shutdown, failures inside a module's `onUnregister()` or an external plugin's framework-managed `@PreDestroy` callback are still caught and logged by the framework, not forwarded to Paper.
 - Command scheduler submission failures, including an `Error`, release the sender's usage lock before propagating.
 - Instant and delayed teleports record the player's previous position and give success feedback only when Paper reports success. A refused teleport shows a generic failure title and leaves the last successful teleport record unchanged. `TeleportService` signatures are unchanged.
 
