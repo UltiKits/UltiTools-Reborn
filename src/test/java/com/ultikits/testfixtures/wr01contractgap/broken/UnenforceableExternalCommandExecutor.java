@@ -18,12 +18,12 @@ import com.ultikits.ultitools.annotations.command.CmdTarget;
  * {@code CooldownValidator} entirely. Deliberately given a public no-arg constructor so it can
  * be discovered by real classpath component scanning (the shape the External Plugin API's
  * {@code PluginManager.registerExternal(...)} path uses), unlike
- * {@code PluginManagerCommandContractTest}'s hand-constructed fixtures which are driven directly
+ * {@code CommandContractValidatorTest}'s hand-constructed fixtures which are driven directly
  * without going through a container.
  * <p>
  * When registered through the framework's INTERNAL module-loading path
  * ({@code PluginManager.register(...)}), this class is refused at load by
- * {@code PluginManager.validateCommandExecutorContract} (SILENT-11 / D-01, D-04). WR-01's defect
+ * {@code CommandContractValidator.validateCommandExecutorContract} (SILENT-11 / D-01, D-04). WR-01's defect
  * is that {@code PluginManager.registerExternal(...)} -- the External Plugin API's own
  * registration path -- never reached that same check, so an external Bukkit plugin could load
  * this exact class successfully, with {@code @CmdCD} silently never enforced.
