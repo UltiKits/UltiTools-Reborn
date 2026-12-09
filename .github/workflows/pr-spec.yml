@@ -1,0 +1,15 @@
+name: PR spec
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+concurrency:
+  group: pr-spec-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  pr-spec:
+    name: PR spec
+    uses: UltiKits/ci-workflows/.github/workflows/pr-spec.yml@main
