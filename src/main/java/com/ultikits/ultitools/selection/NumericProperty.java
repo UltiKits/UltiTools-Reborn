@@ -8,7 +8,8 @@ import org.jetbrains.annotations.ApiStatus;
  * A live, mutable view of one numeric property of a handle target.
  *
  * <p>Accessor objects are cheap views; they do not capture the value. Every method resolves the
- * owning handle's target again and therefore requires the Paper server thread.
+ * owning handle's target again and must be called on the thread that owns the queried worlds and
+ * entities; on Paper this is the server thread.
  *
  * @since 7.6.0
  */

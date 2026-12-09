@@ -19,8 +19,9 @@ import org.jetbrains.annotations.ApiStatus;
  * }
  * }</pre>
  *
- * <p>All methods except {@link #uuid()} and obtaining an accessor object require the Paper
- * server thread. Accessors resolve the current online player on every read or write.
+ * <p>Except for {@link #uuid()} and obtaining accessor objects, operations must be called on
+ * the thread that owns the queried worlds and entities; on Paper this is the server thread.
+ * Accessors resolve the current online player on every read or write.
  *
  * @since 7.6.0
  */
@@ -66,8 +67,8 @@ public interface PlayerHandle extends Handle<Player> {
      * @param destination target location; its world must not be {@code null}
      * @return the result reported by Bukkit's {@link Player#teleport(Location)}
      * @throws NullPointerException     if {@code destination} or its world is {@code null}
-     * @throws IllegalStateException    if the call is not on the server thread, or the server is
-     *                                  not running
+     * @throws IllegalStateException    if the caller does not own the queried worlds and entities,
+     *                                  or the server is not running
      * @throws java.util.NoSuchElementException if the player is not online
      */
     boolean teleport(Location destination);
