@@ -12,9 +12,10 @@ import java.util.List;
  * resolved by the shared module loader, which searches module JARs in filename order.
  * Factory methods and entry points constructed outside the bean container do not use this extension.
  * An exception thrown by either callback fails creation of the corresponding bean.
- * As of v7.6.0, both callbacks run on the thread creating the bean, without holding a
- * container lock. Different beans can be created concurrently; extensions that share
- * mutable state must synchronize their own access to it.
+ * Both callbacks run on the thread creating the bean. As of v7.6.0, singleton creation and its
+ * callbacks are serialized within each container, outside its bookkeeping lock. Prototype
+ * creation can still run concurrently, as can creation in different containers. Extensions
+ * that share mutable state across callbacks must synchronize their own access to it.
  *
  * @since 7.5.0
  */

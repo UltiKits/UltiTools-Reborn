@@ -903,14 +903,21 @@ Module and connected external plugin handlers should deduplicate side effects by
 
 ### Bean creation and lifecycle ownership
 
-- Module and connected external plugin registries run singleton initialization on the caller's
-  thread without holding the container lock. Independent lookups can proceed; concurrent
-  registrations of the same instance still assemble it once, and the new binding is invisible
-  until assembly finishes. If close wins the race with publication, registration fails.
+- Module and connected external plugin registries serialize first-time singleton creation per
+  container, including callbacks on the caller's thread. Looking up an already published bean
+  does not wait for creation. Concurrent registrations of the same instance still assemble it
+  once, and the new binding is invisible until assembly finishes. Closing does not wait for
+  creation; if close wins the race with publication, creation fails.
+- Concurrent first lookups of mutually field-injected singletons still resolve to the same
+  instances when the cycle could be resolved in 7.5. Constructor and supplier cycles without
+  an early reference still fail with `CIRCULAR_DEPENDENCY`.
+- Known limitation: Do not synchronously wait in a creation callback for another thread that
+  needs to create an unpublished singleton in the same container. The threads can wait for each
+  other, even when they need different beans. Looking up an already published bean is unaffected.
 - Extension callbacks run on the bean creation thread, which need not be the Paper main thread.
-  Separate beans can invoke the same extension concurrently. Return a fresh object for each
-  prototype or `null` to use normal construction. A repeated prototype instance is now refused
-  before another injection or initialization pass.
+  Prototype creation or creation in different containers can invoke extension callbacks
+  concurrently. Return a fresh object for each prototype or `null` to use normal construction.
+  A repeated prototype instance is now refused before another injection or initialization pass.
 - A child container's internal named singleton supplier returning an ancestor-owned object
   binds an alias to the ancestor's published instance. Only the ancestor destroys it.
 

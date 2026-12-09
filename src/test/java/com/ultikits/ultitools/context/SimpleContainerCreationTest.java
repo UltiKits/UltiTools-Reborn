@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.context;
 
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.exceptions.ContainerException;
@@ -16,6 +17,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -129,15 +134,19 @@ class SimpleContainerCreationTest {
 
     @ParameterizedTest
     @EnumSource(CallbackPath.class)
-    void callbackCanWaitForIndependentLookup(CallbackPath path) throws Exception {
+    void callbackCanWaitForPublishedBeanLookup(CallbackPath path) throws Exception {
         var container = new SimpleContainer();
-        container.registerBeanDefinition("mainThreadBean", new BeanDefinition(MainThreadBean.class));
+        var published = new MainThreadBean();
+        container.registerSingleton("mainThreadBean", published);
         var entered = new CountDownLatch(1);
         var lookupFinished = new CountDownLatch(1);
         var bean = new CallbackBean(waitForLookup(entered, lookupFinished));
         var background = new FutureTask<>(() -> path.create(container, bean));
         var mainThread = new FutureTask<>(() -> {
-            var resolved = container.getBean("mainThreadBean");
+            assertSame(published, container.getBean("mainThreadBean"));
+            assertSame(published, container.getBean(MainThreadBean.class));
+            container.registerSingleton("alias", published);
+            var resolved = container.getBean("alias");
             lookupFinished.countDown();
             return resolved;
         });
@@ -146,7 +155,7 @@ class SimpleContainerCreationTest {
         try {
             assertTrue(entered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             Thread.ofVirtual().start(mainThread);
-            assertInstanceOf(MainThreadBean.class, mainThread.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertSame(published, mainThread.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             assertInstanceOf(CallbackBean.class, background.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
         } finally {
             lookupFinished.countDown();
@@ -183,32 +192,117 @@ class SimpleContainerCreationTest {
         assertEquals(1, bean.inits.get());
     }
 
-    @Test
-    void crossThreadCreationCycleFailsAndReleasesBothNames() {
+    @ParameterizedTest
+    @EnumSource(FieldCyclePath.class)
+    void concurrentFieldCycleLookupsShareInitializedSingletons(FieldCyclePath path) throws Exception {
         var container = new SimpleContainer();
-        var bothCreating = new CountDownLatch(2);
-        Runnable awaitBoth = waitForLookup(bothCreating, bothCreating);
-        container.registerSupplier("left", () -> {
-            awaitBoth.run();
-            return container.getBean("right");
-        });
-        container.registerSupplier("right", () -> {
-            awaitBoth.run();
-            return container.getBean("left");
-        });
-        var left = new FutureTask<>(() -> container.getBean("left"));
-        var right = new FutureTask<>(() -> container.getBean("right"));
-        Thread.ofVirtual().start(left);
-        Thread.ofVirtual().start(right);
-
-        for (var lookup : List.of(left, right)) {
-            var failure = assertThrows(ExecutionException.class, () -> lookup.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            var circular = assertInstanceOf(ContainerException.class, failure.getCause());
-            assertEquals(ErrorCode.CIRCULAR_DEPENDENCY, circular.getErrorCode());
+        var leftWitness = new CycleWitness();
+        var rightWitness = new CycleWitness();
+        var nestedWitness = new CycleWitness();
+        boolean nested = path == FieldCyclePath.NESTED_EARLY_REFERENCE;
+        registerCycleBean(container, "leftCycle", LeftCycleBean.class, leftWitness, true);
+        registerCycleBean(container, "rightCycle", nested ? NestedRightCycleBean.class : RightCycleBean.class,
+                rightWitness, false);
+        if (nested) {
+            nestedWitness.proceed.countDown();
+            registerCycleBean(container, "earlyReference", EarlyReferenceBean.class, nestedWitness, true);
         }
+
+        var leftLookup = new FutureTask<>(() -> container.getBean("leftCycle", LeftCycleBean.class));
+        var rightLookup = new FutureTask<>(() -> {
+            if (path == FieldCyclePath.PRE_INSTANTIATION) {
+                container.preInstantiateSingletons();
+            }
+            return container.getBean(RightCycleBean.class);
+        });
+        Thread leftThread = Thread.ofVirtual().unstarted(leftLookup);
+        Thread rightThread = Thread.ofVirtual().unstarted(rightLookup);
+        var severeCount = new AtomicInteger();
+        Logger logger = Logger.getLogger(SimpleContainer.class.getName());
+        Handler capture = captureCreationErrors(leftThread, rightThread, severeCount);
+        logger.addHandler(capture);
+        try {
+            leftThread.start();
+            assertTrue(leftWitness.constructed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            rightThread.start();
+            awaitSuspendedLookup(rightThread);
+            rightWitness.proceed.countDown();
+            leftWitness.proceed.countDown();
+
+            var left = assertInstanceOf(LeftCycleBean.class, leftLookup.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            var right = assertInstanceOf(RightCycleBean.class, rightLookup.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertSame(left, right.left);
+            assertSame(right, left.right);
+            assertSame(left, container.getBean(LeftCycleBean.class));
+            assertSame(right, container.getBean("rightCycle"));
+            assertTrue(left.initialized);
+            assertTrue(right.initialized);
+            leftWitness.assertInitializedOnce();
+            rightWitness.assertInitializedOnce();
+            if (nested) {
+                var earlyReference = container.getBean(EarlyReferenceBean.class);
+                assertSame(assertInstanceOf(NestedRightCycleBean.class, right).earlyReference, earlyReference);
+                assertSame(right, earlyReference.right);
+                assertTrue(earlyReference.initialized);
+                nestedWitness.assertInitializedOnce();
+            }
+            assertEquals(0, severeCount.get());
+        } finally {
+            leftWitness.proceed.countDown();
+            rightWitness.proceed.countDown();
+            container.close();
+            logger.removeHandler(capture);
+        }
+        assertEquals(1, leftWitness.destroys.get());
+        assertEquals(1, rightWitness.destroys.get());
+        assertEquals(nested ? 1 : 0, nestedWitness.destroys.get());
+    }
+
+    @Test
+    void nestedEarlyReferenceIsInitializedBeforeInjectingItIntoLaterConstructor() {
+        var container = new SimpleContainer();
+        var witness = new CycleWitness();
+        witness.proceed.countDown();
+        registerCycleBean(container, "leftCycle", LeftCycleBean.class, witness, true);
+        registerCycleBean(container, "rightCycle", ConstructorConsumerRight.class, witness, true);
+        registerCycleBean(container, "earlyReference", EarlyReferenceBean.class, witness, true);
+        container.registerBean(ConstructorConsumer.class);
+
+        var right = container.getBean("rightCycle", ConstructorConsumerRight.class);
+        assertSame(right, right.earlyReference.right);
+        assertSame(right.earlyReference, right.consumer.earlyReference);
+        assertTrue(right.consumer.initializedAtConstruction);
+    }
+
+    @Test
+    void namedSupplierCycleFailsAndReleasesBothNames() {
+        var container = new SimpleContainer();
+        container.registerSupplier("left", () -> container.getBean("right"));
+        container.registerSupplier("right", () -> container.getBean("left"));
+        assertCircularDependency(() -> container.getBean("left"));
+        assertCircularDependency(() -> container.getBean("right"));
         Object recovered = new Object();
         container.registerSingleton("left", recovered);
         assertSame(recovered, container.getBean("right"));
+    }
+
+    @Test
+    void constructorCycleWithoutAnEarlyReferenceStillFails() {
+        var container = new SimpleContainer();
+        container.registerBean(ConstructorLeft.class);
+        container.registerBean(ConstructorRight.class);
+        assertCircularDependency(() -> container.getBean(ConstructorLeft.class));
+        assertCircularDependency(() -> container.getBean(ConstructorRight.class));
+    }
+
+    @Test
+    void typeAndNamedSupplierCycleWithoutAnEarlyReferenceStillFails() {
+        var container = new SimpleContainer();
+        container.registerTypeSupplier(MainThreadBean.class,
+                () -> container.getBean("byName", MainThreadBean.class));
+        container.registerSupplier("byName", () -> container.getBean(MainThreadBean.class));
+        assertCircularDependency(() -> container.getBean(MainThreadBean.class));
+        assertCircularDependency(() -> container.getBean("byName"));
     }
 
     @Test
@@ -234,7 +328,7 @@ class SimpleContainerCreationTest {
         Thread.ofVirtual().start(creator);
         try {
             assertTrue(entered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            awaitPendingCreation(Thread.ofVirtual().start(waitingLookup));
+            awaitSuspendedLookup(Thread.ofVirtual().start(waitingLookup));
         } finally {
             release.countDown();
         }
@@ -246,8 +340,9 @@ class SimpleContainerCreationTest {
         assertEquals(2, attempts.get());
     }
 
-    @Test
-    void waitingLookupReportsCloseWhileCreatorIsBlocked() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void waitingLookupReportsCloseWhileCreatorIsBlocked(boolean sameName) throws Exception {
         var container = new SimpleContainer();
         String beanName = "shared";
         var entered = new CountDownLatch(1);
@@ -257,14 +352,18 @@ class SimpleContainerCreationTest {
             pauseCreator.run();
             return new Object();
         });
+        String waitingName = sameName ? beanName : "other";
+        if (!sameName) {
+            container.registerSupplier(waitingName, Object::new);
+        }
         var creator = new FutureTask<>(() -> container.getBean(beanName));
-        var waitingLookup = new FutureTask<>(() -> container.getBean(beanName));
+        var waitingLookup = new FutureTask<>(() -> container.getBean(waitingName));
         var close = new FutureTask<>(container::close, null);
 
         Thread.ofVirtual().start(creator);
         try {
             assertTrue(entered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            awaitPendingCreation(Thread.ofVirtual().start(waitingLookup));
+            awaitSuspendedLookup(Thread.ofVirtual().start(waitingLookup));
             Thread.ofVirtual().start(close);
             close.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
@@ -292,7 +391,7 @@ class SimpleContainerCreationTest {
         });
         var lookup = new FutureTask<>(() -> container.getBean(MainThreadBean.class));
         var chosen = new MainThreadBean();
-        var registration = new FutureTask<>(() -> container.registerSingleton("chosen", chosen), null);
+        var registration = new FutureTask<>(() -> container.registerType(MainThreadBean.class, chosen), null);
 
         Thread.ofVirtual().start(lookup);
         try {
@@ -333,6 +432,41 @@ class SimpleContainerCreationTest {
         assertEquals(1, bean.destroys.get());
     }
 
+    private static void registerCycleBean(SimpleContainer container, String name, Class<?> type,
+            CycleWitness witness, boolean lazy) {
+        var definition = new BeanDefinition(type);
+        definition.setConstructorArgValues(new Object[] { witness });
+        definition.setLazyInit(lazy);
+        container.registerBeanDefinition(name, definition);
+    }
+
+    private static Handler captureCreationErrors(Thread left, Thread right, AtomicInteger severeCount) {
+        return new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                long origin = record.getLongThreadID();
+                if (record.getLevel().intValue() >= Level.SEVERE.intValue()
+                        && (origin == left.threadId() || origin == right.threadId())) {
+                    severeCount.incrementAndGet();
+                }
+            }
+
+            @Override
+            public void flush() { }
+
+            @Override
+            public void close() { }
+        };
+    }
+
+    private static void assertCircularDependency(Supplier<Object> lookup) {
+        var request = new FutureTask<>(lookup::get);
+        Thread.ofVirtual().start(request);
+        var failure = assertThrows(ExecutionException.class, () -> request.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        var circular = assertInstanceOf(ContainerException.class, failure.getCause());
+        assertEquals(ErrorCode.CIRCULAR_DEPENDENCY, circular.getErrorCode());
+    }
+
     private static void registerPrototype(SimpleContainer container, Supplier<CallbackBean> supplier) {
         var definition = new BeanDefinition(CallbackBean.class);
         definition.setScope(SimpleContainer.BeanScope.PROTOTYPE);
@@ -345,13 +479,14 @@ class SimpleContainerCreationTest {
         }));
     }
 
-    private static void awaitPendingCreation(Thread waiter) throws InterruptedException {
+    private static void awaitSuspendedLookup(Thread waiter) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
         while (waiter.isAlive() && System.nanoTime() < deadline) {
-            if (waiter.getState() == Thread.State.WAITING
+            Thread.State state = waiter.getState();
+            if ((state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING)
                     && Arrays.stream(waiter.getStackTrace()).anyMatch(frame ->
                             SimpleContainer.class.getName().equals(frame.getClassName())
-                                    && "awaitCreation".equals(frame.getMethodName()))) {
+                                    && "getBean".equals(frame.getMethodName()))) {
                 return;
             }
             Thread.sleep(10);
@@ -372,7 +507,7 @@ class SimpleContainerCreationTest {
     }
 
     private enum CallbackPath {
-        EXPLICIT_SINGLETON, LAZY_DEFINITION, TYPE_SUPPLIER;
+        EXPLICIT_SINGLETON, LAZY_DEFINITION, NAMED_SUPPLIER, TYPE_SUPPLIER;
 
         Object create(SimpleContainer container, CallbackBean bean) {
             return switch (this) {
@@ -387,6 +522,13 @@ class SimpleContainerCreationTest {
                     container.registerBeanDefinition("async", definition);
                     yield container.getBean("async");
                 }
+                case NAMED_SUPPLIER -> {
+                    container.registerSupplier("async", () -> {
+                        bean.callback.run();
+                        return bean;
+                    });
+                    yield container.getBean("async");
+                }
                 case TYPE_SUPPLIER -> {
                     container.registerTypeSupplier(CallbackBean.class, () -> {
                         bean.callback.run();
@@ -399,6 +541,112 @@ class SimpleContainerCreationTest {
     }
 
     static final class MainThreadBean { }
+
+    private enum FieldCyclePath {
+        LOOKUP, PRE_INSTANTIATION, NESTED_EARLY_REFERENCE
+    }
+
+    static final class CycleWitness {
+        final CountDownLatch constructed = new CountDownLatch(1);
+        final CountDownLatch proceed = new CountDownLatch(1);
+        final AtomicInteger constructions = new AtomicInteger();
+        final AtomicInteger inits = new AtomicInteger();
+        final AtomicInteger destroys = new AtomicInteger();
+
+        void assertInitializedOnce() {
+            assertEquals(1, constructions.get());
+            assertEquals(1, inits.get());
+            assertEquals(0, destroys.get());
+        }
+    }
+
+    abstract static class CycleBean {
+        private final CycleWitness witness;
+        boolean initialized;
+
+        CycleBean(CycleWitness witness) {
+            this.witness = witness;
+            witness.constructions.incrementAndGet();
+            waitForLookup(witness.constructed, witness.proceed).run();
+        }
+
+        @PostConstruct
+        void init() {
+            witness.inits.incrementAndGet();
+            initialized = true;
+        }
+
+        @PreDestroy
+        void destroy() {
+            witness.destroys.incrementAndGet();
+        }
+    }
+
+    static final class LeftCycleBean extends CycleBean {
+        @Autowired RightCycleBean right;
+
+        LeftCycleBean(CycleWitness witness) {
+            super(witness);
+        }
+    }
+
+    static class RightCycleBean extends CycleBean {
+        @Autowired LeftCycleBean left;
+
+        RightCycleBean(CycleWitness witness) {
+            super(witness);
+        }
+    }
+
+    static final class NestedRightCycleBean extends RightCycleBean {
+        @Autowired EarlyReferenceBean earlyReference;
+
+        NestedRightCycleBean(CycleWitness witness) {
+            super(witness);
+        }
+    }
+
+    static final class EarlyReferenceBean extends CycleBean {
+        @Autowired RightCycleBean right;
+
+        EarlyReferenceBean(CycleWitness witness) {
+            super(witness);
+        }
+    }
+
+    static class ConstructorConsumerRightBase extends RightCycleBean {
+        @Autowired ConstructorConsumer consumer;
+
+        ConstructorConsumerRightBase(CycleWitness witness) {
+            super(witness);
+        }
+    }
+
+    static final class ConstructorConsumerRight extends ConstructorConsumerRightBase {
+        @Autowired EarlyReferenceBean earlyReference;
+
+        ConstructorConsumerRight(CycleWitness witness) {
+            super(witness);
+        }
+    }
+
+    static final class ConstructorConsumer {
+        final EarlyReferenceBean earlyReference;
+        final boolean initializedAtConstruction;
+
+        ConstructorConsumer(EarlyReferenceBean earlyReference) {
+            this.earlyReference = earlyReference;
+            this.initializedAtConstruction = earlyReference.initialized;
+        }
+    }
+
+    static final class ConstructorLeft {
+        ConstructorLeft(ConstructorRight right) { }
+    }
+
+    static final class ConstructorRight {
+        ConstructorRight(ConstructorLeft left) { }
+    }
 
     static final class CallbackBean {
         final Runnable callback;

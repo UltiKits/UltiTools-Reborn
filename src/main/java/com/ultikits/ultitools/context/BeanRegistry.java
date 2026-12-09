@@ -10,6 +10,12 @@ import com.ultikits.ultitools.exceptions.ContainerException;
  * Public bean registration and lookup for a module or a connected external plugin.
  * Registration is local to that host's container. This interface does not expose
  * container lifecycle operations or prototype scope configuration.
+ * <p>
+ * First-time singleton creation is serialized within each container. Constructors and
+ * initialization callbacks run on the creating thread. If a callback waits for another
+ * thread that needs to create an unpublished singleton in the same container, both threads
+ * can block each other, even if they need different beans. Looking up an already published
+ * bean does not wait for the creation lock.
  *
  * @since 7.6.0
  */
@@ -30,10 +36,8 @@ public interface BeanRegistry {
      * Registers an existing instance by name. The container injects fields and runs
      * initialization hooks when it first manages the instance. Registering the same
      * managed instance under another name does not initialize it again.
-     * Initialization runs on the registering thread without holding a container lock.
+     * Initialization runs on the registering thread outside the container's bookkeeping lock.
      * The new binding is available only after initialization succeeds.
-     * Concurrent registration of the same instance can wait for its initialization;
-     * initialization must not wait for another thread to finish registering that instance.
      *
      * @param name the bean name
      * @param instance the existing instance
@@ -60,8 +64,6 @@ public interface BeanRegistry {
      * Looks up a bean by type, preferring an exact type binding. When distinct instances
      * of the same concrete class are registered under different names with
      * {@link #registerSingleton}, the last registration supplies that exact-class binding.
-     * During lazy creation, callbacks must not synchronously wait for another thread to look up
-     * the same bean.
      *
      * @param <T> the requested type
      * @param type the requested type
@@ -73,8 +75,6 @@ public interface BeanRegistry {
 
     /**
      * Looks up a bean by name and checks that it has the requested type.
-     * During lazy creation, callbacks must not synchronously wait for another thread to look up
-     * the same bean.
      *
      * @param <T> the requested type
      * @param name the bean name
@@ -86,8 +86,6 @@ public interface BeanRegistry {
 
     /**
      * Looks up a bean by name without a type check.
-     * During lazy creation, callbacks must not synchronously wait for another thread to look up
-     * the same bean.
      *
      * @param name the bean name
      * @return the bean, or {@code null} if the name is not found

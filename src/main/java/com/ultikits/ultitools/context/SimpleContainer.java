@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -51,17 +52,27 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Simple dependency injection container to replace Spring ApplicationContext.
+ * <p>
+ * One reentrant creation lock per container serializes first-time singleton creation, including
+ * its callbacks. Same-thread dependencies can create recursively or read their own early references.
+ * Published lookups and pure registration bookkeeping do not take the creation lock. Prototypes
+ * do not take it unless their dependencies need singleton creation.
+ * <p>
+ * Lock order is creation lock before {@code singletonLock}, and child before parent for dependency
+ * lookup and ownership checks. {@code singletonLock} protects bookkeeping only; it never runs user
+ * code. Close advances the generation and wakes waiters without taking the creation lock, so
+ * an in-flight callback cannot prevent close, and its old generation cannot publish afterward.
  */
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // IoC container invokes constructors and lifecycle methods
 @ApiStatus.Internal
 public class SimpleContainer implements BeanRegistry {
     private static final Logger LOGGER = Logger.getLogger(SimpleContainer.class.getName());
     private static final ThreadLocal<Set<ContainerException>> DEPENDENCY_FAILURES = new ThreadLocal<>();
-    private static final Map<Thread, BeanCreation> CREATION_WAITS = new IdentityHashMap<>();
     
     // === Three-level cache for circular dependency resolution ===
     // Level 1: Complete singleton objects (fully initialized)
     private final Map<String, Object> singletonObjects = new ConcurrentHashMap<>();
+    private final ReentrantLock creationLock = new ReentrantLock();
     private final Object singletonLock = new Object();
     private final Map<Object, Long> singletonCreationOrder = new IdentityHashMap<>();
     private final Map<Object, Object> singletonReplacements = new IdentityHashMap<>();
@@ -138,8 +149,6 @@ public class SimpleContainer implements BeanRegistry {
 
     private final class BeanCreation implements AutoCloseable {
         private final Object key;
-        private final Thread owner = Thread.currentThread();
-        private final CountDownLatch done = new CountDownLatch(1);
         private final long generation;
         private Object original;
         private Object earlyReference;
@@ -166,7 +175,6 @@ public class SimpleContainer implements BeanRegistry {
                 if (original != null) {
                     pendingInstances.remove(original, this);
                 }
-                done.countDown();
             }
         }
     }
@@ -241,76 +249,74 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
-    // Only the exact creating thread may see an early reference; never call equals under this lock.
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private @Nullable BeanCreation ownCreation(String beanName) {
+        if (!creationLock.isHeldByCurrentThread()) {
+            return null;
+        }
         synchronized (singletonLock) {
-            BeanCreation creation = pendingCreations.get(beanName);
-            return creation != null && creation.owner == Thread.currentThread() ? creation : null;
+            return pendingCreations.get(beanName);
         }
     }
 
-    private BeanCreation beginCreation(Object key, long generation) {
-        while (true) {
-            BeanCreation pending;
-            synchronized (singletonLock) {
-                requireOpen(key, generation);
-                pending = pendingCreations.get(key);
-                if (pending == null) {
-                    BeanCreation creation = new BeanCreation(key, generation);
-                    pendingCreations.put(key, creation);
-                    return creation;
+    private Object withCreationLock(Object key, long generation, Supplier<Object> create) {
+        lockForCreation(key, generation);
+        try {
+            return create.get();
+        } finally {
+            creationLock.unlock();
+            if (!creationLock.isHeldByCurrentThread()) {
+                synchronized (singletonLock) {
+                    singletonLock.notifyAll();
                 }
             }
-            awaitCreation(pending);
+        }
+    }
+
+    /** Await release or close rather than queuing on a lock that only the creator can release. */
+    private void lockForCreation(Object key, long generation) {
+        while (!creationLock.tryLock()) {
+            synchronized (singletonLock) {
+                requireOpen(key, generation);
+                if (creationLock.isLocked()) {
+                    try {
+                        singletonLock.wait();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new ContainerException("Interrupted waiting for bean: " + key, interrupted);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Keep the active keys for same-thread recursion and early references, not inter-thread waits. */
+    private BeanCreation beginCreation(Object key, long generation) {
+        synchronized (singletonLock) {
+            requireOpen(key, generation);
+            if (pendingCreations.containsKey(key)) {
+                throw ContainerException.circularDependency(key.toString());
+            }
+            BeanCreation creation = new BeanCreation(key, generation);
+            pendingCreations.put(key, creation);
+            return creation;
         }
     }
 
     /** Returns a published owner or claims assembly for this exact instance. */
     private @Nullable Object claimInstance(BeanCreation creation, Object instance) {
         Objects.requireNonNull(instance, "instance");
-        while (true) {
-            BeanCreation pending;
-            synchronized (singletonLock) {
-                requireOpen(creation.key, creation.generation);
-                Object managed = findManagedSingleton(instance);
-                if (managed != null) {
-                    return managed;
-                }
-                pending = pendingInstances.get(instance);
-                if (pending == null) {
-                    creation.original = instance;
-                    pendingInstances.put(instance, creation);
-                    return null;
-                }
+        synchronized (singletonLock) {
+            requireOpen(creation.key, creation.generation);
+            Object managed = findManagedSingleton(instance);
+            if (managed != null) {
+                return managed;
             }
-            awaitCreation(pending);
-        }
-    }
-
-    // Match the wait graph's thread identity keys without calling equals under its lock.
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    private static void awaitCreation(BeanCreation pending) {
-        Thread caller = Thread.currentThread();
-        synchronized (CREATION_WAITS) {
-            BeanCreation next = pending;
-            while (next != null && next.done.getCount() != 0) {
-                if (next.owner == caller) {
-                    throw ContainerException.circularDependency(pending.key.toString());
-                }
-                next = CREATION_WAITS.get(next.owner);
+            if (pendingInstances.containsKey(instance)) {
+                throw ContainerException.circularDependency(creation.key.toString());
             }
-            CREATION_WAITS.put(caller, pending);
-        }
-        try {
-            pending.done.await();
-        } catch (InterruptedException interrupted) {
-            caller.interrupt();
-            throw new ContainerException("Interrupted waiting for bean: " + pending.key, interrupted);
-        } finally {
-            synchronized (CREATION_WAITS) {
-                CREATION_WAITS.remove(caller);
-            }
+            creation.original = instance;
+            pendingInstances.put(instance, creation);
+            return null;
         }
     }
 
@@ -475,27 +481,55 @@ public class SimpleContainer implements BeanRegistry {
     public void registerSingleton(String name, Object instance) {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(instance, "instance");
-        try (BeanCreation creation = beginCreation(name, closeGeneration)) {
+        long generation = closeGeneration;
+        if (!registerExistingSingleton(name, instance, generation)) {
+            withCreationLock(name, generation, () -> assembleAndRegisterSingleton(name, instance, generation));
+        }
+    }
+
+    /** A free name for an already assembled object needs bookkeeping only. */
+    private boolean registerExistingSingleton(String name, Object instance, long generation) {
+        synchronized (singletonLock) {
+            requireOpen(name, generation);
+            if (pendingCreations.containsKey(name)) {
+                return false;
+            }
+            if (isTestStandIn(instance)) {
+                bindRegisteredSingleton(name, instance, instance);
+                return true;
+            }
+            Object managed = findManagedSingleton(instance);
+            if (managed == null) {
+                return false;
+            }
+            addSingletonAlias(name, managed);
+            return true;
+        }
+    }
+
+    private Object assembleAndRegisterSingleton(String name, Object instance, long generation) {
+        try (BeanCreation creation = beginCreation(name, generation)) {
             boolean standIn = isTestStandIn(instance);
             if (!standIn) {
                 Object managed = claimInstance(creation, instance);
                 if (managed != null) {
-                    commitCreation(creation, () -> addSingletonAlias(name, managed), null);
-                    return;
+                    return commitCreation(creation, () -> addSingletonAlias(name, managed), null);
                 }
                 refuseIfAopAnnotated(instance);
             }
 
             Object bean = standIn ? instance : assembleSingletonInstance(name, instance);
-            commitCreation(creation, () -> {
-                unresolvableBeans.remove(name);
-                bindOwnedSingleton(name, bean);
-                rememberSingletonReplacement(instance, bean);
-                typeMappings.put(bean.getClass(), bean);
-                invalidateResolvedTypeCache();
-                return bean;
-            }, standIn ? null : bean);
+            return commitCreation(creation, () -> bindRegisteredSingleton(name, instance, bean), standIn ? null : bean);
         }
+    }
+
+    private Object bindRegisteredSingleton(String name, Object original, Object bean) {
+        unresolvableBeans.remove(name);
+        bindOwnedSingleton(name, bean);
+        rememberSingletonReplacement(original, bean);
+        typeMappings.put(bean.getClass(), bean);
+        invalidateResolvedTypeCache();
+        return bean;
     }
 
     private Object assembleSingletonInstance(String name, Object bean) {
@@ -647,11 +681,13 @@ public class SimpleContainer implements BeanRegistry {
             if (!definition.isSingleton()) {
                 return createPrototype(name, definition, generation);
             }
-            try (BeanCreation creation = beginCreation(name, generation)) {
-                throwIfUnresolvable(name);
-                Object published = singletonObjects.get(name);
-                return published == null ? createBean(name, definition, creation) : published;
-            }
+            return withCreationLock(name, generation, () -> {
+                try (BeanCreation creation = beginCreation(name, generation)) {
+                    throwIfUnresolvable(name);
+                    Object published = singletonObjects.get(name);
+                    return published == null ? createBean(name, definition, creation) : published;
+                }
+            });
         }
 
         Supplier<Object> supplier = suppliers.get(name);
@@ -659,18 +695,20 @@ public class SimpleContainer implements BeanRegistry {
             if (beanScopes.getOrDefault(name, BeanScope.SINGLETON) != BeanScope.SINGLETON) {
                 return supplier.get();
             }
-            try (BeanCreation creation = beginCreation(name, generation)) {
-                Object published = singletonObjects.get(name);
-                if (published != null) {
-                    return published;
+            return withCreationLock(name, generation, () -> {
+                try (BeanCreation creation = beginCreation(name, generation)) {
+                    Object published = singletonObjects.get(name);
+                    if (published != null) {
+                        return published;
+                    }
+                    Object supplied = Objects.requireNonNull(supplier.get());
+                    Object managed = claimInstance(creation, supplied);
+                    if (managed != null) {
+                        return commitCreation(creation, () -> addSingletonAlias(name, managed), null);
+                    }
+                    return commitCreation(creation, () -> bindOwnedSingleton(name, supplied), supplied);
                 }
-                Object supplied = Objects.requireNonNull(supplier.get());
-                Object managed = claimInstance(creation, supplied);
-                if (managed != null) {
-                    return commitCreation(creation, () -> addSingletonAlias(name, managed), null);
-                }
-                return commitCreation(creation, () -> bindOwnedSingleton(name, supplied), supplied);
-            }
+            });
         }
 
         if (parent != null) {
@@ -717,14 +755,16 @@ public class SimpleContainer implements BeanRegistry {
 
         Supplier<Object> supplier = typeSuppliers.get(type);
         if (supplier != null) {
-            try (BeanCreation creation = beginCreation(type, generation)) {
-                Object published = typeMappings.get(type);
-                if (published != null) {
-                    return (T) published;
+            return (T) withCreationLock(type, generation, () -> {
+                try (BeanCreation creation = beginCreation(type, generation)) {
+                    Object published = typeMappings.get(type);
+                    if (published != null) {
+                        return published;
+                    }
+                    Object supplied = Objects.requireNonNull(supplier.get());
+                    return commitCreation(creation, () -> typeMappings.computeIfAbsent(type, key -> supplied), null);
                 }
-                Object supplied = Objects.requireNonNull(supplier.get());
-                return (T) commitCreation(creation, () -> typeMappings.computeIfAbsent(type, key -> supplied), null);
-            }
+            });
         }
 
         // Check bean definitions and create bean if found -- but only take this shortcut for a
@@ -1105,9 +1145,9 @@ public class SimpleContainer implements BeanRegistry {
         synchronized (singletonLock) {
             closing = true;
             closeGeneration++;
-            pendingCreations.values().forEach(creation -> creation.done.countDown());
             pendingCreations.clear();
             pendingInstances.clear();
+            singletonLock.notifyAll();
             beans = distinctManagedSingletonInstances();
             beans.sort(Comparator.comparingLong(singletonCreationOrder::get));
         }
