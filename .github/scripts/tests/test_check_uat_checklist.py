@@ -51,6 +51,25 @@ class CheckUatChecklistTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1 tables, 1 rows; owners: 1 codex, 0 automated", result.stdout)
 
+    def test_counts_table_without_outer_pipes(self):
+        result = self.run_checker("ID | Steps | Owned by\n--- | --- | ---\nfeature | Run test | codex\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1 tables, 1 rows; owners: 1 codex, 0 automated", result.stdout)
+
+    def test_accepts_data_row_without_trailing_pipe(self):
+        result = self.run_checker(HEADER + "| feature | Run test | codex\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1 tables, 1 rows; owners: 1 codex, 0 automated", result.stdout)
+
+    def test_pipe_less_line_is_a_short_data_row_until_a_block_boundary(self):
+        table = HEADER + "| feature | Run test | codex |\n"
+        self.assert_rejected(table + "single cell\n", "line 4: expected 3 cells, got 1")
+        for boundary in ("\n", "# Heading\n", "> Quote\n", "- List\n", "2. List\n", "    code\n"):
+            with self.subTest(boundary=boundary):
+                result = self.run_checker(table + boundary + "outside the table\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("1 tables, 1 rows; owners: 1 codex, 0 automated", result.stdout)
+
     def test_rejects_bad_owner_in_row_without_leading_pipe(self):
         self.assert_rejected(HEADER + "feature | Run test | Codex |\n", "line 3: invalid 'Owned by' value 'Codex'")
 

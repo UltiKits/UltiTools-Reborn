@@ -119,6 +119,7 @@ class CloudConnectionLifecycleTest {
         Field field = UltiTools.class.getDeclaredField("ultiTools");
         field.setAccessible(true);
         field.set(null, previousPlugin);
+        agentExecutors.forEach(ControlledAgentExecutor::assertNoPeriodicRejections);
     }
 
     @Test

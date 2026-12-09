@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.command.engine.CommandEngine;
@@ -34,12 +35,15 @@ import com.ultikits.ultitools.manager.DependenceManagers;
 import com.ultikits.ultitools.manager.ListenerManager;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * Integration tests for the External Plugin API.
  * Tests the full connect/disconnect lifecycle and manager interactions.
  */
 @DisplayName("External Plugin Integration Tests")
+@ExtendWith({MockBukkitHelper.ServerStateExtension.class, TestHelper.UltiToolsStateExtension.class})
 public class ExternalPluginIntegrationTest {
 
     private JavaPlugin mockExternalPlugin;

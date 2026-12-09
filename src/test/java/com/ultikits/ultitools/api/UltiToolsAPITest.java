@@ -9,12 +9,15 @@ import java.util.Arrays;
 import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.utils.TestHelper;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 public class UltiToolsAPITest {
     private JavaPlugin mockPlugin;
 

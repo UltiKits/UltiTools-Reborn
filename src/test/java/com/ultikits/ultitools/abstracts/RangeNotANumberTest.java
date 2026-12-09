@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * #625: {@code @Range} treats NaN as out of range for every bound, and an infinity as out of range unless the bound
@@ -30,6 +32,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * {@code num < min || num > max} is false for NaN, so {@code .nan} loaded.
  */
 @DisplayName("@Range: NaN and unbounded infinities are out of range, by the existing outcome (#625)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class RangeNotANumberTest {
 
     private static final String VALID = "tax: 0.5\nftax: 0.5\nboxed: 0.5\nunbounded: 1.0\n";

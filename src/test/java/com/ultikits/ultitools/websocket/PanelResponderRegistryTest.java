@@ -39,6 +39,7 @@ import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.ListenerManager;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -47,7 +48,7 @@ import com.ultikits.ultitools.utils.TestHelper;
  * exercise the same registry, so all three live in one class.
  */
 @DisplayName("PanelResponderRegistry")
-@ExtendWith(TestHelper.UltiToolsStateExtension.class)
+@ExtendWith({MockBukkitHelper.ServerStateExtension.class, TestHelper.UltiToolsStateExtension.class})
 class PanelResponderRegistryTest {
 
     private static Function<JsonObject, CompletableFuture<JsonObject>> echoResponder() {

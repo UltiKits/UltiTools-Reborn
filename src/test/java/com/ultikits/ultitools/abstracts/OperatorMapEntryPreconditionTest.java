@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * The edges of {@code saveOperatorMapEntry(EntryPresence, ...)} (UltiKits/UltiTools-Reborn#623) beyond the tracer: the
@@ -41,6 +43,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * Why it cannot overwrite operator content: every case below either writes exactly the named entry or writes nothing.
  */
 @DisplayName("saveOperatorMapEntry(EntryPresence, ...): argument checks, presence semantics and refusal order")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class OperatorMapEntryPreconditionTest {
 
     private static final FileTime OLD = FileTime.fromMillis(1_577_836_800_000L);

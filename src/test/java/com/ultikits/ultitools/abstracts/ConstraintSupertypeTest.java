@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,6 +30,7 @@ import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.annotations.config.Size;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.annotation.AnnotationDescription;
@@ -44,6 +46,7 @@ import net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy;
  * {@code CharSequence}, {@code @Pattern} on a {@code Number}).
  */
 @DisplayName("A constraint on a supertype of a checkable kind is checked on the bound value, not refused (final review F1)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConstraintSupertypeTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
