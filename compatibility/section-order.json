@@ -1,6 +1,8 @@
 {
   "7.6": [
-    "Public bean registry"
+    "Public bean registry",
+    "Selection API (experimental)",
+    "Player-link completion delivery"
   ],
   "7.5": [
     "Bean instantiation extensions",

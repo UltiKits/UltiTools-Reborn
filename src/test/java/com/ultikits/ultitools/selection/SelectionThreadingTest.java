@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -12,8 +14,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.bukkit.Location;
-import org.bukkit.entity.Player;
 import org.bukkit.World;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,8 +82,9 @@ class SelectionThreadingTest {
                 .isNull();
         assertThat(runOffThread(() -> assertThat(snapshot.first().get()).isSameAs(player)))
                 .isNull();
-        assertThat(runOffThread(() -> snapshot.forEach(Player::getName)))
-                .isNull();
+        List<Player> visited = new ArrayList<>();
+        assertThat(runOffThread(() -> snapshot.forEach(visited::add))).isNull();
+        assertThat(visited).containsExactly(player);
     }
 
     @Test
@@ -109,6 +114,29 @@ class SelectionThreadingTest {
         assertThat(runOffThread(() -> handle.health().set(10)))
                 .isInstanceOf(IllegalStateException.class);
         assertThatCode(() -> handle.name()).doesNotThrowAnyException();
+    }
+
+    @Test
+    void entityHandleResolutionAndMutationRequireTheServerThread() {
+        Entity zombie = world.spawnEntity(new Location(world, 0, 64, 0), EntityType.ZOMBIE);
+        UUID uuid = zombie.getUniqueId();
+        EntityHandle handle = Entities.of(uuid);
+        assertThat(handle.toOptional()).contains(zombie);
+        assertThat(runOffThread(() -> {
+            assertThat(handle.uuid()).isEqualTo(uuid);
+            assertThat(handle.type()).isNotNull();
+        })).isNull();
+
+        assertThat(runOffThread(handle::isPresent))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Selection access must run on the server thread");
+        assertThat(runOffThread(() -> handle.type().get()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Selection access must run on the server thread");
+        assertThat(runOffThread(handle::remove))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Selection access must run on the server thread");
+        assertThat(handle.toOptional()).contains(zombie);
     }
 
     @Test

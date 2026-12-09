@@ -6,6 +6,8 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.ultikits.ultitools.selection.SingleSelection;
 
 /**
@@ -13,7 +15,7 @@ import com.ultikits.ultitools.selection.SingleSelection;
  * {@code filter} and {@code limit} are evaluated when they are called, so the element reference
  * and its presence never change afterwards and no user code runs on later reads.
  */
-public final class SingleSelectionImpl<T> implements SingleSelection<T> {
+final class SingleSelectionImpl<T> implements SingleSelection<T> {
 
     private final T element;
 
@@ -28,7 +30,7 @@ public final class SingleSelectionImpl<T> implements SingleSelection<T> {
      * @param <T>   element type
      * @return a single selection
      */
-    public static <T> SingleSelection<T> of(Optional<T> value) {
+    static <T> SingleSelection<T> of(Optional<T> value) {
         Objects.requireNonNull(value, "value");
         if (value.isEmpty()) {
             return EmptySelection.instance();
@@ -47,7 +49,7 @@ public final class SingleSelectionImpl<T> implements SingleSelection<T> {
     }
 
     @Override
-    public T orElse(T fallback) {
+    public @Nullable T orElse(@Nullable T fallback) {
         return element;
     }
 
