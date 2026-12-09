@@ -29,11 +29,16 @@ public interface BeanRegistry {
      * Registers an existing instance by name. The container injects fields and runs
      * initialization hooks when it first manages the instance. Registering the same
      * managed instance under another name does not initialize it again.
+     * Initialization runs on the registering thread without holding a container lock.
+     * The new binding is available only after initialization succeeds.
+     * Concurrent registration of the same instance can wait for its initialization;
+     * initialization must not wait for another thread to finish registering that instance.
      *
      * @param name the bean name
      * @param instance the existing instance
      * @throws ContainerException if an already constructed instance needs a proxy or a required
-     *                            dependency cannot be resolved during registration
+     *                            dependency cannot be resolved during registration, or the
+     *                            container closes before registration can complete
      * @since 7.6.0
      */
     void registerSingleton(String name, Object instance);

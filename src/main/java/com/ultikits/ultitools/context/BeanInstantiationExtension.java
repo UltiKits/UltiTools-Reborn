@@ -12,6 +12,9 @@ import java.util.List;
  * resolved by the shared module loader, which searches module JARs in filename order.
  * Factory methods and entry points constructed outside the bean container do not use this extension.
  * An exception thrown by either callback fails creation of the corresponding bean.
+ * As of v7.6.0, both callbacks run on the thread creating the bean, without holding a
+ * container lock. Different beans can be created concurrently; extensions that share
+ * mutable state must synchronize their own access to it.
  *
  * @since 7.5.0
  */
@@ -21,6 +24,8 @@ public interface BeanInstantiationExtension {
      * Supplies an existing instance instead of constructing a bean. The first non-null result
      * is used for ordinary bean assembly without creating an AOP subclass. A singleton already
      * managed by this container or an ancestor is reused without another lifecycle pass.
+     * As of v7.6.0, a prototype must receive a fresh instance (or {@code null} to use normal
+     * construction); the container rejects an object the extension already supplied as a prototype.
      *
      * @param declaredType the declared bean class
      * @return an instance assignable to {@code declaredType}, or {@code null} to leave this bean to other extensions or the container

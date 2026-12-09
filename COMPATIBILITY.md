@@ -891,6 +891,19 @@ A shutdown that prevents the result from being saved can cause another call for 
 Module and connected external plugin handlers should deduplicate side effects by
 `LinkCompletion#completionId()` and keep the deduplication state across restarts for at least 24 hours.
 
+### Bean creation and lifecycle ownership
+
+- Module and connected external plugin registries run singleton initialization on the caller's
+  thread without holding the container lock. Independent lookups can proceed; concurrent
+  registrations of the same instance still assemble it once, and the new binding is invisible
+  until assembly finishes. If close wins the race with publication, registration fails.
+- Extension callbacks run on the bean creation thread, which need not be the Paper main thread.
+  Separate beans can invoke the same extension concurrently. Return a fresh object for each
+  prototype or `null` to use normal construction. A repeated prototype instance is now refused
+  before another injection or initialization pass.
+- A child container's internal named singleton supplier returning an ancestor-owned object
+  binds an alias to the ancestor's published instance. Only the ancestor destroys it.
+
 ## 7.5
 
 ### Bean instantiation extensions

@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.context;
 
 import com.ultikits.ultitools.config.ConfigOwner;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -55,17 +57,19 @@ import org.jetbrains.annotations.Nullable;
 public class SimpleContainer implements BeanRegistry {
     private static final Logger LOGGER = Logger.getLogger(SimpleContainer.class.getName());
     private static final ThreadLocal<Set<ContainerException>> DEPENDENCY_FAILURES = new ThreadLocal<>();
+    private static final Map<Thread, BeanCreation> CREATION_WAITS = new IdentityHashMap<>();
     
     // === Three-level cache for circular dependency resolution ===
     // Level 1: Complete singleton objects (fully initialized)
     private final Map<String, Object> singletonObjects = new ConcurrentHashMap<>();
+    private final Object singletonLock = new Object();
     private final Map<Object, Long> singletonCreationOrder = new IdentityHashMap<>();
     private final Map<Object, Object> singletonReplacements = new IdentityHashMap<>();
+    private final Map<Object, BeanCreation> pendingCreations = new HashMap<>();
+    private final Map<Object, BeanCreation> pendingInstances = new IdentityHashMap<>();
+    private volatile long closeGeneration;
+    private boolean closing;
     private long nextSingletonOrder;
-    // Level 2: Early singleton objects (instantiated but not fully initialized - exposed for circular ref)
-    private final Map<String, Object> earlySingletonObjects = new ConcurrentHashMap<>();
-    // Level 3: Singleton factories (ObjectFactory for creating early refs)
-    private final Map<String, Supplier<Object>> singletonFactories = new ConcurrentHashMap<>();
     
     // Legacy singletons reference (for backwards compatibility - points to singletonObjects)
     private final Map<String, Object> singletons = singletonObjects;
@@ -79,12 +83,14 @@ public class SimpleContainer implements BeanRegistry {
     // binding). Kept separate so a newly registered implementation can invalidate this cache
     // without dropping an explicit binding. Instance-scoped, not static: a static Class-keyed
     // map would pin module classes and block plugin ClassLoader unload (Phase 1 D-35/D-38).
-    private final Map<Class<?>, Object> resolvedTypeCache = new ConcurrentHashMap<>();
+    private volatile Map<Class<?>, Object> resolvedTypeCache = new ConcurrentHashMap<>();
     private final Map<String, BeanScope> beanScopes = new ConcurrentHashMap<>();
     private final Map<String, Class<?>> beanTypes = new ConcurrentHashMap<>();
     private final List<BeanPostProcessor> beanPostProcessors = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final Map<String, BeanDefinition> beanDefinitions = new ConcurrentHashMap<>();
-    private final Set<String> currentlyCreating = ConcurrentHashMap.newKeySet();
+    private final ThreadLocal<Set<String>> prototypesInCreation = ThreadLocal.withInitial(HashSet::new);
+    private ReferenceQueue<Object> retiredPrototypes = new ReferenceQueue<>();
+    private final Set<PrototypeIdentity> suppliedPrototypes = new HashSet<>();
     // The container's own memory of a bean whose creation is DETERMINISTICALLY unresolvable for
     // the lifetime of this container's classloader (07-23) -- keyed by bean name, valued by the
     // EXACT LinkageError/TypeNotPresentException createBean already caught for that name. Once a
@@ -92,7 +98,7 @@ public class SimpleContainer implements BeanRegistry {
     // so a later, independent caller (e.g. PluginManager.validateCommandExecutorContracts's
     // second getBean() call after preInstantiateSingletons already tried and skipped the same
     // bean once) never re-attempts creation and never re-throws uncaught. Distinct from
-    // currentlyCreating's transient in-progress tracking: this map records a PERMANENT, terminal
+    // pendingCreations' transient in-progress tracking: this map records a PERMANENT, terminal
     // failure, not work still underway.
     private final Map<String, Throwable> unresolvableBeans = new ConcurrentHashMap<>();
     // Cache for supplier types to avoid instantiation in getBeanNamesForType
@@ -101,12 +107,12 @@ public class SimpleContainer implements BeanRegistry {
     // reference identity: a configuration class this container already holds -- created early
     // because a class assembled before it needed it, or assembled by an earlier discovery of the
     // same class -- is reused rather than constructed again, and its @Bean methods run once.
-    // Guarded by this container's monitor.
+    // Guarded by singletonLock.
     private final Set<Object> assembledConfigurations = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     // Test-owned objects remain visible to dependency lookup, never to managed lifecycle work.
     private final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private List<PluginCodeSource> testModuleScanSources = List.of();
-    private List<BeanInstantiationExtension> beanInstantiationExtensions = List.of();
+    private volatile List<BeanInstantiationExtension> beanInstantiationExtensions = List.of();
     private SimpleContainer parent;
     private ClassLoader classLoader;
     private volatile boolean isStarted;
@@ -129,6 +135,63 @@ public class SimpleContainer implements BeanRegistry {
      * container, in which case every bean is instantiated as its declared class.
      */
     private com.ultikits.ultitools.aop.AopProxyResolver aopProxyResolver;
+
+    private final class BeanCreation implements AutoCloseable {
+        private final Object key;
+        private final Thread owner = Thread.currentThread();
+        private final CountDownLatch done = new CountDownLatch(1);
+        private final long generation;
+        private Object original;
+        private Object earlyReference;
+        private Supplier<Object> earlyFactory;
+
+        private BeanCreation(Object key, long generation) {
+            this.key = key;
+            this.generation = generation;
+        }
+
+        /** Levels 2 and 3 of the cache are visible only within this creation's own thread. */
+        private Object earlyReference() {
+            if (earlyReference == null && earlyFactory != null) {
+                earlyReference = earlyFactory.get();
+                earlyFactory = null;
+            }
+            return earlyReference;
+        }
+
+        @Override
+        public void close() {
+            synchronized (singletonLock) {
+                pendingCreations.remove(key, this);
+                if (original != null) {
+                    pendingInstances.remove(original, this);
+                }
+                done.countDown();
+            }
+        }
+    }
+
+    /** A supplied prototype is never kept alive by its container. */
+    private static final class PrototypeIdentity extends WeakReference<Object> {
+        private final int identityHash;
+
+        private PrototypeIdentity(Object instance, ReferenceQueue<Object> queue) {
+            super(instance, queue);
+            identityHash = System.identityHashCode(instance);
+        }
+
+        @Override
+        public int hashCode() {
+            return identityHash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            Object instance = get();
+            return this == other || (instance != null && other instanceof PrototypeIdentity identity
+                    && identity.refersTo(instance));
+        }
+    }
 
     public enum BeanScope {
         SINGLETON, PROTOTYPE
@@ -156,32 +219,12 @@ public class SimpleContainer implements BeanRegistry {
      * @return singleton instance or null if not found
      */
     protected Object getSingleton(String beanName, boolean allowEarlyReference) {
-        // Level 1: Check complete singletons
-        Object singletonObject = singletonObjects.get(beanName);
-        
-        if (singletonObject == null && currentlyCreating.contains(beanName)) {
-            // Bean is currently being created - check early caches
-            if (allowEarlyReference) {
-                // Level 2: Check early singleton objects
-                singletonObject = earlySingletonObjects.get(beanName);
-                
-                if (singletonObject == null) {
-                    // Level 3: Check singleton factories
-                    Supplier<Object> factory = singletonFactories.get(beanName);
-                    if (factory != null) {
-                        // Create early singleton reference
-                        singletonObject = factory.get();
-                        // Promote to level 2 cache
-                        earlySingletonObjects.put(beanName, singletonObject);
-                        // Remove from level 3 cache
-                        singletonFactories.remove(beanName);
-                        LOGGER.fine("Early singleton reference created for: " + beanName);
-                    }
-                }
-            }
+        Object published = singletonObjects.get(beanName);
+        if (published != null || !allowEarlyReference) {
+            return published;
         }
-        
-        return singletonObject;
+        BeanCreation creation = ownCreation(beanName);
+        return creation == null ? null : creation.earlyReference();
     }
     
     /**
@@ -191,10 +234,105 @@ public class SimpleContainer implements BeanRegistry {
      * @param singletonFactory factory for creating early reference
      */
     protected void addSingletonFactory(String beanName, Supplier<Object> singletonFactory) {
-        if (!singletonObjects.containsKey(beanName)) {
-            singletonFactories.put(beanName, singletonFactory);
-            earlySingletonObjects.remove(beanName);
+        BeanCreation creation = ownCreation(beanName);
+        if (creation != null && !singletonObjects.containsKey(beanName)) {
+            creation.earlyReference = null;
+            creation.earlyFactory = singletonFactory;
         }
+    }
+
+    private @Nullable BeanCreation ownCreation(String beanName) {
+        synchronized (singletonLock) {
+            BeanCreation creation = pendingCreations.get(beanName);
+            return creation != null && creation.owner == Thread.currentThread() ? creation : null;
+        }
+    }
+
+    private BeanCreation beginCreation(Object key, long generation) {
+        while (true) {
+            BeanCreation pending;
+            synchronized (singletonLock) {
+                requireOpen(key, generation);
+                pending = pendingCreations.get(key);
+                if (pending == null) {
+                    BeanCreation creation = new BeanCreation(key, generation);
+                    pendingCreations.put(key, creation);
+                    return creation;
+                }
+            }
+            awaitCreation(pending);
+        }
+    }
+
+    /** Returns a published owner or claims assembly for this exact instance. */
+    private @Nullable Object claimInstance(BeanCreation creation, Object instance) {
+        Objects.requireNonNull(instance, "instance");
+        while (true) {
+            BeanCreation pending;
+            synchronized (singletonLock) {
+                requireOpen(creation.key, creation.generation);
+                Object managed = findManagedSingleton(instance);
+                if (managed != null) {
+                    return managed;
+                }
+                pending = pendingInstances.get(instance);
+                if (pending == null) {
+                    creation.original = instance;
+                    pendingInstances.put(instance, creation);
+                    return null;
+                }
+            }
+            awaitCreation(pending);
+        }
+    }
+
+    private static void awaitCreation(BeanCreation pending) {
+        Thread caller = Thread.currentThread();
+        synchronized (CREATION_WAITS) {
+            BeanCreation next = pending;
+            while (next != null && next.done.getCount() != 0) {
+                if (next.owner == caller) {
+                    throw ContainerException.circularDependency(pending.key.toString());
+                }
+                next = CREATION_WAITS.get(next.owner);
+            }
+            CREATION_WAITS.put(caller, pending);
+        }
+        try {
+            pending.done.await();
+        } catch (InterruptedException interrupted) {
+            caller.interrupt();
+            throw new ContainerException("Interrupted waiting for bean: " + pending.key, interrupted);
+        } finally {
+            synchronized (CREATION_WAITS) {
+                CREATION_WAITS.remove(caller);
+            }
+        }
+    }
+
+    private void requireOpen(Object key, long generation) {
+        if (closing || closeGeneration != generation) {
+            throw closedDuringCreation(key);
+        }
+    }
+
+    private static ContainerException closedDuringCreation(Object key) {
+        return new ContainerException("Cannot publish bean '" + key + "': its container is closing or closed.");
+    }
+
+    /** Publication runs framework bookkeeping only; teardown of an unpublished bean runs outside the lock. */
+    private Object commitCreation(BeanCreation creation, Supplier<Object> publish, @Nullable Object retireOnClose) {
+        synchronized (singletonLock) {
+            if (!closing && closeGeneration == creation.generation) {
+                Object published = publish.get();
+                creation.close();
+                return published;
+            }
+        }
+        if (retireOnClose != null) {
+            invokePreDestroyMethods(retireOnClose);
+        }
+        throw closedDuringCreation(creation.key);
     }
     
     /**
@@ -205,25 +343,26 @@ public class SimpleContainer implements BeanRegistry {
      * @param singletonObject fully initialized singleton
      */
     protected void addSingleton(String beanName, Object singletonObject) {
-        publishSingleton(beanName, singletonObject);
-        clearEarlySingleton(beanName);
+        synchronized (singletonLock) {
+            requireOpen(beanName, closeGeneration);
+            bindOwnedSingleton(beanName, singletonObject);
+        }
     }
 
-    private void publishSingleton(String beanName, Object singletonObject) {
-        synchronized (singletonCreationOrder) {
-            bindSingletonName(beanName, singletonObject);
-            if (!singletonCreationOrder.containsKey(singletonObject)) {
-                singletonCreationOrder.put(singletonObject, nextSingletonOrder++);
-            }
+    private Object bindOwnedSingleton(String beanName, Object singletonObject) {
+        bindSingletonName(beanName, singletonObject);
+        if (!singletonCreationOrder.containsKey(singletonObject)) {
+            singletonCreationOrder.put(singletonObject, nextSingletonOrder++);
         }
+        return singletonObject;
     }
 
     /** Publishes another name for an already published singleton without taking ownership. */
     void publishSingletonAlias(String name, Object instance) {
-        synchronized (singletonCreationOrder) {
+        synchronized (singletonLock) {
+            requireOpen(name, closeGeneration);
             bindSingletonName(name, instance);
         }
-        clearEarlySingleton(name);
     }
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
@@ -236,15 +375,10 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
-    private void clearEarlySingleton(String name) {
-        singletonFactories.remove(name);
-        earlySingletonObjects.remove(name);
-    }
-
     /** Checks the owner of an instance, releasing each lifecycle lock before moving to its parent. */
     private Object findManagedSingleton(Object instance) {
         for (SimpleContainer scope = this; scope != null; scope = scope.parent) {
-            synchronized (scope.singletonCreationOrder) {
+            synchronized (scope.singletonLock) {
                 Object managed = scope.singletonCreationOrder.containsKey(instance)
                         ? instance : scope.singletonReplacements.get(instance);
                 if (managed != null) {
@@ -257,19 +391,16 @@ public class SimpleContainer implements BeanRegistry {
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private void rememberSingletonReplacement(Object original, Object replacement) {
-        if (original != null && original != replacement) {
-            synchronized (singletonCreationOrder) {
-                if (singletonCreationOrder.containsKey(replacement)) {
-                    singletonReplacements.put(original, replacement);
-                }
-            }
+        if (original != null && original != replacement && singletonCreationOrder.containsKey(replacement)) {
+            singletonReplacements.put(original, replacement);
         }
     }
 
-    private void addSingletonAlias(String name, Object instance) {
+    private Object addSingletonAlias(String name, Object instance) {
         unresolvableBeans.remove(name);
-        publishSingletonAlias(name, instance);
+        bindSingletonName(name, instance);
         invalidateResolvedTypeCache();
+        return instance;
     }
 
     /**
@@ -308,7 +439,7 @@ public class SimpleContainer implements BeanRegistry {
      * <p>
      * <b>No circular-dependency support between two {@code registerSingleton}-registered objects
      * (WR-02).</b> Unlike {@link #createBean}, this method does not add an early reference to
-     * {@link #singletonFactories}/{@link #earlySingletonObjects} before autowiring -- and, unlike
+     * the early singleton cache before autowiring -- and, unlike
      * {@code createBean}, it structurally cannot benefit from doing so. {@code createBean}'s early
      * exposure works because the container itself triggers a dependency's construction lazily,
      * recursively, inside the same call stack that is still assembling the bean that depends on
@@ -337,45 +468,42 @@ public class SimpleContainer implements BeanRegistry {
      *         {@code instance}'s class carries an AOP annotation it can never honour (D-15),
      *         or if a required {@code @Autowired} dependency cannot be resolved (D-08)
      */
-    public synchronized void registerSingleton(String name, Object instance) {
-        boolean standIn = isTestStandIn(instance);
-        if (!standIn) {
-            Object managed = findManagedSingleton(instance);
-            if (managed != null) {
-                addSingletonAlias(name, managed);
-                return;
+    public void registerSingleton(String name, Object instance) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(instance, "instance");
+        try (BeanCreation creation = beginCreation(name, closeGeneration)) {
+            boolean standIn = isTestStandIn(instance);
+            if (!standIn) {
+                Object managed = claimInstance(creation, instance);
+                if (managed != null) {
+                    commitCreation(creation, () -> addSingletonAlias(name, managed), null);
+                    return;
+                }
+                refuseIfAopAnnotated(instance);
             }
-            refuseIfAopAnnotated(instance);
+
+            Object bean = standIn ? instance : assembleSingletonInstance(name, instance);
+            commitCreation(creation, () -> {
+                unresolvableBeans.remove(name);
+                bindOwnedSingleton(name, bean);
+                rememberSingletonReplacement(instance, bean);
+                typeMappings.put(bean.getClass(), bean);
+                invalidateResolvedTypeCache();
+                return bean;
+            }, standIn ? null : bean);
         }
+    }
 
-        // 07-fix: the memo describes ONE binding for this name. Re-binding the name makes it
-        // stale, and getBean's fast-path answers from it before consulting any map, so a
-        // valid replacement would stay permanently unreachable (and filtered out of
-        // getBeanNamesForType). Same invariant registerBeanDefinition already honours for
-        // resolvedTypeCache via invalidateResolvedTypeCache (D-12).
-        unresolvableBeans.remove(name);
-
-        Object bean = instance;
-        // A @Bean factory can return a stand-in already bound to another name. It remains
-        // test-owned even when registered via the ordinary singleton path.
-        if (!standIn) {
-            for (BeanPostProcessor processor : beanPostProcessors) {
-                bean = processor.postProcessBeforeInitialization(bean, name);
-            }
-            getAutowireCapableBeanFactory().autowireBean(bean);
-            invokePostConstructMethods(name, bean);
-            for (BeanPostProcessor processor : beanPostProcessors) {
-                bean = processor.postProcessAfterInitialization(bean, name);
-            }
+    private Object assembleSingletonInstance(String name, Object bean) {
+        for (BeanPostProcessor processor : beanPostProcessors) {
+            bean = processor.postProcessBeforeInitialization(bean, name);
         }
-
-        addSingleton(name, bean);
-        rememberSingletonReplacement(instance, bean);
-        typeMappings.put(bean.getClass(), bean);
-        // A newly registered singleton may be a new candidate for some already-resolved
-        // interface/superclass type -- invalidate so the next getBean(Class) reconsiders it
-        // instead of returning a stale cached resolution (D-12).
-        invalidateResolvedTypeCache();
+        getAutowireCapableBeanFactory().autowireBean(bean);
+        invokePostConstructMethods(name, bean);
+        for (BeanPostProcessor processor : beanPostProcessors) {
+            bean = processor.postProcessAfterInitialization(bean, name);
+        }
+        return bean;
     }
 
     /**
@@ -417,13 +545,11 @@ public class SimpleContainer implements BeanRegistry {
      * @param supplier supplier function
      */
     public void registerSupplier(String name, Supplier<Object> supplier) {
-        // 07-fix: the memo describes ONE binding for this name. Re-binding the name makes it
-        // stale, and getBean's fast-path answers from it before consulting any map, so a
-        // valid replacement would stay permanently unreachable (and filtered out of
-        // getBeanNamesForType). Same invariant registerBeanDefinition already honours for
-        // resolvedTypeCache via invalidateResolvedTypeCache (D-12).
-        unresolvableBeans.remove(name);
-        suppliers.put(name, supplier);
+        synchronized (singletonLock) {
+            requireOpen(name, closeGeneration);
+            unresolvableBeans.remove(name);
+            suppliers.put(name, supplier);
+        }
     }
 
     /**
@@ -434,8 +560,11 @@ public class SimpleContainer implements BeanRegistry {
      * @param type the type of bean this supplier produces
      */
     public void registerSupplier(String name, Supplier<Object> supplier, Class<?> type) {
-        suppliers.put(name, supplier);
-        supplierTypes.put(name, type);
+        synchronized (singletonLock) {
+            requireOpen(name, closeGeneration);
+            suppliers.put(name, supplier);
+            supplierTypes.put(name, type);
+        }
     }
 
     /**
@@ -445,7 +574,10 @@ public class SimpleContainer implements BeanRegistry {
      * @param instance instance object
      */
     public <T> void registerType(Class<T> type, T instance) {
-        typeMappings.put(type, instance);
+        synchronized (singletonLock) {
+            requireOpen(type, closeGeneration);
+            typeMappings.put(type, instance);
+        }
     }
 
     /** Checks for a pre-scan binding only when validating an in-process replacement. */
@@ -485,7 +617,10 @@ public class SimpleContainer implements BeanRegistry {
      */
     @SuppressWarnings("unchecked")
     public <T> void registerTypeSupplier(Class<T> type, Supplier<T> supplier) {
-        typeSuppliers.put(type, (Supplier<Object>) supplier);
+        synchronized (singletonLock) {
+            requireOpen(type, closeGeneration);
+            typeSuppliers.put(type, (Supplier<Object>) supplier);
+        }
     }
 
     /**
@@ -495,6 +630,51 @@ public class SimpleContainer implements BeanRegistry {
      * @return bean instance
      */
     public Object getBean(String name) {
+        long generation = closeGeneration;
+        throwIfUnresolvable(name);
+        Object bean = getSingleton(name, true);
+        if (bean != null) {
+            return bean;
+        }
+
+        BeanDefinition definition = beanDefinitions.get(name);
+        if (definition != null) {
+            if (!definition.isSingleton()) {
+                return createPrototype(name, definition, generation);
+            }
+            try (BeanCreation creation = beginCreation(name, generation)) {
+                throwIfUnresolvable(name);
+                Object published = singletonObjects.get(name);
+                return published == null ? createBean(name, definition, creation) : published;
+            }
+        }
+
+        Supplier<Object> supplier = suppliers.get(name);
+        if (supplier != null) {
+            if (beanScopes.getOrDefault(name, BeanScope.SINGLETON) != BeanScope.SINGLETON) {
+                return supplier.get();
+            }
+            try (BeanCreation creation = beginCreation(name, generation)) {
+                Object published = singletonObjects.get(name);
+                if (published != null) {
+                    return published;
+                }
+                Object supplied = Objects.requireNonNull(supplier.get());
+                Object managed = claimInstance(creation, supplied);
+                if (managed != null) {
+                    return commitCreation(creation, () -> addSingletonAlias(name, managed), null);
+                }
+                return commitCreation(creation, () -> bindOwnedSingleton(name, supplied), supplied);
+            }
+        }
+
+        if (parent != null) {
+            return parent.getBean(name);
+        }
+        return null;
+    }
+
+    private void throwIfUnresolvable(String name) {
         // Fast-path: a bean already proven deterministically unresolvable (07-23) is never
         // retried -- rethrow its ORIGINAL exception type, never null. A null return would flow
         // into AutowireFactory.autowireBean's `dependency == null` branch and, for any OTHER bean
@@ -513,58 +693,6 @@ public class SimpleContainer implements BeanRegistry {
                 throw (Error) memoized;
             }
         }
-
-        // Try three-level cache for singletons
-        Object bean = getSingleton(name, true);
-        if (bean != null) {
-            return bean;
-        }
-
-        // Check bean definition with double-checked locking for thread safety
-        BeanDefinition definition = beanDefinitions.get(name);
-        if (definition != null) {
-            if (definition.isSingleton()) {
-                // Double-check for singleton beans using three-level cache
-                bean = getSingleton(name, true);
-                if (bean == null) {
-                    synchronized (this) {
-                        bean = getSingleton(name, true);
-                        if (bean == null) {
-                            bean = createBean(name, definition);
-                        }
-                    }
-                }
-                return bean;
-            } else {
-                // Prototype: always create new instance
-                // Check circular dependency for prototype
-                if (currentlyCreating.contains(name)) {
-                    // GATE-05 group two: routed to the typed container hierarchy (08-21). The
-                    // message and the "currently creating" diagnostic are preserved verbatim --
-                    // only the exception's type and carried ErrorCode changed.
-                    throw new ContainerException(ErrorCode.CIRCULAR_DEPENDENCY,
-                        "Circular dependency detected for prototype bean '" + name +
-                        "'. Currently creating beans: " + currentlyCreating);
-                }
-                return createBean(name, definition);
-            }
-        }
-
-        Supplier<Object> supplier = suppliers.get(name);
-        if (supplier != null) {
-            bean = supplier.get();
-            BeanScope scope = beanScopes.getOrDefault(name, BeanScope.SINGLETON);
-            if (scope == BeanScope.SINGLETON) {
-                publishSingleton(name, bean);
-            }
-            return bean;
-        }
-
-        if (parent != null) {
-            return parent.getBean(name);
-        }
-
-        return null;
     }
 
     /**
@@ -575,6 +703,7 @@ public class SimpleContainer implements BeanRegistry {
      */
     @SuppressWarnings("unchecked")
     public <T> T getBean(Class<T> type) {
+        long generation = closeGeneration;
         Object bean = typeMappings.get(type);
         if (bean != null) {
             return (T) bean;
@@ -582,18 +711,14 @@ public class SimpleContainer implements BeanRegistry {
 
         Supplier<Object> supplier = typeSuppliers.get(type);
         if (supplier != null) {
-            // Double-check for thread safety
-            bean = typeMappings.get(type);
-            if (bean == null) {
-                synchronized (this) {
-                    bean = typeMappings.get(type);
-                    if (bean == null) {
-                        bean = supplier.get();
-                        typeMappings.put(type, bean);
-                    }
+            try (BeanCreation creation = beginCreation(type, generation)) {
+                Object published = typeMappings.get(type);
+                if (published != null) {
+                    return (T) published;
                 }
+                Object supplied = Objects.requireNonNull(supplier.get());
+                return (T) commitCreation(creation, () -> typeMappings.computeIfAbsent(type, key -> supplied), null);
             }
-            return (T) bean;
         }
 
         // Check bean definitions and create bean if found -- but only take this shortcut for a
@@ -629,7 +754,8 @@ public class SimpleContainer implements BeanRegistry {
 
         // A prior assignability adjudication for this exact type, if one has already happened
         // and no registration has invalidated it since (D-12).
-        bean = resolvedTypeCache.get(type);
+        Map<Class<?>, Object> resolutionCache = resolvedTypeCache;
+        bean = resolutionCache.get(type);
         if (bean != null) {
             return (T) bean;
         }
@@ -684,7 +810,9 @@ public class SimpleContainer implements BeanRegistry {
         // error) apply unchanged; a losing one is never touched.
         ByTypeCandidate winner = candidates.get(0);
         bean = winner.instance != null ? winner.instance : getBean(winner.name);
-        resolvedTypeCache.put(type, bean);
+        if (bean != null && singletonObjects.get(winner.name) == bean) {
+            resolutionCache.put(type, bean);
+        }
         return (T) bean;
     }
 
@@ -919,6 +1047,9 @@ public class SimpleContainer implements BeanRegistry {
         try {
             closeBeans();
         } finally {
+            synchronized (singletonLock) {
+                closing = false;
+            }
             try {
                 if (hook != null) { removeShutdownHook(hook); }
             } finally {
@@ -965,7 +1096,12 @@ public class SimpleContainer implements BeanRegistry {
         LOGGER.fine("Closing container...");
         
         List<Object> beans;
-        synchronized (singletonCreationOrder) {
+        synchronized (singletonLock) {
+            closing = true;
+            closeGeneration++;
+            pendingCreations.values().forEach(creation -> creation.done.countDown());
+            pendingCreations.clear();
+            pendingInstances.clear();
             beans = distinctManagedSingletonInstances();
             beans.sort(Comparator.comparingLong(singletonCreationOrder::get));
         }
@@ -973,39 +1109,28 @@ public class SimpleContainer implements BeanRegistry {
             invokePreDestroyMethods(bean);
         }
         
-        // Clear three-level cache
-        synchronized (singletonCreationOrder) {
+        synchronized (singletonLock) {
             singletonObjects.clear();
             singletonCreationOrder.clear();
             singletonReplacements.clear();
             nextSingletonOrder = 0;
-        }
-        earlySingletonObjects.clear();
-        singletonFactories.clear();
-        testStandIns.clear();
-        
-        suppliers.clear();
-        typeMappings.clear();
-        typeSuppliers.clear();
-        beanScopes.clear();
-        beanTypes.clear();
-        beanDefinitions.clear();
-        beanPostProcessors.clear();
-        beanInstantiationExtensions = List.of();
-        currentlyCreating.clear();
-        supplierTypes.clear();
-        // Release the by-type resolution cache too (WR-01): it holds both requested Class<?>
-        // keys and resolved bean-instance values loaded by this container's own classloader,
-        // exactly the kind of reference every other Class/instance-keyed collection above is
-        // cleared to stop pinning after a plugin unloads.
-        resolvedTypeCache.clear();
-        // 07-23: release the failed-bean memo too -- instance-scoped bookkeeping, cleared exactly
-        // like every other per-container structure above.
-        unresolvableBeans.clear();
-        synchronized (this) {
+            testStandIns.clear();
+            suppliers.clear();
+            typeMappings.clear();
+            typeSuppliers.clear();
+            beanScopes.clear();
+            beanTypes.clear();
+            beanDefinitions.clear();
+            beanPostProcessors.clear();
+            beanInstantiationExtensions = List.of();
+            supplierTypes.clear();
+            invalidateResolvedTypeCache();
+            unresolvableBeans.clear();
+            suppliedPrototypes.clear();
+            retiredPrototypes = new ReferenceQueue<>();
             assembledConfigurations.clear();
+            isStarted = false;
         }
-        isStarted = false;
         
         LOGGER.info("Container closed.");
     }
@@ -1114,7 +1239,7 @@ public class SimpleContainer implements BeanRegistry {
      * @return unmodifiable collection holding each distinct managed singleton instance once
      */
     public java.util.Collection<Object> getSingletonValues() {
-        synchronized (singletonCreationOrder) {
+        synchronized (singletonLock) {
             return Collections.unmodifiableCollection(distinctManagedSingletonInstances());
         }
     }
@@ -1131,7 +1256,7 @@ public class SimpleContainer implements BeanRegistry {
         Map<Object, Boolean> seenByIdentity = new IdentityHashMap<>();
         List<Object> distinct = new ArrayList<>();
         for (Object bean : singletonObjects.values()) {
-            if (singletonCreationOrder.containsKey(bean) && !isTestStandIn(bean)
+            if (singletonCreationOrder.containsKey(bean) && !testStandIns.contains(bean)
                     && seenByIdentity.put(bean, Boolean.TRUE) == null) {
                 distinct.add(bean);
             }
@@ -1218,8 +1343,10 @@ public class SimpleContainer implements BeanRegistry {
      * @param configuration a {@code @Configuration} instance this container holds
      * @return {@code true} the first time for this instance, {@code false} on every later call
      */
-    synchronized boolean markConfigurationAssembled(Object configuration) {
-        return assembledConfigurations.add(configuration);
+    boolean markConfigurationAssembled(Object configuration) {
+        synchronized (singletonLock) {
+            return assembledConfigurations.add(configuration);
+        }
     }
 
     /**
@@ -1234,13 +1361,14 @@ public class SimpleContainer implements BeanRegistry {
         // valid replacement would stay permanently unreachable (and filtered out of
         // getBeanNamesForType). Same invariant registerBeanDefinition already honours for
         // resolvedTypeCache via invalidateResolvedTypeCache (D-12).
-        unresolvableBeans.remove(name);
-        beanDefinitions.put(name, definition);
-        beanTypes.put(name, definition.getBeanClass());
-        // A newly registered bean definition may be a new candidate for some already-resolved
-        // interface/superclass type -- invalidate so the next getBean(Class) reconsiders it
-        // instead of returning a stale cached resolution (D-12).
-        invalidateResolvedTypeCache();
+        Class<?> beanType = definition.getBeanClass();
+        synchronized (singletonLock) {
+            requireOpen(name, closeGeneration);
+            unresolvableBeans.remove(name);
+            beanDefinitions.put(name, definition);
+            beanTypes.put(name, beanType);
+            invalidateResolvedTypeCache();
+        }
     }
 
     /**
@@ -1254,7 +1382,37 @@ public class SimpleContainer implements BeanRegistry {
      * concrete-class binding), which must survive registration of unrelated beans.
      */
     private void invalidateResolvedTypeCache() {
-        resolvedTypeCache.clear();
+        resolvedTypeCache = new ConcurrentHashMap<>();
+    }
+
+    private Object createPrototype(String name, BeanDefinition definition, long generation) {
+        Set<String> pending = prototypesInCreation.get();
+        if (!pending.add(name)) {
+            throw new ContainerException(ErrorCode.CIRCULAR_DEPENDENCY,
+                    "Circular dependency detected for prototype bean '" + name
+                            + "'. Currently creating beans: " + pending);
+        }
+        try {
+            return createBean(name, definition, new BeanCreation(name, generation));
+        } finally {
+            pending.remove(name);
+            if (pending.isEmpty()) {
+                prototypesInCreation.remove();
+            }
+        }
+    }
+
+    private void claimSuppliedPrototype(String name, Object instance, long generation) {
+        synchronized (singletonLock) {
+            requireOpen(name, generation);
+            for (var retired = retiredPrototypes.poll(); retired != null; retired = retiredPrototypes.poll()) {
+                suppliedPrototypes.remove(retired);
+            }
+            if (!suppliedPrototypes.add(new PrototypeIdentity(instance, retiredPrototypes))) {
+                throw new ContainerException("Bean instantiation extension reused an instance for prototype bean '"
+                        + name + "'; return a fresh instance or null.");
+            }
+        }
     }
 
     /**
@@ -1265,12 +1423,12 @@ public class SimpleContainer implements BeanRegistry {
      * @param definition bean definition
      * @return created bean
      */
-    private Object createBean(String name, BeanDefinition definition) {
+    private Object createBean(String name, BeanDefinition definition, BeanCreation creation) {
         Set<ContainerException> enclosingFailures = DEPENDENCY_FAILURES.get();
         Set<ContainerException> dependencyFailures = Collections.newSetFromMap(new IdentityHashMap<>());
         DEPENDENCY_FAILURES.set(dependencyFailures);
         try {
-            return doCreateBean(name, definition, dependencyFailures);
+            return doCreateBean(name, definition, creation, dependencyFailures);
         } catch (ContainerException failure) {
             if (enclosingFailures != null) {
                 enclosingFailures.add(failure);
@@ -1285,42 +1443,55 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
-    private Object doCreateBean(String name, BeanDefinition definition, Set<ContainerException> dependencyFailures) {
+    private Object doCreateBean(String name, BeanDefinition definition, BeanCreation creation,
+            Set<ContainerException> dependencyFailures) {
         String callbackFailure = null;
         try {
-            currentlyCreating.add(name);
             LOGGER.fine("Creating bean: " + name);
 
             Method factory = definition.getFactoryMethod();
-            boolean possiblyManaged = factory != null;
+            List<BeanInstantiationExtension> extensions = beanInstantiationExtensions;
+            boolean supplied = false;
             Object original;
             if (factory != null) {
                 original = factory.invoke(definition.getFactoryBean());
-            } else if (beanInstantiationExtensions.isEmpty()) {
+            } else if (extensions.isEmpty()) {
                 original = instantiateBean(definition);
             } else {
-                original = suppliedInstance(definition.getBeanClass());
-                possiblyManaged = original != null;
-                if (!possiblyManaged) {
-                    original = instantiateFromFilteredConstructors(definition);
+                original = suppliedInstance(definition.getBeanClass(), extensions);
+                supplied = original != null;
+                if (!supplied) {
+                    original = instantiateFromFilteredConstructors(definition, extensions);
                 }
             }
+            boolean singleton = definition.isSingleton();
+            boolean standIn = isTestStandIn(original);
+            Object managed = null;
+            if (!standIn && (factory != null || supplied)) {
+                managed = singleton ? claimInstance(creation, original) : findManagedSingleton(original);
+            }
             Object bean = original;
-            Object managed = possiblyManaged && !isTestStandIn(original) ? findManagedSingleton(original) : null;
             if (managed != null) {
-                if (definition.isSingleton()) {
-                    addSingletonAlias(name, managed);
+                if (singleton) {
                     Class<?> declaredType = definition.getBeanClass();
-                    if (!typeSuppliers.containsKey(declaredType)) {
-                        typeMappings.putIfAbsent(declaredType, managed);
-                    }
+                    Object alias = managed;
+                    commitCreation(creation, () -> {
+                        addSingletonAlias(name, alias);
+                        if (!typeSuppliers.containsKey(declaredType)) {
+                            typeMappings.putIfAbsent(declaredType, alias);
+                        }
+                        return alias;
+                    }, null);
                 }
                 return managed;
+            }
+            if (supplied && !singleton) {
+                claimSuppliedPrototype(name, original, creation.generation);
             }
 
             // Add to level 3 cache for early reference support (before autowiring)
             // This allows other beans being created to get a reference to this bean
-            if (definition.isSingleton()) {
+            if (singleton) {
                 final Object earlyBean = bean;
                 addSingletonFactory(name, () -> earlyBean);
             }
@@ -1348,9 +1519,9 @@ public class SimpleContainer implements BeanRegistry {
             }
 
             // Store singleton in level 1 cache (final location)
-            if (definition.isSingleton()) {
+            if (singleton) {
                 // Check if early reference was created and exposed
-                Object earlySingletonRef = earlySingletonObjects.get(name);
+                Object earlySingletonRef = creation.earlyReference;
                 if (earlySingletonRef != null && earlySingletonRef != bean) {
                     // Bean was modified during post-processing, but early ref was already exposed
                     // This is a circular dependency issue - log warning
@@ -1358,9 +1529,15 @@ public class SimpleContainer implements BeanRegistry {
                             "Bean " + beanSubject(name, definition)
                                     + " was modified after a circular dependency exposed its early reference.").render());
                 }
-                addSingleton(name, bean);
-                rememberSingletonReplacement(original, bean);
-                typeMappings.put(definition.getBeanClass(), bean);
+                Object assembled = bean;
+                Object initial = original;
+                Class<?> declaredType = definition.getBeanClass();
+                commitCreation(creation, () -> {
+                    bindOwnedSingleton(name, assembled);
+                    rememberSingletonReplacement(initial, assembled);
+                    typeMappings.put(declaredType, assembled);
+                    return assembled;
+                }, standIn ? null : assembled);
             }
 
             LOGGER.fine("Successfully created bean: " + name);
@@ -1373,8 +1550,6 @@ public class SimpleContainer implements BeanRegistry {
             // ComponentScanner.scanPackage's own catch (ContainerException e) { throw e; }
             // rethrow for the same reason: a refusal that is swallowed or re-typed upstream is
             // indistinguishable from the silent no-op it replaces (D-08, D-09).
-            singletonFactories.remove(name);
-            earlySingletonObjects.remove(name);
             if (dependencyFailures.contains(e)) {
                 LOGGER.severe("Failed to create bean " + beanSubject(name, definition)
                         + " because a dependency failed; see the earlier error");
@@ -1393,8 +1568,6 @@ public class SimpleContainer implements BeanRegistry {
             // StackOverflowError are VirtualMachineError, a sibling branch of Error and not a
             // LinkageError subtype, and must keep propagating and aborting rather than letting
             // bean creation continue in a possibly corrupted VM state.
-            singletonFactories.remove(name);
-            earlySingletonObjects.remove(name);
             // 07-23: remember this bean is deterministically unresolvable so getBean(String)'s
             // fast-path above short-circuits any later, independent caller instead of
             // re-invoking createBean and re-throwing. Because the fast-path means createBean can
@@ -1402,7 +1575,11 @@ public class SimpleContainer implements BeanRegistry {
             // single put is sufficient on its own -- no separate dedup guard is needed, and the
             // recordSkippedClass call below now fires exactly once per distinct poisoned bean
             // name rather than once per encounter.
-            unresolvableBeans.put(name, e);
+            synchronized (singletonLock) {
+                if (!closing && closeGeneration == creation.generation) {
+                    unresolvableBeans.put(name, e);
+                }
+            }
             boolean failedInitializer = isFailedStaticInitializer(e);
             if (!failedInitializer) {
                 SkippedBeanDiagnostics.warn(diagnosticOwnerLabel(), definition.getBeanClass(), e, LOGGER);
@@ -1415,9 +1592,6 @@ public class SimpleContainer implements BeanRegistry {
                     .log(LOGGER, Level.WARNING, e);
             throw e;
         } catch (Exception e) {
-            // Clean up caches on failure
-            singletonFactories.remove(name);
-            earlySingletonObjects.remove(name);
             Diagnostic diagnostic = Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
                     "Failed to create bean: " + beanSubject(name, definition), e);
             diagnostic.log(LOGGER, Level.SEVERE, e);
@@ -1427,8 +1601,6 @@ public class SimpleContainer implements BeanRegistry {
             // ever wraps a genuinely different failure -- e.g. a no-arg constructor whose body
             // itself throws.
             throw diagnostic.asContainerException(e);
-        } finally {
-            currentlyCreating.remove(name);
         }
     }
 
@@ -1458,8 +1630,8 @@ public class SimpleContainer implements BeanRegistry {
         return aopProxyResolver == null ? declaredType : aopProxyResolver.resolve(declaredType);
     }
 
-    private Object suppliedInstance(Class<?> declaredType) {
-        for (BeanInstantiationExtension extension : beanInstantiationExtensions) {
+    private Object suppliedInstance(Class<?> declaredType, List<BeanInstantiationExtension> extensions) {
+        for (BeanInstantiationExtension extension : extensions) {
             Object supplied = extension.existingInstance(declaredType);
             if (supplied != null) {
                 if (!declaredType.isInstance(supplied)) {
@@ -1473,11 +1645,12 @@ public class SimpleContainer implements BeanRegistry {
         return null;
     }
 
-    private Object instantiateFromFilteredConstructors(BeanDefinition definition) throws ReflectiveOperationException {
+    private Object instantiateFromFilteredConstructors(BeanDefinition definition, List<BeanInstantiationExtension> extensions)
+            throws ReflectiveOperationException {
         Class<?> declaredType = definition.getBeanClass();
         Class<?> beanClass = instantiatedType(declaredType);
         List<Constructor<?>> candidates = List.of(beanClass.getDeclaredConstructors());
-        for (BeanInstantiationExtension extension : beanInstantiationExtensions) {
+        for (BeanInstantiationExtension extension : extensions) {
             List<Constructor<?>> retained = extension.constructorCandidates(declaredType, beanClass, candidates);
             if (retained == null || retained.isEmpty() || retained.stream().anyMatch(Objects::isNull)
                     || !candidates.containsAll(retained)) {
