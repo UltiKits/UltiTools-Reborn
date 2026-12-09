@@ -54,13 +54,13 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  * class and (when known) the offending mapping method -- rather than silently loading with the
  * annotation unenforced, which is exactly what plan 05-01 left open as SILENT-11's second half.
  * <p>
- * Drives {@link PluginManager#validateCommandExecutorContract(BaseCommandExecutor)} and
+ * Drives {@link CommandContractValidator#validateCommandExecutorContract(BaseCommandExecutor)} and
  * {@link PluginManager#validateCommandExecutorContracts(SimpleContainer)} directly -- both are
  * package-private for exactly this reason, mirroring the test-seam rationale already used for
  * {@code PluginManager.logPluginInitializationFailure}.
  */
-@DisplayName("PluginManager command-executor contract enforcement (SILENT-11 / D-01 half 2, D-04)")
-class PluginManagerCommandContractTest {
+@DisplayName("Command-executor contract enforcement (SILENT-11 / D-01 half 2, D-04)")
+class CommandContractValidatorTest {
 
     @BeforeEach
     void setUp() {
@@ -261,7 +261,7 @@ class PluginManagerCommandContractTest {
             MissingCooldownValidatorExecutor executor = new MissingCooldownValidatorExecutor(emptyChain());
 
             PluginModuleException thrown = assertThrows(PluginModuleException.class,
-                    () -> PluginManager.validateCommandExecutorContract(executor));
+                    () -> CommandContractValidator.validateCommandExecutorContract(executor));
 
             assertEquals(ErrorCode.COMMAND_ANNOTATION_UNENFORCEABLE, thrown.getErrorCode());
             assertTrue(thrown.getMessage().contains(MissingCooldownValidatorExecutor.class.getName()),
@@ -283,7 +283,7 @@ class PluginManagerCommandContractTest {
             MissingUsageLockValidatorExecutor executor = new MissingUsageLockValidatorExecutor(emptyChain());
 
             PluginModuleException thrown = assertThrows(PluginModuleException.class,
-                    () -> PluginManager.validateCommandExecutorContract(executor));
+                    () -> CommandContractValidator.validateCommandExecutorContract(executor));
 
             assertEquals(ErrorCode.COMMAND_ANNOTATION_UNENFORCEABLE, thrown.getErrorCode());
             assertTrue(thrown.getMessage().contains(MissingUsageLockValidatorExecutor.class.getName()),
@@ -300,7 +300,7 @@ class PluginManagerCommandContractTest {
     void defaultChainWithBothAnnotationsRegistersWithoutThrowing() {
         ValidDefaultChainExecutor executor = new ValidDefaultChainExecutor();
 
-        assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+        assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
     }
 
     // ==================== Task 1, Test 4 ====================
@@ -310,7 +310,7 @@ class PluginManagerCommandContractTest {
     void emptyChainWithNoAnnotationRegistersWithoutThrowing() {
         NoAnnotationEmptyChainExecutor executor = new NoAnnotationEmptyChainExecutor(emptyChain());
 
-        assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+        assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
     }
 
     // ==================== Task 1, Test 6 ====================
@@ -325,7 +325,7 @@ class PluginManagerCommandContractTest {
             ClassLevelCooldownExecutor executor = new ClassLevelCooldownExecutor(emptyChain());
 
             PluginModuleException thrown = assertThrows(PluginModuleException.class,
-                    () -> PluginManager.validateCommandExecutorContract(executor));
+                    () -> CommandContractValidator.validateCommandExecutorContract(executor));
 
             assertEquals(ErrorCode.COMMAND_ANNOTATION_UNENFORCEABLE, thrown.getErrorCode());
             assertTrue(thrown.getMessage().contains(ClassLevelCooldownExecutor.class.getName()),
@@ -338,7 +338,7 @@ class PluginManagerCommandContractTest {
             ClassLevelCooldownExecutor executor = new ClassLevelCooldownExecutor(
                     ValidatorChain.builder().add(new CooldownValidator()).build());
 
-            assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+            assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
         }
     }
 
@@ -543,7 +543,7 @@ class PluginManagerCommandContractTest {
             UnknownSuggestKeyExecutor executor = new UnknownSuggestKeyExecutor();
 
             PluginModuleException exception = assertThrows(PluginModuleException.class,
-                    () -> PluginManager.validateCommandExecutorContract(executor));
+                    () -> CommandContractValidator.validateCommandExecutorContract(executor));
 
             assertTrue(exception.getMessage().contains(UnknownSuggestKeyExecutor.class.getName()));
             assertTrue(exception.getMessage().contains("giveCommand"));
@@ -555,7 +555,7 @@ class PluginManagerCommandContractTest {
         void knownKeyLoadsWithoutIncident() {
             KnownSuggestKeyExecutor executor = new KnownSuggestKeyExecutor();
 
-            assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+            assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
         }
 
         @Test
@@ -563,7 +563,7 @@ class PluginManagerCommandContractTest {
         void methodNameNotationNeverRefused() {
             MethodNameSuggestExecutor executor = new MethodNameSuggestExecutor();
 
-            assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+            assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
         }
 
         @Test
@@ -588,7 +588,7 @@ class PluginManagerCommandContractTest {
             try {
                 RuntimeKeySuggestExecutor executor = new RuntimeKeySuggestExecutor();
 
-                assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+                assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
             } finally {
                 TabCompletionManager.getInstance().unregister("@fixtureRuntimeKey");
             }
@@ -616,7 +616,7 @@ class PluginManagerCommandContractTest {
     }
 
     /**
-     * WR-02 (05-REVIEW.md): pairs {@code PluginManager.validateCommandExecutorContract} (the
+     * WR-02 (05-REVIEW.md): pairs {@code CommandContractValidator.validateCommandExecutorContract} (the
      * load-time gate) with {@code ReflectionUtil.resolveMethodOrClassAnnotation} (the runtime
      * resolution {@code CooldownValidator}/{@code UsageLockValidator} call) against the SAME
      * fixture, on the SAME production methods, so "the gate accepts this" and "the runtime
@@ -637,7 +637,7 @@ class PluginManagerCommandContractTest {
                     new Wr02ConcreteSubclassOnlyCooldownExecutor(emptyChain());
 
             PluginModuleException exception = assertThrows(PluginModuleException.class,
-                    () -> PluginManager.validateCommandExecutorContract(executor));
+                    () -> CommandContractValidator.validateCommandExecutorContract(executor));
             assertTrue(exception.getMessage().contains("Wr02ConcreteSubclassOnlyCooldownExecutor"));
             assertTrue(exception.getMessage().contains("CmdCD"));
         }
@@ -653,7 +653,7 @@ class PluginManagerCommandContractTest {
                     new Wr02ConcreteSubclassOnlyCooldownExecutor(chainWithCooldown);
 
             // The gate: does not refuse, because CooldownValidator IS in the chain.
-            assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+            assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
 
             // The runtime: the SAME resolution primitive CooldownValidator.getCooldownSeconds
             // calls internally, given the SAME (method, concrete executor class) pair the gate
@@ -772,7 +772,7 @@ class PluginManagerCommandContractTest {
             UninvocableSuggestSignatureExecutor executor = new UninvocableSuggestSignatureExecutor();
 
             PluginModuleException exception = assertThrows(PluginModuleException.class,
-                    () -> PluginManager.validateCommandExecutorContract(executor));
+                    () -> CommandContractValidator.validateCommandExecutorContract(executor));
 
             assertEquals(ErrorCode.COMMAND_SUGGEST_METHOD_UNINVOCABLE, exception.getErrorCode());
             assertTrue(exception.getMessage().contains(UninvocableSuggestSignatureExecutor.class.getName()));
@@ -786,7 +786,7 @@ class PluginManagerCommandContractTest {
         void allFiveInvocableShapesLoadCleanly() {
             AllInvocableSuggestSignatureShapesExecutor executor = new AllInvocableSuggestSignatureShapesExecutor();
 
-            assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+            assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
         }
 
         @Test
@@ -798,7 +798,7 @@ class PluginManagerCommandContractTest {
             // method name falls back to the i18n hint" behaviour.
             MethodNameSuggestExecutor executor = new MethodNameSuggestExecutor();
 
-            assertDoesNotThrow(() -> PluginManager.validateCommandExecutorContract(executor));
+            assertDoesNotThrow(() -> CommandContractValidator.validateCommandExecutorContract(executor));
         }
 
         @Test

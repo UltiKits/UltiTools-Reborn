@@ -847,6 +847,19 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.6
 
+### Public bean registry
+
+- Module authors can use `UltiToolsPlugin#getBeanRegistry()` for manual bean registration and
+  lookup once the framework has created their module container.
+- External plugin developers can use `UltiToolsAPI.getBeanRegistry(this)` after
+  `UltiToolsAPI.connect(this)` succeeds. Requesting the registry without a connection throws
+  `IllegalStateException` with connection guidance.
+- Both accessors return `com.ultikits.ultitools.context.BeanRegistry`, which is covered by the
+  public API compatibility policy. It exposes registration and single-bean and collection
+  lookup, not container internals such as prototype configuration. Resolution behavior is unchanged.
+- `UltiToolsPlugin#getContext()` and `ExternalPluginAdapter#getContext()` are deprecated as of
+  7.6.0 and retain their signatures and return the same `SimpleContainer` as before.
+
 ### Selection API (experimental)
 
 - The selection API first ships in 7.6.0. Module authors and external `JavaPlugin` developers

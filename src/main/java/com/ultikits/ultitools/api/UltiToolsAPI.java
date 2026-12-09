@@ -15,6 +15,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.config.ConfigOwner;
+import com.ultikits.ultitools.context.BeanRegistry;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
 import com.ultikits.ultitools.interfaces.DataOperator;
@@ -230,10 +231,27 @@ public final class UltiToolsAPI {
         return PluginManager.reloadHost(ConfigOwner.forExternal(adapter, null, null), adapter::reloadMessages, null);
     }
 
+    /**
+     * Returns the registry for manual bean registration and lookup in an external plugin.
+     * Call after {@link #connect(JavaPlugin)} returns successfully, not during registration.
+     *
+     * @param plugin the connected external JavaPlugin
+     * @return the registry for the plugin's own container
+     * @throws IllegalStateException if the plugin is not connected or is still being registered
+     * @since 7.6.0
+     */
+    public static BeanRegistry getBeanRegistry(JavaPlugin plugin) {
+        return requireConnectedAdapter(plugin, ". Call UltiToolsAPI.connect(plugin) first.").getBeanRegistry();
+    }
+
     private static ExternalPluginAdapter requireConnectedAdapter(JavaPlugin plugin) {
-        ExternalPluginAdapter adapter = adapters.get(plugin);
+        return requireConnectedAdapter(plugin, "");
+    }
+
+    private static ExternalPluginAdapter requireConnectedAdapter(JavaPlugin plugin, String guidance) {
+        ExternalPluginAdapter adapter = getAdapter(plugin);
         if (adapter == null || !adapter.isConnected()) {
-            throw new IllegalStateException("Plugin " + plugin.getName() + " is not connected to UltiTools");
+            throw new IllegalStateException("Plugin " + plugin.getName() + " is not connected to UltiTools" + guidance);
         }
         return adapter;
     }

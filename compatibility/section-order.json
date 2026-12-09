@@ -1,5 +1,6 @@
 {
   "7.6": [
+    "Public bean registry",
     "Selection API (experimental)"
   ],
   "7.5": [

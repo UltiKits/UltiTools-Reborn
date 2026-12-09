@@ -52,7 +52,7 @@ import org.jetbrains.annotations.Nullable;
  */
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // IoC container invokes constructors and lifecycle methods
 @ApiStatus.Internal
-public class SimpleContainer {
+public class SimpleContainer implements BeanRegistry {
     private static final Logger LOGGER = Logger.getLogger(SimpleContainer.class.getName());
     private static final ThreadLocal<Set<ContainerException>> DEPENDENCY_FAILURES = new ThreadLocal<>();
     

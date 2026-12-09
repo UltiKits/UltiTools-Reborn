@@ -218,7 +218,7 @@ public class MethodInvocationCompleter implements TabCompleter {
                 case UNSUPPORTED:
                 default:
                     // Unreachable by construction in a module that passed load --
-                    // PluginManager.validateCommandExecutorContract (T-05-fix Part 2) refuses to
+                    // CommandContractValidator.validateCommandExecutorContract (T-05-fix Part 2) refuses to
                     // load any module whose @CmdParam.suggest() method-name resolves to a
                     // signature outside the supported shapes above. If this IS reached anyway (e.g. a
                     // signature that changed after load), fail loudly instead of silently

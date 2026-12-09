@@ -8,7 +8,10 @@ None.
 
 ## Announced for removal
 
-None.
+| Member | Since | Scheduled removal | Replacement |
+|---|---|---|---|
+| `com.ultikits.ultitools.abstracts.UltiToolsPlugin#getContext()` | 7.6.0 | - | Use getBeanRegistry() for manual bean registration and lookup. |
+| `com.ultikits.ultitools.api.ExternalPluginAdapter#getContext()` | 7.6.0 | - | Use UltiToolsAPI#getBeanRegistry(JavaPlugin) for manual bean registration and lookup. |
 
 ## Deprecated
 

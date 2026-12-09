@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.command.engine.CommandEngine;
+import com.ultikits.ultitools.context.BeanRegistry;
 import com.ultikits.ultitools.context.RegisteredContainerHook;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
@@ -162,6 +163,51 @@ public class ExternalPluginIntegrationTest {
             assertThatThrownBy(() -> UltiToolsAPI.connect(mockExternalPlugin))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("UltiTools is not loaded");
+        }
+
+        @Test
+        @SuppressWarnings("removal")
+        void beanRegistryUsesTheConnectedExternalChildContainer() {
+            SimpleContainer parent = new SimpleContainer();
+            DependenceManagers dependencies = mock(DependenceManagers.class);
+            when(dependencies.getContext()).thenReturn(parent);
+            when(mockUltiTools.getDependenceManagers()).thenReturn(dependencies);
+
+            try {
+                UltiToolsAPI.connect(mockExternalPlugin);
+                BeanRegistry registry = UltiToolsAPI.getBeanRegistry(mockExternalPlugin);
+                Object helper = new Object();
+                registry.registerSingleton("externalHelper", helper);
+
+                assertThat(registry.getBean("externalHelper")).isSameAs(helper);
+                assertThat(parent.getBean("externalHelper")).isNull();
+                assertThat(UltiToolsAPI.getAdapter(mockExternalPlugin).getContext()).isSameAs(registry);
+            } finally {
+                UltiToolsAPI.disconnect(mockExternalPlugin);
+                parent.close();
+            }
+
+            assertThatThrownBy(() -> UltiToolsAPI.getBeanRegistry(mockExternalPlugin))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("TestExternalPlugin")
+                    .hasMessageContaining("UltiToolsAPI.connect");
+        }
+
+        @Test
+        void beanRegistryRejectsAnIncompleteConnection() {
+            ExternalPluginAdapter adapter = new ExternalPluginAdapter(mockExternalPlugin);
+            SimpleContainer context = new SimpleContainer();
+            adapter.setContext(context);
+            UltiToolsAPI.registerAdapter(mockExternalPlugin, adapter);
+            try {
+                assertThatThrownBy(() -> UltiToolsAPI.getBeanRegistry(mockExternalPlugin))
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("TestExternalPlugin")
+                        .hasMessageContaining("UltiToolsAPI.connect");
+            } finally {
+                UltiToolsAPI.removeAdapter(mockExternalPlugin);
+                context.close();
+            }
         }
 
         @Test
