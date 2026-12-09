@@ -22,7 +22,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>All methods except {@link #uuid()} and obtaining an accessor object require the Paper
  * server thread. Accessors resolve the current online player on every read or write.
  *
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 @ApiStatus.NonExtendable

@@ -14,12 +14,14 @@ import org.jetbrains.annotations.ApiStatus;
  * {@link Players#of(java.util.UUID)} or {@link Entities#of(java.util.UUID)} when the object should
  * be resolved again on each access.
  *
- * <p>All operations read the fixed element reference and may be called from any thread. Methods
+ * <p>All operations read the fixed element reference and may be called from any thread.
+ * {@link #filter(Predicate)} and {@link #limit(int)} are evaluated once, when they are called, and
+ * return a new fixed single selection; later reads never run the predicate again. Methods
  * that return the element throw {@link java.util.NoSuchElementException} when the selection is
  * empty; {@link #isPresent()} and {@link #toOptional()} are the null-safe alternatives.
  *
  * @param <T> element type
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 @ApiStatus.NonExtendable
@@ -72,21 +74,27 @@ public interface SingleSelection<T> extends SnapshotSelection<T> {
     void ifPresent(Consumer<? super T> action);
 
     /**
-     * Appends a filter stage over the fixed element.
+     * Tests the fixed element now and returns a fixed result.
+     *
+     * <p>Unlike {@link Selection#filter(Predicate)} on live and snapshot selections, the predicate
+     * runs exactly once, on the calling thread, when this method is called. The result does not
+     * change when the state the predicate read changes later. Call this on the thread that may
+     * safely evaluate the predicate.
      *
      * @param predicate filter predicate
-     * @return this single selection when the element still passes, otherwise an empty single
-     *         selection
+     * @return this single selection when the element passes, otherwise an empty single selection
+     * @throws NullPointerException if {@code predicate} is {@code null}
      */
     @Override
     SingleSelection<T> filter(Predicate<? super T> predicate);
 
     /**
-     * Appends a limit stage over the fixed element.
+     * Applies a limit to the fixed element now and returns a fixed result.
      *
-     * @param count maximum number of elements to pass this stage
+     * @param count maximum number of elements to keep
      * @return this single selection when {@code count} is at least one, otherwise an empty single
      *         selection
+     * @throws IllegalArgumentException if {@code count} is negative
      */
     @Override
     SingleSelection<T> limit(int count);

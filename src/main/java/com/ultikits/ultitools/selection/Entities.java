@@ -30,7 +30,7 @@ import com.ultikits.ultitools.selection.internal.SelectionSupport;
  * {@link Selection#limit(int)} is deterministic. {@link #near(Location, double)} returns distance
  * order, then UUID order for ties.
  *
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 public final class Entities {
@@ -53,7 +53,9 @@ public final class Entities {
      * <p>Only entities in the same world as the location are considered, and players are
      * included. The radius is a three-dimensional distance; zero selects entities at exactly the
      * anchor position. The location is copied when this method is called, so later mutation of
-     * the argument does not change the selection.
+     * the argument does not change the selection. The selection keeps
+     * only the world's UID: while that world is not loaded the selection is empty (see
+     * {@link LiveSelection}).
      *
      * @param location anchor location; it must have a world
      * @param radius   non-negative, finite radius
@@ -82,13 +84,17 @@ public final class Entities {
     /**
      * Selects all entities in one world, in UUID order.
      *
+     * <p>The selection keeps only the world's UID, not the world object: while that world is not
+     * loaded the selection is empty (see {@link LiveSelection}).
+     *
      * @param world loaded world
      * @return a live selection of the world's entities
      * @throws NullPointerException if {@code world} is {@code null}
      */
     public static LiveSelection<Entity> inWorld(World world) {
         Objects.requireNonNull(world, "world");
-        return new LiveSelectionImpl<>(() -> queryWorld(world));
+        UUID worldId = world.getUID();
+        return new LiveSelectionImpl<>(() -> queryWorld(worldId));
     }
 
     /**
@@ -117,25 +123,33 @@ public final class Entities {
         return result;
     }
 
-    private static List<Entity> queryWorld(World world) {
+    private static List<Entity> queryWorld(UUID worldId) {
+        World world = SelectionSupport.resolveWorld(worldId);
+        if (world == null) {
+            return new ArrayList<>();
+        }
         List<Entity> result = new ArrayList<>(world.getEntities());
         result.sort(UUID_ORDER);
         return result;
     }
 
     private static List<Entity> queryNear(SelectionSupport.SpatialAnchor anchor, double radius) {
+        World world = anchor.resolveWorld();
+        if (world == null) {
+            return new ArrayList<>();
+        }
         List<Entity> candidates;
         double expanded = Math.nextUp(radius);
         if (radius == 0.0 || !Double.isFinite(expanded) || expanded > MAX_SPATIAL_RADIUS) {
             candidates = new ArrayList<>();
-            for (Entity entity : anchor.world().getEntities()) {
+            for (Entity entity : world.getEntities()) {
                 if (anchor.sameWorld(entity.getWorld())) {
                     candidates.add(entity);
                 }
             }
         } else {
-            candidates = new ArrayList<>(anchor.world().getNearbyEntities(
-                    anchor.toLocation(), expanded, expanded, expanded));
+            candidates = new ArrayList<>(world.getNearbyEntities(
+                    anchor.toLocation(world), expanded, expanded, expanded));
         }
 
         double limit = radius * radius;

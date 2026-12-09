@@ -1,10 +1,12 @@
 package com.ultikits.ultitools.selection.internal;
 
 import java.util.Objects;
+import java.util.UUID;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.jetbrains.annotations.Nullable;
 
 /** Shared validation and thread-affinity helpers for the selection API. */
 public final class SelectionSupport {
@@ -55,8 +57,22 @@ public final class SelectionSupport {
         return permission;
     }
 
-    /** Captured world and coordinates; never exposes the caller's mutable {@link Location}. */
-    public record SpatialAnchor(World world, double x, double y, double z) {
+    /**
+     * Resolves a captured world UID to the currently loaded world.
+     *
+     * @param worldId captured world UID
+     * @return the loaded world, or {@code null} while no world with that UID is loaded
+     */
+    public static @Nullable World resolveWorld(UUID worldId) {
+        return Bukkit.getWorld(worldId);
+    }
+
+    /**
+     * Captured world UID and coordinates; never exposes the caller's mutable {@link Location}.
+     * Only the world UID is kept, so a stored live selection does not keep an unloaded world in
+     * memory; the world is resolved again on every query.
+     */
+    public record SpatialAnchor(UUID worldId, double x, double y, double z) {
 
         /**
          * Copies a location into an immutable anchor.
@@ -68,7 +84,17 @@ public final class SelectionSupport {
         public static SpatialAnchor of(Location location) {
             Objects.requireNonNull(location, "location");
             World world = Objects.requireNonNull(location.getWorld(), "location.world");
-            return new SpatialAnchor(world, location.getX(), location.getY(), location.getZ());
+            return new SpatialAnchor(
+                    world.getUID(), location.getX(), location.getY(), location.getZ());
+        }
+
+        /**
+         * Resolves the anchor world now.
+         *
+         * @return the loaded world, or {@code null} while it is not loaded
+         */
+        public @Nullable World resolveWorld() {
+            return SelectionSupport.resolveWorld(worldId);
         }
 
         /**
@@ -77,8 +103,8 @@ public final class SelectionSupport {
          * @param other world to compare
          * @return {@code true} when both worlds have the same UID
          */
-        public boolean sameWorld(World other) {
-            return other != null && world.getUID().equals(other.getUID());
+        public boolean sameWorld(@Nullable World other) {
+            return other != null && worldId.equals(other.getUID());
         }
 
         /**
@@ -95,17 +121,21 @@ public final class SelectionSupport {
         }
 
         /**
-         * Returns a fresh location for Bukkit query calls.
+         * Returns a fresh location in the given (resolved) world for Bukkit query calls.
          *
+         * @param world the resolved anchor world
          * @return a copy of the anchor as a location
          */
-        public Location toLocation() {
+        public Location toLocation(World world) {
             return new Location(world, x, y, z);
         }
     }
 
-    /** Captured world and chunk coordinates. */
-    public record ChunkAnchor(World world, int chunkX, int chunkZ) {
+    /**
+     * Captured world UID and chunk coordinates. Only the world UID is kept; the world is resolved
+     * again on every query.
+     */
+    public record ChunkAnchor(UUID worldId, int chunkX, int chunkZ) {
 
         /**
          * Captures the chunk containing a location.
@@ -117,7 +147,17 @@ public final class SelectionSupport {
         public static ChunkAnchor of(Location location) {
             Objects.requireNonNull(location, "location");
             World world = Objects.requireNonNull(location.getWorld(), "location.world");
-            return new ChunkAnchor(world, location.getBlockX() >> 4, location.getBlockZ() >> 4);
+            return new ChunkAnchor(
+                    world.getUID(), location.getBlockX() >> 4, location.getBlockZ() >> 4);
+        }
+
+        /**
+         * Resolves the anchor world now.
+         *
+         * @return the loaded world, or {@code null} while it is not loaded
+         */
+        public @Nullable World resolveWorld() {
+            return SelectionSupport.resolveWorld(worldId);
         }
 
         /**

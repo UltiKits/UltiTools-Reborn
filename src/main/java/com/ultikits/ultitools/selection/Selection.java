@@ -47,15 +47,16 @@ import com.ultikits.ultitools.selection.internal.EmptySelection;
  * <p>This interface is not intended to be implemented outside this framework.
  *
  * @param <T> element type
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 @ApiStatus.NonExtendable
 public interface Selection<T> {
 
     /**
-     * Appends a filter stage. The predicate is evaluated on each execution, so a live selection
-     * re-evaluates it after the server state changes.
+     * Appends a filter stage. On live and snapshot selections the predicate is evaluated on each
+     * execution, so a live selection re-evaluates it after the server state changes. A
+     * {@link SingleSelection} evaluates it once, when this method is called.
      *
      * @param predicate filter predicate
      * @return a new selection with this stage appended
@@ -80,7 +81,8 @@ public interface Selection<T> {
      * <p>For a live selection this queries immediately and therefore requires the server thread.
      * For a snapshot selection it reads the already captured result and may be called from any
      * thread. The returned single selection is always fixed: later server changes do not change
-     * its presence or element reference.
+     * its presence or element reference, and its own {@code filter} and {@code limit} are
+     * evaluated once when called (see {@link SingleSelection#filter(Predicate)}).
      *
      * @return a fixed single selection containing zero or one element
      * @throws IllegalStateException if this is a live selection and the call is not on the server
