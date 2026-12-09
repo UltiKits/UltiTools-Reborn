@@ -55,9 +55,20 @@ public final class Chunks {
         if (world == null) {
             return result;
         }
-        for (Chunk chunk : world.getLoadedChunks()) {
-            if (anchor.contains(chunk.getX(), chunk.getZ(), radius)) {
-                result.add(chunk);
+        long width = 2L * radius + 1;
+        if (radius == 0 || width <= world.getChunkCount() / width) {
+            for (int chunkX = anchor.chunkX() - radius; chunkX <= anchor.chunkX() + radius; chunkX++) {
+                for (int chunkZ = anchor.chunkZ() - radius; chunkZ <= anchor.chunkZ() + radius; chunkZ++) {
+                    if (world.isChunkLoaded(chunkX, chunkZ)) {
+                        result.add(world.getChunkAt(chunkX, chunkZ, false));
+                    }
+                }
+            }
+        } else {
+            for (Chunk chunk : world.getLoadedChunks()) {
+                if (anchor.contains(chunk.getX(), chunk.getZ(), radius)) {
+                    result.add(chunk);
+                }
             }
         }
         result.sort((left, right) -> {

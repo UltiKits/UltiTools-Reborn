@@ -2,6 +2,9 @@ package com.ultikits.ultitools.selection;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 
@@ -13,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.world.WorldMock;
 
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 
@@ -42,6 +46,32 @@ class ChunksSelectionTest {
 
         assertThat(Chunks.inRadius(new Location(world, 8, 64, 8), 0).toList())
                 .containsExactly(center);
+    }
+
+    @Test
+    void smallRadiusProbesCoordinatesWithoutEnumeratingLoadedChunks() {
+        WorldMock queryWorld = spy(new WorldMock());
+        queryWorld.setName("bounded-chunks");
+        server.addWorld(queryWorld);
+        Chunk center = queryWorld.getChunkAt(-1, -1);
+        Chunk neighbor = queryWorld.getChunkAt(0, -1);
+        for (int chunkX = 10; chunkX < 19; chunkX++) {
+            queryWorld.getChunkAt(chunkX, 0);
+        }
+
+        assertThat(Chunks.inRadius(new Location(queryWorld, -1, 64, -1), 1).toList())
+                .containsExactly(center, neighbor);
+        verify(queryWorld, never()).getLoadedChunks();
+        assertThat(queryWorld.isChunkLoaded(-2, -1)).isFalse();
+    }
+
+    @Test
+    void maximumRadiusWorksWithoutOverflowingTheSearchArea() {
+        Chunk center = world.getChunkAt(0, 0);
+        Chunk neighbor = world.getChunkAt(-1, 0);
+
+        assertThat(Chunks.inRadius(new Location(world, 0, 64, 0), Integer.MAX_VALUE).toList())
+                .containsExactly(center, neighbor);
     }
 
     @Test

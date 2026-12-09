@@ -156,7 +156,7 @@ public abstract class BaseCommandExecutor {
      * declares {@code @UsageLimit} (any scope but {@code NONE}) while it holds no
      * {@code UsageLockValidator}, the module is refused at load, naming this class and the
      * offending mapping method (SILENT-11 / D-01, D-04; enforced by
-     * {@code PluginManager.validateCommandExecutorContract}). There is no opt-out: Phase 3 D-08's
+     * {@code CommandContractValidator.validateCommandExecutorContract}). There is no opt-out: Phase 3 D-08's
      * module-granularity isolation is the accepted escape hatch -- only this module fails to
      * load, every other module still starts.
      * <p>
@@ -184,7 +184,7 @@ public abstract class BaseCommandExecutor {
      * chain while a mapping on this class -- or the class itself -- declares {@code @CmdCD} or
      * {@code @UsageLimit} (any scope but {@code NONE}) respectively IS refused at load, naming
      * the offending class and, when known, the offending mapping method (SILENT-11 / D-01, D-04;
-     * enforced by {@code PluginManager.validateCommandExecutorContract}, hooked at the end of
+     * enforced by {@code CommandContractValidator.validateCommandExecutorContract}, hooked at the end of
      * container assembly, before any command reaches Bukkit). There is no opt-out: no system
      * property, config key, or annotation attribute disables this check. Phase 3 D-08's
      * module-granularity isolation is the accepted escape hatch instead -- only the offending

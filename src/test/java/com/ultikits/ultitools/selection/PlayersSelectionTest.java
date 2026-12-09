@@ -3,9 +3,13 @@ package com.ultikits.ultitools.selection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.UUID;
 
@@ -41,15 +45,20 @@ class PlayersSelectionTest {
     }
 
     @Test
-    void allAndOnlineSelectPlayersInNameOrder() {
+    void onlineSelectsPlayersInNameOrder() {
         PlayerMock bob = server.addPlayer("Bob");
         PlayerMock alice = server.addPlayer("alice");
         alice.setLocation(new Location(world, 0, 64, 0));
         bob.setLocation(new Location(world, 0, 64, 0));
 
-        assertThat(Players.all().toList()).containsExactly(alice, bob);
         assertThat(Players.online().toList()).containsExactly(alice, bob);
         assertThat(Players.online().count()).isEqualTo(2);
+    }
+
+    @Test
+    void onlineIsTheOnlyFactoryForAllOnlinePlayers() {
+        assertThat(Players.class.getDeclaredMethods()).extracting(Method::getName)
+                .contains("online").doesNotContain("all");
     }
 
     @Test
@@ -69,6 +78,33 @@ class PlayersSelectionTest {
         assertThat(result).containsExactly(center, near);
         assertThat(Players.near(new Location(world, 0, 64, 0), 2.9).toList())
                 .containsExactly(center);
+    }
+
+    @Test
+    void nearReadsEachOnlinePlayerLocationOnlyOnce() {
+        PlayerMock far = spy(new PlayerMock(server, "Far"));
+        PlayerMock near = spy(new PlayerMock(server, "Near"));
+        server.addPlayer(far);
+        server.addPlayer(near);
+        far.setLocation(new Location(world, 2, 64, 0));
+        near.setLocation(new Location(world, 1, 64, 0));
+        clearInvocations(far, near);
+
+        assertThat(Players.near(new Location(world, 0, 64, 0), 3).toList())
+                .containsExactly(near, far);
+        verify(far).getLocation();
+        verify(near).getLocation();
+    }
+
+    @Test
+    void radiusZeroOnlySelectsPlayersAtTheExactPoint() {
+        PlayerMock exact = server.addPlayer("Exact");
+        PlayerMock almost = server.addPlayer("Almost");
+        Location anchor = new Location(world, 0, 64, 0);
+        exact.setLocation(anchor);
+        almost.setLocation(anchor.clone().add(Double.MIN_VALUE, 0, 0));
+
+        assertThat(Players.near(anchor, 0).toList()).containsExactly(exact);
     }
 
     @Test

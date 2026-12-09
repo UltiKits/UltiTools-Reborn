@@ -29,7 +29,8 @@ As of `7.6.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.5.0` from Mave
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
-The five compatibility rules continue unchanged in 7.x, with **“published” starting at 7.0.0**:
+The five compatibility rules for non-experimental public API continue unchanged in 7.x, with
+**“published” starting at 7.0.0**:
 
 1. Do not change a published public API signature.
 2. Add parameters through overloads, retaining the old signature.
@@ -60,6 +61,10 @@ Packages and types marked `@ApiStatus.Internal` are not part of the removal list
 japicmp's exclusion list carries an entry for them — japicmp does not act on `@ApiStatus` here,
 so an internal-only removal still needs an exclusion entry to keep the binary-compatibility gate
 green, but it was never public API and its removal is not a compatibility event.
+
+APIs marked `@ApiStatus.Experimental` may change or be removed in any 7.x minor release.
+Each change is listed in that release's compatibility notes. Japicmp still checks these APIs,
+and every breaking change must be declared individually; the annotation is not an exclusion.
 
 The 6.x removal list is frozen in [`compatibility/archive/6.x/DEPRECATIONS.md`](compatibility/archive/6.x/DEPRECATIONS.md)
 (machine-readable: `compatibility/archive/6.x/deprecations.json`), outside the active generator's inputs.
@@ -839,6 +844,52 @@ UltiTools, matches a loaded module, or is already published by another external 
 If the external plugin publishes first, a later module trying to publish that namespace is
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
+
+## 7.6
+
+### Public bean registry
+
+- Module authors can use `UltiToolsPlugin#getBeanRegistry()` for manual bean registration and
+  lookup once the framework has created their module container.
+- External plugin developers can use `UltiToolsAPI.getBeanRegistry(this)` after
+  `UltiToolsAPI.connect(this)` succeeds. Requesting the registry without a connection throws
+  `IllegalStateException` with connection guidance.
+- Both accessors return `com.ultikits.ultitools.context.BeanRegistry`, which is covered by the
+  public API compatibility policy. It exposes registration and single-bean and collection
+  lookup, not container internals such as prototype configuration. Resolution behavior is unchanged.
+- `UltiToolsPlugin#getContext()` and `ExternalPluginAdapter#getContext()` are deprecated as of
+  7.6.0 and retain their signatures and return the same `SimpleContainer` as before.
+
+### Selection API (experimental)
+
+- The selection API first ships in 7.6.0. Module authors and external `JavaPlugin` developers
+  can use `Players`, `Entities`, and `Chunks` directly. An external plugin declares UltiTools as
+  a dependency but does not need `UltiToolsAPI.connect(this)` for selections.
+- The online roster entry point is `Players.online()`, backed by `Bukkit.getOnlinePlayers()`.
+  `SingleSelection.orElse` accepts a null fallback and can return null if the selection is empty.
+- Live queries and operations on handles that access Bukkit must be called on the thread that
+  owns the queried worlds and entities; on Paper this is the server thread. If Folia support is
+  declared later, only the implementation will be relaxed; this ownership contract stays.
+  Snapshots fix the membership and can be read from another thread, but do not make live Bukkit
+  objects thread-safe.
+- The `com.ultikits.ultitools.selection.internal` package is `@ApiStatus.Internal`. Any classes
+  that remain public there are only public for cross-package calls within the framework. Use
+  the types in `com.ultikits.ultitools.selection`, not the implementation classes.
+
+### Player-link completion delivery
+
+Delivery behavior is unchanged. At-least-once delivery applies from the gateway to the framework
+within 24 hours of completion (`deliver_until`), not to handler calls. A completion not delivered
+within that window is discarded, for example if the server stayed offline the whole time.
+
+Redelivery replays a retained receipt without calling the handler; across a restart, the receipt must
+have reached disk. Without a receipt, only a handler registered at delivery can be called. If none is
+registered, the framework records and replies with a no-handler result. Once the gateway receives
+that result it stops redelivering, and a handler registered later does not receive the completion.
+
+A shutdown that prevents the result from being saved can cause another call for the same completion.
+Module and connected external plugin handlers should deduplicate side effects by
+`LinkCompletion#completionId()` and keep the deduplication state across restarts for at least 24 hours.
 
 ## 7.5
 
