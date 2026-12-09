@@ -6,9 +6,6 @@ import static com.ultikits.ultitools.ui.ContainerSpec.StorageGesture.OFFHAND_SWA
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
@@ -71,20 +68,22 @@ class StorageGestureConservationTest extends FrameworkContainerTestSupport {
         assertThat(apply(box, new Gesture.CollectToCursor(FIRST))).isFalse();
     }
 
-    @Test void collectDoesNotRestoreContainerAfterCursorWasWritten() {
+    @Test void collectRollsBackWhenCursorSetterThrowsBeforeWriting() {
         SlotContainer box = service.container(returning(1).allowGestures(COLLECT_TO_CURSOR)
-                .initial(viewer.getUniqueId(), List.of(stone(8))).build());
+                .initial(viewer.getUniqueId(), List.of(stone(8))).onChange(changes::add).build());
+        ContainerChanges before = box.changes();
         items.cursor(stone(1));
         ViewerItems throwingItems = spy(items);
-        var failure = new IllegalStateException("Storage setter failed");
-        doThrow(failure).when(throwingItems).slot(eq(0), any(ItemStack.class));
+        var failure = new IllegalStateException("Cursor setter failed before writing");
+        doThrow(failure).when(throwingItems).cursor(stone(9));
 
         assertThatThrownBy(() -> containers.engine().apply(grid(box), viewer, throwingItems,
                 new Gesture.CollectToCursor(FIRST))).isSameAs(failure);
 
-        assertThat(throwingItems.cursor()).isEqualTo(stone(9));
-        assertThat(box.get(0).isEmpty()).isTrue();
-        assertThat(box.changes().isEmpty()).isTrue();
+        assertThat(throwingItems.cursor()).isEqualTo(stone(1));
+        assertThat(box.get(0)).isEqualTo(stone(8));
+        assertLedger(box, before);
+        assertThat(changes).isEmpty();
     }
 
     @ParameterizedTest
@@ -164,32 +163,30 @@ class StorageGestureConservationTest extends FrameworkContainerTestSupport {
         assertThat(changes).extracting(ContainerChange::kind).containsExactly(TransferKind.TAKE_OUT, TransferKind.PUT_IN);
     }
 
-    @Test void offhandSwapRetainsContentsAndLedgerWhenSetterWritesThenThrows() {
+    @Test void offhandSwapRollsBackWhenSetterThrowsBeforeWriting() {
         SlotContainer box = service.container(returning(1).allowGestures(OFFHAND_SWAP)
-                .initial(viewer.getUniqueId(), List.of(stone(8))).build());
+                .initial(viewer.getUniqueId(), List.of(stone(8))).onChange(changes::add).build());
+        ContainerChanges before = box.changes();
         ItemStack shield = new ItemStack(Material.SHIELD);
         var inventory = spy(viewer.getInventory());
         inventory.setItemInOffHand(shield);
         var swappingViewer = spy(viewer);
         doReturn(inventory).when(swappingViewer).getInventory();
-        var failure = new IllegalStateException("Offhand setter failed after writing");
-        doAnswer(call -> {
-            call.callRealMethod();
-            throw failure;
-        }).when(inventory).setItemInOffHand(stone(8));
+        var failure = new IllegalStateException("Offhand setter failed before writing");
+        doThrow(failure).when(inventory).setItemInOffHand(stone(8));
 
         assertThatThrownBy(() -> containers.engine().apply(grid(box), swappingViewer, items,
                 new Gesture.OffhandSwap(FIRST))).isSameAs(failure);
 
-        assertThat(inventory.getItemInOffHand()).isEqualTo(stone(8));
-        assertThat(box.get(0)).isEqualTo(shield);
-        assertThat(box.changes().putInBy()).containsOnlyKeys(viewer.getUniqueId())
-                .containsEntry(viewer.getUniqueId(), List.of(shield));
+        assertThat(inventory.getItemInOffHand()).isEqualTo(shield);
+        assertThat(box.get(0)).isEqualTo(stone(8));
+        assertLedger(box, before);
+        assertThat(changes).isEmpty();
 
         CompletionStage<EndOutcome> end = box.end();
         fixture.advanceTicks(2);
         assertThat(completed(end)).isEqualTo(EndOutcome.RETURNED);
-        assertThat(viewer.getInventory().getItem(0)).isEqualTo(shield);
+        assertThat(viewer.getInventory().getItem(0)).isEqualTo(stone(8));
         assertThat(undelivered).isEmpty();
     }
 

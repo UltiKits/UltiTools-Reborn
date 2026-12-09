@@ -320,7 +320,7 @@ final class ConservingGestureEngine implements GestureEngine {
         private final List<Applied> transfers = new ArrayList<>();
         private final Set<FrameworkSlotContainer> changed = new LinkedHashSet<>();
         private @Nullable ItemStack offhand;
-        private boolean committed;
+        private boolean published;
 
         Plan(Player viewer, ViewerItems side, boolean atomic) {
             this.viewer = viewer;
@@ -357,16 +357,16 @@ final class ConservingGestureEngine implements GestureEngine {
         private void finishLedgers(boolean commit) { changed.forEach(container -> container.finishLedger(commit)); }
         boolean publish(ViewerItems target) {
             if (!isSameView() || transfers.isEmpty() && (!atomic || !side.modified)) { return false; }
-            finishLedgers(true);
-            committed = true;
             if (!atomic || side.modified) { side.publish(target); }
             if (offhand != null) { viewer.getInventory().setItemInOffHand(offhand); }
+            finishLedgers(true);
+            published = true;
             transfers.forEach(applied -> applied.container().changed(applied.change()));
             changed.forEach(FrameworkSlotContainer::redraw);
             return true;
         }
         void finish() {
-            if (!committed) {
+            if (!published) {
                 try { originals.forEach((binding, item) -> container(binding).replace(binding.index(), item)); }
                 finally { finishLedgers(false); }
             }
