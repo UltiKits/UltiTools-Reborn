@@ -876,6 +876,21 @@ publish a catalogue cannot replace an external catalogue either.
   that remain public there are only public for cross-package calls within the framework. Use
   the types in `com.ultikits.ultitools.selection`, not the implementation classes.
 
+### Player-link completion delivery
+
+Delivery behavior is unchanged. At-least-once delivery applies from the gateway to the framework
+within 24 hours of completion (`deliver_until`), not to handler calls. A completion not delivered
+within that window is discarded, for example if the server stayed offline the whole time.
+
+Redelivery replays a retained receipt without calling the handler; across a restart, the receipt must
+have reached disk. Without a receipt, only a handler registered at delivery can be called. If none is
+registered, the framework records and replies with a no-handler result. Once the gateway receives
+that result it stops redelivering, and a handler registered later does not receive the completion.
+
+A shutdown that prevents the result from being saved can cause another call for the same completion.
+Module and connected external plugin handlers should deduplicate side effects by
+`LinkCompletion#completionId()` and keep the deduplication state across restarts for at least 24 hours.
+
 ## 7.5
 
 ### Bean instantiation extensions
