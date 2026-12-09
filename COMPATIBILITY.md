@@ -855,8 +855,10 @@ publish a catalogue cannot replace an external catalogue either.
 - The online roster entry point is `Players.online()`, backed by `Bukkit.getOnlinePlayers()`.
   `SingleSelection.orElse` accepts a null fallback and can return null if the selection is empty.
 - Live queries and operations on handles that access Bukkit must be called on the thread that
-  owns the queried worlds and entities; on Paper this is the server thread. Snapshots fix the
-  membership and can be read from another thread, but do not make live Bukkit objects thread-safe.
+  owns the queried worlds and entities; on Paper this is the server thread. If Folia support is
+  declared later, only the implementation will be relaxed; this ownership contract stays.
+  Snapshots fix the membership and can be read from another thread, but do not make live Bukkit
+  objects thread-safe.
 - The `com.ultikits.ultitools.selection.internal` package is `@ApiStatus.Internal`. Any classes
   that remain public there are only public for cross-package calls within the framework. Use
   the types in `com.ultikits.ultitools.selection`, not the implementation classes.
