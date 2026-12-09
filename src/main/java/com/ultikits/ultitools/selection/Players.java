@@ -26,7 +26,7 @@ import com.ultikits.ultitools.selection.internal.SelectionSupport;
  * <p>Queries never include offline players. Player names are sorted case-insensitively, with the
  * UUID as a tie-breaker, so that {@link Selection#limit(int)} is deterministic.
  *
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 public final class Players {
@@ -64,7 +64,9 @@ public final class Players {
      * <p>Only players in the same world as the location are considered. The radius is a
      * three-dimensional distance; zero selects players at exactly the anchor position. The
      * location is copied when this method is called, so later mutation of the argument does not
-     * change the selection.
+     * change the selection. The selection keeps
+     * only the world's UID: while that world is not loaded the selection is empty (see
+     * {@link LiveSelection}).
      *
      * @param location anchor location; it must have a world
      * @param radius   non-negative, finite radius
@@ -113,6 +115,9 @@ public final class Players {
     private static List<Player> queryNear(SelectionSupport.SpatialAnchor anchor, double radius) {
         double limit = radius * radius;
         List<Player> result = new ArrayList<>();
+        if (anchor.resolveWorld() == null) {
+            return result;
+        }
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (!anchor.sameWorld(player.getWorld())) {
                 continue;

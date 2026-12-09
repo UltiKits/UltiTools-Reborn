@@ -10,7 +10,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>Accessor objects are cheap views; they do not capture the value. Every method resolves the
  * owning handle's target again and therefore requires the Paper server thread.
  *
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 @ApiStatus.NonExtendable

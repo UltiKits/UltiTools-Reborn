@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.selection.internal;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -9,15 +8,17 @@ import java.util.function.Predicate;
 
 import com.ultikits.ultitools.selection.SingleSelection;
 
-/** Fixed zero-or-one selection backed by an immutable list. */
+/**
+ * Fixed selection holding exactly one element. The empty case is {@link EmptySelection}.
+ * {@code filter} and {@code limit} are evaluated when they are called, so the element reference
+ * and its presence never change afterwards and no user code runs on later reads.
+ */
 public final class SingleSelectionImpl<T> implements SingleSelection<T> {
 
-    private final List<T> base;
-    private final Pipeline<T> pipeline;
+    private final T element;
 
-    private SingleSelectionImpl(List<T> base, Pipeline<T> pipeline) {
-        this.base = base;
-        this.pipeline = pipeline;
+    private SingleSelectionImpl(T element) {
+        this.element = element;
     }
 
     /**
@@ -32,48 +33,52 @@ public final class SingleSelectionImpl<T> implements SingleSelection<T> {
         if (value.isEmpty()) {
             return EmptySelection.instance();
         }
-        return new SingleSelectionImpl<>(List.of(value.get()), Pipeline.empty());
+        return new SingleSelectionImpl<>(value.get());
     }
 
     @Override
     public boolean isPresent() {
-        return pipeline.exists(base);
+        return true;
     }
 
     @Override
     public T get() {
-        return pipeline.first(base).orElseThrow(SingleSelectionImpl::emptyFailure);
+        return element;
     }
 
     @Override
     public T orElse(T fallback) {
-        return pipeline.first(base).orElse(fallback);
+        return element;
     }
 
     @Override
     public T orElseThrow() {
-        return get();
+        return element;
     }
 
     @Override
     public Optional<T> toOptional() {
-        return pipeline.first(base);
+        return Optional.of(element);
     }
 
     @Override
     public void ifPresent(Consumer<? super T> action) {
         Objects.requireNonNull(action, "action");
-        pipeline.first(base).ifPresent(action);
+        action.accept(element);
     }
 
     @Override
     public SingleSelection<T> filter(Predicate<? super T> predicate) {
-        return new SingleSelectionImpl<>(base, pipeline.filter(predicate));
+        Objects.requireNonNull(predicate, "predicate");
+        return predicate.test(element) ? this : EmptySelection.instance();
     }
 
     @Override
     public SingleSelection<T> limit(int count) {
-        return new SingleSelectionImpl<>(base, pipeline.limit(count));
+        if (count < 0) {
+            throw new IllegalArgumentException("count must not be negative: " + count);
+        }
+        return count == 0 ? EmptySelection.instance() : this;
     }
 
     @Override
@@ -88,26 +93,23 @@ public final class SingleSelectionImpl<T> implements SingleSelection<T> {
 
     @Override
     public void forEach(Consumer<? super T> action) {
-        pipeline.forEach(base, action);
+        Objects.requireNonNull(action, "action");
+        action.accept(element);
     }
 
     @Override
     public List<T> toList() {
-        return pipeline.collect(base);
+        return List.of(element);
     }
 
     @Override
     public int count() {
-        return pipeline.count(base);
+        return 1;
     }
 
     @Override
     public boolean exists() {
-        return pipeline.exists(base);
-    }
-
-    private static NoSuchElementException emptyFailure() {
-        return new NoSuchElementException("Selection is empty");
+        return true;
     }
 
     @Override

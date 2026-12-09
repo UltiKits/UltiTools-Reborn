@@ -22,7 +22,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>This interface is not intended to be implemented outside this framework.
  *
  * @param <T> resolved object type
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 @ApiStatus.NonExtendable

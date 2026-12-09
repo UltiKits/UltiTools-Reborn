@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.bukkit.Chunk;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.selection.internal.LiveSelectionImpl;
@@ -17,7 +18,7 @@ import com.ultikits.ultitools.selection.internal.SelectionSupport;
  * a side effect; unloaded chunks inside the radius are simply absent. Use Paper's chunk loading
  * APIs first when unloaded chunks must be included.
  *
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 public final class Chunks {
@@ -31,7 +32,8 @@ public final class Chunks {
      * <p>Only chunks in the location's world are considered. Radius zero selects the containing
      * chunk. The center chunk is copied when this method is called, so later mutation of the
      * location does not change the selection. Results are ordered by squared chunk-coordinate
-     * distance from the center, then by X and Z.
+     * distance from the center, then by X and Z. The selection keeps only the world's UID: while
+     * that world is not loaded the selection is empty (see {@link LiveSelection}).
      *
      * @param location anchor location; it must have a world
      * @param radius   non-negative chunk radius
@@ -49,7 +51,11 @@ public final class Chunks {
 
     private static List<Chunk> query(SelectionSupport.ChunkAnchor anchor, int radius) {
         List<Chunk> result = new ArrayList<>();
-        for (Chunk chunk : anchor.world().getLoadedChunks()) {
+        World world = anchor.resolveWorld();
+        if (world == null) {
+            return result;
+        }
+        for (Chunk chunk : world.getLoadedChunks()) {
             if (anchor.contains(chunk.getX(), chunk.getZ(), radius)) {
                 result.add(chunk);
             }

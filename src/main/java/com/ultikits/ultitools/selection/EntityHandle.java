@@ -13,7 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
  * <p>All methods except {@link #uuid()} and obtaining an accessor object require the Paper
  * server thread. An entity that is not currently loaded is absent until it is loaded again.
  *
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 @ApiStatus.NonExtendable

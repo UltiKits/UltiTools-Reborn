@@ -12,10 +12,16 @@ import org.jetbrains.annotations.ApiStatus;
  * is needed later from another thread. The selection object itself may be created and stored on
  * any thread; only execution is thread-bound.
  *
+ * <p><b>Worlds.</b> A selection bound to a world ({@link Players#near}, {@link Entities#near},
+ * {@link Entities#inWorld} and {@link Chunks#inRadius}) keeps only the world's UID and looks the
+ * world up again on every execution, so storing the selection does not keep an unloaded world in
+ * memory. While no world with that UID is loaded, every execution sees an empty result and throws
+ * nothing; once a world with the same UID is loaded again, executions query that world.
+ *
  * <p>The element order of each execution is defined by the factory that created the selection.
  *
  * @param <T> element type
- * @since 7.3.0
+ * @since 7.6.0
  */
 @ApiStatus.Experimental
 @ApiStatus.NonExtendable
