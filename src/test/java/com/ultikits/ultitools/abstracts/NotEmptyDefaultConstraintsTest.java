@@ -40,6 +40,7 @@ import com.ultikits.ultitools.config.convert.ConversionContext;
 import com.ultikits.ultitools.config.convert.ConverterDiscoveryStubs;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * #630 with the maintainer decision of 2026-10-06 (option A): when an empty {@code @NotEmpty} list or map is replaced by
@@ -49,7 +50,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * violation, and nothing is written.
  */
 @DisplayName("@NotEmpty list or map: the declared default satisfies the field's other constraints; panel [] refused (#630)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class NotEmptyDefaultConstraintsTest {
 
     private static final List<String> THREE = Arrays.asList("Welcome", "", "Online: %online%");

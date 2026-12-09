@@ -48,6 +48,7 @@ import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ReflectionUtil;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * SILENT-11 half 2 (D-01, D-04, 05-02): a {@code @CmdCD}/{@code @UsageLimit} declaration whose
@@ -61,7 +62,7 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  * {@code PluginManager.logPluginInitializationFailure}.
  */
 @DisplayName("Command-executor contract enforcement (SILENT-11 / D-01 half 2, D-04)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CommandContractValidatorTest {
 
     @BeforeEach

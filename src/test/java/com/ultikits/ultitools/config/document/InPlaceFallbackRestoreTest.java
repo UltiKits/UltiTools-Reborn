@@ -44,6 +44,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.OperatorFiles;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * UltiKits/UltiTools-Reborn#622 and #582 comment 4 item 2: when the backed in-place fallback of a write fails after the
@@ -57,7 +58,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
  * before this write opened it, which are the bytes the framework backup holds.
  */
 @DisplayName("A failed in-place fallback puts the file back from its backup (#622, #582)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class InPlaceFallbackRestoreTest {
 
     /**

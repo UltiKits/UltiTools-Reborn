@@ -24,6 +24,7 @@ import com.ultikits.ultitools.bootstrap.ModuleClassPath;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.handler.ConsoleMirror;
 import com.ultikits.ultitools.manager.EarlyLogCapture;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * #571 item 6a: when {@code UltiTools#onLoad()} throws after it has attached the start-up log
@@ -33,7 +34,7 @@ import com.ultikits.ultitools.manager.EarlyLogCapture;
  * removes the console mirror before the exception leaves it.
  */
 @DisplayName("A failing onLoad releases the start-up log capture (#571)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsOnLoadFailureTest {
 
     private MockedStatic<UltiTools> instanceMock;

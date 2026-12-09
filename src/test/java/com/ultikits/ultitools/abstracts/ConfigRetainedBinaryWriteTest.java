@@ -41,6 +41,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.OperatorFiles;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * A file that merely holds a retained YAML {@code !!binary} value must stay writable (issue #673, "Retained binary
@@ -54,7 +55,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
  * limitation (maintainer decision 2026-10-18), pinned here so it stays a fail-closed refusal.
  */
 @DisplayName("A retained !!binary value does not block a write of another key")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigRetainedBinaryWriteTest {
 
     private static final String ENTITY_FILE = "kit.yml";

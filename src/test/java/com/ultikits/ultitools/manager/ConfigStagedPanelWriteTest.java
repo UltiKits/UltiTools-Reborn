@@ -16,6 +16,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.utils.TestHelper;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
@@ -38,7 +39,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 /** Multi-file panel persistence must restore disk and every entity view on a physical refusal. */
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigStagedPanelWriteTest {
     @TempDir Path directory;
     private ConfigManager manager;

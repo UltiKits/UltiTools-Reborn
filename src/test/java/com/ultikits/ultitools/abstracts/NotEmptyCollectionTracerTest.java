@@ -29,6 +29,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.NotEmpty;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * Tracer of follow-up 3 batch 3 (#630, UltiKits/UltiCleaner#34; maintainer decision of 2026-10-06): a {@code @NotEmpty}
@@ -38,7 +39,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * its refusal, and a {@code @NotEmpty} collection whose declared default is itself empty is a declaration error.
  */
 @DisplayName("@NotEmpty on a list or map: an empty value runs the declared default with a warning, file untouched (#630)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class NotEmptyCollectionTracerTest {
 
     private static final FileTime OLD = FileTime.fromMillis(1_500_000_000_000L);

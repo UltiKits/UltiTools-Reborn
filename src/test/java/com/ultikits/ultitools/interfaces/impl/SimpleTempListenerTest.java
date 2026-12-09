@@ -32,9 +32,10 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.interfaces.TempEventHandler;
 import com.ultikits.ultitools.interfaces.TempListener;
+import com.ultikits.ultitools.utils.TestHelper;
 
 @ExtendWith(MockBukkitHelper.ServerStateExtension.class)
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class SimpleTempListenerTest {
 
     private static UltiTools originalInstance;

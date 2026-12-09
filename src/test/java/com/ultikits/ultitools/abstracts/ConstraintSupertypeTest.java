@@ -30,6 +30,7 @@ import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.annotations.config.Size;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.annotation.AnnotationDescription;
@@ -45,7 +46,7 @@ import net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy;
  * {@code CharSequence}, {@code @Pattern} on a {@code Number}).
  */
 @DisplayName("A constraint on a supertype of a checkable kind is checked on the bound value, not refused (final review F1)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConstraintSupertypeTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();

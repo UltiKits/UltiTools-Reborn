@@ -35,6 +35,7 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * Tracer of plan 17-74 (UltiKits/UltiTools-Reborn#623): an operator's map-entry write made conditional on the entry's
@@ -45,7 +46,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * a rule the operator deleted; a failed condition writes nothing (bytes and modification time stay).
  */
 @DisplayName("saveOperatorMapEntry(EntryPresence, ...): an operator's map-entry write only under its stated condition")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class OperatorMapEntryPreconditionTracerTest {
 
     /**

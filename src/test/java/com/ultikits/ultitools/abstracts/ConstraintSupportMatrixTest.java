@@ -39,6 +39,7 @@ import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.annotations.config.Size;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.annotation.AnnotationDescription;
@@ -61,7 +62,7 @@ import net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy;
  * refusal of one pair cannot hide another.
  */
 @DisplayName("Constraint support matrix: no constraint annotation is inert on any value kind (17-76)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConstraintSupportMatrixTest {
 
     /** Report mode when false: print the table, assert nothing. */

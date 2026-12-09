@@ -10,6 +10,7 @@ import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.utils.TestHelper;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -42,7 +43,7 @@ import org.mockito.Mockito;
  * is proven to come from the parent key. The fixtures hold no comments, so a reload writes nothing; each row checks that
  * the file keeps its bytes.
  */
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigSensitiveDiagnosticRedactionTest {
 
     /** The setting under every row: one block per secret shape, plus one non-secret control map. */

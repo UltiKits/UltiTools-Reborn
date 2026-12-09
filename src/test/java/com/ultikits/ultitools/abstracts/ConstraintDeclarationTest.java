@@ -33,6 +33,7 @@ import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.annotations.config.Size;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * #631 (maintainer decisions of 2026-10-06): a constraint annotation on a {@code @ConfigEntry} field whose declared type
@@ -42,7 +43,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * {@link #nestedConstraintsAreNotChecked}.
  */
 @DisplayName("A constraint on a @ConfigEntry field the framework cannot check refuses the module at load; @Size counts map entries (#631)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConstraintDeclarationTest {
 
     @TempDir

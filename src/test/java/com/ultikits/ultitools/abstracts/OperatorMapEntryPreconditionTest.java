@@ -31,6 +31,7 @@ import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * The edges of {@code saveOperatorMapEntry(EntryPresence, ...)} (UltiKits/UltiTools-Reborn#623) beyond the tracer: the
@@ -42,7 +43,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * Why it cannot overwrite operator content: every case below either writes exactly the named entry or writes nothing.
  */
 @DisplayName("saveOperatorMapEntry(EntryPresence, ...): argument checks, presence semantics and refusal order")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class OperatorMapEntryPreconditionTest {
 
     private static final FileTime OLD = FileTime.fromMillis(1_577_836_800_000L);

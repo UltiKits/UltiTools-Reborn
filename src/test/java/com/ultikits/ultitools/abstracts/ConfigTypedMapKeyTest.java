@@ -37,6 +37,7 @@ import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * Case 52 (issue #673, "Typed scalar map keys bind back to the original document keys"): a module declaring a map keyed
@@ -48,7 +49,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
  * that value, so {@code 0x1F}, {@code 9_000_000_000} and {@code yes} keep their spelling. All content is synthetic.
  */
 @DisplayName("Typed scalar map keys load, save nothing when unchanged and keep their key text (case 52)")
-@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigTypedMapKeyTest {
 
     private static final String PATH = "config/typed-keys.yml";
