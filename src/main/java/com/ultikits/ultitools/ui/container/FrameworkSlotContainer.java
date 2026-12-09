@@ -260,8 +260,8 @@ public final class FrameworkSlotContainer implements SlotContainer {
     @Override public List<ItemStack> drain() {
         requireMutable();
         List<ItemStack> drained = contents();
-        clearAndEnd();
         ending = CompletableFuture.completedFuture(EndOutcome.DRAINED).minimalCompletionStage();
+        clearAndEnd();
         return drained;
     }
     @Override public CompletionStage<EndOutcome> end() {
@@ -280,7 +280,9 @@ public final class FrameworkSlotContainer implements SlotContainer {
         }
     }
     private void finishEnd(CompletableFuture<EndOutcome> result) {
-        if (kind() == ContainerKind.TEMPLATE) {
+        if (state == ContainerState.ENDED) {
+            Objects.requireNonNull(ending).thenAccept(result::complete);
+        } else if (kind() == ContainerKind.TEMPLATE) {
             endNow(result, EndOutcome.DISCARDED_TEMPLATE);
         } else if (state == ContainerState.FAILED) {
             endNow(result, EndOutcome.UNKNOWN_KEPT_BY_STORE);

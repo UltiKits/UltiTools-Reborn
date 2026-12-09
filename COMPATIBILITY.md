@@ -890,6 +890,7 @@ the `DOUBLE_CLICK` event itself is still cancelled.
 ### Chest UI: storage container gestures
 
 - `ContainerSpec.Builder.allowGestures(...)` enables double-click collect, offhand swap, and cross-area drag per storage container. All three are off by default. The framework keeps the native event cancelled; if any bound transfer is refused or only partially allowed, the entire gesture leaves the container and viewer items unchanged.
+- Gesture rollback relies on `InventoryView` object identity: a server fork that returns a new view object on each `getOpenInventory()` call rolls back every container gesture.
 
 ### Commands: verbatim arguments and permission diagnosis
 
