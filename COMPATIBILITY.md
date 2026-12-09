@@ -901,6 +901,21 @@ Module and connected external plugin handlers should deduplicate side effects by
   atomic. Paper's setters do not throw during normal play. If one throws, the framework cannot
   guarantee item conservation; items may be lost or duplicated.
 
+### Framework diagnostics
+
+- If dependency initialization fails after the message catalogue is loaded, the framework emits
+  buffered catalogue and override warnings before propagating the original failure. Successful
+  startup keeps the existing log order.
+- The legacy `lang/` notice escapes literal backslashes and Unicode format characters in the
+  displayed paths. It does not modify files or inspect external plugin data folders.
+- A full error-report queue logs the first rejection without waiting for a drain. Admission and
+  requeue drops share a limit of one log line per second; later drops are counted toward the
+  next eligible log line.
+- Both module authors and connected external plugin developers get the same registration warnings.
+  Composed `@CmdExecutor` annotations are recognized on command beans without warning about the
+  annotation declaration itself. Factory-created beans and in-process test replacements do not
+  trigger constructor `@Autowired` warnings; method warnings are unchanged.
+
 ### Bean creation and lifecycle ownership
 
 - Module and connected external plugin registries serialize first-time singleton creation per

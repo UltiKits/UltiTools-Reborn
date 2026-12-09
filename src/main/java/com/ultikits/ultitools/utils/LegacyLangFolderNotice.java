@@ -28,7 +28,7 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 @ApiStatus.Internal
 public final class LegacyLangFolderNotice {
     private static final int DISPLAY_LIMIT = 20;
-    private static final Pattern CONSOLE_CONTROLS = Pattern.compile("[\\p{Cc}\\x{A7}]");
+    private static final Pattern CONSOLE_ESCAPES = Pattern.compile("\\\\|[\\p{Cc}\\p{Cf}\\x{A7}]");
 
     private LegacyLangFolderNotice() {
         // Utility class.
@@ -39,7 +39,8 @@ public final class LegacyLangFolderNotice {
      * {@code pluginConfig} may be symbolic links; their discovered module and {@code lang} entries
      * are not followed if linked. Unreadable module entries are skipped. Filesystem failures are
      * logged at FINE without discarding directories already found. Paths use visible escapes
-     * for console control characters and section signs, with line breaks shown as spaces.
+     * for backslashes, console control characters, Unicode format characters and section signs,
+     * with line breaks shown as spaces.
      *
      * @param dataFolder the framework data folder
      * @param logger the framework logger
@@ -98,8 +99,12 @@ public final class LegacyLangFolderNotice {
     }
 
     private static String visibleText(String value) {
-        return CONSOLE_CONTROLS.matcher(value.replaceAll("\\R", " ")).replaceAll(match ->
-                Matcher.quoteReplacement("\\u%04X".formatted((int) match.group().charAt(0))));
+        return CONSOLE_ESCAPES.matcher(value.replaceAll("\\R", " ")).replaceAll(match -> {
+            int codePoint = match.group().codePointAt(0);
+            String escape = codePoint == '\\' ? "\\\\"
+                    : (Character.isBmpCodePoint(codePoint) ? "\\u%04X" : "\\u{%X}").formatted(codePoint);
+            return Matcher.quoteReplacement(escape);
+        });
     }
 
     private static void collectLangDirectory(Path owner, Path displayRoot, List<String> folders) throws IOException {

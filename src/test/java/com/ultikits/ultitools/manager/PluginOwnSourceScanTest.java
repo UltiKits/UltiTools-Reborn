@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.withSettings;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -17,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -34,11 +37,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockMakers;
 
 import com.ultikits.ultitools.ModuleClassLoader;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.ComponentScanner;
@@ -283,6 +288,32 @@ class PluginOwnSourceScanTest {
 
     @ParameterizedTest(name = "module owner: {0}")
     @ValueSource(booleans = {true, false})
+    void composedCommandExecutorWarnsForTheBeanButNotTheAnnotationType(boolean module) throws Exception {
+        String owner = module ? "ModuleProbe" : "ExternalProbe";
+        var composed = new Source(SHARED + ".ComposedCommand", """
+                package %s;
+                import java.lang.annotation.*;
+                import com.ultikits.ultitools.annotations.command.CmdExecutor;
+                @Retention(RetentionPolicy.RUNTIME)
+                @Target(ElementType.TYPE)
+                @CmdExecutor(alias = "composed")
+                public @interface ComposedCommand {}
+                """.formatted(SHARED));
+        var misplaced = source(SHARED + ".MisplacedCommand", "@ComposedCommand", "", "");
+        Path jar = jar("composed-commands", false, annotationProbeMain(module), misplaced, composed);
+        try (var loader = loader(jar); var context = container(loader, owner); var logs = new ScanLogs()) {
+            scanAnnotationProbe(context, loader, module, owner);
+
+            assertThat(context.getBean(loader.loadClass(misplaced.name()))).isNotNull();
+            logs.assertOneLog(Level.WARNING, owner, misplaced.name(), "@CmdExecutor",
+                    "will not be registered as a command");
+            assertThat(context.getBeanNamesForType(loader.loadClass(composed.name()))).isEmpty();
+            context.refresh();
+        }
+    }
+
+    @ParameterizedTest(name = "module owner: {0}")
+    @ValueSource(booleans = {true, false})
     void warnsAboutAutowiredMethodsAndConstructorsDuringRegistration(boolean module) throws Exception {
         String owner = module ? "ModuleProbe" : "ExternalProbe";
         var methodOnly = source(SHARED + ".MethodOnly", "@Service", "", """
@@ -301,16 +332,25 @@ class PluginOwnSourceScanTest {
         var fieldOnly = source(SHARED + ".FieldOnly", "@Service", "", """
                 @Autowired public java.util.concurrent.atomic.AtomicInteger dependency;
                 """);
-        var factoryProduct = source(SHARED + ".FactoryProduct", "", "", "@Autowired public void configure() {}");
+        var factoryProduct = source(SHARED + ".FactoryProduct", "", "", """
+                @Autowired public FactoryProduct() {}
+                @Autowired public void configure() {}
+                """);
+        var mockProduct = source(SHARED + ".MockProduct", "", "", "@Autowired public MockProduct() {}");
         var factory = source(SHARED + ".Factory", "@Configuration", "", """
                 @Bean public FactoryProduct product() { return new FactoryProduct(); }
+                @Bean public MockProduct mockProduct() {
+                    return org.mockito.Mockito.mock(MockProduct.class,
+                            org.mockito.Mockito.withSettings().mockMaker(org.mockito.MockMakers.SUBCLASS));
+                }
                 """);
         Path jar = jar("autowired", false, annotationProbeMain(module), methodOnly, constructorOnly, both, fieldOnly,
-                factoryProduct, factory);
+                factoryProduct, mockProduct, factory);
         try (var loader = loader(jar); var context = container(loader, owner); var logs = new ScanLogs()) {
             var dependency = new AtomicInteger();
             context.registerSingleton("dependency", dependency);
             scanAnnotationProbe(context, loader, module, owner);
+            assertThat(mockingDetails(context.getBean("mockProduct")).isMock()).isTrue();
 
             String fieldAdvice = "Move @Autowired to a field.";
             String constructorAdvice = fieldAdvice + " For automatic constructor selection, the container uses the"
@@ -331,6 +371,26 @@ class PluginOwnSourceScanTest {
             assertThat(methodBean.getField("invoked").getBoolean(context.getBean(methodBean))).isFalse();
             assertThat(constructorBean.getField("selectedNoArg").getBoolean(context.getBean(constructorBean))).isTrue();
             assertThat(fieldBean.getField("dependency").get(context.getBean(fieldBean))).isSameAs(dependency);
+        }
+    }
+
+    @Test
+    void generatedInProcessReplacementDoesNotTriggerAConstructorWarning() throws Exception {
+        var replaced = source(SHARED + ".Replaced", "@Service", "", "@Autowired public Replaced() {}");
+        var ordinary = source(SHARED + ".Ordinary", "@Service", "", "@Autowired public Ordinary() {}");
+        Path jar = jar("replacement", false, annotationProbeMain(true), replaced, ordinary);
+        try (var loader = loader(jar); var context = container(loader, "ModuleProbe"); var logs = new ScanLogs()) {
+            var module = loader.loadClass(FIRST).asSubclass(UltiToolsPlugin.class);
+            Class<?> replacedType = loader.loadClass(replaced.name());
+            Object standIn = mock(replacedType, withSettings().mockMaker(MockMakers.SUBCLASS));
+            var testBoot = mock(BootstrapResult.class);
+            when(testBoot.testBeanReplacements(module)).thenReturn(Map.of(replacedType, standIn));
+
+            context.scanModuleComponents(module, testBoot, SHARED);
+            context.refresh();
+
+            assertThat(context.getBean(replacedType)).isSameAs(standIn);
+            logs.assertOneLog(Level.WARNING, "ModuleProbe", ordinary.name() + "#Ordinary()", "@Autowired");
         }
     }
 

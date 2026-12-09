@@ -95,6 +95,14 @@ public final class TextEngine implements AutoCloseable {
                             Arg.string("language", fallback.toLanguageTag())));
             logger.info(PlainTextComponentSerializer.plainText().serialize(renderer.render(selection, fallback)));
         }
+        flushStartupDiagnostics();
+    }
+
+    /**
+     * Logs pending catalogue warnings once, even if startup cannot initialize the fallback locale.
+     * @since 7.6.0
+     */
+    public synchronized void flushStartupDiagnostics() {
         List<String> pending = startupDiagnostics;
         startupDiagnostics = List.of();
         pending.forEach(logger::warning);

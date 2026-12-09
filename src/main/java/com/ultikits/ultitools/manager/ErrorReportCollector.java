@@ -26,6 +26,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -47,8 +48,8 @@ import org.jetbrains.annotations.ApiStatus;
  * That is safe here because of where the diagnostics run: {@link #reportError} is called from
  * {@code SystemLogHandler} (inside its same-thread re-entry guard, which drops the re-logged copy),
  * from command execution, the cooldown validator, the declarative GUI scheduler and the AOP exception
- * interceptor. Configuration is loaded at start-up and reload, and queue drops are logged after
- * draining without holding a log-stream lock. Only the log handler can run on a
+ * interceptor. Configuration is loaded at start-up and reload, and queue drops are logged on
+ * rejection or after draining, at most once per second. Only the log handler can run on a
  * thread holding a lock of the log stream, and there the re-entry guard drops the copy before the
  * transmitter is reached (and {@code UltiPanelLogTransmitter} never takes its batch lock on a thread
  * holding the drain lock); from every other caller the line at worst reaches the stream as an
@@ -65,6 +66,7 @@ public class ErrorReportCollector {
     private static final int MAX_STACK_FRAMES = 20;
     private static final int FINGERPRINT_STACK_FRAMES = 3;
     private static final long BYTES_PER_MB = 1024L * 1024L;
+    private static final long QUEUE_DROP_LOG_INTERVAL = TimeUnit.SECONDS.toNanos(1);
 
     // Config values (volatile for cross-thread visibility)
     private volatile boolean enabled = true;
@@ -79,12 +81,23 @@ public class ErrorReportCollector {
     // Queue of unique errors ready to be drained
     private final ConcurrentLinkedQueue<ErrorReport> errorQueue = new ConcurrentLinkedQueue<>();
     private final AtomicLong queueDrops = new AtomicLong();
+    private final AtomicLong lastQueueDropLog = new AtomicLong(Long.MIN_VALUE);
+    private final LongSupplier nanoTime;
 
     // Lifetime occurrence counter per fingerprint and module (never reset, used for sampling)
     private final ConcurrentHashMap<String, AtomicInteger> lifetimeCounters = new ConcurrentHashMap<>();
 
     // Scheduler for dedup window reset
     private ScheduledExecutorService scheduler;
+
+    /** Creates a collector with a monotonic clock for queue-drop diagnostics. */
+    public ErrorReportCollector() {
+        this(System::nanoTime);
+    }
+
+    ErrorReportCollector(LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
+    }
 
     /**
      * Initialize the collector and start the dedup window reset scheduler.
@@ -207,6 +220,7 @@ public class ErrorReportCollector {
             // Queue size check
             if (errorQueue.size() >= MAX_QUEUE_SIZE) {
                 queueDrops.incrementAndGet();
+                logQueueDrops();
                 return;
             }
 
@@ -311,6 +325,15 @@ public class ErrorReportCollector {
     }
 
     private void logQueueDrops() {
+        if (queueDrops.get() == 0) {
+            return;
+        }
+        long now = nanoTime.getAsLong();
+        long previous = lastQueueDropLog.get();
+        if ((previous != Long.MIN_VALUE && now - previous < QUEUE_DROP_LOG_INTERVAL)
+                || !lastQueueDropLog.compareAndSet(previous, now)) {
+            return;
+        }
         long dropped = queueDrops.getAndSet(0);
         if (dropped > 0) {
             System.err.println("[UltiPanel] ErrorReportCollector: Dropped " + dropped

@@ -142,7 +142,7 @@ public class ErrorReportAttributionTest {
     }
 
     @Test
-    void moduleSetChangesForgetAttributionAndReleaseTheUnloadedClassLoader() throws Exception {
+    void moduleSetChangesInvalidateCachedAttribution() throws Exception {
         try (ModuleClassLoader loader = modules(); MockedStatic<UltiTools> framework = mockStatic(UltiTools.class)) {
             ErrorReportCollector collector = install(framework, loader);
             PluginManager manager = UltiTools.getInstance().getPluginManager();

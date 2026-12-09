@@ -18,7 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -643,14 +645,34 @@ class ErrorReportCollectorTest {
 
         @Test
         @ResourceLock(Resources.SYSTEM_ERR)
-        void logsAdmissionAndRequeueDropsOnceWhenProducersRefillTheQueue() {
+        void logsQueueOverflowWithoutWaitingForADrain() {
+            for (int index = 0; index < 200; index++) {
+                collector.reportError(createExceptionAtLine("initial", index), null, null);
+            }
+
+            var captured = new ByteArrayOutputStream();
+            var previous = System.err;
+            try (var stderr = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
+                System.setErr(stderr);
+                collector.reportError(createExceptionAtLine("overflow", 200), null, null);
+            } finally {
+                System.setErr(previous);
+            }
+            assertThat(captured.toString(StandardCharsets.UTF_8).lines())
+                    .containsExactly("[UltiPanel] ErrorReportCollector: Dropped 1 error reports because the queue was full");
+        }
+
+        @Test
+        @ResourceLock(Resources.SYSTEM_ERR)
+        void logsAdmissionAndRequeueDropsUnderOneRateLimit() {
+            var elapsed = new AtomicLong();
+            collector = new ErrorReportCollector(elapsed::get);
             setField(collector, "maxErrorsPerBatch", 2);
             var queue = spy(new ConcurrentLinkedQueue<ErrorReportCollector.ErrorReport>());
             setField(collector, "errorQueue", queue);
             for (int index = 0; index < 200; index++) {
                 collector.reportError(createExceptionAtLine("initial", index), null, null);
             }
-            collector.reportError(createExceptionAtLine("overflow", 999), null, null);
 
             var polls = new AtomicInteger();
             doAnswer(call -> {
@@ -667,14 +689,21 @@ class ErrorReportCollectorTest {
             var previous = System.err;
             try (var stderr = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
                 System.setErr(stderr);
+                collector.reportError(createExceptionAtLine("overflow", 999), null, null);
+                assertThat(captured.toString(StandardCharsets.UTF_8).lines()).hasSize(1);
                 assertThat(collector.drainErrors(2).size()).isEqualTo(2);
                 assertThat(queue).hasSize(200);
+                elapsed.set(TimeUnit.MILLISECONDS.toNanos(999));
+                assertThat(collector.drainErrors(2).size()).isEqualTo(2);
+                assertThat(captured.toString(StandardCharsets.UTF_8).lines()).hasSize(1);
+                elapsed.set(TimeUnit.SECONDS.toNanos(1));
                 assertThat(collector.drainErrors(2).size()).isEqualTo(2);
             } finally {
                 System.setErr(previous);
             }
             assertThat(captured.toString(StandardCharsets.UTF_8).lines())
-                    .containsExactly("[UltiPanel] ErrorReportCollector: Dropped 3 error reports because the queue was full");
+                    .containsExactly("[UltiPanel] ErrorReportCollector: Dropped 1 error reports because the queue was full",
+                            "[UltiPanel] ErrorReportCollector: Dropped 2 error reports because the queue was full");
         }
     }
 
