@@ -241,6 +241,8 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
+    // Only the exact creating thread may see an early reference; never call equals under this lock.
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private @Nullable BeanCreation ownCreation(String beanName) {
         synchronized (singletonLock) {
             BeanCreation creation = pendingCreations.get(beanName);
@@ -286,6 +288,8 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
+    // Match the wait graph's thread identity keys without calling equals under its lock.
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private static void awaitCreation(BeanCreation pending) {
         Thread caller = Thread.currentThread();
         synchronized (CREATION_WAITS) {
@@ -495,15 +499,16 @@ public class SimpleContainer implements BeanRegistry {
     }
 
     private Object assembleSingletonInstance(String name, Object bean) {
+        Object assembled = bean;
         for (BeanPostProcessor processor : beanPostProcessors) {
-            bean = processor.postProcessBeforeInitialization(bean, name);
+            assembled = processor.postProcessBeforeInitialization(assembled, name);
         }
-        getAutowireCapableBeanFactory().autowireBean(bean);
-        invokePostConstructMethods(name, bean);
+        getAutowireCapableBeanFactory().autowireBean(assembled);
+        invokePostConstructMethods(name, assembled);
         for (BeanPostProcessor processor : beanPostProcessors) {
-            bean = processor.postProcessAfterInitialization(bean, name);
+            assembled = processor.postProcessAfterInitialization(assembled, name);
         }
-        return bean;
+        return assembled;
     }
 
     /**
@@ -701,7 +706,8 @@ public class SimpleContainer implements BeanRegistry {
      * @param type bean type
      * @return bean instance
      */
-    @SuppressWarnings("unchecked")
+    // Cache only the exact instance published under the winning name, not a value-equal bean.
+    @SuppressWarnings({"unchecked", "PMD.CompareObjectsWithEquals"})
     public <T> T getBean(Class<T> type) {
         long generation = closeGeneration;
         Object bean = typeMappings.get(type);
@@ -1443,6 +1449,9 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
+    // Keep generation-checked publication and callback-specific diagnostics in the same failure
+    // boundary as instantiation and initialization.
+    @SuppressWarnings("PMD.NPathComplexity")
     private Object doCreateBean(String name, BeanDefinition definition, BeanCreation creation,
             Set<ContainerException> dependencyFailures) {
         String callbackFailure = null;

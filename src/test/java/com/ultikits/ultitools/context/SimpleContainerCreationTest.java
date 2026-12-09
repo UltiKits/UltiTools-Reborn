@@ -7,6 +7,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 class SimpleContainerCreationTest {
     private static final long TIMEOUT_SECONDS = 5;
@@ -210,6 +212,76 @@ class SimpleContainerCreationTest {
     }
 
     @Test
+    void waitingLookupRetriesWhenCreatorThrows() throws Exception {
+        var container = new SimpleContainer();
+        String beanName = "shared";
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var attempts = new AtomicInteger();
+        var rejected = new IllegalStateException("first creation failed");
+        Object recovered = new Object();
+        var pauseCreator = waitForLookup(entered, release);
+        container.registerSupplier(beanName, () -> {
+            if (attempts.incrementAndGet() == 1) {
+                pauseCreator.run();
+                throw rejected;
+            }
+            return recovered;
+        });
+        var creator = new FutureTask<>(() -> container.getBean(beanName));
+        var waitingLookup = new FutureTask<>(() -> container.getBean(beanName));
+
+        Thread.ofVirtual().start(creator);
+        try {
+            assertTrue(entered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            awaitPendingCreation(Thread.ofVirtual().start(waitingLookup));
+        } finally {
+            release.countDown();
+        }
+
+        var failure = assertThrows(ExecutionException.class, () -> creator.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertSame(rejected, failure.getCause());
+        assertSame(recovered, waitingLookup.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertSame(recovered, container.getBean(beanName));
+        assertEquals(2, attempts.get());
+    }
+
+    @Test
+    void waitingLookupReportsCloseWhileCreatorIsBlocked() throws Exception {
+        var container = new SimpleContainer();
+        String beanName = "shared";
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var pauseCreator = waitForLookup(entered, release);
+        container.registerSupplier(beanName, () -> {
+            pauseCreator.run();
+            return new Object();
+        });
+        var creator = new FutureTask<>(() -> container.getBean(beanName));
+        var waitingLookup = new FutureTask<>(() -> container.getBean(beanName));
+        var close = new FutureTask<>(container::close, null);
+
+        Thread.ofVirtual().start(creator);
+        try {
+            assertTrue(entered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            awaitPendingCreation(Thread.ofVirtual().start(waitingLookup));
+            Thread.ofVirtual().start(close);
+            close.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            var failure = assertThrows(ExecutionException.class,
+                    () -> waitingLookup.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            var refusal = assertInstanceOf(ContainerException.class, failure.getCause());
+            assertTrue(refusal.getMessage().contains("container is closing or closed"), refusal::getMessage);
+            assertFalse(creator.isDone());
+        } finally {
+            release.countDown();
+        }
+
+        var failure = assertThrows(ExecutionException.class, () -> creator.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertInstanceOf(ContainerException.class, failure.getCause());
+    }
+
+    @Test
     void pendingTypeSupplierDoesNotOverwriteNewerSingletonBinding() throws Exception {
         var container = new SimpleContainer();
         var entered = new CountDownLatch(1);
@@ -271,6 +343,20 @@ class SimpleContainerCreationTest {
                 return supplier.get();
             }
         }));
+    }
+
+    private static void awaitPendingCreation(Thread waiter) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+        while (waiter.isAlive() && System.nanoTime() < deadline) {
+            if (waiter.getState() == Thread.State.WAITING
+                    && Arrays.stream(waiter.getStackTrace()).anyMatch(frame ->
+                            SimpleContainer.class.getName().equals(frame.getClassName())
+                                    && "awaitCreation".equals(frame.getMethodName()))) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        fail("Lookup did not wait for pending bean creation");
     }
 
     private static Runnable waitForLookup(CountDownLatch entered, CountDownLatch release) {

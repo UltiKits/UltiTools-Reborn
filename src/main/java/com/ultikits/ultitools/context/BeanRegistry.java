@@ -21,6 +21,7 @@ public interface BeanRegistry {
      * @param <T> the bound type
      * @param type the exact type to bind
      * @param instance the existing instance
+     * @throws ContainerException if the container is closing
      * @since 7.6.0
      */
     <T> void registerType(Class<T> type, T instance);
@@ -50,6 +51,7 @@ public interface BeanRegistry {
      * @param <T> the bean type
      * @param type the class to construct
      * @param constructorArgs the optional constructor arguments
+     * @throws ContainerException if the container is closing
      * @since 7.6.0
      */
     <T> void registerBean(Class<T> type, Object... constructorArgs);
@@ -58,6 +60,8 @@ public interface BeanRegistry {
      * Looks up a bean by type, preferring an exact type binding. When distinct instances
      * of the same concrete class are registered under different names with
      * {@link #registerSingleton}, the last registration supplies that exact-class binding.
+     * During lazy creation, callbacks must not synchronously wait for another thread to look up
+     * the same bean.
      *
      * @param <T> the requested type
      * @param type the requested type
@@ -69,6 +73,8 @@ public interface BeanRegistry {
 
     /**
      * Looks up a bean by name and checks that it has the requested type.
+     * During lazy creation, callbacks must not synchronously wait for another thread to look up
+     * the same bean.
      *
      * @param <T> the requested type
      * @param name the bean name
@@ -80,6 +86,8 @@ public interface BeanRegistry {
 
     /**
      * Looks up a bean by name without a type check.
+     * During lazy creation, callbacks must not synchronously wait for another thread to look up
+     * the same bean.
      *
      * @param name the bean name
      * @return the bean, or {@code null} if the name is not found
