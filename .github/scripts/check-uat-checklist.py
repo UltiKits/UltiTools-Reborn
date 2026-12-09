@@ -11,23 +11,31 @@ OWNER = re.compile(r"(?:[A-Za-z_][A-Za-z0-9_]*\.)+[A-Za-z_][A-Za-z0-9_$]*#[A-Za-
 RULE = re.compile(r":?-+:?")
 PIPE = re.compile(r"\\.|\|")
 FENCE = re.compile(r" {0,3}(?:(`{3,})[^`]*|(~{3,}).*)")
+BLOCK_START = re.compile(r"(?: {4}| {0,3}\t)| {0,3}(?:#{1,6}(?:[ \t]+|$)|>|"
+                         r"(?:[-+*]|[0-9]{1,9}[.)])(?:[ \t]+|$)|"
+                         r"(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
 
 
 def cells(line):
     # Skip escaped characters before looking for cell boundaries.
     pipes = [m.start() for m in PIPE.finditer(line) if m[0] == "|"]
-    if not pipes or pipes[-1] != len(line) - 1:
-        raise ValueError("table lines must end with an unescaped pipe")
-    if pipes[0] != 0:
+    if not pipes or pipes[0] != 0:
         pipes.insert(0, -1)
+    if pipes[-1] != len(line) - 1:
+        pipes.append(len(line))
     return [line[start + 1:end].strip() for start, end in zip(pipes, pipes[1:])]
+
+
+def has_pipe(line):
+    return any(match[0] == "|" for match in PIPE.finditer(line))
 
 
 def check(path):
     block = []
     fence = None
     tables = rows = codex = 0
-    for number, text in enumerate(path.read_text(encoding="utf-8").splitlines() + [""], 1):
+    lines = path.read_text(encoding="utf-8").splitlines() + [""]
+    for number, text in enumerate(lines, 1):
         if fence:
             if re.fullmatch(r" {0,3}" + fence[0] + "{" + str(len(fence)) + r",}[ \t]*", text):
                 fence = None
@@ -36,11 +44,12 @@ def check(path):
         if opening:
             fence = opening[1] or opening[2]
         line = text.strip()
-        if not opening and (line.startswith("|") or (block and any(m[0] == "|" for m in PIPE.finditer(line)))):
-            try:
-                block.append((number, cells(line)))
-            except ValueError as error:
-                raise ValueError(f"line {number}: {error}") from error
+        if line and not opening and not BLOCK_START.match(text) and (
+                block or line.startswith("|") or (
+                    has_pipe(line) and has_pipe(lines[number])
+                    and all(RULE.fullmatch(cell) for cell in cells(lines[number].strip()))
+                )):
+            block.append((number, cells(line)))
             continue
         if not block:
             continue

@@ -19,6 +19,7 @@ import java.util.logging.Logger;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +39,7 @@ import com.ultikits.ultitools.manager.UltiPanelLogTransmitter;
  * Phase 16, and by reading Paper's {@code CraftServer}: {@code Logger.getLogger("Minecraft")}).
  */
 @DisplayName("excluded-loggers defaults can match what the handler receives (#485)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ExcludedLoggerDefaultsTest {
 
     /** The logger names a JUL root handler on a Paper server actually receives. */

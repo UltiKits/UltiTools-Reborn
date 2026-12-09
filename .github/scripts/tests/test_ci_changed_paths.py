@@ -431,6 +431,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         # The runner parser models job steps, not GPG's scalar trigger path list.
         workflow = WorkflowParser("jobs:" + text.split("\njobs:", 1)[1]).parse()
         for job in workflow["jobs"].values():
+            # GitHub rejects steps: on reusable-workflow caller jobs.
             if job.get("uses", "").startswith(FIRST_PARTY_WORKFLOWS):
                 continue
             self.assertIn("timeout-minutes", job, source)
@@ -454,6 +455,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         reusable_job = "jobs:\n  caller:\n    uses: {}\n"
         cases = (
             (reusable_job.format("someone-else/repo/.github/workflows/x.yml@main"), "timeout-minutes"),
+            (reusable_job.format("UltiKits/other-repo/.github/workflows/x.yml@main"), "timeout-minutes"),
             (reusable_job.format("UltiKits/ci-workflows/.github/workflows/pr-spec.yml@stable"), "pr-spec.yml@stable"),
             ("jobs:\n  checkout:\n    timeout-minutes: 1\n    steps:\n"
              "    - uses: actions/checkout@main\n", "actions/checkout@main"),

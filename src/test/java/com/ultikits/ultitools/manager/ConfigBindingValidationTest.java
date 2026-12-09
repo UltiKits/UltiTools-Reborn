@@ -92,6 +92,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // publishes/clears the UltiTools singleton and reaches private assembly
 @ExtendWith(CommandTestExtension.class)
 @ExtendWith(FrameworkMessagesExtension.class)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConfigBindingValidationTest {
 
     private ConfigManager configManager;

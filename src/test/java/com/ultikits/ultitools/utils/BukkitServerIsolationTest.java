@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +19,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.Extension;
 import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -39,6 +42,11 @@ import com.ultikits.ultitools.UltiTools;
 /** Exercises the real fixture lifecycle, without relying on Surefire to pick an unlucky order. */
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Invokes package-private test lifecycles and restores this probe's state.
 class BukkitServerIsolationTest {
+    private static final Pattern SERVER_INSTALL = Pattern.compile("\\bBukkit\\s*\\.\\s*setServer\\s*\\(");
+    private static final Pattern SINGLETON_INSTALL = Pattern.compile(
+            "\\b(?:mockUltiToolsInstance\\s*\\(|new\\s+V2StubSession\\s*\\(|"
+                    + "UltiTools\\s*\\.\\s*class\\s*\\.\\s*getDeclaredField\\s*\\(\\s*\"ultiTools\"\\s*\\)|"
+                    + "setField\\s*\\(\\s*\"ultiTools\"\\s*,)");
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -100,13 +108,12 @@ class BukkitServerIsolationTest {
 
     @Test
     void everyBareServerOwnerRegistersTheRestoringLifecycle() throws Exception {
-        assertFixtureOwnersRestoreState(MockBukkitHelper.ServerStateExtension.class, "Bukkit" + ".setServer(");
+        assertFixtureOwnersRestoreState(MockBukkitHelper.ServerStateExtension.class, SERVER_INSTALL);
     }
 
     @Test
     void everyMockUltiToolsOwnerRegistersTheRestoringLifecycle() throws Exception {
-        assertFixtureOwnersRestoreState(TestHelper.UltiToolsStateExtension.class,
-                "mockUltiToolsInstance" + "(", "new " + "V2StubSession(");
+        assertFixtureOwnersRestoreState(TestHelper.UltiToolsStateExtension.class, SINGLETON_INSTALL);
     }
 
     @Test
@@ -131,7 +138,7 @@ class BukkitServerIsolationTest {
         }
     }
 
-    private static void assertFixtureOwnersRestoreState(Class<? extends Extension> restorer, String... installations)
+    private static void assertFixtureOwnersRestoreState(Class<? extends Extension> restorer, Pattern installation)
             throws Exception {
         Path sources = Paths.get("src/test/java");
         List<Path> owners;
@@ -139,16 +146,18 @@ class BukkitServerIsolationTest {
             owners = files.filter(path -> path.toString().endsWith(".java"))
                     .filter(path -> !path.getFileName().toString().equals("TestHelper.java"))
                     .filter(path -> !path.getFileName().toString().equals("V2StubSession.java"))
-                    .filter(path -> installsFixture(path, installations)).collect(Collectors.toList());
+                    .filter(path -> !path.getFileName().toString().equals("BukkitServerIsolationTest.java"))
+                    .filter(path -> installsFixture(path, installation)).collect(Collectors.toList());
         }
         assertThat(owners).as("positive control: this scan found tests that install the fixture").isNotEmpty();
         for (Path source : owners) {
             String className = sources.relativize(source).toString().replace(java.io.File.separatorChar, '.')
                     .replaceFirst("\\.java$", "");
             Class<?> owner = loadTestClass(className);
-            assertThat(Arrays.stream(owner.getAnnotationsByType(ExtendWith.class))
-                    .flatMap(annotation -> Arrays.stream(annotation.value())))
-                    .as("%s must restore the fixture it installs", className).contains(restorer);
+            boolean annotated = Arrays.stream(owner.getAnnotationsByType(ExtendWith.class))
+                    .flatMap(annotation -> Arrays.stream(annotation.value())).anyMatch(restorer::equals);
+            assertThat(annotated || registeredExtensions(owner).stream().anyMatch(restorer::isInstance))
+                    .as("%s must restore the fixture it installs", className).isTrue();
         }
     }
 
@@ -161,10 +170,10 @@ class BukkitServerIsolationTest {
         return Class.forName(className, false, BukkitServerIsolationTest.class.getClassLoader());
     }
 
-    private static boolean installsFixture(Path source, String... installations) {
+    private static boolean installsFixture(Path source, Pattern installation) {
         try {
             String text = Files.readString(source, StandardCharsets.UTF_8);
-            return Arrays.stream(installations).anyMatch(text::contains);
+            return installation.matcher(text).find();
         } catch (java.io.IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         }
@@ -175,6 +184,23 @@ class BukkitServerIsolationTest {
         for (ExtendWith annotation : owner.getAnnotationsByType(ExtendWith.class)) {
             for (Class<? extends Extension> type : annotation.value()) {
                 extensions.add(type.getDeclaredConstructor().newInstance());
+            }
+        }
+        extensions.addAll(registeredExtensions(owner));
+        return extensions;
+    }
+
+    private static List<Extension> registeredExtensions(Class<?> owner) throws IllegalAccessException {
+        List<Extension> extensions = new ArrayList<>();
+        for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (field.isAnnotationPresent(RegisterExtension.class)
+                        && Modifier.isStatic(field.getModifiers()) && !Modifier.isPrivate(field.getModifiers())) {
+                    field.setAccessible(true);
+                    if (field.get(null) instanceof Extension extension) {
+                        extensions.add(extension);
+                    }
+                }
             }
         }
         return extensions;

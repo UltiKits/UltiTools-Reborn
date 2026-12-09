@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * violation, and nothing is written.
  */
 @DisplayName("@NotEmpty list or map: the declared default satisfies the field's other constraints; panel [] refused (#630)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class NotEmptyDefaultConstraintsTest {
 
     private static final List<String> THREE = Arrays.asList("Welcome", "", "Online: %online%");

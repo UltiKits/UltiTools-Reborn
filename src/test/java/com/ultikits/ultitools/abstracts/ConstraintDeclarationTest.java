@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * {@link #nestedConstraintsAreNotChecked}.
  */
 @DisplayName("A constraint on a @ConfigEntry field the framework cannot check refuses the module at load; @Size counts map entries (#631)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConstraintDeclarationTest {
 
     @TempDir

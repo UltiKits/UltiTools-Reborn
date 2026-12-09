@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,6 +57,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
  * before this write opened it, which are the bytes the framework backup holds.
  */
 @DisplayName("A failed in-place fallback puts the file back from its backup (#622, #582)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class InPlaceFallbackRestoreTest {
 
     /**

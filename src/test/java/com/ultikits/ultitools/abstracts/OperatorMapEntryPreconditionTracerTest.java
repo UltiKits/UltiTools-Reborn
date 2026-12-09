@@ -21,6 +21,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * a rule the operator deleted; a failed condition writes nothing (bytes and modification time stay).
  */
 @DisplayName("saveOperatorMapEntry(EntryPresence, ...): an operator's map-entry write only under its stated condition")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class OperatorMapEntryPreconditionTracerTest {
 
     /**

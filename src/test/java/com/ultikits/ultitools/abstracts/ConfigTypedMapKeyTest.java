@@ -25,6 +25,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -47,6 +48,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
  * that value, so {@code 0x1F}, {@code 9_000_000_000} and {@code yes} keep their spelling. All content is synthetic.
  */
 @DisplayName("Typed scalar map keys load, save nothing when unchanged and keep their key text (case 52)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConfigTypedMapKeyTest {
 
     private static final String PATH = "config/typed-keys.yml";

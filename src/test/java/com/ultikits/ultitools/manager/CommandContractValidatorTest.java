@@ -19,6 +19,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -60,6 +61,7 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  * {@code PluginManager.logPluginInitializationFailure}.
  */
 @DisplayName("Command-executor contract enforcement (SILENT-11 / D-01 half 2, D-04)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class CommandContractValidatorTest {
 
     @BeforeEach

@@ -38,6 +38,7 @@ import com.ultikits.ultitools.context.SimpleContainer;
 @DisplayName("@ConditionalOnConfig at the Paper commands-event boundary")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConditionalOnConfigRegistrationIntegrationTest {
 
     private UltiTools previousUltiTools;

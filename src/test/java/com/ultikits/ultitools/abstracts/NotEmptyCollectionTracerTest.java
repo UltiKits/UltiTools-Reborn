@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
  * its refusal, and a {@code @NotEmpty} collection whose declared default is itself empty is a declaration error.
  */
 @DisplayName("@NotEmpty on a list or map: an empty value runs the declared default with a warning, file untouched (#630)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class NotEmptyCollectionTracerTest {
 
     private static final FileTime OLD = FileTime.fromMillis(1_500_000_000_000L);

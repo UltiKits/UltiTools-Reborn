@@ -329,8 +329,9 @@ jobs:
 
     - name: Verify the external plugin as a standalone Maven project
       run: |
+        version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/external-plugin/pom.xml verify \
-          -Dultitools.test.failOnSkip=true
+          -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
 
     - name: Check installed JARs after demo verification
       run: bash .github/scripts/check-demo-jars.sh

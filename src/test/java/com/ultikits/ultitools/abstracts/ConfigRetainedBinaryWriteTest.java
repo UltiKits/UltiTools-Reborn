@@ -23,6 +23,7 @@ import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
  * limitation (maintainer decision 2026-10-18), pinned here so it stays a fail-closed refusal.
  */
 @DisplayName("A retained !!binary value does not block a write of another key")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConfigRetainedBinaryWriteTest {
 
     private static final String ENTITY_FILE = "kit.yml";

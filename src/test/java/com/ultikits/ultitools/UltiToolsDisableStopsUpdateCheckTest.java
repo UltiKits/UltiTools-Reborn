@@ -44,6 +44,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
  */
 @DisplayName("D19-032: onDisable stops the start-up update check first")
 @ExtendWith(PanelReceiverStateExtension.class)
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class UltiToolsDisableStopsUpdateCheckTest {
 
     private UltiTools ultiTools;

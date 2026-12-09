@@ -22,6 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -60,6 +61,7 @@ import net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy;
  * refusal of one pair cannot hide another.
  */
 @DisplayName("Constraint support matrix: no constraint annotation is inert on any value kind (17-76)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class ConstraintSupportMatrixTest {
 
     /** Report mode when false: print the table, assert nothing. */

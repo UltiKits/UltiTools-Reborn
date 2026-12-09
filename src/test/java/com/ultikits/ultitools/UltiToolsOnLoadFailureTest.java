@@ -14,6 +14,7 @@ import java.util.logging.Logger;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,7 @@ import com.ultikits.ultitools.manager.EarlyLogCapture;
  * removes the console mirror before the exception leaves it.
  */
 @DisplayName("A failing onLoad releases the start-up log capture (#571)")
+@ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class UltiToolsOnLoadFailureTest {
 
     private MockedStatic<UltiTools> instanceMock;
