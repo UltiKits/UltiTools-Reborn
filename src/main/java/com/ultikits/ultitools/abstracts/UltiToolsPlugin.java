@@ -40,6 +40,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
+import com.ultikits.ultitools.context.BeanRegistry;
 import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
@@ -95,7 +96,6 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     @Getter
     @Setter
     private String resourceFolderPath;
-    @Getter
     private SimpleContainer context;
     private DataScope dataScope;
 
@@ -223,6 +223,27 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             // constructor failing to complete means the whole connector plugin failed to load.
             throw PluginModuleException.loadFailed(pluginName, e);
         }
+    }
+
+    /**
+     * Returns the registry for manual bean registration and lookup in this module.
+     *
+     * @return this module's registry, or {@code null} before the framework sets up its container
+     * @since 7.6.0
+     */
+    public BeanRegistry getBeanRegistry() {
+        return context;
+    }
+
+    /**
+     * Returns the container created for this module.
+     *
+     * @return this module's container
+     * @deprecated Use {@link #getBeanRegistry()} for manual bean registration and lookup.
+     */
+    @Deprecated(since = "7.6.0", forRemoval = true)
+    public SimpleContainer getContext() {
+        return context;
     }
 
     /**

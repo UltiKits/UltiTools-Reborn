@@ -1,5 +1,25 @@
 [
   {
+    "key": "com.ultikits.ultitools.abstracts.UltiToolsPlugin#getContext()",
+    "className": "com.ultikits.ultitools.abstracts.UltiToolsPlugin",
+    "memberName": "getContext",
+    "kind": "METHOD",
+    "since": "7.6.0",
+    "forRemoval": true,
+    "replacement": "Use getBeanRegistry() for manual bean registration and lookup.",
+    "status": "ANNOUNCED"
+  },
+  {
+    "key": "com.ultikits.ultitools.api.ExternalPluginAdapter#getContext()",
+    "className": "com.ultikits.ultitools.api.ExternalPluginAdapter",
+    "memberName": "getContext",
+    "kind": "METHOD",
+    "since": "7.6.0",
+    "forRemoval": true,
+    "replacement": "Use UltiToolsAPI#getBeanRegistry(JavaPlugin) for manual bean registration and lookup.",
+    "status": "ANNOUNCED"
+  },
+  {
     "key": "com.ultikits.ultitools.manager.ConfigManager#saveAll()",
     "className": "com.ultikits.ultitools.manager.ConfigManager",
     "memberName": "saveAll",
