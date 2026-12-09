@@ -40,6 +40,7 @@ final class CommandContractValidator {
      * @throws PluginModuleException fail-closed (D-01, D-04), naming the offending class and,
      *                                when known, the offending mapping method
      */
+    @SuppressWarnings("PMD.NPathComplexity") // Moved verbatim from PluginManager; splitting is out of scope for #1221 step 1.
     static void validateCommandExecutorContract(BaseCommandExecutor executor) {
         List<CommandValidator> validators = executor.getValidatorChain().getValidators();
         boolean hasCooldownValidator = false;
