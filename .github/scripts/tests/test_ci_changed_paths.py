@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,10 @@ import unittest
 from pathlib import Path
 
 from test_publish_workflows import SCRIPTS, WORKFLOWS, WorkflowParser, condition_holds, fixture_git, fixture_git_env, load_workflow, step_named
+
+
+FIRST_PARTY_WORKFLOWS = "UltiKits/ci-workflows/.github/workflows/"
+FIRST_PARTY_MAIN_USES = re.compile(rf"\s*uses:\s+{re.escape(FIRST_PARTY_WORKFLOWS)}[^/@\s]+@main\s*")
 
 
 class ChangedPathsTests(unittest.TestCase):
@@ -422,22 +427,41 @@ class MainOnlyWorkflowTests(unittest.TestCase):
         self.assertEqual(step_named(job, "Classify changed paths")["run"],
                          "python3 -I .github/scripts/ci_changed_paths.py")
 
+    def assert_workflow_policy(self, text, source):
+        # The runner parser models job steps, not GPG's scalar trigger path list.
+        workflow = WorkflowParser("jobs:" + text.split("\njobs:", 1)[1]).parse()
+        for job in workflow["jobs"].values():
+            if job.get("uses", "").startswith(FIRST_PARTY_WORKFLOWS):
+                continue
+            self.assertIn("timeout-minutes", job, source)
+            self.assertGreater(int(job["timeout-minutes"]), 0, source)
+            for step in job["steps"]:
+                if "uses" in step:
+                    self.assertRegex(step["uses"], r"^[^@]+@[0-9a-f]{40}$")
+                if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
+                    self.assertEqual(step["with"]["retention-days"], "7")
+        for line in text.splitlines():
+            if "uses:" in line and not FIRST_PARTY_MAIN_USES.fullmatch(line):
+                self.assertRegex(line, r"@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
+
     def test_all_workflow_jobs_have_timeouts_and_all_actions_are_pinned(self):
         for path in WORKFLOWS.glob("*.yml"):
-            # The runner parser models job steps, not GPG's scalar trigger path list.
-            workflow = WorkflowParser("jobs:" + path.read_text().split("\njobs:", 1)[1]).parse()
-            for job in workflow["jobs"].values():
-                self.assertGreater(int(job["timeout-minutes"]), 0, str(path))
-                for step in job["steps"]:
-                    if "uses" in step:
-                        self.assertRegex(step["uses"], r"^[^@]+@[0-9a-f]{40}$")
-                    if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
-                        self.assertEqual(step["with"]["retention-days"], "7")
-            for line in path.read_text().splitlines():
-                if "uses:" in line:
-                    self.assertRegex(line, r"@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
+            self.assert_workflow_policy(path.read_text(), str(path))
         validate = load_workflow(WORKFLOWS / "publish-packages.yml")["jobs"]["validate"]
         self.assertEqual(validate["permissions"], {})
+
+    def test_workflow_policy_rejects_other_unpinned_actions_and_workflows(self):
+        reusable_job = "jobs:\n  caller:\n    uses: {}\n"
+        cases = (
+            (reusable_job.format("someone-else/repo/.github/workflows/x.yml@main"), "timeout-minutes"),
+            (reusable_job.format("UltiKits/ci-workflows/.github/workflows/pr-spec.yml@stable"), "pr-spec.yml@stable"),
+            ("jobs:\n  checkout:\n    timeout-minutes: 1\n    steps:\n"
+             "    - uses: actions/checkout@main\n", "actions/checkout@main"),
+        )
+        for workflow, failure in cases:
+            with self.subTest(failure=failure):
+                with self.assertRaisesRegex(AssertionError, re.escape(failure)):
+                    self.assert_workflow_policy("name: Fixture\n" + workflow, "fixture")
 
 
 if __name__ == "__main__":
