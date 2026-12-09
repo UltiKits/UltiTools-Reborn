@@ -855,6 +855,13 @@ publish a catalogue cannot replace an external catalogue either.
 - `UltiToolsPlugin#getContext()` and `ExternalPluginAdapter#getContext()` are deprecated as of
   7.6.0 and retain their signatures and return the same `SimpleContainer` as before.
 
+### Player-link completion delivery
+
+Delivery behavior is unchanged. The gateway delivers completions at least once. Redelivery replays a
+retained receipt without calling the handler; across a restart, the receipt must have reached disk.
+A shutdown that prevents the result from being saved can cause another call for the same completion.
+Module and connected external plugin handlers should deduplicate by `LinkCompletion#completionId()`.
+
 ## 7.5
 
 ### Bean instantiation extensions

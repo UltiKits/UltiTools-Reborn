@@ -590,15 +590,19 @@ public final class CloudPlayerLinks {
      * <p>If there is no handler at delivery, a completion gets the no-handler result
      * ({@code auth_plugin_unavailable} when provisioning is requested, {@code not_requested}
      * otherwise); an expiry is dropped with a warning and no reply. A completion with an existing
-     * recorded result is answered from that record instead of calling the handler. The framework
-     * persists new results before replying to the gateway. A future that never completes or fails
-     * sends no result, and the gateway asks again later.</p>
+     * retained receipt is answered from that record instead of calling the handler. The framework
+     * attempts to persist new results before replying. A failed or unfinished receipt write during
+     * shutdown can leave the handler callable again after restart. A future that never completes
+     * or fails sends no result, and the gateway asks again later.</p>
      *
      * @since 6.3.1
      */
     public interface LinkEventHandler {
         /**
          * Provisions (or declines to provision) a game account for a completed link.
+         *
+         * <p>Delivery is at least once. Module and external plugin handlers should deduplicate by
+         * {@link LinkCompletion#completionId()} so repeated calls add no side effects.</p>
          *
          * @param completion what the gateway reported
          * @return a future that completes with what the module did, never null

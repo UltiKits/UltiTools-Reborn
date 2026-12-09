@@ -391,6 +391,75 @@ class PlayerLinkRedeliveryTest {
     }
 
     @Test
+    void deadlineSchedulingRejectionRedeliversSameCompletionAfterRestart() {
+        Mockito.doThrow(new RejectedExecutionException()).when(timers.service())
+                .schedule(Mockito.any(Runnable.class), Mockito.eq(PlayerLinkChannel.HANDLER_DEADLINE_MS),
+                        Mockito.eq(TimeUnit.MILLISECONDS));
+        var handled = new AtomicReference<LinkCompletion>();
+        links.setHandler(plugin, completion -> {
+            handled.set(completion);
+            recording.setOpen(false);
+            return CompletableFuture.completedFuture(GameAccountResult.CREATED);
+        });
+        var frame = completedFrame(COMPLETED, PlayerLinkEndToEndTest.CREATE_ID);
+
+        dispatch(frame);
+
+        Mockito.verify(timers.service()).schedule(Mockito.any(Runnable.class),
+                Mockito.eq(PlayerLinkChannel.HANDLER_DEADLINE_MS), Mockito.eq(TimeUnit.MILLISECONDS));
+        assertThat(handled.get()).isNotNull();
+        assertThat(results()).isEmpty();
+        assertHandlerInvokedAgainAfterRestart(frame, handled.get().completionId());
+    }
+
+    @Test
+    void resultSubmissionRejectionRedeliversSameCompletionAfterRestart() {
+        Executor executor = Mockito.mock(Executor.class);
+        Mockito.doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(0).run();
+            return null;
+        }).doThrow(new RejectedExecutionException()).when(executor).execute(Mockito.any(Runnable.class));
+        channel = new PlayerLinkChannel(() -> recording, ledger, () -> false, () -> 0L, timers.service(), executor);
+        channel.register(router);
+        var handled = new AtomicReference<LinkCompletion>();
+        var outcome = new CompletableFuture<GameAccountResult>();
+        links = new CloudPlayerLinks(channel);
+        links.setHandler(plugin, completion -> {
+            handled.set(completion);
+            return outcome;
+        });
+        var frame = completedFrame(COMPLETED, PlayerLinkEndToEndTest.CREATE_ID);
+
+        dispatch(frame);
+        assertThat(handled.get()).isNotNull();
+        recording.setOpen(false);
+        assertThat(outcome.complete(GameAccountResult.CREATED)).isTrue();
+
+        Mockito.verify(executor, Mockito.times(2)).execute(Mockito.any(Runnable.class));
+        assertThat(results()).isEmpty();
+        assertHandlerInvokedAgainAfterRestart(frame, handled.get().completionId());
+    }
+
+    private void assertHandlerInvokedAgainAfterRestart(JsonObject frame, String completionId) {
+        assertThat(ledger.receiptFor(completionId)).isNull();
+        assertThat(ledger.receiptsAtPersist).isEmpty();
+        ledger = new PlayerLinkEndToEndTest.TestLedger(() -> 0);
+        recording = new RecordingChannel();
+        timers = new PlayerLinkEndToEndTest.ManualTimers();
+        restart();
+        var redelivered = new AtomicReference<LinkCompletion>();
+        links.setHandler(plugin, new FixedHandler(redelivered, GameAccountResult.ACCOUNT_EXISTS));
+
+        dispatch(frame);
+
+        assertThat(redelivered.get()).isNotNull().extracting(LinkCompletion::completionId).isEqualTo(completionId);
+        assertThat(results()).singleElement().satisfies(reply -> {
+            assertThat(reply.get("replyTo").getAsString()).isEqualTo(completionId);
+            assertThat(reply.getAsJsonObject("payload").get("code").getAsString()).isEqualTo("account_exists");
+        });
+    }
+
+    @Test
     void rejectedCompletionWithoutHandlerCanBeRedelivered() {
         var signal = new ShutdownGateTest.TestSignal();
         Executor executor = Mockito.mock(Executor.class);
