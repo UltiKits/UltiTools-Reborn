@@ -45,20 +45,28 @@ public class DependenceManagers {
 
     public DependenceManagers(UltiTools plugin, ClassLoader classLoader) {
         this.context = new SimpleContainer();
+        TextEngine textEngine = null;
         try {
             this.context.setClassLoader(classLoader);
             // Register the main plugin so modules can resolve Plugin/JavaPlugin dependencies
             context.registerSingleton("ultiTools", plugin);
             initScheduling(plugin);
-            initCoreServices(plugin);
+            textEngine = initCoreServices(plugin);
             initUi(plugin);
         } catch (Throwable failure) {
-            try {
-                closeContext();
-            } catch (Throwable cleanup) {
-                if (!failure.equals(cleanup)) { failure.addSuppressed(cleanup); }
+            if (textEngine != null) {
+                preserveFailure(failure, textEngine::flushStartupDiagnostics);
             }
+            preserveFailure(failure, this::closeContext);
             throw failure;
+        }
+    }
+
+    private static void preserveFailure(Throwable failure, Runnable action) {
+        try {
+            action.run();
+        } catch (Throwable secondary) {
+            if (secondary != failure) { failure.addSuppressed(secondary); }
         }
     }
 
@@ -72,12 +80,8 @@ public class DependenceManagers {
         FrameworkScheduling.install(scheduler);
     }
 
-    /**
-     * Initialize core services provided by UltiTools-API.
-     *
-     * The framework scheduler defers the economy start-up report until the first server tick.
-     */
-    private void initCoreServices(UltiTools plugin) {
+    /** Initializes the core services and returns the published engine for later startup failure handling. */
+    private TextEngine initCoreServices(UltiTools plugin) {
         // Register TeleportService
         InMemeryTeleportService teleportService = new InMemeryTeleportService();
         context.registerSingleton("inMemeryTeleportService", teleportService);
@@ -92,6 +96,17 @@ public class DependenceManagers {
         TextEngine textEngine = new TextEngine(localeResolver, plugin.getLogger(),
                 UltiTools.class.getProtectionDomain().getCodeSource().getLocation(),
                 plugin.getDataFolder().toPath().resolve("messages"));
+        try {
+            registerCoreServices(textEngine, localeResolver);
+            return textEngine;
+        } catch (Throwable failure) {
+            preserveFailure(failure, textEngine::flushStartupDiagnostics);
+            throw failure;
+        }
+    }
+
+    /** Initializes the remaining services and defers the economy report until the first server tick. */
+    private void registerCoreServices(TextEngine textEngine, LocaleResolver localeResolver) {
         context.registerSingleton("textEngine", textEngine);
         context.registerSingleton(TextEngine.class.getName(), textEngine);
         context.registerSingleton("localeResolver", localeResolver);
