@@ -1,4 +1,7 @@
 {
+  "7.7": [
+    "Signal API (experimental)"
+  ],
   "7.6": [
     "Public bean registry",
     "Selection API (experimental)",

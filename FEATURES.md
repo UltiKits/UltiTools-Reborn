@@ -334,6 +334,23 @@ Both module authors and external `JavaPlugin` developers can use these experimen
 | ultitools.selection.chunks | Select already loaded chunks inside the square radius of the anchor chunk without loading other chunks. | gate | `Chunks.inRadius(anchor, radius).toList()` on the owning thread | n/a | n/a | internal | brief | Chunks#query |
 | ultitools.selection.snapshot | Capture current selection membership on the owning thread and read it from another thread; the referenced Bukkit objects remain live. | gate | `snapshot()` on a live selection, then `count()` on the snapshot | n/a | n/a | internal | brief | LiveSelectionImpl#snapshot |
 
+## Signal API
+
+Both module authors and external `JavaPlugin` developers can use these experimental APIs as of
+7.7.0. Signals are plain in-memory values: no `connect` call is required and no Bukkit access is
+involved. A subscriber that needs the Paper server thread must schedule it explicitly.
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|---|---|---|---|---|---|---|---|---|
+| ultitools.signal.mutable | Create a mutable signal, read its current value, and replace it with `set`. A replacement equal to the current value is a no-op. Return the `Signal` supertype to expose the value without `set` or `update`. | gate | `Signal.mutable(value)`, then `get()` and `set(value)` | n/a | n/a | internal | brief | MutableSignalImpl#set |
+| ultitools.signal.update | Atomically replace the value from a function. The function may run again for the same observed value under contention; an equal result is a no-op. | gate | `MutableSignal.update(function)` | n/a | n/a | internal | brief | MutableSignalImpl#update |
+| ultitools.signal.subscribe | Subscribe to a signal. The subscriber receives the current value when the subscription becomes active, then each distinct change in subscription order. | gate | `Signal.subscribe(consumer)` | n/a | n/a | internal | brief | SignalCore#subscribe |
+| ultitools.signal.unsubscribe | Stop future deliveries with the subscription handle. Unsubscribing is idempotent, works as `close()`, and may run inside a callback. | gate | `SignalSubscription.unsubscribe()` or try-with-resources | n/a | n/a | internal | brief | SignalCore#remove |
+| ultitools.signal.map | Derive a read-only signal whose value is the function applied to the source value. It notifies only when the mapped value changes; a source change that maps to an equal value is not delivered. | gate | `Signal.map(function)` and `get()` | n/a | n/a | internal | brief | MappedSignalImpl#get |
+| ultitools.signal.map-subscription | A derived signal subscribes to its source only while it has at least one subscriber and releases that subscription when the last subscriber leaves. Reading it without subscribers still computes the current value. | gate | `Signal.map(function)` then subscribe and unsubscribe | n/a | n/a | internal | brief | MappedSignalImpl#onSubscriberAdded |
+| ultitools.signal.threading | Signals are safe for concurrent use. Callbacks for one signal are serialized and run on the publishing thread; updates made while a callback round is running are conflated to the latest value. Signals do not schedule Paper server-thread work. | gate | concurrent `set` or `update` calls from several threads | n/a | n/a | internal | brief | SignalCore#dispatch |
+| ultitools.signal.failure-isolation | A subscriber runtime exception or linkage error during notification is logged at `WARNING` and does not stop later subscribers. A mapper failure during notification is logged and skipped; `get()` exceptions propagate. | gate | a subscriber or mapper that throws | n/a | n/a | internal | brief | SignalCore#deliver |
+
 ## External Plugin API
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
