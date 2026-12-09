@@ -10,6 +10,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -452,10 +453,14 @@ class SimpleContainerCreationTest {
             }
 
             @Override
-            public void flush() { }
+            public void flush() {
+                // The handler counts records immediately and has no buffer.
+            }
 
             @Override
-            public void close() { }
+            public void close() {
+                // The handler does not own a stream or any other resource.
+            }
         };
     }
 
@@ -641,11 +646,15 @@ class SimpleContainerCreationTest {
     }
 
     static final class ConstructorLeft {
-        ConstructorLeft(ConstructorRight right) { }
+        ConstructorLeft(ConstructorRight right) {
+            Objects.requireNonNull(right);
+        }
     }
 
     static final class ConstructorRight {
-        ConstructorRight(ConstructorLeft left) { }
+        ConstructorRight(ConstructorLeft left) {
+            Objects.requireNonNull(left);
+        }
     }
 
     static final class CallbackBean {
