@@ -587,13 +587,20 @@ public final class CloudPlayerLinks {
      * if registered before delivery. Delivery begins when the worker selects the handler. Removing
      * a handler once delivery has begun does not prevent the call or cancel its work.</p>
      *
-     * <p>If there is no handler at delivery, a completion gets the no-handler result
-     * ({@code auth_plugin_unavailable} when provisioning is requested, {@code not_requested}
-     * otherwise); an expiry is dropped with a warning and no reply. A completion with an existing
-     * retained receipt is answered from that record instead of calling the handler. The framework
-     * attempts to persist new results before replying. A failed or unfinished receipt write during
-     * shutdown can leave the handler callable again after restart. A future that never completes
-     * or fails sends no result, and the gateway asks again later.</p>
+     * <p>The gateway uses at-least-once delivery of completions to the framework, not to handlers,
+     * within 24 hours of completion ({@code deliver_until}). A completion not delivered within that
+     * window is discarded. The framework replays a retained receipt instead of calling the handler;
+     * after a restart the receipt must have reached disk. The framework attempts to persist new
+     * results before replying. A failed or unfinished receipt write during shutdown can leave the
+     * handler callable again after restart.</p>
+     *
+     * <p>With no retained receipt and no handler at delivery, the framework records and replies
+     * with a no-handler result ({@code auth_plugin_unavailable} when provisioning is requested,
+     * {@code not_requested} otherwise). Once the gateway receives it, the gateway stops
+     * redelivering and a handler registered later does not receive that completion. An expiry
+     * without a handler is dropped with a warning and no reply. When a completion handler's future
+     * fails or does not complete in time, the framework sends no result and the gateway can retry
+     * within the delivery window.</p>
      *
      * @since 6.3.1
      */
@@ -601,8 +608,11 @@ public final class CloudPlayerLinks {
         /**
          * Provisions (or declines to provision) a game account for a completed link.
          *
-         * <p>Delivery is at least once. Module and external plugin handlers should deduplicate by
-         * {@link LinkCompletion#completionId()} so repeated calls add no side effects.</p>
+         * <p>The gateway's at-least-once delivery within 24 hours of completion applies to the
+         * framework, not this method. Only a handler registered at delivery can be called, and
+         * it may be called more than once for the same completion. Module and external plugin
+         * handlers should deduplicate side effects by {@link LinkCompletion#completionId()} and
+         * keep the deduplication state across restarts for at least 24 hours.</p>
          *
          * @param completion what the gateway reported
          * @return a future that completes with what the module did, never null

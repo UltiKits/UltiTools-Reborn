@@ -48,16 +48,24 @@ import java.util.regex.Pattern;
  * sees the link before the completion; a completion that arrives after a restart, with no create
  * pending in this run, is delivered straight away.</p>
  *
- * <p>The gateway delivers completions at least once. The framework attempts to record and persist
- * the result under the completion's envelope id before replying. A redelivery with a retained
- * receipt replays it without calling the handler; replay after restart requires that the receipt
- * reached disk. A handler that does not answer in time sends nothing, so the gateway redelivers.</p>
+ * <p>The gateway uses at-least-once delivery to the framework, not to handlers, within 24 hours of
+ * completion ({@code deliver_until}). A completion not delivered within that window is discarded.
+ * The framework attempts to record and persist the result under the completion's envelope id
+ * before replying. Redelivery replays a retained receipt without calling the handler; replay after
+ * restart requires that the receipt reached disk.</p>
+ *
+ * <p>Without a retained receipt, only a handler registered at delivery can be called. If none is
+ * registered, the framework records and replies with a no-handler result. Once the gateway gets
+ * that result, it stops redelivering, and a handler registered later does not get the completion.
+ * If a handler does not answer in time, the framework sends no result and the gateway can retry
+ * within the delivery window.</p>
  *
  * <p>During shutdown, the deadline timer can reject scheduling after the handler has done its work,
  * the worker can reject the result, or the receipt write can fail or not finish. In these cases the
  * handler can be called again after restart. Module handlers and external plugin handlers connected
  * via {@code UltiToolsAPI.connect} should deduplicate by
- * {@link CloudPlayerLinks.LinkCompletion#completionId()} so repeated calls add no side effects.</p>
+ * {@link CloudPlayerLinks.LinkCompletion#completionId()} so repeated calls add no side effects.
+ * Keep the deduplication state across restarts for at least 24 hours.</p>
  *
  * <p>A new result prefers the live connection when it is sent, even if there is no handler:
  * the socket can be replaced while a completion is queued or while a handler is working. If no
