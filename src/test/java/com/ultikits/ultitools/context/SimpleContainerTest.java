@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -67,6 +68,18 @@ class SimpleContainerTest {
         assertNotNull(retrievedBean);
         assertEquals(beanInstance, retrievedBean);
         assertTrue(container.containsBean(beanName));
+    }
+
+    @Test
+    void typeLookupReturnsLastRegisteredSingletonOfSameClass() {
+        TestService first = new TestService();
+        TestService second = new TestService();
+        container.registerSingleton("first", first);
+        container.registerSingleton("second", second);
+
+        assertSame(second, container.getBean(TestService.class));
+        assertSame(first, container.getBean("first", TestService.class));
+        assertSame(second, container.getBean("second", TestService.class));
     }
 
     @Test
