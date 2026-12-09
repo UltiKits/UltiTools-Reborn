@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -205,12 +206,17 @@ class LegacyLangFolderNoticeTest {
 
     @Test
     void consoleControlCharactersInDirectoryNamesAreEscaped() throws Exception {
-        Files.createDirectories(dataFolder.resolve("pluginConfig/Probe\u001B[31m\u00A7c\tName/lang"));
+        assumeTrue("UTF-8".equalsIgnoreCase(System.getProperty("sun.jnu.encoding")),
+                "This fixture uses Unicode names that require UTF-8 filename encoding");
+        Files.createDirectories(dataFolder.resolve("pluginConfig/Probe\u001B[31m\u00A7c\t\u202E"
+                + Character.toString(0xE0001) + "Name/lang"));
+        Files.createDirectories(dataFolder.resolve("pluginConfig/Probe\\u001B[31m/lang"));
 
         report("en");
 
-        assertThat(infoLine()).contains("pluginConfig/Probe\\u001B[31m\\u00A7c\\u0009Name/lang")
-                .doesNotContain("\u001B", "\u00A7", "\t");
+        assertThat(infoLine()).contains("pluginConfig/Probe\\u001B[31m\\u00A7c\\u0009\\u202E\\u{E0001}Name/lang",
+                        "pluginConfig/Probe\\\\u001B[31m/lang")
+                .doesNotContain("\u001B", "\u00A7", "\t", "\u202E", Character.toString(0xE0001));
     }
 
     @ParameterizedTest

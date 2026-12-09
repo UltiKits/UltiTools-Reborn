@@ -12,8 +12,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
@@ -78,6 +80,7 @@ public class ComponentScanner {
     private final SimpleContainer container;
     private final Supplier<ConfigOwner> configOwner;
     private final Set<Class<?>> warnedClasses = new HashSet<>();
+    private final Map<Class<?>, String> pendingConstructorDiagnostics = new LinkedHashMap<>();
     /** The definition recorder exists only for a test module with requested replacements. */
     private final @Nullable TestBeanReplacements testReplacements;
 
@@ -153,12 +156,19 @@ public class ComponentScanner {
             }
             if (testReplacements != null) {
                 testReplacements.install(configurationClasses, this::resolveBeanNames);
+                pendingConstructorDiagnostics.forEach((clazz, name) -> {
+                    Object singleton = container.getSingleton(name, false);
+                    if (singleton == null || !container.isTestStandIn(singleton)) {
+                        warnIgnoredAutowired(clazz, diagnosticPrefix(), clazz::getDeclaredConstructors);
+                    }
+                });
             }
             for (int i = 0; i < configurationClasses.size(); i++) {
                 assembleConfiguration(configurationClasses.get(i), configurationPackages.get(i));
             }
         } finally {
             warnedClasses.clear();
+            pendingConstructorDiagnostics.clear();
             // D-19: one SEVERE summary per requested package, if (and only if) a class of it was
             // skipped, in discovery or in assembly. A healthy scan never invokes the emitter at
             // all -- see ModuleScanDiagnostics' own class javadoc.
@@ -388,7 +398,7 @@ public class ComponentScanner {
         }
 
         // Check @ConditionalOnConfig before registering anything
-        if (!shouldRegister(clazz)) {
+        if (clazz.isAnnotation() || !shouldRegister(clazz)) {
             return;
         }
 
@@ -494,7 +504,7 @@ public class ComponentScanner {
             if (testReplacements != null) {
                 testReplacements.recordComponent(clazz, beanName);
             }
-            warnIgnoredAnnotations(clazz);
+            warnIgnoredAnnotations(clazz, beanName);
         } catch (Exception e) {
             // A registration failure, not a skip - reported to the panel (D-24).
             Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED, "Failed to register component: " + clazz.getName(), e)
@@ -502,19 +512,29 @@ public class ComponentScanner {
         }
     }
 
-    private void warnIgnoredAnnotations(Class<?> clazz) {
+    private void warnIgnoredAnnotations(Class<?> clazz, @Nullable String constructorBeanName) {
         if (!warnedClasses.add(clazz)) {
             return;
         }
-        String owner = container.diagnosticOwnerLabel();
-        String prefix = owner == null ? "" : owner + ": ";
-        if (clazz.isAnnotationPresent(CmdExecutor.class) && !BaseCommandExecutor.class.isAssignableFrom(clazz)
-                && !BrigadierCommand.class.isAssignableFrom(clazz)) {
+        String prefix = diagnosticPrefix();
+        if (!BaseCommandExecutor.class.isAssignableFrom(clazz) && !BrigadierCommand.class.isAssignableFrom(clazz)
+                && MergedAnnotationResolver.isPresent(clazz, CmdExecutor.class)) {
             LOGGER.warning(() -> prefix + clazz.getName() + " has @CmdExecutor but will not be registered as a command. "
                     + "To register an annotation-driven command, extend BaseCommandExecutor.");
         }
         warnIgnoredAutowired(clazz, prefix, clazz::getDeclaredMethods);
-        warnIgnoredAutowired(clazz, prefix, clazz::getDeclaredConstructors);
+        if (constructorBeanName != null) {
+            if (testReplacements == null) {
+                warnIgnoredAutowired(clazz, prefix, clazz::getDeclaredConstructors);
+            } else {
+                pendingConstructorDiagnostics.put(clazz, constructorBeanName);
+            }
+        }
+    }
+
+    private String diagnosticPrefix() {
+        String owner = container.diagnosticOwnerLabel();
+        return owner == null ? "" : owner + ": ";
     }
 
     private static void warnIgnoredAutowired(Class<?> clazz, String prefix, Supplier<? extends Executable[]> members) {
@@ -643,7 +663,7 @@ public class ComponentScanner {
                     container.publishSingletonAlias(beanNames[i], assembled);
                 }
             }
-            warnIgnoredAnnotations(bean.getClass());
+            warnIgnoredAnnotations(bean.getClass(), null);
         } catch (ContainerException e) {
             // A malformed @Bean name/value declaration (D-02/D-06) or a hard failure inside
             // registerSingleton (D-08/D-15) must abort the module's scan, not be demoted to an

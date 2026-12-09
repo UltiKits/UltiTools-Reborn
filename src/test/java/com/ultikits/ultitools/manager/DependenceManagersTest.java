@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.mockingDetails;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
@@ -96,7 +98,10 @@ class DependenceManagersTest {
     }
 
     @Test
-    void coreServiceFailureRetiresSchedulerAndRethrowsOriginalFailure(@TempDir Path dataFolder) {
+    void coreServiceFailureLogsCatalogueWarningsAndRetiresScheduler(@TempDir Path dataFolder) throws Exception {
+        Path overrides = Files.createDirectory(dataFolder.resolve("messages"));
+        Files.writeString(overrides.resolve("en.yml"), "startup: [broken\n");
+        Files.writeString(overrides.resolve("legacy.yaml"), "{}");
         UltiTools plugin = mock(UltiTools.class);
         when(plugin.getLogger()).thenReturn(mockLogger);
         when(plugin.getDataFolder()).thenReturn(dataFolder.toFile());
@@ -116,6 +121,8 @@ class DependenceManagersTest {
             });
 
             assertThatThrownBy(() -> new DependenceManagers(plugin, getClass().getClassLoader())).isSameAs(failure);
+            verify(mockLogger).warning(contains("en.yml:"));
+            verify(mockLogger).warning(contains("legacy.yaml: Unsupported catalogue extension"));
             assertThatThrownBy(FrameworkScheduling::scheduler).isInstanceOf(IllegalStateException.class);
             verify(pendingReport).cancel();
         } finally {
