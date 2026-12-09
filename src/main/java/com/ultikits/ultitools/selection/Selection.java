@@ -33,11 +33,11 @@ import com.ultikits.ultitools.selection.internal.EmptySelection;
  * to freeze the current result set, or {@link #first()} to freeze a single element. The result
  * order of each query is documented on the factory that creates it.
  *
- * <p><b>Threading.</b> Terminal operations on a live selection query Bukkit and therefore must
- * run on the Paper server thread; they throw {@link IllegalStateException} otherwise. Snapshot
- * and single selections only read an already captured result set and may be consumed from any
- * thread. {@code Players.of(uuid)} handles are different: every accessor resolves the current
- * object and must run on the server thread.
+ * <p><b>Threading.</b> Terminal operations on a live selection must be called on the thread that
+ * owns the queried worlds and entities; on Paper this is the server thread. They throw
+ * {@link IllegalStateException} otherwise. Snapshot and single selections capture references
+ * that may be read from any thread, but the referenced Bukkit objects are still live. Operations
+ * that resolve the current object through a {@link Handle} follow the live threading contract.
  *
  * <p>Required arguments reject {@code null} with a {@link NullPointerException} naming the
  * parameter. A negative {@code limit} is rejected with {@link IllegalArgumentException}.
@@ -56,20 +56,21 @@ public interface Selection<T> {
     /**
      * Appends a filter stage. On live and snapshot selections the predicate is evaluated on each
      * execution, so a live selection re-evaluates it after the server state changes. A
-     * {@link SingleSelection} evaluates it once, when this method is called.
+     * {@link SingleSelection} evaluates it immediately when this method is called, if present.
      *
      * @param predicate filter predicate
-     * @return a new selection with this stage appended
+     * @return the selection with the filter applied on execution or, for a single selection, now
      * @throws NullPointerException if {@code predicate} is {@code null}
      */
     Selection<T> filter(Predicate<? super T> predicate);
 
     /**
-     * Appends a limit stage. The stage applies to the elements that reach it, in the current
-     * pipeline order.
+     * Applies a limit to the elements that reach it in the current pipeline order. On live and
+     * snapshot selections the limit is applied on each execution. A {@link SingleSelection}
+     * applies it immediately, when this method is called.
      *
      * @param count maximum number of elements to pass this stage; zero is allowed
-     * @return a new selection with this stage appended
+     * @return the selection limited on execution or, for a single selection, now
      * @throws IllegalArgumentException if {@code count} is negative
      */
     Selection<T> limit(int count);
@@ -78,28 +79,30 @@ public interface Selection<T> {
      * Freezes the first element of the current query result, or an empty single selection when
      * the result is empty.
      *
-     * <p>For a live selection this queries immediately and therefore requires the server thread.
+     * <p>For a live selection this queries immediately and must be called on the thread that owns
+     * the queried worlds and entities; on Paper this is the server thread.
      * For a snapshot selection it reads the already captured result and may be called from any
      * thread. The returned single selection is always fixed: later server changes do not change
      * its presence or element reference, and its own {@code filter} and {@code limit} are
      * evaluated once when called (see {@link SingleSelection#filter(Predicate)}).
      *
      * @return a fixed single selection containing zero or one element
-     * @throws IllegalStateException if this is a live selection and the call is not on the server
-     *                               thread, or the server is not running
+     * @throws IllegalStateException if this is a live selection and the server is not running or
+     *                               the caller does not own the queried worlds and entities
      */
     SingleSelection<T> first();
 
     /**
      * Freezes the current query result.
      *
-     * <p>For a live selection this queries immediately and therefore requires the server thread.
+     * <p>For a live selection this queries immediately and must be called on the thread that owns
+     * the queried worlds and entities; on Paper this is the server thread.
      * For a snapshot selection this returns the same snapshot. Later server changes do not change
      * the captured membership; the element objects themselves may still change state.
      *
      * @return a snapshot selection with the current result set
-     * @throws IllegalStateException if this is a live selection and the call is not on the server
-     *                               thread, or the server is not running
+     * @throws IllegalStateException if this is a live selection and the server is not running or
+     *                               the caller does not own the queried worlds and entities
      */
     Selection<T> snapshot();
 
@@ -108,8 +111,8 @@ public interface Selection<T> {
      *
      * @param action action to run
      * @throws NullPointerException  if {@code action} is {@code null}
-     * @throws IllegalStateException if this is a live selection and the call is not on the server
-     *                               thread, or the server is not running
+     * @throws IllegalStateException if this is a live selection and the server is not running or
+     *                               the caller does not own the queried worlds and entities
      */
     void forEach(Consumer<? super T> action);
 
@@ -117,8 +120,8 @@ public interface Selection<T> {
      * Materializes the current pipeline into an immutable list.
      *
      * @return an immutable list in query order
-     * @throws IllegalStateException if this is a live selection and the call is not on the server
-     *                               thread, or the server is not running
+     * @throws IllegalStateException if this is a live selection and the server is not running or
+     *                               the caller does not own the queried worlds and entities
      */
     List<T> toList();
 
@@ -126,8 +129,8 @@ public interface Selection<T> {
      * Counts the elements produced by the current pipeline.
      *
      * @return element count, never negative
-     * @throws IllegalStateException if this is a live selection and the call is not on the server
-     *                               thread, or the server is not running
+     * @throws IllegalStateException if this is a live selection and the server is not running or
+     *                               the caller does not own the queried worlds and entities
      */
     int count();
 
@@ -136,8 +139,8 @@ public interface Selection<T> {
      * as soon as a matching element is found.
      *
      * @return {@code true} when at least one element matches
-     * @throws IllegalStateException if this is a live selection and the call is not on the server
-     *                               thread, or the server is not running
+     * @throws IllegalStateException if this is a live selection and the server is not running or
+     *                               the caller does not own the queried worlds and entities
      */
     boolean exists();
 

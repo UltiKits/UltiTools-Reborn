@@ -9,12 +9,12 @@ import com.ultikits.ultitools.selection.SingleSelection;
 import com.ultikits.ultitools.selection.SnapshotSelection;
 
 /** Snapshot selection over an immutable captured list. */
-public final class SnapshotSelectionImpl<T> implements SnapshotSelection<T> {
+final class SnapshotSelectionImpl<T> implements SnapshotSelection<T> {
 
     private final List<T> base;
     private final Pipeline<T> pipeline;
 
-    public SnapshotSelectionImpl(List<T> base) {
+    SnapshotSelectionImpl(List<T> base) {
         this(List.copyOf(Objects.requireNonNull(base, "base")), Pipeline.empty());
     }
 

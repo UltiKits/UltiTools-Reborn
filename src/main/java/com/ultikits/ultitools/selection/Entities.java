@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.selection;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -20,7 +21,7 @@ import com.ultikits.ultitools.selection.internal.SelectionSupport;
 /**
  * Entry points for selecting entities.
  *
- * <p>All factory methods return live selections. Queries inspect loaded entities only; entities
+ * <p>Selection factories return live selections. Queries inspect loaded entities only; entities
  * in unloaded chunks are not represented. Players are entities in Bukkit and are included by
  * {@link #near(Location, double)}, {@link #type(EntityType)} and {@link #inWorld(World)}; filter
  * them out with {@code filter(entity -> !(entity instanceof Player))} when only non-player
@@ -38,11 +39,11 @@ public final class Entities {
     private static final Comparator<Entity> UUID_ORDER =
             Comparator.comparing(Entity::getUniqueId);
 
-    /**
-     * Beyond the maximum world-border extent every same-world entity is inside the sphere, so
-     * scanning is both correct and safer than building an overflowing bounding box.
-     */
+    /** Avoids an oversized bounding-box query for very large radii. */
     private static final double MAX_SPATIAL_RADIUS = 30_000_000.0;
+
+    /** Candidate search extent for a point query, before exact position filtering. */
+    private static final double POINT_QUERY_EXTENT = 1.0;
 
     private Entities() {
     }
@@ -136,33 +137,12 @@ public final class Entities {
     private static List<Entity> queryNear(SelectionSupport.SpatialAnchor anchor, double radius) {
         World world = anchor.resolveWorld();
         if (world == null) {
-            return new ArrayList<>();
+            return List.of();
         }
-        List<Entity> candidates;
-        double expanded = Math.nextUp(radius);
-        if (radius == 0.0 || !Double.isFinite(expanded) || expanded > MAX_SPATIAL_RADIUS) {
-            candidates = new ArrayList<>();
-            for (Entity entity : world.getEntities()) {
-                if (anchor.sameWorld(entity.getWorld())) {
-                    candidates.add(entity);
-                }
-            }
-        } else {
-            candidates = new ArrayList<>(world.getNearbyEntities(
-                    anchor.toLocation(world), expanded, expanded, expanded));
-        }
-
-        double limit = radius * radius;
-        candidates.removeIf(entity -> !anchor.sameWorld(entity.getWorld())
-                || anchor.distanceSquared(entity.getLocation()) > limit);
-        candidates.sort((left, right) -> {
-            int byDistance = Double.compare(
-                    anchor.distanceSquared(left.getLocation()),
-                    anchor.distanceSquared(right.getLocation()));
-            return byDistance != 0
-                    ? byDistance
-                    : left.getUniqueId().compareTo(right.getUniqueId());
-        });
-        return candidates;
+        double extent = radius == 0.0 ? POINT_QUERY_EXTENT : Math.nextUp(radius);
+        Collection<Entity> candidates = extent > MAX_SPATIAL_RADIUS
+                ? world.getEntities()
+                : world.getNearbyEntities(anchor.toLocation(world), extent, extent, extent);
+        return anchor.nearest(candidates, radius);
     }
 }

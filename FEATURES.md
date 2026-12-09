@@ -321,6 +321,19 @@ comes from `FrameworkBoot#close`, not an event listener.
 | ultitools.registration-diagnostics.cmd-executor | A scanned `@CmdExecutor` class that neither extends `BaseCommandExecutor` nor implements `BrigadierCommand` logs one warning naming the owner and class. It remains a bean, not a command. | gate | scan a module or connected external plugin with an ordinary class annotated `@CmdExecutor` | n/a | n/a | admin | brief | ComponentScanner#warnIgnoredAnnotations |
 | ultitools.registration-diagnostics.raw-argument | Command registration warns once per parameter when `@CmdParam(raw = true)` is ignored, identifying the owner, mapping method and placeholder. The compiled parser is unchanged. | gate | register a command in a module or connected external plugin with `raw = true` on a typed or greedy argument | n/a | n/a | admin | brief | CommandTreeCompiler#addPart, CommandEngine#register |
 
+## Selection API
+
+Both module authors and external `JavaPlugin` developers can use these experimental APIs as of
+7.6.0. An external plugin declares its dependency on UltiTools; no `connect` call is required.
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|---|---|---|---|---|---|---|---|---|
+| ultitools.selection.online | Select all online players, ordered by case-insensitive name and then UUID. | gate | `Players.online().toList()` on the owning thread | n/a | n/a | internal | brief | Players#queryOnline |
+| ultitools.selection.near | Select same-world online players inside a three-dimensional sphere, ordered by distance then UUID. A live query runs on the thread that owns the queried worlds and entities; on Paper this is the server thread. | gate | `Players.near(anchor, radius).toList()` on the owning thread | n/a | n/a | internal | brief | Players#queryNear |
+| ultitools.selection.near.zero | A radius of zero matches players and loaded entities at the exact anchor position. | gate | `Players.near(anchor, 0)` and `Entities.near(anchor, 0)` on the owning thread | n/a | n/a | internal | brief | SelectionSupport.SpatialAnchor#nearest |
+| ultitools.selection.chunks | Select already loaded chunks inside the square radius of the anchor chunk without loading other chunks. | gate | `Chunks.inRadius(anchor, radius).toList()` on the owning thread | n/a | n/a | internal | brief | Chunks#query |
+| ultitools.selection.snapshot | Capture current selection membership on the owning thread and read it from another thread; the referenced Bukkit objects remain live. | gate | `snapshot()` on a live selection, then `count()` on the snapshot | n/a | n/a | internal | brief | LiveSelectionImpl#snapshot |
+
 ## External Plugin API
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
