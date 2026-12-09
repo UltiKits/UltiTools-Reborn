@@ -1,37 +1,34 @@
 ## Accepted issue
 
 <!--
-If you are an external contributor adding a core feature or public API, enter the issue labeled `design:accepted` (for example, `#1234`).
-For a bug fix or documentation change, enter `N/A — bug fix` or `N/A — docs`.
-For a maintainer's own core change, enter `N/A — maintainer change` if there is no accepted design issue.
+If you are an external contributor adding a core feature or public API, enter the issue labeled design:accepted (e.g. #1234).
+For a bug fix, documentation, or maintainer change with no accepted design issue, write N/A and why.
+See CONTRIBUTING.md for the design-first policy.
 -->
-
-See [CONTRIBUTING.md](https://github.com/UltiKits/UltiTools-Reborn/blob/main/CONTRIBUTING.md) for the design-first policy.
-
-## Summary
-
-<!-- What this pull request changes, and why. English-first, Chinese as a supplement. -->
 
 ## Issue closure
 
 <!--
-REQUIRED - do not delete this section.
-
-List every issue this pull request closes, one per line, using a closing keyword:
-
-    Closes #1234
-
-Write `None` if it closes nothing, so that an empty section reads as a decision rather than
-an oversight.
-
-Feature pull requests target `main`, the default branch. GitHub closes declared issues when
-this pull request merges. Verify issue closure and board state after merging.
-Put real declarations outside this comment and outside code fences or backticks.
+List the open issues this PR actually closes, one per line, e.g. Closes #123.
+An accepted design issue may be different from the issue this PR closes.
+After merge, confirm the issues closed and the project board reflects the merge.
 -->
 
-## Verification
+## What and why
+
+<!-- Explain what changes and why. English first; Chinese as a supplement. -->
+
+## Threat model
+
+<!-- Describe affected trust boundaries, risks, and mitigations, or explain why none apply. -->
+
+## Tests
 
 <!-- The commands you ran and what they actually reported. Paste the counts, not "tests pass". -->
+
+UAT: <!-- Write required or not required, then an em dash and a reason. -->
+Breaking: <!-- Write none, or explain the breaking change. -->
+Docs: <!-- Write none, or link to the documentation update. -->
 
 ## Checklist
 
