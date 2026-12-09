@@ -39,10 +39,13 @@ class DocumentedUsageTest {
     @Test
     void subscribeExampleCompiles() {
         var health = Signal.mutable(20);
+        List<Integer> observed = new ArrayList<>();
 
         health.subscribe(value -> {
-            // The subscriber ignores the value in this example.
+            observed.add(value);
         });
+
+        assertThat(observed).containsExactly(20);
     }
 
     @Test

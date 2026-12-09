@@ -53,29 +53,39 @@ public final class MutableSignalImpl<T> extends BaseSignal<T> implements Mutable
     @Override
     public void update(UnaryOperator<T> updater) {
         Objects.requireNonNull(updater, "updater");
-        while (true) {
-            T current;
-            long epoch;
-            synchronized (valueLock) {
-                current = value;
-                epoch = valueEpoch;
-            }
+        boolean applied;
+        do {
+            applied = tryUpdate(updater);
+        } while (!applied);
+    }
 
-            T next = Objects.requireNonNull(updater.apply(current), "updater result");
-
-            synchronized (valueLock) {
-                if (epoch != valueEpoch) {
-                    continue;
-                }
-                if (Objects.equals(current, next)) {
-                    return;
-                }
-                value = next;
-                valueEpoch++;
-                enqueue(next);
-            }
-            dispatch();
-            return;
+    /**
+     * Attempts one update against the observed value.
+     *
+     * @return {@code false} when a concurrent write changed the value and the caller must retry
+     */
+    private boolean tryUpdate(UnaryOperator<T> updater) {
+        T current;
+        long epoch;
+        synchronized (valueLock) {
+            current = value;
+            epoch = valueEpoch;
         }
+
+        T next = Objects.requireNonNull(updater.apply(current), "updater result");
+
+        synchronized (valueLock) {
+            if (epoch != valueEpoch) {
+                return false;
+            }
+            if (Objects.equals(current, next)) {
+                return true;
+            }
+            value = next;
+            valueEpoch++;
+            enqueue(next);
+        }
+        dispatch();
+        return true;
     }
 }
