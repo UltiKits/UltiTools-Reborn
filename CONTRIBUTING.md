@@ -117,7 +117,7 @@ what changed and why in **Summary**, list the issues the PR closes in
 
 In **For every contributor**, preserve each edited file's line endings
 (`file <path>` before and after). Comments and Javadoc under `src/main` are English only.
-Write the PR title and body in English first, with Chinese as a supplement.
+Write the PR title and body in English only.
 Do not add entries to `.github/cjk-allowlist.txt`.
 
 External contributors can leave **Maintainer completes before merge**

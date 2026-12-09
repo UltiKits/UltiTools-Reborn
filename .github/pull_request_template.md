@@ -16,7 +16,7 @@ After merge, confirm the issues closed and the project board reflects the merge.
 
 ## What and why
 
-<!-- Explain what changes and why. English first; Chinese as a supplement. -->
+<!-- Explain what changes and why. Write the PR title and body in English only. -->
 
 ## Threat model
 
