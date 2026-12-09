@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,7 @@ import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.config.OperatorFiles;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * UltiKits/UltiTools-Reborn#624, swept by class: a runtime failure of the YAML library anywhere in a gated write - while
@@ -58,6 +60,7 @@ import com.ultikits.ultitools.manager.ConfigManager;
  * Why it cannot overwrite operator content: a refusal writes nothing, so the file keeps every byte.
  */
 @DisplayName("A YAML library failure in a gated write is a refusal on every write path (#624)")
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class WriteGateRuntimeFailureTest {
 
     /**

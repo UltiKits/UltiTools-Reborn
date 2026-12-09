@@ -24,6 +24,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * Proves conditional command registration at the Paper commands-event boundary. Both fixtures pass
@@ -38,6 +39,7 @@ import com.ultikits.ultitools.context.SimpleContainer;
 @DisplayName("@ConditionalOnConfig at the Paper commands-event boundary")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(CommandTestExtension.class)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConditionalOnConfigRegistrationIntegrationTest {
 
     private UltiTools previousUltiTools;

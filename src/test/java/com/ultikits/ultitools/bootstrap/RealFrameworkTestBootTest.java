@@ -31,8 +31,10 @@ import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
 import com.ultikits.ultitools.utils.PanelReceiverStateExtension;
+import com.ultikits.ultitools.utils.TestHelper;
 
-@ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class})
+@ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class,
+        TestHelper.UltiToolsStateExtension.class})
 class RealFrameworkTestBootTest {
     private static final String FIRST_BOOT_COMPLETER = "@first-boot-fixture";
 

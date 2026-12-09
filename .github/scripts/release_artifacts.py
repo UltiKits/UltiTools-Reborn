@@ -264,8 +264,8 @@ def check_release_compatibility(checkout, version, problems):
     level_two = re.compile(r"^##[ \t]+(.+?)\s*$")
     level_three = re.compile(r"^###[ \t]+(.+?)\s*$")
     fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-    no_entries = re.compile(r"(?<![a-z0-9])no entries yet(?![a-z0-9])", re.IGNORECASE)
-    draft_marker = re.compile(r"(?:TODO|TBD|placeholder)(?:[.!]|:.*)?", re.IGNORECASE)
+    entry_title = re.compile(r"^[-+*][ \t]+\*\*[^*]+\*\*[ \t]+")
+    draft_marker = re.compile(r"(?:TODO|TBD|placeholder|no entries yet)(?:[.!]|:.*)?", re.IGNORECASE)
     open_fence = None
     in_section = False
     section_count = 0
@@ -289,8 +289,9 @@ def check_release_compatibility(checkout, version, problems):
         heading = level_three.match(line)
         if heading:
             headings.append(heading[1])
-        plain = re.sub(r"^\s*<!--|-->\s*$", "", line).strip(" \t*_`-")
-        if no_entries.search(line) or draft_marker.fullmatch(plain):
+        plain = re.sub(r"^\s*<!--|-->\s*$", "", line).strip()
+        plain = entry_title.sub("", plain).strip(" \t*_`-")
+        if draft_marker.fullmatch(plain):
             problems.add("compatibility_placeholder", f"{filename}:{number}: placeholder in the {section} section")
     if section_count != 1:
         problems.add("compatibility_release_section", f"{filename} must contain exactly one '## {section}' heading")

@@ -10,6 +10,7 @@ import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.utils.TestHelper;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,6 +43,7 @@ import org.mockito.Mockito;
  * is proven to come from the parent key. The fixtures hold no comments, so a reload writes nothing; each row checks that
  * the file keeps its bytes.
  */
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class ConfigSensitiveDiagnosticRedactionTest {
 
     /** The setting under every row: one block per secret shape, plus one non-secret control map. */
