@@ -93,11 +93,11 @@ class SingleSelectionFixedTest {
     @Test
     void readingAFilteredSingleSelectionOffThreadDoesNotCallThePredicate() throws Exception {
         PlayerMock player = addPlayer("Async");
-        Thread caller = Thread.currentThread();
+        long callerThreadId = Thread.currentThread().threadId();
         AtomicInteger offThreadCalls = new AtomicInteger();
 
         SingleSelection<Player> filtered = Players.online().first().filter(p -> {
-            if (Thread.currentThread() != caller) {
+            if (Thread.currentThread().threadId() != callerThreadId) {
                 offThreadCalls.incrementAndGet();
             }
             return true;
