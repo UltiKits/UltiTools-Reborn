@@ -7,6 +7,8 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.ultikits.ultitools.selection.Selection;
 import com.ultikits.ultitools.selection.SingleSelection;
 
@@ -25,7 +27,7 @@ public final class EmptySelection<T> implements SingleSelection<T> {
      * @return the shared empty selection
      */
     @SuppressWarnings("unchecked")
-    public static <T> EmptySelection<T> instance() {
+    static <T> EmptySelection<T> instance() {
         return (EmptySelection<T>) INSTANCE;
     }
 
@@ -51,7 +53,7 @@ public final class EmptySelection<T> implements SingleSelection<T> {
     }
 
     @Override
-    public T orElse(T fallback) {
+    public @Nullable T orElse(@Nullable T fallback) {
         return fallback;
     }
 

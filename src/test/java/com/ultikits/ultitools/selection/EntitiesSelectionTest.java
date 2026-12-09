@@ -3,7 +3,17 @@ package com.ultikits.ultitools.selection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.doubleThat;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -17,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockbukkit.mockbukkit.world.WorldMock;
 
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 
@@ -87,6 +98,51 @@ class EntitiesSelectionTest {
                 .containsExactlyInAnyOrder(player, atAnchor);
         assertThat(Entities.near(new Location(world, 0, 64, 0), 0).toList())
                 .doesNotContain(away);
+    }
+
+    @Test
+    void radiusZeroQueriesOnlyNearbyCandidatesAndRequiresAnExactPosition() {
+        WorldMock queryWorld = spy(new WorldMock());
+        queryWorld.setName("point-query");
+        server.addWorld(queryWorld);
+        Location anchor = new Location(queryWorld, 0, 64, 0);
+        Entity exact = queryWorld.spawnEntity(anchor, EntityType.ZOMBIE);
+        Entity almost = queryWorld.spawnEntity(anchor.clone().add(Double.MIN_VALUE, 0, 0), EntityType.ZOMBIE);
+        doReturn(List.of(exact, almost)).when(queryWorld)
+                .getNearbyEntities(any(Location.class), anyDouble(), anyDouble(), anyDouble());
+
+        assertThat(Entities.near(anchor, 0).toList()).containsExactly(exact);
+        verify(queryWorld, never()).getEntities();
+        verify(queryWorld).getNearbyEntities(any(Location.class),
+                doubleThat(extent -> extent > 0 && extent <= 1),
+                doubleThat(extent -> extent > 0 && extent <= 1),
+                doubleThat(extent -> extent > 0 && extent <= 1));
+    }
+
+    @Test
+    void nearReadsEachCandidateLocationOnlyOnceAndBreaksTiesByUuid() {
+        WorldMock queryWorld = spy(new WorldMock());
+        queryWorld.setName("distance-order");
+        server.addWorld(queryWorld);
+        Entity later = positionedEntity(queryWorld, 1, new UUID(0, 2));
+        Entity earlier = positionedEntity(queryWorld, -1, new UUID(0, 1));
+        Entity far = positionedEntity(queryWorld, 2, new UUID(0, 0));
+        doReturn(List.of(later, far, earlier)).when(queryWorld)
+                .getNearbyEntities(any(Location.class), anyDouble(), anyDouble(), anyDouble());
+
+        assertThat(Entities.near(new Location(queryWorld, 0, 64, 0), 3).toList())
+                .containsExactly(earlier, later, far);
+        verify(later).getLocation();
+        verify(earlier).getLocation();
+        verify(far).getLocation();
+    }
+
+    private static Entity positionedEntity(World world, double x, UUID uuid) {
+        Entity entity = mock(Entity.class);
+        when(entity.getWorld()).thenReturn(world);
+        when(entity.getLocation()).thenReturn(new Location(world, x, 64, 0));
+        when(entity.getUniqueId()).thenReturn(uuid);
+        return entity;
     }
 
     @Test

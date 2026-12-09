@@ -7,10 +7,10 @@ import org.jetbrains.annotations.ApiStatus;
 /**
  * A selection that re-runs its query every time a terminal operation executes.
  *
- * <p>Because every execution reads live Bukkit state, terminal operations must run on the Paper
- * server thread. Use {@link #snapshot()} or {@link #first()} on the server thread when the result
- * is needed later from another thread. The selection object itself may be created and stored on
- * any thread; only execution is thread-bound.
+ * <p>Terminal operations must be called on the thread that owns the queried worlds and entities;
+ * on Paper this is the server thread. Use {@link #snapshot()} or {@link #first()} on that thread
+ * when the result is needed later from another thread. The selection itself may be created and
+ * stored on any thread; only execution is thread-bound.
  *
  * <p><b>Worlds.</b> A selection bound to a world ({@link Players#near}, {@link Entities#near},
  * {@link Entities#inWorld} and {@link Chunks#inRadius}) keeps only the world's UID and looks the
@@ -46,7 +46,7 @@ public interface LiveSelection<T> extends Selection<T> {
     LiveSelection<T> limit(int count);
 
     /**
-     * Queries now and freezes the first element. Requires the server thread.
+     * Queries on the owning thread now and freezes the first element.
      *
      * @return a fixed single selection containing zero or one element
      */
@@ -54,7 +54,7 @@ public interface LiveSelection<T> extends Selection<T> {
     SingleSelection<T> first();
 
     /**
-     * Queries now and freezes the result set. Requires the server thread.
+     * Queries on the owning thread now and freezes the result set.
      *
      * @return a fixed snapshot of the current result
      */

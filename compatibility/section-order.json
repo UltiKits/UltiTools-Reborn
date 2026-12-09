@@ -1,4 +1,7 @@
 {
+  "7.6": [
+    "Selection API (experimental)"
+  ],
   "7.5": [
     "Bean instantiation extensions",
     "Ancestor-owned singleton aliases"

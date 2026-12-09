@@ -10,8 +10,9 @@ import org.jetbrains.annotations.ApiStatus;
 /**
  * A live reference to one entity, resolved by UUID.
  *
- * <p>All methods except {@link #uuid()} and obtaining an accessor object require the Paper
- * server thread. An entity that is not currently loaded is absent until it is loaded again.
+ * <p>Except for {@link #uuid()} and obtaining accessor objects, operations must be called on
+ * the thread that owns the queried worlds and entities; on Paper this is the server thread.
+ * An entity that is not currently loaded is absent until it is loaded again.
  *
  * @since 7.6.0
  */
@@ -54,8 +55,8 @@ public interface EntityHandle extends Handle<Entity> {
      * @param destination target location; its world must not be {@code null}
      * @return the result reported by Bukkit's {@link Entity#teleport(Location)}
      * @throws NullPointerException     if {@code destination} or its world is {@code null}
-     * @throws IllegalStateException    if the call is not on the server thread, or the server is
-     *                                  not running
+     * @throws IllegalStateException    if the caller does not own the queried worlds and entities,
+     *                                  or the server is not running
      * @throws java.util.NoSuchElementException if the entity is absent
      */
     boolean teleport(Location destination);
@@ -63,8 +64,8 @@ public interface EntityHandle extends Handle<Entity> {
     /**
      * Removes the entity from the server.
      *
-     * @throws IllegalStateException    if the call is not on the server thread, or the server is
-     *                                  not running
+     * @throws IllegalStateException    if the caller does not own the queried worlds and entities,
+     *                                  or the server is not running
      * @throws java.util.NoSuchElementException if the entity is absent
      */
     void remove();

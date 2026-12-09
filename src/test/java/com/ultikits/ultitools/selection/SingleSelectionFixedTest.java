@@ -42,6 +42,14 @@ class SingleSelectionFixedTest {
     }
 
     @Test
+    void orElseAcceptsANullFallback() {
+        PlayerMock player = server.addPlayer("Fallback");
+
+        assertThat(Players.online().first().orElse(null)).isSameAs(player);
+        assertThat(Selection.<Player>empty().first().orElse(null)).isNull();
+    }
+
+    @Test
     void filterResultDoesNotChangeWhenStateChangesLater() {
         PlayerMock player = addPlayer("Fixed");
         AtomicBoolean passes = new AtomicBoolean(true);
