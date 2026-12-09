@@ -35,6 +35,7 @@ import org.junit.jupiter.api.extension.Extension;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.UltiTools;
@@ -42,11 +43,21 @@ import com.ultikits.ultitools.UltiTools;
 /** Exercises the real fixture lifecycle, without relying on Surefire to pick an unlucky order. */
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Invokes package-private test lifecycles and restores this probe's state.
 class BukkitServerIsolationTest {
-    private static final Pattern SERVER_INSTALL = Pattern.compile("\\bBukkit\\s*\\.\\s*setServer\\s*\\(");
+    private static final Pattern SERVER_INSTALL = Pattern.compile(
+            "\\bBukkit\\s*\\.\\s*setServer\\s*\\(|" + reflectiveFixtureWrite("Bukkit", "server"));
     private static final Pattern SINGLETON_INSTALL = Pattern.compile(
             "\\b(?:mockUltiToolsInstance\\s*\\(|new\\s+V2StubSession\\s*\\(|"
                     + "UltiTools\\s*\\.\\s*class\\s*\\.\\s*getDeclaredField\\s*\\(\\s*\"ultiTools\"\\s*\\)|"
-                    + "setField\\s*\\(\\s*\"ultiTools\"\\s*,)");
+                    + "setField\\s*\\(\\s*\"ultiTools\"\\s*,)|" + reflectiveFixtureWrite("UltiTools", "ultiTools"));
+
+    private static String reflectiveFixtureWrite(String owner, String fieldName) {
+        String fieldArguments = "\\s*" + owner + "\\s*\\.\\s*class\\s*,\\s*\"" + fieldName + "\"\\s*";
+        String lookup = "field\\s*\\(" + fieldArguments + "\\)";
+        String set = "\\s*\\.\\s*set\\s*\\(";
+        return "\\b(?:setStaticField\\s*\\(" + fieldArguments + ",|" + lookup + set
+                + "|Field\\s+(?<fixtureField>\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)\\s*=\\s*"
+                + lookup + "\\s*;(?s:.*?)\\b\\k<fixtureField>" + set + ")";
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -116,6 +127,31 @@ class BukkitServerIsolationTest {
         assertFixtureOwnersRestoreState(TestHelper.UltiToolsStateExtension.class, SINGLETON_INSTALL);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "api/ExternalPluginIntegrationTest.java, server",
+            "api/ExternalPluginIntegrationTest.java, ultiTools",
+            "websocket/PanelResponderRegistryTest.java, server",
+            "bootstrap/RealFrameworkTestBootTest.java, ultiTools"
+    })
+    void reflectiveFixtureWritesAreFoundInExistingTestSources(String source, String fieldName) {
+        Path owner = Paths.get("src/test/java/com/ultikits/ultitools", source);
+        Pattern installation = fieldName.equals("server") ? SERVER_INSTALL : SINGLETON_INSTALL;
+        assertThat(installsFixture(owner, installation)).as("find %s writes in %s", fieldName, source).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Bukkit, server", "UltiTools, ultiTools"})
+    void fieldHelperWritesAreDistinguishedFromReads(String owner, String fieldName) {
+        Pattern installation = fieldName.equals("server") ? SERVER_INSTALL : SINGLETON_INSTALL;
+        String lookup = "field ( " + owner + " . class, \"" + fieldName + "\" )";
+        assertThat(installation.matcher(lookup + " .set(null, value)").find()).isTrue();
+        assertThat(installation.matcher(lookup + " .get(null)").find()).isFalse();
+        assertThat(installation.matcher("Field saved = " + lookup + "; saved.get(null);").find()).isFalse();
+        assertThat(installation.matcher("Field saved = " + lookup + "; unrelated.set(null, value);").find())
+                .isFalse();
+    }
+
     @Test
     void singletonCallbackRestoresNullAndBorrowedInstancesAndMayBeRepeated() throws Exception {
         Field instance = UltiTools.class.getDeclaredField("ultiTools");
@@ -150,15 +186,18 @@ class BukkitServerIsolationTest {
                     .filter(path -> installsFixture(path, installation)).collect(Collectors.toList());
         }
         assertThat(owners).as("positive control: this scan found tests that install the fixture").isNotEmpty();
+        List<String> missing = new ArrayList<>();
         for (Path source : owners) {
             String className = sources.relativize(source).toString().replace(java.io.File.separatorChar, '.')
                     .replaceFirst("\\.java$", "");
             Class<?> owner = loadTestClass(className);
             boolean annotated = Arrays.stream(owner.getAnnotationsByType(ExtendWith.class))
                     .flatMap(annotation -> Arrays.stream(annotation.value())).anyMatch(restorer::equals);
-            assertThat(annotated || registeredExtensions(owner).stream().anyMatch(restorer::isInstance))
-                    .as("%s must restore the fixture it installs", className).isTrue();
+            if (!annotated && registeredExtensions(owner).stream().noneMatch(restorer::isInstance)) {
+                missing.add(className);
+            }
         }
+        assertThat(missing).as("test classes missing %s", restorer.getSimpleName()).isEmpty();
     }
 
     /**
