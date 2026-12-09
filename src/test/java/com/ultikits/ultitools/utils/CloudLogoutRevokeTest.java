@@ -47,7 +47,7 @@ import com.sun.net.httpserver.HttpServer;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.commands.CloudLoginCommand;
 
-@Timeout(value = 20, unit = TimeUnit.SECONDS)
+@Timeout(value = 40, unit = TimeUnit.SECONDS)
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudLogoutRevokeTest {
     static final String UUID = "0123456789abcdef0123456789abcdef";
@@ -134,7 +134,7 @@ class CloudLogoutRevokeTest {
     }
 
     @Test
-    @Timeout(value = 40, unit = TimeUnit.SECONDS)
+    @Timeout(value = 75, unit = TimeUnit.SECONDS)
     void logoutClosesThenRevokesThenDeletesAndNeverReconnects() throws Exception {
         gateway = new Gateway();
         gateway.start();

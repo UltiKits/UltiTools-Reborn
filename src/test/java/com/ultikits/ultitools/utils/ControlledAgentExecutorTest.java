@@ -50,6 +50,16 @@ class ControlledAgentExecutorTest {
     }
 
     @Test
+    void drainingFailsEvenWhenTheListenerSwallowsThePeriodicRejection() {
+        ControlledAgentExecutor agentExecutor = agentExecutor();
+        assertThatThrownBy(() -> agentExecutor.scheduleAtFixedRate(() -> { }, 1, 1, TimeUnit.DAYS))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(agentExecutor::runDue)
+                .isInstanceOf(AssertionError.class)
+                .hasCauseInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
     void aDueTaskCancelledByAnEarlierOneInTheSameSnapshotIsSkipped() throws Exception {
         ControlledAgentExecutor agentExecutor = agentExecutor();
         AtomicBoolean cancelledTaskRan = new AtomicBoolean();
