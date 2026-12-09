@@ -62,6 +62,7 @@ public class DependenceManagers {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // addSuppressed rejects the same instance.
     private static void preserveFailure(Throwable failure, Runnable action) {
         try {
             action.run();
