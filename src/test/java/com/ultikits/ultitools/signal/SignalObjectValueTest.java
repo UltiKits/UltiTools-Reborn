@@ -42,6 +42,7 @@ class SignalObjectValueTest {
         signal.get().setValue(10);
 
         assertThat(values).hasSize(2);
+        assertThat(values.get(1)).isSameAs(signal.get());
         assertThat(values.get(1).value()).isEqualTo(10);
         assertThat(original.value()).isZero();
     }
@@ -198,14 +199,14 @@ class SignalObjectValueTest {
 
     @Test
     void constructorRunsOnTheProxyAndFieldsAreCopied() {
-        ConstructorCounter.constructions = 0;
+        ConstructorCounter.CONSTRUCTIONS.set(0);
         ConstructorCounter original = new ConstructorCounter();
-        assertThat(ConstructorCounter.constructions).isEqualTo(1);
+        assertThat(ConstructorCounter.CONSTRUCTIONS.get()).isEqualTo(1);
         original.setValue(42);
 
         MutableSignal<ConstructorCounter> signal = Signal.mutable(original);
 
-        assertThat(ConstructorCounter.constructions).isEqualTo(2);
+        assertThat(ConstructorCounter.CONSTRUCTIONS.get()).isEqualTo(2);
         assertThat(signal.get().value()).isEqualTo(42);
         signal.get().setValue(9);
         assertThat(signal.get().value()).isEqualTo(9);

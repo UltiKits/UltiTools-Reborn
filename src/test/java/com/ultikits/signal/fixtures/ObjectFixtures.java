@@ -2,6 +2,7 @@ package com.ultikits.signal.fixtures;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Plain state-holder fixtures for object-value signal tests.
@@ -17,9 +18,6 @@ public final class ObjectFixtures {
     public static class Counter {
         private int value;
         private String label = "";
-
-        public Counter() {
-        }
 
         public int value() {
             return value;
@@ -74,12 +72,12 @@ public final class ObjectFixtures {
     }
 
     public static class ConstructorCounter {
-        public static int constructions;
+        public static final AtomicInteger CONSTRUCTIONS = new AtomicInteger();
 
         private int value;
 
         public ConstructorCounter() {
-            constructions++;
+            CONSTRUCTIONS.incrementAndGet();
             value = 7;
         }
 
@@ -129,9 +127,6 @@ public final class ObjectFixtures {
 
     public static final class FinalCounter {
         private int value;
-
-        public FinalCounter() {
-        }
 
         public int value() {
             return value;
@@ -185,9 +180,6 @@ public final class ObjectFixtures {
     public sealed static class SealedCounter permits SealedChild {
         private int value;
 
-        public SealedCounter() {
-        }
-
         public int value() {
             return value;
         }
@@ -198,9 +190,6 @@ public final class ObjectFixtures {
     }
 
     public static final class SealedChild extends SealedCounter {
-        public SealedChild() {
-            super();
-        }
     }
 
     public interface Contract {
@@ -211,9 +200,6 @@ public final class ObjectFixtures {
 
     public static class ContractImpl implements Contract {
         private int value;
-
-        public ContractImpl() {
-        }
 
         @Override
         public int value() {
@@ -228,9 +214,6 @@ public final class ObjectFixtures {
 
     public static class Inner {
         private int value;
-
-        public Inner() {
-        }
 
         public int value() {
             return value;
@@ -247,9 +230,6 @@ public final class ObjectFixtures {
 
     public static class Outer {
         private Inner inner = new Inner();
-
-        public Outer() {
-        }
 
         public Inner inner() {
             return inner;
@@ -284,9 +264,6 @@ public final class ObjectFixtures {
 
     public static class FinalInnerOuter {
         private final Inner inner = new Inner();
-
-        public FinalInnerOuter() {
-        }
 
         public Inner inner() {
             return inner;
@@ -333,9 +310,6 @@ public final class ObjectFixtures {
     public static class PlainOuter {
         private PlainInner inner = new PlainInner(1);
 
-        public PlainOuter() {
-        }
-
         public PlainInner inner() {
             return inner;
         }
@@ -347,9 +321,6 @@ public final class ObjectFixtures {
 
     public static class CollectionState {
         private List<Integer> values = new ArrayList<>();
-
-        public CollectionState() {
-        }
 
         public List<Integer> values() {
             return values;
@@ -367,15 +338,10 @@ public final class ObjectFixtures {
     public static class FieldOnly {
         public int value;
 
-        public FieldOnly() {
-        }
     }
 
     public static class PublicFieldState {
         public int value;
-
-        public PublicFieldState() {
-        }
 
         public void touch() {
             // The method itself does not change a field.
@@ -383,8 +349,6 @@ public final class ObjectFixtures {
     }
 
     public static class NoFields {
-        public NoFields() {
-        }
 
         public void touch() {
             // Deliberately does not touch a field.

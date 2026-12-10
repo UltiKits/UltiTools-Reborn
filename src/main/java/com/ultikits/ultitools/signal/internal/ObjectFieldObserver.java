@@ -23,6 +23,7 @@ import com.ultikits.ultitools.aop.MethodInvocation;
  * method publish once, after the outermost observed method returns. The observer is held strongly
  * by the signal and only weakly by {@link ObjectFieldRegistry}.
  */
+@SuppressWarnings("PMD.AvoidAccessibilityAlteration") // The generated proxy constructor may be package-private
 final class ObjectFieldObserver {
 
     private static final Logger LOGGER = Logger.getLogger("com.ultikits.ultitools.signal");

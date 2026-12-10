@@ -13,6 +13,7 @@ import java.util.Objects;
  * with the class and never pins a module class loader. Fields are made accessible once when the
  * list is built; inherited and hidden fields are both kept, subclass first.
  */
+@SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Field copy needs private/final field access
 final class ObjectFields {
 
     private static final ClassValue<List<Field>> FIELDS = new ClassValue<>() {

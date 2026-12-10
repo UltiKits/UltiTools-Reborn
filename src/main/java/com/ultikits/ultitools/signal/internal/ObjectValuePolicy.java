@@ -33,7 +33,8 @@ final class ObjectValuePolicy {
 
     static Decision decide(Class<?> type) {
         if (type == null || type.isPrimitive() || type.isArray() || type.isEnum()
-                || type.isRecord() || type.isInterface() || type.isSynthetic()) {
+                || type.isRecord() || type.isInterface() || type.isSynthetic()
+                || type.isHidden()) {
             return Decision.PLAIN;
         }
         if (Modifier.isFinal(type.getModifiers()) || Modifier.isAbstract(type.getModifiers())) {

@@ -8,9 +8,6 @@ public class IsolatedCounter {
 
     private int value;
 
-    public IsolatedCounter() {
-    }
-
     public int value() {
         return value;
     }

@@ -27,6 +27,7 @@ class SignalObjectNestedTest {
         signal.get().inner().setValue(5);
 
         assertThat(values).hasSize(2);
+        assertThat(values.get(1)).isSameAs(signal.get());
         assertThat(values.get(1).inner().value()).isEqualTo(5);
     }
 

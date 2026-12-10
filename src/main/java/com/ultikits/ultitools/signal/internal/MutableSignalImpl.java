@@ -98,6 +98,7 @@ public final class MutableSignalImpl<T> extends BaseSignal<T> implements Mutable
      *
      * @return {@code false} when a concurrent write changed the value and the caller must retry
      */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity distinguishes a mutated proxy from a replacement
     private boolean tryUpdate(UnaryOperator<T> updater) {
         T current;
         long epoch;
