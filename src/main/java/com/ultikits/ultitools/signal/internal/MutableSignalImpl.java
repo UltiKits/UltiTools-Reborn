@@ -113,7 +113,9 @@ public final class MutableSignalImpl<T> extends BaseSignal<T> implements Mutable
             }
         }
         if (Objects.equals(current, next)) {
-            return true;
+            synchronized (valueLock) {
+                return epoch == valueEpoch;
+            }
         }
 
         ObjectFieldSupport.Prepared<T> prepared = ObjectFieldSupport.prepareRoot(next);
