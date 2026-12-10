@@ -357,14 +357,7 @@ public class UltiTools extends JavaPlugin {
         // the next log line after its limit. Released here before the failure leaves onLoad.
         try {
             errorReportCollector = new ErrorReportCollector();
-            errorReportCollector.loadConfiguration();
-            LogStreamManager.startErrorCapture(this);
-            // The panel's log stream mirrors the server console (as of 6.3.0): Paper's own output goes
-            // through Log4j, which ConsoleMirror feeds into the same capture. Installed together with
-            // the capture so the vanilla start-up lines are kept as well.
-            if (Capability.LOGS.isEnabled()) {
-                ConsoleMirror.install();
-            }
+            refreshErrorCapture();
             // Plugin classloader initialization
             URL serverJar = ModuleClassPath.serverJarOf(getLogger());
             try {
@@ -385,6 +378,13 @@ public class UltiTools extends JavaPlugin {
         }
     }
 
+    private void refreshErrorCapture() {
+        if (errorReportCollector != null) {
+            errorReportCollector.loadConfiguration();
+            LogStreamManager.startErrorCapture(this);
+        }
+    }
+
     /**
      * Detaches start-up log and error capture and removes the console mirror after {@link #onLoad()}
      * failed (#571). Cleanup failures are added to {@code failure} as suppressed, so the original
@@ -400,11 +400,6 @@ public class UltiTools extends JavaPlugin {
         }
         try {
             EarlyLogCapture.release();
-        } catch (RuntimeException | LinkageError cleanupFailure) {
-            failure.addSuppressed(cleanupFailure);
-        }
-        try {
-            ConsoleMirror.uninstall();
         } catch (RuntimeException | LinkageError cleanupFailure) {
             failure.addSuppressed(cleanupFailure);
         }
@@ -1089,6 +1084,7 @@ public class UltiTools extends JavaPlugin {
     public List<String> reloadPluginsAndReport() throws IOException {
         // Refresh Bukkit config from disk so language changes are picked up
         reloadConfig();
+        refreshErrorCapture();
         // Refresh the message locale from the new configuration
         initializeTextFallback();
         DependenceManagers managers = getDependenceManagers();

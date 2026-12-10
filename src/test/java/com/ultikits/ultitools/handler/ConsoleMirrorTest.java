@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.config.LoggerConfig;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.craftbukkit.util.ForwardLogHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,11 +30,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
+import com.google.gson.JsonObject;
+import com.ultikits.ultitools.manager.AgentOutboundFeeds;
 import com.ultikits.ultitools.manager.EarlyLogCapture;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
+import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.manager.UltiPanelLogTransmitter;
 import com.ultikits.ultitools.utils.TestHelper;
+import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.PanelConnectionLog;
 
 /**
@@ -180,6 +188,75 @@ class ConsoleMirrorTest {
 
         verify(errorReportCollector, times(1)).reportError(same(julFailure), anyString(), any());
         verify(errorReportCollector, times(1)).reportError(same(log4jFailure), anyString(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void capturesLog4jAndJulWithoutStreaming(boolean logsEnabled) {
+        Logger.getLogger("").removeHandler(handler);
+        ErrorReportCollector collector = new ErrorReportCollector();
+        var plugin = TestHelper.mockUltiToolsInstance(framework -> {
+            lenient().when(framework.getConfig()).thenReturn(new YamlConfiguration());
+            lenient().when(framework.getErrorReportCollector()).thenReturn(collector);
+        });
+        LogStreamManager.startErrorCapture(plugin);
+        CloudChannel channel = mock(CloudChannel.class);
+        lenient().when(channel.isOpen()).thenReturn(true);
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> logsEnabled, () -> true,
+                () -> collector, System::currentTimeMillis, null, targets -> { });
+        try {
+            if (logsEnabled) {
+                CloudChannel streaming = mock(CloudChannel.class);
+                lenient().when(streaming.isOpen()).thenReturn(true);
+                lenient().when(streaming.send(eq("log.lines"), any())).thenReturn(true);
+                feeds.established(streaming, Runnable::run, true);
+                LogManager.getRootLogger().info("streaming control");
+                feeds.agentSecond();
+                verify(streaming).send(eq("log.lines"), any());
+                feeds.closed(streaming);
+            }
+            feeds.established(channel, Runnable::run, false);
+            LogManager.getRootLogger().error("Command exception: /probe", new IllegalStateException("log4j probe"));
+            Logger.getLogger(PLUGIN_LOGGER).log(java.util.logging.Level.SEVERE, "plugin failed",
+                    new IllegalStateException("jul probe"));
+            feeds.agentSecond();
+
+            var reports = ArgumentCaptor.forClass(JsonObject.class);
+            verify(channel, times(2)).send(eq("error.report"), reports.capture());
+            assertThat(reports.getAllValues()).extracting(report -> report.get("message").getAsString())
+                    .containsExactlyInAnyOrder("log4j probe", "jul probe");
+            assertThat(reports.getAllValues()).allSatisfy(report -> {
+                assertThat(report.get("occurrences").getAsInt()).isEqualTo(1);
+                assertThat(report.get("stackTrace").getAsString()).contains(report.get("message").getAsString());
+            });
+            verify(channel, never()).send(eq("log.lines"), any());
+        } finally {
+            feeds.shutdown();
+            LogStreamManager.reset();
+        }
+    }
+
+    @Test
+    void log4jErrorCaptureOutlivesCloudLogoutButNotReset() {
+        ErrorReportCollector collector = new ErrorReportCollector();
+        TestHelper.mockUltiToolsInstance(framework ->
+                lenient().when(framework.getErrorReportCollector()).thenReturn(collector));
+        var manager = LogStreamManager.getInstance();
+        try {
+            manager.shutdown();
+            LogManager.getRootLogger().error("after logout", new IllegalStateException("logout probe"));
+
+            var reports = collector.drainErrors(10);
+            assertThat(reports).hasSize(1);
+            assertThat(reports.get(0).getAsJsonObject().get("stackTrace").getAsString()).contains("logout probe");
+
+            LogStreamManager.reset();
+            assertThat(ConsoleMirror.isInstalled()).isFalse();
+            LogManager.getRootLogger().error("after reset", new IllegalStateException("reset probe"));
+            assertThat(collector.drainErrors(10)).isEmpty();
+        } finally {
+            LogStreamManager.reset();
+        }
     }
 
     @Test
