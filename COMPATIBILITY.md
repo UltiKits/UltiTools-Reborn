@@ -857,6 +857,17 @@ publish a catalogue cannot replace an external catalogue either.
   instance with AOP annotations. A warning names the bean once; advice does not run. Return
   `null` from `existingInstance` to let the container construct the proxy.
 
+### Framework diagnostics
+
+- Module authors and external plugin developers see parameter types in `ULTI-4021`, so warnings
+  about invalid async processing message keys identify the affected overload.
+- Scanned executors with composed class-level `@CmdExecutor` and `@CmdTarget` now follow the same
+  composition checks and default validators as directly annotated executors. Narrow the sender
+  target on mappings rather than widening or switching it.
+- Startup scan warnings use a specific diagnostic carried by the cause when one is available.
+  The error-report collector retries attribution after transient JAR lookup failures and reports
+  pending queue drops at an eligible deduplication reset, even without a panel drain.
+
 ## 7.6
 
 ### Public bean registry

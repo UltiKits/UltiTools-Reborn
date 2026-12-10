@@ -3,6 +3,7 @@ package com.ultikits.ultitools.context;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -13,9 +14,15 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.testfixtures.finalviolation.chain.p1.ChainRoot;
 import com.ultikits.testfixtures.finalviolation.chain.p2.ChainLeaf;
@@ -331,6 +338,7 @@ class FinalContractValidatorTest {
     private static final class BlockingClassLoader extends URLClassLoader {
         private final String blockedClassName;
         private final String selfDefinedClassName;
+        private String failureMessage;
 
         BlockingClassLoader(URL[] urls, ClassLoader parent, String blockedClassName,
                              String selfDefinedClassName) {
@@ -342,7 +350,7 @@ class FinalContractValidatorTest {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (blockedClassName.equals(name)) {
-                throw new ClassNotFoundException(name);
+                throw new ClassNotFoundException(failureMessage == null ? name : failureMessage);
             }
             if (!selfDefinedClassName.equals(name)) {
                 return super.loadClass(name, resolve);
@@ -367,12 +375,18 @@ class FinalContractValidatorTest {
                 hiddenType.getName(), targetType.getName());
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     @DisplayName("Should not crash and should log a warning when a method signature references a "
             + "type absent from the classpath")
-    void shouldToleratesMissingTypeInMethodSignature() throws Exception {
+    void shouldToleratesMissingTypeInMethodSignature(boolean coded) throws Exception {
         try (BlockingClassLoader loader =
                      newLoaderHiding(MissingDependencyType.class, HasMethodReferencingMissingType.class)) {
+            ErrorCode code = coded ? ErrorCode.MODULE_API_LINKAGE_MISMATCH
+                    : ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE;
+            if (coded) {
+                loader.failureMessage = new Diagnostic(code, "MissingDependencyType").render();
+            }
             Class<?> isolatedClass =
                     loader.loadClass(HasMethodReferencingMissingType.class.getName());
             assertTrue(isolatedClass.getClassLoader() == loader,
@@ -415,9 +429,12 @@ class FinalContractValidatorTest {
                 }
                 assertTrue(warnings.size() >= 1, "Expected a WARNING log when the method contract "
                         + "cannot be fully checked");
-                ContainerAssemblyDiagnosticTest.assertDiagnostic(warnings.getFirst().getMessage(),
-                        com.ultikits.ultitools.exceptions.ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE,
-                        isolatedClass.getName());
+                assertThat(warnings).singleElement().satisfies(record -> {
+                    assertThat(record.getMessage()).startsWith("[" + code.getFormattedCode() + "]")
+                            .contains(isolatedClass.getName());
+                    assertThat(new SimpleFormatter().format(record)).containsOnlyOnce("How to fix:")
+                            .containsOnlyOnce("Where to read:").contains(code.getFixText());
+                });
                 assertTrue(warnings.stream().anyMatch(r ->
                                 r.getMessage().contains(HasMethodReferencingMissingType.class.getName())),
                         "Expected the warning to name the class whose contract could not be fully "

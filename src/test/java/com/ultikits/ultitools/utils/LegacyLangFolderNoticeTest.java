@@ -256,7 +256,7 @@ class LegacyLangFolderNoticeTest {
         try (var filesystem = mockStatic(Files.class, call -> {
             if ("newDirectoryStream".equals(call.getMethod().getName()) && config.equals(call.getArgument(0))) {
                 if (securityFailure) {
-                    throw new SecurityException("directory listing denied");
+                    throw new SecurityException("directory listing denied: C:\\server\\pluginConfig\u001B");
                 }
                 throw new AccessDeniedException(config.toString());
             }
@@ -266,7 +266,9 @@ class LegacyLangFolderNoticeTest {
         }
 
         assertThat(records).extracting(LogRecord::getLevel).containsExactly(Level.FINE, Level.INFO);
-        assertThat(records.getFirst().getMessage()).contains(securityFailure ? "directory listing denied" : "pluginConfig");
+        assertThat(records.getFirst().getMessage())
+                .contains(securityFailure ? "directory listing denied: C:\\server\\pluginConfig\\u001B" : "pluginConfig")
+                .doesNotContain("\u001B");
         assertThat(records.getLast().getMessage()).contains("plugins/UltiTools/lang.");
     }
 

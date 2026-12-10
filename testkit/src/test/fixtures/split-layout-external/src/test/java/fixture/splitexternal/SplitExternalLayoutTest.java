@@ -164,7 +164,9 @@ class SplitExternalLayoutTest {
     void disconnectReleasesResourcesAndReconnectRestoresThem(ServerMock server) {
         var plugin = plugin(server);
         var player = server.addPlayer();
+        int callsBefore = Activity.HelloCommand.calls();
         assertHello(player);
+        assertThat(Activity.HelloCommand.calls()).isEqualTo(callsBefore + 1);
         assertThat(sneak(server, player)).isTrue();
         var oldActivity = activity(server);
         int before = oldActivity.ticks;
@@ -175,6 +177,7 @@ class SplitExternalLayoutTest {
         try {
             // Paper retains the command tree's shape; an unbound handler must not answer.
             player.performCommand(HELLO);
+            assertThat(Activity.HelloCommand.calls()).isEqualTo(callsBefore + 1);
             for (var reply = player.nextComponentMessage(); reply != null; reply = player.nextComponentMessage()) {
                 assertThat(reply).isNotEqualTo(GREETING);
             }
@@ -186,6 +189,7 @@ class SplitExternalLayoutTest {
         }
 
         assertHello(player);
+        assertThat(Activity.HelloCommand.calls()).isEqualTo(callsBefore + 2);
         assertThat(sneak(server, player)).isTrue();
         var reconnected = activity(server);
         assertThat(reconnected).isNotSameAs(oldActivity);

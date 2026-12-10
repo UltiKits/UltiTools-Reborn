@@ -2,6 +2,7 @@ package com.ultikits.ultitools.abstracts.command.validation;
 
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.annotations.command.CmdTarget.CmdTargetType;
+import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import java.lang.reflect.Method;
@@ -131,9 +132,8 @@ public final class CmdTargetComposition {
      * @return one human-readable violation per WIDENING or LATERAL method; empty for a legal class
      */
     public static List<String> check(Class<?> commandClass) {
-        CmdTargetType classLevel = commandClass.isAnnotationPresent(CmdTarget.class)
-                ? commandClass.getAnnotation(CmdTarget.class).value()
-                : CmdTargetType.BOTH;
+        CmdTarget classTarget = MergedAnnotationResolver.find(commandClass, CmdTarget.class);
+        CmdTargetType classLevel = classTarget == null ? CmdTargetType.BOTH : classTarget.value();
 
         Set<Method> candidates = new LinkedHashSet<>(
                 ReflectionUtil.getEffectiveCommandMappings(commandClass).values());

@@ -79,7 +79,9 @@ class ExternalPluginJarInProcessTest {
                 ExternalPluginJarInProcessTest.class.getName(), root.toString(), setup.name())
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         try {
-            assertThat(process.waitFor(90, TimeUnit.SECONDS)).as("fixture JVM exited").isTrue();
+            if (!process.waitFor(90, TimeUnit.SECONDS)) {
+                throw new AssertionError("Fixture JVM did not exit within 90 seconds. Output:\n" + Files.readString(log));
+            }
             assertThat(process.exitValue()).as("fixture JVM output:%n%s", Files.readString(log)).isZero();
         } finally {
             if (process.isAlive()) {
@@ -161,10 +163,13 @@ class ExternalPluginJarInProcessTest {
     }
 
     private static void copyResource(JarOutputStream out, String resource, String entry) throws IOException {
-        try (var input = ExternalPluginJarInProcessTest.class.getResourceAsStream("/" + resource)) {
-            if (input == null) {
-                throw new IOException("Missing fixture resource " + resource);
-            }
+        Path fixtureRoot;
+        try {
+            fixtureRoot = Path.of(ExternalFixturePlugin.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        } catch (java.net.URISyntaxException invalid) {
+            throw new IOException("Invalid external fixture root", invalid);
+        }
+        try (var input = Files.newInputStream(fixtureRoot.resolve(resource))) {
             out.putNextEntry(new JarEntry(entry));
             input.transferTo(out);
             out.closeEntry();

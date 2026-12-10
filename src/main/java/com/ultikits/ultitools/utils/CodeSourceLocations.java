@@ -41,7 +41,11 @@ public final class CodeSourceLocations {
         return type == null ? null : type.getProtectionDomain().getCodeSource().getLocation();
     }
 
-    /** Returns the class that owns the location, so directory scans can also use its defining loader. */
+    /**
+     * Returns the class that owns the location, so directory scans can also use its defining loader.
+     * If several classes have a location, the closest one to the runtime class wins, including the
+     * runtime class itself.
+     */
     public static @Nullable Class<?> findLocatedClass(Class<?> runtimeClass) {
         for (Class<?> type = runtimeClass; type != null && type != JavaPlugin.class; type = type.getSuperclass()) {
             var source = type.getProtectionDomain().getCodeSource();

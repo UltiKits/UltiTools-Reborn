@@ -23,10 +23,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParser;
+import com.ultikits.ultitools.abstracts.command.parser.TypeParseException;
 import com.ultikits.ultitools.abstracts.command.parser.TypeParserRegistry;
 import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
@@ -279,6 +281,33 @@ class HiddenCommandRepliesTest {
         assertThat(replies).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void visibleParserFailureWinsRegardlessOfHiddenSiblingOrder(boolean hiddenFirst) throws Exception {
+        String failureMessage = "fixture rejected the visible argument";
+        var visibleParser = new CountingParser();
+        visibleParser.failureMessage = failureMessage;
+        var visible = RequiredArgumentBuilder.<CommandSourceStack, CustomValue>argument("visible",
+                new TypeParserArgumentType<>(visibleParser, new TokenArgumentType()));
+        var hidden = RequiredArgumentBuilder.<CommandSourceStack, CustomValue>argument("hidden",
+                new TypeParserArgumentType<>(parser, new TokenArgumentType())).requires(stack -> false);
+        var root = LiteralArgumentBuilder.<CommandSourceStack>literal("hidden");
+        if (hiddenFirst) {
+            root.then(hidden).then(visible);
+        } else {
+            root.then(visible).then(hidden);
+        }
+        var repliesDispatcher = new CommandDispatcher<CommandSourceStack>();
+        var framework = new FrameworkReplies(executor, root.build(), repliesDispatcher::execute);
+        repliesDispatcher.getRoot().addChild(framework.tree());
+
+        assertThat(repliesDispatcher.execute("hidden invalid", source)).isEqualTo(1);
+
+        assertThat(replies).extracting(CommandMessageTestSupport::plain).containsExactly(failureMessage);
+        assertThat(visibleParser.calls).isPositive();
+        assertThat(parser.calls).isZero();
+    }
+
     @Test void anUnloadedBindingDoesNotClaimItsFormerRegisteredLabels() throws Exception {
         engine.unregister(executor);
         assertThatThrownBy(() -> eventDispatcher.execute("ultitools:hidden secret", source))
@@ -360,10 +389,14 @@ class HiddenCommandRepliesTest {
 
     private static final class CountingParser implements TypeParser<CustomValue> {
         int calls;
+        String failureMessage;
         @Override public Class<CustomValue> getPrimaryType() { return CustomValue.class; }
         @Override public List<Class<?>> getSupportedTypes() { return List.of(CustomValue.class); }
         @Override public CustomValue parse(String value) {
             calls++;
+            if (failureMessage != null) {
+                throw new TypeParseException(failureMessage);
+            }
             return new CustomValue(value);
         }
     }

@@ -346,6 +346,7 @@ public class ErrorReportCollector {
      */
     private void resetDedupWindow() {
         dedupMap.clear();
+        logQueueDrops();
     }
 
     /**

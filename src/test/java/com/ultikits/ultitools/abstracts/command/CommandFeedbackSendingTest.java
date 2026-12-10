@@ -13,14 +13,21 @@ import static org.mockito.Mockito.verify;
 
 import com.ultikits.ultitools.abstracts.command.validation.CommandValidator.ValidationResult;
 import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
+import com.ultikits.ultitools.abstracts.command.validation.validators.PermissionValidator;
+import com.ultikits.ultitools.abstracts.command.validation.validators.SenderTypeValidator;
 import com.ultikits.ultitools.annotations.command.AsyncCommand;
+import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
+import com.ultikits.ultitools.annotations.command.CmdSender;
+import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.InMemoryMessages;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +36,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import com.ultikits.ultitools.scheduling.TaskHandle;
@@ -83,7 +91,7 @@ class CommandFeedbackSendingTest {
     }
 
     @Test
-    void invalidProcessingKeyWarnsOnceAndUsesTheDefaultKey() {
+    void invalidProcessingKeyWarnsOncePerOverloadAndUsesTheDefaultKey() {
         Logger logger = Logger.getLogger(BaseCommandExecutor.class.getName());
         List<LogRecord> records = new ArrayList<>();
         Handler handler = new Handler() {
@@ -102,9 +110,10 @@ class CommandFeedbackSendingTest {
             verify(CommandRuntime.messages(), times(4)).send(sender, Text.of(CommandKeys.PROCESSING));
             assertThat(records).filteredOn(record -> Level.WARNING.equals(record.getLevel())).satisfiesExactly(
                     record -> assertSingleLineDiagnostic(record.getMessage(), COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
-                            Fixture.class.getName() + "#invalid", "not namespaced", "using the default processing message"),
+                            Fixture.class.getName() + "#invalid()", "not namespaced", "using the default processing message"),
                     record -> assertSingleLineDiagnostic(record.getMessage(), COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
-                            Fixture.class.getName() + "#second", "not namespaced", "using the default processing message"));
+                            Fixture.class.getName() + "#invalid(org.bukkit.command.CommandSender)",
+                            "not namespaced", "using the default processing message"));
         } finally {
             logger.removeHandler(handler);
         }
@@ -129,7 +138,27 @@ class CommandFeedbackSendingTest {
         public void invalid() { bodies++; }
         @AsyncCommand(timeout = 0, processingMessageKey = "not namespaced")
         @CmdMapping(format = "second")
-        public void second() { bodies++; }
+        public void invalid(@CmdSender CommandSender sender) { bodies++; }
         @Override protected void handleHelp(CommandSender sender) { /* Not exercised. */ }
+    }
+
+    @Test
+    void defaultValidatorsUseComposedSenderAndPermissionRequirements() {
+        var chain = new ComposedCommand().createDefaultValidatorChain();
+        var console = CommandContext.builder().sender(mock(CommandSender.class)).build();
+        var player = CommandContext.builder().sender(mock(Player.class)).build();
+
+        assertThat(chain.validate(console).getFailedValidator()).isInstanceOf(SenderTypeValidator.class);
+        assertThat(chain.validate(player).getFailedValidator()).isInstanceOf(PermissionValidator.class);
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @CmdExecutor(alias = "composed", permission = "fixture.composed")
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    @interface ComposedRules { }
+
+    @ComposedRules
+    static class ComposedCommand extends BaseCommandExecutor {
+        @Override protected void handleHelp(CommandSender sender) { }
     }
 }

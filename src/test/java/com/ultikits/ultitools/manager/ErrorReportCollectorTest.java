@@ -664,6 +664,37 @@ class ErrorReportCollectorTest {
 
         @Test
         @ResourceLock(Resources.SYSTEM_ERR)
+        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+        void dedupWindowResetLogsTrailingDropsEvenWithoutNewReportsOrDrains() throws Exception {
+            var elapsed = new AtomicLong();
+            collector = new ErrorReportCollector(elapsed::get);
+            for (int index = 0; index < 200; index++) {
+                collector.reportError(createExceptionAtLine("initial", index), null, null);
+            }
+            var reset = ErrorReportCollector.class.getDeclaredMethod("resetDedupWindow");
+            reset.setAccessible(true);
+
+            var captured = new ByteArrayOutputStream();
+            var previous = System.err;
+            try (var stderr = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
+                System.setErr(stderr);
+                collector.reportError(createExceptionAtLine("overflow", 200), null, null);
+                collector.reportError(createExceptionAtLine("trailing", 201), null, null);
+                collector.reportError(createExceptionAtLine("trailing", 202), null, null);
+                assertThat(captured.toString(StandardCharsets.UTF_8).lines()).hasSize(1);
+                elapsed.set(TimeUnit.SECONDS.toNanos(300));
+                reset.invoke(collector);
+                reset.invoke(collector);
+            } finally {
+                System.setErr(previous);
+            }
+            assertThat(captured.toString(StandardCharsets.UTF_8).lines())
+                    .containsExactly("[UltiPanel] ErrorReportCollector: Dropped 1 error reports because the queue was full",
+                            "[UltiPanel] ErrorReportCollector: Dropped 2 error reports because the queue was full");
+        }
+
+        @Test
+        @ResourceLock(Resources.SYSTEM_ERR)
         void logsAdmissionAndRequeueDropsUnderOneRateLimit() {
             var elapsed = new AtomicLong();
             collector = new ErrorReportCollector(elapsed::get);

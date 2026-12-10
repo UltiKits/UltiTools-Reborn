@@ -53,6 +53,7 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.CommandException;
 import com.ultikits.ultitools.interfaces.DataStore;
@@ -521,6 +522,20 @@ class PluginManagerTest {
             assertThat(record.getThrown()).isSameAs(outer);
             assertDiagnostic(record.getMessage(), code, "FixtureModule",
                     code == ErrorCode.BEAN_CREATION_FAILED ? "FixtureBean" : "FixtureCommand");
+        }
+
+        @Test
+        void renderedIllegalStateWrapperPrintsGuidanceOnlyOnce() {
+            ErrorCode code = ErrorCode.BEAN_CREATION_FAILED;
+            var wrapper = new IllegalStateException(new Diagnostic(code, "FixtureBean failed").render(),
+                    new IllegalArgumentException("fixture root cause"));
+
+            PluginManager.logPluginInitializationFailure("FixtureModule", wrapper);
+
+            LogRecord record = lastWarning();
+            assertThat(record.getMessage()).startsWith("[" + code.getFormattedCode() + "]").contains("FixtureModule");
+            assertThat(new SimpleFormatter().format(record)).containsOnlyOnce("How to fix:")
+                    .containsOnlyOnce("Where to read:").contains(code.getFixText(), "fixture root cause");
         }
 
         @Test

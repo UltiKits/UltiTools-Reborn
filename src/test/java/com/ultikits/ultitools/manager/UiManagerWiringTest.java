@@ -39,6 +39,7 @@ import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -307,9 +308,13 @@ class UiManagerWiringTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void initUiFailureRetiresTheSchedulerAndClosesAnyPartialUiManager(boolean created, @TempDir Path data) {
+    void initUiFailureRetiresTheSchedulerClosesAnyPartialUiManagerAndFlushesDiagnostics(
+            boolean created, @TempDir Path data) throws Exception {
+        var overrides = Files.createDirectory(data.resolve("messages"));
+        Files.writeString(overrides.resolve("legacy.yaml"), "{}");
+        Logger logger = mock(Logger.class);
         UltiTools plugin = mock(UltiTools.class);
-        when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
+        when(plugin.getLogger()).thenReturn(logger);
         when(plugin.getDataFolder()).thenReturn(data.toFile());
         when(plugin.getConfig()).thenReturn(new YamlConfiguration());
         UiManager partial = mock(UiManager.class);
@@ -327,6 +332,7 @@ class UiManagerWiringTest {
             assertThat(engines.constructed()).hasSize(1);
             verify(engines.constructed().getFirst()).retire(scheduler);
             verify(partial, times(created ? 1 : 0)).close();
+            verify(logger).warning(org.mockito.ArgumentMatchers.contains("legacy.yaml: Unsupported catalogue extension"));
             assertThatThrownBy(FrameworkScheduling::scheduler).isInstanceOf(IllegalStateException.class);
         } finally {
             FrameworkScheduling.uninstall(scheduler);

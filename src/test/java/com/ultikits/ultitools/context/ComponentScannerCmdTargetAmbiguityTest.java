@@ -22,6 +22,11 @@ import org.junit.jupiter.api.Test;
 import com.ultikits.ultitools.context.scan.cmdtargetambiguity.LateralCommand;
 import com.ultikits.ultitools.context.scan.cmdtargetambiguity.LegalSiblingCommand;
 import com.ultikits.ultitools.context.scan.cmdtargetambiguity.WideningCommand;
+import com.ultikits.ultitools.annotations.command.CmdExecutor;
+import com.ultikits.ultitools.annotations.command.CmdMapping;
+import com.ultikits.ultitools.annotations.command.CmdTarget;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import com.ultikits.ultitools.context.scan.cmdtargetlegalonly.IdenticalCommand;
 import com.ultikits.ultitools.context.scan.cmdtargetlegalonly.NarrowingCommand;
 
@@ -147,6 +152,30 @@ class ComponentScannerCmdTargetAmbiguityTest {
     private String severeRecordsFor(Class<?> type) {
         return capturedLogs.stream().filter(record -> record.getLevel() == Level.SEVERE)
                 .map(LogRecord::getMessage).filter(message -> message.contains(type.getName())).findFirst().orElseThrow();
+    }
+
+    @Test
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void refusesAmbiguousTargetOnAComposedExecutor() throws Exception {
+        var processClass = ComponentScanner.class.getDeclaredMethod("processClass", Class.class, List.class);
+        processClass.setAccessible(true);
+        processClass.invoke(scanner, ComposedExecutor.class, new ArrayList<>());
+
+        assertFalse(container.containsBean(beanNameOf(ComposedExecutor.class)));
+        assertSingleLineDiagnostic(severeRecordsFor(ComposedExecutor.class), COMMAND_TARGET_COMPOSITION_INVALID,
+                ComposedExecutor.class.getName(), "widensToBoth");
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @CmdExecutor(alias = "composed")
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    @interface PlayerExecutor { }
+
+    @PlayerExecutor
+    static class ComposedExecutor {
+        @CmdMapping(format = "widen")
+        @CmdTarget(CmdTarget.CmdTargetType.BOTH)
+        public void widensToBoth() { }
     }
 
     /** Mirrors {@code ComponentScanner.getBeanName}'s default: decapitalized simple name. */

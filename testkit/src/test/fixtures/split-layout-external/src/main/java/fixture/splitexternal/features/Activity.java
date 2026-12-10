@@ -79,9 +79,16 @@ public class Activity {
 
     @CmdExecutor(alias = "splitexternal", description = "Split-layout external command")
     public static class HelloCommand extends BaseCommandExecutor {
+        private static int calls;
+
+        public static int calls() {
+            return calls;
+        }
+
         @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
         @CmdMapping(format = "hello")
         public void hello(@CmdSender Player player) {
+            calls++;
             player.sendMessage(Component.text("Hello from the external plugin"));
         }
 
