@@ -294,7 +294,7 @@ completion entry point's `null`/online-player fallback convention does not apply
 no candidates means an empty suggestions result for every sender kind.
 
 For a connected external Bukkit plugin, framework annotation commands do not require a
-`commands:` entry in `plugin.yml`. On Paper 26.3 build 258 the bare probe label and its
+`commands:` entry in `plugin.yml`. On Paper 26.3 build 258 the plugin's bare annotation label and its
 `ultitools:`-qualified form both routed to the annotation handler. The external plugin's
 own qualified label was unknown without a native declaration; with a native declaration
 for the same label it routed to the native handler, not the annotation handler.
