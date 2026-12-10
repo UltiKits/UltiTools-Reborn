@@ -78,6 +78,8 @@ class UltiCloudDocSnippetsTest {
     // docs-snippet:player-link-handler:begin
     public class PanelLinkHandler implements CloudPlayerLinks.LinkEventHandler {
 
+        private final AccountStore accounts;
+
         public interface AccountStore {
             CloudPlayerLinks.GameAccountResult inTransaction(
                     Function<AccountTransaction, CloudPlayerLinks.GameAccountResult> work);
@@ -90,8 +92,6 @@ class UltiCloudDocSnippetsTest {
 
             void saveResult(String completionId, CloudPlayerLinks.GameAccountResult result);
         }
-
-        private final AccountStore accounts;
 
         public PanelLinkHandler(AccountStore accounts) {
             this.accounts = accounts;
