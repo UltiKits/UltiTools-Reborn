@@ -863,10 +863,10 @@ publish a catalogue cannot replace an external catalogue either.
   holds a ByteBuddy-generated subclass proxy with fields copied from the original. Mutating that
   proxy through an overridable method notifies subscribers with the same reference. Observable
   nested fields are wrapped recursively up to a bounded depth. The target needs a non-final,
-  non-sealed concrete class,
-  an accessible no-arg constructor, at least one instance field and one overridable method; the
-  no-arg constructor runs on each generated proxy and its side effects are repeated. `get()`
-  therefore returns a different instance whose `getClass()` and identity differ from the original.
+  non-sealed concrete class with an accessible no-arg constructor, at least one instance field and
+  one overridable method; the no-arg constructor runs on each generated proxy and its side
+  effects are repeated. `get()` therefore returns a different instance whose `getClass()` and
+  identity differ from the original.
 - Final classes, records, enums, interfaces, arrays, platform/framework types, and types without
   instance fields or overridable methods keep ordinary value semantics. A mutable custom object
   that cannot be proxied is rejected with `IllegalArgumentException` instead of silently losing
