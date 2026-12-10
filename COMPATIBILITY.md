@@ -27,7 +27,6 @@ As of `7.4.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.3.0` from Mave
 As of `7.5.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.4.0` from Maven Central.
 As of `7.6.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.5.0` from Maven Central.
 As of `7.7.0-SNAPSHOT`, `mvn -B clean verify` compares against `7.6.0` from Maven Central.
-从 `7.7.0-SNAPSHOT` 起，`mvn -B clean verify` 与 Maven Central 上的 `7.6.0` 比较。
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
