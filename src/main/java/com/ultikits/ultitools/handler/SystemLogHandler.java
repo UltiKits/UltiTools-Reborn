@@ -12,8 +12,10 @@ import lombok.Setter;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.io.Serial;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -199,6 +201,63 @@ public class SystemLogHandler extends Handler {
     }
 
     /**
+     * Creates the error-reporting handler, independent of connection and log-stream state.
+     *
+     * @param collector the current error collector, or null before it is ready
+     * @param excludedLoggers logger-name prefixes that should not be captured
+     * @return a handler to attach for the framework's enabled lifetime
+     * @since 7.7.0
+     */
+    @ApiStatus.Internal
+    public static Handler errorReportHandler(Supplier<ErrorReportCollector> collector,
+                                             Collection<String> excludedLoggers) {
+        return new ErrorReportHandler(collector, excludedLoggers);
+    }
+
+    static final class ErrorReportHandler extends Handler {
+        private final Supplier<ErrorReportCollector> collector;
+        private final Set<String> excludedLoggers;
+        private final ThreadLocal<Boolean> publishing = ThreadLocal.withInitial(() -> false);
+
+        private ErrorReportHandler(Supplier<ErrorReportCollector> collector, Collection<String> excludedLoggers) {
+            this.collector = collector;
+            this.excludedLoggers = Set.copyOf(excludedLoggers);
+            setLevel(Level.SEVERE);
+        }
+
+        @Override
+        public void publish(LogRecord record) {
+            if (record == null || record.getThrown() == null || record instanceof DirectErrorReportRecord
+                    || !isLoggable(record) || publishing.get() || excluded(record.getLoggerName(), excludedLoggers)) {
+                return;
+            }
+            publishing.set(true);
+            try {
+                ErrorReportCollector target = collector.get();
+                if (target != null) {
+                    Throwable failure = record.getThrown();
+                    target.reportError(failure, extractModuleFromSource(determineLogSource(record)),
+                            inferTriggerFromStackTrace(failure));
+                }
+            } catch (RuntimeException ignored) {
+                // A reporting failure must not break the original logging call or report itself.
+            } finally {
+                publishing.remove();
+            }
+        }
+
+        @Override
+        public void flush() {
+            // The collector owns any buffering.
+        }
+
+        @Override
+        public void close() {
+            // This handler owns no resources.
+        }
+    }
+
+    /**
      * The handler the early capture replays its start-up records into when the stream starts
      * ({@code EarlyLogCapture#drainInto}, #487). It applies exactly the filters and mapping of
      * {@link #publish(LogRecord)}, but hands each record to
@@ -244,49 +303,19 @@ public class SystemLogHandler extends Handler {
             // Map the log level
             String level = mapLogLevel(record.getLevel());
 
-            // Determine the log source -- computed unconditionally: it feeds BOTH the panel
-            // delivery below (gated by enabledLevels) AND the ErrorReportCollector report
-            // (deliberately NOT gated by enabledLevels -- see the comment there, CR-02).
-            String source = determineLogSource(record);
-
             // Check whether the level is enabled for panel delivery. A line about the panel
             // connection itself is never sent back to the panel (as of 6.3.0): the panel's error
             // reply to a rejected message, logged and streamed, is rejected again and replied to
             // again -- a feedback loop measured at 42,066 lines in one run. See PanelConnectionLog
-            // for why a mark on the record, not the logger-name filter, catches it. The error
-            // report below still runs for such a record: a SEVERE line with an exception (a
-            // failure while handling a panel message) is a framework fault worth collecting, and
-            // the panel's own error replies carry no exception, so they cannot loop through it.
+            // for why a mark on the record, not the logger-name filter, catches it.
             if (enabledLevels.contains(level) && !PanelConnectionLog.isPanelConnectionRecord(record)) {
                 // Format the message and send the log
+                String source = determineLogSource(record);
                 String message = formatLogMessage(record);
                 if (replayed) {
                     logTransmitter.replayLog(level, message, source, record.getThrown(), record.getMillis());
                 } else {
                     logTransmitter.sendLog(level, message, source, record.getThrown());
-                }
-            }
-
-            // Report error-level logs with exceptions to ErrorReportCollector, regardless of
-            // whether the panel's own live log-view level filter currently excludes "error"
-            // (CR-02): the log stream (what the panel view shows) and the error-reporting
-            // pipeline (UltiPanel's automatic exception collection) are two independent
-            // declared surfaces. Before #433 made the levels filter genuinely effective, this
-            // coupling existed in code but was unreachable over the network; making one control
-            // real must not silently disable the other.
-            if ("error".equals(level) && record.getThrown() != null && !(record instanceof DirectErrorReportRecord)) {
-                try {
-                    UltiTools instance = UltiTools.getInstance();
-                    if (instance != null) {
-                        ErrorReportCollector erc = instance.getErrorReportCollector();
-                        if (erc != null) {
-                            String moduleName = extractModuleFromSource(source);
-                            TriggerContext ctx = inferTriggerFromStackTrace(record.getThrown());
-                            erc.reportError(record.getThrown(), moduleName, ctx);
-                        }
-                    }
-                } catch (Exception ignored) {
-                    // Never re-enter logging from error reporting
                 }
             }
 
@@ -322,17 +351,14 @@ public class SystemLogHandler extends Handler {
      * Checks whether this log record should be processed.
      */
     private boolean shouldProcessRecord(LogRecord record) {
-        // Check the log level
-        if (!isLoggable(record)) {
-            return false;
-        }
+        return isLoggable(record) && !excluded(record.getLoggerName(), excludedLoggers);
+    }
 
-        // Check whether the logger is excluded
-        String loggerName = record.getLoggerName();
+    private static boolean excluded(String loggerName, Collection<String> excludedLoggers) {
         if (loggerName != null) {
             for (String excluded : excludedLoggers) {
                 if (loggerName.startsWith(excluded)) {
-                    return false;
+                    return true;
                 }
             }
         }
@@ -341,16 +367,12 @@ public class SystemLogHandler extends Handler {
         // library the panel connection runs on logs through SLF4J, which reaches this handler only
         // through the console mirror (ConsoleMirror, as of 6.3.0); its lines are about the panel
         // connection itself and are never sent back over it.
-        if (loggerName != null && (
+        return loggerName != null && (
             loggerName.contains("UltiPanelLogTransmitter") ||
             loggerName.contains("SystemLogHandler") ||
             loggerName.contains("WebSocketClient") ||
             loggerName.startsWith("org.java_websocket")
-        )) {
-            return false;
-        }
-        
-        return true;
+        );
     }
     
     /**
@@ -403,7 +425,7 @@ public class SystemLogHandler extends Handler {
     /**
      * Determines the log-source identifier.
      */
-    private String determineLogSource(LogRecord record) {
+    private static String determineLogSource(LogRecord record) {
         String loggerName = record.getLoggerName();
 
         // The root logger -- in Log4j, the one Paper's console sender writes every message it is
@@ -424,27 +446,17 @@ public class SystemLogHandler extends Handler {
         }
 
         // Server-core log
-        if (loggerName.startsWith("net.minecraft") || 
-            loggerName.startsWith("org.bukkit") ||
-            loggerName.startsWith("org.spigotmc") ||
-            loggerName.startsWith("org.apache.logging") ||
-            loggerName.equals("Minecraft")) {
+        if (isServerLogger(loggerName)) {
             return "server";
         }
 
         // Database-related log
-        if (loggerName.startsWith("com.zaxxer.hikari") ||
-            loggerName.startsWith("org.hibernate") ||
-            loggerName.contains("database") ||
-            loggerName.contains("mysql") ||
-            loggerName.contains("sqlite")) {
+        if (isDatabaseLogger(loggerName)) {
             return "database";
         }
 
         // Network-related log
-        if (loggerName.contains("network") ||
-            loggerName.contains("netty") ||
-            loggerName.contains("http")) {
+        if (isNetworkLogger(loggerName)) {
             return "network";
         }
 
@@ -452,10 +464,25 @@ public class SystemLogHandler extends Handler {
         return "system";
     }
 
+    private static boolean isServerLogger(String loggerName) {
+        return loggerName.startsWith("net.minecraft") || loggerName.startsWith("org.bukkit")
+                || loggerName.startsWith("org.spigotmc") || loggerName.startsWith("org.apache.logging")
+                || loggerName.equals("Minecraft");
+    }
+
+    private static boolean isDatabaseLogger(String loggerName) {
+        return loggerName.startsWith("com.zaxxer.hikari") || loggerName.startsWith("org.hibernate")
+                || loggerName.contains("database") || loggerName.contains("mysql") || loggerName.contains("sqlite");
+    }
+
+    private static boolean isNetworkLogger(String loggerName) {
+        return loggerName.contains("network") || loggerName.contains("netty") || loggerName.contains("http");
+    }
+
     /**
      * Extracts a plugin name from a logger name.
      */
-    private String extractPluginName(String loggerName) {
+    private static String extractPluginName(String loggerName) {
         if (loggerName == null) {
             return "unknown";
         }
@@ -480,7 +507,7 @@ public class SystemLogHandler extends Handler {
     /**
      * Capitalizes the first letter.
      */
-    private String capitalizeFirst(String str) {
+    private static String capitalizeFirst(String str) {
         if (str == null || str.isEmpty()) {
             return str;
         }
@@ -490,7 +517,7 @@ public class SystemLogHandler extends Handler {
     /**
      * Extract module name from the log source string (e.g., "plugin:UltiChat" -> "UltiChat").
      */
-    private String extractModuleFromSource(String source) {
+    private static String extractModuleFromSource(String source) {
         if (source != null && source.startsWith("plugin:")) {
             return source.substring("plugin:".length());
         }
@@ -500,7 +527,7 @@ public class SystemLogHandler extends Handler {
     /**
      * Infer trigger context from exception stack trace.
      */
-    private TriggerContext inferTriggerFromStackTrace(Throwable throwable) {
+    private static TriggerContext inferTriggerFromStackTrace(Throwable throwable) {
         StackTraceElement[] frames = throwable.getStackTrace();
         for (StackTraceElement frame : frames) {
             String className = frame.getClassName();
@@ -512,35 +539,42 @@ public class SystemLogHandler extends Handler {
             }
 
             // Bukkit event handler
-            if (className.contains("EventExecutor") || className.contains("TimedEventExecutor")) {
-                // Try to find the event class name from surrounding frames
-                for (StackTraceElement f : frames) {
-                    if (f.getClassName().endsWith("Event") || f.getClassName().contains(".event.")) {
-                        String eventName = f.getClassName();
-                        int lastDot = eventName.lastIndexOf('.');
-                        if (lastDot >= 0) {
-                            eventName = eventName.substring(lastDot + 1);
-                        }
-                        return TriggerContext.event(eventName);
-                    }
-                }
-                return TriggerContext.event("unknown");
+            if (className.contains("EventExecutor")) {
+                return eventTrigger(frames);
             }
 
             // Scheduled task
-            if ("com.ultikits.ultitools.scheduling.internal.TaskRecord".equals(className)
-                    && "executeClaimed".equals(methodName)) {
-                return TriggerContext.scheduled("Scheduler");
-            }
-            if (className.contains("BukkitRunnable") && "run".equals(methodName)) {
-                return TriggerContext.scheduled("BukkitRunnable");
-            }
-            if (className.contains("CraftScheduler") || className.contains("ScheduledTask")) {
-                return TriggerContext.scheduled("ScheduledTask");
+            TriggerContext scheduled = scheduledTrigger(className, methodName);
+            if (scheduled != null) {
+                return scheduled;
             }
         }
 
         return TriggerContext.uncaught("unknown");
+    }
+
+    private static TriggerContext eventTrigger(StackTraceElement[] frames) {
+        for (StackTraceElement frame : frames) {
+            String eventName = frame.getClassName();
+            if (eventName.endsWith("Event") || eventName.contains(".event.")) {
+                return TriggerContext.event(eventName.substring(eventName.lastIndexOf('.') + 1));
+            }
+        }
+        return TriggerContext.event("unknown");
+    }
+
+    private static TriggerContext scheduledTrigger(String className, String methodName) {
+        if ("com.ultikits.ultitools.scheduling.internal.TaskRecord".equals(className)
+                && "executeClaimed".equals(methodName)) {
+            return TriggerContext.scheduled("Scheduler");
+        }
+        if (className.contains("BukkitRunnable") && "run".equals(methodName)) {
+            return TriggerContext.scheduled("BukkitRunnable");
+        }
+        if (className.contains("CraftScheduler") || className.contains("ScheduledTask")) {
+            return TriggerContext.scheduled("ScheduledTask");
+        }
+        return null;
     }
 
     /**

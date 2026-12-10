@@ -8,6 +8,8 @@ import com.ultikits.ultitools.text.Arg;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Listener;
 
+import java.util.List;
+import java.util.logging.Handler;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -22,6 +24,7 @@ import org.jetbrains.annotations.ApiStatus;
 public class LogStreamManager implements Listener {
 
     private static LogStreamManager instance;
+    private static Handler errorCapture;
 
     private final Logger logger;
 
@@ -36,6 +39,21 @@ public class LogStreamManager implements Listener {
         }
     }
 
+    /**
+     * Attaches JUL error capture before plugin enable, independently of live log streaming.
+     *
+     * @param framework the loading framework instance
+     * @since 7.7.0
+     */
+    public static synchronized void startErrorCapture(UltiTools framework) {
+        if (errorCapture == null) {
+            var config = framework.getConfig();
+            errorCapture = SystemLogHandler.errorReportHandler(framework::getErrorReportCollector,
+                    config == null ? List.of() : config.getStringList("ultipanel.logging.excluded-loggers"));
+            Logger.getLogger("").addHandler(errorCapture);
+        }
+    }
+
     /** Returns the manager, creating it during framework enable. */
     public static synchronized LogStreamManager getInstance() {
         if (instance == null) {
@@ -43,19 +61,24 @@ public class LogStreamManager implements Listener {
             if (framework == null) {
                 throw new IllegalStateException("UltiTools is not loaded");
             }
+            startErrorCapture(framework);
             instance = new LogStreamManager(framework);
         }
         return instance;
     }
 
-    /** Discards the manager after framework teardown; this does not perform resource cleanup. */
+    /** Discards the manager and detaches its error capture at the end of the framework's lifetime. */
     @ApiStatus.Internal
     public static synchronized void reset() {
+        if (errorCapture != null) {
+            Logger.getLogger("").removeHandler(errorCapture);
+            errorCapture = null;
+        }
         instance = null;
     }
 
     /**
-     * Shuts down the log stream manager.
+     * Stops the live log stream. Error capture continues until framework teardown ({@link #reset()}).
      */
     public void shutdown() {
         // Remove the console mirror and the handler from Bukkit's Logger

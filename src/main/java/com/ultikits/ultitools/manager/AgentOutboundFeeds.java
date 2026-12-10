@@ -345,7 +345,7 @@ public final class AgentOutboundFeeds {
 
     /**
      * Attaches the log handler to the root logger unless it is still attached (a logout's v1 log teardown detaches
-     * every {@link SystemLogHandler}); the start-up records the early capture kept are replayed through it first.
+     * every {@link SystemLogHandler}); the start-up records the early capture kept are replayed to the log stream.
      */
     private synchronized void ensureLogCapture() {
         final Logger root = Logger.getLogger("");

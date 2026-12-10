@@ -11,7 +11,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -278,28 +277,41 @@ final class PlayerActionHandler implements CloudRequestHandler {
             fail(channel, request, action, ex);
             return;
         }
-        if (timers == null) {
-            pending.whenComplete((completed, error) -> completeTeleport(channel, request, action, completed, error));
-            return;
-        }
         AtomicBoolean answered = new AtomicBoolean();
-        ScheduledFuture<?> deadline;
-        try {
-            deadline = timers.schedule(() -> {
-                if (answered.compareAndSet(false, true)) {
-                    completeTeleport(channel, request, action, null, new TimeoutException(TELEPORT_TIMED_OUT));
-                }
-            }, TELEPORT_DEADLINE_MS, TimeUnit.MILLISECONDS);
-        } catch (RejectedExecutionException stopping) {
-            completeTeleport(channel, request, action, null, stopping);
-            return;
-        }
+        ScheduledFuture<?> deadline = teleportDeadline(channel, request, action, pending, answered);
         pending.whenComplete((completed, error) -> {
             if (answered.compareAndSet(false, true)) {
-                deadline.cancel(false);
+                if (deadline != null) {
+                    deadline.cancel(false);
+                }
                 completeTeleport(channel, request, action, completed, error);
             }
         });
+    }
+
+    private ScheduledFuture<?> teleportDeadline(CloudChannel channel, CloudRequest request, Action action,
+                                                 CompletableFuture<Boolean> pending, AtomicBoolean answered) {
+        if (timers == null) {
+            return null;
+        }
+        try {
+            return timers.schedule(() -> {
+                if (answered.compareAndSet(false, true)) {
+                    try {
+                        if (audit != null) {
+                            audit.unknown(action.action, action.player, TELEPORT_TIMED_OUT);
+                        }
+                        channel.replyError(request.id(), RESULT_TYPE, CODE_INTERNAL_ERROR, TELEPORT_TIMED_OUT, null);
+                    } catch (RuntimeException ex) {
+                        LOGGER.log(Level.WARNING, "UltiCloud: could not answer the teleport action.", ex);
+                    } finally {
+                        pending.whenComplete((completed, error) -> recordTeleportOutcome(action, completed, error));
+                    }
+                }
+            }, TELEPORT_DEADLINE_MS, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException stopping) {
+            return null;
+        }
     }
 
     /**
@@ -332,18 +344,27 @@ final class PlayerActionHandler implements CloudRequestHandler {
     private void completeTeleport(CloudChannel channel, CloudRequest request, Action action,
                                   Boolean completed, Throwable error) {
         try {
-            if (error instanceof TimeoutException) {
-                deny(channel, request, action, CODE_INTERNAL_ERROR, TELEPORT_TIMED_OUT);
-            } else if (error != null) {
-                fail(channel, request, action, error);
-            } else if (Boolean.TRUE.equals(completed)) {
-                succeed(channel, request, action);
+            String refusal = recordTeleportOutcome(action, completed, error);
+            if (refusal == null) {
+                channel.replyOk(request.id(), RESULT_TYPE, new JsonObject());
             } else {
-                deny(channel, request, action, CODE_INTERNAL_ERROR, TELEPORT_CANCELLED);
+                channel.replyError(request.id(), RESULT_TYPE, CODE_INTERNAL_ERROR, refusal, null);
             }
         } catch (RuntimeException ex) {
             LOGGER.log(Level.WARNING, "UltiCloud: could not answer the teleport action.", ex);
         }
+    }
+
+    private String recordTeleportOutcome(Action action, Boolean completed, Throwable error) {
+        String refusal = null;
+        if (error != null) {
+            logFailure(action, error);
+            refusal = INTERNAL_ERROR_MESSAGE;
+        } else if (!Boolean.TRUE.equals(completed)) {
+            refusal = TELEPORT_CANCELLED;
+        }
+        record(action, refusal);
+        return refusal;
     }
 
     private void succeed(CloudChannel channel, CloudRequest request, Action action) {
@@ -362,9 +383,13 @@ final class PlayerActionHandler implements CloudRequestHandler {
      * router (22-08).
      */
     private void fail(CloudChannel channel, CloudRequest request, Action action, Throwable error) {
+        logFailure(action, error);
+        deny(channel, request, action, CODE_INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE);
+    }
+
+    private static void logFailure(Action action, Throwable error) {
         LOGGER.log(Level.WARNING, "UltiCloud: the player action " + action.action
                 + " failed (exception=" + error.getClass().getName() + ").", error);
-        deny(channel, request, action, CODE_INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE);
     }
 
     private void record(Action action, String refusal) {
@@ -384,8 +409,8 @@ final class PlayerActionHandler implements CloudRequestHandler {
     }
 
     /**
-     * The audit port integration binds to the remote action log; one entry per executed or refused
-     * action, none for a payload that never ran.
+     * The audit port records the action's outcome, and also records when its reply deadline passed
+     * without an outcome. Malformed requests do not reach this port.
      */
     interface ActionAudit {
 
@@ -405,6 +430,8 @@ final class PlayerActionHandler implements CloudRequestHandler {
          * @param reason the same safe text the panel was given
          */
         void denied(String action, String player, String reason);
+
+        void unknown(String action, String player, String reason);
     }
 
     /**

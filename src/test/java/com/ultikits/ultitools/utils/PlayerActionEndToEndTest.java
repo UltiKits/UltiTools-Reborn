@@ -362,6 +362,11 @@ class PlayerActionEndToEndTest {
             denied.add(action + ":" + player + ":" + reason);
         }
 
+        @Override
+        public void unknown(String action, String player, String reason) {
+            throw new AssertionError("Unexpected pending teleport in a test without a reply deadline");
+        }
+
         void clear() {
             allowed.clear();
             denied.clear();

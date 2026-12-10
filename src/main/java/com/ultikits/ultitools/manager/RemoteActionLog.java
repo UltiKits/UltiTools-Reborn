@@ -193,11 +193,17 @@ public class RemoteActionLog {
     }
 
     /**
-     * Allowed or denied — the two verdicts a capability gate can reach.
+     * The decision or observed outcome of a remote action.
      */
     public enum Verdict {
         ALLOWED,
-        DENIED
+        DENIED,
+        /**
+         * The reply deadline passed while the action was still pending.
+         *
+         * @since 7.7.0
+         */
+        UNKNOWN
     }
 
     /**
@@ -257,6 +263,22 @@ public class RemoteActionLog {
                                     String reason) {
             return new Entry(System.currentTimeMillis(), capability.name(), action, target, actor,
                     Verdict.DENIED, reason);
+        }
+
+        /**
+         * Records an admitted action whose outcome was not known when its reply deadline passed.
+         *
+         * @param capability the capability that admitted the action
+         * @param action the message type and sub-operation
+         * @param target the target of the action
+         * @param actor the remote actor, or {@code "panel"} when absent
+         * @param reason why the outcome is unknown
+         * @return the entry
+         * @since 7.7.0
+         */
+        public static Entry unknown(Capability capability, String action, String target, String actor, String reason) {
+            return new Entry(System.currentTimeMillis(), capability.name(), action, target, actor,
+                    Verdict.UNKNOWN, reason);
         }
 
         public long getTimestamp() {

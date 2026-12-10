@@ -123,7 +123,7 @@ class AgentOutboundFeedsTest {
             }
         };
         final List<Runnable> agentTasks = new ArrayList<>();
-        // The root-logger handler may stay attached (it also feeds the error collector); its lines must go nowhere.
+        // The log handler may stay attached across reconnects; its lines must go nowhere.
         // The switch is off while established only so this unit test attaches no handler; it is on for every line.
         final AtomicBoolean logs = new AtomicBoolean(false);
         AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, logs::get, () -> false,

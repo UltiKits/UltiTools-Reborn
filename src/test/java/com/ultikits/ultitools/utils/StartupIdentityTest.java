@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.logging.Level;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,23 +22,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 class StartupIdentityTest {
     @TempDir Path directory;
     private Path current;
-    private Path messages;
     private UltiTools plugin;
 
     @BeforeEach
     void useTemporaryLocations() {
-        current = directory.resolve("current.json");
-        messages = directory.resolve("messages");
-        CredentialStore.setTargetPathForTesting(current);
-        CredentialStore.setOldLocationForTesting(directory.resolve("absent-old.json"));
+        current = directory.resolve("credentials.json");
         plugin = mock(UltiTools.class);
         when(plugin.isTestBoot()).thenReturn(true);
-    }
-
-    @AfterEach
-    void restoreLocations() {
-        CredentialStore.clearOldLocationForTesting();
-        CredentialStore.clearTargetPathForTesting();
     }
 
     @Test
@@ -48,10 +37,10 @@ class StartupIdentityTest {
             assertThat(Files.isRegularFile(current)).as("identity exists before the test-boot check").isTrue();
             return true;
         });
-        runStartup(plugin, "en", false, messages);
+        runStartup(plugin, "en", false, directory);
         assertStoredUuidFormat();
         byte[] first = Files.readAllBytes(current);
-        runStartup(plugin, "en", false, messages);
+        runStartup(plugin, "en", false, directory);
         assertThat(Arrays.equals(first, Files.readAllBytes(current))).as("second startup keeps the file bytes").isTrue();
     }
 
@@ -59,7 +48,7 @@ class StartupIdentityTest {
     void startupLeavesAnExistingIdentityAndOtherFieldsByteIdentical() throws Exception {
         Files.writeString(current, "{ \"uuid\": \"ababcdcdababcdcdababcdcdababcdcd\", \"other\": 3 }\n");
         byte[] before = Files.readAllBytes(current);
-        var output = runStartup(plugin, "en", false, messages);
+        var output = runStartup(plugin, "en", false, directory);
         assertThat(Arrays.equals(before, Files.readAllBytes(current))).as("existing identity is not rewritten").isTrue();
         assertThat(output.records().stream().anyMatch(r -> r.getLevel() == Level.WARNING)).isFalse();
     }
@@ -67,9 +56,9 @@ class StartupIdentityTest {
     @Test
     void startupAddsMissingUuidWithoutReplacingOtherFields() throws Exception {
         Files.writeString(current, "{\"other\": \"fixture\"}");
-        runStartup(plugin, "en", false, messages);
+        runStartup(plugin, "en", false, directory);
         assertStoredUuidFormat();
-        assertThat("fixture".equals(CredentialStore.read().data().get("other"))).isTrue();
+        assertThat("fixture".equals(readFixture().data().get("other"))).isTrue();
     }
 
     @ParameterizedTest
@@ -77,9 +66,9 @@ class StartupIdentityTest {
     void unreadableDocumentKeepsItsBytesAndWarnsOnce(String code) throws Exception {
         Files.writeString(current, "{\"uuid\":");
         byte[] before = Files.readAllBytes(current);
-        var output = runStartup(plugin, code, false, messages);
+        var output = runStartup(plugin, code, false, directory);
         assertThat(Arrays.equals(before, Files.readAllBytes(current))).as("unreadable document stays untouched").isTrue();
-        String reason = CredentialStore.read().failureMessage();
+        String reason = readFixture().failureMessage();
         String prefix = "en".equals(code) ? "Could not obtain the server UUID!" : "获取服务器UUID失败！";
         var warnings = output.records().stream().filter(r -> r.getLevel() == Level.WARNING).toList();
         assertThat(warnings.size()).as("one warning").isOne();
@@ -87,9 +76,18 @@ class StartupIdentityTest {
         assertThat(exactText).as("localized warning includes the IOException message").isTrue();
     }
 
-    private static void assertStoredUuidFormat() {
-        Object value = CredentialStore.read().data().get("uuid");
+    private void assertStoredUuidFormat() {
+        Object value = readFixture().data().get("uuid");
         boolean valid = value instanceof String uuid && uuid.matches("[0-9a-f]{32}");
         assertThat(valid).as("stored UUID has 32 lowercase hexadecimal digits").isTrue();
+    }
+
+    private CredentialStore.ReadResult readFixture() {
+        CloudTestAccess.useTemporaryCredentials(directory);
+        try {
+            return CredentialStore.read();
+        } finally {
+            CloudTestAccess.reset();
+        }
     }
 }

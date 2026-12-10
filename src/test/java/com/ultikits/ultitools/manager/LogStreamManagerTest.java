@@ -1,13 +1,18 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -29,14 +34,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 /**
- * LogStreamManager after the protocol v1 removal (6.4.0): only the singleton and
- * {@link LogStreamManager#shutdown()} remain. The v1 control messages, direct sends, listeners and
- * configuration parsing were removed with the v1 client; the protocol 2.1.0 log feed is tested with
- * {@code AgentOutboundFeeds}.
+ * Verifies the separate lifetimes of the live log stream and the error report capture.
  */
 @DisplayName("LogStreamManager")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
-@SuppressWarnings("PMD.AvoidAccessibilityAlteration") // resets the singleton between tests
 @ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class LogStreamManagerTest {
 
@@ -51,21 +52,15 @@ class LogStreamManagerTest {
         com.ultikits.ultitools.utils.TestHelper.mockUltiToolsInstance(ultiTools -> {
             lenient().when(ultiTools.getLogger()).thenReturn(logger);
         });
-        resetSingleton();
+        LogStreamManager.reset();
         logStreamManager = LogStreamManager.getInstance();
     }
 
     @AfterEach
     void tearDown() throws Exception {
         removeSystemLogHandlers();
-        resetSingleton();
+        LogStreamManager.reset();
         com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();
-    }
-
-    private static void resetSingleton() throws Exception {
-        Field instanceField = LogStreamManager.class.getDeclaredField("instance");
-        instanceField.setAccessible(true);
-        instanceField.set(null, null);
     }
 
     private static void removeSystemLogHandlers() {
@@ -84,7 +79,7 @@ class LogStreamManagerTest {
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
     void listenerRegistrationFailureUsesServerLanguage(String code) throws Exception {
-        resetSingleton();
+        LogStreamManager.reset();
         List<LogRecord> records = new ArrayList<>();
         Logger logger = Logger.getAnonymousLogger();
         logger.setUseParentHandlers(false);
@@ -106,6 +101,28 @@ class LogStreamManagerTest {
             assertThat(records.getFirst().getMessage()).isEqualTo("zh".equals(code)
                     ? "注册事件监听器失败: broken" : "Failed to register the event listener: broken");
         }
+    }
+
+    @Test
+    void julErrorReachesCollectorWithoutLiveLogStreaming() {
+        ErrorReportCollector collector = mock(ErrorReportCollector.class);
+        when(UltiTools.getInstance().getErrorReportCollector()).thenReturn(collector);
+        Throwable failure = new IllegalStateException("report without streaming");
+        Logger logger = Logger.getLogger("plugin.IndependentErrorCaptureTest");
+        assertThat(systemLogHandlersOnRoot()).isZero();
+
+        logger.log(Level.SEVERE, "test", failure);
+
+        verify(collector).reportError(eq(failure), eq("IndependentErrorCaptureTest"), any());
+        assertThat(systemLogHandlersOnRoot()).isZero();
+
+        logStreamManager.shutdown();
+        logger.log(Level.SEVERE, "after stream shutdown", failure);
+        verify(collector, times(2)).reportError(eq(failure), eq("IndependentErrorCaptureTest"), any());
+
+        LogStreamManager.reset();
+        logger.log(Level.SEVERE, "after framework teardown", failure);
+        verify(collector, times(2)).reportError(eq(failure), eq("IndependentErrorCaptureTest"), any());
     }
 
     @Test

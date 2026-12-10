@@ -160,7 +160,7 @@ public final class CloudPlayerLinks {
 
     /**
      * Removes the handler when {@code owner} is the module that set it; other owners are ignored.
-     * After removal, completions are answered as if no handler were registered.
+     * After removal, completions follow the same startup deferral and reply rules as when no handler is registered.
      *
      * @param owner the module that set the handler
      * @since 6.3.1
@@ -171,7 +171,7 @@ public final class CloudPlayerLinks {
 
     /**
      * Removes the handler if it belongs to this external plugin. Other owners are ignored.
-     * After removal, completions are answered as if no handler were registered.
+     * After removal, completions follow the same startup deferral and reply rules as when no handler is registered.
      *
      * @param owner the external plugin that set the handler
      * @since 7.2.0
@@ -594,9 +594,11 @@ public final class CloudPlayerLinks {
      * results before replying. A failed or unfinished receipt write during shutdown can leave the
      * handler callable again after restart.</p>
      *
-     * <p>With no retained receipt and no handler at delivery, the framework records and replies
-     * with a no-handler result ({@code auth_plugin_unavailable} when provisioning is requested,
-     * {@code not_requested} otherwise). Once the gateway receives it, the gateway stops
+     * <p>As of v7.7.0, with no retained receipt and no handler during startup, the framework defers
+     * the completion until the server has enabled all plugins. Module and external plugin handlers
+     * registered during enable can receive it. After startup, with no handler at delivery, the
+     * framework records and replies with a no-handler result ({@code auth_plugin_unavailable} when
+     * provisioning is requested, {@code not_requested} otherwise). Once the gateway receives it, the gateway stops
      * redelivering and a handler registered later does not receive that completion. An expiry
      * without a handler is dropped with a warning and no reply. When a completion handler's future
      * fails or does not complete in time, the framework sends no result and the gateway can retry

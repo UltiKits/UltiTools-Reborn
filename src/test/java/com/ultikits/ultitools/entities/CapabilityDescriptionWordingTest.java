@@ -11,15 +11,14 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Locale;
 
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
  * Proves #495 is fixed: the shipped {@code config.yml} and the {@link Capability#LOGS} description
- * compiled into the jar no longer claim the panel can control the live console log stream, and the
- * {@code ultipanel.logging.batch.*} comments no longer claim the key is read once at server
- * start (they now say the keys belong to the deprecated v1 sender only). Every assertion here fails on the pre-fix wording quoted verbatim in issue #495 and passes
- * on the corrected wording — this is the red-when-reverted proof for the wording change itself.
+ * compiled into the jar no longer claim the panel can control the live console log stream.
+ * The unused v1 batch keys are no longer shipped (#1005).
  */
 @DisplayName("#495：日志流描述不再声明控制能力，批量间隔注释不再声明只读一次")
 class CapabilityDescriptionWordingTest {
@@ -137,33 +136,13 @@ class CapabilityDescriptionWordingTest {
     }
 
     @Test
-    @DisplayName("classpath 上的 config.yml：batch.* 注释说明只属于已弃用的 v1 发送器，协议 2.1.0 会话忽略，且不再声明只读一次")
-    void configYmlBatchCommentsStateTheyOnlyServeTheDeprecatedV1Sender() throws IOException {
-        String content = readConfigYmlFromClasspath();
-        String lower = content.toLowerCase(Locale.ROOT);
-
-        assertThat(lower)
-                .as("the batch comments must say the protocol 2.1.0 session ignores the keys")
-                .contains("session this framework runs ignores all three keys")
-                .contains("ignored by the protocol 2.1.0 session");
-        assertThat(lower)
-                .as("the batch comments must name the deprecated v1 sender")
-                .contains("deprecated protocol v1 sender");
-        assertThat(lower)
-                .as("the stale \"read once\" claim must stay gone")
-                .doesNotContain("read once")
-                .doesNotContain("once, at server start");
-        assertThat(lower)
-                .as("the v1 comments must no longer claim a reconnect re-reads the value")
-                .doesNotContain("each time a panel connection opens");
-
-        assertThat(content)
-                .as("the Chinese comment must carry the same meaning")
-                .contains("协议 2.1.0 会话忽略此键")
-                .contains("已弃用的协议 v1 发送器");
-        assertThat(content)
-                .as("the stale Chinese \"read once at server start\" claim must stay gone")
-                .doesNotContain("只在服务器启动时读取一次");
+    void loggingDefaultsDoNotShipUnusedBatchKeys() throws Exception {
+        for (String content : List.of(readConfigYmlFromClasspath(), readConfigExampleYmlFromDisk())) {
+            var config = new YamlConfiguration();
+            config.loadFromString(content);
+            assertThat(config.isSet("ultipanel.logging.error-reporting.enabled")).isTrue();
+            assertThat(config.isSet("ultipanel.logging.batch")).isFalse();
+        }
     }
 
     @Test

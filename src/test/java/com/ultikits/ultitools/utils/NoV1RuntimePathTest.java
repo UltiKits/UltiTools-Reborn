@@ -176,6 +176,7 @@ class NoV1RuntimePathTest {
             if (session != null) {
                 session.close();
             }
+            LogStreamManager.reset();
             swapLogStreamInstance(previousLogStream);
             MockBukkitHelper.safeUnmock();
         }

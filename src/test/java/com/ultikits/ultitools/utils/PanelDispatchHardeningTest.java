@@ -10,7 +10,9 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
+import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.commands.CloudLoginCommand;
+import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
@@ -94,6 +96,29 @@ class PanelDispatchHardeningTest {
     @AfterEach
     void tearDown() {
         MockBukkitHelper.safeUnmock();
+    }
+
+    @Test
+    void remoteUlHelpSplitsTheRealHelpMessageIntoFiveOutputLines() {
+        var executor = new UltiToolsCommands();
+        server.getCommandMap().register("ultitools", new Command("ul") {
+            @Override
+            public boolean execute(CommandSender sender, String label, String[] args) {
+                return CommandTestSupport.dispatch(executor, sender, this, label, args);
+            }
+        });
+        accept("ul help");
+        mainThread.remove().run();
+
+        assertThat(channel.frames()).hasSize(2);
+        JsonObject result = channel.frames().get(1);
+        assertThat(result.get("type").getAsString()).isEqualTo("command.result");
+        assertThat(result.getAsJsonObject("payload").getAsJsonObject("data").getAsJsonArray("output").asList())
+                .extracting(line -> line.getAsString())
+                .containsExactly("=== UltiTools 命令列表 ===",
+                        "/ul reload 重载全部模块和已连接的外部插件",
+                        "/ul reload <名称> 重载指定模块或已连接的外部插件",
+                        "/ul list 查看已加载的模块列表", "================");
     }
 
     @ParameterizedTest

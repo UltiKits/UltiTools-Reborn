@@ -2,6 +2,7 @@ package com.ultikits.ultitools.utils;
 
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.ContractSchemas;
 import com.ultikits.ultitools.contract.RecordingChannel;
@@ -15,6 +16,7 @@ import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkCompletion;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkCreation;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkExpiry;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks.LinkProof;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,6 +70,7 @@ class PlayerLinkRedeliveryTest {
 
     /** Rebuilds the channel and the router over the same recorded connection and ledger. */
     private void restart() {
+        // Direct execution makes reply ordering observable; it does not exercise timer rejection on the worker.
         channel = new PlayerLinkChannel(() -> recording, ledger, () -> false, () -> 0L, timers.service(), Runnable::run);
         links = new CloudPlayerLinks(channel);
         router = new AgentMessageRouter(capability -> true, capability -> "not available");
@@ -457,6 +460,64 @@ class PlayerLinkRedeliveryTest {
             assertThat(reply.get("replyTo").getAsString()).isEqualTo(completionId);
             assertThat(reply.getAsJsonObject("payload").get("code").getAsString()).isEqualTo("account_exists");
         });
+    }
+
+    @Test
+    void startupRedeliveryWaitsForExternalPluginToRegisterAfterConnecting() {
+        JavaPlugin external = Mockito.mock(JavaPlugin.class);
+        AtomicReference<LinkCompletion> received = new AtomicReference<>();
+        channel.beginServerStartup();
+        try (var api = Mockito.mockStatic(UltiToolsAPI.class)) {
+            api.when(() -> UltiToolsAPI.isConnected(external)).thenReturn(true);
+
+            JsonObject completion = completedFrame(COMPLETED, PlayerLinkEndToEndTest.CREATE_ID);
+            dispatch(completion);
+            dispatch(completion);
+            assertThat(results()).isEmpty();
+            assertThat(ledger.receiptFor(COMPLETED)).isNull();
+
+            links.setHandler(external, new FixedHandler(received, GameAccountResult.CREATED));
+            channel.completeServerStartup();
+            assertThat(received.get()).isNotNull().extracting(LinkCompletion::completionId).isEqualTo(COMPLETED);
+            assertThat(results()).singleElement().satisfies(reply -> {
+                assertThat(reply.get("replyTo").getAsString()).isEqualTo(COMPLETED);
+                assertThat(reply.getAsJsonObject("payload").getAsJsonObject("data").get("gameAccount")
+                        .getAsString()).isEqualTo("created");
+            });
+        }
+    }
+
+    @Test
+    void startupDoesNotChangeTheNoHandlerReplyAfterEnable() {
+        channel.beginServerStartup();
+        var completion = completedFrame(COMPLETED, PlayerLinkEndToEndTest.CREATE_ID);
+        dispatch(completion);
+        assertThat(results()).isEmpty();
+
+        channel.completeServerStartup();
+        dispatch(completedFrame(HELD, PlayerLinkEndToEndTest.CREATE_ID));
+
+        assertThat(results()).hasSize(2).allSatisfy(reply ->
+                assertThat(reply.getAsJsonObject("payload").get("code").getAsString())
+                        .isEqualTo("auth_plugin_unavailable"));
+    }
+
+    @Test
+    void aCompletionDeferredAtStartupCanBeRedeliveredAfterAClose() {
+        channel.beginServerStartup();
+        var completion = completedFrame(COMPLETED, PlayerLinkEndToEndTest.CREATE_ID);
+        dispatch(completion);
+        channel.onChannelClosed();
+        channel.completeServerStartup();
+        assertThat(results()).isEmpty();
+        assertThat(ledger.receiptFor(COMPLETED)).isNull();
+
+        AtomicReference<LinkCompletion> received = new AtomicReference<>();
+        links.setHandler(plugin, new FixedHandler(received, GameAccountResult.CREATED));
+        dispatch(completion);
+
+        assertThat(received.get()).isNotNull().extracting(LinkCompletion::completionId).isEqualTo(COMPLETED);
+        assertThat(results()).hasSize(1);
     }
 
     @Test

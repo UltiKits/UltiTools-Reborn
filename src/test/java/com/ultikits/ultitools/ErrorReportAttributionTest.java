@@ -99,8 +99,10 @@ public class ErrorReportAttributionTest {
             when(player.getUniqueId()).thenReturn(UUID.randomUUID());
             var transmitter = mock(UltiPanelLogTransmitter.class);
             var mirror = new SystemLogHandler(transmitter);
+            var reporter = SystemLogHandler.errorReportHandler(() -> collector, List.of());
             var logger = Logger.getLogger(CooldownValidator.class.getName());
             logger.addHandler(mirror);
+            logger.addHandler(reporter);
             try {
                 assertThat(CommandTestSupport.dispatch(executor, player, command, "probe",
                         new String[] {"unresolved"})).isTrue();
@@ -111,6 +113,7 @@ public class ErrorReportAttributionTest {
                 assertThat(reports.getFirst().get("occurrences").getAsInt()).isOne();
                 verify(transmitter).sendLog(eq("error"), any(), any(), any());
             } finally {
+                logger.removeHandler(reporter);
                 logger.removeHandler(mirror);
             }
         }

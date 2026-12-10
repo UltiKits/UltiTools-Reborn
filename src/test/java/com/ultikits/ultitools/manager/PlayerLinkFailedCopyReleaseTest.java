@@ -9,7 +9,6 @@ import static org.mockito.Mockito.when;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Logger;
 
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Answers;
 import org.mockito.MockedStatic;
@@ -27,6 +27,7 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.utils.CloudFeatures;
+import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 
@@ -38,6 +39,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  */
 @DisplayName("A failed newer copy releases the player-link handler it set")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
+@ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PlayerLinkFailedCopyReleaseTest {
 
     private static final int CURRENT_API_VERSION = 625;
@@ -57,29 +59,31 @@ class PlayerLinkFailedCopyReleaseTest {
         MockBukkit.createMockPlugin();
         eventBus = new EventBus();
         responders = new PanelResponderRegistry();
-        UltiTools ultiTools = mock(UltiTools.class);
         DependenceManagers dependenceManagers = mock(DependenceManagers.class);
         lenient().when(dependenceManagers.getContext()).thenReturn(new SimpleContainer());
-        lenient().when(ultiTools.getDependenceManagers()).thenReturn(dependenceManagers);
-        lenient().when(ultiTools.getLogger()).thenReturn(mock(Logger.class));
-        lenient().when(ultiTools.getDataStore()).thenReturn(mock(DataStore.class, Answers.CALLS_REAL_METHODS));
-        lenient().when(ultiTools.getConfigManager()).thenReturn(mock(ConfigManager.class));
-        lenient().when(ultiTools.getEventBus()).thenReturn(eventBus);
-        lenient().when(ultiTools.getPanelResponderRegistry()).thenReturn(responders);
-        lenient().when(ultiTools.getDescription()).thenReturn(
-                new PluginDescriptionFile("UltiTools", "6.3.1", "com.ultikits.ultitools.UltiTools"));
+        pluginManager = new PluginManager();
+        UltiTools ultiTools = TestHelper.mockUltiToolsInstance(plugin -> {
+            lenient().when(plugin.getDependenceManagers()).thenReturn(dependenceManagers);
+            lenient().when(plugin.getDataStore()).thenReturn(mock(DataStore.class, Answers.CALLS_REAL_METHODS));
+            lenient().when(plugin.getConfigManager()).thenReturn(mock(ConfigManager.class));
+            lenient().when(plugin.getEventBus()).thenReturn(eventBus);
+            lenient().when(plugin.getPanelResponderRegistry()).thenReturn(responders);
+            lenient().when(plugin.getDescription()).thenReturn(
+                    new PluginDescriptionFile("UltiTools", "6.3.1", "com.ultikits.ultitools.UltiTools"));
+            lenient().when(plugin.getCloudPlayerLinks()).thenAnswer(invocation -> features.playerLinks());
+            lenient().when(plugin.getPluginManager()).thenReturn(pluginManager);
+        });
         features = CloudFeatures.start(ultiTools);
-        lenient().when(ultiTools.getCloudPlayerLinks()).thenAnswer(invocation -> features.playerLinks());
         ultiToolsStatic = mockStatic(UltiTools.class);
         ultiToolsStatic.when(UltiTools::getInstance).thenReturn(ultiTools);
         ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(CURRENT_API_VERSION);
-        pluginManager = new PluginManager();
-        lenient().when(ultiTools.getPluginManager()).thenReturn(pluginManager);
     }
 
     @AfterEach
     void tearDown() {
-        features.shutdown();
+        if (features != null) {
+            features.shutdown();
+        }
         eventBus.shutdown();
         responders.shutdown();
         if (ultiToolsStatic != null) {

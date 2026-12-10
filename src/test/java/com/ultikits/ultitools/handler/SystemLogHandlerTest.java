@@ -317,15 +317,8 @@ class SystemLogHandlerTest {
 
         com.ultikits.ultitools.manager.ErrorReportCollector mockErc =
                 mock(com.ultikits.ultitools.manager.ErrorReportCollector.class);
-        com.ultikits.ultitools.UltiTools mockInstance = mock(com.ultikits.ultitools.UltiTools.class);
-        org.mockito.Mockito.when(mockInstance.getErrorReportCollector()).thenReturn(mockErc);
-
-        try (org.mockito.MockedStatic<com.ultikits.ultitools.UltiTools> staticMock =
-                org.mockito.Mockito.mockStatic(com.ultikits.ultitools.UltiTools.class)) {
-            staticMock.when(com.ultikits.ultitools.UltiTools::getInstance).thenReturn(mockInstance);
-
-            handler.publish(record);
-        }
+        handler.publish(record);
+        SystemLogHandler.errorReportHandler(() -> mockErc, List.of()).publish(record);
 
         // Panel delivery IS suppressed (levels filter excludes "error")...
         verifyNoInteractions(mockTransmitter);
@@ -345,14 +338,15 @@ class SystemLogHandlerTest {
 
         com.ultikits.ultitools.manager.ErrorReportCollector mockErc =
                 mock(com.ultikits.ultitools.manager.ErrorReportCollector.class);
-        com.ultikits.ultitools.UltiTools mockInstance = mock(com.ultikits.ultitools.UltiTools.class);
-        org.mockito.Mockito.when(mockInstance.getErrorReportCollector()).thenReturn(mockErc);
-
-        try (org.mockito.MockedStatic<com.ultikits.ultitools.UltiTools> staticMock =
-                org.mockito.Mockito.mockStatic(com.ultikits.ultitools.UltiTools.class)) {
-            staticMock.when(com.ultikits.ultitools.UltiTools::getInstance).thenReturn(mockInstance);
-
-            handler.publish(record);
+        var root = Logger.getLogger("");
+        var reporter = SystemLogHandler.errorReportHandler(() -> mockErc, List.of());
+        root.addHandler(handler);
+        root.addHandler(reporter);
+        try {
+            ConsoleMirror.deliver(record);
+        } finally {
+            root.removeHandler(reporter);
+            root.removeHandler(handler);
         }
 
         verify(mockTransmitter).sendLog(eq("error"), eq("Severe with throwable, error enabled"),
