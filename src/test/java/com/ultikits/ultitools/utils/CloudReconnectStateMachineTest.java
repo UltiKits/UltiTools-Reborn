@@ -63,9 +63,11 @@ class CloudReconnectStateMachineTest {
     private final AgentRuntime runtime = new AgentRuntime();
     private Logger mockLogger;
     private ServerMonitorManager mockMonitor;
+    private Handler[] rootHandlersBeforeTest;
 
     @BeforeEach
     void setUp() {
+        rootHandlersBeforeTest = Logger.getLogger("").getHandlers();
         mockLogger = mock(Logger.class);
         mockMonitor = mock(ServerMonitorManager.class);
         // Consumer 重载：先打桩、后发布。见 TestHelper javadoc 与 issue #250。
@@ -96,6 +98,7 @@ class CloudReconnectStateMachineTest {
     @AfterEach
     void tearDown() throws Exception {
         CloudSession.resetForTesting();
+        LogStreamManager.reset();
         removeLeakedSystemLogHandlers();
         CredentialStore.clearTargetPathForTesting();
         CredentialStore.clearOldLocationForTesting();
@@ -103,6 +106,10 @@ class CloudReconnectStateMachineTest {
         Field instanceField = UltiTools.class.getDeclaredField("ultiTools");
         instanceField.setAccessible(true);
         instanceField.set(null, null);
+
+        assertThat(Logger.getLogger("").getHandlers())
+                .as("root JUL handlers after reconnect fixture teardown")
+                .containsExactly(rootHandlersBeforeTest);
     }
 
     private static void removeLeakedSystemLogHandlers() {
