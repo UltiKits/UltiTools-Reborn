@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.lang.classfile.Annotation;
 import java.lang.classfile.AnnotationElement;
 import java.lang.classfile.AnnotationValue;
@@ -38,6 +40,34 @@ class PackagedJarAccountResultIT {
     private static final String FIELD_CONTROL = "org/example/ultitools/demo/GreetingService.heartbeatCount";
     private static final String ENUM_CONTROL =
             "com/ultikits/ultitools/annotations/command/CmdTarget$CmdTargetType.PLAYER";
+
+    @Test
+    void scansClassRetentionAnnotationsOnMethodsParametersAndFields() throws IOException {
+        Set<String> references = new TreeSet<>();
+        try (var bytes = AnnotationFixture.class.getResourceAsStream("PackagedJarAccountResultIT$AnnotationFixture.class")) {
+            collect(ClassFile.of().parse(bytes.readAllBytes()), references);
+        }
+        String owner = Site.class.getName().replace('.', '/');
+        assertTrue(references.containsAll(Set.of(owner + ".METHOD", owner + ".PARAMETER", owner + ".FIELD")),
+                () -> "missing CLASS-retention annotation references: " + references);
+    }
+
+    enum Site { METHOD, PARAMETER, FIELD }
+
+    @Retention(RetentionPolicy.CLASS)
+    @interface UsesSite {
+        Site value();
+    }
+
+    static class AnnotationFixture {
+        @UsesSite(Site.FIELD)
+        String field;
+
+        @UsesSite(Site.METHOD)
+        void accept(@UsesSite(Site.PARAMETER) String value) {
+            field = value;
+        }
+    }
 
     @Test
     void packagedJarReferencesNoCreatedAccountResult() throws IOException {
@@ -103,11 +133,19 @@ class PackagedJarAccountResultIT {
         model.methods().forEach(method -> {
             method.findAttribute(Attributes.runtimeVisibleAnnotations())
                     .ifPresent(attribute -> annotations.addAll(attribute.annotations()));
+            method.findAttribute(Attributes.runtimeInvisibleAnnotations())
+                    .ifPresent(attribute -> annotations.addAll(attribute.annotations()));
             method.findAttribute(Attributes.runtimeVisibleParameterAnnotations())
                     .ifPresent(attribute -> attribute.parameterAnnotations().forEach(annotations::addAll));
+            method.findAttribute(Attributes.runtimeInvisibleParameterAnnotations())
+                    .ifPresent(attribute -> attribute.parameterAnnotations().forEach(annotations::addAll));
         });
-        model.fields().forEach(field -> field.findAttribute(Attributes.runtimeVisibleAnnotations())
-                .ifPresent(attribute -> annotations.addAll(attribute.annotations())));
+        model.fields().forEach(field -> {
+            field.findAttribute(Attributes.runtimeVisibleAnnotations())
+                    .ifPresent(attribute -> annotations.addAll(attribute.annotations()));
+            field.findAttribute(Attributes.runtimeInvisibleAnnotations())
+                    .ifPresent(attribute -> annotations.addAll(attribute.annotations()));
+        });
         for (Annotation annotation : annotations) {
             collect(annotation, references);
         }

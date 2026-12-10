@@ -22,15 +22,21 @@ public final class BootChecklistFixtures implements BeforeAllCallback {
 
     @Override
     public void beforeAll(ExtensionContext context) throws Exception {
-        Path dir = Files.createDirectories(Path.of(DIRECTORY));
         Path demo = Path.of(DemoModule.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path probe = stage(demo);
+        context.publishReportEntry("probe", probe.getFileName() + " bytes=" + Files.size(probe) + " sha256="
+                + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(probe))));
+    }
+
+    static Path stage(Path demo) throws IOException {
+        Path project = Path.of(System.getProperty("basedir", System.getProperty("user.dir")));
+        Path dir = Files.createDirectories(project.resolve(DIRECTORY));
         Files.copy(demo, dir.resolve(COPY), StandardCopyOption.REPLACE_EXISTING);
-        Path probe = Path.of(PROBE);
+        Path probe = dir.resolve(REQUIRED + ".jar");
         writeProbe(probe);
         writeModule(dir.resolve("first.jar"), org.example.fixtures.first.AliasFirst.class, "SharedName", "1.0.0", "");
         writeModule(dir.resolve("second.jar"), org.example.fixtures.second.AliasSecond.class, "SharedName", "2.0.0", "");
-        context.publishReportEntry("probe", probe.getFileName() + " bytes=" + Files.size(probe) + " sha256="
-                + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(probe))));
+        return probe;
     }
 
     static void writeProbe(Path path) throws IOException {

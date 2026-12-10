@@ -342,7 +342,9 @@ Additional 6.x migration differences:
   `@CmdMapping` permission, the reply names the missing permission. The branch does not execute,
   and the input does not fall through to a competing catch-all argument. Root access, sender-type
   and OP restrictions, and completion filtering are unchanged.
-- Every literal position is case-insensitive, including literals following typed arguments.
+- Every literal position after the root is case-insensitive, including literals following typed arguments.
+  Paper resolves the registered root label before the framework's literal matching runs; use the
+  registered spelling (`/ul`), not `/UL`, for portable scripts and instructions.
   An argument or fallback callback gives a same-position literal priority regardless of case,
   then re-dispatches at most once through the same live binding and validator chain. Argument
   spelling is not lower-cased. With `<player>` beside `accept`, `Accept` invokes `accept`;
@@ -707,6 +709,13 @@ Real-server UAT must verify historical named, enchanted, marked and container it
   cannot read item data written by a newer version. If a caller then saves its current or empty inventory
   normally, it can overwrite the unreadable original. Restore a matching backup when rolling back, and
   do not automatically save over item data that failed to load.
+- The private 6.x reader depends on Paper's deprecated `BukkitObjectInputStream`. It will be removed
+  in the first major UltiTools release after Paper removes that class. On 7.x, back up the store and
+  use each module's supported load-and-save workflow to read and re-save all old item records, including
+  offline records; just booting does not migrate untouched values. Module and external plugin developers
+  can read trusted old arrays with `deserializeItems` and write them back with `serializeItems` after
+  checking the read succeeded and the newly encoded value is readable. Preserve the backup and any record
+  that could not be read or written successfully.
 - `ItemStackUtils` is only for trusted data previously saved by your own server. Do not pass player uploads,
   chat input or externally supplied Java object streams into it. Its readers are not an input-sanitization
   or deserialization security boundary; corrupt or hostile input can exhaust memory, and the legacy reader
@@ -856,6 +865,8 @@ publish a catalogue cannot replace an external catalogue either.
 - For modules and external plugins, a bean instantiation extension can still supply an unproxied
   instance with AOP annotations. A warning names the bean once; advice does not run. Return
   `null` from `existingInstance` to let the container construct the proxy.
+- When creation from a bean definition loses a race with container shutdown, the refusal is now
+  logged at `INFO` rather than `SEVERE` (#1349).
 
 ### Framework diagnostics
 
@@ -954,8 +965,11 @@ publish a catalogue cannot replace an external catalogue either.
 - Both accessors return `com.ultikits.ultitools.context.BeanRegistry`, which is covered by the
   public API compatibility policy. It exposes registration and single-bean and collection
   lookup, not container internals such as prototype configuration. Resolution behavior is unchanged.
-- `UltiToolsPlugin#getContext()` and `ExternalPluginAdapter#getContext()` are deprecated as of
-  7.6.0 and retain their signatures and return the same `SimpleContainer` as before.
+- `UltiToolsPlugin#getContext()` and `ExternalPluginAdapter#getContext()` are deprecated for
+  removal as of 7.6.0 and retain their signatures and return the same `SimpleContainer` for now.
+  `BeanRegistry` has no public equivalent for container introspection such as `containsBean` or
+  `getBeanNamesForType`; move supported registration and lookup to the registry and avoid relying
+  on those container internals.
 
 ### Selection API (experimental)
 
@@ -992,11 +1006,14 @@ Module and connected external plugin handlers should deduplicate side effects by
 
 - If an `onChange` listener drains the container before a deferred `end()` runs, the pending
   `end()` completes with `EndOutcome.DRAINED` without attempting to return the drained items.
-- Gesture rollback relies on `InventoryView` object identity: a server fork that returns a new
-  view object on each `getOpenInventory()` call rolls back every container gesture.
+- Every bound-slot transfer checks `InventoryView` object identity, not just gestures whose rollback
+  can restore a snapshot. A server fork that returns a new view object on each `getOpenInventory()`
+  call refuses all bound-slot transfers.
 - Known limitation: writes to the viewer's cursor, player inventory slots, and offhand are not
-  atomic. Paper's setters do not throw during normal play. If one throws, the framework cannot
-  guarantee item conservation; items may be lost or duplicated.
+  atomic. These are server setters called by the framework, not hooks that module authors or
+  external plugin developers implement. Paper's setters do not throw during normal play. Only a
+  server implementation whose setter throws is affected: the framework cannot guarantee item
+  conservation in that case, and items may be lost or duplicated.
 
 ### Framework diagnostics
 
@@ -1210,7 +1227,7 @@ and expiries are dropped with a warning and no reply.
 
 - Each container calls `@PreDestroy` in reverse singleton creation order, once per managed instance even when it has aliases.
 - Framework shutdown logs a failed teardown step and continues with the remaining steps in their existing order.
-- As of v7.5.0, if a `VirtualMachineError` (including `InternalError`, `OutOfMemoryError`, `StackOverflowError`, and `UnknownError`) escapes a framework teardown step, UltiTools rethrows the first such error to Paper after attempting the remaining steps in order. Paper logs it at `SEVERE` and continues its own cleanup. Other teardown failures still only log. During this shutdown, failures inside a module's `onUnregister()` or an external plugin's framework-managed `@PreDestroy` callback are still caught and logged by the framework, not forwarded to Paper.
+- As of v7.5.0, if a `VirtualMachineError` (including `InternalError`, `OutOfMemoryError`, `StackOverflowError`, and `UnknownError`) escapes a framework teardown step, UltiTools rethrows the first such error to Paper after attempting the remaining steps in order. Paper logs it at `SEVERE` and continues its own cleanup. Other teardown failures still only log. During this shutdown, failures inside a module's `onUnregister()` or a module or external plugin's framework-managed `@PreDestroy` callback are still caught and logged by the framework, not forwarded to Paper.
 - Command scheduler submission failures, including an `Error`, release the sender's usage lock before propagating.
 - Instant and delayed teleports record the player's previous position and give success feedback only when Paper reports success. A refused teleport shows a generic failure title and leaves the last successful teleport record unchanged. `TeleportService` signatures are unchanged.
 
@@ -1744,6 +1761,8 @@ For chest grids and bound-container screens, only a player's own close maps to `
 `DEATH`, `TELEPORT`, `OPEN_NEW`, `PLUGIN`, `UNLOADED` and `UNKNOWN` map to `INTERRUPTED` unless the
 framework has already selected its own outcome. `DISCONNECT` maps to `DISCONNECTED`. `CANT_USE` waits
 for a quit in the same tick (`DISCONNECTED`), otherwise the next cleanup tick selects `INTERRUPTED`.
+If a close listener shows a new framework UI intent before that deferred outcome is selected, the
+new intent replaces the previous session and the result is `REPLACED` instead.
 This does not add a tick to storage cleanup: changed COMMIT containers still save through the original
 close continuation; unchanged containers do not write. A refused first chest open or title reopen also
 ends immediately with `INTERRUPTED`, even when Paper returns a non-null player-inventory view.
@@ -4383,6 +4402,11 @@ take.
   label or aliases, or a command resolved from that entry whose name, label or aliases contains the invoked label.
   Both sides are case-insensitive and namespace-free. A label the server does not know keeps its admission
   decision; it is not refused merely for being unknown. See the wrapper limitations below.
+  **Known limitation:** This intentionally favors refusal when names collide across plugins. A command can
+  retain a registered alias after another plugin takes over its bare label; blocking the name can refuse
+  both commands. An invocation such as `x:foo` is also checked against the owner of bare `foo`, which may
+  be a different plugin. The reverse check compares label text, not command identity, so even `<ns>:pl`
+  can be refused when `plugins` is listed and its registered metadata includes `pl`.
 - **Dispatch failures still get a result after their acknowledgement.** Repository unit fixtures expose
   the escaping-`Error` branches: `PanelDispatchHardeningTest#commandLinkageFailureIsAnsweredWithoutKillingDispatch`
   proves a linkage failure is answered without rethrow, and
@@ -4428,7 +4452,8 @@ The remote command blocklist is a guard on what the panel command line resolves 
 outer request and resolved command's registered spellings, plus synchronous nested calls entering
 `BaseCommandExecutor`. It does not cover vanilla or Bukkit commands reached through `execute ... run` / `return run`,
 `commands.yml` aliases, datapack functions, third-party re-dispatchers, or later-tick paths such as command blocks and
-scheduled commands. Later work does not inherit the synchronous panel-origin scope. Operators who need those paths
+scheduled commands. This includes Bukkit's default `commands.yml` alias `icanhasbukkit`, which runs
+`version`. Later work does not inherit the synchronous panel-origin scope. Operators who need those paths
 unavailable must restrict panel command access with **`ultipanel.capabilities.commands: false`** in
 `plugins/UltiTools/config.yml` (the shipped default); do not grant it to untrusted operators. Blocking wrapper names
 such as `execute`, `return` and `function` narrows direct entry points (all three are in the shipped default),

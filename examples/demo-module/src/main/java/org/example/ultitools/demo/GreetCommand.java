@@ -14,7 +14,7 @@ import com.ultikits.ultitools.text.Messages;
 
 @CmdExecutor(alias = "ultidemo", description = "Send and record a greeting")
 @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
-public final class GreetCommand extends BaseCommandExecutor {
+public class GreetCommand extends BaseCommandExecutor {
     @Autowired
     private GreetingActions greetings;
 
@@ -33,6 +33,8 @@ public final class GreetCommand extends BaseCommandExecutor {
 
     @CmdMapping(format = "greet <recipient>")
     public void greet(@CmdSender Player player, @CmdParam("recipient") String recipient) {
+        // This demo keeps one local SQLite write synchronous to keep the example focused on persistence.
+        // For production database I/O, use @RunAsync and schedule player work back on the entity thread.
         greetings.recordGreeting(recipient);
         greetings.greet(player, recipient);
     }
