@@ -248,7 +248,11 @@ class CatalogueClientPagingTest {
         Method method = versioned ? PluginInstallCommands.class.getMethod(methodName,
                 CommandSender.class, String.class, String.class)
                 : PluginInstallCommands.class.getMethod(methodName, CommandSender.class, String.class);
-        String argument = "update-all".equals(action) ? "all" : action.startsWith("update") ? "Demo" : MODULE;
+        String argument = switch (action) {
+            case "update-all" -> "all";
+            case "update", "uninstall" -> "Demo";
+            default -> MODULE;
+        };
         Object[] params = versioned ? new Object[]{sender, argument, "1.0.11"} : new Object[]{sender, argument};
         Method dispatch = BaseCommandExecutor.class.getDeclaredMethod("executeCommand", CommandContext.class,
                 Method.class, Object[].class, ValidatorChain.ChainValidationResult.class);

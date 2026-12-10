@@ -52,6 +52,7 @@ class DialogEscapePolicyTest {
 
     @BeforeEach
     void setUp() {
+        when(viewer.isOnline()).thenReturn(true);
         when(viewer.getUniqueId()).thenReturn(UUID.randomUUID());
         InventoryView current = mock(InventoryView.class);
         when(current.getType()).thenReturn(InventoryType.CHEST);

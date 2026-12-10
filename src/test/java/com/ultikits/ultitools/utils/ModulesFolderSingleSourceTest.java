@@ -112,8 +112,8 @@ class ModulesFolderSingleSourceTest {
         assertThat(body(install, "PendingResult installVersion"))
                 .contains("transactions(framework).stageChange(", "download, download");
         assertThat(body(install, "void download")).contains("downloadAndAdmit(url, metadata, file, folder,");
-        assertThat(body(install, "PendingResult requestUninstallLocked")).contains("modulesFolder(");
-        assertThat(body(install, "File modulesFolder")).contains("ModuleFileTransactions.modulesFolder(");
+        assertThat(body(install, "PendingResult requestUninstallLocked"))
+                .contains("ModuleFileTransactions.modulesFolder(frame.getDataFolder())");
         String transactions = read("utils/ModuleFileTransactions.java");
         assertThat(body(transactions, "public ModuleFileTransactions")).contains("modulesFolder(dataFolder)");
         assertThat(body(transactions, "StageResult stageChange"))
