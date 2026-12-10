@@ -143,7 +143,7 @@ final class ObjectFieldObserver {
             Object value;
             try {
                 value = field.get(proxy);
-            } catch (IllegalAccessException _) {
+            } catch (IllegalAccessException ignored) {
                 continue;
             }
             if (value != null && proxies.contains(value)) {

@@ -53,7 +53,7 @@ final class ObjectValuePolicy {
         Constructor<?> constructor;
         try {
             constructor = type.getDeclaredConstructor();
-        } catch (NoSuchMethodException | SecurityException _) {
+        } catch (NoSuchMethodException | SecurityException ignored) {
             return Decision.REJECT;
         }
         if (Modifier.isPrivate(constructor.getModifiers())) {
