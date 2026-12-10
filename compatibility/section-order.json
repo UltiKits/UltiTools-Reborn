@@ -4,7 +4,8 @@
     "Selection API (experimental)",
     "Player-link completion delivery",
     "Chest UI: storage container gestures",
-    "Framework diagnostics"
+    "Framework diagnostics",
+    "Bean creation and lifecycle ownership"
   ],
   "7.5": [
     "Bean instantiation extensions",

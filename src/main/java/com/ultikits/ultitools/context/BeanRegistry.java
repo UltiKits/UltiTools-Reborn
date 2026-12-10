@@ -10,6 +10,12 @@ import com.ultikits.ultitools.exceptions.ContainerException;
  * Public bean registration and lookup for a module or a connected external plugin.
  * Registration is local to that host's container. This interface does not expose
  * container lifecycle operations or prototype scope configuration.
+ * <p>
+ * First-time singleton creation is serialized within each container. Constructors and
+ * initialization callbacks run on the creating thread. If a callback waits for another
+ * thread that needs to create an unpublished singleton in the same container, both threads
+ * can block each other, even if they need different beans. Looking up an already published
+ * bean does not wait for the creation lock.
  *
  * @since 7.6.0
  */
@@ -21,6 +27,7 @@ public interface BeanRegistry {
      * @param <T> the bound type
      * @param type the exact type to bind
      * @param instance the existing instance
+     * @throws ContainerException if the container is closing
      * @since 7.6.0
      */
     <T> void registerType(Class<T> type, T instance);
@@ -29,11 +36,14 @@ public interface BeanRegistry {
      * Registers an existing instance by name. The container injects fields and runs
      * initialization hooks when it first manages the instance. Registering the same
      * managed instance under another name does not initialize it again.
+     * Initialization runs on the registering thread outside the container's bookkeeping lock.
+     * The new binding is available only after initialization succeeds.
      *
      * @param name the bean name
      * @param instance the existing instance
      * @throws ContainerException if an already constructed instance needs a proxy or a required
-     *                            dependency cannot be resolved during registration
+     *                            dependency cannot be resolved during registration, or the
+     *                            container closes before registration can complete
      * @since 7.6.0
      */
     void registerSingleton(String name, Object instance);
@@ -45,6 +55,7 @@ public interface BeanRegistry {
      * @param <T> the bean type
      * @param type the class to construct
      * @param constructorArgs the optional constructor arguments
+     * @throws ContainerException if the container is closing
      * @since 7.6.0
      */
     <T> void registerBean(Class<T> type, Object... constructorArgs);

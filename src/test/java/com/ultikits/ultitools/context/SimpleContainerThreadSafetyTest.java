@@ -130,12 +130,12 @@ class SimpleContainerThreadSafetyTest {
             assertTrue(assemblyStarted.await(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
             Thread contender = Thread.ofPlatform().daemon().start(second);
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(FUTURE_TIMEOUT_SECONDS);
-            while (!second.isDone() && contender.getState() != Thread.State.BLOCKED
+            while (!second.isDone() && contender.getState() != Thread.State.WAITING
                     && System.nanoTime() < deadline) {
                 contender.join(Duration.ofMillis(1));
             }
-            assertTrue(second.isDone() || contender.getState() == Thread.State.BLOCKED,
-                    "The second registration must reach the container while the first is assembling");
+            assertTrue(!second.isDone() && contender.getState() == Thread.State.WAITING,
+                    "The second registration must wait for assembly of this instance");
         } finally {
             releaseAssembly.countDown();
         }
