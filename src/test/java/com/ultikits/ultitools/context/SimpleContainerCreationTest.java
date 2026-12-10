@@ -1,8 +1,12 @@
 package com.ultikits.ultitools.context;
 
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.annotations.ExceptionCatch;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.annotations.PreDestroy;
+import com.ultikits.ultitools.aop.AopAdvisor;
+import com.ultikits.ultitools.aop.AopProxyResolver;
+import com.ultikits.ultitools.aop.MethodInvocation;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import java.lang.reflect.Constructor;
@@ -11,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -18,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.logging.SimpleFormatter;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -39,6 +45,179 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 class SimpleContainerCreationTest {
     private static final long TIMEOUT_SECONDS = 5;
+
+    @Test
+    void warnsOnceOnlyForExtensionInstanceMissingItsAopProxy() throws Exception {
+        var container = new SimpleContainer();
+        var resolver = new AopProxyResolver();
+        resolver.addAdvisor(AopAdvisor.forAnnotation(ExceptionCatch.class, MethodInvocation::proceed, 200));
+        container.setAopProxyResolver(resolver);
+        var unproxied = new AdvisedBean();
+        var anotherUnproxied = new AdvisedBean();
+        var proxied = resolver.resolve(AdvisedBean.class).getDeclaredConstructor().newInstance();
+        var plain = new MainThreadBean();
+        var candidates = List.of(unproxied, anotherUnproxied, proxied, plain).iterator();
+        container.setBeanInstantiationExtensions(List.of(new BeanInstantiationExtension() {
+            @Override
+            public Object existingInstance(Class<?> declaredType) {
+                return candidates.next();
+            }
+        }));
+        var prototype = new BeanDefinition(AdvisedBean.class);
+        prototype.setScope(SimpleContainer.BeanScope.PROTOTYPE);
+        container.registerBeanDefinition("unproxied", prototype);
+        container.registerBeanDefinition("proxied", new BeanDefinition(AdvisedBean.class));
+        container.registerBeanDefinition("plain", new BeanDefinition(MainThreadBean.class));
+
+        var records = new ArrayList<LogRecord>();
+        Logger logger = Logger.getLogger(SimpleContainer.class.getName());
+        Handler handler = captureLogs(Thread.currentThread(), records);
+        logger.addHandler(handler);
+        try {
+            assertSame(unproxied, container.getBean("unproxied"));
+            assertSame(anotherUnproxied, container.getBean("unproxied"));
+            assertSame(proxied, container.getBean("proxied"));
+            assertSame(plain, container.getBean("plain"));
+            assertEquals(1, records.size());
+            assertEquals(Level.WARNING, records.getFirst().getLevel());
+            String message = records.getFirst().getMessage();
+            assertTrue(message.contains("unproxied"));
+            assertTrue(message.contains("AOP advice will not run"));
+            assertTrue(message.contains("return null"));
+        } finally {
+            logger.removeHandler(handler);
+            container.close();
+        }
+    }
+
+    @Test
+    void closeWinsDefinitionPublicationWithoutLoggingCreationFailure() throws Exception {
+        var container = new SimpleContainer();
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var bean = new CallbackBean(waitForLookup(entered, release));
+        container.setBeanInstantiationExtensions(List.of(new BeanInstantiationExtension() {
+            @Override
+            public Object existingInstance(Class<?> declaredType) {
+                return bean;
+            }
+        }));
+        container.registerBeanDefinition("closedBeforePublish", new BeanDefinition(CallbackBean.class));
+        var creation = new FutureTask<>(() -> container.getBean("closedBeforePublish"));
+        Thread creator = Thread.ofVirtual().unstarted(creation);
+        var records = new CopyOnWriteArrayList<LogRecord>();
+        Logger logger = Logger.getLogger(SimpleContainer.class.getName());
+        Handler handler = captureLogs(creator, records);
+        logger.addHandler(handler);
+        try {
+            creator.start();
+            assertTrue(entered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            container.close();
+            release.countDown();
+            var failure = assertThrows(ExecutionException.class, () -> creation.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertInstanceOf(ContainerException.class, failure.getCause());
+            assertEquals(1, bean.destroys.get());
+            assertEquals(1, records.size());
+            assertEquals(Level.INFO, records.getFirst().getLevel());
+            assertFalse(new SimpleFormatter().format(records.getFirst())
+                    .contains(ErrorCode.BEAN_CREATION_FAILED.getFormattedCode()));
+        } finally {
+            release.countDown();
+            logger.removeHandler(handler);
+        }
+    }
+
+    private static Handler captureLogs(Thread thread, List<LogRecord> records) {
+        return new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getLongThreadID() == thread.threadId() && record.getLevel().intValue() >= Level.INFO.intValue()) {
+                    records.add(record);
+                }
+            }
+
+            @Override
+            public void flush() { }
+
+            @Override
+            public void close() { }
+        };
+    }
+
+    @Test
+    void skippedDefinitionLogsSpecificCauseCodeOnTheHeadline() {
+        var container = new SimpleContainer();
+        var cause = ContainerException.beanNotFound(MainThreadBean.class);
+        var failure = new ExceptionInInitializerError(cause);
+        container.setBeanInstantiationExtensions(List.of(new BeanInstantiationExtension() {
+            @Override
+            public Object existingInstance(Class<?> declaredType) {
+                throw failure;
+            }
+        }));
+        container.registerBeanDefinition("initializerFailure", new BeanDefinition(MainThreadBean.class));
+        var records = new ArrayList<LogRecord>();
+        Logger logger = Logger.getLogger(SimpleContainer.class.getName());
+        Handler handler = captureLogs(Thread.currentThread(), records);
+        logger.addHandler(handler);
+        try {
+            assertSame(failure, assertThrows(ExceptionInInitializerError.class,
+                    () -> container.getBean("initializerFailure")));
+            assertEquals(1, records.size());
+            String formatted = new SimpleFormatter().format(records.getFirst());
+            assertTrue(formatted.lines().anyMatch(line -> line.contains(ErrorCode.BEAN_NOT_FOUND.getFormattedCode())
+                    && line.contains("Skipping bean 'initializerFailure'")), formatted);
+        } finally {
+            logger.removeHandler(handler);
+            container.close();
+        }
+    }
+
+    @Test
+    void prototypeExtensionBorrowsAncestorSingletonWithoutOwningIt() {
+        var root = new SimpleContainer();
+        var child = new SimpleContainer(root);
+        var bean = new CallbackBean(() -> { });
+        root.registerSingleton("rootBean", bean);
+        registerPrototype(child, () -> bean);
+        try {
+            assertSame(bean, child.getBean("prototype"));
+            assertSame(bean, child.getBean("prototype"));
+            assertEquals(1, bean.inits.get());
+        } finally {
+            child.close();
+            assertEquals(0, bean.destroys.get());
+            root.close();
+        }
+        assertEquals(1, bean.destroys.get());
+    }
+
+    @Test
+    void firstInterfaceLookupOfPublishedBeanDoesNotWaitForCreationLock() throws Exception {
+        var container = new SimpleContainer();
+        Runnable published = () -> { };
+        container.registerSingleton("published", published);
+        var entered = new CountDownLatch(1);
+        var lookupFinished = new CountDownLatch(1);
+        var bean = new CallbackBean(waitForLookup(entered, lookupFinished));
+        var creation = new FutureTask<>(() -> container.registerSingleton("inFlight", bean), null);
+        var lookup = new FutureTask<>(() -> container.getBean(Runnable.class));
+        Thread.ofVirtual().start(creation);
+        try {
+            assertTrue(entered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            Thread.ofVirtual().start(lookup);
+            assertSame(published, lookup.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertFalse(creation.isDone());
+        } finally {
+            lookupFinished.countDown();
+        }
+        creation.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    public static class AdvisedBean {
+        @ExceptionCatch
+        public void advised() { }
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

@@ -599,6 +599,10 @@ public class ComponentScanner {
      * {@code @PostConstruct} again, replace the instance its earlier holders keep, and leave the
      * first one never destroyed. Its {@code @Bean} methods run once per instance, recorded by the
      * container.
+     * <p>
+     * An in-process test replacement for the configuration class is reused as-is. The scanner
+     * still invokes its {@code @Bean} methods, so the replacement must supply any state those
+     * methods need without relying on injection or initialization callbacks.
      */
     private void registerConfiguration(Class<?> clazz) {
         try {

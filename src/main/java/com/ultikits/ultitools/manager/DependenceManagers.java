@@ -88,8 +88,7 @@ public class DependenceManagers {
         context.registerSingleton("inMemeryTeleportService", teleportService);
         context.registerSingleton(TeleportService.class.getName(), teleportService);
 
-        // Register NotificationService: built on first lookup, because its Messages and Scheduler are
-        // registered by the text and scheduling services, whose registration order here is not fixed.
+        // Construct only when requested by its interface; no named bean or implementation binding.
         context.registerTypeSupplier(NotificationService.class,
                 () -> new InMemoryNotificationService(context.getBean(Messages.class), context.getBean(Scheduler.class)));
 

@@ -25,8 +25,12 @@ public interface BeanInstantiationExtension {
      * Supplies an existing instance instead of constructing a bean. The first non-null result
      * is used for ordinary bean assembly without creating an AOP subclass. A singleton already
      * managed by this container or an ancestor is reused without another lifecycle pass.
-     * As of v7.6.0, a prototype must receive a fresh instance (or {@code null} to use normal
-     * construction); the container rejects an object the extension already supplied as a prototype.
+     * Otherwise, as of v7.6.0, a prototype must receive a fresh instance (or {@code null} to use
+     * normal construction); the container rejects an object it already supplied as a prototype.
+     * As of v7.7.0, a new unproxied instance with an AOP annotation is still assembled, but the
+     * container logs one warning per bean name because the advice will not run. Return
+     * {@code null} to let the container construct the proxy and use
+     * {@link #constructorCandidates(Class, Class, List)} if constructor filtering is needed.
      *
      * @param declaredType the declared bean class
      * @return an instance assignable to {@code declaredType}, or {@code null} to leave this bean to other extensions or the container

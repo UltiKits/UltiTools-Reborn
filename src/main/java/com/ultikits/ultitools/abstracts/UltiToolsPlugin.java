@@ -227,6 +227,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
 
     /**
      * Returns the registry for manual bean registration and lookup in this module.
+     * Use the registry only while the module is loaded, not after teardown has begun.
      *
      * @return this module's registry, or {@code null} before the framework sets up its container
      * @since 7.6.0

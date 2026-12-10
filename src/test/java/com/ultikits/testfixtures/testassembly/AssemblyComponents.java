@@ -89,6 +89,11 @@ public final class AssemblyComponents {
     }
 
     @Service
+    public static class ConcreteGreetingConsumer {
+        public ConcreteGreetingConsumer(DefaultGreeting greeting) { }
+    }
+
+    @Service
     @ConditionalOnConfig(value = "config/flags.yml", path = "greeting")
     public static class DisabledGreeting implements Greeting {
         @Override

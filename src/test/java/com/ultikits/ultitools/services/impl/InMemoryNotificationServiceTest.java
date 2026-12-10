@@ -426,10 +426,16 @@ class InMemoryNotificationServiceTest {
 
     @Test
     void unloadingTheSchedulerForgetsTheCountdown() {
-        service.sendBossBarNotification(player, hello);
+        CompletableFuture.runAsync(() -> service.sendBossBarNotification(player, hello)).join();
+        verify(player, never()).showBossBar(any(BossBar.class));
         engine.advanceTicks(1);
+        BossBar bar = shownBar(player);
+        assertThat(service.activeBarCount()).isOne();
         engine.unload("ultitools");
+        engine.advanceTicks(501);
         assertThat(service.activeBarCount()).isZero();
+        verify(player, never()).hideBossBar(bar);
+        assertThat(bar.progress()).isEqualTo(1f);
     }
 
     @ParameterizedTest

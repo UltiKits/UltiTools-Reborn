@@ -10,6 +10,12 @@ import org.junit.jupiter.api.Test;
 
 class UltiToolsPluginBeanRegistryTest {
     @Test
+    void moduleRegistryIsNullBeforeItsContainerIsSet() {
+        UltiToolsPlugin module = mock(UltiToolsPlugin.class, CALLS_REAL_METHODS);
+        assertThat(module.getBeanRegistry()).isNull();
+    }
+
+    @Test
     @SuppressWarnings("removal")
     void moduleRegistryUsesTheExistingModuleContainer() {
         SimpleContainer context = new SimpleContainer();

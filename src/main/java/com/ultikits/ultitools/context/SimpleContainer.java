@@ -102,6 +102,7 @@ public class SimpleContainer implements BeanRegistry {
     private final ThreadLocal<Set<String>> prototypesInCreation = ThreadLocal.withInitial(HashSet::new);
     private ReferenceQueue<Object> retiredPrototypes = new ReferenceQueue<>();
     private final Set<PrototypeIdentity> suppliedPrototypes = new HashSet<>();
+    private final Set<String> warnedUnproxiedExtensionBeans = new HashSet<>();
     // The container's own memory of a bean whose creation is DETERMINISTICALLY unresolvable for
     // the lifetime of this container's classloader (07-23) -- keyed by bean name, valued by the
     // EXACT LinkageError/TypeNotPresentException createBean already caught for that name. Once a
@@ -219,11 +220,11 @@ public class SimpleContainer implements BeanRegistry {
     }
 
     /**
-     * Get singleton from three-level cache.
-     * This method implements the circular dependency resolution through early singleton exposure.
+     * Looks up a published singleton without waiting for creation. If early references are
+     * allowed, only the thread assembling a singleton can read its pending reference.
      *
      * @param beanName bean name
-     * @param allowEarlyReference whether to allow early reference (level 2/3 cache)
+     * @param allowEarlyReference whether to look for an early reference on the creating thread
      * @return singleton instance or null if not found
      */
     protected Object getSingleton(String beanName, boolean allowEarlyReference) {
@@ -236,7 +237,8 @@ public class SimpleContainer implements BeanRegistry {
     }
     
     /**
-     * Add a singleton factory to level 3 cache for early reference support.
+     * Records a factory on the creating thread's pending singleton, for circular dependency
+     * resolution on that thread. The factory does not publish the bean to other threads.
      *
      * @param beanName bean name
      * @param singletonFactory factory for creating early reference
@@ -322,12 +324,14 @@ public class SimpleContainer implements BeanRegistry {
 
     private void requireOpen(Object key, long generation) {
         if (closing || closeGeneration != generation) {
-            throw closedDuringCreation(key);
+            throw new ContainerClosedDuringCreation(key);
         }
     }
 
-    private static ContainerException closedDuringCreation(Object key) {
-        return new ContainerException("Cannot publish bean '" + key + "': its container is closing or closed.");
+    private static final class ContainerClosedDuringCreation extends ContainerException {
+        private ContainerClosedDuringCreation(Object key) {
+            super("Cannot publish bean '" + key + "': its container is closing or closed.");
+        }
     }
 
     /** Publication runs framework bookkeeping only; teardown of an unpublished bean runs outside the lock. */
@@ -342,7 +346,7 @@ public class SimpleContainer implements BeanRegistry {
         if (retireOnClose != null) {
             invokePreDestroyMethods(retireOnClose);
         }
-        throw closedDuringCreation(creation.key);
+        throw new ContainerClosedDuringCreation(creation.key);
     }
     
     /**
@@ -469,14 +473,20 @@ public class SimpleContainer implements BeanRegistry {
      * registrations so the one with the {@code required = true} field is registered second, use
      * {@code @Autowired(required = false)} plus manual post-registration wiring, or -- where
      * possible -- register the pair through component scanning instead
-     * ({@code @Service}/{@code @Component}), where {@link #createBean}'s three-level cache does
-     * apply.
+     * ({@code @Service}/{@code @Component}), where {@link #createBean} can expose early
+     * references on the creating thread.
+     * <p>
+     * When assembly is needed, it is serialized with other first-time singleton creation
+     * in this container. Callbacks run on the registering thread without the bookkeeping lock.
+     * They can wait for a lookup of an already published bean on another thread, but must not
+     * wait for that thread to create an unpublished singleton in the same container.
      *
      * @param name instance name
      * @param instance instance object
      * @throws com.ultikits.ultitools.exceptions.ContainerException if assembly is needed and
      *         {@code instance}'s class carries an AOP annotation it can never honour (D-15),
-     *         or if a required {@code @Autowired} dependency cannot be resolved (D-08)
+     *         if a required {@code @Autowired} dependency cannot be resolved (D-08), or if
+     *         the container is closing or closes before publication
      */
     public void registerSingleton(String name, Object instance) {
         Objects.requireNonNull(name, "name");
@@ -562,19 +572,26 @@ public class SimpleContainer implements BeanRegistry {
      */
     private void refuseIfAopAnnotated(Object instance) {
         Class<?> clazz = instance.getClass();
+        String annotationSite = unproxiedAopAnnotation(clazz);
+        if (annotationSite != null) {
+            throw ContainerException.aopAnnotationOnPreConstructedBean(clazz, annotationSite);
+        }
+    }
+
+    private static @Nullable String unproxiedAopAnnotation(Class<?> clazz) {
         if (ProxyFactory.isProxyClass(clazz)) {
-            return;
+            return null;
         }
         Set<Method> annotatedMethods = AopEligibility.findAopAnnotatedMethods(clazz);
         if (!annotatedMethods.isEmpty()) {
             Method offending = annotatedMethods.iterator().next();
-            throw ContainerException.aopAnnotationOnPreConstructedBean(clazz,
-                    offending.getDeclaringClass().getName() + "#" + offending.getName());
+            return offending.getDeclaringClass().getName() + "#" + offending.getName();
         }
         if (MergedAnnotationResolver.isPresent(clazz, Transactional.class)
                 || MergedAnnotationResolver.isPresent(clazz, ExceptionCatch.class)) {
-            throw ContainerException.aopAnnotationOnPreConstructedBean(clazz, "class-level");
+            return "class-level";
         }
+        return null;
     }
 
     /**
@@ -868,9 +885,8 @@ public class SimpleContainer implements BeanRegistry {
      * {@code @Service(priority)} descending (C58, P-09).
      * <ul>
      *   <li>Each singleton instance assignable to {@code type}, once by reference identity -- an
-     *       object bound under two names (e.g. DependenceManagers' TeleportService,
-     *       NotificationService and EmailService, each aliased under a short name plus the
-     *       interface FQN; regression fixed after PR #352's real-machine UAT) is one candidate,
+     *       object bound under two names (e.g. DependenceManagers' TeleportService and
+     *       EmailService, each aliased under a short name plus the interface FQN) is one candidate,
      *       while two distinct objects stay two even if {@code equals()}. Its priority is read
      *       off its own class, so a proxied bean's priority is read correctly: ProxyFactory
      *       copies the target's annotations onto the generated subclass.</li>
@@ -1172,6 +1188,7 @@ public class SimpleContainer implements BeanRegistry {
             supplierTypes.clear();
             invalidateResolvedTypeCache();
             unresolvableBeans.clear();
+            warnedUnproxiedExtensionBeans.clear();
             suppliedPrototypes.clear();
             retiredPrototypes = new ReferenceQueue<>();
             assembledConfigurations.clear();
@@ -1537,6 +1554,9 @@ public class SimpleContainer implements BeanRegistry {
             if (supplied && !singleton) {
                 claimSuppliedPrototype(name, original, creation.generation);
             }
+            if (supplied && !standIn) {
+                warnIfUnproxiedExtensionBean(name, original, creation.generation);
+            }
 
             // Add to level 3 cache for early reference support (before autowiring)
             // This allows other beans being created to get a reference to this bean
@@ -1591,6 +1611,10 @@ public class SimpleContainer implements BeanRegistry {
 
             LOGGER.fine("Successfully created bean: " + name);
             return bean;
+        } catch (ContainerClosedDuringCreation e) {
+            LOGGER.info(() -> "Abandoning creation of bean " + beanSubject(name, definition)
+                    + ": its container closed before publication.");
+            throw e;
         } catch (ContainerException e) {
             // A ContainerException raised deeper in bean creation (e.g. an unresolvable
             // @Autowired(required = true) dependency, or a constructor-injection failure) is
@@ -1637,7 +1661,7 @@ public class SimpleContainer implements BeanRegistry {
             ErrorCode code = failedInitializer ? ErrorCode.BEAN_CREATION_FAILED : ErrorCode.MODULE_CLASSES_SKIPPED;
             String reason = failedInitializer ? "its class's static initializer failed."
                     : "its class references a symbol absent from the classpath.";
-            new Diagnostic(code, "Skipping bean " + beanSubject(name, definition) + ": " + reason)
+            Diagnostic.fromCause(code, "Skipping bean " + beanSubject(name, definition) + ": " + reason, e)
                     .log(LOGGER, Level.WARNING, e);
             throw e;
         } catch (Exception e) {
@@ -1651,6 +1675,23 @@ public class SimpleContainer implements BeanRegistry {
             // itself throws.
             throw diagnostic.asContainerException(e);
         }
+    }
+
+    private void warnIfUnproxiedExtensionBean(String name, Object bean, long generation) {
+        Class<?> type = bean.getClass();
+        String annotationSite = unproxiedAopAnnotation(type);
+        if (annotationSite == null) {
+            return;
+        }
+        synchronized (singletonLock) {
+            if (closeGeneration != generation || !warnedUnproxiedExtensionBeans.add(name)) {
+                return;
+            }
+        }
+        LOGGER.warning(() -> "Bean '" + name + "' (" + type.getName() + ", " + annotationSite
+                + "): AOP advice will not run because the instantiation extension supplied an unproxied instance. "
+                + "To let the container create the proxy, return null from existingInstance; "
+                + "use constructorCandidates if constructor filtering is needed.");
     }
 
     private Object instantiateBean(BeanDefinition definition) throws ReflectiveOperationException {
@@ -2011,7 +2052,7 @@ public class SimpleContainer implements BeanRegistry {
 
         // Identity-dedup before ordering: getBeansOfType() is keyed by bean NAME, so the same
         // singleton instance registered under two names (e.g. DependenceManagers.initCoreServices()
-        // deliberately registers TeleportService/NotificationService/EmailService twice each --
+        // deliberately registers TeleportService/EmailService twice each --
         // once under a short internal name, once under the interface's FQN, so both getBean(String)
         // and getBean(Class) resolve it) appears as two separate map entries whose VALUES are the
         // same object. Without this dedup, getBean(Class)'s ambiguity check below sees that one

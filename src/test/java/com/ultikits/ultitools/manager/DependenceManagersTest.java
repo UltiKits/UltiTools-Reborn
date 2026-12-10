@@ -74,16 +74,16 @@ class DependenceManagersTest {
 
     private AutoCloseable mocks;
 
-    static class OptionalNotificationClient {
-        @Autowired(required = false)
-        private NotificationService notifications;
-    }
-
     @Mock
     private JavaPlugin mockPlugin;
 
     @Mock
     private Logger mockLogger;
+
+    static class OptionalNotificationClient {
+        @Autowired(required = false)
+        private NotificationService notifications;
+    }
 
     @BeforeEach
     void setUp() {

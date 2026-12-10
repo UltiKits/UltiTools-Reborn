@@ -17,6 +17,9 @@ import net.kyori.adventure.title.Title;
  * Sends short-lived notifications to one player: chat, title, action bar and a
  * self-expiring boss bar. Text is rendered in the player's resolved locale.
  * Methods may be called from any thread. No notification is delivered to an offline player.
+ * The framework registers its default implementation lazily by this exact interface type.
+ * Inject {@code NotificationService} or look up {@code NotificationService.class}. A lookup by
+ * implementation class, a lookup by name, and a type scan do not include the default binding.
  *
  * <p>Required arguments reject {@code null} with a {@link NullPointerException}
  * naming the parameter; an optional sound may be {@code null}.

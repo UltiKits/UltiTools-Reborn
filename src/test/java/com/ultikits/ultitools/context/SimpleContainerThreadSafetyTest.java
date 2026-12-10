@@ -182,6 +182,44 @@ class SimpleContainerThreadSafetyTest {
         assertEquals(1, destructions.get());
     }
 
+    @Test
+    void siblingsConcurrentlyAliasAnAncestorSingletonWithoutOwningIt() throws Exception {
+        var firstChild = new SimpleContainer(container);
+        var secondChild = new SimpleContainer(container);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        var destructions = new AtomicInteger();
+        var instance = new OnDestroy(destructions::incrementAndGet);
+        container.registerSingleton("ancestor", instance);
+        var first = aliasFromChild(firstChild, instance, ready, start);
+        var second = aliasFromChild(secondChild, instance, ready, start);
+        try {
+            assertTrue(ready.await(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            start.countDown();
+            assertSame(instance, first.get(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertSame(instance, second.get(FUTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        } finally {
+            start.countDown();
+            firstChild.close();
+            secondChild.close();
+        }
+        assertEquals(0, destructions.get());
+        container.close();
+        assertEquals(1, destructions.get());
+    }
+
+    private static FutureTask<Object> aliasFromChild(SimpleContainer child, OnDestroy instance,
+            CountDownLatch ready, CountDownLatch start) {
+        var lookup = new FutureTask<>(() -> {
+            ready.countDown();
+            assertTrue(start.await(LATCH_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            child.registerSingleton("alias", instance);
+            return child.getBean("alias");
+        });
+        Thread.ofVirtual().start(lookup);
+        return lookup;
+    }
+
     private record OnDestroy(InterruptibleCallback callback) {
         @PreDestroy
         void destroy() throws InterruptedException {
