@@ -30,7 +30,7 @@ class BootstrapContentKeysCatalogueTest {
             assertThat(List.of(BootstrapContentKeys.SUMMARY, BootstrapContentKeys.REMOVED, BootstrapContentKeys.DROPPED,
                     BootstrapContentKeys.UNKNOWN, BootstrapContentKeys.LIST, BootstrapContentKeys.CONSEQUENCE_ENCHANTMENT,
                     BootstrapContentKeys.CONSEQUENCE_DATAPACK, BootstrapContentKeys.CONSEQUENCE_TAG,
-                    BootstrapContentKeys.WORLDGEN_REFUSED))
+                    BootstrapContentKeys.WORLDGEN_REFUSED, BootstrapContentKeys.WORLDGEN_FILTER_REFUSED))
                     .allSatisfy(key -> assertThat(catalogue.isDefined(key.path(), locale)).as("%s", key).isTrue());
             engine.publish(catalogue, new Object());
             var messages = engine.messagesFor(MessageKey.FRAMEWORK_NAMESPACE);
@@ -40,6 +40,10 @@ class BootstrapContentKeysCatalogueTest {
                         .isEqualTo(language.equals("en")
                                 ? "Module '<blue>Test' added custom content at this start: 1 enchantment(s), 2 tag change(s), 1 data pack(s)."
                                 : "模块 '<blue>Test' 本次启动往游戏里加入了自定义内容：附魔 1 个，标签改动 2 处，数据包 1 个。");
+                assertThat(FrameworkMessages.plain(BootstrapContentKeys.WORLDGEN_FILTER_REFUSED,
+                        Arg.string("module", "Test"), Arg.string("pack", "sample")))
+                        .contains("pack.mcmeta", "filter", "Bukkit.removeRecipe",
+                                language.equals("en") ? "vanilla world-generation files" : "原版世界生成文件");
             }
             assertThat(messages.render(Text.of(BootstrapContentKeys.CONSEQUENCE_ENCHANTMENT), locale).color())
                     .isEqualTo(NamedTextColor.RED);

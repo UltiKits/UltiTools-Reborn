@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -370,7 +371,9 @@ public class CloudAuthManager {
             owner.completeCredentialLogout(credential);
             return true;
         } catch (RuntimeException failure) {
-            UltiTools.getInstance().getLogger().log(Level.WARNING, "UltiCloud: the server credential could not be "
+            UltiTools framework = UltiTools.getInstance();
+            Logger logger = framework == null ? Logger.getLogger("UltiTools") : framework.getLogger();
+            logger.log(Level.WARNING, "UltiCloud: the server credential could not be "
                     + "deleted from the local credentials file (" + failure.getClass().getSimpleName() + ").");
             return false;
         }

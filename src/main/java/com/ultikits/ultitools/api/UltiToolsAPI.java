@@ -295,8 +295,10 @@ public final class UltiToolsAPI {
      * @return data operator
      * @throws com.ultikits.ultitools.exceptions.DataAccessException if {@code dataEntity} is not
      *         registered to {@code plugin}
+     * @throws IllegalStateException if the framework is not running or the plugin is not connected
      */
     public static <T extends BaseDataEntity<String>> DataOperator<T> getDataOperator(JavaPlugin plugin, Class<T> dataEntity) {
+        UltiTools framework = runningFramework();
         ExternalPluginAdapter adapter = adapters.get(plugin);
         if (adapter == null) {
             throw new IllegalStateException("Plugin " + plugin.getName() + " is not connected to UltiTools");
@@ -308,16 +310,25 @@ public final class UltiToolsAPI {
                     "Data folder is not a registered external plugin -- call UltiToolsAPI.connect(...) "
                             + "before requesting a data operator.");
         }
-        return UltiTools.getInstance().getDataStore().getOperator(scope, dataEntity);
+        return framework.getDataStore().getOperator(scope, dataEntity);
     }
 
     /**
      * Get the UltiTools EventBus for inter-plugin communication.
      *
      * @return the EventBus instance
+     * @throws IllegalStateException if the framework is not running
      */
     public static EventBus getEventBus() {
-        return UltiTools.getInstance().getEventBus();
+        return runningFramework().getEventBus();
+    }
+
+    private static UltiTools runningFramework() {
+        UltiTools framework = UltiTools.getInstance();
+        if (framework == null) {
+            throw new IllegalStateException("UltiTools is not running");
+        }
+        return framework;
     }
 
     /**

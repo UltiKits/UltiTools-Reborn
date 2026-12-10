@@ -67,6 +67,7 @@ import static org.mockito.Mockito.spy;
 import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
 import com.ultikits.ultitools.entities.UpdateInfo;
 import com.ultikits.ultitools.manager.UpdateManager;
+import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.stub.StubCatalogue;
 
@@ -162,7 +163,7 @@ class CatalogueClientPagingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"versions", "install-latest", "install-version", "update", "update-all"})
+    @ValueSource(strings = {"versions", "install-latest", "install-version", "update", "update-all", "uninstall"})
     void catalogueCommandsReadOnARealWorkerAndDeliverOutputOnTheCallingThread(String action) throws Exception {
         Thread callingThread = Thread.currentThread();
         List<Thread> networkThreads = Collections.synchronizedList(new ArrayList<>());
@@ -199,9 +200,14 @@ class CatalogueClientPagingTest {
         when(updates.getModuleUpdates()).thenReturn(Collections.singletonMap("Demo", info));
         when(updates.getUnconfirmed()).thenReturn(Collections.emptyList());
         when(instance.getUpdateManager()).thenReturn(updates);
+        if ("uninstall".equals(action)) {
+            Files.write(new File(modules, "demo-1.0.11.jar").toPath(), jar);
+            when(instance.getPluginManager()).thenReturn(mock(PluginManager.class));
+        }
         PluginInstallCommands command = spy(new PluginInstallCommands());
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
              MockedStatic<CatalogueHttp> http = recordingHttp(networkThreads);
+             MockedStatic<ResourceHashSidecar> hashes = recordingFileHashes(networkThreads);
              MockedStatic<PluginInstallUtils> utils = stagingThroughRealCatalogue()) {
             bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
             bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
@@ -211,7 +217,7 @@ class CatalogueClientPagingTest {
                 return mock(TaskHandle.class);
             }).when(async).run(any(Runnable.class));
             dispatchCatalogueCommand(action, sender, command);
-            assertThat(networkThreads).as("dispatch must not perform catalogue I/O").isEmpty();
+            assertThat(networkThreads).as("dispatch must not perform catalogue I/O or installed-JAR hashing").isEmpty();
             assertThat(asyncTasks).hasSize(1);
             Thread worker = runCatalogueWorker(asyncTasks, scheduler, networkThreads);
             assertThat(networkThreads).isNotEmpty().allSatisfy(thread -> {
@@ -219,10 +225,13 @@ class CatalogueClientPagingTest {
             });
             assertThat(messages).as("no sender API calls on the worker").isEmpty();
             assertThat(mainTasks).isNotEmpty();
+            if ("update-all".equals(action)) {
+                assertThat(mainTasks).hasSize(1);
+            }
             mainTasks.forEach(Runnable::run);
             assertThat(messageThreads).isNotEmpty().allSatisfy(thread -> assertThat(thread).isSameAs(callingThread));
             assertCommandOutput(action, messages);
-            assertQueries("install-version".equals(action) ? 0 : 3);
+            assertQueries("install-version".equals(action) || "uninstall".equals(action) ? 0 : 3);
         }
     }
 
@@ -230,8 +239,12 @@ class CatalogueClientPagingTest {
     private static void dispatchCatalogueCommand(String action, CommandSender sender,
                                                   PluginInstallCommands command) throws Exception {
         boolean versioned = "install-version".equals(action);
-        String methodName = "versions".equals(action) ? "listVersions"
-                : action.startsWith("install") ? "installPlugin" : "updatePlugin";
+        String methodName = switch (action) {
+            case "versions" -> "listVersions";
+            case "uninstall" -> "uninstallPlugin";
+            case "install-version", "install-latest" -> "installPlugin";
+            default -> "updatePlugin";
+        };
         Method method = versioned ? PluginInstallCommands.class.getMethod(methodName,
                 CommandSender.class, String.class, String.class)
                 : PluginInstallCommands.class.getMethod(methodName, CommandSender.class, String.class);
@@ -249,6 +262,7 @@ class CatalogueClientPagingTest {
             try (MockedStatic<UltiTools> workerTools = mockStatic(UltiTools.class);
                  MockedStatic<Bukkit> workerBukkit = mockStatic(Bukkit.class);
                  MockedStatic<CatalogueHttp> workerHttp = recordingHttp(networkThreads);
+                 MockedStatic<ResourceHashSidecar> workerHashes = recordingFileHashes(networkThreads);
                  MockedStatic<PluginInstallUtils> workerUtils = stagingThroughRealCatalogue()) {
                 workerTools.when(UltiTools::getInstance).thenReturn(instance);
                 workerTools.when(UltiTools::getPluginVersion).thenReturn(LEVEL);
@@ -271,7 +285,7 @@ class CatalogueClientPagingTest {
 
     private void assertCommandOutput(String action, List<String> messages) {
         assertThat(messages).anySatisfy(message -> assertThat(message).contains(
-                "versions".equals(action) ? "版本列表" : action.startsWith("install") ? "已加入待生效清单" : "未能把 Demo 的更新加入待生效清单"));
+                "versions".equals(action) ? "版本列表" : action.contains("install") ? "已加入待生效清单" : "未能把 Demo 的更新加入待生效清单"));
         if ("versions".equals(action)) {
             for (String version : names()) {
                 assertThat(String.join("\n", messages)).contains(version);
@@ -286,6 +300,15 @@ class CatalogueClientPagingTest {
             return invocation.callRealMethod();
         });
         return http;
+    }
+
+    private static MockedStatic<ResourceHashSidecar> recordingFileHashes(List<Thread> workThreads) {
+        MockedStatic<ResourceHashSidecar> hashes = mockStatic(ResourceHashSidecar.class, CALLS_REAL_METHODS);
+        hashes.when(() -> ResourceHashSidecar.sha256(any(File.class))).thenAnswer(invocation -> {
+            workThreads.add(Thread.currentThread());
+            return invocation.callRealMethod();
+        });
+        return hashes;
     }
 
     private static MockedStatic<PluginInstallUtils> stagingThroughRealCatalogue() {

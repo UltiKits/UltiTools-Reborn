@@ -129,7 +129,7 @@ public class DefaultEmailService implements EmailService {
 
     @Override
     public boolean sendEmail(String to, String subject, String content) {
-        return sendMailInternal(to, subject, content, false);
+        return sendMailInternal(currentConfig(), to, subject, content, false);
     }
 
     @Override
@@ -139,9 +139,10 @@ public class DefaultEmailService implements EmailService {
             return false;
         }
 
+        FileConfiguration config = currentConfig();
         boolean allSuccess = true;
         for (String recipient : recipients) {
-            if (!sendEmail(recipient, subject, content)) {
+            if (!sendMailInternal(config, recipient, subject, content, false)) {
                 allSuccess = false;
             }
         }
@@ -150,7 +151,7 @@ public class DefaultEmailService implements EmailService {
 
     @Override
     public boolean sendHtmlEmail(String to, String subject, String htmlContent) {
-        return sendMailInternal(to, subject, htmlContent, true);
+        return sendMailInternal(currentConfig(), to, subject, htmlContent, true);
     }
 
     @Override
@@ -160,9 +161,10 @@ public class DefaultEmailService implements EmailService {
             return false;
         }
 
+        FileConfiguration config = currentConfig();
         boolean allSuccess = true;
         for (String recipient : recipients) {
-            if (!sendHtmlEmail(recipient, subject, htmlContent)) {
+            if (!sendMailInternal(config, recipient, subject, htmlContent, true)) {
                 allSuccess = false;
             }
         }
@@ -273,9 +275,8 @@ public class DefaultEmailService implements EmailService {
     /**
      * Internal method to send email
      */
-    private boolean sendMailInternal(String to, String subject, String content, boolean isHtml) {
-        FileConfiguration config = currentConfig();
-        if (config == null || !isEnabled()) {
+    private boolean sendMailInternal(FileConfiguration config, String to, String subject, String content, boolean isHtml) {
+        if (!isConfigured(config)) {
             lastError = "Email service is not enabled. Please configure it in config.yml";
             LOGGER.warning("[UltiTools] " + lastError);
             return false;

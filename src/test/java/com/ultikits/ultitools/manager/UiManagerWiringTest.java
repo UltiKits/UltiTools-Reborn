@@ -6,6 +6,8 @@ import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.item.impl.PaperItemRenderer;
+import com.ultikits.ultitools.listeners.UiDialogInterruptListener;
+import com.ultikits.ultitools.listeners.UiQuitListener;
 import com.ultikits.ultitools.scheduling.ManualScheduler;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkSchedulerBean;
@@ -34,6 +36,7 @@ import com.ultikits.ultitools.ui.TextInput;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.chest.ChestListener;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
@@ -54,6 +57,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -334,6 +338,40 @@ class UiManagerWiringTest {
             verify(partial, times(created ? 1 : 0)).close();
             verify(logger).warning(org.mockito.ArgumentMatchers.contains("legacy.yaml: Unsupported catalogue extension"));
             assertThatThrownBy(FrameworkScheduling::scheduler).isInstanceOf(IllegalStateException.class);
+        } finally {
+            FrameworkScheduling.uninstall(scheduler);
+        }
+    }
+
+    @Test
+    void startupWiresTheSameUiManagerAndRegistersEachUiListener(@TempDir Path root) throws Exception {
+        var registeredPlugin = MockBukkit.createMockPlugin("UltiTools");
+        UltiTools plugin = mock(UltiTools.class);
+        when(plugin.getPluginLoader()).thenReturn(registeredPlugin.getPluginLoader());
+        when(plugin.getServer()).thenReturn(server);
+        when(plugin.getDescription()).thenReturn(registeredPlugin.getDescription());
+        when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
+        when(plugin.getDataFolder()).thenReturn(Files.createDirectories(root.resolve("plugins/UltiTools")).toFile());
+        when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        when(plugin.getName()).thenReturn("UltiTools");
+        when(plugin.isEnabled()).thenReturn(true);
+        try (var framework = mockStatic(UltiTools.class);
+             var engines = mockConstruction(PaperSchedulerEngine.class,
+                     (engine, creation) -> when(engine.newOwner("UltiTools")).thenReturn(scheduler))) {
+            framework.when(UltiTools::getInstance).thenReturn(plugin);
+            DependenceManagers dependencies = new DependenceManagers(plugin, getClass().getClassLoader());
+            when(plugin.getDependenceManagers()).thenReturn(dependencies);
+            PluginManager plugins = new PluginManager();
+            try {
+                plugins.init(getClass().getClassLoader());
+
+                assertThat(ReflectionUtil.getFieldValue(plugins, "uiManager")).isSameAs(dependencies.getUiManager());
+                assertThat(HandlerList.getRegisteredListeners(plugin))
+                        .<Class<?>>extracting(listener -> listener.getListener().getClass())
+                        .contains(ChestListener.class, UiQuitListener.class, UiDialogInterruptListener.class);
+            } finally {
+                dependencies.closeContext();
+            }
         } finally {
             FrameworkScheduling.uninstall(scheduler);
         }

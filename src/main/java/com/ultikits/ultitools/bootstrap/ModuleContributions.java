@@ -120,8 +120,7 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
                 validateDirectoryPack(pack);
             } else {
                 try (ZipFile archive = new ZipFile(codeRoot.toFile())) {
-                    refuseWorldgen(worldgenDirectory(archive, pack), pack);
-                    validatePack(archive, pack);
+                    refuseWorldgen(worldgenRestriction(archive, pack), pack);
                 }
             }
         } catch (IOException failure) {
@@ -153,7 +152,9 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
         if (!Files.isRegularFile(metadata, NOFOLLOW_LINKS)) {
             throw new IOException("missing " + metadataName);
         }
-        validateMetadata(metadataName, () -> Files.newInputStream(metadata));
+        if (hasFilter(metadataName, () -> Files.newInputStream(metadata))) {
+            refuseWorldgen(WorldgenRefusal.FILTER, pack);
+        }
     }
 
     private void refuseWorldgen(@Nullable String directory, String pack) {
@@ -166,7 +167,7 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
     }
 
     // Inspect every path, including overlay roots, not just the data directory at the pack root.
-    static @Nullable String worldgenDirectory(ZipFile archive, String pack) {
+    static @Nullable String worldgenRestriction(ZipFile archive, String pack) throws IOException {
         String prefix = "datapacks/" + pack + '/';
         var entries = archive.entries();
         while (entries.hasMoreElements()) {
@@ -178,7 +179,12 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
                 }
             }
         }
-        return null;
+        String metadata = prefix + "pack.mcmeta";
+        var entry = archive.getEntry(metadata);
+        if (entry == null || entry.isDirectory()) {
+            throw new IOException("missing " + metadata);
+        }
+        return hasFilter(metadata, () -> archive.getInputStream(entry)) ? WorldgenRefusal.FILTER : null;
     }
 
     private static @Nullable String worldgenDirectory(String relative) {
@@ -186,18 +192,9 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
         return match.find() ? relative.substring(0, match.end()) : null;
     }
 
-    static void validatePack(ZipFile archive, String pack) throws IOException {
-        String metadata = "datapacks/" + pack + "/pack.mcmeta";
-        var entry = archive.getEntry(metadata);
-        if (entry == null || entry.isDirectory()) {
-            throw new IOException("missing " + metadata);
-        }
-        validateMetadata(metadata, () -> archive.getInputStream(entry));
-    }
-
-    private static void validateMetadata(String metadata, MetadataInput input) throws IOException {
+    private static boolean hasFilter(String metadata, MetadataInput input) throws IOException {
         try (var reader = new InputStreamReader(input.open(), StandardCharsets.UTF_8)) {
-            BootstrapJson.readObject(reader);
+            return BootstrapJson.readObject(reader).has("filter");
         } catch (IOException | RuntimeException failure) {
             throw new IOException(metadata + " must contain a valid JSON object", failure);
         }
@@ -247,7 +244,18 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
     }
 
     record WorldgenRefusal(String module, String pack, String directory) {
+        private static final String FILTER = "pack.mcmeta filter";
+
+        boolean hasFilter() {
+            return FILTER.equals(directory);
+        }
+
         IllegalArgumentException failure() {
+            if (hasFilter()) {
+                return new IllegalArgumentException("Data pack '" + pack + "' in module '" + module
+                        + "' declares a filter in pack.mcmeta. Filters can hide vanilla world-generation files. "
+                        + "Remove the filter; use Bukkit.removeRecipe to remove vanilla recipes.");
+            }
             return new IllegalArgumentException("Data pack '" + pack + "' in module '" + module
                     + "' contains world-generation data (" + directory + "); UltiTools 7.0.0 does not load modules "
                     + "whose data packs add biomes, structures or dimensions.");

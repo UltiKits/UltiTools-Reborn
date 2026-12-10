@@ -238,16 +238,24 @@ class UiDialogInterruptTest {
 
     @Test
     void closeUnregistersAllUiListenersTogether() {
+        assertThat(quitListeners()).hasSize(1);
         assertThat(Arrays.stream(InventoryOpenEvent.getHandlerList().getRegisteredListeners())
                 .filter(listener -> listener.getListener().getClass().getSimpleName().equals("UiDialogInterruptListener")))
                 .hasSize(1);
         manager.close();
+        assertThat(quitListeners()).isEmpty();
         assertThat(Arrays.stream(InventoryOpenEvent.getHandlerList().getRegisteredListeners())
                 .filter(listener -> listener.getListener().getClass().getSimpleName().equals("UiDialogInterruptListener")))
                 .isEmpty();
         assertThat(Arrays.stream(InventoryClickEvent.getHandlerList().getRegisteredListeners())
                 .filter(listener -> listener.getListener().getClass().getSimpleName().equals("ChestListener")))
                 .isEmpty();
+    }
+
+    private static List<org.bukkit.plugin.RegisteredListener> quitListeners() {
+        return Arrays.stream(org.bukkit.event.player.PlayerQuitEvent.getHandlerList().getRegisteredListeners())
+                .filter(listener -> listener.getListener() instanceof com.ultikits.ultitools.listeners.UiQuitListener)
+                .toList();
     }
 
     private void fire(Player player, String event) {

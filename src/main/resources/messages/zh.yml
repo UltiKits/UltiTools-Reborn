@@ -221,7 +221,9 @@ bootstrap_content:
     datapack: "<red>  它带的配方与进度已消失。"
     tag: "  它加的物品分类已失效。"
   worldgen_refused: "<red>模块 '<module>' 没有加载：它的数据包 '<pack>' 带有世界生成内容（<path>），UltiTools 7.0.0 不允许。"
+  worldgen_filter_refused: "<red>模块 '<module>' 没有加载：它的数据包 '<pack>' 在 pack.mcmeta 中声明了 filter，可能隐藏原版世界生成文件。请移除 filter；如需移除原版配方，请使用 Bukkit.removeRecipe。"
 upm:
+  framework_not_running: "UltiTools 未运行"
   help:
     pending: "/upm pending - 查看等待重启生效的模块变更"
     revoke: "/upm revoke \\<模块> - 撤销其中一项"
@@ -262,6 +264,14 @@ upm:
       requested: "<gray>    由 <who> 于 <time> 发起"
       uninstall: "<white><index:'0'>. <red>卸载</red> <module> <from> <gray>（删除 <files>）"
       update: "<white><index:'0'>. <yellow>更新</yellow> <module> <from> → <to>"
+    failure:
+      cross_file_system: "模块目录和事务目录不在同一个文件系统，无法移动 <files>"
+      install_failed: "无法安装 <files>，请查看启动日志"
+      restore_failed: "在 <files> 处应用更新失败，且无法恢复上一个 JAR，请查看启动日志"
+      staged_mismatch: "暂存的 JAR 缺失或已更改：<files>"
+      target_exists: "文件已存在：<files>"
+      unexpected_file: "文件与记录不符、缺失或无法读取：<files>，请查看启动日志"
+      update_failed: "在 <files> 处应用更新失败，请查看启动日志"
     footer: "<gray>以上变更在下次重启时生效。撤销其中一项：/upm revoke \\<模块名>。"
     header: "<gold>等待下次重启生效的模块变更："
     last_start:

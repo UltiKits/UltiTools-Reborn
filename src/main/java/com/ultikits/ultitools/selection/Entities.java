@@ -42,9 +42,6 @@ public final class Entities {
     /** Avoids an oversized bounding-box query for very large radii. */
     private static final double MAX_SPATIAL_RADIUS = 30_000_000.0;
 
-    /** Candidate search extent for a point query, before exact position filtering. */
-    private static final double POINT_QUERY_EXTENT = 1.0;
-
     private Entities() {
     }
 
@@ -139,7 +136,7 @@ public final class Entities {
         if (world == null) {
             return List.of();
         }
-        double extent = radius == 0.0 ? POINT_QUERY_EXTENT : Math.nextUp(radius);
+        double extent = Math.nextUp(radius) + 1.0;
         Collection<Entity> candidates = extent > MAX_SPATIAL_RADIUS
                 ? world.getEntities()
                 : world.getNearbyEntities(anchor.toLocation(world), extent, extent, extent);

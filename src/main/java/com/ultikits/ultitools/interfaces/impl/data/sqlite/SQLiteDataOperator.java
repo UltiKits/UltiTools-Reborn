@@ -47,9 +47,10 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
      * gives TEXT affinity, so without the cast it compares a number as text and {@code 2 > 10} is
      * true (#675). The cast follows the field's Java type, not the column's declared type, so tables
      * that already exist need no change. A cast target whose name contains {@code INT} has INTEGER
-     * affinity (64-bit) in SQLite and one containing {@code DOUB} has REAL affinity (64-bit);
-     * {@code BIGINT} and {@code DOUBLE} are also 64-bit types on the H2 stand-in, whose
-     * {@code INTEGER} is 32-bit and {@code REAL} single precision. Integral and floating fields get
+     * affinity (64-bit) in SQLite and one containing {@code DOUB} has REAL affinity (64-bit).
+     * The ordering contract runs against real SQLite and also against H2. On H2,
+     * {@code BIGINT} and {@code DOUBLE} are 64-bit types, while
+     * {@code INTEGER} is 32-bit and {@code REAL} is single precision. Integral and floating fields get
      * separate casts because a single {@code REAL} cast would lose whole numbers beyond 2^53.
      * <p>
      * A {@code float} value is bound as the {@code double} it widens to ({@code 0.1f} as
@@ -71,7 +72,7 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
      * {@code (1L << 53) + 1} or a decimal with 16 or more significant digits, compares as equal to it, in a default column and also
      * in a column declared {@code REAL}, where the stored value is exact but the conversion still
      * rounds it to 15 digits. The inner
-     * {@code REAL} cast changes nothing on SQLite, whose {@code REAL} is 64-bit; on the H2 stand-in,
+     * {@code REAL} cast changes nothing on SQLite, whose {@code REAL} is 64-bit; in the H2 tests,
      * where {@code REAL} is single precision, it first rounds the stored or bound value to the float
      * it holds. A {@code double} field keeps the plain bound value: the value it reads back is the
      * stored text read as a {@code double}, which is what {@code CAST(column AS DOUBLE)} compares.

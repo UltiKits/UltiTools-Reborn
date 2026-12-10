@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.doubleThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -24,6 +25,8 @@ import org.bukkit.entity.EntityType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
@@ -135,6 +138,25 @@ class EntitiesSelectionTest {
         verify(later).getLocation();
         verify(earlier).getLocation();
         verify(far).getLocation();
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {2, Double.MIN_VALUE})
+    void nearFindsPointEntitiesAtRoundedCandidateBounds(double radius) {
+        WorldMock queryWorld = spy(new WorldMock());
+        queryWorld.setName("point-boundary");
+        server.addWorld(queryWorld);
+        Location anchor = new Location(queryWorld, 1000, 64, 0);
+        Entity onBoundary = positionedEntity(queryWorld, anchor.getX() + radius, new UUID(0, 1));
+        Entity outsideRadius = positionedEntity(queryWorld, anchor.getX() + radius + 0.5, new UUID(0, 2));
+        doAnswer(invocation -> {
+            Location center = invocation.getArgument(0);
+            double extent = invocation.getArgument(1);
+            double upper = center.getX() + extent;
+            return List.of(onBoundary, outsideRadius).stream().filter(entity -> entity.getLocation().getX() < upper).toList();
+        }).when(queryWorld).getNearbyEntities(any(Location.class), anyDouble(), anyDouble(), anyDouble());
+
+        assertThat(Entities.near(anchor, radius).toList()).containsExactly(onBoundary);
     }
 
     private static Entity positionedEntity(World world, double x, UUID uuid) {

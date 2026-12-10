@@ -62,7 +62,7 @@ final class EmbeddedDatapacks {
             for (String name : module.packNames()) {
                 id = module.packId(name);
                 // Recheck the actual archive about to be handed to Paper, even if it was replaced after declaration.
-                String refused = ModuleContributions.worldgenDirectory(archive, name);
+                String refused = ModuleContributions.worldgenRestriction(archive, name);
                 if (refused != null) {
                     var rejection = new ModuleContributions.WorldgenRefusal(module.name(), name, refused);
                     registry.recordWorldgenRefusal(rejection);
@@ -80,7 +80,6 @@ final class EmbeddedDatapacks {
     }
 
     private static void extract(ZipFile archive, String name, Path target) throws IOException {
-        ModuleContributions.validatePack(archive, name);
         boolean exists = Files.exists(target, NOFOLLOW_LINKS);
         if (exists && !Files.isRegularFile(target, NOFOLLOW_LINKS)) {
             throw new IOException("Not a derived data pack ZIP: " + target);

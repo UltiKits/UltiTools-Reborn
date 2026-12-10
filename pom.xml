@@ -928,7 +928,7 @@
             <scope>test</scope>
         </dependency>
         <!-- SQLite is provided by Paper; compile against its BusyHandler API without shading
-             another driver. MySQL remains test-only. Both versions match Paper 1.21.11.
+             another driver. MySQL remains test-only. Both versions match Paper 26.3.
              protobuf-java is excluded because only Connector/J's X DevAPI uses it. -->
         <dependency>
             <groupId>org.xerial</groupId>

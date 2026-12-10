@@ -14,6 +14,7 @@ import org.bukkit.plugin.Plugin;
 import java.lang.management.ManagementFactory;
 import java.lang.management.OperatingSystemMXBean;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -147,7 +148,7 @@ public class ServerMonitorManager {
                 lastCpuUsage = Math.min((systemLoad / processors) * 100, 100);
             }
         } catch (Exception e) {
-            UltiTools.getInstance().getLogger().log(Level.FINE, FrameworkMessages.plain(ManagerKeys.MONITOR_CPU_UNAVAILABLE, Arg.string("error", String.valueOf(e.getMessage()))));
+            frameworkLogger().log(Level.FINE, FrameworkMessages.plain(ManagerKeys.MONITOR_CPU_UNAVAILABLE, Arg.string("error", String.valueOf(e.getMessage()))));
         }
     }
     
@@ -249,7 +250,7 @@ public class ServerMonitorManager {
         if (Bukkit.isPrimaryThread()) {
             return true;
         }
-        UltiTools.getInstance().getLogger().log(Level.SEVERE,
+        frameworkLogger().log(Level.SEVERE,
             FrameworkMessages.plain(ManagerKeys.MONITOR_OFF_MAIN_THREAD));
         return false;
     }
@@ -277,7 +278,7 @@ public class ServerMonitorManager {
         } catch (Exception e) {
             // Same convention as cancelTask: hand the exception itself to the logger instead of
             // concatenating getMessage() at the call site.
-            UltiTools.getInstance().getLogger().log(Level.WARNING,
+            frameworkLogger().log(Level.WARNING,
                 FrameworkMessages.plain(ManagerKeys.MONITOR_SAMPLE_FAILED), e);
         }
         return false;
@@ -392,13 +393,18 @@ public class ServerMonitorManager {
         historyIndex++;
         lastTick = currentTime;
 
-        var logger = UltiTools.getInstance().getLogger();
+        var logger = frameworkLogger();
         if (logger.isLoggable(Level.FINEST)) {
             logger.log(Level.FINEST, FrameworkMessages.plain(ManagerKeys.MONITOR_TPS_UPDATE,
                     Arg.number("tps", currentTPS), Arg.number("interval", timeDiff)));
         }
     }
     
+    private static Logger frameworkLogger() {
+        UltiTools framework = UltiTools.getInstance();
+        return framework == null ? Logger.getLogger("UltiTools") : framework.getLogger();
+    }
+
     /**
      * Get current 1-minute average TPS.
      *

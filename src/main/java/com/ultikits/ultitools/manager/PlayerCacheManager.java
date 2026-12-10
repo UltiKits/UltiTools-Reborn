@@ -287,7 +287,8 @@ public class PlayerCacheManager {
         // ConcurrentModificationException out of the quit cleanup.
         for (TrackedBean tracked : new ArrayList<>(trackedBeans)) {
             for (TrackedField tf : tracked.fields) {
-                if (tf.saveBeforeRemove && tracked.bean instanceof PlayerCacheSaver) {
+                // Registration only accepts saveBeforeRemove on a bean implementing PlayerCacheSaver.
+                if (tf.saveBeforeRemove) {
                     try {
                         ((PlayerCacheSaver) tracked.bean).savePlayerData(playerId);
                     } catch (Exception | Error e) { // a saver can throw a checked exception it does not declare

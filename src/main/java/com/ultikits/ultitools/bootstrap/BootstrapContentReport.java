@@ -42,9 +42,12 @@ final class BootstrapContentReport {
             }
         }
         for (var refusal : registry.worldgenRefusals()) {
-            logger.warning(FrameworkMessages.plain(BootstrapContentKeys.WORLDGEN_REFUSED,
-                    Arg.string("module", refusal.module()), Arg.string("pack", refusal.pack()),
-                    Arg.string("path", refusal.directory())));
+            Arg module = Arg.string("module", refusal.module());
+            Arg pack = Arg.string("pack", refusal.pack());
+            logger.warning(refusal.hasFilter()
+                    ? FrameworkMessages.plain(BootstrapContentKeys.WORLDGEN_FILTER_REFUSED, module, pack)
+                    : FrameworkMessages.plain(BootstrapContentKeys.WORLDGEN_REFUSED, module, pack,
+                            Arg.string("path", refusal.directory())));
         }
         ledger.removed().forEach((module, entries) -> warn(logger, BootstrapContentKeys.REMOVED, module, entries));
         ledger.dropped().forEach((module, entries) -> warn(logger, BootstrapContentKeys.DROPPED, module, entries));
