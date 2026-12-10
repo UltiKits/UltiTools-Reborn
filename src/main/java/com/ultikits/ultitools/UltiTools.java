@@ -354,6 +354,9 @@ public class UltiTools extends JavaPlugin {
         // capture would then stay on the root logger, holding records and this class loader, until
         // the next log line after its limit. Released here before the failure leaves onLoad.
         try {
+            errorReportCollector = new ErrorReportCollector();
+            errorReportCollector.loadConfiguration();
+            LogStreamManager.startErrorCapture(this);
             // The panel's log stream mirrors the server console (as of 6.3.0): Paper's own output goes
             // through Log4j, which ConsoleMirror feeds into the same capture. Installed together with
             // the capture so the vanilla start-up lines are kept as well.
@@ -381,13 +384,18 @@ public class UltiTools extends JavaPlugin {
     }
 
     /**
-     * Detaches the start-up log capture and removes the console mirror after {@link #onLoad()}
-     * failed (#571). A failure of either is added to {@code failure} as suppressed, so the original
+     * Detaches start-up log and error capture and removes the console mirror after {@link #onLoad()}
+     * failed (#571). Cleanup failures are added to {@code failure} as suppressed, so the original
      * exception is the one the server reports.
      */
     // PMD.AvoidCatchingGenericException: the cleanup must not replace the onLoad failure.
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     private static void releaseStartUpLogging(Throwable failure) {
+        try {
+            LogStreamManager.reset();
+        } catch (RuntimeException | LinkageError cleanupFailure) {
+            failure.addSuppressed(cleanupFailure);
+        }
         try {
             EarlyLogCapture.release();
         } catch (RuntimeException | LinkageError cleanupFailure) {
@@ -423,7 +431,9 @@ public class UltiTools extends JavaPlugin {
         // may claim a responder while it loads. Created after the dependency check, so an early
         // return above creates nothing.
         initPanelResponderRegistry();
-        errorReportCollector = new ErrorReportCollector();
+        if (errorReportCollector == null) {
+            errorReportCollector = new ErrorReportCollector();
+        }
         errorReportCollector.init();
         logStreamManager = LogStreamManager.getInstance();
         // Plan 22-21 (S-60): the player-link API exists before the modules that set its handler load.

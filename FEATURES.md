@@ -712,7 +712,7 @@ unlisted `server.properties` key.
 |---|---|---|---|---|---|---|---|---|
 | ultitools.config.batch-buffering | Registration batches defer new-file, missing-key and token-comment writes until every entity validates. Refused batches leave disk unchanged; accepted files persist independently, with failed writes protected until reload. As of 6.3.0 the flush goes through the config write gate and writes only while the file still holds the bytes read at registration (an edit made meanwhile is kept, with one warning, and the declared defaults run in memory); a file created meanwhile is never replaced (#602). Standalone registration remains immediate. | gate | ConfigManager#registerAll and directory registration | n/a | n/a | internal | none | ConfigManager#endBatch, AbstractConfigEntity#initForBatch, AbstractConfigEntity#flushInitializationWrite |
 
-Every leaf key in `src/main/resources/config.yml` (52 keys: 50 scalar-valued keys, counted with
+Every leaf key in `src/main/resources/config.yml` (49 keys: 47 scalar-valued keys, counted with
 `grep -nE '^[[:space:]]*[a-zA-Z][a-zA-Z0-9_-]*:[[:space:]]*[^[:space:]#]' src/main/resources/config.yml | wc -l`,
 plus the two list-valued keys `ultipanel.commands.blocklist` and `ultipanel.files.editable-roots`
 that this scalar-only command does not count) plus the two
@@ -727,28 +727,31 @@ shipped `config.yml`, read directly by `Bukkit`'s `FileConfiguration`, not a bou
 `@ConfigEntity` entity — so the `@ConfigEntity` reconciliation line in the pull request reads 0
 against 0, with this sentence as its reason, rather than being omitted.
 
-This section carries 56 `config` rows total (54 `ultitools.config.config.*` rows for `config.yml`, plus
-`ultitools.config.env.api-url` and `ultitools.config.env.version` for `env.yml`), not the 50 scalar keys the
-counting command above measures. The full resource has 52 leaf keys, including the two lists; two more
+This section carries 53 `config` rows total (51 `ultitools.config.config.*` rows for `config.yml`, plus
+`ultitools.config.env.api-url` and `ultitools.config.env.version` for `env.yml`), not the 47 scalar keys the
+counting command above measures. The full resource has 49 leaf keys, including the two lists; two more
 keys are recognised but not shipped, and `env.yml` contributes its own two build-time keys.
 Only `ultipanel.logging.levels` and `ultipanel.logging.excluded-loggers` are purely opt-in,
 absent from the resource and read by `SystemLogHandler` with code-level fallbacks; operators add them
 by hand per `config-example.yml`. `ultipanel.commands.blocklist` and `ultipanel.files.editable-roots`
 are shipped list keys. For an older operator file that lacks them, `UltiTools#migrateCapabilitiesConfig`
 attempts insert-only migration through the write gate; a refusal preserves the file and uses defaults
-in memory. The three shipped `ultipanel.logging.batch.*` keys are retained resource entries only;
-the 7.0 runtime does not read them.
+in memory. The bundled `config.yml` no longer ships the unused `ultipanel.logging.batch.*` keys as of 7.7.0.
 **Existing installations:**
 `UltiTools#migrateCapabilitiesConfig` inserts only the advertised panel switches, two list keys and action-log keys;
 it does not add `fallback-language` or a legacy `batch` block.
 An absent `fallback-language` follows the same automatic resolution path as `auto`.
-The scalar-only reconciliation command reports `keys=50 rows=54` for `config.yml`:
-the 54 rows include the two shipped list keys and the two opt-in keys not counted by the command.
-Including both `env.yml` keys gives 56 `config` rows.
+The scalar-only reconciliation command reports `keys=47 rows=51` for `config.yml`:
+the 51 rows include the two shipped list keys and the two opt-in keys not counted by the command.
+Including both `env.yml` keys gives 53 `config` rows.
+
+Retired for 7.7.0: `ultitools.config.config.ultipanel.logging.batch.enabled`,
+`ultitools.config.config.ultipanel.logging.batch.size`, and `ultitools.config.config.ultipanel.logging.batch.interval`.
+The framework still ignores these keys if they are present in an existing installation.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultitools.config.config-yml | Aggregate check of all 52 shipped `config.yml` leaf defaults (including `fallback-language`), English framework command output with both language settings fixed to `en`, and both opt-in log filters. The three retained `batch.*` entries are resource checks only. | gate | Inspect the shipped configuration, restart with the documented language and logging settings, and observe console messages and `log.lines` | n/a | n/a | admin | detailed | UltiTools#onEnable, ConfiguredLocaleResolver#resolve, UltiToolsCommands#handleHelp, AgentOutboundFeeds#ensureLogCapture, SystemLogHandler#loadConfiguration |
+| ultitools.config.config-yml | Aggregate check of all 49 shipped `config.yml` leaf defaults (including `fallback-language`), English framework command output with both language settings fixed to `en`, and both opt-in log filters. | gate | Inspect the shipped configuration, restart with the documented language and logging settings, and observe console messages and `log.lines` | n/a | n/a | admin | detailed | UltiTools#onEnable, ConfiguredLocaleResolver#resolve, UltiToolsCommands#handleHelp, AgentOutboundFeeds#ensureLogCapture, SystemLogHandler#loadConfiguration |
 | ultitools.config.config.datasource.flushRate | As of v7.0.0: JSON-cache flush period in seconds of wall-clock time, run on the asynchronous scheduler; a missing value or `0` uses 10, and a negative value logs one startup warning and starts no periodic flush (the shutdown checkpoint still runs; see `ultitools.config.config.datasource.flushRate.neg-disabled` in `UAT-CHECKLIST.md`). The first periodic flush is scheduled for one second after the JSON store is created; a change takes effect after a restart. | config | `src/main/resources/config.yml: datasource.flushRate (default: 10)` | n/a | n/a | admin | none | JsonStore#initScheduler |
 | ultitools.config.config.datasource.type | Select `json`, `sqlite` or an available `mysql` backend. The framework falls back to JSON if the requested backend is unavailable. Switching does not migrate or delete the previous backend’s data. | config | `src/main/resources/config.yml: datasource.type (default: sqlite)` | n/a | n/a | admin | brief | UltiTools#initDataStore |
 | ultitools.config.config.email.debug | Log the full SMTP protocol exchange to console for troubleshooting | config | `src/main/resources/config.yml: email.debug (default: false)` | n/a | n/a | admin | none | DefaultEmailService#initializeSession |
@@ -793,9 +796,6 @@ Including both `env.yml` keys gives 56 `config` rows.
 | ultitools.config.config.ultipanel.files.editable-roots | Root directories (relative to the server root) the panel's file capabilities are confined to; shipped as a list. For older files, `UltiTools#migrateCapabilitiesConfig` attempts insert-only migration if absent; a refused write preserves the file and uses defaults in memory | config | `src/main/resources/config.yml: ultipanel.files.editable-roots (default: [plugins, logs])` | n/a | n/a | admin | detailed | FileOperationManager#isPathAllowed |
 | ultitools.config.config.ultipanel.logging.action-log.max-files | Maximum number of action-log generations including the active file, not the number of archives. Setting `1` disables rotation; there is no switch to disable the audit log itself. | config | `src/main/resources/config.yml: ultipanel.logging.action-log.max-files (default: 5)` | n/a | n/a | admin | none | RemoteActionLog#loadConfiguration |
 | ultitools.config.config.ultipanel.logging.action-log.max-size-bytes | Rotation size, in bytes, for the active `action.log.0` file before it rolls to the next generation | config | `src/main/resources/config.yml: ultipanel.logging.action-log.max-size-bytes (default: 1048576)` | n/a | n/a | admin | none | RemoteActionLog#loadConfiguration |
-| ultitools.config.config.ultipanel.logging.batch.enabled | Retained in the shipped resource for compatibility; no runtime config reader in 7.0. Active `log.lines` delivery uses the agent’s one-second cadence independently of this key. | config | `src/main/resources/config.yml: ultipanel.logging.batch.enabled (default: true)` | n/a | n/a | admin | none | config.yml; AgentOutboundFeeds#agentSecond |
-| ultitools.config.config.ultipanel.logging.batch.size | Retained in the shipped resource for compatibility; no runtime config reader in 7.0. Active `log.lines` delivery uses the agent’s one-second cadence independently of this key. | config | `src/main/resources/config.yml: ultipanel.logging.batch.size (default: 10)` | n/a | n/a | admin | none | config.yml; AgentOutboundFeeds#agentSecond |
-| ultitools.config.config.ultipanel.logging.batch.interval | Retained in the shipped resource for compatibility; no runtime config reader in 7.0. Active `log.lines` delivery uses the agent’s one-second cadence independently of this key. | config | `src/main/resources/config.yml: ultipanel.logging.batch.interval (default: 5000)` | n/a | n/a | admin | none | config.yml; AgentOutboundFeeds#agentSecond |
 | ultitools.config.config.ultipanel.logging.error-reporting.dedup-window-seconds | Time window, in seconds, within which a repeat of the same error fingerprint is not re-reported | config | `src/main/resources/config.yml: ultipanel.logging.error-reporting.dedup-window-seconds (default: 300)` | n/a | n/a | admin | none | ErrorReportCollector#loadConfiguration |
 | ultitools.config.config.ultipanel.logging.error-reporting.enabled | Whether errors are auto-reported to UltiPanel | config | `src/main/resources/config.yml: ultipanel.logging.error-reporting.enabled (default: true)` | n/a | n/a | admin | brief | ErrorReportCollector#loadConfiguration |
 | ultitools.config.config.ultipanel.logging.error-reporting.max-errors-per-batch | Upper limit on error reports drained per agent cycle; the active `error.report` feed also applies its own per-second cap. | config | `src/main/resources/config.yml: ultipanel.logging.error-reporting.max-errors-per-batch (default: 10)` | n/a | n/a | admin | none | ErrorReportCollector#loadConfiguration, ErrorReportCollector#drainErrorReportPayloads, AgentOutboundFeeds#agentSecond |

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mockStatic;
 import java.lang.reflect.Field;
 import java.net.URL;
 import java.util.Arrays;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -18,12 +19,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
+import com.google.gson.JsonArray;
 import com.ultikits.ultitools.bootstrap.ModuleClassPath;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.handler.ConsoleMirror;
 import com.ultikits.ultitools.manager.EarlyLogCapture;
+import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -51,6 +56,7 @@ class UltiToolsOnLoadFailureTest {
     @AfterEach
     void tearDown() throws Exception {
         EarlyLogCapture.release();
+        LogStreamManager.reset();
         classPathMock.close();
         if (mirrorMock != null) {
             mirrorMock.close();
@@ -85,10 +91,12 @@ class UltiToolsOnLoadFailureTest {
         instanceMock.when(UltiTools::getInstance).thenReturn(plugin);
         mirrorMock = mockStatic(ConsoleMirror.class);
         mirrorMock.when(ConsoleMirror::install).thenReturn(true);
+        var handlersBeforeLoad = Logger.getLogger("").getHandlers();
 
         assertThatThrownBy(plugin::onLoad).isInstanceOf(PluginModuleException.class);
 
         assertThat(captureAttached()).as("the start-up capture is detached from the root logger").isFalse();
+        assertThat(Logger.getLogger("").getHandlers()).containsExactly(handlersBeforeLoad);
         mirrorMock.verify(ConsoleMirror::uninstall);
     }
 
@@ -109,5 +117,32 @@ class UltiToolsOnLoadFailureTest {
 
         assertThat(captureAttached()).isTrue();
         mirrorMock.verify(ConsoleMirror::uninstall, org.mockito.Mockito.never());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, true", "false, true", "true, false"})
+    void earlyJulErrorsRespectReportingRatherThanTheLogsSwitch(boolean logs, boolean reporting) {
+        UltiTools plugin = mock(UltiTools.class);
+        var config = new YamlConfiguration();
+        config.set("ultipanel.capabilities.logs", logs);
+        config.set("ultipanel.logging.error-reporting.enabled", reporting);
+        var logger = Logger.getLogger("plugin.StartupReportProbe");
+        lenient().when(plugin.getConfig()).thenReturn(config);
+        lenient().when(plugin.getLogger()).thenReturn(logger);
+        lenient().when(plugin.getErrorReportCollector()).thenCallRealMethod();
+        doCallRealMethod().when(plugin).onLoad();
+        instanceMock = mockStatic(UltiTools.class);
+        instanceMock.when(UltiTools::getInstance).thenReturn(plugin);
+        mirrorMock = mockStatic(ConsoleMirror.class);
+
+        plugin.onLoad();
+        logger.log(Level.SEVERE, "test startup error", new IllegalStateException("startup probe"));
+
+        var collector = plugin.getErrorReportCollector();
+        JsonArray reports = collector == null ? new JsonArray() : collector.drainErrors(10);
+        assertThat(reports).hasSize(reporting ? 1 : 0);
+        if (reporting) {
+            assertThat(reports.get(0).getAsJsonObject().get("message").getAsString()).isEqualTo("startup probe");
+        }
     }
 }

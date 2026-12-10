@@ -24,9 +24,9 @@ import org.jetbrains.annotations.ApiStatus;
 public class LogStreamManager implements Listener {
 
     private static LogStreamManager instance;
+    private static Handler errorCapture;
 
     private final Logger logger;
-    private final Handler errorCapture;
 
     private LogStreamManager(UltiTools framework) {
         this.logger = framework.getLogger();
@@ -37,10 +37,21 @@ public class LogStreamManager implements Listener {
             logger.warning(FrameworkMessages.plain(ManagerKeys.PANEL_LOG_STREAM_LISTENER_FAILED,
                     Arg.string("error", String.valueOf(e.getMessage()))));
         }
-        var config = framework.getConfig();
-        errorCapture = SystemLogHandler.errorReportHandler(framework::getErrorReportCollector,
-                config == null ? List.of() : config.getStringList("ultipanel.logging.excluded-loggers"));
-        Logger.getLogger("").addHandler(errorCapture);
+    }
+
+    /**
+     * Attaches JUL error capture before plugin enable, independently of live log streaming.
+     *
+     * @param framework the loading framework instance
+     * @since 7.7.0
+     */
+    public static synchronized void startErrorCapture(UltiTools framework) {
+        if (errorCapture == null) {
+            var config = framework.getConfig();
+            errorCapture = SystemLogHandler.errorReportHandler(framework::getErrorReportCollector,
+                    config == null ? List.of() : config.getStringList("ultipanel.logging.excluded-loggers"));
+            Logger.getLogger("").addHandler(errorCapture);
+        }
     }
 
     /** Returns the manager, creating it during framework enable. */
@@ -50,6 +61,7 @@ public class LogStreamManager implements Listener {
             if (framework == null) {
                 throw new IllegalStateException("UltiTools is not loaded");
             }
+            startErrorCapture(framework);
             instance = new LogStreamManager(framework);
         }
         return instance;
@@ -58,8 +70,9 @@ public class LogStreamManager implements Listener {
     /** Discards the manager and detaches its error capture at the end of the framework's lifetime. */
     @ApiStatus.Internal
     public static synchronized void reset() {
-        if (instance != null) {
-            Logger.getLogger("").removeHandler(instance.errorCapture);
+        if (errorCapture != null) {
+            Logger.getLogger("").removeHandler(errorCapture);
+            errorCapture = null;
         }
         instance = null;
     }
