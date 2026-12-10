@@ -6,6 +6,7 @@ import static com.ultikits.ultitools.exceptions.ErrorCode.*;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -175,7 +176,9 @@ class ComponentScannerCmdTargetAmbiguityTest {
     static class ComposedExecutor {
         @CmdMapping(format = "widen")
         @CmdTarget(CmdTarget.CmdTargetType.BOTH)
-        public void widensToBoth() { }
+        public void widensToBoth() {
+            fail("The ambiguous command must never be dispatched");
+        }
     }
 
     /** Mirrors {@code ComponentScanner.getBeanName}'s default: decapitalized simple name. */

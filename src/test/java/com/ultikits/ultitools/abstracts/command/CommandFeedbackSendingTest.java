@@ -4,6 +4,7 @@ import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertSingl
 import static com.ultikits.ultitools.exceptions.ErrorCode.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
@@ -159,6 +160,9 @@ class CommandFeedbackSendingTest {
 
     @ComposedRules
     static class ComposedCommand extends BaseCommandExecutor {
-        @Override protected void handleHelp(CommandSender sender) { }
+        @Override
+        protected void handleHelp(CommandSender sender) {
+            fail("Validator construction must not invoke help");
+        }
     }
 }
