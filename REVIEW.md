@@ -10,10 +10,12 @@ contract is in [COMPATIBILITY.md](COMPATIBILITY.md).
 - **P1** — correctness or security is broken: wrong results, data or item loss, a crash, a
   permission or credential boundary that no longer holds.
 - **P2** — a real defect with a concrete trigger, where the trigger falls inside the threat model
-  stated in the PR body (the **Threat model** section of the PR template). A defect whose trigger
-  lies outside that model is P3 unless it is P1.
-- **P3** — minor: wording, naming, a missing test for an already-correct path, a defect outside
-  the threat model. Report **at most 5** P3 findings per review; keep the most useful ones.
+  stated in the PR body (the **Threat model** section of the PR template).
+- **Out of scope** — a real defect, with the same evidence as a P2, whose trigger lies outside
+  that threat model. Report it marked `out of scope`. It does not block the PR and does not count
+  toward the P3 limit.
+- **P3** — minor: wording, naming, a missing test for an already-correct path. Report **at most 5**
+  P3 findings per review; keep the most useful ones.
 
 Evidence rules:
 
@@ -28,10 +30,11 @@ Evidence rules:
 ## Do not report
 
 - Anything CI already checks. See [`.github/workflows`](.github/workflows): the `mvn -B clean verify`
-  build and tests (including JaCoCo coverage and the japicmp binary-compatibility gate), random-order
-  unit tests, the real MySQL comparison contracts, the English-only comment/Javadoc scope gate under
-  `src/main` (`check-cjk-scope.sh`), the UAT checklist table check, the test kit version check, and
-  the PR spec check of the PR body.
+  build and tests (including JaCoCo coverage and the japicmp binary-compatibility gate), the real
+  MySQL comparison contracts, the no-CJK comment and Javadoc gate (`check-cjk-scope.sh`), the UAT
+  checklist table check, the test kit version check, and the PR spec check of the PR body.
+  Random-order unit tests run weekly after merge, not on the PR, so an order-dependent test added
+  by a PR is still worth reporting.
 - Generated files, such as `compatibility/DEPRECATIONS.md` (regenerated on every `mvn verify`) and
   the recorded contract files under `src/test/resources/ulticloud-contract/`.
 - A case that `COMPATIBILITY.md` already lists as a known limitation, a documentation-only note, or
@@ -41,9 +44,10 @@ Evidence rules:
 ## Always check
 
 - **Public API changes.** japicmp fails `mvn verify` on a binary-incompatible change to a public or
-  protected member of `com.ultikits.ultitools` (see the japicmp plugin in `pom.xml`). An exclude is
-  legitimate only for a removal registered in `compatibility/deprecations.json` and eligible under
+  protected member of `com.ultikits.ultitools`. The comment on the japicmp plugin in `pom.xml`
+  lists the cases in which an exclude is legitimate; a removal must also be eligible under
   [When a public API becomes eligible for removal](COMPATIBILITY.md#when-a-public-api-becomes-eligible-for-removal).
+  The gate breaks only on binary incompatibility, so check source-incompatible changes by reading.
   A behaviour change third-party developers must act on needs a `COMPATIBILITY.md` entry.
 - **Both kinds of consumer.** The framework serves module authors (`UltiToolsPlugin`) and external
   plugin developers (`JavaPlugin` + `UltiToolsAPI.connect(this)`); see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -77,7 +81,7 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - Mapping permissions or completions reveal that a subcommand exists or its permission name → by design, permissions do not keep branch names secret → [Commands: verbatim arguments and permission diagnosis][C8].
 - An operator edits a configuration file after it passed the write check, and the running host keeps its prepared settings → documented limitation → [Configuration (7.3)][C9].
 - Two servers share one writable configuration directory, or a map uses the literal key `==` → documented limitation → [#610](https://github.com/UltiKits/UltiTools-Reborn/issues/610), [Known limitations: shared directories and reserved map keys][C10].
-- Stale override text in catalogue-backed config comments, a single lowercase word resolving as a message key, or the legacy connector having no catalogue → documented limitation → [#999](https://github.com/UltiKits/UltiTools-Reborn/issues/999).
+- Stale override text in catalogue-backed config comments, a single lowercase word resolving as a message key, or the legacy connector having no catalogue → documented limitation → [#999](https://github.com/UltiKits/UltiTools-Reborn/issues/999), [Message catalogues and automatic fallback][C16].
 - Declarative GUI widgets whose `initState` or `dispose()` throws, or siblings with duplicate or missing `SlotKey`s → documented author guidance → [#690](https://github.com/UltiKits/UltiTools-Reborn/issues/690), [Declarative GUI known limitations][C11].
 - A third-party JDBC driver that commits on close after a failed rollback → documented limitation, driver policy → [#642](https://github.com/UltiKits/UltiTools-Reborn/issues/642).
 - SQLite stores a `double` in a default column with 15 significant digits, so comparisons differ from JSON → documented, declare `type = "DOUBLE"` → [#675](https://github.com/UltiKits/UltiTools-Reborn/issues/675), [Behavioral changes that need no migration period][C14].
@@ -87,8 +91,8 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - The directory holding pending module-change records is not forced, so an abrupt system failure can lose the latest rename → documented → [Pending module changes][C15].
 - A panel responder request queued after its 3-second deadline while all workers are blocked holds a waiting slot → documented limitation → [#677](https://github.com/UltiKits/UltiTools-Reborn/issues/677).
 - A custom logging formatter or log parameter that logs again while being rendered keeps the start-up replay from finishing → documented, author misuse → [#571](https://github.com/UltiKits/UltiTools-Reborn/issues/571).
-- Live module unload, reload or update waits on the server thread and triggers Paper watchdog warnings → by design, not a crash → [Live-unload waits and Paper watchdog warnings][C13].
-- Behaviour on Paper or SnakeYAML versions other than the supported Paper 26.3 baseline → not planned → [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
+- Live module unload, reload or update waits on the server thread (bounded: about 10 seconds each for commands and UI storage, about 20 seconds combined) and triggers Paper watchdog warnings → by design, not a crash; a longer or unbounded wait is not covered → [Live-unload waits and Paper watchdog warnings][C13].
+- Behaviour on Paper or SnakeYAML versions other than Paper 26.3 build 258 → not promised, not planned → [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
 - Test state isolation under parallel test execution → not planned while Surefire runs tests sequentially → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
 
 [C2]: COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700
@@ -105,6 +109,8 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 [C13]: COMPATIBILITY.md#live-unload-waits-and-paper-watchdog-warnings
 [C14]: COMPATIBILITY.md#behavioral-changes-that-need-no-migration-period
 [C15]: COMPATIBILITY.md#pending-module-changes
+[C16]: COMPATIBILITY.md#message-catalogues-and-automatic-fallback-as-of-700
+[C17]: COMPATIBILITY.md#paper-and-java-baseline-as-of-700
 
 ## Adding a precedent
 
