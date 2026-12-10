@@ -293,6 +293,12 @@ receive a Bukkit `Command`, resolved by label through the public command map. Th
 completion entry point's `null`/online-player fallback convention does not apply to Brigadier:
 no candidates means an empty suggestions result for every sender kind.
 
+For a connected external Bukkit plugin, framework annotation commands do not require a
+`commands:` entry in `plugin.yml`. On Paper 26.3 build 258 the bare probe label and its
+`ultitools:`-qualified form both routed to the annotation handler. The external plugin's
+own qualified label was unknown without a native declaration; with a native declaration
+for the same label it routed to the native handler, not the annotation handler.
+
 ### Argument mapping
 
 | Java type | Argument and result |
@@ -345,6 +351,8 @@ Additional 6.x migration differences:
 - Every literal position after the root is case-insensitive, including literals following typed arguments.
   Paper resolves the registered root label before the framework's literal matching runs; use the
   registered spelling (`/ul`), not `/UL`, for portable scripts and instructions.
+  On Paper 26.3 build 258, `/ul help` printed the framework help for both console and player,
+  and `/UL help` was rejected as an unknown or incomplete command for both.
   An argument or fallback callback gives a same-position literal priority regardless of case,
   then re-dispatches at most once through the same live binding and validator chain. Argument
   spelling is not lower-cased. With `<player>` beside `accept`, `Accept` invokes `accept`;
@@ -684,6 +692,8 @@ Specify any desired colours in the text rather than relying on a framework colou
 Lore defaults to non-italic only when italic is unset; explicit italic or non-italic styling, including
 styling on part of a line, is preserved and colours are unchanged. This deliberately differs from
 vanilla's default italic lore.
+The Paper 26.3 client check showed upright unstyled lore in the client's default purple,
+while explicit italic and explicit red remained visible.
 
 ### Stored item arrays
 
@@ -698,7 +708,17 @@ support for every module-specific serialization scheme. New strings are not a fo
 first slot, or `null` for an empty array or empty slot. `isValidSerialized` reports whether the array can be read.
 Conversion failures are logged at SEVERE and return `null`. A captured 6.x string written on Paper 1.21.11
 is covered by a legacy-reader regression test; MockBukkit does not prove Paper's cross-version data upgrading.
-Real-server UAT must verify historical named, enchanted, marked and container items on 26.3.
+In the 7.7.0 real-server check, Paper 26.3 build 258 read a nine-slot array written by UltiTools
+6.5.0 on Paper 1.21.11. It preserved the named, enchanted and damaged sword and its lore,
+the paper's PDC marker, the shulker box and its nested contents, stack amounts, and all five
+null slots. The decoded array also matched slot for slot after a new-format round trip.
+
+On that Paper baseline, both a two-count diamond sword with the default stack limit of one
+and a one-count diamond sword with `MAX_STACK_SIZE=16` and `MAX_DAMAGE=1561` serialized
+successfully and retained their amounts and components after a rejoin. An asynchronous
+probe also rendered one `PAPER` stack and looked up `minecraft:paper` in `Registry.ITEM`.
+These observations cover the tested values and calls, not all component combinations or general
+off-thread safety for item and registry APIs.
 
 #### Stored-item limitations and backups
 
