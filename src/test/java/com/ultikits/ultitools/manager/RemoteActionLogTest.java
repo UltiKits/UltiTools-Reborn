@@ -406,4 +406,20 @@ class RemoteActionLogTest {
                         + "stable field set, not two shapes that differ by verdict")
                 .containsExactlyInAnyOrderElementsOf(denied.keySet());
     }
+
+    @Test
+    void deadlineAndEventualTeleportOutcomeAreSeparateRows(@TempDir File dataFolder) throws Exception {
+        RemoteActionLog log = new RemoteActionLog();
+        log.init(dataFolder);
+        String action = "player.action.teleport";
+        log.record(RemoteActionLog.Entry.unknown(Capability.PLAYER_ACTIONS, action, "Steve", "panel", "deadline"));
+        log.record(RemoteActionLog.Entry.allowed(Capability.PLAYER_ACTIONS, action, "Steve", "panel"));
+        flushHandlers();
+
+        List<JsonObject> rows = readAllLogLines(dataFolder).stream()
+                .map(line -> JsonParser.parseString(line).getAsJsonObject()).toList();
+        assertThat(rows).extracting(row -> row.get("verdict").getAsString()).containsExactly("UNKNOWN", "ALLOWED");
+        assertThat(rows.getFirst().get("reason").getAsString()).isEqualTo("deadline");
+        assertThat(rows.getFirst().keySet()).isEqualTo(rows.getLast().keySet());
+    }
 }

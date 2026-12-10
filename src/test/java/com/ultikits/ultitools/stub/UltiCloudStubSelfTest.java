@@ -858,6 +858,7 @@ class UltiCloudStubSelfTest {
         assertThat(UltiCloudStub.run(new String[]{"--help"}, new java.io.PrintStream(out, true),
                 new java.io.PrintStream(new ByteArrayOutputStream(), true))).isZero();
         assertThat(out.toString("UTF-8"))
+                .contains("contract " + ContractFixtures.ROOT.substring(ContractFixtures.ROOT.lastIndexOf('/') + 1))
                 .contains("--http-port").contains("--admin-port").contains("--access-log").contains("--fixtures-root")
                 .contains("dependency:build-classpath").contains("com.ultikits.ultitools.stub.UltiCloudStub")
                 .contains("-Dultitools.api.url=")

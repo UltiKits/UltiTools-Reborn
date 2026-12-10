@@ -168,7 +168,7 @@ class SystemLogHandlerSchedulerTest {
         LogRecord record = new LogRecord(Level.SEVERE, "scheduled failure");
         record.setLoggerName("plugin.Example");
         record.setThrown(failure);
-        handler.publish(record);
+        SystemLogHandler.errorReportHandler(() -> collector, java.util.List.of()).publish(record);
     }
 
     private TriggerContext capturedTrigger(Throwable failure) {

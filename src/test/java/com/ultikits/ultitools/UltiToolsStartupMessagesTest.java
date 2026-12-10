@@ -16,6 +16,7 @@ import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.CloudAuthManager;
+import com.ultikits.ultitools.utils.CloudTestAccess;
 import com.ultikits.ultitools.utils.CommonUtils;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -64,7 +65,7 @@ public class UltiToolsStartupMessagesTest {
         }
         try (var common = mockStatic(CommonUtils.class)) {
             common.when(CommonUtils::getUltiToolsUUID).thenReturn(FIXTURE_UUID);
-            var output = runStartup(mock(UltiTools.class), code, linked, messages);
+            var output = runStartup(mock(UltiTools.class), code, linked, directory);
             boolean en = "en".equals(code);
             assertThat(output.templateProbe()).isEqualTo((override ? OVERRIDE_MARKER : en ? "Server UUID:" : "服务器UUID:") + " probe");
             assertThat(output.records().stream().filter(r -> r.getLevel() == Level.INFO).map(LogRecord::getMessage))
@@ -79,6 +80,7 @@ public class UltiToolsStartupMessagesTest {
                     || text.contains(OVERRIDE_MARKER))).as("no success label or owner template").isFalse();
             assertThat(output.records().stream().filter(r -> r.getLevel() == Level.INFO).count())
                     .as("no replacement success line").isEqualTo(3);
+            common.verify(CommonUtils::getUltiToolsUUID, times(1));
         }
     }
 
@@ -121,8 +123,19 @@ public class UltiToolsStartupMessagesTest {
         }
     }
 
-    /** Runs the actual scheduled callback; callers choose whether CommonUtils is real or stubbed. */
-    public static StartupOutput runStartup(UltiTools plugin, String code, boolean linked, Path messages) throws Exception {
+    /** Runs the scheduled callback with credentials and message overrides rooted in a temporary test directory. */
+    public static StartupOutput runStartup(UltiTools plugin, String code, boolean linked, Path fixture) throws Exception {
+        when(plugin.getDataFolder()).thenReturn(fixture.toFile());
+        CloudTestAccess.useTemporaryCredentials(fixture);
+        try {
+            return runStartupWithFixtures(plugin, code, linked, fixture.resolve("messages"));
+        } finally {
+            CloudTestAccess.reset();
+        }
+    }
+
+    private static StartupOutput runStartupWithFixtures(UltiTools plugin, String code, boolean linked, Path messages)
+            throws Exception {
         var scheduler = mock(Scheduler.class);
         var global = mock(TaskContext.class);
         when(scheduler.global()).thenReturn(global);

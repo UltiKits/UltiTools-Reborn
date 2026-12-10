@@ -94,6 +94,8 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
     private final Map<String, Pending> pendingCreates = new ConcurrentHashMap<>();
     private final Set<String> busyCompletions = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private final AtomicReference<Owner> handler = new AtomicReference<>();
+    private final List<Held> startupCompletions = new ArrayList<>();
+    private boolean starting;
 
     /**
      * Binds the channel to one connection's suppliers and to the shared session ledger.
@@ -130,6 +132,26 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
         this.gatewayClockOffsetMillis = Objects.requireNonNull(gatewayClockOffsetMillis, "gatewayClockOffsetMillis");
         this.timers = Objects.requireNonNull(timers, "timers");
         this.handlerThread = Objects.requireNonNull(handlerThread, "handlerThread");
+    }
+
+    /** Defers unowned completions until Bukkit reports that the startup enable sequence is over. */
+    void beginServerStartup() {
+        synchronized (ledger) {
+            starting = true;
+        }
+    }
+
+    /** Releases deferred completions without holding the ledger lock while submitting work. */
+    void completeServerStartup() {
+        List<Held> deferred;
+        synchronized (ledger) {
+            starting = false;
+            deferred = List.copyOf(startupCompletions);
+            startupCompletions.clear();
+        }
+        for (Held item : deferred) {
+            item.delivery.run();
+        }
     }
 
     /**
@@ -260,10 +282,16 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
     }
 
     /**
-     * Completes every pending create as not connected when the connection closes; held completions
-     * are dropped because the gateway redelivers them after the next welcome.
+     * Completes every pending create as not connected when the connection closes. Held completions,
+     * including those deferred at startup, are left for redelivery after the next welcome.
      */
     void onChannelClosed() {
+        synchronized (ledger) {
+            for (Held item : startupCompletions) {
+                busyCompletions.remove(item.completionId);
+            }
+            startupCompletions.clear();
+        }
         for (String id : new ArrayList<>(pendingCreates.keySet())) {
             finishCreate(id, CloudPlayerLinks.LinkCreation.failed(
                     CloudPlayerLinks.Failure.NOT_CONNECTED, "This server is not connected to UltiCloud."), false);
@@ -420,7 +448,14 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
                                final String id, final Runnable exit) {
         boolean handedOff = false;
         try {
-            Owner owner = handler.get();
+            Owner owner;
+            synchronized (ledger) {
+                owner = handler.get();
+                if (owner == null && starting) {
+                    deferUntilEnabled(completion, connection);
+                    return;
+                }
+            }
             if (owner == null) {
                 answer(connection, id, noHandlerResult(completion));
                 return;
@@ -431,6 +466,22 @@ final class PlayerLinkChannel implements CloudPlayerLinks.Transport {
                 exit.run();
             }
         }
+    }
+
+    /** Must be called with the ledger lock held, as part of selecting the owner. */
+    private void deferUntilEnabled(CloudPlayerLinks.LinkCompletion completion, CloudChannel connection) {
+        String id = completion.completionId();
+        if (!connection.isOpen()) {
+            busyCompletions.remove(id);
+            return;
+        }
+        startupCompletions.add(new Held(id, () -> {
+            if (connection.isOpen()) {
+                deliver(completion, connection);
+            } else {
+                busyCompletions.remove(id);
+            }
+        }));
     }
 
     /**

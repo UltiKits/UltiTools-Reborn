@@ -51,7 +51,6 @@ class ConsoleMirrorTest {
     private static final String PLUGIN_LOGGER = "ConsoleMirrorTestPlugin";
 
     private UltiPanelLogTransmitter transmitter;
-    private ErrorReportCollector errorReportCollector;
     private SystemLogHandler handler;
     private ForwardLogHandler forward;
     private LoggerContext context;
@@ -60,12 +59,8 @@ class ConsoleMirrorTest {
     @BeforeEach
     void setUp() {
         transmitter = mock(UltiPanelLogTransmitter.class);
-        errorReportCollector = mock(ErrorReportCollector.class);
         Logger pluginLogger = Logger.getLogger(PLUGIN_LOGGER);
-        TestHelper.mockUltiToolsInstance(ultiTools -> {
-            lenient().when(ultiTools.getLogger()).thenReturn(pluginLogger);
-            lenient().when(ultiTools.getErrorReportCollector()).thenReturn(errorReportCollector);
-        });
+        TestHelper.mockUltiToolsInstance(ultiTools -> lenient().when(ultiTools.getLogger()).thenReturn(pluginLogger));
 
         context = (LoggerContext) LogManager.getContext(LogManager.class.getClassLoader(), false);
         LoggerConfig root = context.getConfiguration().getRootLogger();
@@ -170,10 +165,18 @@ class ConsoleMirrorTest {
     @Test
     @DisplayName("an error with an exception is reported once, from either logging framework")
     void errorWithException_isReportedOnce() {
+        ErrorReportCollector errorReportCollector = mock(ErrorReportCollector.class);
+        Handler reporter = SystemLogHandler.errorReportHandler(() -> errorReportCollector, Collections.emptyList());
+        Logger root = Logger.getLogger("");
         IllegalStateException julFailure = new IllegalStateException("jul failure");
-        Logger.getLogger(PLUGIN_LOGGER).log(java.util.logging.Level.SEVERE, "plugin failed", julFailure);
         IllegalStateException log4jFailure = new IllegalStateException("log4j failure");
-        LogManager.getLogger("net.minecraft.server.MinecraftServer").error("server failed", log4jFailure);
+        root.addHandler(reporter);
+        try {
+            Logger.getLogger(PLUGIN_LOGGER).log(java.util.logging.Level.SEVERE, "plugin failed", julFailure);
+            LogManager.getLogger("net.minecraft.server.MinecraftServer").error("server failed", log4jFailure);
+        } finally {
+            root.removeHandler(reporter);
+        }
 
         verify(errorReportCollector, times(1)).reportError(same(julFailure), anyString(), any());
         verify(errorReportCollector, times(1)).reportError(same(log4jFailure), anyString(), any());

@@ -266,12 +266,13 @@ public final class ConsoleMirror {
     }
 
     /**
-     * Hands a converted Log4j event to the stream handler attached to the
+     * Hands a converted Log4j event to the capture handlers attached to the
      * {@code java.util.logging} root logger, if any.
      */
     static void deliver(LogRecord record) {
         for (Handler handler : Logger.getLogger("").getHandlers()) {
-            if (handler instanceof SystemLogHandler || handler instanceof EarlyLogCapture) {
+            if (handler instanceof SystemLogHandler || handler instanceof EarlyLogCapture
+                    || handler instanceof SystemLogHandler.ErrorReportHandler) {
                 handler.publish(record);
             }
         }

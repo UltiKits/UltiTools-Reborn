@@ -56,7 +56,7 @@ final class ModuleCapabilities {
     /** The contract's {@code hello} limit on one capability name. */
     static final int MAX_CAPABILITY_LENGTH = 96;
     private static final String NAME_PREFIX = "modules:";
-    private static final Pattern DIGITS = Pattern.compile("[0-9]+");
+    private static final Pattern VERSION_CORE = Pattern.compile("[vV]?([0-9]+)(?:\\.([0-9]+))?(?:\\.([0-9]+))?");
 
     private static final Logger LOGGER = Logger.getLogger(ModuleCapabilities.class.getName());
 
@@ -148,20 +148,21 @@ final class ModuleCapabilities {
     }
 
     /**
-     * The first three numeric parts of a plugin version, padded with zeros to a full
-     * {@code X.Y.Z}. Leading zeros inside a part are dropped, so {@code 01.2} is {@code 1.2.0}: the
-     * contract's semver core forbids them.
+     * The leading dotted numeric parts of a plugin version after an optional {@code v} prefix,
+     * padded with zeros to a full {@code X.Y.Z}. Leading zeros inside a part are dropped, so
+     * {@code 01.2} is {@code 1.2.0}: the contract's semver core forbids them.
      */
     static String version(String pluginVersion) {
         String[] parts = new String[3];
         if (pluginVersion != null) {
-            // A prerelease/build identifier is not a missing core component (2.0-rc1 is 2.0.0).
-            String core = pluginVersion.split("[-+]", 2)[0];
-            Matcher matcher = DIGITS.matcher(core);
-            int count = 0;
-            while (count < parts.length && matcher.find()) {
-                parts[count] = withoutLeadingZeros(matcher.group());
-                count++;
+            Matcher matcher = VERSION_CORE.matcher(pluginVersion);
+            if (matcher.lookingAt()) {
+                for (int index = 0; index < parts.length; index++) {
+                    String part = matcher.group(index + 1);
+                    if (part != null) {
+                        parts[index] = withoutLeadingZeros(part);
+                    }
+                }
             }
         }
         StringBuilder version = new StringBuilder();

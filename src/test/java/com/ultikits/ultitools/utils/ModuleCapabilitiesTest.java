@@ -53,6 +53,12 @@ class ModuleCapabilitiesTest {
     }
 
     @Test
+    void qualifierDigitsAreNotPartOfTheVersionCore() {
+        assertThat(ModuleCapabilities.version("2.0rc1")).isEqualTo("2.0.0");
+        assertThat(ModuleCapabilities.version("02.4.01rc2")).isEqualTo("2.4.1");
+    }
+
+    @Test
     void moduleWithoutRespondersContributesNothing() {
         register("UltiMail", "ultimail.inbox.list");
         Map<String, String> versions = new HashMap<>();

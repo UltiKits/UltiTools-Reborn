@@ -8,6 +8,8 @@ import com.ultikits.ultitools.text.Arg;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Listener;
 
+import java.util.List;
+import java.util.logging.Handler;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -24,6 +26,7 @@ public class LogStreamManager implements Listener {
     private static LogStreamManager instance;
 
     private final Logger logger;
+    private final Handler errorCapture;
 
     private LogStreamManager(UltiTools framework) {
         this.logger = framework.getLogger();
@@ -34,6 +37,10 @@ public class LogStreamManager implements Listener {
             logger.warning(FrameworkMessages.plain(ManagerKeys.PANEL_LOG_STREAM_LISTENER_FAILED,
                     Arg.string("error", String.valueOf(e.getMessage()))));
         }
+        var config = framework.getConfig();
+        errorCapture = SystemLogHandler.errorReportHandler(framework::getErrorReportCollector,
+                config == null ? List.of() : config.getStringList("ultipanel.logging.excluded-loggers"));
+        Logger.getLogger("").addHandler(errorCapture);
     }
 
     /** Returns the manager, creating it during framework enable. */
@@ -48,14 +55,17 @@ public class LogStreamManager implements Listener {
         return instance;
     }
 
-    /** Discards the manager after framework teardown; this does not perform resource cleanup. */
+    /** Discards the manager and detaches its error capture at the end of the framework's lifetime. */
     @ApiStatus.Internal
     public static synchronized void reset() {
+        if (instance != null) {
+            Logger.getLogger("").removeHandler(instance.errorCapture);
+        }
         instance = null;
     }
 
     /**
-     * Shuts down the log stream manager.
+     * Stops the live log stream. Error capture continues until framework teardown ({@link #reset()}).
      */
     public void shutdown() {
         // Remove the console mirror and the handler from Bukkit's Logger

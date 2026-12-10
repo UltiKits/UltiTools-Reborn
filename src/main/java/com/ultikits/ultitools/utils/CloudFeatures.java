@@ -26,6 +26,10 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 
 import org.bukkit.Bukkit;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.google.gson.JsonElement;
@@ -159,7 +163,16 @@ public final class CloudFeatures {
      * @return the features, until {@link #shutdown()}
      */
     public static CloudFeatures start(UltiTools plugin) {
-        return start(Bindings.forPlugin(Objects.requireNonNull(plugin, "plugin")));
+        CloudFeatures features = new CloudFeatures(Bindings.forPlugin(Objects.requireNonNull(plugin, "plugin")));
+        features.playerLinkChannel.beginServerStartup();
+        Bukkit.getPluginManager().registerEvents(new Listener() {
+            @EventHandler(priority = EventPriority.MONITOR)
+            public void onServerLoad(ServerLoadEvent event) {
+                features.playerLinkChannel.completeServerStartup();
+            }
+        }, plugin);
+        installed = features;
+        return features;
     }
 
     /**
@@ -486,6 +499,12 @@ public final class CloudFeatures {
                     @Override
                     public void denied(String action, String player, String reason) {
                         recordAction(RemoteActionLog.Entry.denied(Capability.PLAYER_ACTIONS,
+                                PlayerActionHandler.TYPE + "." + action, player, PANEL_ACTOR, reason));
+                    }
+
+                    @Override
+                    public void unknown(String action, String player, String reason) {
+                        recordAction(RemoteActionLog.Entry.unknown(Capability.PLAYER_ACTIONS,
                                 PlayerActionHandler.TYPE + "." + action, player, PANEL_ACTOR, reason));
                     }
                 }, timers));

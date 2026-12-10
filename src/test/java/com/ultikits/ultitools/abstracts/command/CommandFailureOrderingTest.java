@@ -50,6 +50,7 @@ class CommandFailureOrderingTest {
         TestHelper.mockUltiToolsInstance(plugin -> Mockito.when(plugin.getErrorReportCollector()).thenReturn(collector));
         UltiPanelLogTransmitter transmitter = mock(UltiPanelLogTransmitter.class);
         SystemLogHandler handler = new SystemLogHandler(transmitter);
+        Handler reporter = SystemLogHandler.errorReportHandler(() -> collector, List.of());
         handler.setEnabledLevels(Set.of("error"));
         Logger logger = Logger.getLogger(BaseCommandExecutor.class.getName());
         var executor = new Fixture();
@@ -67,6 +68,7 @@ class CommandFailureOrderingTest {
         });
 
         logger.addHandler(handler);
+        logger.addHandler(reporter);
         try {
             assertThatCode(() -> CommandTestSupport.dispatch(executor, sender, null, "probe", new String[]{command}))
                     .doesNotThrowAnyException();
@@ -79,6 +81,7 @@ class CommandFailureOrderingTest {
             verify(transmitter).sendLog(eq("error"), contains("Command execution failed: " + command),
                     any(), same(failure));
         } finally {
+            logger.removeHandler(reporter);
             logger.removeHandler(handler);
         }
     }

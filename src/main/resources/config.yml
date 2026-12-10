@@ -99,32 +99,6 @@ ultipanel:
       # There is no key to disable this log.
       # 保留的 action.log.<代数> 文件数量（代数 0 始终是当前活跃文件）。没有可以关闭这份日志的配置项。
       max-files: 5
-    # Batching of the live log stream for the deprecated protocol v1 sender. The UltiCloud protocol 2.1.0
-    # session this framework runs ignores all three keys below: it sends `log.lines` about once a second
-    # (a full batch at once). Editing them changes nothing unless a module still drives the deprecated
-    # LogStreamManager#initialize, which the framework itself never calls.
-    # 面向已弃用的协议 v1 发送器的实时日志批量发送设置。框架使用的 UltiCloud 协议 2.1.0 会话会忽略下面
-    # 三个键：它大约每秒发送一次 `log.lines`（批次已满时立即发送）。除非某个模块仍在调用已弃用的
-    # LogStreamManager#initialize（框架自身从不调用），否则修改它们没有任何效果。
-    batch:
-      # v1 sender only: whether batching is enabled; disabling sends every live log line immediately
-      # as its own message. Ignored by the protocol 2.1.0 session.
-      # 仅 v1 发送器：是否启用批量发送；关闭后每条实时日志都会作为独立消息立即发送。协议 2.1.0 会话忽略此键。
-      enabled: true
-      # v1 sender only: number of queued log entries that triggers an early send, ahead of the interval
-      # below. A value below 1 is rejected and the compiled-in default is kept. Ignored by the
-      # protocol 2.1.0 session.
-      # 仅 v1 发送器：触发提前发送的已排队日志条数，早于下面的时间间隔触发。小于 1 的值会被拒绝，
-      # 保留内置默认值。协议 2.1.0 会话忽略此键。
-      size: 10
-      # v1 sender only: milliseconds between scheduled batch sends; a value below 1000 is rejected and
-      # the previous interval stays in effect. The deprecated sender takes the value from the loaded
-      # configuration each time LogStreamManager#initialize runs, so an edit needs `ul reload` first. Ignored by the
-      # protocol 2.1.0 session.
-      # 仅 v1 发送器：定时批量发送的间隔（毫秒）；低于 1000 的值会被拒绝，此前生效的间隔保持不变。
-      # 已弃用的发送器每次执行 LogStreamManager#initialize 时从已加载的配置读取该值，所以修改后需要先执行 `ul reload`。协议 2.1.0
-      # 会话忽略此键。
-      interval: 5000
   commands:
     # Commands the panel may never execute remotely. Fully operator-editable — add or remove entries freely.
     # 面板永远不允许远程执行的命令列表。完全由操作员编辑——可自由增删。

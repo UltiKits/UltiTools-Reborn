@@ -903,6 +903,23 @@ publish a catalogue cannot replace an external catalogue either.
   get an `IllegalStateException` instead of a null-pointer failure. Module-facing API
   signatures are unchanged.
 
+### Panel runtime
+
+- Remote teleports that outlast the 25-second reply deadline are logged as `UNKNOWN` in the remote
+  action log. Their eventual outcome is recorded separately, without sending a second reply.
+- JUL `SEVERE` records with an attached exception can reach error reporting even when live log
+  streaming is off. The independent error-reporting configuration still applies.
+- The unused `ultipanel.logging.batch` keys are no longer shipped in `config.yml`. Existing copies
+  may keep or remove those keys; the framework ignores them and does not remove them from existing files.
+- Responder versions use the leading dotted numeric core, after an optional `v` prefix. Both
+  `2.0rc1` and `2.0-rc1` declare `2.0.0`, not `2.0.1`.
+
+### Player-link completion delivery
+
+- If a player-link completion arrives before startup has finished and no handler is registered,
+  the framework defers it until server startup completes. Modules and external plugins can still
+  register the handler during enable. After startup, the existing no-handler results apply.
+
 ## 7.6
 
 ### Public bean registry

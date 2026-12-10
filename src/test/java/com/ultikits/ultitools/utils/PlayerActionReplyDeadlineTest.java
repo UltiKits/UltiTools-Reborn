@@ -21,9 +21,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class PlayerActionReplyDeadlineTest {
@@ -32,7 +35,8 @@ class PlayerActionReplyDeadlineTest {
         CompletableFuture<Boolean> teleport = new CompletableFuture<>();
         AtomicReference<Runnable> expiry = new AtomicReference<>();
         ScheduledExecutorService timer = timer(expiry, mock(ScheduledFuture.class));
-        RecordingChannel replies = handle(teleport, timer);
+        PlayerActionHandler.ActionAudit audit = mock(PlayerActionHandler.ActionAudit.class);
+        RecordingChannel replies = handle(teleport, timer, audit);
         assertThat(replies.frames()).isEmpty();
 
         assertThat(expiry.get()).as("a stuck teleport must have a local reply deadline").isNotNull();
@@ -45,6 +49,27 @@ class PlayerActionReplyDeadlineTest {
 
         teleport.complete(Boolean.TRUE);
         assertThat(replies.frames()).hasSize(1);
+        var entries = inOrder(audit);
+        entries.verify(audit).unknown("teleport", "Steve", PlayerActionHandler.TELEPORT_TIMED_OUT);
+        entries.verify(audit).allowed("teleport", "Steve");
+        verifyNoMoreInteractions(audit);
+    }
+
+    @Test
+    void lateCancelledTeleportAuditsTheCancellationWithoutAnotherReply() {
+        CompletableFuture<Boolean> teleport = new CompletableFuture<>();
+        AtomicReference<Runnable> expiry = new AtomicReference<>();
+        PlayerActionHandler.ActionAudit audit = mock(PlayerActionHandler.ActionAudit.class);
+        RecordingChannel replies = handle(teleport, timer(expiry, mock(ScheduledFuture.class)), audit);
+
+        expiry.get().run();
+        teleport.complete(Boolean.FALSE);
+
+        assertThat(replies.frames()).hasSize(1);
+        var entries = inOrder(audit);
+        entries.verify(audit).unknown("teleport", "Steve", PlayerActionHandler.TELEPORT_TIMED_OUT);
+        entries.verify(audit).denied("teleport", "Steve", PlayerActionHandler.TELEPORT_CANCELLED);
+        verifyNoMoreInteractions(audit);
     }
 
     @Test
@@ -76,17 +101,21 @@ class PlayerActionReplyDeadlineTest {
     }
 
     @Test
-    void stoppedTimerStillProducesAnErrorReply() {
+    void stoppedTimerWaitsForTheActualTeleportResult() {
         ScheduledExecutorService timer = mock(ScheduledExecutorService.class);
         doThrow(new RejectedExecutionException("stopping")).when(timer)
                 .schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
 
-        RecordingChannel replies = handle(new CompletableFuture<>(), timer);
+        CompletableFuture<Boolean> teleport = new CompletableFuture<>();
+        PlayerActionHandler.ActionAudit audit = mock(PlayerActionHandler.ActionAudit.class);
+        RecordingChannel replies = handle(teleport, timer, audit);
+        assertThat(replies.frames()).isEmpty();
+        verifyNoInteractions(audit);
 
+        teleport.complete(Boolean.TRUE);
         assertThat(replies.frames()).hasSize(1);
-        assertThat(replies.frames().get(0).getAsJsonObject("payload").get("code").getAsString())
-                .isEqualTo("internal_error");
-        assertThat(replies.frames().get(0).toString()).doesNotContain("stopping");
+        assertThat(replies.frames().get(0).getAsJsonObject("payload").get("status").getAsString()).isEqualTo("ok");
+        verify(audit).allowed("teleport", "Steve");
     }
 
     private static ScheduledExecutorService timer(AtomicReference<Runnable> expiry, ScheduledFuture<?> future) {
@@ -101,6 +130,11 @@ class PlayerActionReplyDeadlineTest {
     }
 
     private static RecordingChannel handle(CompletableFuture<Boolean> teleport, ScheduledExecutorService timer) {
+        return handle(teleport, timer, null);
+    }
+
+    private static RecordingChannel handle(CompletableFuture<Boolean> teleport, ScheduledExecutorService timer,
+                                           PlayerActionHandler.ActionAudit audit) {
         Player subject = mock(Player.class);
         Player target = mock(Player.class);
         when(subject.isOnline()).thenReturn(true);
@@ -112,7 +146,7 @@ class PlayerActionReplyDeadlineTest {
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(() -> Bukkit.getPlayerExact("Steve")).thenReturn(subject);
             bukkit.when(() -> Bukkit.getPlayerExact(".Steve")).thenReturn(target);
-            new PlayerActionHandler(Runnable::run, null, timer).handle(new CloudRequest(
+            new PlayerActionHandler(Runnable::run, audit, timer).handle(new CloudRequest(
                     frame.get("id").getAsString(), "player.action", frame.get("ts").getAsLong(), null,
                     frame.getAsJsonObject("payload")), replies);
         }

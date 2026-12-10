@@ -30,13 +30,6 @@ ultipanel:
     excluded-loggers: []
       # - "Minecraft"
 
-    # Batched delivery for the deprecated protocol v1 sender only; the UltiCloud protocol 2.1.0
-    # session ignores these keys.
-    batch:
-      enabled: true
-      size: 10          # Entries per batch.
-      interval: 5000    # Send interval in milliseconds.
-
     # Automatic error reporting.
     error-reporting:
       # Whether to report errors to UltiPanel automatically.

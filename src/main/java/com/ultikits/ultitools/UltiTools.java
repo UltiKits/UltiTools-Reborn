@@ -423,6 +423,9 @@ public class UltiTools extends JavaPlugin {
         // may claim a responder while it loads. Created after the dependency check, so an early
         // return above creates nothing.
         initPanelResponderRegistry();
+        errorReportCollector = new ErrorReportCollector();
+        errorReportCollector.init();
+        logStreamManager = LogStreamManager.getInstance();
         // Plan 22-21 (S-60): the player-link API exists before the modules that set its handler load.
         cloudFeatures = CloudFeatures.start(this);
         registerModuleDependencyLoaders();
@@ -870,11 +873,8 @@ public class UltiTools extends JavaPlugin {
         serverMonitorManager = new ServerMonitorManager();
         commandExecutionManager = new CommandExecutionManager();
         fileOperationManager = new FileOperationManager();
-        logStreamManager = LogStreamManager.getInstance();
         playerEventManager = new PlayerEventManager();
         serverPropertiesManager = new ServerPropertiesManager(ServerRoot.workingDirectory());
-        errorReportCollector = new ErrorReportCollector();
-        errorReportCollector.init();
         // Constructed unconditionally, gated by no Capability — D-32.
         remoteActionLog = new RemoteActionLog();
         remoteActionLog.init(getDataFolder());
