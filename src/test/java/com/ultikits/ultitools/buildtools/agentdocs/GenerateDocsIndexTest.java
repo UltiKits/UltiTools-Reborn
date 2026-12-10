@@ -59,6 +59,8 @@ class GenerateDocsIndexTest {
 
     private static void assertRefused(Path input, String diagnostic) throws Exception {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        // The test JVM supplies the executable; fixture paths are separate arguments and no shell is used.
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
         Process process = new ProcessBuilder(java, GENERATOR.toString(), input.toString(), "7.7.0")
                 .redirectErrorStream(true).start();
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();

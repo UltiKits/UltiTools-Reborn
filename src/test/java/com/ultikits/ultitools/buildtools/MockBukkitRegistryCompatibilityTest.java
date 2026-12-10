@@ -55,8 +55,8 @@ class MockBukkitRegistryCompatibilityTest {
         try (JarFile jar = new JarFile(upstreamJar.toFile());
              InputStream upstream = jar.getInputStream(jar.getJarEntry(RESOURCE));
              InputStream shadow = getClass().getResourceAsStream("/" + RESOURCE)) {
-            JsonObject upstreamMapping = JsonParser.parseReader(new InputStreamReader(upstream, StandardCharsets.UTF_8)).getAsJsonObject();
-            JsonObject shadowMapping = JsonParser.parseReader(new InputStreamReader(shadow, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject upstreamMapping = JsonParser.parseString(new String(upstream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject shadowMapping = JsonParser.parseString(new String(shadow.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
             assertThat(upstreamMapping.has("minecraft:world_clock") && upstreamMapping.has("minecraft:timeline"))
                     .as("MockBukkit now supplies both mappings; remove the test-only shadow %s", RESOURCE)
                     .isFalse();
