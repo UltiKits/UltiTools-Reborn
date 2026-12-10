@@ -64,7 +64,8 @@ class CheckUatChecklistTest(unittest.TestCase):
     def test_pipe_less_line_is_a_short_data_row_until_a_block_boundary(self):
         table = HEADER + "| feature | Run test | codex |\n"
         self.assert_rejected(table + "single cell\n", "line 4: expected 3 cells, got 1")
-        for boundary in ("\n", "# Heading\n", "> Quote\n", "- List\n", "2. List\n", "    code\n"):
+        for boundary in ("\n", "# Heading\n", "> Quote\n", "- List\n", "2. List\n", "    code\n",
+                         "   <!-- checklist commentary -->\n", "<div>\n"):
             with self.subTest(boundary=boundary):
                 result = self.run_checker(table + boundary + "outside the table\n")
                 self.assertEqual(result.returncode, 0, result.stderr)

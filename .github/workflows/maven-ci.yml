@@ -35,6 +35,9 @@ jobs:
       # Check lockstep on the required job, even when no Maven build is needed.
       run: .github/scripts/check-testkit-version.sh --self-test
 
+    - name: Check UAT checklist tables
+      run: python3 -I .github/scripts/check-uat-checklist.py
+
     - name: Plain-documentation fast path
       if: steps.changes.outputs.build != 'true'
       run: echo 'Only plain documentation changed; the required test check passes without a Maven build.'
@@ -266,20 +269,28 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        fetch-depth: 0
+
+    - name: Classify changed paths
+      id: changes
+      run: python3 -I .github/scripts/ci_changed_paths.py
 
     - name: Set up JDK 25
+      if: steps.changes.outputs.build == 'true'
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         java-version: '25'
         distribution: 'temurin'
 
     - name: Read Maven version for the cache key
+      if: steps.changes.outputs.build == 'true'
       id: maven
       run: |
         banner=$(mvn -v)
         bash .github/scripts/demo-cache-version.sh "$banner"
 
     - name: Cache third-party Maven artifacts
+      if: steps.changes.outputs.build == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         # Select siblings, never an ancestor that tar would archive recursively.
@@ -292,12 +303,14 @@ jobs:
         restore-keys: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-
 
     - name: Clear download records from earlier runs
+      if: steps.changes.outputs.build == 'true'
       run: |
         if [[ -d "$RUNNER_TEMP/m2" ]]; then
           find "$RUNNER_TEMP/m2" -type f -name '*.lastUpdated' -delete
         fi
 
     - name: Reject restored UltiKits artifacts
+      if: steps.changes.outputs.build == 'true'
       run: |
         group="$RUNNER_TEMP/m2/com/ultikits"
         if [[ -e "$group" || -L "$group" ]]; then
@@ -306,41 +319,49 @@ jobs:
         fi
 
     - name: Check demo imports against public APIs
+      if: steps.changes.outputs.build == 'true'
       run: java .github/scripts/CheckDemoImports.java --self-test
 
     - name: Install this build into the private Maven repository
+      if: steps.changes.outputs.build == 'true'
       run: |
         mkdir -p "$RUNNER_TEMP/m2"
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -DskipTests -DskipITs -Dmaven.javadoc.skip=true -Dmaven.source.skip=true install
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f testkit/pom.xml -DskipTests -DskipITs install
 
     - name: Check installed JARs before demo verification
+      if: steps.changes.outputs.build == 'true'
       run: |
         bash .github/scripts/check-demo-jars.sh
 
     - name: Verify the demo as a standalone Maven project
+      if: steps.changes.outputs.build == 'true'
       run: |
         version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/demo-module/pom.xml verify \
           -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
 
     - name: Check the real-server test skipped for lack of EULA consent
+      if: steps.changes.outputs.build == 'true'
       run: python3 -I .github/scripts/check_demo_server.py skipped
 
     - name: Verify the external plugin as a standalone Maven project
+      if: steps.changes.outputs.build == 'true'
       run: |
         version=$(python3 -I -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").getroot().findtext("{*}version"))')
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f examples/external-plugin/pom.xml verify \
           -Dultitools.version="$version" -Dultitools.test.failOnSkip=true
 
     - name: Check installed JARs after demo verification
+      if: steps.changes.outputs.build == 'true'
       run: bash .github/scripts/check-demo-jars.sh
 
     - name: Remove UltiKits artifacts before cache save
+      if: steps.changes.outputs.build == 'true'
       run: rm -rf -- "$RUNNER_TEMP/m2/com/ultikits"
 
     - name: Show recorded Maven download errors
-      if: failure()
+      if: failure() && steps.changes.outputs.build == 'true'
       run: |
         if [[ ! -d "$RUNNER_TEMP/m2" ]]; then
           echo "No Maven repository was created."
@@ -367,20 +388,28 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        fetch-depth: 0
+
+    - name: Classify changed paths
+      id: changes
+      run: python3 -I .github/scripts/ci_changed_paths.py
 
     - name: Set up JDK 25
+      if: steps.changes.outputs.build == 'true'
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         java-version: '25'
         distribution: 'temurin'
 
     - name: Read Maven version for the cache key
+      if: steps.changes.outputs.build == 'true'
       id: maven
       run: |
         banner=$(mvn -v)
         bash .github/scripts/demo-cache-version.sh "$banner"
 
     - name: Restore third-party Maven artifacts
+      if: steps.changes.outputs.build == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         # Select siblings, never an ancestor that tar would archive recursively.
@@ -393,6 +422,7 @@ jobs:
         restore-keys: demo-m2-${{ runner.os }}-temurin-25-maven-${{ steps.maven.outputs.version }}-
 
     - name: Cache verified Paper distribution
+      if: steps.changes.outputs.build == 'true'
       # Runtime libraries are downloaded again in each fresh server directory.
       # bundle/ is not cached: each run prepares the Paper bundle again.
       # PaperDownload replaces damaged entries for this run. On an exact hit GitHub
@@ -405,6 +435,7 @@ jobs:
         key: demo-paper-${{ runner.os }}-${{ hashFiles('pom.xml', 'testkit/src/main/buildtools/**/GeneratePaperTarget.java') }}
 
     - name: Reject restored UltiKits artifacts
+      if: steps.changes.outputs.build == 'true'
       run: |
         group="$RUNNER_TEMP/m2/com/ultikits"
         if [[ -e "$group" || -L "$group" ]]; then
@@ -413,16 +444,19 @@ jobs:
         fi
 
     - name: Install this build into the private Maven repository
+      if: steps.changes.outputs.build == 'true'
       run: |
         mkdir -p "$RUNNER_TEMP/m2"
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -DskipTests -DskipITs -Dmaven.javadoc.skip=true -Dmaven.source.skip=true install
         mvn -e -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/m2" -f testkit/pom.xml -DskipTests -DskipITs install
 
     - name: Check installed JARs before demo verification
+      if: steps.changes.outputs.build == 'true'
       run: |
         bash .github/scripts/check-demo-jars.sh
 
     - name: Run the demo and external plugin server tests
+      if: steps.changes.outputs.build == 'true'
       # The maintainer accepted the Mojang EULA for this repository's CI. Developers running server tests in their own projects decide for themselves.
       env:
         ULTITOOLS_ACCEPT_MOJANG_EULA: 'true'
@@ -443,9 +477,11 @@ jobs:
           failsafe:integration-test@also-install-module failsafe:verify@also-install-module
 
     - name: Check the real-server test passed and print startup/shutdown milliseconds
+      if: steps.changes.outputs.build == 'true'
       run: python3 -I .github/scripts/check_demo_server.py ran
 
     - name: Check test kit server tests ran
+      if: steps.changes.outputs.build == 'true'
       run: |
         package=com.ultikits.ultitools.testkit.server
         python3 -I .github/scripts/check_testkit_integration_tests.py \
@@ -455,6 +491,7 @@ jobs:
           --require-executed also-install-module "$package.ModuleAServerIT"
 
     - name: Check installed JARs after demo verification
+      if: steps.changes.outputs.build == 'true'
       run: bash .github/scripts/check-demo-jars.sh
 
   release-tooling:

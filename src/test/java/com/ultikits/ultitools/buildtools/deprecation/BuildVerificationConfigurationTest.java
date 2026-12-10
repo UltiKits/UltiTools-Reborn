@@ -3,6 +3,10 @@ package com.ultikits.ultitools.buildtools.deprecation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 
+import com.google.gson.Gson;
+import com.ultikits.ultitools.utils.VersionComparatorUtil;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -15,11 +19,13 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.tools.ToolProvider;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPathFactory;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Document;
 import org.yaml.snakeyaml.Yaml;
 
@@ -220,6 +226,25 @@ class BuildVerificationConfigurationTest {
                 .isEqualTo("verify");
         assertThat(value(pom, EXEC + "/preceding-sibling::plugin[artifactId='japicmp-maven-plugin']/executions/execution/phase"))
                 .isEqualTo("verify");
+    }
+
+    @Test
+    void buildHelpersCompileWithoutTestScopeDependencies(@TempDir Path output) throws Exception {
+        Document pom = pom();
+        String gson = "/project/dependencies/dependency[groupId='com.google.code.gson' and artifactId='gson']";
+        assertThat(value(pom, gson + "/scope")).isEqualTo("provided");
+        Path projectClasses = Path.of(VersionComparatorUtil.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path gsonJar = Path.of(Gson.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path directory = Path.of("src/test/java/com/ultikits/ultitools/buildtools/deprecation");
+        List<String> arguments = new ArrayList<>(List.of("-proc:none", "-classpath", projectClasses + File.pathSeparator + gsonJar,
+                "-d", output.toString()));
+        try (var paths = Files.walk(directory)) {
+            paths.map(Path::toString).filter(path -> path.endsWith(".java") && !path.endsWith("Test.java"))
+                    .sorted().forEach(arguments::add);
+        }
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        int exitCode = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, arguments.toArray(String[]::new));
+        assertThat(exitCode).as(diagnostics.toString(StandardCharsets.UTF_8)).isZero();
     }
 
     @Test

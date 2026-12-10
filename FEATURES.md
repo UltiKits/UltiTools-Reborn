@@ -356,6 +356,12 @@ Both module authors and external `JavaPlugin` developers can use these experimen
 | ultitools.external.disconnect | As of 7.3.0, disconnect rejects async calls without releasing resources, keeps the connection listed through teardown, and releases that connection's registrations before allowing a reconnect | gate | From a connected external probe on Paper, attempt async disconnect, then disconnect and reconnect on the server thread | n/a | n/a | internal | detailed | UltiToolsAPI#disconnect; PluginManager#unregisterExternal |
 | ultitools.external.typed-config | A connected external plugin discovers its own typed configuration and validates it without rewriting rejected input. Its config can be reloaded with `/ul reload`, `/ul reload <name>` or `UltiToolsAPI.reload`; valid values feed config-bound scheduled tasks and cooldowns. | gate | Run the external typed-configuration probes under `Configuration`, from connection through reload and disconnect | n/a | n/a | internal | brief | HostAssembly#assemble, UltiToolsAPI#reload, PluginManager#applyReloadedConfigBindings |
 
+## Packaged developer documentation
+
+| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
+|----|---------|------|--------------|------------|--------|------|--------|--------|
+| ultitools.docs.packaged-bundle | As of v7.7.0, both framework JARs contain the complete indexed documentation bundle, including the migration table's schema for offline validation. | gate | Read `META-INF/ultitools-docs/` in the primary or sources JAR | n/a | n/a | internal | n/a | `pom.xml` documentation resources |
+
 ## Chest UI and items
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |

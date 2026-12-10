@@ -682,6 +682,7 @@
                 <excludes>
                     <exclude>index.json</exclude>
                     <exclude>migration/migrations.json</exclude>
+                    <exclude>migration/migrations.schema.json</exclude>
                     <exclude>**/.*</exclude>
                 </excludes>
             </resource>
@@ -691,6 +692,15 @@
                 <filtering>false</filtering>
                 <includes>
                     <include>migrations.json</include>
+                    <include>migrations.schema.json</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>${project.build.outputDirectory}/META-INF/ultitools-docs</directory>
+                <targetPath>META-INF/ultitools-docs</targetPath>
+                <filtering>false</filtering>
+                <includes>
+                    <include>index.json</include>
                 </includes>
             </resource>
         </resources>

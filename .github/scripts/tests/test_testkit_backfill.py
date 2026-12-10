@@ -46,25 +46,14 @@ case "$name $*" in
         [[ " $* " = *' --testkit-backfill '* ]]
         [[ ${RECEIPT_STATE:-valid} = valid ]] || { printf 'invalid authority\n' >&2; exit 1; }
         [[ -f $(opt --manifest "$@") && -f $(opt --authority-receipt "$@") ]] ;;
-    'fixture helper central-inputs '*)
-        inputs=$(dirname "$(opt --manifest "$@")")
-        for f in "$FIXTURE"/candidate/*.jar "$FIXTURE"/candidate/*.pom; do
-            cmp "$f" "$inputs/${f##*/}"
-            test -f "$inputs/${f##*/}.asc"
-        done
-        for key in PROJECT_POM HELPER_JAR PROPERTIES STAGING_DIR DEFERRED_DIR OUTPUT_DIR; do
-            printf '%s=%s/%s\n' "$key" "$FIXTURE" "$key"
-        done ;;
-    'fixture helper central-recheck '*)
-        [[ $# = 8 && $3 = --pom && $5 = --manifest && $7 = --properties ]] ;;
     'python3 -I '*'/release_artifacts.py '*)
         export HELPER_SCRIPT=$2
-        if [[ ${REAL_HANDOFF:-0} = 1 && $3 =~ ^(plan|retain|validate)$ ]]; then
+        if [[ ${REAL_HANDOFF:-0} = 1 && $3 =~ ^(plan|retain|validate|central-inputs|central-recheck)$ ]]; then
             exec "$FIXTURE_PYTHON" -I "${@:2}"
         fi
         exec fixture helper "${@:3}" ;;
     'mvn -B -v')
-        printf 'Maven home: %s/maven\nJava version: %s, vendor: Fixture\n' "$FIXTURE" "${FAKE_MAVEN_JAVA:-25.0.5.1}" ;;
+        printf 'Maven home: %s\nJava version: %s, vendor: Fixture\n' "$FIXTURE_MAVEN_HOME" "${FAKE_MAVEN_JAVA:-25.0.5.1}" ;;
     'mvn '*':publish '*)
         [[ " $* " = *' -DautoPublish=false -DwaitUntil=uploaded '* ]]
         printf 'stand-in uploaded\n' ;;
@@ -73,9 +62,11 @@ case "$name $*" in
         test -f "$PWD/pom.xml"
         [[ " $* " = *' -f testkit/pom.xml '* && " $* " = *' -Dmaven.repo.local='* ]] ;;
     'gpg '*)
-        out=$(opt --output "$@")
-        test -f "${!#}"
-        printf 'fake signature\n' > "$out" ;;
+        if [[ -n ${FORCE_SIGNER:-} && " $* " = *' --detach-sign '* ]]; then
+            exec "$FIXTURE_GPG" --local-user "$FORCE_SIGNER" --batch --pinentry-mode loopback --passphrase-fd 0 \
+                --armor --detach-sign --output "$(opt --output "$@")" "${!#}"
+        fi
+        exec "$FIXTURE_GPG" "$@" ;;
     'python3 -I '*'/central_portal.py published com.ultikits ultitools-testkit 7.1.0')
         printf '%s\n' "${PORTAL_PUBLISHED:-false}" ;;
     'python3 -I '*'/central_portal.py finish '*)
@@ -150,8 +141,11 @@ class BackfillTest(unittest.TestCase):
         (self.root / "authority.json").touch()
 
     def invoke(self, mode="prepare", dry=False, **overrides):
+        from test_publish_workflows import REAL_GPG, maven_home
+
         self.trace.write_text("", encoding="ascii")
         env = {**self.env, **overrides, "FIXTURE": str(self.root), "FIXTURE_PYTHON": sys.executable,
+               "FIXTURE_GPG": str(REAL_GPG), "FIXTURE_MAVEN_HOME": str(maven_home()),
                "FIXTURE_TEST": str(Path(__file__).resolve()), "TRACE": str(self.trace),
                "PATH": f"{self.bin}:{os.environ['PATH']}"}
         for key in ("SONATYPE_USERNAME", "SONATYPE_PASSWORD", "MAVEN_GPG_PASSPHRASE"):
@@ -257,6 +251,7 @@ class BackfillTest(unittest.TestCase):
         folder = self.root / "retained"
         manifest = folder / f"{BASE}-release-manifest.json"
         self.assertEqual({f.name for f in folder.iterdir()}, {*PAYLOADS, manifest.name})
+        self.assertEqual((folder / f"{BASE}.pom").read_bytes(), (self.checkout / "testkit/pom.xml").read_bytes())
         self.write_authority(manifest)
         self.assert_success(self.invoke("publish", dry=True, REAL_HANDOFF="1"))
         self.assert_not_published()
@@ -293,10 +288,35 @@ class BackfillTest(unittest.TestCase):
                                       "received_at": "2026-10-19T00:00:00Z"}, "scope": scope}
         (self.root / "authority.json").write_text(json.dumps(receipt), encoding="ascii")
 
+    def prepare_real_publication(self):
+        from test_publish_workflows import kill_agent
+
+        self.write_kit_build()
+        self.assert_success(self.invoke(REAL_HANDOFF="1"))
+        folder = self.root / "retained"
+        self.write_authority(folder / f"{BASE}-release-manifest.json")
+        home = self.root / "gnupg"
+        self.addCleanup(kill_agent, home)
+        self.env.update(REAL_HANDOFF="1", GNUPGHOME=str(home))
+        return folder, home
+
+    def signing_key(self, home, label):
+        from test_publish_workflows import gpg, make_key
+
+        uid = f"{label} <{label}@example.invalid>"
+        make_key(home, uid)
+        return next(line.split(":")[9] for line in gpg(home, "--with-colons", "--fingerprint", uid)
+                    .decode("ascii").splitlines() if line.startswith("fpr:"))
+
     def test_publish_stages_only_scratch_copies_and_finishes_one_deployment(self):
-        self.retained()
-        self.assert_success(self.invoke("publish"))
+        from test_publish_workflows import digests
+
+        folder, home = self.prepare_real_publication()
+        fingerprint = self.signing_key(home, "release")
+        before = digests(folder)
+        self.assert_success(self.invoke("publish", MAVEN_GPG_KEY_FINGERPRINT=fingerprint))
         calls = self.calls()
+        self.assertEqual(calls.count(f"--local-user {fingerprint}"), 4)
         upload = calls.index("central-publishing-maven-plugin:0.9.0:publish")
         self.assertGreater(calls.rindex("backfill-state"), calls.index("central-inputs"))
         self.assertLess(calls.index(" published com.ultikits ultitools-testkit "), upload)
@@ -304,11 +324,33 @@ class BackfillTest(unittest.TestCase):
         self.assertIn("central-recheck", calls)
         self.assertNotIn("clean verify", calls)
         self.assertNotIn("gh ", calls)
-        self.assertFalse(list((self.root / "retained").glob("*.asc")))
+        self.assertEqual(digests(folder), before)
+
+    def test_publish_requires_a_full_fingerprint_before_signing(self):
+        self.retained()
+        for value in ("", "0123456789abcdef"):
+            with self.subTest(fingerprint=value):
+                self.assert_refused(self.invoke("publish", MAVEN_GPG_KEY_FINGERPRINT=value),
+                                    "MAVEN_GPG_KEY_FINGERPRINT")
+                self.assertNotIn("gpg ", self.calls())
+
+    def test_finish_uses_a_bash_pre_4_4_safe_empty_array_expansion(self):
+        source = RELEASE.with_name("testkit-backfill.sh").read_text()
+        self.assertIn('${finish_args[@]+"${finish_args[@]}"} "$artifact"', source)
+
+    def test_publish_refuses_valid_signatures_by_another_key(self):
+        _, home = self.prepare_real_publication()
+        fingerprint = self.signing_key(home, "release")
+        different = self.signing_key(home, "different")
+        self.assert_refused(self.invoke("publish", MAVEN_GPG_KEY_FINGERPRINT=fingerprint, FORCE_SIGNER=different),
+                            "signature fingerprint does not match")
+        self.assertNotIn(":publish", self.calls())
 
     def test_publish_refuses_portal_published_while_repo1_is_still_missing(self):
-        self.retained()
-        self.assert_refused(self.invoke("publish", PORTAL_PUBLISHED="true"), "already published")
+        _, home = self.prepare_real_publication()
+        fingerprint = self.signing_key(home, "release")
+        self.assert_refused(self.invoke("publish", PORTAL_PUBLISHED="true", MAVEN_GPG_KEY_FINGERPRINT=fingerprint),
+                            "already published")
         self.assertNotIn(":publish", self.calls())
         self.assertNotIn(" finish ", self.calls())
 

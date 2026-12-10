@@ -26,6 +26,7 @@ class PackagedDocsBundleIT {
     private static final String PREFIX = "META-INF/ultitools-docs/";
     private static final String INDEX = "index.json";
     private static final String MIGRATIONS = "migration/migrations.json";
+    private static final String MIGRATIONS_SCHEMA = "migration/migrations.schema.json";
 
     @Test
     void shadedArtifactContainsExactlyTheIndexedBundleForItsFrameworkVersion() throws IOException {
@@ -47,11 +48,30 @@ class PackagedDocsBundleIT {
                     .map(entry -> entry.getName().substring(PREFIX.length()))
                     .sorted()
                     .toList();
-            assertThat(files).contains("README.md", INDEX, "index.schema.json", MIGRATIONS)
+            assertThat(files).contains("README.md", INDEX, "index.schema.json", MIGRATIONS, MIGRATIONS_SCHEMA)
                     .containsExactlyElementsOf(actual)
                     .containsExactlyElementsOf(expectedPaths(repository.resolve("src/main/agent-docs")));
             assertThat(readEntry(archive, MIGRATIONS))
                     .isEqualTo(Files.readAllBytes(repository.resolve("compatibility/migrations.json")));
+            assertThat(readEntry(archive, MIGRATIONS_SCHEMA))
+                    .isEqualTo(Files.readAllBytes(repository.resolve("compatibility/migrations.schema.json")));
+        }
+    }
+
+    @Test
+    void sourcesArtifactContainsTheSameCompleteBundleAsTheShadedArtifact() throws IOException {
+        Path artifact = Path.of(System.getProperty("runtimeGuardArtifact"));
+        String sources = artifact.getFileName().toString().replaceFirst("\\.jar$", "-sources.jar");
+        try (JarFile main = new JarFile(artifact.toFile()); JarFile source = new JarFile(artifact.resolveSibling(sources).toFile())) {
+            List<String> mainPaths = main.stream()
+                    .filter(entry -> !entry.isDirectory() && entry.getName().startsWith(PREFIX))
+                    .map(entry -> entry.getName().substring(PREFIX.length())).toList();
+            assertThat(source.stream().filter(entry -> !entry.isDirectory() && entry.getName().startsWith(PREFIX))
+                    .map(entry -> entry.getName().substring(PREFIX.length())).toList())
+                    .containsExactlyInAnyOrderElementsOf(mainPaths);
+            for (String path : mainPaths) {
+                assertThat(readEntry(source, path)).as(path).isEqualTo(readEntry(main, path));
+            }
         }
     }
 
@@ -59,7 +79,7 @@ class PackagedDocsBundleIT {
         try (Stream<Path> paths = Files.walk(sources)) {
             return Stream.concat(paths.filter(Files::isRegularFile)
                             .map(sources::relativize).map(path -> path.toString().replace(File.separatorChar, '/')),
-                    Stream.of(INDEX, MIGRATIONS)).sorted().toList();
+                    Stream.of(INDEX, MIGRATIONS, MIGRATIONS_SCHEMA)).sorted().toList();
         }
     }
 

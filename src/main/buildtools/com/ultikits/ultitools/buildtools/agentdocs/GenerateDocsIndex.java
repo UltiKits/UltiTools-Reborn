@@ -4,6 +4,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -21,19 +23,27 @@ class GenerateDocsIndex {
         if (!VERSION.matcher(version).matches()) {
             throw new IllegalArgumentException("Invalid framework version: " + version);
         }
+        if (!Files.isDirectory(bundle)) {
+            throw new IOException("Missing bundle directory: " + bundle);
+        }
         if (!Files.isRegularFile(bundle.resolve("migration/migrations.json"))) {
             throw new IOException("Missing bundled migration table; expected source compatibility/migrations.json");
         }
-        String files;
+        List<String> entries = new ArrayList<>();
+        entries.add(INDEX);
         try (Stream<Path> paths = Files.walk(bundle)) {
-            files = Stream.concat(paths.filter(Files::isRegularFile)
-                            .map(bundle::relativize)
-                            .map(path -> path.toString().replace(File.separatorChar, '/'))
-                            .filter(path -> !path.equals(INDEX)), Stream.of(INDEX))
-                    .sorted()
-                    .map(GenerateDocsIndex::quotePath)
-                    .collect(Collectors.joining(",\n    "));
+            for (Path file : paths.filter(Files::isRegularFile).toList()) {
+                String relative = bundle.relativize(file).toString().replace(File.separatorChar, '/');
+                if (!Files.isReadable(file)) {
+                    throw new IOException("Unreadable bundle file: " + relative);
+                }
+                if (!relative.equals(INDEX)) {
+                    entries.add(relative);
+                }
+            }
         }
+        String files = entries.stream().sorted().map(GenerateDocsIndex::quotePath)
+                .collect(Collectors.joining(",\n    "));
         Files.writeString(bundle.resolve(INDEX), """
                 {
                   "frameworkVersion": "%s",

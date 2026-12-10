@@ -240,6 +240,19 @@ class FixtureGitIsolationTests(unittest.TestCase):
 
 
 class MainOnlyWorkflowTests(unittest.TestCase):
+    def test_pr_spec_runs_for_pull_requests_with_read_only_permissions(self):
+        workflow = load_workflow(WORKFLOWS / 'pr-spec.yml')
+        self.assertEqual(set(workflow['on']), {'pull_request'})
+        self.assertEqual(workflow['permissions'], {'contents': 'read', 'issues': 'read', 'pull-requests': 'read'})
+        self.assertTrue(all('permissions' not in job for job in workflow['jobs'].values()))
+
+    def test_required_check_validates_the_actual_uat_checklist_on_every_change(self):
+        job = load_workflow(WORKFLOWS / 'maven-ci.yml')['jobs']['test']
+        check, = [step for step in job['steps'] if step.get('run') ==
+                  'python3 -I .github/scripts/check-uat-checklist.py']
+        self.assertNotIn('if', check)
+        self.assertNotIn('continue-on-error', check)
+
     def test_maven_cache_keys_are_scoped_to_each_job(self):
         jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]
         for name in ("test", "real-mysql", "release-tooling"):

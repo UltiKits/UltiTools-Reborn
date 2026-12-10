@@ -112,7 +112,7 @@ public class RetainedArtifactsParticipant extends AbstractMavenLifecycleParticip
                 || version == null || !FORMAL_VERSION.matcher(version).matches()
                 || !"jar".equals(properties.getProperty("packaging"))
                 || !String.valueOf(ENTRY_COUNT).equals(properties.getProperty("count"))) {
-            throw refuse("properties_identity", "the retained-file list must name a framework release project in "
+            throw refuse("properties_identity", "the retained-file list must name a release project (framework or test kit) in "
                     + GROUP_ID + " at a formal version with packaging jar and "
                     + ENTRY_COUNT + " files", null);
         }
