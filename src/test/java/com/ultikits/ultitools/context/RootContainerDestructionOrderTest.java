@@ -59,9 +59,11 @@ class RootContainerDestructionOrderTest {
             Logger lifecycleLogger = Logger.getLogger(SimpleContainer.class.getName());
             Level previousLevel = lifecycleLogger.getLevel();
             Handler observer = mock(Handler.class);
+            long closingThread = Thread.currentThread().threadId();
             doAnswer(invocation -> {
                 LogRecord record = invocation.getArgument(0);
-                if (record.getMessage().startsWith("Invoked @PreDestroy method: ")) {
+                if (record.getLongThreadID() == closingThread
+                        && record.getMessage().startsWith("Invoked @PreDestroy method: ")) {
                     completedHooks.incrementAndGet();
                 }
                 return null;

@@ -50,8 +50,7 @@ public class InMemeryTeleportService implements TeleportService {
      * True once ANY instance of this class has registered {@link #teleportingPlayers}/{@link
      * #locationMap}/{@link #inMemoryLocationRecord} -- static fields shared by every instance --
      * with the live {@link PlayerCacheManager} for quit-based sweeping (GEN-08, D-03). A STATIC
-     * flag, not per-instance, mirroring the identical rationale on {@code
-     * InMemoryNotificationService#playerCacheRegistered}: only the first instance to reach {@link
+     * flag, not per-instance: only the first instance to reach {@link
      * #delayTeleport(Player, Location, int)} registers. Set lazily rather than in a constructor
      * for the same reason as {@code CooldownValidator}'s field of the same name: a bare {@code
      * new InMemeryTeleportService()} must never attempt contact with a core plugin that may not

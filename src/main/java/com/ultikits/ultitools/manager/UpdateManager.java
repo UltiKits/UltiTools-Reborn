@@ -84,10 +84,8 @@ public class UpdateManager {
      * documented promise of one notification per player per server session. The set's natural
      * size bound is the number of distinct OP UUIDs that join this run, which does not grow on a
      * repeat quit/rejoin of the same player -- there was no real unbounded-growth hazard here to
-     * trade the promise away for. Scoped to this field alone: the three other fields GEN-08/D-03
-     * migrated onto {@code PlayerCacheManager} (in {@code InMemoryNotificationService} and
-     * {@code InMemeryTeleportService}) represent genuinely connection-scoped state and are
-     * untouched.
+     * trade the promise away for. Unlike this field, the maps registered with
+     * {@code PlayerCacheManager} by {@code InMemeryTeleportService} are connection-scoped.
      */
     private final Set<UUID> notifiedPlayers = ConcurrentHashMap.newKeySet();
 

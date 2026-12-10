@@ -207,11 +207,43 @@ public class ExternalPluginIntegrationTest {
                 assertThatThrownBy(() -> UltiToolsAPI.getBeanRegistry(mockExternalPlugin))
                         .isInstanceOf(IllegalStateException.class)
                         .hasMessageContaining("TestExternalPlugin")
-                        .hasMessageContaining("UltiToolsAPI.connect");
+                        .hasMessageContaining("connection to UltiTools is in progress")
+                        .hasMessageNotContaining("connect(plugin) first");
             } finally {
                 UltiToolsAPI.removeAdapter(mockExternalPlugin);
                 context.close();
             }
+        }
+
+        @Test
+        @SuppressWarnings("removal")
+        void beanRegistryRejectsLookupAfterContainerClosesDuringDisconnect() {
+            SimpleContainer parent = new SimpleContainer();
+            DependenceManagers dependencies = mock(DependenceManagers.class);
+            when(dependencies.getContext()).thenReturn(parent);
+            when(mockUltiTools.getDependenceManagers()).thenReturn(dependencies);
+            PluginManager manager = spy(new PluginManager());
+            when(mockUltiTools.getPluginManager()).thenReturn(manager);
+            UltiToolsAPI.connect(mockExternalPlugin);
+            ExternalPluginAdapter adapter = UltiToolsAPI.getAdapter(mockExternalPlugin);
+            SimpleContainer context = adapter.getContext();
+            context.registerSingleton("disconnectProbe", new Object());
+            doAnswer(call -> {
+                call.callRealMethod();
+                assertThat(context.getBean("disconnectProbe")).isNull();
+                assertThat(adapter.isConnected()).isTrue();
+                assertThatThrownBy(() -> UltiToolsAPI.getBeanRegistry(mockExternalPlugin))
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("disconnecting");
+                return null;
+            }).when(manager).unregisterExternal(adapter);
+
+            try {
+                UltiToolsAPI.disconnect(mockExternalPlugin);
+            } finally {
+                parent.close();
+            }
+            verify(manager).unregisterExternal(adapter);
         }
 
         @Test

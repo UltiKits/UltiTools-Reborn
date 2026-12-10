@@ -846,6 +846,17 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.7
+
+### Bean registry lifetime and instantiation extensions
+
+- `UltiToolsAPI.getBeanRegistry(this)` rejects lookups as soon as external plugin disconnection
+  starts. It distinguishes a connection in progress from an unconnected plugin. Use a registry
+  only while the external plugin is connected or the module is loaded.
+- For modules and external plugins, a bean instantiation extension can still supply an unproxied
+  instance with AOP annotations. A warning names the bean once; advice does not run. Return
+  `null` from `existingInstance` to let the container construct the proxy.
+
 ## 7.6
 
 ### Public bean registry

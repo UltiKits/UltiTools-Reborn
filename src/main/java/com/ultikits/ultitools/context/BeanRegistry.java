@@ -3,6 +3,7 @@ package com.ultikits.ultitools.context;
 import java.util.List;
 import java.util.Map;
 
+import com.ultikits.ultitools.annotations.Component;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.exceptions.ContainerException;
 
@@ -11,11 +12,17 @@ import com.ultikits.ultitools.exceptions.ContainerException;
  * Registration is local to that host's container. This interface does not expose
  * container lifecycle operations or prototype scope configuration.
  * <p>
- * First-time singleton creation is serialized within each container. Constructors and
+ * Registration and lookup are safe to call concurrently while the registry is valid.
+ * This does not make returned beans or their methods thread-safe. First-time singleton
+ * creation is serialized within each container. Constructors and
  * initialization callbacks run on the creating thread. If a callback waits for another
  * thread that needs to create an unpublished singleton in the same container, both threads
  * can block each other, even if they need different beans. Looking up an already published
  * bean does not wait for the creation lock.
+ * <p>
+ * Single-bean lookups fall back to the parent (the framework's shared container) if there
+ * is no local match. If the container has recorded a creation failure for the selected
+ * bean, lookup rethrows that failure instead of retrying or falling back to the parent.
  *
  * @since 7.6.0
  */
@@ -38,6 +45,8 @@ public interface BeanRegistry {
      * managed instance under another name does not initialize it again.
      * Initialization runs on the registering thread outside the container's bookkeeping lock.
      * The new binding is available only after initialization succeeds.
+     * Reusing a name for a different instance replaces its binding. The replaced instance
+     * does not receive {@code @PreDestroy} unless it remains managed under another name.
      *
      * @param name the bean name
      * @param instance the existing instance
@@ -50,12 +59,15 @@ public interface BeanRegistry {
 
     /**
      * Registers a singleton definition for the container to construct, optionally using
-     * explicit constructor arguments.
+     * explicit constructor arguments. The name comes from a nonempty {@link Component#value()}
+     * or {@link Service#value()} on the class (in that order), otherwise from the simple class
+     * name with its first character lowercased.
      *
      * @param <T> the bean type
      * @param type the class to construct
      * @param constructorArgs the optional constructor arguments
-     * @throws ContainerException if the container is closing
+     * @throws ContainerException if the name cannot be determined or the definition cannot be
+     *                            registered, including while the container is closing
      * @since 7.6.0
      */
     <T> void registerBean(Class<T> type, Object... constructorArgs);

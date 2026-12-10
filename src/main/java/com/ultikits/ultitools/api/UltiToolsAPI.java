@@ -233,25 +233,38 @@ public final class UltiToolsAPI {
 
     /**
      * Returns the registry for manual bean registration and lookup in an external plugin.
-     * Call after {@link #connect(JavaPlugin)} returns successfully, not during registration.
+     * The registry is valid after {@link #connect(JavaPlugin)} returns successfully and until
+     * disconnection begins. Do not retain or use the registry beyond that window.
      *
      * @param plugin the connected external JavaPlugin
      * @return the registry for the plugin's own container
-     * @throws IllegalStateException if the plugin is not connected or is still being registered
+     * @throws IllegalStateException if the plugin is not connected, is connecting, or is disconnecting
      * @since 7.6.0
      */
     public static BeanRegistry getBeanRegistry(JavaPlugin plugin) {
-        return requireConnectedAdapter(plugin, ". Call UltiToolsAPI.connect(plugin) first.").getBeanRegistry();
+        ExternalPluginAdapter adapter = getAdapter(plugin);
+        if (adapter != null) {
+            boolean connected = adapter.isConnected();
+            BeanRegistry registry = connected ? adapter.getBeanRegistry() : null;
+            if (disconnecting.contains(adapter) || (connected && !adapter.isConnected())) {
+                throw new IllegalStateException("Plugin " + plugin.getName() + " is disconnecting from UltiTools.");
+            }
+            if (connected) {
+                return registry;
+            }
+            if (getAdapter(plugin) == adapter) {
+                throw new IllegalStateException("Plugin " + plugin.getName()
+                        + " connection to UltiTools is in progress. Call getBeanRegistry after connect returns.");
+            }
+        }
+        throw new IllegalStateException("Plugin " + plugin.getName()
+                + " is not connected to UltiTools. Call UltiToolsAPI.connect(plugin) first.");
     }
 
     private static ExternalPluginAdapter requireConnectedAdapter(JavaPlugin plugin) {
-        return requireConnectedAdapter(plugin, "");
-    }
-
-    private static ExternalPluginAdapter requireConnectedAdapter(JavaPlugin plugin, String guidance) {
         ExternalPluginAdapter adapter = getAdapter(plugin);
         if (adapter == null || !adapter.isConnected()) {
-            throw new IllegalStateException("Plugin " + plugin.getName() + " is not connected to UltiTools" + guidance);
+            throw new IllegalStateException("Plugin " + plugin.getName() + " is not connected to UltiTools");
         }
         return adapter;
     }

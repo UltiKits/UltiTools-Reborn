@@ -4,6 +4,7 @@ import static com.ultikits.testfixtures.AssemblyFixtureSupport.EVENTS;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -85,6 +86,13 @@ public final class AssemblyComponents {
         @Override
         public String text() {
             return isAutowired() ? "unexpected autowiring" : "subclass stand-in";
+        }
+    }
+
+    @Service
+    public static class ConcreteGreetingConsumer {
+        public ConcreteGreetingConsumer(DefaultGreeting greeting) {
+            Objects.requireNonNull(greeting);
         }
     }
 

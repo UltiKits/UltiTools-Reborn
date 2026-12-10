@@ -7,8 +7,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -21,13 +23,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
@@ -37,6 +43,7 @@ import com.ultikits.testfixtures.AssemblyFixtureSupport.GreetingEvent;
 import com.ultikits.testfixtures.AssemblyFixtureSupport.Phrase;
 import com.ultikits.testfixtures.AssemblyFixtureSupport.TextProvider;
 import com.ultikits.testfixtures.testassembly.AssemblyComponents;
+import com.ultikits.testfixtures.testassembly.AssemblyComponents.ConcreteGreetingConsumer;
 import com.ultikits.testfixtures.testassembly.AssemblyComponents.DefaultGreeting;
 import com.ultikits.testfixtures.testassembly.AssemblyComponents.DisabledGreeting;
 import com.ultikits.testfixtures.testassembly.AssemblyComponents.StandInGreeting;
@@ -46,6 +53,8 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.InvalidTestBeanReplacement;
+import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.text.internal.TextEngine;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
@@ -122,6 +131,34 @@ class TestBeanReplacementBootTest {
             return message;
         });
         assertThat(reply).isEqualTo("stand-in|same:stand-in:stand-in:replacement phrase");
+    }
+
+    @Test
+    void replacingAnInterfaceFailsAtStartupForAConcreteInjectionSite() throws Exception {
+        Greeting standIn = () -> "test greeting";
+        var diagnostics = exercise((data, fixtures) -> prepare(data, fixtures,
+                Map.of(fixtures.module(), Map.of(Greeting.class, standIn))), (server, framework, fixtures) -> {
+            var manager = framework.getPluginManager();
+            Logger logger = Logger.getLogger(SimpleContainer.class.getName());
+            Handler observer = mock(Handler.class);
+            var records = ArgumentCaptor.forClass(LogRecord.class);
+            logger.addHandler(observer);
+            try {
+                assertThat(registerFixture(manager, fixtures.module())).isFalse();
+                assertThat(manager.getPluginList()).isEmpty();
+            } finally {
+                logger.removeHandler(observer);
+            }
+            verify(observer, atLeastOnce()).publish(records.capture());
+            long threadId = Thread.currentThread().threadId();
+            return records.getAllValues().stream()
+                    .filter(record -> Long.compare(record.getLongThreadID(), threadId) == 0)
+                    .map(new SimpleFormatter()::format)
+                    .toList();
+        }, ConcreteGreetingConsumer.class);
+        assertThat(diagnostics).anySatisfy(text -> assertThat(text).contains(
+                ErrorCode.DEPENDENCY_INJECTION_FAILED.getFormattedCode(), "Cannot resolve constructor parameter",
+                DefaultGreeting.class.getName(), ConcreteGreetingConsumer.class.getName()));
     }
 
     @Test
@@ -279,7 +316,7 @@ class TestBeanReplacementBootTest {
         return player.nextMessage();
     }
 
-    private <T> T exercise(Preparation preparation, BootProbe<T> probe) throws Exception {
+    private <T> T exercise(Preparation preparation, BootProbe<T> probe, Class<?>... extraComponents) throws Exception {
         var previousLedger = ModuleContentLedgers.current();
         MockBukkitHelper.ensureCleanState();
         EVENTS.clear();
@@ -287,6 +324,9 @@ class TestBeanReplacementBootTest {
         Path siblingClasses = Files.createDirectory(root.resolve("sibling"));
         Path testClasses = Files.createDirectory(root.resolve("test-classes"));
         writeModule(classes, AssemblyModule.class);
+        for (Class<?> component : extraComponents) {
+            copyClass(classes, component);
+        }
         writeModule(siblingClasses, AssemblySibling.class);
         copyClass(testClasses, StandInGreeting.class);
         try (var scope = ServerRoot.overrideForTestBoot(root.toFile());
