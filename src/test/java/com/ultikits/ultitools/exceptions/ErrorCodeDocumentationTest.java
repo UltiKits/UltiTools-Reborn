@@ -38,7 +38,11 @@ class ErrorCodeDocumentationTest {
         String[] sections = page.split("\\R" + FIX_HEADING + "\\R", -1);
         assertThat(sections).hasSize(2);
         assertThat(page.lines().findFirst()).contains("# " + code.getFormattedCode() + ": " + code.getDefaultMessage());
-        assertThat(sections[0]).contains("## What it means", "## Typical causes");
+        String[] description = sections[0].split("\\R## What it means\\R", -1);
+        assertThat(description).hasSize(2);
+        assertThat(description[0]).doesNotContain("## Typical causes");
+        String[] meaningAndCauses = description[1].split("\\R## Typical causes\\R", -1);
+        assertThat(meaningAndCauses).hasSize(2).allSatisfy(body -> assertThat(body).isNotBlank());
         assertThat(sections[1].strip()).isEqualTo(code.getFixText());
     }
 

@@ -28,7 +28,7 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 @ApiStatus.Internal
 public final class LegacyLangFolderNotice {
     private static final int DISPLAY_LIMIT = 20;
-    private static final Pattern CONSOLE_ESCAPES = Pattern.compile("\\\\|[\\p{Cc}\\p{Cf}\\x{A7}]");
+    private static final Pattern CONSOLE_ESCAPES = Pattern.compile("[\\p{Cc}\\p{Cf}\\x{A7}]");
 
     private LegacyLangFolderNotice() {
         // Utility class.
@@ -95,14 +95,17 @@ public final class LegacyLangFolderNotice {
     }
 
     private static void logScanFailure(Logger logger, Exception failure) {
-        logger.log(Level.FINE, () -> visibleText(failure.toString()));
+        logger.log(Level.FINE, () -> escapeControls(failure.toString()));
     }
 
     private static String visibleText(String value) {
+        return escapeControls(value.replace("\\", "\\\\"));
+    }
+
+    private static String escapeControls(String value) {
         return CONSOLE_ESCAPES.matcher(value.replaceAll("\\R", " ")).replaceAll(match -> {
             int codePoint = match.group().codePointAt(0);
-            String escape = codePoint == '\\' ? "\\\\"
-                    : (Character.isBmpCodePoint(codePoint) ? "\\u%04X" : "\\u{%X}").formatted(codePoint);
+            String escape = (Character.isBmpCodePoint(codePoint) ? "\\u%04X" : "\\u{%X}").formatted(codePoint);
             return Matcher.quoteReplacement(escape);
         });
     }

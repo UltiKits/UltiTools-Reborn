@@ -47,7 +47,8 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
                 if (code != null && !isAreaFallback(code)) {
                     return new Diagnostic(code, whatHappened);
                 }
-            } else if (current.getClass() == IllegalStateException.class) {
+            } else if (current.getClass() == IllegalStateException.class
+                    || current.getClass() == ClassNotFoundException.class) {
                 // Some boundaries must keep a JDK exception type, so they carry the code in the message.
                 Diagnostic rendered = readRendered(messageOf(current));
                 if (rendered != null && !isAreaFallback(rendered.code())) {

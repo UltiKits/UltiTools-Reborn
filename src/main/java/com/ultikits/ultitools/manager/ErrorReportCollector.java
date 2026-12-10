@@ -165,9 +165,11 @@ public class ErrorReportCollector {
     /**
      * Reports a command or bean failure using its concrete class's JAR to identify its module.
      * Proxy classes are unwrapped before comparing canonical code-source files with the main classes
-     * of currently loaded modules. Resolution is reused until the loaded module set changes.
-     * Neither a shared class loader nor a shared package implies ownership.
-     * A missing, non-JAR, ambiguous or unmatched source stays unattributed; this method never guesses
+     * of currently loaded modules. A JAR lookup failure for a module candidate skips that candidate
+     * without caching the result. If the source JAR lookup fails, the report is unattributed and the
+     * lookup is not cached. Otherwise, results from a lookup without failures are reused until the
+     * loaded module set changes. A non-JAR, ambiguous or unmatched source is unattributed.
+     * Neither a shared class loader nor a shared package implies ownership; this method never guesses
      * from a class name, command description or stack trace. Reporting is best effort, as for
      * {@link #reportError(Throwable, String, TriggerContext)}.
      *
@@ -346,6 +348,7 @@ public class ErrorReportCollector {
      */
     private void resetDedupWindow() {
         dedupMap.clear();
+        logQueueDrops();
     }
 
     /**

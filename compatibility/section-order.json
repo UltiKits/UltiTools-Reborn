@@ -1,6 +1,7 @@
 {
   "7.7": [
-    "Bean registry lifetime and instantiation extensions"
+    "Bean registry lifetime and instantiation extensions",
+    "Framework diagnostics"
   ],
   "7.6": [
     "Public bean registry",

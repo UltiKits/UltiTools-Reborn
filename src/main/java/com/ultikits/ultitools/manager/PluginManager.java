@@ -19,6 +19,8 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -2170,28 +2172,20 @@ public class PluginManager {
      * @return the jar file, or null if it cannot be resolved
      */
     private static File resolveOwnJarFile(Class<?> aClass) {
-        return resolveOwnJarFile(aClass, false);
-    }
-
-    private static File resolveOwnJarFile(Class<?> aClass, boolean canonical) {
         try {
             java.security.CodeSource src = aClass.getProtectionDomain().getCodeSource();
-            return resolveJarFile(src == null ? null : src.getLocation(), canonical);
+            return resolveJarFile(src == null ? null : src.getLocation());
         } catch (Exception ignored) {
             return null;
         }
     }
 
     private static @Nullable File resolveJarFile(@Nullable URL location) {
-        return resolveJarFile(location, false);
-    }
-
-    private static @Nullable File resolveJarFile(@Nullable URL location, boolean canonical) {
-        if (location == null || (canonical && !"file".equalsIgnoreCase(location.getProtocol()))) {
+        if (location == null) {
             return null;
         }
         try {
-            File file = canonical ? CodeSourceLocations.toFile(location).getCanonicalFile() : new File(location.toURI());
+            File file = new File(location.toURI());
             return file.isFile() && file.getName().endsWith(".jar") ? file : null;
         } catch (Exception ignored) {
             return null;
@@ -2202,31 +2196,73 @@ public class PluginManager {
         static final ErrorReportOrigin UNATTRIBUTED = new ErrorReportOrigin(null, null);
     }
 
+    private record ErrorReportResolution(ErrorReportOrigin origin, boolean cacheable) {}
+
     ErrorReportOrigin errorReportOrigin(@Nullable Class<?> sourceClass) {
         if (sourceClass == null) {
             return ErrorReportOrigin.UNATTRIBUTED;
         }
         synchronized (errorReportOrigins) {
-            return errorReportOrigins.computeIfAbsent(sourceClass, this::resolveErrorReportOrigin);
+            ErrorReportOrigin cached = errorReportOrigins.get(sourceClass);
+            if (cached != null) {
+                return cached;
+            }
+            ErrorReportResolution resolution = resolveErrorReportOrigin(sourceClass);
+            if (resolution == null) {
+                return ErrorReportOrigin.UNATTRIBUTED;
+            }
+            if (resolution.cacheable()) {
+                errorReportOrigins.put(sourceClass, resolution.origin());
+            }
+            return resolution.origin();
         }
     }
 
-    private ErrorReportOrigin resolveErrorReportOrigin(Class<?> sourceClass) {
-        File source = resolveOwnJarFile(ProxyFactory.unwrap(sourceClass), true);
-        if (source == null) {
-            return ErrorReportOrigin.UNATTRIBUTED;
+    private @Nullable ErrorReportResolution resolveErrorReportOrigin(Class<?> sourceClass) {
+        File source;
+        try {
+            source = resolveErrorReportJar(sourceClass);
+        } catch (IOException | SecurityException unresolvedJar) {
+            return null;
         }
+        if (source == null) {
+            return new ErrorReportResolution(ErrorReportOrigin.UNATTRIBUTED, true);
+        }
+
+        boolean cacheable = true;
         UltiToolsPlugin match = null;
         for (UltiToolsPlugin module : getPluginList()) {
-            if (module != null && source.equals(resolveOwnJarFile(ProxyFactory.unwrap(module.getClass()), true))) {
+            if (module == null) {
+                continue;
+            }
+            File candidate;
+            try {
+                candidate = resolveErrorReportJar(module.getClass());
+            } catch (IOException | SecurityException unresolvedJar) {
+                cacheable = false;
+                continue;
+            }
+            if (source.equals(candidate)) {
                 if (match != null && match != module) {
-                    return ErrorReportOrigin.UNATTRIBUTED;
+                    return new ErrorReportResolution(ErrorReportOrigin.UNATTRIBUTED, cacheable);
                 }
                 match = module;
             }
         }
-        return match == null ? ErrorReportOrigin.UNATTRIBUTED
+        ErrorReportOrigin origin = match == null ? ErrorReportOrigin.UNATTRIBUTED
                 : new ErrorReportOrigin(match.getPluginName(), ModuleIds.of(match));
+        return new ErrorReportResolution(origin, cacheable);
+    }
+
+    private static @Nullable File resolveErrorReportJar(Class<?> type) throws IOException {
+        var source = ProxyFactory.unwrap(type).getProtectionDomain().getCodeSource();
+        URL location = source == null ? null : source.getLocation();
+        if (location == null || !"file".equalsIgnoreCase(location.getProtocol())) {
+            return null;
+        }
+        File jar = CodeSourceLocations.toFile(location).getCanonicalFile();
+        return jar.getName().endsWith(".jar") && Files.readAttributes(jar.toPath(), BasicFileAttributes.class).isRegularFile()
+                ? jar : null;
     }
 
     record EntityDiscovery(Set<Class<?>> entities, DataScope.DirectoryScan directory) {}

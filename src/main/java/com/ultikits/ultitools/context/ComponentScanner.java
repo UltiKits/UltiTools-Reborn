@@ -231,7 +231,7 @@ public class ComponentScanner {
             // expected-shape event (a missing/unreadable package), not a registration
             // failure - logged at WARNING and never forwarded to the UltiPanel dashboard
             // (D-24).
-            new Diagnostic(ErrorCode.BEAN_PACKAGE_SCAN_FAILED, "Failed to scan package " + basePackage + ".")
+            Diagnostic.fromCause(ErrorCode.BEAN_PACKAGE_SCAN_FAILED, "Failed to scan package " + basePackage + ".", e)
                     .log(LOGGER, Level.WARNING, e);
         }
         // The D-19 summary for this package is emitted by scanPackages, after the assembly phase,
@@ -316,8 +316,8 @@ public class ComponentScanner {
             }
         } catch (IOException e) {
             // Skip-and-continue: the scan moves on to the next package (D-24).
-            new Diagnostic(ErrorCode.BEAN_PACKAGE_SCAN_FAILED,
-                    "Failed to scan JAR resource " + resource + " for package " + basePackage + ".")
+            Diagnostic.fromCause(ErrorCode.BEAN_PACKAGE_SCAN_FAILED,
+                    "Failed to scan JAR resource " + resource + " for package " + basePackage + ".", e)
                     .log(LOGGER, Level.WARNING, e);
         }
     }
@@ -485,7 +485,7 @@ public class ComponentScanner {
      */
     private void registerComponent(Class<?> clazz) {
         try {
-            if (clazz.isAnnotationPresent(CmdExecutor.class)) {
+            if (MergedAnnotationResolver.isPresent(clazz, CmdExecutor.class)) {
                 List<String> violations = CmdTargetComposition.check(clazz);
                 if (!violations.isEmpty()) {
                     for (String violation : violations) {
@@ -581,8 +581,8 @@ public class ComponentScanner {
     }
 
     private static void logSkippedClass(String ownerLabel, String className, Throwable failure) {
-        new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
-                "Failed to load scanned class " + className + " for " + ownerLabel + "; it was skipped.")
+        Diagnostic.fromCause(ErrorCode.MODULE_CLASSES_SKIPPED,
+                "Failed to load scanned class " + className + " for " + ownerLabel + "; it was skipped.", failure)
                 .log(LOGGER, Level.WARNING, failure);
     }
 

@@ -3,6 +3,10 @@ package com.ultikits.ultitools.manager;
 import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -21,6 +25,9 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.CodeSource;
+import java.security.ProtectionDomain;
+import java.security.cert.Certificate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -34,6 +41,8 @@ import java.util.logging.LogRecord;
 import java.util.logging.SimpleFormatter;
 
 import org.bukkit.Bukkit;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +63,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.IPlugin;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
 import net.bytebuddy.ByteBuddy;
+import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 import net.bytebuddy.implementation.FixedValue;
 import net.bytebuddy.matcher.ElementMatchers;
 
@@ -713,6 +723,87 @@ class PluginManagerClassScanningTest {
 
         assertDoesNotThrow(() -> invokeValidateAdditionalEntity(
                 "Declarer", org.mockito.Mockito.class, jar, org.mockito.Answers.class));
+    }
+
+    @Test
+    void errorReportAttributionRetriesAfterTheSourceJarBecomesAvailable() throws Exception {
+        String jarName = "temporarily-missing.jar";
+        var jar = new File(tempDir, jarName);
+        var manager = spy(pluginManager);
+        doReturn(List.of(reportModuleAt(jar, "FixtureModule"))).when(manager).getPluginList();
+        Class<?> source = reportSourceAt(jar);
+
+        assertThat(jar).doesNotExist();
+        assertThat(manager.errorReportOrigin(source)).isEqualTo(PluginManager.ErrorReportOrigin.UNATTRIBUTED);
+
+        createJar(jarName, EntityA.class);
+        assertThat(manager.errorReportOrigin(source)).isEqualTo(
+                new PluginManager.ErrorReportOrigin("FixtureModule", "fixturemodule"));
+    }
+
+    @Test
+    void errorReportAttributionSkipsAnUnreadableOtherModuleWithoutCachingTheMatch() throws Exception {
+        var unreadableJar = new File(tempDir, "unreadable-module.jar");
+        File sourceJar = createJar("readable-module.jar", EntityA.class);
+        var manager = spy(pluginManager);
+        doReturn(List.of(reportModuleAt(unreadableJar, "UnreadableModule"), reportModuleAt(sourceJar, "SourceModule")))
+                .when(manager).getPluginList();
+        Class<?> source = reportSourceAt(sourceJar);
+
+        assertThat(unreadableJar).doesNotExist();
+        assertThat(manager.errorReportOrigin(source)).isEqualTo(
+                new PluginManager.ErrorReportOrigin("SourceModule", "sourcemodule"));
+
+        Files.delete(sourceJar.toPath());
+        assertThat(manager.errorReportOrigin(source)).isEqualTo(PluginManager.ErrorReportOrigin.UNATTRIBUTED);
+    }
+
+    private UltiToolsPlugin reportModuleAt(File jar, String name) throws Exception {
+        var moduleType = new ByteBuddy().subclass(UltiToolsPlugin.class)
+                .method(ElementMatchers.named("registerSelf")).intercept(FixedValue.value(true)).make()
+                .load(getClass().getClassLoader(), reportLoadingAt(jar)).getLoaded();
+        var module = mock(moduleType);
+        when(module.getPluginName()).thenReturn(name);
+        return module;
+    }
+
+    private Class<?> reportSourceAt(File jar) throws Exception {
+        return new ByteBuddy().subclass(Object.class).make()
+                .load(getClass().getClassLoader(), reportLoadingAt(jar)).getLoaded();
+    }
+
+    private static ClassLoadingStrategy<ClassLoader> reportLoadingAt(File jar) throws Exception {
+        var domain = new ProtectionDomain(new CodeSource(jar.toURI().toURL(), (Certificate[]) null), null);
+        return ClassLoadingStrategy.Default.WRAPPER.with(domain);
+    }
+
+    @Test
+    void additionalEntityOwnershipFollowsAnExternalPluginSubclassToItsJar() throws Exception {
+        File jar = createJar("external-entity.jar", EntityA.class);
+        URL jarLocation = jar.toURI().toURL();
+        try (var loader = new ChildFirstClassLoader(new URL[]{jarLocation}, getClass().getClassLoader(),
+                EntityA.class.getName())) {
+            Class<?> entity = loader.loadClass(EntityA.class.getName());
+            Class<? extends JavaPlugin> pluginClass = new ByteBuddy().subclass(JavaPlugin.class).make()
+                    .load(loader, ClassLoadingStrategy.Default.WRAPPER
+                            .with(new ProtectionDomain(new CodeSource(jarLocation, (Certificate[]) null), null)))
+                    .getLoaded();
+            Class<? extends JavaPlugin> generated = new ByteBuddy().subclass(pluginClass).make()
+                    .load(pluginClass.getClassLoader(), ClassLoadingStrategy.Default.WRAPPER
+                            .with(new ProtectionDomain(null, null)))
+                    .getLoaded();
+            var victim = mock(generated);
+            var plugins = mock(org.bukkit.plugin.PluginManager.class);
+            when(plugins.getPlugins()).thenReturn(new Plugin[]{victim});
+            assertThat(victim.getClass()).isSameAs(generated);
+            assertThat(generated.getProtectionDomain().getCodeSource()).isNull();
+
+            try (var bukkit = mockStatic(Bukkit.class)) {
+                bukkit.when(Bukkit::getPluginManager).thenReturn(plugins);
+                assertThrows(com.ultikits.ultitools.exceptions.PluginModuleException.class,
+                        () -> invokeValidateAdditionalEntity("Declarer", ConcretePlugin.class, null, entity));
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")

@@ -19,11 +19,7 @@ public class ExternalCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "localized")
     public void localized(@CmdSender Player player) {
-        if (messages == null) {
-            player.sendMessage("external.greeting");
-        } else {
-            messages.send(player, messages.key("external.greeting"));
-        }
+        messages.send(player, messages.key("external.greeting"));
     }
 
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)

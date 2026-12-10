@@ -5,6 +5,7 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
 
@@ -46,6 +48,7 @@ import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.annotations.command.RunAsync;
+import com.ultikits.ultitools.context.MergedAnnotationResolver;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.manager.PlayerCacheManager;
@@ -196,11 +199,11 @@ public abstract class BaseCommandExecutor {
         ValidatorChain.Builder builder = ValidatorChain.builder();
         
         // Add sender type validator from class annotation
-        CmdTarget cmdTarget = this.getClass().getAnnotation(CmdTarget.class);
+        CmdTarget cmdTarget = MergedAnnotationResolver.find(getClass(), CmdTarget.class);
         builder.add(SenderTypeValidator.fromAnnotation(cmdTarget));
         
         // Add permission validator from class annotation
-        CmdExecutor cmdExecutor = this.getClass().getAnnotation(CmdExecutor.class);
+        CmdExecutor cmdExecutor = MergedAnnotationResolver.find(getClass(), CmdExecutor.class);
         builder.add(PermissionValidator.fromAnnotation(cmdExecutor));
         
         // Add cooldown and lock validators
@@ -792,10 +795,12 @@ public abstract class BaseCommandExecutor {
             return Text.of(MessageKey.parse(key));
         } catch (IllegalArgumentException invalid) {
             if (invalidProcessingKeys.add(new InvalidProcessingKey(method, key))) {
+                String parameters = Arrays.stream(method.getParameterTypes()).map(Class::getTypeName)
+                        .collect(Collectors.joining(", ", "(", ")"));
                 Logger.getLogger(BaseCommandExecutor.class.getName()).log(Level.WARNING,
                         new Diagnostic(ErrorCode.COMMAND_PROCESSING_MESSAGE_KEY_INVALID,
                                 "Invalid @AsyncCommand processingMessageKey '" + key + "' on "
-                                        + getClass().getName() + "#" + method.getName()
+                                        + getClass().getName() + "#" + method.getName() + parameters
                                         + "; using the default processing message.").render());
             }
             return Text.of(CommandKeys.PROCESSING);

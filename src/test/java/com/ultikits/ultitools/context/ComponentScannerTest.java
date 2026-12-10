@@ -11,6 +11,8 @@ import com.ultikits.ultitools.annotations.Configuration;
 import com.ultikits.ultitools.annotations.Bean;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.exceptions.ContainerException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -37,7 +39,9 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doThrow;
@@ -375,7 +379,8 @@ class ComponentScannerTest {
                 @Override
                 public URL getResource(String name) {
                     if (breakingPath.equals(name)) {
-                        throw new IllegalStateException("simulated package resolution failure");
+                        throw new IllegalStateException(new Diagnostic(ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE,
+                                "simulated package resolution failure").render());
                     }
                     return super.getResource(name);
                 }
@@ -393,6 +398,13 @@ class ComponentScannerTest {
                     "expected a WARNING naming the package with the throwable attached");
             assertTrue(withLevel(Level.SEVERE).isEmpty(),
                     "a package-resolution skip must never be logged at SEVERE");
+            assertThat(warnings).filteredOn(record -> record.getMessage().contains("scanpackageboom"))
+                    .singleElement().satisfies(record -> {
+                        assertThat(record.getMessage()).startsWith("[ULTI-6019]");
+                        assertThat(new SimpleFormatter().format(record)).containsOnlyOnce("How to fix:")
+                                .containsOnlyOnce("Where to read:")
+                                .contains(ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE.getFixText());
+                    });
         }
 
         @Test
@@ -475,6 +487,24 @@ class ComponentScannerTest {
         @DisplayName("A NoClassDefFoundError during directory-mode loadClass is skipped with WARNING; the survivor still registers")
         void directoryModeSkipsNoClassDefFoundError() throws Exception {
             assertSkippedAndSurvivorRegisters(NoClassDefFoundError::new, false);
+        }
+
+        @Test
+        void skippedClassUsesTheClassLoadDiagnosticAndFormatsGuidanceOnce() throws Exception {
+            ErrorCode code = ErrorCode.MODULE_DEPENDENCY_CLASS_UNAVAILABLE;
+            assertSkippedAndSurvivorRegisters(() -> {
+                var failure = new NoClassDefFoundError("fixture.MissingDependency");
+                failure.initCause(new ClassNotFoundException(new Diagnostic(code, "fixture.MissingDependency").render()));
+                return failure;
+            }, false);
+
+            assertThat(captured).filteredOn(record -> Level.WARNING.equals(record.getLevel())
+                            && record.getMessage().contains(breakingClassName))
+                    .singleElement().satisfies(record -> {
+                        assertThat(record.getMessage()).startsWith("[ULTI-6019]");
+                        assertThat(new SimpleFormatter().format(record)).containsOnlyOnce("How to fix:")
+                                .containsOnlyOnce("Where to read:").contains(code.getFixText());
+                    });
         }
 
         @Test

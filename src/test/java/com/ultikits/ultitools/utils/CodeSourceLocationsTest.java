@@ -67,6 +67,18 @@ class CodeSourceLocationsTest {
         assertThat(CodeSourceLocations.findOnSuperclassChain(generated)).isNull();
     }
 
+    @Test
+    void skipsCodeSourceWithoutLocationAndFindsLocatedSuperclass() {
+        var source = new java.security.CodeSource(null, (java.security.cert.Certificate[]) null);
+        Class<?> generated = new ByteBuddy().subclass(PluginClass.class).make()
+                .load(PluginClass.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION
+                        .with(new ProtectionDomain(source, null)))
+                .getLoaded();
+
+        assertThat(generated.getProtectionDomain().getCodeSource()).isSameAs(source);
+        assertThat(CodeSourceLocations.findLocatedClass(generated)).isSameAs(PluginClass.class);
+    }
+
     public static class PluginClass { }
 
     private File jarUnder(String folderName) throws IOException {
