@@ -2,6 +2,7 @@ package com.ultikits.ultitools.services.impl;
 
 import org.bukkit.configuration.file.FileConfiguration;
 
+import java.io.UnsupportedEncodingException;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Properties;
@@ -298,29 +299,7 @@ public class DefaultEmailService implements EmailService {
         }
 
         try {
-            MimeMessage message = new MimeMessage(mailSession);
-
-            String fromAddress = config.getString("email.from.address", "");
-            String fromName = config.getString("email.from.name", "");
-
-            if (fromAddress == null || fromAddress.isEmpty()) {
-                fromAddress = config.getString("email.smtp.username", "");
-            }
-            if (fromName == null || fromName.isEmpty()) {
-                fromName = "UltiTools";
-            }
-
-            message.setFrom(new InternetAddress(fromAddress, fromName, "UTF-8"));
-            message.setRecipient(Message.RecipientType.TO, new InternetAddress(to));
-            message.setSubject(subject, "UTF-8");
-
-            if (isHtml) {
-                message.setContent(content, "text/html; charset=UTF-8");
-            } else {
-                message.setText(content, "UTF-8");
-            }
-
-            Transport.send(message);
+            Transport.send(createMessage(config, to, subject, content, isHtml));
             lastError = null;
 
             LOGGER.info("[UltiTools] Email sent successfully to: " + to);
@@ -330,6 +309,29 @@ public class DefaultEmailService implements EmailService {
             LOGGER.log(Level.WARNING, "[UltiTools] " + lastError, e);
             return false;
         }
+    }
+
+    private MimeMessage createMessage(FileConfiguration config, String to, String subject, String content,
+                                      boolean isHtml) throws MessagingException, UnsupportedEncodingException {
+        MimeMessage message = new MimeMessage(mailSession);
+        String fromAddress = config.getString("email.from.address", "");
+        String fromName = config.getString("email.from.name", "");
+        if (fromAddress == null || fromAddress.isEmpty()) {
+            fromAddress = config.getString("email.smtp.username", "");
+        }
+        if (fromName == null || fromName.isEmpty()) {
+            fromName = "UltiTools";
+        }
+
+        message.setFrom(new InternetAddress(fromAddress, fromName, "UTF-8"));
+        message.setRecipient(Message.RecipientType.TO, new InternetAddress(to));
+        message.setSubject(subject, "UTF-8");
+        if (isHtml) {
+            message.setContent(content, "text/html; charset=UTF-8");
+        } else {
+            message.setText(content, "UTF-8");
+        }
+        return message;
     }
 
     /**
