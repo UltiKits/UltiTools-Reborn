@@ -846,6 +846,51 @@ If the external plugin publishes first, a later module trying to publish that na
 refused instead, even if its name matches exactly. A legacy connector module that does not
 publish a catalogue cannot replace an external catalogue either.
 
+## 7.7
+
+### Signal API (experimental)
+
+- The `com.ultikits.ultitools.signal` API first ships in 7.7.0. Module authors and external
+  `JavaPlugin` developers can use it directly; an external plugin declares UltiTools as a
+  dependency but does not need `UltiToolsAPI.connect(this)` for signals.
+- `Signal.mutable(value)` creates a `MutableSignal` holding a non-null value. `Signal` is the
+  read-only type: return it from an accessor to expose the value without `set` or `update`.
+- `set` and `update` notify only when the new value is not `Objects.equals` to the current value,
+  except that an observed object field change is also a change. `update` is atomic, but its
+  function may run more than once for the same observed value under concurrent updates. Keep a
+  plain-value updater side-effect free; an object-value updater that mutates and returns the
+  current proxy must make that mutation repeat-safe or synchronize it.
+- Object values: when `Signal.mutable(value)` receives an observable mutable object, the signal
+  holds a ByteBuddy-generated subclass proxy with fields copied from the original. Mutating that
+  proxy through an overridable method notifies subscribers with the same reference. Observable
+  nested fields are wrapped recursively up to a bounded depth. The target needs a non-final,
+  non-sealed concrete class with an accessible no-arg constructor, at least one instance field and
+  one overridable method; the no-arg constructor runs on each generated proxy and its side
+  effects are repeated. `get()` therefore returns a different instance whose `getClass()` and
+  identity differ from the original.
+- Final classes, records, enums, interfaces, arrays, platform/framework types, and types without
+  instance fields or overridable methods keep ordinary value semantics. A mutable custom object
+  that cannot be proxied is rejected with `IllegalArgumentException` instead of silently losing
+  notifications. Direct field writes, collection element changes, arrays, and direct calls to
+  final or private methods are not observed; no Java agent is installed. Use this for your own
+  state holders, not arbitrary third-party object graphs whose constructors or fields have side
+  effects.
+- `subscribe` delivers the current value when the subscription becomes active, then each distinct
+  change in subscription order. The returned `SignalSubscription` stops future deliveries and is
+  idempotent and `AutoCloseable`.
+- `map` returns a read-only derived signal. It recomputes on every `get()`, holds its source
+  subscription only while it has subscribers, and notifies only when the mapped value changes.
+- Signals are thread-safe. Callbacks run on the thread that publishes the update and are
+  serialized per signal; updates made while a callback round is running are conflated to the
+  latest value. Signals do not schedule Bukkit work and make no Paper server-thread guarantee; a
+  subscriber that needs the server thread must schedule it explicitly.
+- A subscriber runtime exception or linkage error during notification is logged at `WARNING` and
+  does not stop other subscribers. A mapper failure during notification is logged and skipped.
+  Exceptions from `get()` propagate. Values and mapper results are never null.
+- The `com.ultikits.ultitools.signal.internal` package is implementation-only. Any classes that
+  remain public there are only public for cross-package calls within the framework. Use the types
+  in `com.ultikits.ultitools.signal`, not the implementation classes.
+
 ## 7.6
 
 ### Public bean registry
