@@ -710,7 +710,7 @@ Real-server UAT must verify historical named, enchanted, marked and container it
   normally, it can overwrite the unreadable original. Restore a matching backup when rolling back, and
   do not automatically save over item data that failed to load.
 - The private 6.x reader depends on Paper's deprecated `BukkitObjectInputStream`. It will be removed
-  in the next major UltiTools release when Paper removes that class. On 7.x, back up the store and
+  in the first major UltiTools release after Paper removes that class. On 7.x, back up the store and
   use each module's supported load-and-save workflow to read and re-save all old item records, including
   offline records; just booting does not migrate untouched values. Module and external plugin developers
   can read trusted old arrays with `deserializeItems` and write them back with `serializeItems` after
