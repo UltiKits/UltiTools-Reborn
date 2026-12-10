@@ -48,7 +48,8 @@ public final class RealServer {
         List<String> command = javaCommand("-Dcom.mojang.eula.agree=true", "-Dterminal.jline=false",
                 "-Dterminal.ansi=false", "-DbundlerRepoDir=" + PaperDownload.bundleDirectory(paper),
                 "-jar", paper.toAbsolutePath().toString(), "--nogui");
-        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The bundle path is one JVM argument, not shell input.
+        command.addAll(1, ServerProperties.paperJvmArgs());
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The test runner supplies JVM arguments; no shell interprets them.
         var builder = new ProcessBuilder(command);
         builder.directory(directory.toFile());
         return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules, artifacts);
@@ -113,10 +114,14 @@ public final class RealServer {
                 "Paper does not have '" + externalPluginName + "' enabled or UltiTools does not report it connected.");
     }
 
-    /** Asserts that Paper's current command tree contains this exact root label (aliases and namespaces work). */
+    /**
+     * Asserts that Paper's current command tree contains this case-sensitive root label (aliases and
+     * namespaces work). One optional leading slash is accepted.
+     */
     public void assertCommandRegistered(String label) {
-        assertState("command", requireText(label, "Command label"), ServerDiagnostic.COMMAND_NOT_REGISTERED,
-                "Paper has no registered root command label '" + label + "'.");
+        String root = stripLeadingSlash(requireText(label, "Command label"), "Command label");
+        assertState("command", root, ServerDiagnostic.COMMAND_NOT_REGISTERED,
+                "Paper has no registered root command label '" + root + "'.");
     }
 
     /** Asserts that no unallowed error has appeared since launch; uses the annotation's allow-list. */
@@ -130,18 +135,17 @@ public final class RealServer {
      * of an entry's opening line. An unprefixed throwable and its stack frames immediately following a
      * prefixed message (including WARN or INFO) belong to that message's entry. A match permits the whole
      * entry; a substring found only in the attached throwable or frames does not match. The transcript is not modified.
+     * If the probe cannot provide a log barrier, the assertion fails with the probe diagnostic and includes
+     * any unallowed errors already visible in the transcript.
      */
     public void assertNoErrors(String... additionalAllowedErrors) {
         var rules = new ArrayList<>(allowedErrors);
         for (String rule : additionalAllowedErrors) {
             rules.add(requireAllowedError(rule));
         }
-        var barrier = query("barrier", "", ServerDiagnostic.PROBE);
-        if (!decode(barrier).isEmpty()) {
-            throw ServerDiagnostic.PROBE.failure("Invalid log barrier reply; log: " + consoleLog);
-        }
+        long barrierLine = logBarrier(rules);
         try {
-            List<String> findings = ServerLogErrors.find(consoleLog, barrier.lineNumber(), rules);
+            List<String> findings = ServerLogErrors.find(consoleLog, barrierLine, rules);
             if (!findings.isEmpty()) {
                 throw new AssertionError(ServerDiagnostic.LOG_ERRORS.message("Paper logged errors; log: " + consoleLog
                         + "\nFirst unallowed entries:\n" + String.join("\n", findings)));
@@ -151,18 +155,44 @@ public final class RealServer {
         }
     }
 
+    private long logBarrier(List<String> rules) {
+        try {
+            var barrier = query("barrier", "", ServerDiagnostic.PROBE);
+            if (!decode(barrier).isEmpty()) {
+                throw ServerDiagnostic.PROBE.failure("Invalid log barrier reply; log: " + consoleLog);
+            }
+            return barrier.lineNumber();
+        } catch (ServerDiagnostic.Failure probeFailure) {
+            List<String> findings;
+            try {
+                findings = ServerLogErrors.findToEnd(consoleLog, rules);
+            } catch (IOException logFailure) {
+                probeFailure.addSuppressed(logFailure);
+                throw probeFailure;
+            }
+            if (!findings.isEmpty()) {
+                throw probeFailure.withDetails("First unallowed entries already in console.log:\n" + String.join("\n", findings));
+            }
+            throw probeFailure;
+        }
+    }
+
     /**
      * Runs a command with Paper's privileged console-feedback sender and returns its synchronous plain-text
      * replies joined by newlines (empty if none). An optional leading slash is accepted. Unrelated logs,
      * broadcasts, and asynchronous replies are not captured. This sender is not the physical stdin console
      * instance; commands that explicitly require that instance are outside this method's scope.
+     * A Brigadier syntax error can reach the probe as a {@code CommandException}; the method then fails
+     * with a command diagnostic rather than returning the usage text a player would see. A probe timeout
+     * stops waiting for feedback but does not cancel the command.
      */
     public String console(String command) {
-        String line = requireText(command, "Console command").strip();
-        if (line.startsWith("/")) {
-            line = requireText(line.substring(1), "Console command");
-        }
+        String line = stripLeadingSlash(requireText(command, "Console command").strip(), "Console command");
         return decode(query("console", line, ServerDiagnostic.CONSOLE_COMMAND));
+    }
+
+    private static String stripLeadingSlash(String text, String label) {
+        return text.startsWith("/") ? requireText(text.substring(1), label) : text;
     }
 
     private void assertState(String operation, String value, ServerDiagnostic diagnostic, String absent) {

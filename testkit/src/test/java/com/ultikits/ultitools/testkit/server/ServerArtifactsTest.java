@@ -8,6 +8,8 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.zip.ZipFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,6 +17,42 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ServerArtifactsTest {
     @TempDir
     Path project;
+
+    @Test
+    void acceptsTheSameMajorMinorEvenWhenThePatchDiffers() throws Exception {
+        Path framework = frameworkJar(ServerFixtures.kitVersion().replaceFirst("\\.\\d+(?:[-+].*)?$", ".99999"));
+        Path module = ServerFixtures.jar(project.resolve("target/module.jar"), "plugin.yml");
+        try (var loader = classpath(framework, module)) {
+            assertThat(ServerArtifacts.resolve(loader, project, null, ProjectKind.MODULE).framework())
+                    .isEqualTo(framework);
+        }
+    }
+
+    @Test
+    void rejectsAFrameworkFromAnotherMinorAndNamesBothVersions() throws Exception {
+        String version = "9999.0.9";
+        Path framework = frameworkJar(version);
+        Path module = ServerFixtures.jar(project.resolve("target/module.jar"), "plugin.yml");
+        try (var loader = classpath(framework, module)) {
+            var failure = assertThrows(ServerDiagnostic.Failure.class,
+                    () -> ServerArtifacts.resolve(loader, project, null, ProjectKind.MODULE));
+            assertThat(failure).hasMessageContainingAll("ULTI-TEST-SERVER-", "UltiTools-API " + version,
+                    "ultitools-testkit " + ServerFixtures.kitVersion(), "9999.0.x");
+        }
+    }
+
+    @Test
+    void descriptorWithDuplicateKeysUsesTheLastValue() throws Exception {
+        String yaml = "name: FirstName\nname: LastName\nmain: example.Plugin\nversion: '1.0.0'\n";
+        Path artifact = ServerFixtures.jar(project.resolve("duplicate.jar"),
+                Map.of("plugin.yml", yaml, "paper-plugin.yml", yaml));
+        try (var jar = new ZipFile(artifact.toFile())) {
+            for (String descriptor : new String[]{"plugin.yml", "paper-plugin.yml"}) {
+                assertThat(ServerArtifacts.readDescriptor(jar, descriptor)).isInstanceOfSatisfying(Map.class,
+                        metadata -> assertThat(metadata.get("name")).isEqualTo("LastName"));
+            }
+        }
+    }
 
     @Test
     void usesTheResolvedFrameworkAndThePackagedModuleNotOtherJarsInTarget() throws Exception {
@@ -45,8 +83,11 @@ class ServerArtifactsTest {
     }
 
     private Path frameworkJar() throws Exception {
-        return ServerFixtures.jar(project.resolve("repository/UltiTools-API-resolved.jar"), "paper-plugin.yml",
-                "com/ultikits/ultitools/UltiTools.class");
+        return frameworkJar(ServerFixtures.kitVersion());
+    }
+
+    private Path frameworkJar(String version) throws Exception {
+        return ServerFixtures.frameworkJar(project.resolve("repository/UltiTools-API-resolved.jar"), version);
     }
 
     private static URLClassLoader classpath(Path... files) throws Exception {

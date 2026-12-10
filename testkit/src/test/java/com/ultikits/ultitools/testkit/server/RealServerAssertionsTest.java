@@ -3,6 +3,8 @@ package com.ultikits.ultitools.testkit.server;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +18,7 @@ import java.util.jar.JarFile;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class RealServerAssertionsTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
@@ -47,9 +50,82 @@ class RealServerAssertionsTest {
         withServer("normal", List.of(), server -> {
             server.assertCommandRegistered("fixture");
             server.assertCommandRegistered("fixture:alias");
+            server.assertCommandRegistered("/fixture:alias");
             assertThatThrownBy(() -> server.assertCommandRegistered("missing"))
                     .isInstanceOf(AssertionError.class).hasMessageContaining("ULTI-TEST-SERVER-014");
+            assertThatThrownBy(() -> server.assertCommandRegistered("/Fixture"))
+                    .isInstanceOf(AssertionError.class).hasMessageContaining("ULTI-TEST-SERVER-014");
+            assertThatThrownBy(() -> server.assertCommandRegistered("//fixture"))
+                    .isInstanceOf(AssertionError.class).hasMessageContaining("ULTI-TEST-SERVER-014");
         });
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
+    void passesOptionalHeapAndSystemPropertiesToTheChildJvm() throws Exception {
+        String property = "ultitools.test.paperJvmArgs";
+        String previous = System.clearProperty(property);
+        try {
+            withServer("jvm-options", List.of(), server -> {
+                server.assertNoErrors();
+                assertThat(server.consoleLog()).content().contains("Heap option: false", "Fixture property: null");
+            });
+            System.setProperty(property, "-Xmx96m  -Dfixture.option=custom");
+            withServer("jvm-options", List.of(), server -> {
+                server.assertNoErrors();
+                assertThat(server.consoleLog()).content().contains("Heap option: true", "Fixture property: custom");
+            });
+        } finally {
+            restore(property, previous);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
+    void missingProbeUsesTheConfiguredTimeoutInsteadOfTheDefault() throws Exception {
+        String property = "ultitools.test.probeTimeoutSeconds";
+        String previous = System.setProperty(property, "1");
+        try {
+            withServer("no-probe", List.of(), server -> assertThatThrownBy(() -> server.assertCommandRegistered("fixture"))
+                    .isInstanceOf(ServerDiagnostic.Failure.class).hasMessageContainingAll("ULTI-TEST-SERVER-016",
+                            "(no reply within 1 second)."));
+        } finally {
+            restore(property, previous);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
+    void missingLogBarrierStillIncludesUnallowedErrorsFromTheTranscript() throws Exception {
+        String property = "ultitools.test.probeTimeoutSeconds";
+        String previous = System.setProperty(property, "1");
+        try {
+            withServer("no-probe", List.of(), server -> assertThatThrownBy(() -> server.assertNoErrors("expected fixture noise"))
+                    .isInstanceOf(ServerDiagnostic.Failure.class)
+                    .hasMessageContainingAll("ULTI-TEST-SERVER-016", "console.log", "probe did not load")
+                    .hasMessageNotContaining("expected fixture noise"));
+        } finally {
+            restore(property, previous);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
+    void taggedStackTracesIncludeTheThrowableAndFramesAndAllowTheWholeEntry() throws Exception {
+        withServer("tagged-traces", List.of(), server -> {
+            assertThatThrownBy(server::assertNoErrors).isInstanceOf(AssertionError.class)
+                    .hasMessageContainingAll("[STDERR]: java.lang.IllegalStateException: stderr fixture throwable",
+                            "Fixture.java:53", "[Fixture] java.lang.IllegalArgumentException: plugin fixture throwable", "Fixture.java:54");
+            server.assertNoErrors("stderr fixture throwable", "plugin fixture throwable");
+        });
+    }
+
+    private static void restore(String property, String previous) {
+        if (previous == null) {
+            System.clearProperty(property);
+        } else {
+            System.setProperty(property, previous);
+        }
     }
 
     @Test
@@ -153,14 +229,15 @@ class RealServerAssertionsTest {
     }
 
     private void withServer(String mode, List<String> allowedErrors, String externalName, Scenario scenario) throws Exception {
-        Path fixtures = Files.createDirectory(temp.resolve("fixtures"));
-        Path run = Files.createDirectory(temp.resolve("run"));
+        Path scenarioDirectory = Files.createTempDirectory(temp, "scenario-");
+        Path fixtures = Files.createDirectory(scenarioDirectory.resolve("fixtures"));
+        Path run = Files.createDirectory(scenarioDirectory.resolve("run"));
         Files.writeString(run.resolve("fixture-mode.txt"), mode);
         var module = ServerFixtures.artifacts(fixtures);
         var artifacts = externalName == null ? module : new ServerArtifacts(module.framework(), module.project(),
                 UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN, externalName, List.of());
         RealServer server = RealServer.start(run, artifacts,
-                ServerFixtures.paperJar(temp.resolve("fake-paper.jar")), TIMEOUT, allowedErrors);
+                ServerFixtures.paperJar(scenarioDirectory.resolve("fake-paper.jar")), TIMEOUT, allowedErrors);
         try {
             scenario.run(server);
         } finally {

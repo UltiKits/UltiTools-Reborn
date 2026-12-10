@@ -6,7 +6,8 @@
     "Pending module changes",
     "Selection and UI lifecycle",
     "Panel runtime",
-    "Player-link completion delivery"
+    "Player-link completion delivery",
+    "Real-server test kit (experimental)"
   ],
   "7.6": [
     "Public bean registry",

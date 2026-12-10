@@ -7,26 +7,35 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Scans the flushed transcript up to the probe's barrier, not future log output. */
+/** Scans the flushed transcript up to the probe's barrier, or to EOF if no barrier is available. */
 final class ServerLogErrors {
     private static final Pattern PREFIX = Pattern.compile("^(?:\\[[^\\]]*] )?\\[(?:[^\\]]*[ /])?"
             + "(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE)]\\s*:[ \\t]?|^(ERROR|SEVERE)\\s*:[ \\t]?");
+    private static final Pattern LOG_TAG = Pattern.compile("^(?:\\[[^\\]]+]:?[ \\t]+)+");
     private static final Pattern THROWABLE = Pattern.compile(
             "(?:Exception in thread \"[^\"]+\" |(?:[\\w$]+\\.)+[\\w$]+(?=:|$)|[\\w$]*(?:Exception|Error|Throwable)(?=:|$))");
     private static final Pattern FRAME = Pattern.compile("(?:at [^\\s(]+\\([^)]*\\)|\\.\\.\\. \\d+ (?:more|common frames omitted)"
             + "|Caused by: |Suppressed: |\\[CIRCULAR REFERENCE:)");
     private static final int MAX_REPORTED_EVENTS = 10;
     private static final int MAX_LINES_PER_EVENT = 12;
+    private static final long END_OF_LOG = 0;
 
     private ServerLogErrors() {
+    }
+
+    static List<String> findToEnd(Path log, List<String> allowed) throws IOException {
+        return find(log, END_OF_LOG, allowed);
     }
 
     static List<String> find(Path log, long beforeLine, List<String> allowed) throws IOException {
         var scan = new Scan(allowed);
         try (var lines = Files.newBufferedReader(log)) {
-            for (long number = 1; number < beforeLine && !scan.isFull(); number++) {
+            for (long number = 1; (beforeLine == END_OF_LOG || number < beforeLine) && !scan.isFull(); number++) {
                 String line = lines.readLine();
                 if (line == null) {
+                    if (beforeLine == END_OF_LOG) {
+                        break;
+                    }
                     throw new IOException("Paper's probe barrier is missing from the console transcript");
                 }
                 scan.accept(LogLine.parse(line));
@@ -40,11 +49,15 @@ final class ServerLogErrors {
         private static LogLine parse(String raw) {
             var prefix = PREFIX.matcher(raw);
             if (!prefix.find()) {
-                return new LogLine(raw, raw.strip(), false, false);
+                return new LogLine(raw, stripLogTag(raw), false, false);
             }
             String level = prefix.group(1) != null ? prefix.group(1) : prefix.group(2);
-            return new LogLine(raw, raw.substring(prefix.end()).strip(), true,
+            return new LogLine(raw, stripLogTag(raw.substring(prefix.end())), true,
                     level.equals("ERROR") || level.equals("SEVERE"));
+        }
+
+        private static String stripLogTag(String message) {
+            return LOG_TAG.matcher(message.strip()).replaceFirst("");
         }
     }
 

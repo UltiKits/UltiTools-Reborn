@@ -920,6 +920,19 @@ publish a catalogue cannot replace an external catalogue either.
   the framework defers it until server startup completes. Modules and external plugins can still
   register the handler during enable. After startup, the existing no-handler results apply.
 
+### Real-server test kit (experimental)
+
+- For both module authors and external plugin developers, `@UltiToolsServerTest` requires the
+  resolved UltiTools-API JAR and `ultitools-testkit` to share a major.minor version, like the
+  in-process layer. Patch versions and snapshot suffixes do not have to match.
+- Missing EULA consent still skips by default. The opt-in `ultitools.test.requireServerTests`
+  turns missing consent into a setup failure. A class skipped before launch no longer creates
+  a run directory; its skip is still recorded by JUnit.
+- Optional Paper JVM arguments, the Paper cache path and probe timeouts can be configured for
+  both project kinds; all three retain their previous defaults. Probe timeouts do not cancel commands.
+- `assertCommandRegistered` accepts one leading slash and still matches case exactly. Descriptor
+  preflight accepts duplicate keys with the last value winning, as Paper 26.3 does.
+
 ## 7.6
 
 ### Public bean registry

@@ -32,6 +32,7 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
+import static com.ultikits.ultitools.testkit.server.ServerProperties.positiveSeconds;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.CREATE;
@@ -57,7 +58,7 @@ final class PaperDownload {
     private final String userAgent;
 
     static PaperDownload defaults() {
-        return new PaperDownload(FILL, Path.of(System.getProperty("user.home"), ".cache", "ultitools-testkit", "paper"),
+        return new PaperDownload(FILL, ServerProperties.paperCacheDirectory(),
                 System.getProperty(CONTACT_PROPERTY, DEFAULT_CONTACT));
     }
 
@@ -155,18 +156,6 @@ final class PaperDownload {
                 process.destroyForcibly().waitFor(5, SECONDS);
             }
         }
-    }
-
-    private static int positiveSeconds(String property, int fallback) {
-        try {
-            int value = Integer.parseInt(System.getProperty(property, Integer.toString(fallback)));
-            if (value > 0) {
-                return value;
-            }
-        } catch (NumberFormatException invalid) {
-            // Use the kit's configuration diagnostic for malformed or nonpositive values.
-        }
-        throw ServerDiagnostic.CONFIGURATION.failure(property + " must be a positive integer number of seconds.");
     }
 
     private String fetch(Path entry, Path jar, Path checksum) throws IOException, InterruptedException {

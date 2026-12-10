@@ -144,8 +144,7 @@ class AdditionalServerJarsTest {
     }
 
     private ServerArtifacts resolve(URLClassLoader dependencies, String... values) throws Exception {
-        Path framework = ServerFixtures.jar(project.resolve("repository/framework.jar"), "paper-plugin.yml",
-                "com/ultikits/ultitools/UltiTools.class");
+        Path framework = ServerFixtures.frameworkJar(project.resolve("repository/framework.jar"), ServerFixtures.kitVersion());
         ServerFixtures.jar(project.resolve("output/module.jar"), "plugin.yml");
         try (var loader = new URLClassLoader(new URL[]{framework.toUri().toURL()}, dependencies)) {
             return ServerArtifacts.resolve(loader, project, "output/module.jar", MODULE, List.of(values));

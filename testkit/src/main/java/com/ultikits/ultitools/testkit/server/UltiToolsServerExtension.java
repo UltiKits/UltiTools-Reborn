@@ -50,6 +50,10 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
         if (Boolean.parseBoolean(eulaProperty) || Boolean.parseBoolean(eulaEnvironment)) {
             return null;
         }
+        if (Boolean.getBoolean(ServerProperties.REQUIRE_SERVER_TESTS)) {
+            throw ServerDiagnostic.EULA.failure("Mojang EULA has not been explicitly accepted; "
+                    + ServerProperties.REQUIRE_SERVER_TESTS + "=true requires this class to run.");
+        }
         return ServerDiagnostic.EULA.message("Mojang EULA has not been explicitly accepted; skipping this class.");
     }
 
@@ -67,14 +71,13 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
         if (options.isEmpty() && context.getParent().flatMap(ExtensionContext::getTestClass).isPresent()) {
             return;
         }
+        String skipped = skipReason.get();
+        if (skipped != null) {
+            throw new TestAbortedException(skipped);
+        }
         Path project = projectDirectory.get().toAbsolutePath().normalize();
         var run = ServerRun.create(project, testClass);
         context.getStore(namespace(context)).put(ServerRun.class, run);
-        String skipped = skipReason.get();
-        if (skipped != null) {
-            run.lifecycle(context, "skipped", skipped);
-            throw new TestAbortedException(skipped);
-        }
         try {
             int startup = options.map(UltiToolsServerTest::startupTimeoutSeconds).orElse(180);
             int shutdown = options.map(UltiToolsServerTest::shutdownTimeoutSeconds).orElse(30);
