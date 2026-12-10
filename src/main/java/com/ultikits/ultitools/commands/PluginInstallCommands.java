@@ -182,11 +182,11 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         sender.sendMessage(Component.text(LIST_SEPARATOR));
     }
 
-    // Deliberately not @RunAsync, though it opens one archive per entry of the modules folder:
-    // A removal request only does local file I/O and hashing, so it stays on the calling thread.
     @CmdMapping(format = "uninstall <plugin>")
+    @RunAsync
     public void uninstallPlugin(@CmdSender CommandSender sender, @CmdParam("plugin") String plugin) {
-        sendResult(sender, PluginInstallUtils.requestUninstall(plugin, sender));
+        var result = PluginInstallUtils.requestUninstall(plugin, sender);
+        replyOnServerThread(() -> sendResult(sender, result));
     }
 
     @CmdMapping(format = "pending")
@@ -470,20 +470,28 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             }
             return;
         }
-        int staged = 0;
-        int notStaged = 0;
+        List<UpdateAttempt> attempts = new ArrayList<>();
         for (UpdateInfo info : updateManager.getModuleUpdates().values()) {
-            send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(info.getPluginName())));
-            if (sendResult(sender, PluginInstallUtils.updateResult(info.getPluginName(),
-                    PluginInstallUtils.stageUpdate(info.getIdentifyString(), sender)))) {
-                staged++;
-            } else {
-                notStaged++;
-            }
+            String module = info.getPluginName();
+            attempts.add(new UpdateAttempt(module, PluginInstallUtils.updateResult(module,
+                    PluginInstallUtils.stageUpdate(info.getIdentifyString(), sender))));
         }
-        send(sender, UpmKeys.UPDATE_ALL_DONE, number("staged", staged), number("not_staged", notStaged));
-        sendIncompleteIfAny(sender, unconfirmedModules(updateManager));
+        List<String> unconfirmed = unconfirmedModules(updateManager);
+        replyOnServerThread(() -> {
+            int staged = 0;
+            for (UpdateAttempt attempt : attempts) {
+                send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(attempt.module())));
+                if (sendResult(sender, attempt.result())) {
+                    staged++;
+                }
+            }
+            send(sender, UpmKeys.UPDATE_ALL_DONE, number("staged", staged),
+                    number("not_staged", attempts.size() - staged));
+            sendIncompleteIfAny(sender, unconfirmed);
+        });
     }
+
+    private record UpdateAttempt(String module, PluginInstallUtils.PendingResult result) { }
 
     /**
      * Decides whether {@code installedPlugin} (a currently loaded module) and {@code

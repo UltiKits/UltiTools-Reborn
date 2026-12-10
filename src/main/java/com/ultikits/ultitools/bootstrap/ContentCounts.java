@@ -17,7 +17,7 @@ record ContentCounts(int enchantments, int tags, int datapacks) {
     }
 
     private static int count(List<ContentEntry> entries, String kind) {
-        return (int) entries.stream().filter(entry -> kind(entry).equals(kind)).map(ContentEntry::key).distinct().count();
+        return (int) entries.stream().filter(entry -> kind(entry).equals(kind)).distinct().count();
     }
 
     Arg[] args() {

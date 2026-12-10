@@ -16,6 +16,7 @@ import java.util.function.LongSupplier;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -360,7 +361,7 @@ public class CommandExecutionManager {
         AccessDecision decision = canonicalCommandDecision(command);
         if (!decision.isAllowed()) {
             // Keep this WARNING line: it is the operator's record of a refused remote command.
-            UltiTools.getInstance().getLogger().log(Level.WARNING,
+            frameworkLogger().log(Level.WARNING,
                     FrameworkMessages.plain(ManagerKeys.REMOTE_COMMAND_BLOCKED, Arg.string("command", String.valueOf(shown))));
             recordCommandDecision(shown, actor, decision.getMessage());
             sink.blocked(baseCommandName(command), resultMessage(decision.getMessage()));
@@ -374,7 +375,7 @@ public class CommandExecutionManager {
             sink.failed(refusal);
             return;
         }
-        UltiTools.getInstance().getLogger().log(Level.INFO,
+        frameworkLogger().log(Level.INFO,
                 FrameworkMessages.plain(ManagerKeys.REMOTE_COMMAND_ECHO, Arg.string("command", String.valueOf(shown))));
         recordCommandDecision(shown, actor, null);
         mainThread.execute(() -> executeCaptured(command, shown, actor, sink));
@@ -501,7 +502,7 @@ public class CommandExecutionManager {
         }
         String shown = loggedCommandLine(commandLine, canonical);
         manager.recordCommandDecision(shown, "panel", decision.getMessage());
-        UltiTools.getInstance().getLogger().log(Level.WARNING,
+        frameworkLogger().log(Level.WARNING,
                 "[Remote command] Blocked a nested panel command: " + baseCommandName(canonical));
         sender.sendMessage(resultMessage(decision.getMessage()));
         return true;
@@ -536,7 +537,8 @@ public class CommandExecutionManager {
     }
 
     private void recordCommandDecision(String command, String actor, String refusal) {
-        RemoteActionLog log = UltiTools.getInstance().getRemoteActionLog();
+        UltiTools framework = UltiTools.getInstance();
+        RemoteActionLog log = framework == null ? null : framework.getRemoteActionLog();
         if (log != null) {
             log.record(refusal == null
                     ? RemoteActionLog.Entry.allowed(Capability.COMMANDS, ACTION_EXECUTE_COMMAND,
@@ -552,7 +554,7 @@ public class CommandExecutionManager {
             // Admission is text-only on the calling thread. Resolve registered spellings on the
             // server thread, including a listed sibling alias, and report the spelling that matched.
             AccessDecision decision = canonicalCommandDecision(matched + argumentsOf(commandLine));
-            UltiTools.getInstance().getLogger().log(Level.WARNING,
+            frameworkLogger().log(Level.WARNING,
                     FrameworkMessages.plain(ManagerKeys.REMOTE_COMMAND_BLOCKED, Arg.string("command", String.valueOf(shown))));
             recordCommandDecision(shown, actor, decision.getMessage());
             sink.blocked(matched, resultMessage(decision.getMessage()));
@@ -697,9 +699,14 @@ public class CommandExecutionManager {
                                       Throwable failure) {
         feedback.take();
         // The panel receives only the message. Keep the stack locally, without command arguments.
-        UltiTools.getInstance().getLogger().log(Level.WARNING,
+        frameworkLogger().log(Level.WARNING,
                 FrameworkMessages.plain(ManagerKeys.REMOTE_COMMAND_FAILED, Arg.string("command", String.valueOf(baseCommandName(commandLine)))), failure);
         sink.failed(resultMessage(failure.getMessage()));
+    }
+
+    private static Logger frameworkLogger() {
+        UltiTools framework = UltiTools.getInstance();
+        return framework == null ? Logger.getLogger("UltiTools") : framework.getLogger();
     }
 
     /**

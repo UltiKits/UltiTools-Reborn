@@ -15,6 +15,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -651,12 +652,13 @@ class BaseCommandExecutorTest {
         @DisplayName("Dispatch refused before invocation does not start cooldown")
         void refusedDispatchDoesNotStartCooldown() throws Exception {
             CooldownValidator cooldown = new CooldownValidator(60);
-            RecordingValidator refusing = new RecordingValidator("refusing", 1000, false, null);
+            RecordingValidator refusing = spy(new RecordingValidator("refusing", 1000, false, null));
             ValidatorChain chain = ValidatorChain.builder().add(cooldown).add(refusing).build();
             ThrowingCommandExecutor executor = new ThrowingCommandExecutor(chain);
 
             com.ultikits.ultitools.command.engine.CommandTestSupport.dispatch(executor, mockPlayer, mockCommand, "throwing", new String[]{"boom"});
 
+            verify(refusing).validate(any(CommandContext.class));
             Method method = ThrowingCommandExecutor.class.getDeclaredMethod("doBoom", Player.class);
             assertEquals(0, cooldown.getRemainingCooldown(player1UUID, executor, method.toString()));
         }

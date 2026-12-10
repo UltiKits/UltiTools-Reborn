@@ -1,12 +1,15 @@
 package com.ultikits.ultitools.services.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
@@ -14,6 +17,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import javax.mail.Transport;
 
 import org.bukkit.configuration.file.FileConfiguration;
 import org.junit.jupiter.api.AfterEach;
@@ -23,6 +27,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -83,6 +89,29 @@ class DefaultEmailServiceTest {
     void tearDown() {
         if (ultiToolsMockedStatic != null) {
             ultiToolsMockedStatic.close();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void batchEmailKeepsItsConfigurationAfterFrameworkShutdown(boolean html) throws Exception {
+        when(mockConfig.getBoolean("email.enable", false)).thenReturn(true);
+        when(mockConfig.getString("email.smtp.host", "")).thenReturn("smtp.example.invalid");
+        when(mockConfig.getString("email.smtp.username", "")).thenReturn("sender@example.invalid");
+        when(mockConfig.getString("email.smtp.password", "")).thenReturn("synthetic");
+        List<String> recipients = List.of("first@example.invalid", "second@example.invalid");
+        try (var transport = mockStatic(Transport.class)) {
+            transport.when(() -> Transport.send(any())).thenAnswer(invocation -> {
+                ultiToolsMockedStatic.when(UltiTools::getInstance).thenReturn(null);
+                return null;
+            });
+
+            boolean sent = html ? emailService.sendHtmlEmail(recipients, "Subject", "<p>Content</p>")
+                    : emailService.sendEmail(recipients, "Subject", "Content");
+
+            assertThat(sent).isTrue();
+            transport.verify(() -> Transport.send(any()), times(2));
+            verify(mockUltiTools).getConfig();
         }
     }
 

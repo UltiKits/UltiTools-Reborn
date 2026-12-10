@@ -2,6 +2,7 @@ package com.ultikits.ultitools.ui.dialog;
 
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.Form;
 import com.ultikits.ultitools.ui.Grid;
@@ -81,11 +82,17 @@ public final class DialogBackend implements UiBackend {
 
     @Override
     public <R> void open(UiSession<R> session, BackendCallbacks<R> callbacks) {
-        DialogModel model = mapper.map(session.intent(), session.viewer(), ESCAPE_CLOSES);
+        Player viewer = session.viewer();
+        boolean online = viewer.isOnline();
+        if (!online || viewer.isDead()) {
+            callbacks.closed(online ? CloseReason.INTERRUPTED : CloseReason.DISCONNECTED);
+            return;
+        }
+        DialogModel model = mapper.map(session.intent(), viewer, ESCAPE_CLOSES);
         DialogTicket ticket = new DialogTicket(session, callbacks, answers, logger, ownerNames.apply(session));
         tickets.put(session, ticket);
-        PlayerInventoryPreparation.beforeShow(session.viewer());
-        presenter.show(session.viewer(), model, ticket);
+        PlayerInventoryPreparation.beforeShow(viewer);
+        presenter.show(viewer, model, ticket);
         ticket.shown();
     }
 

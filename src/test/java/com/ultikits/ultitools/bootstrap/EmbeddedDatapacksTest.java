@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.bootstrap;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.zip.ZipFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
@@ -98,6 +100,62 @@ class EmbeddedDatapacksTest {
                 "Demo", "one", "overlay/data/demo/worldgen/"));
         assertThat(registry.hasDatapacks()).isFalse();
         assertThat(data.resolve("bootstrap/datapacks/demo.one.zip")).doesNotExist();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,'{}'", "true,'{}'", "false,'null'", "true,'null'", "false,'{\"block\":[]}'",
+        "true,'{\"block\":[]}'"})
+    void refusesFilterInJarAndDirectoryPacks(boolean directory, String filter) throws Exception {
+        var module = contributions(directory, "{\"pack\":{},\"filter\":" + filter + "}");
+
+        assertThatThrownBy(() -> module.datapacks().embedded("one"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("pack.mcmeta")
+                .hasMessageContaining("filter")
+                .hasMessageContaining("vanilla world-generation")
+                .hasMessageContaining("Bukkit.removeRecipe");
+        assertThat(module.worldgenRefusal()).isNotNull();
+        assertThat(module.packNames()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void acceptsUnfilteredJarAndDirectoryPacksWithOverlays(boolean directory) throws Exception {
+        var module = contributions(directory, """
+                {"pack":{"description":"Example","min_format":[121,0],"max_format":[121,0]},
+                "overlays":{"entries":[{"directory":"overlay","min_format":[121,0],"max_format":[121,0]}]}}
+                """);
+        module.datapacks().embedded("one");
+        assertThat(module.packNames()).containsExactly("one");
+        assertThat(module.worldgenRefusal()).isNull();
+    }
+
+    @Test
+    void rechecksTheArchiveForAFilterBeforeExtracting() throws Exception {
+        var module = contributions(false, "{}");
+        module.datapacks().embedded("one");
+        module.seal();
+        registry.accept(module);
+        contributions(false, "{\"filter\":{\"block\":[]}}");
+
+        EmbeddedDatapacks.prepare(data, registry, logger);
+
+        assertThat(registry.failed(module.jar())).isTrue();
+        assertThat(registry.worldgenRefusals()).hasSize(1);
+        assertThat(admission.inspect(module.jar().toFile()).getBootstrapFailure())
+                .hasMessageContaining("Bukkit.removeRecipe");
+        assertThat(data.resolve("bootstrap/datapacks/demo.one.zip")).doesNotExist();
+    }
+
+    private ModuleContributions contributions(boolean directory, String metadata) throws Exception {
+        if (directory) {
+            Path root = Files.createDirectories(data.resolve("classes/datapacks/one"));
+            Files.writeString(root.resolve("pack.mcmeta"), metadata);
+            return new ModuleContributions("Demo", data.resolve("classes"), true);
+        }
+        Path jar = BootstrapFixtures.jar(data.resolve("demo.jar"), BootstrapFixtures.descriptor("Demo", null),
+                Map.of(), Map.of("datapacks/one/pack.mcmeta", metadata));
+        return new ModuleContributions("Demo", jar);
     }
 
     @ParameterizedTest

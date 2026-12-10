@@ -868,6 +868,41 @@ publish a catalogue cannot replace an external catalogue either.
   The error-report collector retries attribution after transient JAR lookup failures and reports
   pending queue drops at an eligible deduplication reset, even without a panel drain.
 
+### Embedded data packs
+
+- As of 7.7.0, UltiTools refuses the whole module if a declared embedded pack's root
+  `pack.mcmeta` contains `filter`, even if the value is empty. This applies to JARs and
+  to class-directory modules. A filter can hide vanilla world-generation files even when
+  the pack adds none, so it is subject to the same startup restriction. To remove a
+  vanilla recipe, module authors should instead call `Bukkit.removeRecipe` at runtime.
+- Same-named tags in different registries count separately in startup summaries and
+  removal warnings; repeated declarations in one registry do not. Neither change applies
+  to packages owned by external `JavaPlugin` consumers of the framework API.
+
+### Pending module changes
+
+- `/upm uninstall` scans and hashes candidate JARs off the Paper server thread. It still
+  replies on the server thread and does not unload a running module. `/upm update all`
+  sends its ordered replies as one batch after staging the attempts.
+- Transaction records are forced to disk before their atomic replacement. The containing
+  directory is not forced, so an abrupt system failure may still lose the latest rename;
+  check `/upm pending` after restarting.
+- Newly recorded failures use a message key and file names, not absolute paths, in the
+  pending list and panel. The panel still receives text; saved legacy reasons remain
+  readable. Startup logs keep details needed for diagnosis. These administrative changes
+  do not change how module authors or external plugin developers call the framework API.
+
+### Selection and UI lifecycle
+
+- For module authors and external plugin developers, `Entities.near` includes loaded
+  zero-size entities exactly on the radius boundary. The exact distance test still
+  excludes entities outside the sphere.
+- A dialog does not prepare the inventory or open for a player who died or disconnected
+  before presentation. The session ends as `INTERRUPTED` or `DISCONNECTED`, respectively.
+- External callers requesting the event bus or data operator after the framework stops
+  get an `IllegalStateException` instead of a null-pointer failure. Module-facing API
+  signatures are unchanged.
+
 ## 7.6
 
 ### Public bean registry
@@ -1624,7 +1659,7 @@ Uninstall warns without asking for a second confirmation if a module added custo
 - **Tags only:** The item categories added by the module stop working.
 - **Unknown content:** If the record could not be read, check what the module added before uninstalling.
 
-If the content is still needed, revoke the uninstall before restarting. Transaction records are replaced atomically but are not synced to disk with `fsync`; a power loss or system crash can lose the most recent queued request. After restarting, check `/upm pending`. Install and update require the modules and transaction directories to be on the same file system; an unavailable atomic rename leaves the modules unchanged and the start log names both directories. On Windows, an open JAR that cannot be moved during an install rollback is removed at a subsequent start. Uninstall does not queue JAR links that resolve outside the modules directory; move the JAR into the modules directory or remove the link with the server stopped. Downgrade to 6.x is unsupported: 6.x does not understand `INSTALL` transaction records and leaves them unapplied. For test fixtures only, the JVM property `ultitools.catalogue.url` accepts a loopback catalogue URL. The internal `PluginInstallUtils.uninstallPlugin*` methods and their immediate-unload exceptions are replaced by `requestUninstall`; `PluginManager.unregister` still performs the framework's lifecycle cleanup.
+If the content is still needed, revoke the uninstall before restarting. Before 7.7, transaction records were replaced atomically without forcing the file to disk; see the 7.7 pending module changes notes for current durability. Install and update require the modules and transaction directories to be on the same file system; an unavailable atomic rename leaves the modules unchanged and the start log names both directories. On Windows, an open JAR that cannot be moved during an install rollback is removed at a subsequent start. Uninstall does not queue JAR links that resolve outside the modules directory; move the JAR into the modules directory or remove the link with the server stopped. Downgrade to 6.x is unsupported: 6.x does not understand `INSTALL` transaction records and leaves them unapplied. For test fixtures only, the JVM property `ultitools.catalogue.url` accepts a loopback catalogue URL. The internal `PluginInstallUtils.uninstallPlugin*` methods and their immediate-unload exceptions are replaced by `requestUninstall`; `PluginManager.unregister` still performs the framework's lifecycle cleanup.
 
 | 6.x response | 7.0 response |
 | --- | --- |

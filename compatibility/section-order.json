@@ -1,7 +1,10 @@
 {
   "7.7": [
     "Bean registry lifetime and instantiation extensions",
-    "Framework diagnostics"
+    "Framework diagnostics",
+    "Embedded data packs",
+    "Pending module changes",
+    "Selection and UI lifecycle"
   ],
   "7.6": [
     "Public bean registry",

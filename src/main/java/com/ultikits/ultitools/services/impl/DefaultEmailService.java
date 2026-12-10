@@ -2,6 +2,7 @@ package com.ultikits.ultitools.services.impl;
 
 import org.bukkit.configuration.file.FileConfiguration;
 
+import java.io.UnsupportedEncodingException;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Properties;
@@ -129,7 +130,7 @@ public class DefaultEmailService implements EmailService {
 
     @Override
     public boolean sendEmail(String to, String subject, String content) {
-        return sendMailInternal(to, subject, content, false);
+        return sendMailInternal(currentConfig(), to, subject, content, false);
     }
 
     @Override
@@ -139,9 +140,10 @@ public class DefaultEmailService implements EmailService {
             return false;
         }
 
+        FileConfiguration config = currentConfig();
         boolean allSuccess = true;
         for (String recipient : recipients) {
-            if (!sendEmail(recipient, subject, content)) {
+            if (!sendMailInternal(config, recipient, subject, content, false)) {
                 allSuccess = false;
             }
         }
@@ -150,7 +152,7 @@ public class DefaultEmailService implements EmailService {
 
     @Override
     public boolean sendHtmlEmail(String to, String subject, String htmlContent) {
-        return sendMailInternal(to, subject, htmlContent, true);
+        return sendMailInternal(currentConfig(), to, subject, htmlContent, true);
     }
 
     @Override
@@ -160,9 +162,10 @@ public class DefaultEmailService implements EmailService {
             return false;
         }
 
+        FileConfiguration config = currentConfig();
         boolean allSuccess = true;
         for (String recipient : recipients) {
-            if (!sendHtmlEmail(recipient, subject, htmlContent)) {
+            if (!sendMailInternal(config, recipient, subject, htmlContent, true)) {
                 allSuccess = false;
             }
         }
@@ -273,9 +276,8 @@ public class DefaultEmailService implements EmailService {
     /**
      * Internal method to send email
      */
-    private boolean sendMailInternal(String to, String subject, String content, boolean isHtml) {
-        FileConfiguration config = currentConfig();
-        if (config == null || !isEnabled()) {
+    private boolean sendMailInternal(FileConfiguration config, String to, String subject, String content, boolean isHtml) {
+        if (!isConfigured(config)) {
             lastError = "Email service is not enabled. Please configure it in config.yml";
             LOGGER.warning("[UltiTools] " + lastError);
             return false;
@@ -297,29 +299,7 @@ public class DefaultEmailService implements EmailService {
         }
 
         try {
-            MimeMessage message = new MimeMessage(mailSession);
-
-            String fromAddress = config.getString("email.from.address", "");
-            String fromName = config.getString("email.from.name", "");
-
-            if (fromAddress == null || fromAddress.isEmpty()) {
-                fromAddress = config.getString("email.smtp.username", "");
-            }
-            if (fromName == null || fromName.isEmpty()) {
-                fromName = "UltiTools";
-            }
-
-            message.setFrom(new InternetAddress(fromAddress, fromName, "UTF-8"));
-            message.setRecipient(Message.RecipientType.TO, new InternetAddress(to));
-            message.setSubject(subject, "UTF-8");
-
-            if (isHtml) {
-                message.setContent(content, "text/html; charset=UTF-8");
-            } else {
-                message.setText(content, "UTF-8");
-            }
-
-            Transport.send(message);
+            Transport.send(createMessage(config, to, subject, content, isHtml));
             lastError = null;
 
             LOGGER.info("[UltiTools] Email sent successfully to: " + to);
@@ -329,6 +309,29 @@ public class DefaultEmailService implements EmailService {
             LOGGER.log(Level.WARNING, "[UltiTools] " + lastError, e);
             return false;
         }
+    }
+
+    private MimeMessage createMessage(FileConfiguration config, String to, String subject, String content,
+                                      boolean isHtml) throws MessagingException, UnsupportedEncodingException {
+        MimeMessage message = new MimeMessage(mailSession);
+        String fromAddress = config.getString("email.from.address", "");
+        String fromName = config.getString("email.from.name", "");
+        if (fromAddress == null || fromAddress.isEmpty()) {
+            fromAddress = config.getString("email.smtp.username", "");
+        }
+        if (fromName == null || fromName.isEmpty()) {
+            fromName = "UltiTools";
+        }
+
+        message.setFrom(new InternetAddress(fromAddress, fromName, "UTF-8"));
+        message.setRecipient(Message.RecipientType.TO, new InternetAddress(to));
+        message.setSubject(subject, "UTF-8");
+        if (isHtml) {
+            message.setContent(content, "text/html; charset=UTF-8");
+        } else {
+            message.setText(content, "UTF-8");
+        }
+        return message;
     }
 
     /**

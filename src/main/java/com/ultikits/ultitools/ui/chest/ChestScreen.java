@@ -14,6 +14,7 @@ import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.bukkit.Bukkit;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -57,22 +58,23 @@ public final class ChestScreen implements InventoryHolder {
 
     boolean showing(InventoryView view) { return inventory.equals(view.getTopInventory()); }
 
-    void open() { openInventory(inventory); }
+    void open() { openInventory(() -> inventory); }
 
-    private boolean openInventory(Inventory next) {
+    private Inventory openInventory(Supplier<Inventory> createInventory) {
         try {
             if (!session.viewer().isOnline() || session.viewer().isDead()) {
                 callbacks.closed(CloseReason.INTERRUPTED);
-                return false;
+                return null;
             }
+            Inventory next = createInventory.get();
             PlayerInventoryPreparation.beforeShow(session.viewer());
             InventoryView opened = session.viewer().openInventory(next);
             if (opened == null || !session.viewer().isOnline() || session.viewer().isDead()
                     || !next.equals(session.viewer().getOpenInventory().getTopInventory())) {
                 callbacks.closed(CloseReason.INTERRUPTED);
-                return false;
+                return null;
             }
-            return true;
+            return next;
         } catch (Throwable failure) {
             callbacks.closed(CloseReason.INTERRUPTED);
             throw failure;
@@ -145,15 +147,15 @@ public final class ChestScreen implements InventoryHolder {
         pendingTitle = null;
         reopening = true;
         try {
-            Inventory next = Bukkit.createInventory(this, grid.rows() * Grid.COLUMNS, nextTitle);
-            next.setContents(inventory.getContents());
-            if (openInventory(next)) {
+            Inventory next = openInventory(() -> {
+                Inventory replacement = Bukkit.createInventory(this, grid.rows() * Grid.COLUMNS, nextTitle);
+                replacement.setContents(inventory.getContents());
+                return replacement;
+            });
+            if (next != null) {
                 inventory = next;
                 title = nextTitle;
             }
-        } catch (Throwable failure) {
-            callbacks.closed(CloseReason.INTERRUPTED);
-            throw failure;
         } finally { reopening = false; }
     }
 

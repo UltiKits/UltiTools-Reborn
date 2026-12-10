@@ -493,7 +493,11 @@ public class PluginInstallUtils {
     /** @return the running framework's journal view */
     @ApiStatus.Internal
     public static PendingChanges pendingChanges() {
-        return new PendingChanges(transactions(UltiTools.getInstance()));
+        UltiTools framework = UltiTools.getInstance();
+        if (framework == null) {
+            throw new IllegalStateException("UltiTools is not running");
+        }
+        return new PendingChanges(transactions(framework));
     }
 
     private static ModuleFileTransactions transactions(UltiTools framework) {
@@ -1305,9 +1309,14 @@ public class PluginInstallUtils {
     private static PendingResult requestUninstallLocked(String name, CommandSender sender,
                                                         Function<UltiToolsPlugin, File> codeSource) {
         UltiTools frame = UltiTools.getInstance();
-        ModuleIdentity identity = resolveIdentity(name, frame.getPluginManager(), codeSource);
+        PluginManager pluginManager = frame == null ? null : frame.getPluginManager();
+        if (pluginManager == null) {
+            return PendingResult.reply(UpmKeys.UNINSTALL_NOT_RECORDED, string("module", name),
+                    string("error", FrameworkMessages.plain(UpmKeys.FRAMEWORK_NOT_RUNNING)));
+        }
+        File folder = ModuleFileTransactions.modulesFolder(frame.getDataFolder());
+        ModuleIdentity identity = resolveIdentity(name, pluginManager, folder, codeSource);
         refuseIfAnotherModuleSharesTheJar(identity);
-        File folder = modulesFolder();
         File[] entries;
         try {
             entries = ModuleFileTransactions.sortedByName(folder.listFiles());
@@ -1564,10 +1573,11 @@ public class PluginInstallUtils {
      *
      * @param requested     the operator's argument
      * @param pluginManager the manager that owns the plugin list
+     * @param modulesFolder the modules folder used for the same removal request
      * @param codeSource    how to ask a loaded module which JAR it came from
      * @return the resolved identity
      */
-    private static ModuleIdentity resolveIdentity(String requested, PluginManager pluginManager,
+    private static ModuleIdentity resolveIdentity(String requested, PluginManager pluginManager, File modulesFolder,
                                                   Function<UltiToolsPlugin, File> codeSource) {
         List<UltiToolsPlugin> loaded = new ArrayList<>();
         List<UltiToolsPlugin> others = new ArrayList<>();
@@ -1605,7 +1615,8 @@ public class PluginInstallUtils {
         // even when it was the argument itself. The target's own JAR is still found through its
         // code source, and matching other entries on a name a running module answers to would take
         // that module's JAR (gate 1, BL-02).
-        return new ModuleIdentity(requested, loaded, ownJars, keys, recordedOf(pluginManager, loaded, others, ownJars),
+        return new ModuleIdentity(requested, loaded, ownJars, keys,
+                recordedOf(pluginManager, loaded, others, ownJars, modulesFolder),
                 bystanderJars, bystanderOf, unknown.get());
     }
 
@@ -1617,13 +1628,14 @@ public class PluginInstallUtils {
      * @param targets       the loaded instances this uninstall targets
      * @param others        every other loaded instance
      * @param ownJars       the canonical paths of the targets' code-source JARs
+     * @param modulesFolder the modules folder used for the same removal request
      * @return the record
      */
     private static Recorded recordedOf(PluginManager pluginManager, List<UltiToolsPlugin> targets,
-                                       List<UltiToolsPlugin> others, Set<String> ownJars) {
+                                       List<UltiToolsPlugin> others, Set<String> ownJars, File modulesFolder) {
         Set<String> mainClasses = mainClassesOf(pluginManager, targets, others);
         Set<String> jarNames = new java.util.HashSet<>();
-        String modulesFolderPath = canonicalPathOf(modulesFolder());
+        String modulesFolderPath = canonicalPathOf(modulesFolder);
         for (String path : ownJars) {
             // Only a JAR directly in the modules folder can be an update's old JAR, and a cancellation
             // matches JARs by file name: an external code source's name could be an unrelated module
@@ -1765,18 +1777,6 @@ public class PluginInstallUtils {
                         string("other", text(identity.bystanderOf.get(path))));
             }
         }
-    }
-
-    /**
-     * The modules folder install and uninstall act on: the one {@code PluginManager#init} scans and
-     * the module class loader reads, from the one method that computes it (#517). Before 6.3.0 the
-     * scan used {@code plugins/UltiTools/plugins} under the working directory, while
-     * this read the data folder, and the two diverged on a server started from another directory.
-     *
-     * @return the modules folder
-     */
-    private static File modulesFolder() {
-        return ModuleFileTransactions.modulesFolder(UltiTools.getInstance().getDataFolder());
     }
 
     /**

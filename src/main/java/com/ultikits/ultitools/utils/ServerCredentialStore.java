@@ -2,6 +2,7 @@ package com.ultikits.ultitools.utils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
 
@@ -54,7 +55,9 @@ final class ServerCredentialStore {
         ServerCredential credential = ServerCredential.fromDocument(entry);
         if (credential == null) {
             if (REPORTED_MALFORMED.compareAndSet(false, true)) {
-                UltiTools.getInstance().getLogger().log(Level.WARNING,
+                UltiTools framework = UltiTools.getInstance();
+                Logger logger = framework == null ? Logger.getLogger("UltiTools") : framework.getLogger();
+                logger.log(Level.WARNING,
                     "UltiCloud: the " + KEY + " entry in " + CredentialStore.CREDENTIAL_FILE_NAME
                         + " is not a valid server credential and was ignored. Run /ulticloud login to "
                         + "link this server again.");

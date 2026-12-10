@@ -30,6 +30,7 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.PlayerCache;
 import com.ultikits.ultitools.annotations.PlayerCacheSaver;
 import com.ultikits.ultitools.annotations.Scheduled;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -235,7 +236,8 @@ class PlayerCacheManagerTest {
             manager.registerBean(healthy);
 
             assertThatThrownBy(() -> manager.registerBean(service))
-                    .isInstanceOf(PluginModuleException.class)
+                    .isInstanceOfSatisfying(PluginModuleException.class,
+                            failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.INVALID_ARGUMENT))
                     .hasMessageContaining(MissingSaverService.class.getName())
                     .hasMessageContaining("unsavedCache")
                     .hasMessageContaining("saveBeforeRemove")
@@ -252,7 +254,8 @@ class PlayerCacheManagerTest {
         @DisplayName("Refuses inherited save declarations and names both bean and declaring class")
         void refusesInheritedSaveBeforeRemoveWithoutSaver() {
             assertThatThrownBy(() -> manager.registerBean(new MissingSaverChild()))
-                    .isInstanceOf(PluginModuleException.class)
+                    .isInstanceOfSatisfying(PluginModuleException.class,
+                            failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.INVALID_ARGUMENT))
                     .hasMessageContaining(MissingSaverChild.class.getName())
                     .hasMessageContaining(MissingSaverService.class.getName())
                     .hasMessageContaining("unsavedCache")
@@ -280,7 +283,8 @@ class PlayerCacheManagerTest {
         void liveRegistrationRefusesMissingSaver() {
             try (MockedStatic<UltiTools> ignored = stubLiveManager(manager)) {
                 assertThatThrownBy(() -> PlayerCacheManager.tryRegister(new MissingSaverService()))
-                        .isInstanceOf(PluginModuleException.class)
+                        .isInstanceOfSatisfying(PluginModuleException.class,
+                                failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.INVALID_ARGUMENT))
                         .hasMessageContaining("unsavedCache")
                         .hasMessageContaining("PlayerCacheSaver");
             }

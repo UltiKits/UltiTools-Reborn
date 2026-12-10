@@ -496,6 +496,20 @@ class ConfigManagerTest {
         }
 
         @Test
+        void saveConfigRejectsATypoWhenTheModuleAlreadyHasARegisteredConfig() throws IOException {
+            String registered = "config/test.yml";
+            String typo = "config/typo.yml";
+            configManager.register(mockPlugin, new TestConfigEntity(registered));
+            Path file = tempDir.toPath().resolve(typo);
+            Files.writeString(file, "testValue: operator\n");
+            byte[] original = Files.readAllBytes(file);
+
+            assertThatThrownBy(() -> mockPlugin.saveConfig(typo, TestConfigEntity.class))
+                    .isExactlyInstanceOf(IllegalStateException.class).hasMessageContaining(typo);
+            assertThat(Files.readAllBytes(file)).isEqualTo(original);
+        }
+
+        @Test
         void saveConfigRejectsWrongEntityType() throws IOException {
             String path = "config/test.yml";
             TestConfigEntity registered = new TestConfigEntity(path);

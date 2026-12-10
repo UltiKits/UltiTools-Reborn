@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
@@ -15,6 +16,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -30,6 +32,7 @@ import org.bukkit.command.CommandSender;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import static com.ultikits.ultitools.text.Arg.string;
@@ -414,11 +417,11 @@ public final class ModuleFileTransactions {
                 previous = findStored(identity, record).map(Stored::record).orElse(null);
                 if (previous != null) {
                     if (Record.NEEDS_OPERATOR.equals(previous.state)) {
-                        return StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, previous.failure,
+                        return StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, failureText(previous),
                                 recordFileOf(previous).getAbsolutePath()).withModule(displayName(previous));
                     }
                     if (Record.FAILED.equals(previous.state)) {
-                        previousFailure = previous.failure;
+                        previousFailure = failureText(previous);
                         String error = discardFailed(previous);
                         if (error != null) {
                             return cleanupRefusal(previous, error);
@@ -609,9 +612,9 @@ public final class ModuleFileTransactions {
 
     private StageResult cleanupRefusal(Record previous, String error) {
         return Record.NEEDS_OPERATOR.equals(previous.state)
-                ? StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, previous.failure,
+                ? StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, failureText(previous),
                         recordFileOf(previous).getAbsolutePath()).withModule(displayName(previous))
-                : StageResult.failed(previous.failure, UpmKeys.REASON_PREVIOUS_UNRESTORED, error);
+                : StageResult.failed(failureText(previous), UpmKeys.REASON_PREVIOUS_UNRESTORED, error);
     }
 
     private void publishDownload(Record record, Record previous, File source) throws IOException {
@@ -860,7 +863,7 @@ public final class ModuleFileTransactions {
     /**
      * Whether {@code jar}, sorting before the new JAR, would supply {@code mainClass} at the next start:
      * it is not the old JAR, it passes the check the start-up applies before putting a JAR on the
-     * module class path ({@link SecurityPolicy#isValidModuleJar}, as {@code UltiTools#collectModuleJarUrls}
+     * module class path ({@link SecurityPolicy#isValidModuleJar}, as {@code ModuleClassPath#collectModuleJarUrls}
      * and {@code PluginManager#loadPluginMainClass} do; a JAR failing it is never loaded -- Codex round
      * 17), its API declaration meets the shared minimum, and its {@code plugin.yml} declares the class.
      */
@@ -1061,7 +1064,7 @@ public final class ModuleFileTransactions {
         String module = displayName(record);
         return new PendingChanges.PendingChange(idOf(record), revision, kind, module, record.fromVersion,
                 record.newVersion, files, record.requestedAt, record.requestedBy,
-                downloading ? PendingChanges.State.DOWNLOADING : stateOf(record), record.failure,
+                downloading ? PendingChanges.State.DOWNLOADING : stateOf(record), failureText(record),
                 downloading ? null : recordFileOf(record), kind == PendingChanges.Kind.UNINSTALL
                 ? removalContent(record) : ModuleContent.NONE);
     }
@@ -1216,7 +1219,7 @@ public final class ModuleFileTransactions {
                     return result.add(UpmKeys.UNINSTALL_REFUSED_HELD_FOR_OPERATOR, module,
                             string("file", recordFileOf(previous).getAbsolutePath())).build();
                 case Record.FAILED:
-                    result.add(UpmKeys.PENDING_PREVIOUS_FAILED, module, string("failure", text(previous.failure)));
+                    result.add(UpmKeys.PENDING_PREVIOUS_FAILED, module, string("failure", text(failureText(previous))));
                     String error = discardFailed(previous);
                     if (error != null) {
                         throw new IOException(error);
@@ -1480,7 +1483,7 @@ public final class ModuleFileTransactions {
             outcome(record, StartOutcome.Result.NEEDS_OPERATOR);
             report(Level.SEVERE, UpmKeys.START_UPDATE_NEEDS_OPERATOR,
                     string("module", String.valueOf(displayName(record))),
-                    string("failure", String.valueOf(record.failure)),
+                    string("failure", startupHoldDiagnostic(record)),
                     string("file", String.valueOf(recordFileOf(record).getAbsolutePath())));
             return;
         }
@@ -1621,7 +1624,7 @@ public final class ModuleFileTransactions {
         File target = confined(modulesFolder, record.targetName);
         if (present(staged) && present(target)) {
             record.state = Record.FAILED;
-            record.failure = "a file already exists: " + target.getAbsolutePath();
+            rememberFailure(record, UpmKeys.PENDING_FAILURE_TARGET_EXISTS, target.getName());
             persist(record);
             outcome(record, StartOutcome.Result.NOT_APPLIED);
             reportInstall(Level.SEVERE, UpmKeys.START_INSTALL_TARGET_EXISTS, record,
@@ -1651,14 +1654,17 @@ public final class ModuleFileTransactions {
 
     private void failInstall(Record record, Throwable failure) {
         record.state = Record.FAILED;
-        record.failure = describe(failure);
+        boolean crossFileSystem = isAcrossFileSystems(failure);
+        rememberFailure(record, crossFileSystem ? UpmKeys.PENDING_FAILURE_CROSS_FILE_SYSTEM
+                : UpmKeys.PENDING_FAILURE_INSTALL_FAILED,
+                record.targetName);
         persist(record);
         outcome(record, StartOutcome.Result.NOT_APPLIED);
-        if (isAcrossFileSystems(failure)) {
+        if (crossFileSystem) {
             reportInstall(Level.SEVERE, UpmKeys.START_INSTALL_CROSS_FILE_SYSTEM, record,
                     string("folder", modulesFolder.getAbsolutePath()), string("work", transactionsFolder.getAbsolutePath()));
         } else {
-            reportInstall(Level.SEVERE, UpmKeys.START_INSTALL_FAILED, record, string("error", record.failure));
+            reportInstall(Level.SEVERE, UpmKeys.START_INSTALL_FAILED, record, string("error", describe(failure)));
         }
     }
 
@@ -1854,7 +1860,7 @@ public final class ModuleFileTransactions {
         record.state = Record.FAILED;
         outcome(record, StartOutcome.Result.NOT_APPLIED);
         if (restoreError == null && specific != null) {
-            record.failure = file.getAbsolutePath() + ": " + describe(error);
+            rememberFailure(record, UpmKeys.PENDING_FAILURE_STAGED_MISMATCH, file.getName());
             persist(record);
             reports.add(specific);
             return;
@@ -1862,8 +1868,7 @@ public final class ModuleFileTransactions {
         if (restoreError == null && isAcrossFileSystems(error)) {
             // plugins/ is on another file system than the records folder: the swap is a rename, and
             // a rename cannot cross file systems. Nothing moved; there is no copy fallback.
-            record.failure = "the modules folder " + modulesFolder.getAbsolutePath() + " and the update folder "
-                    + transactionsFolder.getAbsolutePath() + " are on different file systems: " + describe(error);
+            rememberFailure(record, UpmKeys.PENDING_FAILURE_CROSS_FILE_SYSTEM, file.getName());
             persist(record);
             report(Level.SEVERE, UpmKeys.START_UPDATE_APPLY_CROSS_FILE_SYSTEM,
                     string("module", String.valueOf(record.moduleName)),
@@ -1874,8 +1879,9 @@ public final class ModuleFileTransactions {
                     string("loaded", String.valueOf(record.oldVersion)));
             return;
         }
-        record.failure = file.getAbsolutePath() + ": " + describe(error)
-                + (restoreError == null ? "" : "; moving the previous JAR back also failed: " + restoreError);
+        rememberFailure(record, restoreError == null ? UpmKeys.PENDING_FAILURE_UPDATE_FAILED
+                : UpmKeys.PENDING_FAILURE_RESTORE_FAILED,
+                file.getName());
         persist(record);
         if (restoreError == null) {
             report(Level.SEVERE, UpmKeys.START_UPDATE_APPLY_FAILED,
@@ -1973,20 +1979,22 @@ public final class ModuleFileTransactions {
             merged.hashes.addAll(each.hashes);
             merged.mustExist |= each.mustExist;
         }
-        List<String> unexpected = new ArrayList<>();
+        List<HeldFile> unexpected = new ArrayList<>();
+        List<String> unexpectedNames = new ArrayList<>();
         for (Expected each : byPath.values()) {
-            String problem = unexpected(each);
+            HeldFile problem = unexpected(each);
             if (problem != null) {
                 unexpected.add(problem);
+                unexpectedNames.add(each.file.getName());
             }
         }
         if (!unexpected.isEmpty()) {
-            holdForOperator(record, String.join("; ", unexpected));
+            holdForOperator(record, String.join(", ", unexpectedNames), unexpected);
         }
     }
 
     /** What is wrong with one expected file, or {@code null} when it is as recorded. */
-    private static String unexpected(Expected expected) {
+    private @Nullable HeldFile unexpected(Expected expected) {
         String actual = exists(expected.file) ? sha256Of(expected.file) : MISSING;
         boolean recorded = MISSING.equals(actual) ? !expected.mustExist : expected.hashes.contains(actual);
         if (recorded) {
@@ -1994,15 +2002,32 @@ public final class ModuleFileTransactions {
         }
         String wanted = expected.hashes.isEmpty() ? "no file" : "SHA-256 " + String.join(" or ", expected.hashes);
         String found = MISSING.equals(actual) ? "no file" : actual == null ? "an unreadable file" : "SHA-256 " + actual;
-        return expected.file.getAbsolutePath() + " (expected " + wanted + ", found " + found + ")";
+        Path path = expected.file.toPath().toAbsolutePath();
+        Path modules = modulesFolder.toPath().toAbsolutePath();
+        boolean installed = path.startsWith(modules);
+        Path root = installed ? modules : transactionsFolder.toPath().toAbsolutePath();
+        return new HeldFile(installed, root.relativize(path).toString(), wanted, found);
+    }
+
+    private String startupHoldDiagnostic(Record record) {
+        if (record.heldFiles == null || record.heldFiles.isEmpty()) {
+            return String.valueOf(failureText(record));
+        }
+        return record.heldFiles.stream().map(file -> {
+            File root = file.installed() ? modulesFolder : transactionsFolder;
+            return new File(root, file.relativePath()).getAbsolutePath()
+                    + " (expected " + file.expected() + ", found " + file.found() + ")";
+        }).collect(Collectors.joining("; "));
     }
 
     /** Keeps the record as {@code NEEDS_OPERATOR}, says so once, and ends the step. */
-    private void holdForOperator(Record record, String detail) throws NeedsOperator {
+    private void holdForOperator(Record record, String files, List<HeldFile> unexpected) throws NeedsOperator {
         record.state = Record.NEEDS_OPERATOR;
-        record.failure = detail;
+        rememberFailure(record, UpmKeys.PENDING_FAILURE_UNEXPECTED_FILE, files);
+        record.heldFiles = unexpected;
         persist(record);
         outcome(record, StartOutcome.Result.NEEDS_OPERATOR);
+        String detail = startupHoldDiagnostic(record);
         report(Level.SEVERE, UpmKeys.START_UPDATE_NEEDS_OPERATOR, string("module", String.valueOf(record.moduleName)),
                 string("failure", String.valueOf(detail)),
                 string("file", String.valueOf(recordFileOf(record).getAbsolutePath())));
@@ -2494,7 +2519,7 @@ public final class ModuleFileTransactions {
     }
 
     /**
-     * Writes a record atomically: a temporary file in the same folder, then an atomic move over the
+     * Writes and forces a temporary file in the same folder, then moves it atomically over the
      * record, so a crash leaves either the previous record or the new one, never a torn file.
      */
     private void writeRecord(Record record) throws IOException {
@@ -2507,6 +2532,9 @@ public final class ModuleFileTransactions {
             try {
                 try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
                     GSON.toJson(record, writer);
+                }
+                try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
+                    channel.force(true);
                 }
                 crashPoints.reached(CrashPoints.BEFORE_RECORD_MOVED);
                 Files.move(temporary, recordFile.toPath(), StandardCopyOption.ATOMIC_MOVE,
@@ -2985,6 +3013,25 @@ public final class ModuleFileTransactions {
         }
     }
 
+    private static void rememberFailure(Record record, MessageKey key, String files) {
+        record.failure = null;
+        record.failureMessage = new FailureMessage(key, files);
+    }
+
+    private static @Nullable String failureText(Record record) {
+        FailureMessage message = record.failureMessage;
+        if (message == null || message.key() == null) {
+            return record.failure;
+        }
+        String files = text(message.files());
+        String rendered = FrameworkMessages.plain(message.key(), string("files", files));
+        return rendered.equals(message.key().toString()) ? rendered + ": " + files : rendered;
+    }
+
+    private record FailureMessage(MessageKey key, String files) { }
+
+    private record HeldFile(boolean installed, String relativePath, String expected, String found) { }
+
     /** The persisted record of one transaction. Field names are the on-disk format. */
     @SuppressWarnings("PMD.DataClass")
     static final class Record {
@@ -3012,6 +3059,8 @@ public final class ModuleFileTransactions {
         String newVersion;
         String stagedSha256;
         String failure;
+        FailureMessage failureMessage;
+        List<HeldFile> heldFiles;
         Long requestedAt;
         PendingChanges.Requester requestedBy;
         String fromVersion;

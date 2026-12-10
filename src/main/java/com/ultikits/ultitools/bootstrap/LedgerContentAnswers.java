@@ -61,15 +61,16 @@ final class LedgerContentAnswers {
 
     private static ModuleContent answer(String module, ContributionLedger.Row row, Logger logger) {
         try {
-            Map<String, Set<String>> keys = new HashMap<>();
+            Map<String, Set<ContentEntry>> keys = new HashMap<>();
             for (ContentEntry entry : row.entries()) {
-                keys.computeIfAbsent(ContentCounts.kind(entry), unused -> new HashSet<>()).add(entry.key());
+                keys.computeIfAbsent(ContentCounts.kind(entry), unused -> new HashSet<>()).add(entry);
             }
             Map<String, Integer> counts = new HashMap<>();
             keys.forEach((kind, entries) -> counts.put(kind, entries.size()));
             return bounded(module, counts, logger);
         } catch (RuntimeException failure) {
-            // This is visited once per module at startup; the many later queries only read the answer.
+            // Rows and their entries are validated when decoded or merged; this fallback is only for
+            // an unexpected in-memory failure during the once-per-module precomputation.
             ModuleBootstraps.log(logger, Level.WARNING, "[UltiTools] Could not summarize custom content for module '"
                     + module + "': " + ModuleBootstraps.describe(failure), failure);
             return UNKNOWN;

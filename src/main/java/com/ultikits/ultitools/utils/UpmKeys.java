@@ -23,6 +23,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.check.none");
     public static final MessageKey CHECK_RUNNING =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.check.running");
+    public static final MessageKey FRAMEWORK_NOT_RUNNING =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.framework_not_running");
     public static final MessageKey HELP_CHECK =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.help.check");
     public static final MessageKey HELP_INSTALL =
@@ -143,6 +145,20 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.notice.last_start_problems");
     public static final MessageKey PENDING_NOTICE_WAITING =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.notice.waiting");
+    public static final MessageKey PENDING_FAILURE_CROSS_FILE_SYSTEM =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.failure.cross_file_system");
+    public static final MessageKey PENDING_FAILURE_INSTALL_FAILED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.failure.install_failed");
+    public static final MessageKey PENDING_FAILURE_RESTORE_FAILED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.failure.restore_failed");
+    public static final MessageKey PENDING_FAILURE_STAGED_MISMATCH =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.failure.staged_mismatch");
+    public static final MessageKey PENDING_FAILURE_TARGET_EXISTS =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.failure.target_exists");
+    public static final MessageKey PENDING_FAILURE_UNEXPECTED_FILE =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.failure.unexpected_file");
+    public static final MessageKey PENDING_FAILURE_UPDATE_FAILED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.failure.update_failed");
     public static final MessageKey PENDING_PREVIOUS_FAILED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.previous_failed");
     public static final MessageKey PENDING_REQUESTER_CONSOLE =

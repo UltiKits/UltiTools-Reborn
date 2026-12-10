@@ -5,14 +5,22 @@ import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.loadedModule;
 import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.moduleJar;
 import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.treeOf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
@@ -30,12 +38,14 @@ import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.FileOps;
@@ -91,6 +101,50 @@ class PendingChangesTest {
         assertThat(transactions.startOutcomes()).containsExactly(
                 new StartOutcome(Kind.INSTALL, "Demo", null, "1.1", StartOutcome.Result.APPLIED));
         assertThat(treeOf(records)).isEmpty();
+    }
+
+    @Test
+    void forcesTheTemporaryJournalBeforeReplacingTheRecord() throws IOException {
+        FileChannel channel = mock(FileChannel.class);
+        transactions = new ModuleFileTransactions(modules, records, FileOps.DEFAULT, reached -> {
+            if (CrashPoints.BEFORE_RECORD_MOVED.equals(reached)) {
+                assertThatCode(() -> verify(channel).force(true)).doesNotThrowAnyException();
+            }
+        });
+        try (var channels = mockStatic(FileChannel.class, CALLS_REAL_METHODS)) {
+            channels.when(() -> FileChannel.open(any(Path.class), eq(StandardOpenOption.WRITE))).thenReturn(channel);
+            assertThat(stage("1.1", true).getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        }
+        verify(channel).close();
+    }
+
+    @Test
+    @ExtendWith(FrameworkMessagesExtension.class)
+    void installCollisionRecordsAMessageKeyAndOnlyTheJarName() throws IOException {
+        assertThat(stage("1.1", true).getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        var path = pending.list().getFirst().recordFile().toPath();
+        moduleJar(new File(modules, "demo-1.1.jar"), "Demo", "1.0", "demo");
+        transactions.applyBeforeLoad();
+
+        assertThat(pending.list()).singleElement().satisfies(change -> {
+            assertThat(change.state()).isEqualTo(State.FAILED);
+            assertThat(change.failure()).isEqualTo("a file already exists: demo-1.1.jar");
+        });
+        assertThat(Files.readString(path)).contains("upm.pending.failure.target_exists", "demo-1.1.jar")
+                .doesNotContain(modules.getAbsolutePath());
+    }
+
+    @Test
+    void readsLegacyEnglishFailure() throws IOException {
+        assertThat(stage("1.1", true).getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        var path = pending.list().getFirst().recordFile().toPath();
+        var record = com.google.gson.JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        record.addProperty("state", "FAILED");
+        record.addProperty("failure", "A JAR already exists: demo-1.1.jar");
+        Files.writeString(path, record.toString());
+
+        assertThat(new PendingChanges(new ModuleFileTransactions(data)).list()).singleElement()
+                .extracting(PendingChanges.PendingChange::failure).isEqualTo("A JAR already exists: demo-1.1.jar");
     }
 
     @ParameterizedTest

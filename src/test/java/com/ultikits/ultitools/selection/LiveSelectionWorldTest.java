@@ -87,6 +87,7 @@ class LiveSelectionWorldTest {
         assertThat(chunks.exists()).isTrue();
         assertThat(playersNear.toList()).containsExactly(player);
 
+        // Bukkit refuses to unload a world with players; the playersNear assertion checks same-world filtering.
         player.setLocation(keepWorld.getSpawnLocation());
         assertThat(server.unloadWorld(world, false)).isTrue();
 

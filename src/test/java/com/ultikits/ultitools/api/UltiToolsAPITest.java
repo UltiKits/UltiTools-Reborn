@@ -21,6 +21,12 @@ import org.junit.jupiter.api.Test;
 public class UltiToolsAPITest {
     private JavaPlugin mockPlugin;
 
+    @Test
+    void eventBusReportsThatTheFrameworkIsNotRunning() {
+        assertThatThrownBy(UltiToolsAPI::getEventBus).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("UltiTools").hasMessageContaining("not running");
+    }
+
     @BeforeEach
     void setUp() throws Exception {
         mockPlugin = mock(JavaPlugin.class);

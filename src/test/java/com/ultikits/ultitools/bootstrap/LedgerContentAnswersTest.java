@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
@@ -20,6 +21,18 @@ import com.ultikits.ultitools.utils.ModuleContent;
 import com.ultikits.ultitools.utils.ModuleContentKind;
 
 class LedgerContentAnswersTest {
+    @Test
+    void countsSameNamedTagsFromDifferentRegistriesWithoutCountingDuplicateDeclarations() {
+        var itemTag = new ContentEntry("tag/minecraft:item", "demo:same");
+        var enchantmentTag = new ContentEntry("tag/minecraft:enchantment", "demo:same");
+        var entries = List.of(itemTag, enchantmentTag, itemTag);
+        var row = new ContributionLedger.Row("demo", true, "2026-12-10T00:00:00Z", null, entries, List.of());
+
+        assertThat(ContentCounts.of(entries).tags()).isEqualTo(2);
+        assertThat(LedgerContentAnswers.build(Map.of("Demo", row), Set.of(), false, mock(Logger.class))
+                .contentOf(null, "Demo").kinds()).containsExactly(new ModuleContentKind("tag", 2));
+    }
+
     @Test
     void malformedRowIsReportedOnceWithTheModuleAndReasonBeforeQueries() {
         Logger logger = mock(Logger.class);

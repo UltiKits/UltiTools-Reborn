@@ -221,7 +221,9 @@ bootstrap_content:
     datapack: "<red>  The recipes and advancements its data packs brought are gone."
     tag: "  The item categories it added no longer apply."
   worldgen_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' adds world-generation content (<path>), which UltiTools 7.0.0 does not allow."
+  worldgen_filter_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' declares a filter in pack.mcmeta that can hide vanilla world-generation files. Remove the filter; use Bukkit.removeRecipe to remove vanilla recipes."
 upm:
+  framework_not_running: "UltiTools is not running"
   help:
     pending: "/upm pending - List module changes waiting for a restart"
     revoke: "/upm revoke \\<module> - Undo one of them"
@@ -262,6 +264,14 @@ upm:
       requested: "<gray>    requested by <who> at <time>"
       uninstall: "<white><index:'0'>. <red>Uninstall</red> <module> <from> <gray>(deletes <files>)"
       update: "<white><index:'0'>. <yellow>Update</yellow> <module> <from> → <to>"
+    failure:
+      cross_file_system: "the module and transaction folders are on different file systems; could not move <files>"
+      install_failed: "could not install <files>; see the start-up log"
+      restore_failed: "could not apply the update at <files> or restore the previous JAR; see the start-up log"
+      staged_mismatch: "the staged JAR is missing or has changed: <files>"
+      target_exists: "a file already exists: <files>"
+      unexpected_file: "unexpected, missing or unreadable files: <files>; see the start-up log"
+      update_failed: "could not apply the update at <files>; see the start-up log"
     footer: "<gray>These take effect at the next restart. Undo one with /upm revoke \\<module name>."
     header: "<gold>Module changes waiting for the next restart:"
     last_start:

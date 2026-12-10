@@ -29,9 +29,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
 
 /**
  * The update transaction's rollback, its truthful failures and its recovery after a crash (#505,
@@ -262,6 +264,7 @@ class ModuleUpdateRecoveryTest {
 
         @Test
         @DisplayName("plugins/ on another file system: nothing in the modules folder changes, FAILED, one SEVERE line names both folders")
+        @ExtendWith(FrameworkMessagesExtension.class)
         void modulesFolderOnAnotherFileSystem_failsTruthfully() throws IOException {
             stage(transactions());
             ModuleFileTransactions start = acrossFileSystems();
@@ -283,8 +286,8 @@ class ModuleUpdateRecoveryTest {
             observeAbsent(start);
             assertOnlyTheOldVersionIsInstalled();
             ModuleFileTransactions.StageResult again = stage(transactions());
-            assertThat(again.getPreviousFailure()).isNotNull().contains(modules.getAbsolutePath())
-                    .contains(transactions.getAbsolutePath());
+            assertThat(again.getPreviousFailure()).contains("different file systems")
+                    .doesNotContain(modules.getAbsolutePath(), transactions.getAbsolutePath());
         }
 
         @Test
@@ -322,13 +325,15 @@ class ModuleUpdateRecoveryTest {
 
         @Test
         @DisplayName("the next /upm update of that module first reports the failed apply, then stages again")
+        @ExtendWith(FrameworkMessagesExtension.class)
         void nextUpdateReportsTheFailedApply() throws IOException {
             stage(transactions());
             failingMoveOf(oldJar).applyBeforeLoad();
 
             ModuleFileTransactions.StageResult again = stage(transactions());
 
-            assertThat(again.getPreviousFailure()).isNotNull().contains(oldJar.getAbsolutePath()).contains("injected");
+            assertThat(again.getPreviousFailure()).contains("could not apply the update", oldJar.getName())
+                    .doesNotContain(oldJar.getAbsolutePath(), "injected");
             assertThat(again.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
             assertThat(recordText()).contains("\"state\": \"PENDING\"");
             assertOnlyTheOldVersionIsInstalled();
@@ -371,6 +376,10 @@ class ModuleUpdateRecoveryTest {
             assertThat(report.getLevel()).isEqualTo(Level.SEVERE);
             assertThat(report.getKey()).isEqualTo(UpmKeys.START_UPDATE_NEEDS_OPERATOR.translationKey());
             assertThat(namedArguments(report).get(1)).startsWith("failure=").contains(oldJar.getAbsolutePath());
+            assertThat(recordText()).contains("upm.pending.failure.unexpected_file").doesNotContain(oldJar.getAbsolutePath());
+            ModuleFileTransactions laterStart = transactions();
+            laterStart.applyBeforeLoad();
+            assertThat(namedArguments(onlyReport(laterStart))).containsExactlyElementsOf(namedArguments(report));
         }
 
         @Test

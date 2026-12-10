@@ -9,6 +9,7 @@ import com.ultikits.ultitools.ui.dialog.DialogBackend;
 import com.ultikits.ultitools.ui.dialog.DialogModel;
 import com.ultikits.ultitools.ui.dialog.DialogPresenter;
 import com.ultikits.ultitools.ui.dialog.DialogTicket;
+import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
 import io.papermc.paper.dialog.DialogResponseView;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -185,6 +188,26 @@ class DialogBackendTest {
         fixture.disconnect(viewer);
         assertThat(result(session)).isEqualTo(new UiResult.Closed<>(CloseReason.DISCONNECTED));
         assertThat(presenter.dismissed).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deadOrOfflineViewerDoesNotReachThePresenter(boolean offline) {
+        UiSession<Boolean> session = service.show(viewer, Confirm.builder(Text.plain("Confirm")).build());
+        if (offline) {
+            viewer.disconnect();
+        } else {
+            viewer.setHealth(0);
+        }
+        UiBackend.BackendCallbacks<Boolean> callbacks = mock(UiBackend.BackendCallbacks.class);
+
+        try (var preparation = mockStatic(PlayerInventoryPreparation.class)) {
+            backend.open(session, callbacks);
+            preparation.verifyNoInteractions();
+        }
+
+        assertThat(presenter.models).isEmpty();
+        verify(callbacks).closed(offline ? CloseReason.DISCONNECTED : CloseReason.INTERRUPTED);
     }
 
     @Test

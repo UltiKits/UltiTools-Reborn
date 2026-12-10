@@ -25,6 +25,8 @@ public final class BootstrapContentKeys {
     public static final MessageKey CONSEQUENCE_TAG = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "bootstrap_content.consequence.tag");
     /** A module attempted to declare a world-generation data pack. */
     public static final MessageKey WORLDGEN_REFUSED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "bootstrap_content.worldgen_refused");
+    /** A module declared a data pack that can hide vanilla world-generation resources. */
+    public static final MessageKey WORLDGEN_FILTER_REFUSED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "bootstrap_content.worldgen_filter_refused");
 
     private BootstrapContentKeys() {
         // Message keys only.
