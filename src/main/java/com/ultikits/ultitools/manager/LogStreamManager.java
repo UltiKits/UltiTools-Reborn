@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.handler.ConsoleMirror;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
@@ -40,7 +41,8 @@ public class LogStreamManager implements Listener {
     }
 
     /**
-     * Attaches JUL error capture before plugin enable, independently of live log streaming.
+     * Attaches error capture before plugin enable and ensures console mirroring for either enabled feed.
+     * Local capture does not depend on the capabilities accepted by the panel.
      *
      * @param framework the loading framework instance
      * @since 7.7.0
@@ -51,6 +53,15 @@ public class LogStreamManager implements Listener {
             errorCapture = SystemLogHandler.errorReportHandler(framework::getErrorReportCollector,
                     config == null ? List.of() : config.getStringList("ultipanel.logging.excluded-loggers"));
             Logger.getLogger("").addHandler(errorCapture);
+        }
+        ErrorReportCollector collector = framework.getErrorReportCollector();
+        ensureConsoleMirror(Capability.LOGS.isEnabled(), collector != null && collector.isEnabled());
+    }
+
+    /** Retries the mirror while capture is active; a late welcome cannot reinstall it after reset. */
+    static synchronized void ensureConsoleMirror(boolean logsEnabled, boolean reportingEnabled) {
+        if (errorCapture != null && (logsEnabled || reportingEnabled)) {
+            ConsoleMirror.install();
         }
     }
 
@@ -75,14 +86,13 @@ public class LogStreamManager implements Listener {
             errorCapture = null;
         }
         instance = null;
+        ConsoleMirror.uninstall();
     }
 
     /**
      * Stops the live log stream. Error capture continues until framework teardown ({@link #reset()}).
      */
     public void shutdown() {
-        // Remove the console mirror and the handler from Bukkit's Logger
-        ConsoleMirror.uninstall();
         detachAllSystemLogHandlers();
 
         logger.info("[UltiPanel] LogStreamManager shutdown");

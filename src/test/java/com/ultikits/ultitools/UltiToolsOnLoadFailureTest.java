@@ -6,6 +6,7 @@ import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 
 import java.lang.reflect.Field;
 import java.net.URL;
@@ -29,6 +30,7 @@ import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.handler.ConsoleMirror;
 import com.ultikits.ultitools.manager.EarlyLogCapture;
 import com.ultikits.ultitools.manager.LogStreamManager;
+import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -120,7 +122,7 @@ class UltiToolsOnLoadFailureTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true, true", "false, true", "true, false"})
+    @CsvSource({"true, true", "false, true", "true, false", "false, false"})
     void earlyJulErrorsRespectReportingRatherThanTheLogsSwitch(boolean logs, boolean reporting) {
         UltiTools plugin = mock(UltiTools.class);
         var config = new YamlConfiguration();
@@ -136,6 +138,8 @@ class UltiToolsOnLoadFailureTest {
         mirrorMock = mockStatic(ConsoleMirror.class);
 
         plugin.onLoad();
+        mirrorMock.verify(ConsoleMirror::install, times(logs || reporting ? 1 : 0));
+        assertThat(captureAttached()).isEqualTo(logs);
         logger.log(Level.SEVERE, "test startup error", new IllegalStateException("startup probe"));
 
         var collector = plugin.getErrorReportCollector();
@@ -144,5 +148,40 @@ class UltiToolsOnLoadFailureTest {
         if (reporting) {
             assertThat(reports.get(0).getAsJsonObject().get("message").getAsString()).isEqualTo("startup probe");
         }
+    }
+
+    @Test
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void reloadEnablesReportingWithoutStartingTheLogStream() throws Exception {
+        var config = new YamlConfiguration();
+        config.set("ultipanel.capabilities.logs", false);
+        config.set("ultipanel.logging.error-reporting.enabled", false);
+        var logger = Logger.getLogger("plugin.ReloadReportProbe");
+        var plugin = mock(UltiTools.class);
+        lenient().when(plugin.getConfig()).thenReturn(config);
+        lenient().when(plugin.getLogger()).thenReturn(logger);
+        lenient().when(plugin.getErrorReportCollector()).thenCallRealMethod();
+        doCallRealMethod().when(plugin).onLoad();
+        doCallRealMethod().when(plugin).reloadPluginsAndReport();
+        var modules = UltiTools.class.getDeclaredField("pluginManager");
+        modules.setAccessible(true);
+        modules.set(plugin, mock(PluginManager.class));
+        instanceMock = mockStatic(UltiTools.class);
+        instanceMock.when(UltiTools::getInstance).thenReturn(plugin);
+        mirrorMock = mockStatic(ConsoleMirror.class);
+        plugin.onLoad();
+
+        config.set("ultipanel.logging.error-reporting.enabled", true);
+        plugin.reloadPluginsAndReport();
+        mirrorMock.verify(ConsoleMirror::install);
+        assertThat(captureAttached()).isFalse();
+        logger.log(Level.SEVERE, "enabled", new IllegalStateException("enabled reload probe"));
+        assertThat(plugin.getErrorReportCollector().drainErrors(10)).hasSize(1);
+
+        config.set("ultipanel.logging.error-reporting.enabled", false);
+        plugin.reloadPluginsAndReport();
+        mirrorMock.verifyNoMoreInteractions();
+        logger.log(Level.SEVERE, "disabled", new IllegalStateException("disabled reload probe"));
+        assertThat(plugin.getErrorReportCollector().drainErrors(10)).isEmpty();
     }
 }

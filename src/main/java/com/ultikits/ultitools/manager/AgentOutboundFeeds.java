@@ -16,7 +16,6 @@ import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.google.gson.JsonObject;
-import com.ultikits.ultitools.handler.ConsoleMirror;
 import com.ultikits.ultitools.handler.SystemLogHandler;
 import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudRequestHandler;
@@ -179,7 +178,7 @@ public final class AgentOutboundFeeds {
      * <p>
      * When the gateway did not accept {@code logs}, the line stream is inert for this connection (22-22 fix): no line
      * is built, batched or flushed, so a refused {@code log.lines} never turns every following line into a flush
-     * attempt. The handler itself may stay attached, because it also feeds the error collector.
+     * attempt. The console mirror may stay attached because local error capture does not depend on the welcome.
      *
      * @param channel      the connection's live channel
      * @param agentThread  the connection's agent thread
@@ -194,7 +193,9 @@ public final class AgentOutboundFeeds {
         if (current != null) {
             current.onWelcome(channel);
         }
-        if (logsEnabled.getAsBoolean()) {
+        boolean logsOn = logsEnabled.getAsBoolean();
+        LogStreamManager.ensureConsoleMirror(logsOn, errorsEnabled.getAsBoolean());
+        if (logsOn) {
             ensureLogCapture();
         }
     }
@@ -356,7 +357,6 @@ public final class AgentOutboundFeeds {
         final SystemLogHandler handler = new SystemLogHandler(transmitter);
         handler.loadConfiguration();
         capture = handler;
-        ConsoleMirror.install();
         EarlyLogCapture.drainInto(handler.replayHandler(), () -> root.addHandler(handler));
     }
 

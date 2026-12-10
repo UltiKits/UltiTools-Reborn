@@ -918,8 +918,9 @@ publish a catalogue cannot replace an external catalogue either.
 
 - Remote teleports that outlast the 25-second reply deadline are logged as `UNKNOWN` in the remote
   action log. Their eventual outcome is recorded separately, without sending a second reply.
-- JUL `SEVERE` records with an attached exception can reach error reporting even when live log
-  streaming is off. The independent error-reporting configuration still applies.
+- When error reporting is enabled, JUL `SEVERE` and mirrored Log4j `ERROR` records with an
+  attached exception are captured even when live log streaming is off or the server is logged
+  out of UltiCloud. Without a compatible console mirror, only JUL records are captured from logging.
 - The unused `ultipanel.logging.batch` keys are no longer shipped in `config.yml`. Existing copies
   may keep or remove those keys; the framework ignores them and does not remove them from existing files.
 - Responder versions use the leading dotted numeric core, after an optional `v` prefix. Both
@@ -1759,7 +1760,10 @@ warnings are not emitted during server shutdown.
 
 For chest grids and bound-container screens, only a player's own close maps to `PLAYER`. Paper's close reasons
 `DEATH`, `TELEPORT`, `OPEN_NEW`, `PLUGIN`, `UNLOADED` and `UNKNOWN` map to `INTERRUPTED` unless the
-framework has already selected its own outcome. `DISCONNECT` maps to `DISCONNECTED`. `CANT_USE` waits
+framework has already selected its own outcome. Paper 26.3 build 258 does not close a chest screen
+on teleport or emit the `TELEPORT` reason, which was deprecated in Paper 1.21.10. The mapping for
+`TELEPORT` applies only if Paper supplies that reason; the framework does not close chest screens
+on teleport itself. `DISCONNECT` maps to `DISCONNECTED`. `CANT_USE` waits
 for a quit in the same tick (`DISCONNECTED`), otherwise the next cleanup tick selects `INTERRUPTED`.
 If a close listener shows a new framework UI intent before that deferred outcome is selected, the
 new intent replaces the previous session and the result is `REPLACED` instead.
