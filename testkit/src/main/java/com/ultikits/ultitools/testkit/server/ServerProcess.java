@@ -22,6 +22,7 @@ final class ServerProcess {
     private static final Duration FORCE_TIMEOUT = Duration.ofSeconds(5);
 
     private final Path log;
+    private final int probeTimeoutSeconds;
     private final Thread shutdownHook;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
     private final ConcurrentHashMap<String, CompletableFuture<ProbeReply>> pending = new ConcurrentHashMap<>();
@@ -35,6 +36,7 @@ final class ServerProcess {
 
     private ServerProcess(Path log) {
         this.log = log;
+        this.probeTimeoutSeconds = ServerProperties.positiveSeconds(ServerProperties.PROBE_TIMEOUT, 10);
         this.shutdownHook = new Thread(this::onJvmShutdown, "ultitools-testkit-paper-shutdown");
     }
 
@@ -132,12 +134,13 @@ final class ServerProcess {
                 throw new IOException("Paper's console is closed");
             }
             send(ProbeProtocol.COMMAND + " " + id + " " + operation + " " + ProbeProtocol.encode(value));
-            return result.get(10, TimeUnit.SECONDS);
+            return result.get(probeTimeoutSeconds, TimeUnit.SECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw ServerDiagnostic.INTERRUPTED.failure("Interrupted waiting for " + context, interrupted);
         } catch (TimeoutException timeout) {
-            throw ServerDiagnostic.PROBE.failure(context + " (no reply within 10 seconds).", timeout);
+            String unit = probeTimeoutSeconds == 1 ? " second" : " seconds";
+            throw ServerDiagnostic.PROBE.failure(context + " (no reply within " + probeTimeoutSeconds + unit + ").", timeout);
         } catch (ExecutionException failure) {
             throw ServerDiagnostic.PROBE.failure(context, failure.getCause());
         } catch (IOException failure) {

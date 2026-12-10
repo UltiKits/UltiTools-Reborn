@@ -33,6 +33,36 @@ class PaperDownloadTest {
     Path temporary;
 
     @Test
+    void defaultsUseTheHomeCacheUnlessTheCacheDirectoryIsOverridden() throws IOException {
+        Path defaultLauncher = warmCache(temporary.resolve(".cache/ultitools-testkit/paper"));
+        Path overrideLauncher = warmCache(temporary.resolve("Paper cache"));
+        String property = "ultitools.test.paperCacheDirectory";
+        String previousHome = System.setProperty("user.home", temporary.toString());
+        String previousCache = System.clearProperty(property);
+        try {
+            assertThat(PaperDownload.defaults().resolve()).isEqualTo(defaultLauncher);
+            System.setProperty(property, temporary.resolve("Paper cache").toString());
+            assertThat(PaperDownload.defaults().resolve()).isEqualTo(overrideLauncher);
+        } finally {
+            System.setProperty("user.home", previousHome);
+            if (previousCache == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, previousCache);
+            }
+        }
+    }
+
+    private static Path warmCache(Path root) throws IOException {
+        Path entry = Files.createDirectories(root.resolve(PaperTarget.VERSION).resolve(Integer.toString(PaperTarget.BUILD)));
+        Path launcher = Files.writeString(entry.resolve("paper.jar"), "Cached Paper launcher fixture");
+        String checksum = PaperDownload.sha256(launcher);
+        Files.writeString(entry.resolve("paper.sha256"), checksum);
+        Files.writeString(entry.resolve("bundle.ready"), checksum);
+        return launcher;
+    }
+
+    @Test
     void usesPinnedBuildAndContactThenReusesVerifiedCacheWithoutNetwork() throws Exception {
         Path paper = ServerFixtures.paperJar(temporary.resolve("fixture.jar"));
         PaperDownload downloader;

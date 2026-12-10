@@ -2,7 +2,12 @@
 
 Use `@UltiToolsServerTest` on a Maven Failsafe test class to start a headless Paper server with the
 resolved UltiTools-API JAR and your packaged project. Request `RealServer` as a test method parameter.
-Real-server tests are skipped until you explicitly accept the [Mojang EULA](https://aka.ms/MinecraftEULA).
+Read the [Mojang EULA](https://aka.ms/MinecraftEULA) and opt in only if you agree. A class skipped before
+launch does not create a server run directory. Other run directories remain for diagnosis until `mvn clean`.
+
+If the test JVM is killed before its shutdown hooks run, the Paper child can outlive it. Check the Java
+command and working directory under `target/ultitools-server/` to identify the exact leftover process,
+then terminate it before cleaning the run directory.
 
 ## alsoInstall
 

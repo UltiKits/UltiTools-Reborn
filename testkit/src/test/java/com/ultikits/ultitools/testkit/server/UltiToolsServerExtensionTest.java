@@ -72,7 +72,7 @@ class UltiToolsServerExtensionTest {
     static class StrayConfig { }
 
     @Test
-    void noExplicitConsentAbortsTheWholeClassBeforeTheStarterOrUserLifecycle() throws Exception {
+    void noExplicitConsentAbortsTheWholeClassBeforeTheStarterOrUserLifecycle() {
         var starts = new AtomicInteger();
         WithoutConsent.extension = new UltiToolsServerExtension(() -> project,
                 () -> UltiToolsServerExtension.skipReason(null, "false", null), (base, run, test, timeout) -> {
@@ -84,14 +84,29 @@ class UltiToolsServerExtensionTest {
         assertThat(summary.getTestsStartedCount()).isZero();
         assertThat(summary.getFailures()).isEmpty();
         assertThat(starts.get()).isZero();
-        Path run = onlyRun(WithoutConsent.class);
-        assertThat(run.resolve("plugins")).doesNotExist();
-        assertThat(run.resolve("eula.txt")).doesNotExist();
-        assertThat(results(run)).singleElement().satisfies(event -> {
-            assertThat(event.get("status").getAsString()).isEqualTo("skipped");
-            assertThat(event.get("message").getAsString()).contains("ultitools.test.acceptMojangEula=true",
-                    "ULTITOOLS_ACCEPT_MOJANG_EULA=true", "https://aka.ms/MinecraftEULA");
-        });
+        assertThat(project.resolve("target/ultitools-server")).doesNotExist();
+        assertThat(UltiToolsServerExtension.skipReason(null, "false", null)).contains("ultitools.test.acceptMojangEula=true",
+                "ULTITOOLS_ACCEPT_MOJANG_EULA=true", "https://aka.ms/MinecraftEULA");
+    }
+
+    @Test
+    void missingConsentFailsTheClassWhenServerTestsAreRequired() {
+        String property = "ultitools.test.requireServerTests";
+        String previous = System.setProperty(property, "true");
+        try {
+            WithoutConsent.extension = new UltiToolsServerExtension(() -> project,
+                    () -> UltiToolsServerExtension.skipReason(null, "false", null),
+                    (base, run, test, timeout) -> fail("Paper must not start without EULA consent"));
+            var summary = execute(WithoutConsent.class);
+            assertThat(summary.getContainersAbortedCount()).isZero();
+            assertThat(summary.getTestsStartedCount()).isZero();
+            assertThat(summary.getFailures()).singleElement().satisfies(failure ->
+                    assertThat(failure.getException()).hasMessageContainingAll("ULTI-TEST-SERVER-001",
+                            property + "=true", "ultitools.test.acceptMojangEula=true"));
+            assertThat(project.resolve("target/ultitools-server")).doesNotExist();
+        } finally {
+            restore(property, previous);
+        }
     }
 
     @Test
@@ -103,17 +118,18 @@ class UltiToolsServerExtensionTest {
     }
 
     @Test
-    void publicAnnotationRegistersTheExtensionAndHonorsExplicitSkip() throws Exception {
+    void publicAnnotationRegistersTheExtensionAndHonorsExplicitSkip() {
         String beforeSkip = System.setProperty("ultitools.test.skipServerTests", "true");
+        String beforeRequire = System.setProperty("ultitools.test.requireServerTests", "true");
         String beforeBase = System.setProperty("basedir", project.toString());
         try {
             var summary = execute(AnnotatedFixture.class);
             assertThat(summary.getContainersAbortedCount()).isEqualTo(1);
             assertThat(summary.getTestsStartedCount()).isZero();
-            assertThat(results(onlyRun(AnnotatedFixture.class))).singleElement().satisfies(event ->
-                    assertThat(event.get("message").getAsString()).contains("ultitools.test.skipServerTests=true"));
+            assertThat(project.resolve("target/ultitools-server")).doesNotExist();
         } finally {
             restore("ultitools.test.skipServerTests", beforeSkip);
+            restore("ultitools.test.requireServerTests", beforeRequire);
             restore("basedir", beforeBase);
         }
     }

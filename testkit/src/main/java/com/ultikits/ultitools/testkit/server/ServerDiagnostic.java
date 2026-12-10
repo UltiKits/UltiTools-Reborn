@@ -74,5 +74,9 @@ public enum ServerDiagnostic {
         ServerDiagnostic diagnostic() {
             return diagnostic;
         }
+
+        Failure withDetails(String details) {
+            return new Failure(diagnostic, getMessage() + "\n" + details, this);
+        }
     }
 }

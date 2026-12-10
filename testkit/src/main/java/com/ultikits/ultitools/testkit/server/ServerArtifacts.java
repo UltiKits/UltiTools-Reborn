@@ -15,7 +15,9 @@ import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
 /** Finds Maven's resolved artifacts, rather than guessing from the repository or scanning the build directory. */
@@ -25,6 +27,8 @@ record ServerArtifacts(Path framework, Path project, ProjectKind kind, String ex
     static final String FRAMEWORK_JAR_NAME = "UltiTools-API.jar";
     private static final String FRAMEWORK_CLASS = "com/ultikits/ultitools/UltiTools.class";
     private static final String FRAMEWORK_NAME = "UltiTools";
+    private static final String KIT_VERSION = "/com/ultikits/ultitools/testkit/internal/testkit-version.properties";
+    private static final Pattern VERSION_LINE = Pattern.compile("(\\d+\\.\\d+)\\.\\d+(?:[-+].+)?");
     static final String PAPER_DESCRIPTOR = "paper-plugin.yml";
     static final String BUKKIT_DESCRIPTOR = "plugin.yml";
     private static final String PAPER_DEPENDENCY_FIX = "Use the current form in paper-plugin.yml:\n"
@@ -43,6 +47,7 @@ record ServerArtifacts(Path framework, Path project, ProjectKind kind, String ex
             Set<Path> frameworks = classpathJars(loader, FRAMEWORK_CLASS);
             frameworks.removeIf(path -> !hasDescriptor(path, PAPER_DESCRIPTOR));
             Path framework = only(frameworks, "resolved UltiTools-API", null);
+            requireMatchingFramework(framework);
             boolean external = kind == ProjectKind.EXTERNAL_PLUGIN;
             String role = external ? "external plugin" : "module";
             Path project;
@@ -77,6 +82,37 @@ record ServerArtifacts(Path framework, Path project, ProjectKind kind, String ex
         }
     }
 
+    private static void requireMatchingFramework(Path framework) throws IOException {
+        var metadata = new Properties();
+        String apiVersion;
+        try (var input = ServerArtifacts.class.getResourceAsStream(KIT_VERSION); var jar = new ZipFile(framework.toFile())) {
+            if (input != null) {
+                metadata.load(input);
+            }
+            Object version = yamlValue(readDescriptor(jar, PAPER_DESCRIPTOR), "version");
+            apiVersion = version instanceof String text ? text : null;
+        } catch (YAMLException invalid) {
+            throw ServerDiagnostic.ARTIFACT.failure("Invalid " + PAPER_DESCRIPTOR + " in resolved UltiTools-API: " + framework, invalid);
+        }
+        String kitVersion = metadata.getProperty("version");
+        String apiLine = versionLine(apiVersion);
+        if (apiLine == null || !apiLine.equals(versionLine(kitVersion))) {
+            String remedy = apiLine == null ? "Use a built UltiTools-API JAR with a valid version in " + PAPER_DESCRIPTOR
+                    + " and an ultitools-testkit from the same major.minor line."
+                    : "Use ultitools-testkit " + apiLine + ".x or align the UltiTools-API dependency to the test kit's major.minor line.";
+            throw ServerDiagnostic.ARTIFACT.failureWithFix("Resolved UltiTools-API " + apiVersion
+                    + " with ultitools-testkit " + kitVersion + ". The major.minor versions must match.", remedy);
+        }
+    }
+
+    private static String versionLine(String version) {
+        if (version == null) {
+            return null;
+        }
+        var matcher = VERSION_LINE.matcher(version);
+        return matcher.matches() ? matcher.group(1) : null;
+    }
+
     void stageProject(Path plugins) throws IOException {
         Path destination = installDirectory(plugins, kind == ProjectKind.MODULE);
         Files.copy(project, destination.resolve(project.getFileName()));
@@ -109,10 +145,8 @@ record ServerArtifacts(Path framework, Path project, ProjectKind kind, String ex
         if (entry == null || entry.isDirectory()) {
             return null;
         }
-        var options = new LoaderOptions();
-        options.setAllowDuplicateKeys(false);
         try (var input = jar.getInputStream(entry)) {
-            return new Yaml(new SafeConstructor(options)).load(input);
+            return new Yaml(new SafeConstructor(new LoaderOptions())).load(input);
         }
     }
 

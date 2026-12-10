@@ -200,8 +200,7 @@ class ExternalPluginArtifactsTest {
     private ServerArtifacts resolve(Path plugin, String override, ProjectKind kind) throws IOException {
         Path framework = project.resolve("repo/UltiTools.jar");
         if (!Files.exists(framework)) {
-            jar("repo/UltiTools.jar", Map.of("paper-plugin.yml", "name: UltiTools",
-                    "com/ultikits/ultitools/UltiTools.class", "fixture"));
+            ServerFixtures.frameworkJar(framework, ServerFixtures.kitVersion());
         }
         URL[] entries = plugin == null ? new URL[]{framework.toUri().toURL()}
                 : new URL[]{framework.toUri().toURL(), plugin.toUri().toURL()};

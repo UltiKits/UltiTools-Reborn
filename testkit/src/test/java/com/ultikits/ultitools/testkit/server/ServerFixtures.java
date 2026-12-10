@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -59,6 +60,19 @@ final class ServerFixtures {
     static ServerArtifacts artifacts(Path directory) throws IOException {
         return moduleArtifacts(jar(directory.resolve("resolved-framework.jar"), "paper-plugin.yml",
                 "com/ultikits/ultitools/UltiTools.class"), jar(directory.resolve("example-module.jar"), "plugin.yml"));
+    }
+
+    static String kitVersion() throws IOException {
+        var metadata = new Properties();
+        try (var input = ServerFixtures.class.getResourceAsStream("/com/ultikits/ultitools/testkit/internal/testkit-version.properties")) {
+            metadata.load(input);
+        }
+        return metadata.getProperty("version");
+    }
+
+    static Path frameworkJar(Path jar, String version) throws IOException {
+        return jar(jar, Map.of("paper-plugin.yml", "name: UltiTools\nversion: " + version,
+                "com/ultikits/ultitools/UltiTools.class", "fixture"));
     }
 
     static ServerArtifacts moduleArtifacts(Path framework, Path module) {

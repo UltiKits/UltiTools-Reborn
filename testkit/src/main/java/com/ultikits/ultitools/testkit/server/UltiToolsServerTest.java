@@ -15,7 +15,8 @@ import java.lang.annotation.Target;
  * Use Maven Failsafe ({@code *IT}, {@code mvn verify}) so the packaged project JAR is on the test classpath.
  * If the build uses a nonstandard artifact location, set {@code ultitools.test.moduleJar} to the exact built
  * file (this property applies to both project kinds). The kit uses the project's resolved UltiTools-API JAR,
- * not a separately downloaded copy.
+ * not a separately downloaded copy. The test kit and resolved UltiTools-API must share the same
+ * major.minor version; patch and snapshot versions may differ.
  *
  * <p>The default stages an UltiTools module in {@code plugins/UltiTools/plugins/}. For a standalone
  * {@code JavaPlugin}, use {@code @UltiToolsServerTest(projectKind = ProjectKind.EXTERNAL_PLUGIN)} to stage
@@ -29,8 +30,14 @@ import java.lang.annotation.Target;
  * <p>Tests are skipped unless you explicitly accept the <a href="https://aka.ms/MinecraftEULA">Mojang EULA</a>
  * with {@code ultitools.test.acceptMojangEula=true} or {@code ULTITOOLS_ACCEPT_MOJANG_EULA=true}.
  * Set {@code ultitools.test.skipServerTests=true} to opt out even if you previously accepted it.
- * Each execution uses a fresh run directory inside {@code target/ultitools-server/<class>/}.
+ * Set {@code ultitools.test.requireServerTests=true} (default {@code false}) to fail rather than skip
+ * for missing EULA consent. This does not accept the EULA or override an explicit opt-out.
+ * Each non-skipped execution uses a fresh run directory inside {@code target/ultitools-server/<class>/}.
  * The directory contains {@code console.log} and {@code results.jsonl} in addition to the normal Failsafe report.
+ * Run directories remain for diagnosis; {@code mvn clean} removes them. If the test JVM is killed
+ * before its shutdown hooks can run (for example by the OS out-of-memory killer or a fork timeout),
+ * its Paper child can survive. Identify the exact process by its Java command and its working
+ * directory under {@code target/ultitools-server/}, then terminate that process before cleaning the run.
  *
  * <p>A cold Paper cache needs {@code fill.papermc.io}, the artifact host returned by Fill
  * (currently {@code fill-data.papermc.io}), and {@code piston-data.mojang.com}. A warm Paper cache needs neither
@@ -42,6 +49,15 @@ import java.lang.annotation.Target;
  * headers or more body bytes, not a total transfer deadline), {@code ultitools.test.paperCacheLockTimeoutSeconds}
  * (default 600, total wait for both locks), and {@code ultitools.test.paperBundleTimeoutSeconds}
  * (default 180, for Paperclip's initial bundle preparation).
+ * Override the launcher and bundle cache root with {@code ultitools.test.paperCacheDirectory}; the
+ * default is {@code ${user.home}/.cache/ultitools-testkit/paper}. Relative paths resolve against the test JVM's
+ * working directory.
+ *
+ * <p>Use {@code ultitools.test.paperJvmArgs} for whitespace-separated arguments such as
+ * {@code -Xms512m -Xmx1g -Dexample.flag=true} on the Paper server JVM. No arguments are added by default.
+ * Shell quoting and arguments containing whitespace are not supported. This does not configure the test JVM
+ * or the Paperclip bundle-preparation JVM. Set {@code ultitools.test.probeTimeoutSeconds} to a positive
+ * integer to change the reply wait per probe request (default 10 seconds). Timing out does not cancel work in Paper.
  */
 @Documented
 @Inherited

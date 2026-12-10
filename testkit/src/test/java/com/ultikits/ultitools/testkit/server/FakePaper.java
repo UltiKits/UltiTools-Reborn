@@ -2,6 +2,7 @@ package com.ultikits.ultitools.testkit.server;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -56,6 +57,20 @@ public final class FakePaper {
         if (mode.equals("timeout")) {
             Thread.sleep(Long.MAX_VALUE);
         }
+        if (mode.equals("jvm-options")) {
+            System.out.println("Heap option: " + ManagementFactory.getRuntimeMXBean().getInputArguments().contains("-Xmx96m"));
+            System.out.println("Fixture property: " + System.getProperty("fixture.option"));
+        }
+        if (mode.equals("no-probe")) {
+            System.err.println("[10:00:00 ERROR]: probe did not load");
+            System.err.println("[10:00:00 ERROR]: expected fixture noise");
+        }
+        if (mode.equals("tagged-traces")) {
+            System.err.println("[10:00:00 INFO]: [STDERR]: java.lang.IllegalStateException: stderr fixture throwable");
+            System.err.println("[10:00:00 INFO]: [STDERR]: \tat example.Fixture.run(Fixture.java:53)");
+            System.err.println("[10:00:00 WARN]: [Fixture] java.lang.IllegalArgumentException: plugin fixture throwable");
+            System.err.println("[10:00:00 WARN]: [Fixture] \tat example.Fixture.run(Fixture.java:54)");
+        }
         System.out.println("[10:00:00 INFO]: Decoy module loaded; missing command registered; no ERROR here");
         if (mode.equals("errors")) {
             System.err.println("[10:00:00 ERROR]: known startup noise");
@@ -82,7 +97,9 @@ public final class FakePaper {
             var nextTick = new ArrayDeque<Runnable>();
             String line;
             while ((line = console.readLine()) != null && !line.equals("stop")) {
-                respondToProbe(line, nextTick);
+                if (!mode.equals("no-probe")) {
+                    respondToProbe(line, nextTick);
+                }
                 // The command body runs only after the probe handler has left the command context.
                 while (!nextTick.isEmpty()) {
                     nextTick.remove().run();
