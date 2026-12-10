@@ -162,6 +162,7 @@ final class ObjectFieldObserver {
         }
     }
 
+    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Identity decides whether the field was replaced by a proxy.
     private void wrapFields(Object target, int depth) {
         if (depth > MAX_DEPTH) {
             return;

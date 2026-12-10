@@ -32,31 +32,10 @@ final class ObjectValuePolicy {
     }
 
     static Decision decide(Class<?> type) {
-        if (type == null || type.isPrimitive() || type.isArray() || type.isEnum()
-                || type.isRecord() || type.isInterface() || type.isSynthetic()
-                || type.isHidden()) {
+        if (isPlainType(type) || !hasObservableShape(type)) {
             return Decision.PLAIN;
         }
-        if (Modifier.isFinal(type.getModifiers()) || Modifier.isAbstract(type.getModifiers())) {
-            return Decision.PLAIN;
-        }
-        if (ProxyFactory.isProxyClass(type) || isPlatform(type)) {
-            return Decision.PLAIN;
-        }
-        if (ObjectFields.instanceFields(type).isEmpty()
-                || !ObservedProxyFactory.hasInterceptableMethods(type)) {
-            return Decision.PLAIN;
-        }
-        if (type.isSealed() || type.isLocalClass() || type.isAnonymousClass()) {
-            return Decision.REJECT;
-        }
-        Constructor<?> constructor;
-        try {
-            constructor = type.getDeclaredConstructor();
-        } catch (NoSuchMethodException | SecurityException ignored) {
-            return Decision.REJECT;
-        }
-        if (Modifier.isPrivate(constructor.getModifiers())) {
+        if (!hasProxyableShape(type) || !hasAccessibleNoArgConstructor(type)) {
             return Decision.REJECT;
         }
         return Decision.WRAP;
@@ -67,6 +46,45 @@ final class ObjectValuePolicy {
                 + "non-sealed, concrete class with an accessible no-arg constructor, at least one "
                 + "instance field and one overridable method. Add a no-arg constructor, or store a "
                 + "value type instead.";
+    }
+
+    private static boolean isPlainType(Class<?> type) {
+        if (type == null) {
+            return true;
+        }
+        if (hasValueShape(type)) {
+            return true;
+        }
+        return ProxyFactory.isProxyClass(type) || isPlatform(type);
+    }
+
+    private static boolean hasValueShape(Class<?> type) {
+        if (type.isPrimitive() || type.isArray() || type.isEnum() || type.isRecord()) {
+            return true;
+        }
+        if (type.isInterface() || type.isSynthetic() || type.isHidden()) {
+            return true;
+        }
+        return Modifier.isFinal(type.getModifiers()) || Modifier.isAbstract(type.getModifiers());
+    }
+
+    private static boolean hasObservableShape(Class<?> type) {
+        return !ObjectFields.instanceFields(type).isEmpty()
+                && ObservedProxyFactory.hasInterceptableMethods(type);
+    }
+
+    private static boolean hasProxyableShape(Class<?> type) {
+        return !type.isSealed() && !type.isLocalClass() && !type.isAnonymousClass();
+    }
+
+    private static boolean hasAccessibleNoArgConstructor(Class<?> type) {
+        Constructor<?> constructor;
+        try {
+            constructor = type.getDeclaredConstructor();
+        } catch (NoSuchMethodException | SecurityException ignored) {
+            return false;
+        }
+        return !Modifier.isPrivate(constructor.getModifiers());
     }
 
     private static boolean isPlatform(Class<?> type) {
