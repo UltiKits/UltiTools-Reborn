@@ -4,6 +4,7 @@ import static com.ultikits.testfixtures.AssemblyFixtureSupport.EVENTS;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -90,7 +91,9 @@ public final class AssemblyComponents {
 
     @Service
     public static class ConcreteGreetingConsumer {
-        public ConcreteGreetingConsumer(DefaultGreeting greeting) { }
+        public ConcreteGreetingConsumer(DefaultGreeting greeting) {
+            Objects.requireNonNull(greeting);
+        }
     }
 
     @Service

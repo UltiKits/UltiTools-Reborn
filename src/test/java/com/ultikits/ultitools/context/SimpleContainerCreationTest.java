@@ -23,11 +23,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
-import java.util.logging.SimpleFormatter;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -128,19 +129,15 @@ class SimpleContainerCreationTest {
     }
 
     private static Handler captureLogs(Thread thread, List<LogRecord> records) {
-        return new Handler() {
+        long threadId = thread.threadId();
+        return new StreamHandler() {
             @Override
             public void publish(LogRecord record) {
-                if (record.getLongThreadID() == thread.threadId() && record.getLevel().intValue() >= Level.INFO.intValue()) {
+                if (Long.compare(record.getLongThreadID(), threadId) == 0
+                        && record.getLevel().intValue() >= Level.INFO.intValue()) {
                     records.add(record);
                 }
             }
-
-            @Override
-            public void flush() { }
-
-            @Override
-            public void close() { }
         };
     }
 
@@ -216,7 +213,9 @@ class SimpleContainerCreationTest {
 
     public static class AdvisedBean {
         @ExceptionCatch
-        public void advised() { }
+        public String advised() {
+            return "advised";
+        }
     }
 
     @ParameterizedTest

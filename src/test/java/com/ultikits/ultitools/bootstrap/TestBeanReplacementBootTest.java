@@ -136,7 +136,7 @@ class TestBeanReplacementBootTest {
     @Test
     void replacingAnInterfaceFailsAtStartupForAConcreteInjectionSite() throws Exception {
         Greeting standIn = () -> "test greeting";
-        exercise((data, fixtures) -> prepare(data, fixtures,
+        var diagnostics = exercise((data, fixtures) -> prepare(data, fixtures,
                 Map.of(fixtures.module(), Map.of(Greeting.class, standIn))), (server, framework, fixtures) -> {
             var manager = framework.getPluginManager();
             Logger logger = Logger.getLogger(SimpleContainer.class.getName());
@@ -150,12 +150,15 @@ class TestBeanReplacementBootTest {
                 logger.removeHandler(observer);
             }
             verify(observer, atLeastOnce()).publish(records.capture());
-            assertThat(records.getAllValues()).filteredOn(record -> record.getLongThreadID() == Thread.currentThread().threadId())
-                    .map(new SimpleFormatter()::format).anySatisfy(text -> assertThat(text).contains(
-                            ErrorCode.DEPENDENCY_INJECTION_FAILED.getFormattedCode(), "Cannot resolve constructor parameter",
-                            DefaultGreeting.class.getName(), ConcreteGreetingConsumer.class.getName()));
-            return null;
+            long threadId = Thread.currentThread().threadId();
+            return records.getAllValues().stream()
+                    .filter(record -> Long.compare(record.getLongThreadID(), threadId) == 0)
+                    .map(new SimpleFormatter()::format)
+                    .toList();
         }, ConcreteGreetingConsumer.class);
+        assertThat(diagnostics).anySatisfy(text -> assertThat(text).contains(
+                ErrorCode.DEPENDENCY_INJECTION_FAILED.getFormattedCode(), "Cannot resolve constructor parameter",
+                DefaultGreeting.class.getName(), ConcreteGreetingConsumer.class.getName()));
     }
 
     @Test
