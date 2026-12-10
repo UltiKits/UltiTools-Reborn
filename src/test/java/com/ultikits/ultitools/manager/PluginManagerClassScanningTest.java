@@ -729,17 +729,9 @@ class PluginManagerClassScanningTest {
     void errorReportAttributionRetriesAfterTheSourceJarBecomesAvailable() throws Exception {
         String jarName = "temporarily-missing.jar";
         var jar = new File(tempDir, jarName);
-        var domain = new ProtectionDomain(new CodeSource(jar.toURI().toURL(), (Certificate[]) null), null);
-        var factory = new ByteBuddy();
-        var loading = ClassLoadingStrategy.Default.WRAPPER.with(domain);
-        var moduleType = factory.subclass(UltiToolsPlugin.class)
-                .method(ElementMatchers.named("registerSelf")).intercept(FixedValue.value(true)).make()
-                .load(getClass().getClassLoader(), loading).getLoaded();
-        var module = mock(moduleType);
-        when(module.getPluginName()).thenReturn("FixtureModule");
         var manager = spy(pluginManager);
-        doReturn(List.of(module)).when(manager).getPluginList();
-        Class<?> source = factory.subclass(Object.class).make().load(getClass().getClassLoader(), loading).getLoaded();
+        doReturn(List.of(reportModuleAt(jar, "FixtureModule"))).when(manager).getPluginList();
+        Class<?> source = reportSourceAt(jar);
 
         assertThat(jar).doesNotExist();
         assertThat(manager.errorReportOrigin(source)).isEqualTo(PluginManager.ErrorReportOrigin.UNATTRIBUTED);
@@ -747,6 +739,42 @@ class PluginManagerClassScanningTest {
         createJar(jarName, EntityA.class);
         assertThat(manager.errorReportOrigin(source)).isEqualTo(
                 new PluginManager.ErrorReportOrigin("FixtureModule", "fixturemodule"));
+    }
+
+    @Test
+    void errorReportAttributionSkipsAnUnreadableOtherModuleWithoutCachingTheMatch() throws Exception {
+        var unreadableJar = new File(tempDir, "unreadable-module.jar");
+        File sourceJar = createJar("readable-module.jar", EntityA.class);
+        var manager = spy(pluginManager);
+        doReturn(List.of(reportModuleAt(unreadableJar, "UnreadableModule"), reportModuleAt(sourceJar, "SourceModule")))
+                .when(manager).getPluginList();
+        Class<?> source = reportSourceAt(sourceJar);
+
+        assertThat(unreadableJar).doesNotExist();
+        assertThat(manager.errorReportOrigin(source)).isEqualTo(
+                new PluginManager.ErrorReportOrigin("SourceModule", "sourcemodule"));
+
+        Files.delete(sourceJar.toPath());
+        assertThat(manager.errorReportOrigin(source)).isEqualTo(PluginManager.ErrorReportOrigin.UNATTRIBUTED);
+    }
+
+    private UltiToolsPlugin reportModuleAt(File jar, String name) throws Exception {
+        var moduleType = new ByteBuddy().subclass(UltiToolsPlugin.class)
+                .method(ElementMatchers.named("registerSelf")).intercept(FixedValue.value(true)).make()
+                .load(getClass().getClassLoader(), reportLoadingAt(jar)).getLoaded();
+        var module = mock(moduleType);
+        when(module.getPluginName()).thenReturn(name);
+        return module;
+    }
+
+    private Class<?> reportSourceAt(File jar) throws Exception {
+        return new ByteBuddy().subclass(Object.class).make()
+                .load(getClass().getClassLoader(), reportLoadingAt(jar)).getLoaded();
+    }
+
+    private static ClassLoadingStrategy<ClassLoader> reportLoadingAt(File jar) throws Exception {
+        var domain = new ProtectionDomain(new CodeSource(jar.toURI().toURL(), (Certificate[]) null), null);
+        return ClassLoadingStrategy.Default.WRAPPER.with(domain);
     }
 
     @Test

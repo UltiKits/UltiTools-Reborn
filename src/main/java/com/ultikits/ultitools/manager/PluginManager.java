@@ -2196,36 +2196,62 @@ public class PluginManager {
         static final ErrorReportOrigin UNATTRIBUTED = new ErrorReportOrigin(null, null);
     }
 
+    private record ErrorReportResolution(ErrorReportOrigin origin, boolean cacheable) {}
+
     ErrorReportOrigin errorReportOrigin(@Nullable Class<?> sourceClass) {
         if (sourceClass == null) {
             return ErrorReportOrigin.UNATTRIBUTED;
         }
         synchronized (errorReportOrigins) {
-            ErrorReportOrigin origin = errorReportOrigins.computeIfAbsent(sourceClass, this::resolveErrorReportOrigin);
-            return origin == null ? ErrorReportOrigin.UNATTRIBUTED : origin;
+            ErrorReportOrigin cached = errorReportOrigins.get(sourceClass);
+            if (cached != null) {
+                return cached;
+            }
+            ErrorReportResolution resolution = resolveErrorReportOrigin(sourceClass);
+            if (resolution == null) {
+                return ErrorReportOrigin.UNATTRIBUTED;
+            }
+            if (resolution.cacheable()) {
+                errorReportOrigins.put(sourceClass, resolution.origin());
+            }
+            return resolution.origin();
         }
     }
 
-    private @Nullable ErrorReportOrigin resolveErrorReportOrigin(Class<?> sourceClass) {
+    private @Nullable ErrorReportResolution resolveErrorReportOrigin(Class<?> sourceClass) {
+        File source;
         try {
-            File source = resolveErrorReportJar(sourceClass);
-            if (source == null) {
-                return ErrorReportOrigin.UNATTRIBUTED;
-            }
-            UltiToolsPlugin match = null;
-            for (UltiToolsPlugin module : getPluginList()) {
-                if (module != null && source.equals(resolveErrorReportJar(module.getClass()))) {
-                    if (match != null && match != module) {
-                        return ErrorReportOrigin.UNATTRIBUTED;
-                    }
-                    match = module;
-                }
-            }
-            return match == null ? ErrorReportOrigin.UNATTRIBUTED
-                    : new ErrorReportOrigin(match.getPluginName(), ModuleIds.of(match));
+            source = resolveErrorReportJar(sourceClass);
         } catch (IOException | SecurityException unresolvedJar) {
             return null;
         }
+        if (source == null) {
+            return new ErrorReportResolution(ErrorReportOrigin.UNATTRIBUTED, true);
+        }
+
+        boolean cacheable = true;
+        UltiToolsPlugin match = null;
+        for (UltiToolsPlugin module : getPluginList()) {
+            if (module == null) {
+                continue;
+            }
+            File candidate;
+            try {
+                candidate = resolveErrorReportJar(module.getClass());
+            } catch (IOException | SecurityException unresolvedJar) {
+                cacheable = false;
+                continue;
+            }
+            if (source.equals(candidate)) {
+                if (match != null && match != module) {
+                    return new ErrorReportResolution(ErrorReportOrigin.UNATTRIBUTED, cacheable);
+                }
+                match = module;
+            }
+        }
+        ErrorReportOrigin origin = match == null ? ErrorReportOrigin.UNATTRIBUTED
+                : new ErrorReportOrigin(match.getPluginName(), ModuleIds.of(match));
+        return new ErrorReportResolution(origin, cacheable);
     }
 
     private static @Nullable File resolveErrorReportJar(Class<?> type) throws IOException {

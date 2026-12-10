@@ -861,9 +861,9 @@ publish a catalogue cannot replace an external catalogue either.
 
 - Module authors and external plugin developers see parameter types in `ULTI-4021`, so warnings
   about invalid async processing message keys identify the affected overload.
-- Scanned executors with composed class-level `@CmdExecutor` and `@CmdTarget` now follow the same
-  composition checks and default validators as directly annotated executors. Narrow the sender
-  target on mappings rather than widening or switching it.
+- Scanned executors with composed class-level `@CmdExecutor` and `@CmdTarget`, including inherited
+  class-level declarations, now follow the same composition checks and default validators as directly
+  annotated executors. On mappings, narrow the sender target rather than widening or switching it.
 - Startup scan warnings use a specific diagnostic carried by the cause when one is available.
   The error-report collector retries attribution after transient JAR lookup failures and reports
   pending queue drops at an eligible deduplication reset, even without a panel drain.
