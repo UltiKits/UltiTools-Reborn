@@ -30,8 +30,9 @@
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
 #                             Before building, reject pre-release references in either README and
 #                             placeholders or misordered subsections in COMPATIBILITY.md.
-#                             Record each new minor section's intended subsection order in
-#                             compatibility/section-order.json using its MAJOR.MINOR heading.
+#                             Before the first --prepare for each new minor, record its X.Y key
+#                             and intended subsection order in compatibility/section-order.json
+#                             in the same commit that adds the COMPATIBILITY.md ## X.Y skeleton.
 #                             Retain both JARs, publication POMs, sources and javadoc JARs, plus
 #                             the framework's GitHub Packages POM, in a new directory with one
 #                             public manifest per project. Creates no tag and no release.
@@ -48,7 +49,8 @@
 #                             names the framework; scope.testkit holds its manifest_sha256 and
 #                             artifacts (bytes, filename, sha256 in manifest order). The test kit
 #                             goes to Maven Central only, not GitHub Packages. Omit scope.testkit
-#                             for a framework-only release; the approved manifest binds the skip record.
+#                             for a framework-only release and state "Test kit not published" in the
+#                             approval question; the approved manifest still binds the skip record.
 #   --uat-receipt <f>         The gates record whose UAT accepted the retained framework JAR.
 #   --dry-run                 Alone: run the checks and builds without retaining or publishing. With
 #                             --publish-approved: run every re-check, create nothing.
@@ -63,8 +65,10 @@
 #      normal publication, destinations ["MavenCentral"] and allowed_actions ["central-publish"].
 #      No framework UAT receipt or release notes are used for backfill.
 #   3. Pass the kit manifest and receipt to the backfill publish command with --dry-run. Only with
-#      explicit approval, run again without --dry-run using pinned Maven, the Central credentials
-#      and the configured signing key. Read back the test kit manifest's coordinate as above.
+#      explicit approval, run again without --dry-run using Maven 3.9.16 on JDK 25. Configure the
+#      Central credentials under server ID ultikits-sonatype in Maven settings. Use the release key
+#      identified by MAVEN_GPG_KEY_FINGERPRINT and supply MAVEN_GPG_PASSPHRASE for a protected key.
+#      Read back the test kit manifest's coordinate as above.
 #
 #   Compatibility baseline reset: 7.0.0 alone may use japicmp.skip=true and does not compare
 #   against 6.x. Every later candidate must enable japicmp with a released baseline >=7.0.0;
@@ -167,9 +171,7 @@ while [ $# -gt 0 ]; do
         --authority-receipt) need_value "$@"; AUTHORITY_RECEIPT="$(abspath "$2")"; shift 2 ;;
         --uat-receipt)       need_value "$@"; UAT_RECEIPT="$(abspath "$2")"; shift 2 ;;
         --framework-only)
-            if [[ $# -lt 2 || -z "${2//[[:space:]]/}" || "$2" == -* || ${#2} -gt 240 || "$2" == *[![:print:]]* ]]; then
-                die "--framework-only requires a short reason (1-240 printable characters)."
-            fi
+            [ "$#" -ge 2 ] || die "--framework-only requires a short reason (1-240 printable characters)."
             [ "$FRAMEWORK_ONLY" = 0 ] || die "Pass --framework-only only once."
             FRAMEWORK_ONLY=1; FRAMEWORK_ONLY_REASON="$2"; shift 2 ;;
         --testkit-backfill) need_value "$@"; TESTKIT_BACKFILL="$2"; shift 2 ;;
@@ -212,8 +214,13 @@ elif [ "$MODE" = publish ] && { [ -z "$AUTHORITY_RECEIPT" ] || [ -z "$UAT_RECEIP
     exit 2
 fi
 
+command -v python3 >/dev/null 2>&1 || die "python3 not found."
+[ -f "$HELPER" ] || die "Missing ${HELPER}."
+helper() { python3 -I "$HELPER" "$@"; }
+
 if [ "$FRAMEWORK_ONLY" = 1 ]; then
     [ "$MODE" != publish ] || die "Select framework-only during prepare, not publish."
+    helper check-skip-reason --reason="$FRAMEWORK_ONLY_REASON" || exit 1
     RETAIN_MODE+=(--framework-only "$FRAMEWORK_ONLY_REASON")
     framework_only_banner
 fi
@@ -258,9 +265,6 @@ acquire_lock() {
 if [ "$MODE" != publish ]; then
     command -v mvn >/dev/null 2>&1 || die "mvn not found."
 fi
-command -v python3 >/dev/null 2>&1 || die "python3 not found."
-[ -f "$HELPER" ] || die "Missing ${HELPER}."
-helper() { python3 -I "$HELPER" "$@"; }
 
 if [ -z "$TESTKIT_BACKFILL" ]; then
     if [ "$MODE" = publish ] && [ "$(helper framework-mode --manifest "$MANIFEST" 2>/dev/null)" = framework-only ]; then
@@ -378,6 +382,8 @@ check_release_projects() {
     local options=(--check-readmes --check-compatibility)
     if [ "$FRAMEWORK_ONLY" = 1 ]; then
         options+=(--framework-only)
+    else
+        bash .github/scripts/check-testkit-version.sh || die "Test kit alignment check failed; nothing was built."
     fi
     helper plan --source-checkout "$REPO_ROOT" --source-head "$LOCAL_SHA" --version "$VERSION" "${options[@]}" >/dev/null \
         || die "Release plan checks failed; nothing was built."
@@ -448,6 +454,9 @@ resolve_notes() {
 
 confirm() {
     if [ "$ASSUME_YES" != 1 ]; then
+        if [ "$FRAMEWORK_ONLY" = 1 ]; then
+            printf 'Test kit not published. '
+        fi
         printf 'Type the version %s to confirm publication: ' "$VERSION"
         read -r CONFIRM
         [ "$CONFIRM" = "$VERSION" ] || die "Not confirmed; aborted."
@@ -648,6 +657,9 @@ echo "  tag         ${TAG} → ${SOURCE_HEAD}"
 echo "  prerelease  $([ "$PRERELEASE" = 1 ] && echo yes || echo no)"
 echo "  primary     ${PRIMARY_FILENAME} (${PRIMARY_BYTES} bytes, sha256 ${PRIMARY_SHA256})"
 echo "  manifest    sha256 ${MANIFEST_SHA256}"
+if [ "$FRAMEWORK_ONLY" = 1 ]; then
+    echo "  testkit     NOT published (framework-only)"
+fi
 for path in "${STAGED[@]}"; do
     echo "  asset       $(basename "$path")"
 done

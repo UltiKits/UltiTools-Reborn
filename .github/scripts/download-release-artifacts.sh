@@ -5,7 +5,8 @@ set -euo pipefail
 INPUTS="$RUNNER_TEMP/retained-inputs"
 HELPER="$GITHUB_WORKSPACE/.github/scripts/release_artifacts.py"
 FRAMEWORK_MANIFEST="UltiTools-API-$VERSION-release-manifest.json"
-mkdir -p "$INPUTS/UltiTools-API"
+mkdir "$INPUTS" || { echo "Expected a new retained-inputs directory: $INPUTS" >&2; exit 1; }
+mkdir "$INPUTS/UltiTools-API"
 gh release download "$GITHUB_REF_NAME" --dir "$INPUTS/UltiTools-API" --pattern "$FRAMEWORK_MANIFEST" </dev/null
 python3 -I "$HELPER" plan --source-checkout "$GITHUB_WORKSPACE" --source-head "$GITHUB_SHA" \
     --version "$VERSION" --framework-manifest "$INPUTS/UltiTools-API/$FRAMEWORK_MANIFEST" > "$INPUTS/plan.tsv"

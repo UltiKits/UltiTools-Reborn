@@ -227,14 +227,6 @@ class CloudLogoutRevokeTest {
     }
 
     /**
-     * The revoke and the outcome callback run on a Bukkit asynchronous task. MockBukkit's
-     * {@code waitAsyncTasksFinished()} counts only pool workers that hold a task
-     * ({@code ThreadPoolExecutor#getActiveCount}), so a task that has been handed to the pool but not yet
-     * taken by a worker -- for example one offered to an idle worker that has not locked it yet -- is
-     * invisible to it, and the wait returns before the callback. This widens that hand-off on purpose: the
-     * scheduler's wait returns with no outcome, and {@link #awaitOutcome(List)} still observes it.
-     */
-    /**
      * A local delete that fails on the asynchronous task still reaches the operator as a failure
      * line, instead of ending the command after "Unlinking..." (issue #753).
      */
@@ -270,6 +262,14 @@ class CloudLogoutRevokeTest {
         assertThat(CredentialStore.read().data()).doesNotContainKey("cloud_credential");
     }
 
+    /**
+     * The revoke and the outcome callback run on a Bukkit asynchronous task. MockBukkit's
+     * {@code waitAsyncTasksFinished()} counts only pool workers that hold a task
+     * ({@code ThreadPoolExecutor#getActiveCount}), so a task that has been handed to the pool but not yet
+     * taken by a worker -- for example one offered to an idle worker that has not locked it yet -- is
+     * invisible to it, and the wait returns before the callback. This widens that hand-off on purpose: the
+     * scheduler's wait returns with no outcome, and {@link #awaitOutcome(List)} still observes it.
+     */
     @Test
     void logoutOutcomeIsAwaitedEvenWhenTheAsyncHandOffIsLate() throws Exception {
         ServerCredentialStore.save(credential("LOGOUT_TEST"));

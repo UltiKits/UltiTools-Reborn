@@ -35,3 +35,28 @@ jobs:
 
       - name: Compare documentation snippets
         run: mvn -B test -Dtest=UltiCloudDocSnippetsTest -Dultitools.devdoc.root=devdoc
+
+  notify:
+    name: Report scheduled comparison failure
+    needs: compare
+    if: failure() && needs.compare.result == 'failure' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency: devdoc-snippet-failure-notification
+    steps:
+      - name: Create or update the comparison alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title='Scheduled developer documentation snippet comparison failed'
+          body="The [scheduled comparison]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) failed. See its logs for the mismatch or build error."
+          issue=$(gh issue list --state open --search "in:title $title" --json title,number \
+            --jq "[.[] | select(.title == \"$title\") | .number][0] // empty")
+          if [[ -n "$issue" ]]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

@@ -14,7 +14,7 @@ the full guide for this version on the
 | `index.json` | The generated index of the bundle. |
 | `index.schema.json` | JSON Schema for the index. |
 | `errors/` | Error-code explanations, one per code: `errors/ULTI-xxxx.md`. |
-| `migration/` | Upgrade pages and the machine-readable `migration/migrations.json`. |
+| `migration/` | Upgrade pages, the machine-readable `migration/migrations.json`, and its schema. |
 | `testing/` | Test kit quick reference. |
 
 Only directories with files are present, and dotfiles are not bundled. The paths
@@ -35,15 +35,15 @@ directory.
 To extract the bundle, read `META-INF/ultitools-docs/index.json` and copy the
 listed files, preserving their relative paths. Do not prepend the JAR prefix to
 paths on disk. The Maven build copies `src/main/agent-docs/` without filtering,
-adds the migration table below, and generates the index from the staged files
-before packaging. `index.json` and `migration/migrations.json` are reserved
-output paths, not source files in `src/main/agent-docs/`.
+adds the migration table and schema below, and generates the index from the staged files
+before packaging. `index.json`, `migration/migrations.json`, and `migration/migrations.schema.json`
+are reserved output paths, not source files in `src/main/agent-docs/`.
 
 ## `migration/migrations.json`
 
 The source of truth is `compatibility/migrations.json` in the framework
-repository. The build copies it verbatim into the JAR. Its schema lives at
-`compatibility/migrations.schema.json` in the repository. The table has an
+repository. The build copies it verbatim into the JAR. Validate it offline with
+`migration/migrations.schema.json`, copied from `compatibility/migrations.schema.json` in the repository. The table has an
 integer `formatVersion` (`1`) and a `migrations` array (which may be empty).
 Each row contains:
 

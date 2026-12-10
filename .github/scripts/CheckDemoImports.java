@@ -29,7 +29,11 @@ import com.sun.source.tree.Tree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreeScanner;
 
-/** Source-file launcher: java .github/scripts/CheckDemoImports.java [--self-test]. */
+/**
+ * Source-file launcher: java .github/scripts/CheckDemoImports.java [--self-test].
+ * This is a type-reference check, not a member resolver: member-level {@code @ApiStatus.Internal}
+ * annotations on methods and fields are not checked.
+ */
 public class CheckDemoImports {
     private static final String FRAMEWORK = "com.ultikits.ultitools.";
 
@@ -136,6 +140,10 @@ public class CheckDemoImports {
     private static List<String> violations(Map<String, Boolean> api, List<CompilationUnitTree> demo) {
         var result = new ArrayList<String>();
         for (var unit : demo) {
+            if ((unit.getPackageName() + ".").startsWith(FRAMEWORK)) {
+                result.add(unit.getSourceFile().getName() + ": example must not declare a framework package "
+                        + unit.getPackageName());
+            }
             for (var imported : unit.getImports()) {
                 String name = imported.getQualifiedIdentifier().toString();
                 if (name.startsWith(FRAMEWORK) && !isAllowed(api, imported, name)) {

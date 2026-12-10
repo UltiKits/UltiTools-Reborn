@@ -264,7 +264,7 @@ def check_release_compatibility(checkout, version, problems):
     level_two = re.compile(r"^##[ \t]+(.+?)\s*$")
     level_three = re.compile(r"^###[ \t]+(.+?)\s*$")
     fence = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-    entry_title = re.compile(r"^[-+*][ \t]+\*\*[^*]+\*\*[ \t]+")
+    entry_title = re.compile(r"^(?:[-+*]|[0-9]{1,9}[.)])[ \t]+(?:\*\*[^*]+\*\*\.?[ \t]+)+")
     draft_marker = re.compile(r"(?:TODO|TBD|placeholder|no entries yet)(?:[.!]|:.*)?", re.IGNORECASE)
     open_fence = None
     in_section = False
@@ -658,6 +658,13 @@ def valid_skip_reason(reason):
             and reason.isprintable() and not reason.startswith("-"))
 
 
+def cmd_check_skip_reason(args):
+    if valid_skip_reason(args.reason):
+        return 0
+    print("--framework-only requires a short reason (1-240 printable characters).", file=sys.stderr)
+    return 1
+
+
 def testkit_skip(version, reason):
     return {"coordinate": "%s:%s:%s" % (*RELEASE_PROJECTS[TESTKIT_POM], version),
             "reason": reason, "backfill": "pending"}
@@ -735,7 +742,48 @@ def check_retained(manifest, folder, problems):
     return contents
 
 
-def check_source(manifest, checkout, problems, contents):
+def testkit_pom_model(project):
+    """Normalize only Maven's serialization of the unchanged test kit model."""
+    namespace = project.tag[:-len("project")]
+    defaults = ((".", "packaging", "jar"),
+                ("build/plugins/plugin", "groupId", "org.apache.maven.plugins"),
+                ("build/plugins/plugin/executions/execution", "id", "default"))
+    for parent_path, name, value in defaults:
+        path = "/".join(namespace + part for part in parent_path.split("/")) if parent_path != "." else "."
+        for parent in project.findall(path):
+            for node in parent.findall(namespace + name):
+                if not node.attrib and not len(node) and (node.text or "").strip() == value:
+                    parent.remove(node)
+    unordered_fields = ("properties", "build/resources/resource", "build/plugins/plugin")
+    for field in unordered_fields:
+        path = "/".join(namespace + part for part in field.split("/"))
+        for node in project.findall(path):
+            node[:] = sorted(node, key=lambda child: child.tag)
+    project[:] = sorted(project, key=lambda node: node.tag)
+    return element_tree.canonicalize(element_tree.tostring(project, encoding="unicode"), strip_text=True)
+
+
+def check_testkit_pom(source, retained, problems, *, backfill):
+    if backfill:
+        if retained != source:
+            problems.add("testkit_pom_not_source_bytes", "the backfilled test kit POM must equal the verified source POM")
+        return
+    try:
+        source_model, retained_model = parse_release_xml(source), parse_release_xml(retained)
+    except element_tree.ParseError as exc:
+        problems.add("pom_unreadable", exc)
+        return
+    if any(local_name(child) == "repositories" for child in retained_model):
+        problems.add("testkit_pom_repositories", "the retained test kit POM must not declare repositories")
+        return
+    for child in list(source_model):
+        if local_name(child) == "repositories":
+            source_model.remove(child)
+    if testkit_pom_model(source_model) != testkit_pom_model(retained_model):
+        problems.add("testkit_pom_changed_model", "the retained test kit POM must preserve the source model except for repositories")
+
+
+def check_source(manifest, checkout, problems, contents, *, backfill=False):
     head = manifest["source_head"]
     if git_text(checkout, "cat-file", "-t", head) != "commit":
         problems.add("source_head_unknown", "%s is not a commit in this checkout" % head)
@@ -748,8 +796,8 @@ def check_source(manifest, checkout, problems, contents):
         problems.add("source_repo_mismatch", "origin %r, manifest %r" % (repo, manifest["repo"]))
     pom = manifest_project(manifest)
     source = checked_project_pom(checkout, head, pom, manifest["version"], problems)
-    if pom == TESTKIT_POM and source is not None and contents is not None and contents["pom"] != source:
-        problems.add("testkit_pom_not_source_bytes", "the published test kit POM must equal the verified source POM")
+    if pom == TESTKIT_POM and source is not None and contents is not None:
+        check_testkit_pom(source, contents["pom"], problems, backfill=backfill)
 
 
 def checked_source_pom(checkout, head, problems, pom=FRAMEWORK_POM):
@@ -978,6 +1026,8 @@ def check_authority(manifest, manifest_sha, path, problems, testkit=None, *, bac
         problems.add("authority_not_publish", "decision %r does not grant publication" % receipt.get("decision"))
     if not isinstance(receipt.get("question"), str) or not receipt["question"].strip():
         problems.add("authority_question_missing", "the question asked must be retained")
+    elif TESTKIT_SKIP in manifest and not re.search(r"\btest kit not published\b", receipt["question"], re.IGNORECASE):
+        problems.add("authority_testkit_skip", 'framework-only authority question must state "Test kit not published"')
     check_authority_response(receipt, path, problems)
     check_authority_scope(receipt, manifest, manifest_sha, problems, testkit, backfill=backfill)
     return receipt
@@ -1091,7 +1141,7 @@ def check_uat(manifest, manifest_sha, path, problems, accepted_rows=None):
 
 # ------------------------------------------------------------------------ commands
 
-def read_build_payloads(checkout, pom, source_pom, version, problems):
+def read_build_payloads(checkout, pom, source_pom, version, problems, *, backfill):
     """Read only the named outputs of the same clean verification build."""
     group, artifact_id = RELEASE_PROJECTS[pom]
     names = payload_names(artifact_id, version, pom)
@@ -1102,8 +1152,10 @@ def read_build_payloads(checkout, pom, source_pom, version, problems):
         if data is not None:
             contents[role] = data
     if pom == TESTKIT_POM:
-        # Unlike the shaded framework, the library needs its dependency declarations.
-        contents["pom"] = source_pom
+        flattened = source_pom if backfill else read_regular(project / ".flattened-pom.xml", problems, "pom")
+        if flattened is not None:
+            check_testkit_pom(source_pom, flattened, problems, backfill=backfill)
+            contents["pom"] = flattened
     else:
         flattened = read_regular(project / ".flattened-pom.xml", problems, "pom")
         if flattened is not None:
@@ -1180,7 +1232,7 @@ def cmd_retain(args):
     identity = retain_identity(args, checkout, problems)
     retain = check_retain_destination(args.retain_dir, checkout, problems) if not args.dry_run else None
     projects = RELEASE_PROJECTS if args.release_set and args.framework_only is None else (args.pom or FRAMEWORK_POM,)
-    candidate = build_payloads(checkout, projects, args.source_head, args.version, problems)
+    candidate = build_payloads(checkout, projects, args.source_head, args.version, problems, backfill=args.backfill)
     if problems:
         problems.emit()
         return 1
@@ -1199,13 +1251,13 @@ def cmd_retain(args):
     return 0
 
 
-def build_payloads(checkout, projects, head, version, problems):
+def build_payloads(checkout, projects, head, version, problems, *, backfill):
     candidate = []
     for pom in projects:
         source = checked_project_pom(checkout, head, pom, version, problems)
         if source is None:
             continue
-        contents, plugin, names = read_build_payloads(checkout, pom, source, version, problems)
+        contents, plugin, names = read_build_payloads(checkout, pom, source, version, problems, backfill=backfill)
         candidate.append((pom, contents, plugin, names))
     return candidate
 
@@ -1310,7 +1362,8 @@ def validated(args, problems):
     for path, manifest, _ in manifests:
         contents = check_retained(manifest, path.parent, problems)
         if checkout:
-            check_source(manifest, Path(checkout), problems, contents)
+            check_source(manifest, Path(checkout), problems, contents,
+                         backfill=getattr(args, "testkit_backfill", False))
         if expected_head is not None and expected_head != manifest["source_head"]:
             problems.add("source_head_mismatch", "the run is at %r, the accepted source is %s" % (
                 expected_head, manifest["source_head"]))
@@ -1332,6 +1385,8 @@ def check_publication_receipts(args, manifests, problems):
     elif authority or uat:
         if not (authority and uat) or manifest_project(manifest) != FRAMEWORK_POM:
             problems.add("receipt_missing", "publication needs the framework manifest and both authority and UAT receipts")
+        elif not getattr(args, "release_set", False):
+            problems.add("release_set_required", "use --release-set to validate publication receipts")
         else:
             companion = manifests[1][1:] if len(manifests) == 2 else None
             receipt = check_authority(manifest, manifest_sha, authority, problems, companion)
@@ -1982,6 +2037,8 @@ def emit_kv(pairs):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="release_artifacts.py", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command")
+    skip_reason = sub.add_parser("check-skip-reason", help="check the public framework-only skip reason")
+    skip_reason.add_argument("--reason", required=True)
     plan = sub.add_parser("plan", help="list validated release projects as tab-separated records")
     plan.add_argument("--source-checkout", required=True)
     plan.add_argument("--source-head", required=True)
@@ -2035,6 +2092,8 @@ def main(argv=None):
     central.add_argument("--source-checkout", required=True)
     central.add_argument("--expected-source-head", required=True)
     central.add_argument("--tag", required=True)
+    central.add_argument("--testkit-backfill", action="store_true")
+    central.add_argument("--authority-receipt")
     central.add_argument("--maven-home", required=True)
     central.add_argument("--work-dir", required=True)
     central.add_argument("--scratch-dir", required=True)
@@ -2050,6 +2109,7 @@ def main(argv=None):
         command.add_argument("--release-set", action="store_true", help="require both manifests unless the framework manifest explicitly skips the test kit")
     args = parser.parse_args(argv)
     handlers = {"plan": cmd_plan, "framework-mode": cmd_framework_mode, "backfill-state": cmd_backfill_state,
+                "check-skip-reason": cmd_check_skip_reason,
                 "retain": cmd_retain, "validate": cmd_validate, "stage": cmd_stage, "compare": cmd_compare,
                 "repository-state": cmd_repository_state, "central-inputs": cmd_central_inputs,
                 "central-recheck": cmd_central_recheck}

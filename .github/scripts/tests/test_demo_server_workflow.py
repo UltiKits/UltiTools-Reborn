@@ -37,7 +37,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
             self.assertGreater(check, verify)
             for step in (steps[verify], steps[check]):
                 self.assertNotIn('continue-on-error', step)
-                self.assertNotIn('if', step)
+                self.assertEqual(step.get('if'), "steps.changes.outputs.build == 'true'")
 
     def test_also_install_module_requires_an_executed_server_report(self):
         check, = [step for step in self.steps
@@ -45,7 +45,35 @@ class DemoServerWorkflowTests(unittest.TestCase):
         self.assertGreater(self.steps.index(check), self.steps.index(self.verify))
         self.assertIn('--require-executed also-install-module "$package.ModuleAServerIT"', check['run'])
         self.assertNotIn('continue-on-error', check)
-        self.assertNotIn('if', check)
+        self.assertEqual(check.get('if'), "steps.changes.outputs.build == 'true'")
+
+    def test_documentation_changes_skip_demo_build_steps_without_suppressing_jobs(self):
+        for name in ('demo-module', 'demo-server'):
+            with self.subTest(job=name):
+                job = self.jobs[name]
+                self.assertNotIn('if', job)
+                checkout, classify, *build = job['steps']
+                self.assertEqual(str(checkout['with']['fetch-depth']), '0')
+                self.assertEqual(classify['id'], 'changes')
+                self.assertEqual(classify['run'], 'python3 -I .github/scripts/ci_changed_paths.py')
+                for step in build:
+                    self.assertIn("steps.changes.outputs.build == 'true'", step.get('if', ''))
+
+    def test_import_guard_actually_scans_external_plugin_and_rejects_framework_package(self):
+        script = WORKFLOWS.parent / 'scripts/CheckDemoImports.java'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for location, name, package in (
+                    ('src/main/java', 'Framework', 'com.ultikits.ultitools.api'),
+                    ('testkit/src/main/java', 'Kit', 'com.ultikits.ultitools.testkit'),
+                    ('examples/demo-module/src', 'Demo', 'example.module'),
+                    ('examples/external-plugin/src', 'External', 'com.ultikits.ultitools.api')):
+                folder = root / location
+                folder.mkdir(parents=True)
+                (folder / f'{name}.java').write_text(f'package {package}; public class {name} {{}}')
+            result = subprocess.run(['java', str(script)], cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertRegex(result.stderr, r'External\.java:.*framework package')
 
     def test_job_has_only_read_access_and_narrow_caches(self):
         self.assertEqual(self.job['permissions'], {'contents': 'read'})
@@ -97,7 +125,7 @@ class DemoServerWorkflowTests(unittest.TestCase):
                                              '~/.cache/ultitools-testkit/paper/*/*/paper.sha256'])
 
     def test_demo_job_steps_keep_their_order_and_checks(self):
-        common = ['Checkout code', 'Set up JDK 25', 'Read Maven version for the cache key']
+        common = ['Checkout code', 'Classify changed paths', 'Set up JDK 25', 'Read Maven version for the cache key']
         clear = 'Clear download records from earlier runs'
         imports = 'Check demo imports against public APIs'
         remove = 'Remove UltiKits artifacts before cache save'

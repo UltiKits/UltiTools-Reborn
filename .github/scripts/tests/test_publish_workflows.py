@@ -89,6 +89,42 @@ KIT_MANIFEST = KIT_BASE + "-release-manifest.json"
 class ReleaseValidationTests(unittest.TestCase):
     """Publication shape and URL trust checks must run before any upload or network read."""
 
+    def test_real_testkit_flatten_preserves_the_model_except_repositories(self):
+        source = (REPO_ROOT / 'testkit/pom.xml').read_bytes()
+        flattened = real_flattened_pom_bytes('testkit/pom.xml', source)
+        original = element_tree.fromstring(source)
+        published = element_tree.fromstring(flattened)
+        self.assertIsNone(published.find('m:repositories', POM_NS))
+        for name in ('dependencies', 'name', 'description', 'url', 'licenses', 'developers', 'scm'):
+            with self.subTest(element=name):
+                self.assertEqual(*[element_tree.canonicalize(element_tree.tostring(
+                    model.find('m:' + name, POM_NS), encoding='unicode'), strip_text=True)
+                    for model in (published, original)])
+        problems = self.helper.Problems()
+        self.helper.check_testkit_pom(source, flattened, problems, backfill=False)
+        self.assertEqual(problems.items, [])
+
+    def test_download_refuses_an_existing_input_directory_before_calling_gh(self):
+        script = SCRIPTS / 'download-release-artifacts.sh'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            existing = root / 'retained-inputs'
+            existing.mkdir()
+            sentinel = existing / 'sentinel'
+            sentinel.write_text('already present')
+            cli = root / 'gh'
+            cli.write_text('#!/bin/sh\ntouch "$CALLED_GH"\nexit 99\n')
+            cli.chmod(0o700)
+            marker = root / 'called-gh'
+            env = dict(os.environ, RUNNER_TEMP=directory, GITHUB_WORKSPACE=str(REPO_ROOT),
+                       VERSION=VERSION, GITHUB_REF_NAME='v' + VERSION, CALLED_GH=str(marker),
+                       PATH=directory + os.pathsep + os.environ['PATH'])
+            result = subprocess.run(['bash', str(script)], env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('new retained-inputs directory', result.stderr)
+            self.assertFalse(marker.exists())
+            self.assertEqual(list(existing.iterdir()), [sentinel])
+
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location("release_validation_helper", HELPER)
@@ -1430,13 +1466,14 @@ def fixture_pom_bytes():
 _REAL_FLATTENED = {}
 
 
-def real_flattened_pom_bytes():
+def real_flattened_pom_bytes(project="pom.xml", source=None):
     """The publication POM the real build makes: flatten-maven-plugin, as pom.xml configures it, run offline on
     this tree's pom.xml at the fixture version. Cached per process; a run that cannot flatten fails, never skips."""
-    if "pom" not in _REAL_FLATTENED:
+    cache_key = (project, sha256_bytes(source) if source is not None else None)
+    if cache_key not in _REAL_FLATTENED:
         work = Path(tempfile.mkdtemp(prefix="real-flatten-"))
         try:
-            (work / "pom.xml").write_bytes(fixture_pom_bytes())
+            (work / "pom.xml").write_bytes(fixture_pom_bytes() if source is None else source)
             env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(Path.home()), "LANG": "C.UTF-8"}
             if os.environ.get("JAVA_HOME"):
                 env["JAVA_HOME"] = os.environ["JAVA_HOME"]
@@ -1447,10 +1484,10 @@ def real_flattened_pom_bytes():
             if proc.returncode != 0 or not flattened.is_file():
                 raise AssertionError("BLOCKED: the real flatten-maven-plugin did not run offline:\n"
                                      + proc.stdout.decode("utf-8", "replace")[-2000:])
-            _REAL_FLATTENED["pom"] = flattened.read_bytes()
+            _REAL_FLATTENED[cache_key] = flattened.read_bytes()
         finally:
             shutil.rmtree(str(work), ignore_errors=True)
-    return _REAL_FLATTENED["pom"]
+    return _REAL_FLATTENED[cache_key]
 
 
 def zip_bytes(entries):
@@ -1588,6 +1625,7 @@ class ReleaseFixture(object):
             (kit_class + ".class", b"fixture bytecode")]))
         (target / KIT_PAYLOADS["sources"]).write_bytes(zip_bytes([(kit_class + ".java", b"class Fixture {}\n")]))
         (target / KIT_PAYLOADS["javadoc"]).write_bytes(zip_bytes([("index.html", b"<html></html>")]))
+        (kit / ".flattened-pom.xml").write_bytes(real_flattened_pom_bytes("testkit/pom.xml", (kit / "pom.xml").read_bytes()))
         proc = subprocess.run([sys.executable, "-I", str(HELPER), "retain", "--release-set",
                                "--source-checkout", str(self.checkout),
                                "--source-head", self.head, "--version", VERSION, "--retain-dir", str(self.retained)],
@@ -2446,6 +2484,7 @@ class ActualCentralHandoffTests(unittest.TestCase):
         add("control-valid", values["PROPERTIES"], pom, None)
 
         results, text = self.probe(scenarios, values["HELPER_JAR"])
+        self.assertIn("a release project (framework or test kit)", text)
         for (label, code), result in zip(expected, results):
             with self.subTest(case=label):
                 if code is None:
@@ -3234,7 +3273,7 @@ class PublishWorkflowTests(unittest.TestCase):
                 self.assertEqual(expected[name], self.retained_digest(name))
         self.assertEqual(digests(published), expected)
         self.assertEqual((published / KIT_PAYLOADS["pom"]).read_bytes(),
-                         (self.release.checkout / "testkit/pom.xml").read_bytes())
+                         (self.release.checkout / "testkit/.flattened-pom.xml").read_bytes())
         self.assertEqual(set(p.name for p in ghp.iterdir()), {uploaded_pom.name, "ultitools-api-%s.jar" % VERSION})
         self.assertTrue(all(KIT not in entry["url"] for entry in ghp_reads))
         for name in RETAINED:

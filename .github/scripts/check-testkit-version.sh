@@ -13,6 +13,8 @@ NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 API = ("com.ultikits", "UltiTools-API")
 PAPER = ("io.papermc.paper", "paper-api")
 SQLITE = ("org.xerial", "sqlite-jdbc")
+GSON = ("com.google.code.gson", "gson")
+GSON_PIN = "2.15.0"
 LOG4J_API = ("org.apache.logging.log4j", "log4j-api")
 LOG4J_CORE = ("org.apache.logging.log4j", "log4j-core")
 LOG4J_PIN = "${log4j.version}"
@@ -61,7 +63,7 @@ def check(framework, testkit, libraries):
 
     dependencies = testkit.findall("m:dependencies/m:dependency", NS)
 
-    def require(coordinates, version, scope):
+    def require(coordinates, version, scope, version_source="framework"):
         matches = [dep for dep in dependencies if key(dep) == coordinates]
         label = ":".join(coordinates)
         if len(matches) != 1:
@@ -69,7 +71,7 @@ def check(framework, testkit, libraries):
         dep = matches[0]
         actual = resolve_version(testkit, value(dep, "version"), label)
         if actual != version:
-            raise ValueError(f"testkit {label} version {actual!r} does not match framework {version!r}")
+            raise ValueError(f"testkit {label} version {actual!r} does not match {version_source} {version!r}")
         if (value(dep, "scope") or "compile") != scope or value(dep, "optional").lower() == "true":
             raise ValueError(f"testkit {label} must be a non-optional {scope} dependency")
 
@@ -120,7 +122,8 @@ def check(framework, testkit, libraries):
                   if (value(dep, "scope") or "compile") in {"compile", "runtime"}
                   and value(dep, "optional").lower() != "true"}
     # Gson parses Fill metadata and writes results for the standalone real-server layer.
-    extra = transitive - expected.keys() - TESTKIT_SUPPORT - {("com.google.code.gson", "gson"), LOG4J_CORE}
+    require(GSON, GSON_PIN, "compile", "the test kit pin")
+    extra = transitive - expected.keys() - TESTKIT_SUPPORT - {GSON, LOG4J_CORE}
     if extra:
         raise ValueError("unexpected testkit runtime dependencies: " + ", ".join(":".join(k) for k in sorted(extra)))
     return version, len(expected)
@@ -222,6 +225,8 @@ def self_test(framework, testkit, libraries):
         runtime(fixture, coordinates).find("m:artifactId", NS), "text", "wrong-artifact"))
     reject("org.xerial:sqlite-jdbc version", lambda fixture: setattr(
         runtime(fixture, SQLITE).find("m:version", NS), "text", "0.0.0"))
+    reject("com.google.code.gson:gson version", lambda fixture: setattr(
+        runtime(fixture, GSON).find("m:version", NS), "text", "0.0.0"))
     reject("must be a non-optional compile dependency", lambda fixture: setattr(
         runtime(fixture, SQLITE).find("m:scope", NS), "text", "provided"))
     reject(f"unexpected testkit runtime dependencies: {label}", lambda fixture: None,

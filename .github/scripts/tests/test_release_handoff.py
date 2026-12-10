@@ -123,6 +123,12 @@ if "verify" in argv:
                 zf.writestr(zipfile.ZipInfo(entry, date_time=(2026, 10, 19, 0, 0, 0)), data)
 
     if project != root:
+        kit_pom = (project / "pom.xml").read_bytes()
+        flattened = re.sub(rb"\s*<repositories>.*?</repositories>", b"", kit_pom, count=1, flags=re.S) + b"\n"
+        if variant == "kit-pom-changed-dependency":
+            flattened = flattened.replace(b"<version>2.15.0</version>", b"<version>0.0.0</version>", 1)
+        if variant != "kit-pom-missing":
+            (project / ".flattened-pom.xml").write_bytes(flattened)
         basename = "ultitools-testkit-%s" % version
         jar(basename + ".jar", [
             ("com/ultikits/testkit/Fixture.class", b"\xca\xfe\xba\xbe" + stamp),
@@ -470,6 +476,8 @@ class ReleaseFixture(object):
         fixture_scripts.mkdir(parents=True)
         for script in (RELEASE_SH, HELPER):
             shutil.copy2(script, fixture_scripts / script.name)
+        (fixture_scripts / "check-testkit-version.sh").write_text(
+            '[[ ${FAKE_ALIGNMENT:-ok} = ok ]] || { echo "fixture alignment refused" >&2; exit 1; }\n')
         self.commit_pom(PRIOR, "release " + PRIOR)
         self.git_raw("tag", "v" + PRIOR)
         self.commit_pom(VERSION, "prepare " + VERSION)
@@ -583,7 +591,10 @@ class ReleaseFixture(object):
         manifest_sha = sha256_file(manifest_path)
         primary_sha = manifest["sha256"]
         head = manifest["source_head"]
-        question = "Publish UltiTools-API and ultitools-testkit %s exactly as prepared?" % VERSION
+        question = ("Publish UltiTools-API %s exactly as prepared? Test kit not published." % VERSION
+                    if "testkit_skip" in manifest else
+                    "Publish UltiTools-API and ultitools-testkit %s exactly as prepared?" % VERSION)
+        question = (authority_overrides or {}).get("question", question)
         text = response_text or ("Question: %s\nAnswer: %s.\n"
                                  "Accepted blocked UAT rows: row-a, row-b, row-c.\n" % (question, APPROVAL_QUOTE))
 
@@ -853,12 +864,16 @@ class ReleaseCompatibilityDocumentTests(unittest.TestCase):
             (checkout / "COMPATIBILITY.md").write_text(
                 "## 7.5\n### API\nThere are no entries yet for optional integrations.\n"
                 "- **First.** TODO\n_No entries yet._\n- **Second.** TODO markers remain valid prose.\n"
+                "- **X**. TODO\n1. **X.** TODO\n- **A.** **B.** TODO\n"
             )
             problems = helper["Problems"]()
             helper["check_release_compatibility"](checkout, "7.5.0", problems)
         self.assertEqual(problems.items, [
             ("compatibility_placeholder", "COMPATIBILITY.md:4: placeholder in the 7.5 section"),
             ("compatibility_placeholder", "COMPATIBILITY.md:5: placeholder in the 7.5 section"),
+            ("compatibility_placeholder", "COMPATIBILITY.md:7: placeholder in the 7.5 section"),
+            ("compatibility_placeholder", "COMPATIBILITY.md:8: placeholder in the 7.5 section"),
+            ("compatibility_placeholder", "COMPATIBILITY.md:9: placeholder in the 7.5 section"),
         ])
 
     def test_document_matches_recorded_7_4_order(self):
@@ -908,16 +923,39 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertEqual(published.returncode, 0, output)
         self.assertEqual(output.splitlines()[0], "FRAMEWORK ONLY: This release does NOT publish the test kit.")
         self.assertEqual(output.count("This release does NOT publish the test kit."), 2)
+        self.assertIn("  testkit     NOT published (framework-only)", output)
         self.assertEqual(before, self.fx.calls("mvn"))
         self.assertEqual(self.fx.gh_writes(), [])
 
     def test_framework_only_requires_a_short_nonempty_single_line_reason(self):
-        for reason in ("", "  ", "one\ntwo", "--yes", "x" * 241):
+        for reason in ("", "  ", "one\ntwo", "one\u00a0two", "--yes", "x" * 241):
             with self.subTest(reason=reason):
                 result = self.fx.run_release("--prepare", str(self.retain), "--framework-only", reason)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("--framework-only requires a short reason", result.stdout.decode())
         self.assertFalse(self.fx.calls("mvn"))
+
+    def test_prepare_runs_the_dependency_alignment_check_before_building(self):
+        result = self.prepare(env={"FAKE_ALIGNMENT": "mismatch"})
+        self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+        self.assertIn("fixture alignment refused", result.stdout.decode())
+        self.assertFalse(any("verify" in argv for argv in self.fx.calls("mvn")))
+
+    def test_prepare_refuses_missing_or_non_equivalent_testkit_flatten_output(self):
+        for variant, diagnostic in (("kit-pom-missing", "file_missing"),
+                                    ("kit-pom-changed-dependency", "testkit_pom_changed_model")):
+            with self.subTest(variant=variant):
+                result = self.prepare(env={"FAKE_MVN_VARIANT": variant})
+                self.assert_blocked_without_writes(result, diagnostic)
+                self.assertFalse(self.retain.exists())
+
+    def test_framework_only_question_must_name_the_excluded_test_kit(self):
+        prepared = self.fx.run_release("--prepare", str(self.retain), "--framework-only", "Urgent fix")
+        self.assertEqual(prepared.returncode, 0, prepared.stdout.decode())
+        manifest = self.retain / MANIFEST
+        authority, uat = self.fx.write_receipts(manifest, framework_only=True,
+                                                authority_overrides={"question": "Publish the release?"})
+        self.assert_blocked_without_writes(self.publish(manifest, authority, uat), "authority_testkit_skip")
 
     def test_prepare_retains_exact_files_and_creates_no_release(self):
         result = self.prepare()
@@ -954,8 +992,10 @@ class TracerHandoffTests(HandoffTestCase):
         kit = self.fx.work / "testkit"
         for name in (KIT_PRIMARY, KIT_SOURCES, KIT_JAVADOC):
             self.assertEqual((self.retain / name).read_bytes(), (kit / "target" / name).read_bytes())
-        self.assertEqual((self.retain / KIT_POM).read_bytes(), (kit / "pom.xml").read_bytes())
-        self.assertIn(b"<dependencies>", (self.retain / KIT_POM).read_bytes())
+        retained_kit_pom = (self.retain / KIT_POM).read_bytes()
+        self.assertEqual(retained_kit_pom, (kit / ".flattened-pom.xml").read_bytes())
+        self.assertIn(b"<dependencies>", retained_kit_pom)
+        self.assertNotIn(b"\n    <repositories>", retained_kit_pom)
         self.assertEqual(self.fx.gh_writes(), [])
         self.assertIsNone(self.fx.release_assets())
         self.assertEqual(self.fx.git_raw("tag", "-l", TAG), "")
@@ -1253,6 +1293,19 @@ class TracerHandoffTests(HandoffTestCase):
 
 class ReleaseDocumentationTests(unittest.TestCase):
 
+    def test_framework_only_confirmation_names_the_excluded_artifact(self):
+        confirm = re.search(r"(?ms)^confirm\(\) \{.*?^\}", RELEASE_SH.read_text())[0] + "\n"
+        result = subprocess.run([BASH, "-ec", 'ASSUME_YES=0 VERSION=6.3.0 FRAMEWORK_ONLY=1\n' + confirm
+                                 + 'confirm', "confirmation"], input="6.3.0\n",
+                                capture_output=True, text=True, check=True)
+        self.assertIn("Test kit not published", result.stdout)
+
+    def test_help_records_minor_section_and_backfill_prerequisites(self):
+        result = subprocess.run([BASH, str(RELEASE_SH), "--help"], capture_output=True, text=True, check=True)
+        for detail in ("Before the first --prepare", "in the same commit", "Maven 3.9.16", "ultikits-sonatype",
+                       "MAVEN_GPG_PASSPHRASE", "MAVEN_GPG_KEY_FINGERPRINT", "Test kit not published"):
+            self.assertIn(detail, result.stdout)
+
     def test_formal_version_gate_uses_the_shared_version_cases(self):
         gate = shell_function(RELEASE_SH.read_text(), "check_formal_version")
         command = ('die() { printf "%s\\n" "$1" >&2; exit 1; }\n' + gate
@@ -1447,6 +1500,14 @@ class EdgeHandoffTests(HandoffTestCase):
         self.assert_blocked_without_writes(result, "file_missing")
         self.assertIn(KIT_MANIFEST, result.stdout.decode())
         self.assert_no_build()
+
+    def test_helper_refuses_receipts_without_the_release_set(self):
+        manifest = self.prepared()
+        authority, uat = self.fx.write_receipts(manifest, framework_only=True)
+        result = self.fx.run_helper("validate", "--manifest", str(manifest),
+                                    "--authority-receipt", str(authority), "--uat-receipt", str(uat))
+        self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+        self.assertIn("--release-set", result.stderr.decode())
 
     def test_framework_only_authority_blocks_publication(self):
         manifest, _, _ = self.approved()

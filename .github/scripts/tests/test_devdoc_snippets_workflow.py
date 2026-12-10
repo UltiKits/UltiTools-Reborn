@@ -1,3 +1,7 @@
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 from test_publish_workflows import WORKFLOWS, load_workflow
@@ -26,3 +30,34 @@ class DevDocSnippetsWorkflowTests(unittest.TestCase):
         self.assertNotIn('continue-on-error', workflow['jobs']['compare'])
         self.assertNotIn('continue-on-error', comparison)
         self.assertNotIn('if', comparison)
+
+    def test_only_scheduled_comparison_failures_can_notify(self):
+        jobs = load_workflow(WORKFLOWS / 'devdoc-snippets.yml')['jobs']
+        self.assertNotIn('permissions', jobs['compare'])
+        notify = jobs['notify']
+        self.assertEqual(notify['permissions'], {'issues': 'write'})
+        self.assertEqual(notify['needs'], 'compare')
+        self.assertEqual(notify['if'], "failure() && needs.compare.result == 'failure' && github.event_name == 'schedule'")
+
+    def test_notification_creates_or_updates_the_existing_alert(self):
+        notify = load_workflow(WORKFLOWS / 'devdoc-snippets.yml')['jobs']['notify']
+        step, = notify['steps']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cli = root / 'gh'
+            cli.write_text("#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$CALLS\"\n"
+                           "if [[ $2 == list ]]; then printf '%s' \"$ISSUE\"; fi\n")
+            cli.chmod(0o700)
+            calls = root / 'calls'
+            for issue, expected in [('', 'issue create'), ('123', 'issue comment 123')]:
+                with self.subTest(issue=issue):
+                    env = dict(os.environ, PATH=directory + os.pathsep + os.environ['PATH'],
+                               CALLS=str(calls), ISSUE=issue, GITHUB_SERVER_URL='https://github.com',
+                               GITHUB_REPOSITORY='Example/framework', GITHUB_RUN_ID='42')
+                    subprocess.run(['bash', '-e', '-c', step['run']], check=True, env=env)
+                    lookup, notification = calls.read_text().splitlines()
+                    self.assertIn('issue list --state open', lookup)
+                    self.assertIn('select(.title ==', lookup)
+                    self.assertTrue(notification.startswith(expected), notification)
+                    self.assertIn('https://github.com/Example/framework/actions/runs/42', notification)
+                    calls.unlink()

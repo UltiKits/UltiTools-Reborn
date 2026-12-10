@@ -69,7 +69,7 @@ backfill_validate_authority() {
 }
 
 backfill_sign_copy() {
-    local inputs=$1 staged_manifest=$2 base=$3 suffix
+    local inputs=$1 staged_manifest=$2 base=$3 fingerprint=$4 suffix
     mkdir -m 700 "$inputs" || die "Could not create private signing inputs."
     cp -- "$MANIFEST" "$staged_manifest" || die "Could not copy the retained manifest."
     for suffix in .pom .jar -sources.jar -javadoc.jar; do
@@ -78,32 +78,36 @@ backfill_sign_copy() {
     # Validate the bytes we actually sign, not just the original files that were presented for approval.
     backfill_validate_authority "$staged_manifest"
     for suffix in .pom .jar -sources.jar -javadoc.jar; do
-        gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign \
+        gpg --batch --local-user "$fingerprint" --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign \
             --output "$inputs/$base$suffix.asc" "$inputs/$base$suffix" <<< "${MAVEN_GPG_PASSPHRASE:-}" \
             || die "Could not sign retained $base$suffix."
     done
 }
 
 backfill_upload() {
-    local staged_manifest=$1 artifact=ultitools-testkit
+    local staged_manifest=$1 fingerprint=$2 artifact=ultitools-testkit
     local maven_info maven_home fields key value published
     local PROJECT_POM='' HELPER_JAR='' PROPERTIES='' STAGING_DIR='' DEFERRED_DIR='' OUTPUT_DIR=''
+    local SIGNER_FINGERPRINT=''
     local -a finish_args=()
     maven_info=$(env -u MAVEN_ARGS mvn -B -v) || die "Could not determine the active Maven installation."
     maven_home=$(printf '%s\n' "$maven_info" | sed -n 's/^Maven home: //p')
     [[ -n "$maven_home" ]] || die "Maven did not report its installation directory."
     local -a source=(--pom testkit/pom.xml --manifest "$staged_manifest" --source-checkout "$REPO_ROOT"
                      --expected-source-head "$LOCAL_SHA" --tag "$TAG")
-    fields=$(helper central-inputs "${source[@]}" --maven-home "$maven_home" \
+    fields=$(helper central-inputs "${source[@]}" --testkit-backfill --authority-receipt "$AUTHORITY_RECEIPT" \
+        --maven-home "$maven_home" \
         --work-dir "$WORK_DIR/registrar" --scratch-dir "$WORK_DIR/publisher" --shell) \
         || die "Could not prepare the retained-artifact registrar."
     while IFS='=' read -r key value; do
         case "$key" in
-            PROJECT_POM|HELPER_JAR|PROPERTIES|STAGING_DIR|DEFERRED_DIR|OUTPUT_DIR) printf -v "$key" '%s' "$value" ;;
+            PROJECT_POM|HELPER_JAR|PROPERTIES|STAGING_DIR|DEFERRED_DIR|OUTPUT_DIR|SIGNER_FINGERPRINT)
+                printf -v "$key" '%s' "$value" ;;
         esac
     done <<< "$fields"
     [[ -n "$PROJECT_POM" && -n "$HELPER_JAR" && -n "$PROPERTIES" && -n "$STAGING_DIR" &&
         -n "$DEFERRED_DIR" && -n "$OUTPUT_DIR" ]] || die "Incomplete retained-artifact registrar output."
+    [[ "$SIGNER_FINGERPRINT" == "$fingerprint" ]] || die "The signature fingerprint does not match MAVEN_GPG_KEY_FINGERPRINT."
 
     local -a recheck=(--pom testkit/pom.xml --manifest "$staged_manifest" --properties "$PROPERTIES")
     helper central-recheck "${recheck[@]}" || die "The staged inputs changed before upload."
@@ -125,7 +129,7 @@ backfill_upload() {
         finish_args=(--upload-failed)
     fi
     python3 -I "$SCRIPT_DIR/central_portal.py" finish --logs "$WORK_DIR" --wait-seconds 3600 \
-        "${finish_args[@]}" "$artifact" || die "Test kit publication was not confirmed; inspect the Central Portal."
+        ${finish_args[@]+"${finish_args[@]}"} "$artifact" || die "Test kit publication was not confirmed; inspect the Central Portal."
     helper central-recheck "${recheck[@]}" || die "Staged inputs failed readback after publication."
     note "Published com.ultikits:$artifact:$VERSION to Maven Central only."
 }
@@ -133,14 +137,18 @@ backfill_upload() {
 backfill_publish() {
     local base="ultitools-testkit-$VERSION" inputs="$WORK_DIR/retained"
     local staged_manifest="$inputs/$base-release-manifest.json"
+    local fingerprint="${MAVEN_GPG_KEY_FINGERPRINT:-}"
     backfill_validate_authority "$MANIFEST"
     if [[ "$DRY_RUN" == 1 ]]; then
         note "Dry run: retained bytes and authority validated; no signing or upload attempted."
         return
     fi
+    [[ "$fingerprint" =~ ^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$ ]] \
+        || die "Set MAVEN_GPG_KEY_FINGERPRINT to the full primary release key fingerprint."
+    fingerprint=$(printf '%s' "$fingerprint" | tr '[:lower:]' '[:upper:]')
     confirm
-    backfill_sign_copy "$inputs" "$staged_manifest" "$base"
-    backfill_upload "$staged_manifest"
+    backfill_sign_copy "$inputs" "$staged_manifest" "$base" "$fingerprint"
+    backfill_upload "$staged_manifest" "$fingerprint"
 }
 
 run_testkit_backfill() {
