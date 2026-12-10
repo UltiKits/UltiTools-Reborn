@@ -8,9 +8,14 @@ import com.ultikits.ultitools.signal.MutableSignal;
 /**
  * Mutable signal backed by one value and an update epoch.
  *
- * <p>The value and the epoch are guarded by {@link #valueLock}. {@link #set} and {@link #update}
- * queue their broadcast while holding that lock, so the queue order matches the value order even
+ * <p>The value, the epoch and the current object observer are guarded by {@link #valueLock}.
+ * {@link #set} and {@link #update} prepare a new object graph before taking the lock, then swap the
+ * value and queue their broadcast while holding it, so the queue order matches the value order even
  * when several threads write concurrently. Delivery runs after the lock is released.
+ *
+ * <p>When the value is an observable object, the signal holds a generated proxy and an
+ * {@link ObjectFieldObserver}. A field change observed at a method boundary publishes the same
+ * proxy reference, even though {@code Objects.equals} would consider it unchanged.
  *
  * @param <T> value type
  */
@@ -19,9 +24,17 @@ public final class MutableSignalImpl<T> extends BaseSignal<T> implements Mutable
     private final Object valueLock = new Object();
     private T value;
     private long valueEpoch;
+    private ObjectFieldObserver observer;
 
     public MutableSignalImpl(T initialValue) {
-        this.value = Objects.requireNonNull(initialValue, "initialValue");
+        Objects.requireNonNull(initialValue, "initialValue");
+        ObjectFieldSupport.Prepared<T> prepared = ObjectFieldSupport.prepareRoot(initialValue);
+        ObjectFieldObserver preparedObserver = prepared.observer();
+        this.value = prepared.value();
+        this.observer = preparedObserver;
+        if (preparedObserver != null) {
+            preparedObserver.setCallback(() -> objectChanged(preparedObserver));
+        }
     }
 
     @Override
@@ -39,13 +52,34 @@ public final class MutableSignalImpl<T> extends BaseSignal<T> implements Mutable
     @Override
     public void set(T newValue) {
         Objects.requireNonNull(newValue, "value");
+
+        ObjectFieldSupport.Prepared<T> prepared = ObjectFieldSupport.prepareRoot(newValue);
+        ObjectFieldObserver newObserver = prepared.observer();
+        if (newObserver != null) {
+            newObserver.setCallback(() -> objectChanged(newObserver));
+        }
+
+        ObjectFieldObserver oldObserver = null;
+        boolean applied = false;
         synchronized (valueLock) {
-            if (Objects.equals(value, newValue)) {
-                return;
+            if (!Objects.equals(value, prepared.value())) {
+                oldObserver = observer;
+                if (oldObserver != null) {
+                    oldObserver.markInactive();
+                }
+                value = prepared.value();
+                observer = newObserver;
+                valueEpoch++;
+                enqueue(value);
+                applied = true;
             }
-            value = newValue;
-            valueEpoch++;
-            enqueue(newValue);
+        }
+        if (!applied) {
+            prepared.detach();
+            return;
+        }
+        if (oldObserver != null) {
+            oldObserver.detach();
         }
         dispatch();
     }
@@ -73,19 +107,54 @@ public final class MutableSignalImpl<T> extends BaseSignal<T> implements Mutable
         }
 
         T next = Objects.requireNonNull(updater.apply(current), "updater result");
+        if (next == current) {
+            synchronized (valueLock) {
+                return epoch == valueEpoch;
+            }
+        }
+        if (Objects.equals(current, next)) {
+            return true;
+        }
 
+        ObjectFieldSupport.Prepared<T> prepared = ObjectFieldSupport.prepareRoot(next);
+        ObjectFieldObserver newObserver = prepared.observer();
+        if (newObserver != null) {
+            newObserver.setCallback(() -> objectChanged(newObserver));
+        }
+
+        ObjectFieldObserver oldObserver = null;
+        boolean applied = false;
         synchronized (valueLock) {
-            if (epoch != valueEpoch) {
-                return false;
+            if (epoch == valueEpoch) {
+                oldObserver = observer;
+                if (oldObserver != null) {
+                    oldObserver.markInactive();
+                }
+                value = prepared.value();
+                observer = newObserver;
+                valueEpoch++;
+                enqueue(value);
+                applied = true;
             }
-            if (Objects.equals(current, next)) {
-                return true;
-            }
-            value = next;
-            valueEpoch++;
-            enqueue(next);
+        }
+        if (!applied) {
+            prepared.detach();
+            return false;
+        }
+        if (oldObserver != null) {
+            oldObserver.detach();
         }
         dispatch();
         return true;
+    }
+
+    private void objectChanged(ObjectFieldObserver source) {
+        synchronized (valueLock) {
+            if (observer != source || !source.isActive()) {
+                return;
+            }
+            enqueue(value);
+        }
+        dispatch();
     }
 }

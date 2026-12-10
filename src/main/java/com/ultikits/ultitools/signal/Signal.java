@@ -38,11 +38,27 @@ import com.ultikits.ultitools.signal.internal.MutableSignalImpl;
  * }
  * }</pre>
  *
- * <p><b>Equality.</b> A change means a value that is not {@link java.util.Objects#equals(Object)
- * equal} to the previous value. Setting an equal value, and updating to an equal value, notifies
- * nobody. A derived signal notifies only when the mapped value changes, so a source change that
- * maps to an equal value is not forwarded. Equality is shallow: mutating an object already held by
- * a signal does not notify. Publish a new value, or a copy, when the observable state changes.
+ * <p><b>Equality.</b> For a plain value, a change means a value that is not
+ * {@link java.util.Objects#equals(Object) equal} to the previous value. Setting an equal value, and
+ * updating to an equal value, notifies nobody. A derived signal notifies only when the mapped value
+ * changes, so a source change that maps to an equal value is not forwarded. For an object value
+ * wrapped for field observation, a change in an observed field also counts as a change even though
+ * the value reference is unchanged. Equality is shallow: mutating a plain object held by a signal
+ * does not notify. Publish a new value, or a copy, when the observable state changes.
+ *
+ * <p><b>Object values.</b> {@link #mutable(Object)} observes field changes for a mutable object
+ * value when it can generate a subclass proxy: the signal's value becomes a generated proxy whose
+ * fields are copied from the original, and mutating that proxy through an overridable method
+ * notifies subscribers. Observable nested fields are wrapped recursively up to a bounded depth.
+ * The proxy is constructed
+ * with the target's accessible no-arg constructor and its fields are copied, so {@link #get()}
+ * returns a different instance, {@code getClass()} is the generated subclass, and constructor side
+ * effects run once on each generated proxy in addition to the original construction. Final classes,
+ * records, enums, interfaces, arrays, platform/framework types, and types without instance fields or
+ * overridable methods keep ordinary value semantics. Direct field writes, collection element
+ * changes, and direct calls to final or private methods are not observed. A mutable custom class
+ * that cannot be proxied is rejected rather than silently losing notifications; see
+ * {@link #mutable(Object)}.
  *
  * <p><b>Subscription.</b> {@link #subscribe} invokes the subscriber once with the current value
  * when the subscription becomes active, then again after every change. Subscribers are called in
@@ -82,10 +98,26 @@ public interface Signal<T> {
     /**
      * Creates a mutable signal with the given initial value.
      *
+     * <p>If {@code initialValue} is an observable mutable object, the signal observes its fields:
+     * {@link #get()} returns a generated subclass proxy, and mutating that instance through an
+     * overridable method publishes the same reference to subscribers. Observable nested fields are
+     * wrapped recursively up to a bounded depth. The proxy is created with the target's accessible
+     * no-arg constructor, and fields are copied from {@code initialValue}; identity,
+     * {@code getClass()} and object equality may therefore differ from the original. Direct field
+     * writes, collection element changes, and direct calls to final or private methods are not
+     * observed. Plain values keep ordinary value semantics. This feature is intended for your own
+     * mutable state holders; avoid passing arbitrary third-party object graphs whose fields or
+     * constructors have side effects.
+     *
      * @param initialValue initial value; must not be {@code null}
      * @param <T>          value type
-     * @return a new mutable signal holding {@code initialValue}
-     * @throws NullPointerException if {@code initialValue} is {@code null}
+     * @return a new mutable signal holding {@code initialValue}, or its generated observed proxy
+     * @throws NullPointerException     if {@code initialValue} is {@code null}
+     * @throws IllegalArgumentException if {@code initialValue} is a mutable custom object that
+     *                                  cannot be proxied; the message states the required
+     *                                  no-arg constructor and class shape
+     * @throws IllegalStateException    if the generated proxy cannot be created or its fields
+     *                                  cannot be copied
      */
     static <T> MutableSignal<T> mutable(T initialValue) {
         return new MutableSignalImpl<>(initialValue);

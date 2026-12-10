@@ -8,6 +8,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.ultikits.signal.fixtures.ObjectFixtures.Counter;
+
 /**
  * Compiles and runs the examples from the {@link Signal} documentation.
  */
@@ -71,6 +73,18 @@ class DocumentedUsageTest {
         state.setHealth(10);
 
         assertThat(health.get()).isEqualTo(10);
+    }
+
+    @Test
+    void objectSignalExampleCompilesAndNotifies() {
+        var state = Signal.mutable(new Counter());
+        List<Counter> observed = new ArrayList<>();
+        state.subscribe(observed::add);
+
+        state.get().setValue(10);
+
+        assertThat(observed).hasSize(2);
+        assertThat(observed.get(1).value()).isEqualTo(10);
     }
 
     private static final class PlayerState {
