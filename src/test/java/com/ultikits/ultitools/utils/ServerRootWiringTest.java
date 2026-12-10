@@ -130,11 +130,12 @@ class ServerRootWiringTest {
 
     @Test
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // asserts through Mockito's static verify
-    void cloudFileBindingPassesTheWorkingDirectoryToTheHandler() {
+    void cloudFileBindingPassesTheFileManagersRootAfterTheOverrideChanges() {
         UltiTools plugin = mock(UltiTools.class);
-        FileOperationManager files = mock(FileOperationManager.class);
+        FileOperationManager files = new FileOperationManager();
         when(plugin.getFileOperationManager()).thenReturn(files);
-        try (var handlers = mockStatic(RemoteRequestHandlers.class)) {
+        try (var handlers = mockStatic(RemoteRequestHandlers.class);
+             var scope = ServerRoot.overrideForTestBoot(tempDir.resolve("replacement").toFile())) {
             CloudFeatures.Bindings.forPlugin(plugin).files.get();
 
             handlers.verify(() -> RemoteRequestHandlers.files(eq(files), eq(cwd), any()));
@@ -151,21 +152,32 @@ class ServerRootWiringTest {
     }
 
     @Test
-    void cloudConfigRegistrationPublishesPathsRelativeToTheWorkingDirectory() {
+    void cloudConfigRegistrationUsesTheFileManagersRootAfterTheOverrideChanges() {
         var router = mock(AgentMessageRouter.class);
         UltiToolsPlugin module = configModuleAt(cwd);
         ConfigManager configs = configRegistryFor(module);
-        var bindings = CloudFeatures.Bindings.forTesting();
+        var framework = mock(UltiTools.class);
+        when(framework.getFileOperationManager()).thenReturn(new FileOperationManager());
+        var bindings = CloudFeatures.Bindings.forPlugin(framework);
         bindings.modules = () -> List.of(module);
         bindings.mainThread = Runnable::run;
         bindings.configs = () -> configs;
         CloudFeatures features = CloudFeatures.start(bindings);
-        try {
+        try (var scope = ServerRoot.overrideForTestBoot(tempDir.resolve("replacement").toFile())) {
             features.register(router, mock(CloudChannel.class), mock(AgentProtocol.class),
                     mock(CredentialRotationHandler.CredentialPersister.class), mock(ScheduledExecutorService.class));
             assertPublishedConfigPath(router);
         } finally {
             features.shutdown();
+        }
+    }
+
+    @Test
+    void testBootOverridesARelativeProductionDataFolder() {
+        File relativeData = new File("paper/plugins/UltiTools");
+        assertThat(ServerRoot.forDataFolder(relativeData)).isEqualTo(new File("paper"));
+        try (var scope = ServerRoot.overrideForTestBoot(tempDir.toFile())) {
+            assertThat(ServerRoot.forDataFolder(relativeData)).isEqualTo(tempDir.toFile());
         }
     }
 

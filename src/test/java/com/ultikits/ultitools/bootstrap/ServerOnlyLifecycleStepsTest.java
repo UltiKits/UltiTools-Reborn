@@ -47,6 +47,24 @@ class ServerOnlyLifecycleStepsTest {
     }
 
     @Test
+    void paperBootInstallsTheConsoleMirrorDuringLoad(@TempDir Path root) throws Exception {
+        withFramework(root, false, framework -> assertThat(ConsoleMirror.isInstalled()).isTrue());
+    }
+
+    @Test
+    void staleDisableDoesNotClearTheCurrentFramework(@TempDir Path root) throws Exception {
+        var stopped = new AtomicReference<UltiTools>();
+        withFramework(Files.createDirectory(root.resolve("old")), true, stopped::set);
+        assertThat(UltiTools.getInstance()).isNull();
+        withFramework(Files.createDirectory(root.resolve("current")), true, current -> {
+            assertThat(current).isNotSameAs(stopped.get());
+            stopped.get().onDisable();
+            assertThat(UltiTools.getInstance()).isSameAs(current);
+        });
+        assertThat(UltiTools.getInstance()).isNull();
+    }
+
+    @Test
     void paperModeStartsMetricsAndStopsItsThreadOnEveryDisable(@TempDir Path root) throws Exception {
         // Two enable/disable cycles in one JVM: each cycle's bStats thread must be gone after its disable,
         // so repeated enables (tests, reloads) never accumulate scheduler threads.

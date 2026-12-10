@@ -5,10 +5,13 @@ import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.hook;
 import static com.ultikits.ultitools.bootstrap.BootstrapFixtures.jar;
 import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,12 +36,31 @@ import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
 import com.ultikits.ultitools.manager.ModuleJarAdmission;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.PluginYmlReader.PluginYmlInfo;
 
 class ModuleBootstrapsTest {
     @TempDir Path temporary;
     @RegisterExtension final FrameworkMessagesExtension frameworkMessages = new FrameworkMessagesExtension();
     private final List<LogRecord> logs = new ArrayList<>();
     private final Logger logger = capturingLogger(logs);
+
+    @Test
+    void directoryNeverEntersJarAdmission() {
+        assertThatThrownBy(() -> new ModuleJarAdmission().inspect(temporary.toFile()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(temporary.toString());
+    }
+
+    @Test
+    void unnamedClasspathModuleUsesItsMainRatherThanItsOutputDirectory() throws Exception {
+        var classes = Files.createDirectory(temporary.resolve("test-classes"));
+        var metadata = mock(PluginYmlInfo.class);
+        when(metadata.getMain()).thenReturn("fixture.ClasspathModule");
+        assertThat(ModuleBootstraps.moduleName(classes, metadata)).isEqualTo("fixture.ClasspathModule");
+        assertThat(ModuleBootstraps.moduleName(temporary.resolve("fixture.jar"), metadata)).isEqualTo("fixture.jar");
+        when(metadata.getName()).thenReturn("DeclaredName");
+        assertThat(ModuleBootstraps.moduleName(classes, metadata)).isEqualTo("DeclaredName");
+    }
 
     private static Logger capturingLogger(List<LogRecord> records) {
         Logger capture = Logger.getAnonymousLogger();

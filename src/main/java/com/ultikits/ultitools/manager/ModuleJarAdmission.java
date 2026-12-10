@@ -30,8 +30,12 @@ public final class ModuleJarAdmission {
      *
      * @param jar the module JAR, already checked by the archive guard
      * @return the cached metadata and decision
+     * @throws IllegalArgumentException if the source is a directory rather than a JAR
      */
     public Entry inspect(File jar) {
+        if (jar.isDirectory()) {
+            throw new IllegalArgumentException("Module JAR admission does not accept directories: " + jar);
+        }
         Path path = jar.toPath().toAbsolutePath().normalize();
         return entries.computeIfAbsent(path, ignored -> new Entry(PluginYmlReader.readFromJarFile(jar)));
     }

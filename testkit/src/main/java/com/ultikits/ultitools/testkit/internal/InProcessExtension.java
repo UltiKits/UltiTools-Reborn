@@ -28,6 +28,7 @@ import org.mockbukkit.mockbukkit.exception.UnimplementedOperationException;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 /** Jupiter adapter for {@link UltiToolsTest}; not a separate test-kit API. */
@@ -324,7 +325,13 @@ public final class InProcessExtension implements BeforeAllCallback, AfterAllCall
                     }
                     Object bean = null;
                     for (var module : modules) {
-                        var candidate = module.getContext().getBean(field.getType());
+                        Object candidate;
+                        try {
+                            candidate = module.getContext().getBean(field.getType());
+                        } catch (ContainerException failure) {
+                            throw InProcessDiagnostic.INJECTION.failure(
+                                    "Could not resolve " + field + " in module '" + module.getPluginName() + "'.", failure);
+                        }
                         if (candidate != null) {
                             if (bean != null && bean != candidate) {
                                 throw InProcessDiagnostic.INJECTION.failure("Multiple modules supplied a bean for " + field + ".", null);

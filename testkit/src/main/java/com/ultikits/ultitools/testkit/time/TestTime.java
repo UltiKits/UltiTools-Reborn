@@ -1,16 +1,23 @@
 package com.ultikits.ultitools.testkit.time;
 
+import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.ultikits.ultitools.annotations.Scheduled;
+import com.ultikits.ultitools.manager.TaskManager;
 import com.ultikits.ultitools.testkit.internal.InProcessDiagnostic;
 
 /** Experimental driver for the MockBukkit tick clock, not Paper's wall clock. */
@@ -87,6 +94,8 @@ public final class TestTime {
      * async fires, use a fresh signal and advance to each fire separately. An already completed
      * signal is rejected before any ticks advance. This clock primitive does not validate a schedule;
      * use {@link #advanceTicksAndAwait(long, Scheduled, CompletionStage, Duration)} for an annotated method.
+     * On timeout, any asynchronous {@code @Scheduled} failures logged by the framework during this
+     * call are attached as diagnostic context, not attributed to the particular completion signal.
      *
      * @param ticks non-negative number of ticks
      * @param completion signal for the work under test, not the scheduler's global queue
@@ -102,18 +111,61 @@ public final class TestTime {
         if (future.isDone()) {
             throw new IllegalArgumentException("completion is already complete; pass a fresh signal for this interval");
         }
-        advanceTicks(ticks);
-        // MockBukkit's global wait advances extra ticks and cancels repeating tasks.
-        try {
-            future.get(timeoutNanos, TimeUnit.NANOSECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError("Interrupted while awaiting async work after advancing " + ticks + " ticks", e);
-        } catch (TimeoutException e) {
-            throw new AssertionError("Async work did not signal completion within " + timeout
-                    + " after advancing " + ticks + " ticks", e);
-        } catch (ExecutionException e) {
-            throw new AssertionError("Async work failed after advancing " + ticks + " ticks", e.getCause());
+        try (var failures = new ScheduledFailures(server)) {
+            advanceTicks(ticks);
+            // MockBukkit's global wait advances extra ticks and cancels repeating tasks.
+            try {
+                future.get(timeoutNanos, TimeUnit.NANOSECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted while awaiting async work after advancing " + ticks + " ticks", interrupted);
+            } catch (TimeoutException timedOut) {
+                String message = "Async work did not signal completion within " + timeout + " after advancing " + ticks + " ticks";
+                throw failures.timeout(message, timedOut);
+            } catch (ExecutionException failed) {
+                throw new AssertionError("Async work failed after advancing " + ticks + " ticks", failed.getCause());
+            }
+        }
+    }
+
+    private static final class ScheduledFailures extends Handler implements AutoCloseable {
+        private final ServerMock server;
+        private final Logger logger;
+        private final ConcurrentLinkedQueue<Throwable> observed = new ConcurrentLinkedQueue<>();
+
+        private ScheduledFailures(ServerMock server) {
+            this.server = server;
+            logger = server.getLogger();
+            logger.addHandler(this);
+        }
+
+        @Override
+        public void publish(LogRecord record) {
+            if (TaskManager.class.getName().equals(record.getSourceClassName())
+                    && record.getThrown() instanceof InvocationTargetException invocation
+                    && invocation.getCause() != null && !server.isPrimaryThread()) {
+                observed.add(invocation.getCause());
+            }
+        }
+
+        private AssertionError timeout(String message, TimeoutException timeout) {
+            var failures = List.copyOf(observed);
+            if (failures.isEmpty()) {
+                return new AssertionError(message, timeout);
+            }
+            Throwable first = failures.getFirst();
+            var error = new AssertionError(message + "; async @Scheduled failure observed: " + first, first);
+            error.addSuppressed(timeout);
+            failures.stream().skip(1).forEach(error::addSuppressed);
+            return error;
+        }
+
+        @Override
+        public void flush() { }
+
+        @Override
+        public void close() {
+            logger.removeHandler(this);
         }
     }
 

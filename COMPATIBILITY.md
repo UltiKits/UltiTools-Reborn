@@ -933,6 +933,15 @@ publish a catalogue cannot replace an external catalogue either.
 - `assertCommandRegistered` accepts one leading slash and still matches case exactly. Descriptor
   preflight accepts duplicate keys with the last value winning, as Paper 26.3 does.
 
+### In-process test kit diagnostics
+
+- For module authors and external plugin developers, a `TestTime.advanceTicksAndAwait` timeout
+  includes asynchronous `@Scheduled` failures logged by the framework during that call.
+  A fresh completion signal is still required.
+- Failed test-field bean resolution in a listed module reports `ULTI-TEST-INPROC-006` with the
+  original container exception as its cause. This does not extend field injection to external
+  plugins' containers.
+
 ## 7.6
 
 ### Public bean registry

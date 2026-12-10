@@ -3,7 +3,9 @@ package com.ultikits.ultitools.bootstrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 
+import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -16,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.utils.ModuleContentLedger;
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.utils.ModuleContentLedgers;
 import com.ultikits.ultitools.utils.ModuleFileTransactions;
 
@@ -56,6 +59,7 @@ class TestBootPreparationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"enchantment", "tag", "datapack"})
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void anyContentChannelRequiresRealPaper(String channel) throws Exception {
         Path data = Files.createDirectories(server.resolve("plugins/UltiTools"));
         Path modules = ModuleFileTransactions.modulesFolder(data.toFile()).toPath();
@@ -82,7 +86,11 @@ class TestBootPreparationTest {
             assertThat(result.bootstrapsRun()).isEqualTo(1);
             assertThat(result.modulesRequiringRealServer()).containsExactly("ContentModule");
             assertThat(loader.findResource("datapacks/probe/pack.mcmeta")).as("aborted loader is closed").isNull();
-            assertThatThrownBy(result::transactions).isInstanceOf(IllegalStateException.class)
+            var handoff = UltiTools.class.getDeclaredMethod("consumeBootstrap", BootstrapResult.class);
+            handoff.setAccessible(true);
+            var framework = mock(UltiTools.class, CALLS_REAL_METHODS);
+            assertThatThrownBy(() -> handoff.invoke(framework, result)).isInstanceOf(InvocationTargetException.class)
+                    .cause().isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("real Paper server").hasMessageContaining("ContentModule");
             assertThat(data.resolve("bootstrap")).doesNotExist();
             assertThat(ModuleContentLedgers.current()).isSameAs(sentinel);

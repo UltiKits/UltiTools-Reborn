@@ -45,6 +45,7 @@ import com.ultikits.ultitools.contract.RecordingChannel;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.utils.AgentMessageRouter;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.ServerRoot;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -140,6 +141,23 @@ class FileOperationTargetConsistencyTest {
     @AfterEach
     void tearDown() {
         MockBukkitHelper.safeUnmock();
+    }
+
+    @Test
+    void testBootOverrideStillConfinesResolvedTargets() throws IOException {
+        Path testRoot = Files.createDirectory(tmp.resolve("in-process-server"));
+        Path plugins = Files.createDirectory(testRoot.resolve("plugins"));
+        Path allowed = Files.writeString(plugins.resolve("allowed.yml"), "fixture");
+        Files.writeString(testRoot.resolve("outside.yml"), "outside the editable root");
+        try (var scope = ServerRoot.overrideForTestBoot(testRoot.toFile())) {
+            var manager = new FileOperationManager();
+            var inside = manager.resolveTarget("plugins/allowed.yml", FileOperationManager.ResolveMode.FOLLOW);
+            assertThat(inside.getDecision().isAllowed()).isTrue();
+            assertThat(inside.getOperand()).isEqualTo(allowed.toRealPath().toFile());
+            var outside = manager.resolveTarget("plugins/../outside.yml", FileOperationManager.ResolveMode.FOLLOW);
+            assertThat(outside.getDecision().isAllowed()).isFalse();
+            assertThat(outside.getOperand()).isNull();
+        }
     }
 
     // ------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@ import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
@@ -530,9 +531,10 @@ public final class CloudFeatures {
             return;
         }
         ConfigManager configs = bindings.configs.get();
-        if (configs != null) {
+        File root = bindings.fileRoot.get();
+        if (configs != null && root != null) {
             new RemoteConfigHandler(bindings.modules, configs, bindings.mainThread,
-                    ServerRoot.workingDirectory(), this::recordAction).register(router);
+                    root, this::recordAction).register(router);
         }
     }
 
@@ -710,6 +712,7 @@ public final class CloudFeatures {
         int fileQueueCapacity = SerialRequestWorker.DEFAULT_CAPACITY;
         /** The handler of {@code files.*}. */
         Supplier<CloudRequestHandler> files;
+        Supplier<File> fileRoot;
         /** The handler of {@code properties.*}. */
         Supplier<CloudRequestHandler> properties;
         /** The pending-change handler, sharing the connection's shutdown permit. */
@@ -742,7 +745,10 @@ public final class CloudFeatures {
 
         /** @return bindings with no server behind them: only the switches, the credential rotation and links */
         static Bindings forTesting() {
-            return new Bindings();
+            Bindings bindings = new Bindings();
+            File root = ServerRoot.workingDirectory();
+            bindings.fileRoot = () -> root;
+            return bindings;
         }
 
         /**
@@ -781,9 +787,14 @@ public final class CloudFeatures {
                             + "the action log (" + failure.getClass().getSimpleName() + ").");
                 }
             };
-            bindings.files = () -> plugin.getFileOperationManager() == null ? null
-                    : RemoteRequestHandlers.files(plugin.getFileOperationManager(),
-                    ServerRoot.workingDirectory(), bindings.actionLog);
+            bindings.files = () -> {
+                var files = plugin.getFileOperationManager();
+                return files == null ? null : RemoteRequestHandlers.files(files, files.serverRoot(), bindings.actionLog);
+            };
+            bindings.fileRoot = () -> {
+                var files = plugin.getFileOperationManager();
+                return files == null ? null : files.serverRoot();
+            };
             bindings.properties = () -> plugin.getServerPropertiesManager() == null ? null
                     : RemoteRequestHandlers.properties(plugin.getServerPropertiesManager(), bindings.actionLog);
             bindings.pendingChanges = shutdown -> new PendingChangesHandler(PluginInstallUtils::pendingChanges,

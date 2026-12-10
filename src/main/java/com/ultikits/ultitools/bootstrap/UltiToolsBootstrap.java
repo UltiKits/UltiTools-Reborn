@@ -65,6 +65,10 @@ public final class UltiToolsBootstrap implements PluginBootstrap {
      * Only pass a successful handover to {@link UltiTools#UltiTools(BootstrapResult)}: treat a
      * non-null {@link BootstrapResult#classPathFailure()} as a preparation failure, and report a
      * non-empty {@link BootstrapResult#modulesRequiringRealServer()} as needing a real Paper server.
+     * Unlike the Paper entry point, this method lets exceptions escaping preparation propagate
+     * directly rather than deferring them to enable. Test boot does not install bootstrap content
+     * or replace the installed content ledger, even when only JARs are present. The framework
+     * lifecycle for this handover also skips bStats and console mirroring.
      *
      * <p>Test server root integration belongs at this entry: acquire a scope with
      * {@code ServerRoot.overrideForTestBoot(File)} before preparation opens module file transactions.

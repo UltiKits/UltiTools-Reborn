@@ -163,6 +163,15 @@ public class FileOperationManager {
     }
 
     /**
+     * @return the captured server root used to resolve and authorize file paths
+     * @since 7.7.0
+     */
+    @ApiStatus.Internal
+    public File serverRoot() {
+        return serverRoot;
+    }
+
+    /**
      * The operator-configured editable-root set this manager currently enforces.
      *
      * @return an unmodifiable view of the resolved root directories
