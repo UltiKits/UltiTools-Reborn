@@ -941,12 +941,6 @@ class TracerHandoffTests(HandoffTestCase):
         self.assertIn("fixture alignment refused", result.stdout.decode())
         self.assertFalse(any("verify" in argv for argv in self.fx.calls("mvn")))
 
-    def test_prepare_retains_the_exact_flattened_testkit_pom(self):
-        self.prepared()
-        retained = (self.retain / KIT_POM).read_bytes()
-        self.assertNotIn(b"\n    <repositories>", retained)
-        self.assertEqual(retained, (self.fx.work / "testkit/.flattened-pom.xml").read_bytes())
-
     def test_prepare_refuses_missing_or_non_equivalent_testkit_flatten_output(self):
         for variant, diagnostic in (("kit-pom-missing", "file_missing"),
                                     ("kit-pom-changed-dependency", "testkit_pom_changed_model")):
@@ -998,8 +992,10 @@ class TracerHandoffTests(HandoffTestCase):
         kit = self.fx.work / "testkit"
         for name in (KIT_PRIMARY, KIT_SOURCES, KIT_JAVADOC):
             self.assertEqual((self.retain / name).read_bytes(), (kit / "target" / name).read_bytes())
-        self.assertEqual((self.retain / KIT_POM).read_bytes(), (kit / "pom.xml").read_bytes())
-        self.assertIn(b"<dependencies>", (self.retain / KIT_POM).read_bytes())
+        retained_kit_pom = (self.retain / KIT_POM).read_bytes()
+        self.assertEqual(retained_kit_pom, (kit / ".flattened-pom.xml").read_bytes())
+        self.assertIn(b"<dependencies>", retained_kit_pom)
+        self.assertNotIn(b"\n    <repositories>", retained_kit_pom)
         self.assertEqual(self.fx.gh_writes(), [])
         self.assertIsNone(self.fx.release_assets())
         self.assertEqual(self.fx.git_raw("tag", "-l", TAG), "")
