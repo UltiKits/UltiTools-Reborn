@@ -30,6 +30,7 @@ import org.mockbukkit.mockbukkit.exception.UnimplementedOperationException;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 
@@ -53,6 +54,17 @@ class InProcessExtensionTest {
         assertThat(second.succeeded()).as(second.toString()).isEqualTo(1);
         assertThat(FixtureBootstrap.starts).isEqualTo(2);
         assertThat(FixtureBootstrap.stops).isEqualTo(2);
+    }
+
+    @Test
+    void reportsModuleBeanResolutionFailureAsInjectionDiagnostic() {
+        var outcome = run(AmbiguousBeanScenario.class, false);
+        assertThat(outcome.failed()).isEqualTo(1);
+        assertThat(outcome.failures()).singleElement().satisfies(failure -> assertThat(failure)
+                .hasMessageContaining("ULTI-TEST-INPROC-006")
+                .hasMessageContaining("AmbiguousBeanScenario.ambiguous")
+                .hasMessageContaining("InProcessFixture")
+                .hasCauseInstanceOf(ContainerException.class));
     }
 
     @Test
@@ -166,14 +178,32 @@ class InProcessExtensionTest {
         }
         assertThat(MockBukkit.isMocked()).isFalse();
         assertThat(Bukkit.getServer()).isNull();
-        var framework = UltiTools.getInstance();
-        if (framework != null) {
-            assertThat(framework.isEnabled()).isFalse();
-        }
+        assertThat(UltiTools.getInstance()).isNull();
         var observed = summary.getSummary();
         return new Outcome(observed.getTestsSucceededCount(), observed.getTestsAbortedCount(), observed.getTestsFailedCount(),
                 stderr.toString(StandardCharsets.UTF_8), classResult.get(),
                 observed.getFailures().stream().map(org.junit.platform.launcher.listeners.TestExecutionSummary.Failure::getException).toList());
+    }
+
+    @UltiToolsTest(FixtureModule.class)
+    static class AmbiguousBeanScenario {
+        @Autowired(required = false) private AmbiguousBean ambiguous;
+
+        @BeforeAll
+        static void registerCandidates() {
+            var container = UltiTools.getInstance().getPluginManager().getPluginList().getFirst().getContext();
+            container.registerSingleton("firstCandidate", new FirstCandidate());
+            container.registerSingleton("secondCandidate", new SecondCandidate());
+        }
+
+        @Test
+        void injectionMustFailBeforeTheTest() {
+            assertThat(ambiguous).as("an ambiguous, optional field must not be silently skipped").isNotNull();
+        }
+
+        interface AmbiguousBean { }
+        static final class FirstCandidate implements AmbiguousBean { }
+        static final class SecondCandidate implements AmbiguousBean { }
     }
 
     @UltiToolsTest(FixtureModule.class)

@@ -30,9 +30,12 @@ class MyModuleTest {
   `target/classes`) or, as of v7.5.0, put one `plugin.yml` with the matching `main:`
   in a separate resource directory on the test classpath. Config overrides read
   from the selected descriptor's directory.
-  List class-directory modules in dependency order. If a required module is
-  available only as a dependency JAR, use `@UltiToolsServerTest` instead and list
-  that JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId` or a JAR path). Do not
+  List class-directory modules in dependency order. The in-process layer permanently
+  excludes dependencies on published UltiTools module JARs: it has one class loader
+  and does not exercise production JAR admission, isolated module class loaders,
+  dependency ordering, or shutdown ordering. Results for a dependency JAR could
+  therefore differ from production. Use `@UltiToolsServerTest` instead and list the
+  dependency JAR in `alsoInstall` (a Maven coordinate `groupId:artifactId` or a JAR path). Do not
   register modules from a test or dispatch commands from module startup: MockBukkit
   triggers the Paper command-registration event once, on the first dispatch.
 - A test field can receive a bean resolved by the listed modules' containers.
@@ -40,7 +43,10 @@ class MyModuleTest {
   request a more specific type. `ServerMock` is available in test and lifecycle
   methods, not constructors.
 - Bootstrap hooks run. A module that actually declares bootstrap content must
-  be checked on real Paper (`@UltiToolsServerTest`); the in-process class aborts.
+  be checked on real Paper (`@UltiToolsServerTest`); the entire in-process class
+  aborts with [error 004](../errors/ULTI-TEST-INPROC-004.md). None of its test methods
+  run; runners may display them as skipped under that abort. `ultitools.test.failOnSkip`
+  does not turn this class abort into a failure.
 - Unsupported operations that propagate to JUnit abort the test. If every test
   aborts for this reason, the kit prints a class notice. Unsupported operations
   logged by framework command bodies are counted in a notice, not treated as
@@ -148,6 +154,10 @@ for MockBukkit to dispatch the body. The helper rejects an already completed
 signal before advancing and waits only for the new signal, without advancing
 more ticks or cancelling other tasks. For repeated work, advance to each fire
 and use a new signal each time.
+
+As of v7.7.0, a timeout includes any asynchronous `@Scheduled` exceptions the
+framework logged during the call. They explain failures observed in that
+interval, not which task was responsible for the completion signal.
 
 One MockBukkit server serves the entire test class. The tick clock and the phase
 of already-registered schedules carry over between test methods. For exact-tick

@@ -7,7 +7,8 @@
     "Selection and UI lifecycle",
     "Panel runtime",
     "Player-link completion delivery",
-    "Real-server test kit (experimental)"
+    "Real-server test kit (experimental)",
+    "In-process test kit diagnostics"
   ],
   "7.6": [
     "Public bean registry",

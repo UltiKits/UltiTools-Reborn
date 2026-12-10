@@ -5,6 +5,12 @@
 An empty module and external plugin list, a duplicate class, an already active Bukkit server, a shadowed registry mapping,
 or a module loaded from a JAR prevents an isolated start.
 
+Depending on a published UltiTools module JAR is a permanent limitation of
+`@UltiToolsTest`. The in-process layer uses one class loader. It does not exercise
+production JAR admission, isolated module class loaders, dependency ordering, or
+shutdown ordering. Accepting a module from a dependency JAR here could make a
+test pass even though Paper behaves differently.
+
 ## How to fix
 
 In `@UltiToolsTest`, list at least one compiled module or external plugin class,

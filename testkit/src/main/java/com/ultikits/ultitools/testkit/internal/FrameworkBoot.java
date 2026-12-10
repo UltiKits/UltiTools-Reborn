@@ -101,8 +101,10 @@ final class FrameworkBoot implements AutoCloseable {
                 throw InProcessDiagnostic.BOOT.failure("UltiTools did not finish enabling on MockBukkit.", null);
             }
             Path actualDataFolder = boot.framework.getDataFolder().toPath().toRealPath();
-            if (!actualDataFolder.startsWith(serverRoot.toPath().toRealPath())) {
-                throw InProcessDiagnostic.BOOT.failure("The MockBukkit plugin data folder is outside the temporary server root.", null);
+            Path expectedDataFolder = serverRoot.toPath().toRealPath().resolve(dataFolder.getName());
+            if (!actualDataFolder.equals(expectedDataFolder)) {
+                throw InProcessDiagnostic.BOOT.failure("MockBukkit used the plugin data folder " + actualDataFolder
+                        + " instead of the prepared directory " + expectedDataFolder + ".", null);
             }
             ConfigOverrides.stage(actualDataFolder, defaults, overrides);
             return boot;

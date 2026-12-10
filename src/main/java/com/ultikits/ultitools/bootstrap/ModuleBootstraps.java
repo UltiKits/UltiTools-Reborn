@@ -2,6 +2,7 @@ package com.ultikits.ultitools.bootstrap;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.ArrayList;
@@ -169,7 +170,11 @@ final class ModuleBootstraps {
 
     static String moduleName(Path codeRoot, PluginYmlReader.PluginYmlInfo metadata) {
         String declared = metadata.getName();
-        return declared == null ? codeRoot.getFileName().toString() : declared;
+        if (declared != null) {
+            return declared;
+        }
+        String main = metadata.getMain();
+        return main != null && Files.isDirectory(codeRoot) ? main : codeRoot.getFileName().toString();
     }
 
     private static ModuleBootstrap construct(Class<?> type) throws Throwable {

@@ -27,6 +27,8 @@ public final class ServerRoot {
     /**
      * Uses the same lexical parent lookup as the credential store. Callers which used to make the
      * data folder absolute first (module file transactions) must continue to do so themselves.
+     * While the test override is active, this method ignores {@code dataFolder} and returns the
+     * test root instead.
      *
      * @param dataFolder the plugin's data folder
      * @return the test root or the given folder's grandparent, without normalizing the path

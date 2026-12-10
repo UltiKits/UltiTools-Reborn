@@ -2,6 +2,9 @@ package com.ultikits.ultitools.testkit.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -14,13 +17,41 @@ import java.util.jar.JarOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.bukkit.plugin.PluginDescriptionFile;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 
 import fixture.inprocess.FixtureModule;
 
 class FrameworkBootTest {
+    @Test
+    void rejectsAnUnexpectedDataFolderEvenInsideTheTemporaryRoot() {
+        var framework = mock(UltiTools.class);
+        when(framework.isEnabled()).thenReturn(true);
+        when(framework.getPluginManager()).thenReturn(mock(com.ultikits.ultitools.manager.PluginManager.class));
+
+        try (var mockBukkit = mockStatic(MockBukkit.class, invocation -> {
+            if (invocation.getMethod().getName().equals("loadWith")
+                    && invocation.getArgument(0) == UltiTools.class
+                    && invocation.getArgument(1) instanceof PluginDescriptionFile) {
+                var root = MockBukkit.getMock().getPluginManager().getParentTemporaryDirectory();
+                var unexpected = Files.createDirectory(root.toPath().resolve("unexpected-data")).toFile();
+                when(framework.getDataFolder()).thenReturn(unexpected);
+                return framework;
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThatThrownBy(() -> {
+                try (var boot = FrameworkBoot.start(List.of(FixtureModule.class), List.of(), Map.of())) {
+                    assertThat(boot).isNotNull();
+                }
+            }).hasMessageContaining("ULTI-TEST-INPROC-003").hasMessageContaining("unexpected-data");
+            assertThat(MockBukkit.isMocked()).isFalse();
+        }
+    }
+
     @Test
     void mockBukkitFirstProducesAnActionableConfigurationError() throws Exception {
         var mockBukkit = MockBukkit.class.getProtectionDomain().getCodeSource().getLocation();

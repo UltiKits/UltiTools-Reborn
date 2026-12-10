@@ -23,7 +23,8 @@ public enum InProcessDiagnostic {
     CONFIG_VALUE("016", "Supply one YAML value of the setting's expected type; quote strings that look like numbers or booleans "
             + "or contain , [ ] { } # or a colon followed by a space, e.g. value = \"'Welcome {player}'\"."),
     CONFIG_FILES("017", "Check that the module's bundled YAML is readable and the test's temporary directory is writable."),
-    PAPER_API_MISSING("018", "Declare io.papermc.paper:paper-api with provided scope and the PaperMC repository as shown in the UltiTools-API README."),
+    PAPER_API_MISSING("018", "Declare io.papermc.paper:paper-api with provided scope and the PaperMC repository as shown in the UltiTools-API README."
+            + " In Gradle, also add it to testImplementation."),
     BEAN_TARGET("019", "Select one matching component or @Bean declaration in the target module; narrow the type if multiple candidates match."),
     BEAN_DUPLICATE("020", "Keep only one replacement for each module class and dependency type."),
     BEAN_INSTANCE("021", "Supply a non-null stand-in that is an instance of the requested dependency type."),
