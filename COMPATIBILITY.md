@@ -854,9 +854,26 @@ publish a catalogue cannot replace an external catalogue either.
   dependency but does not need `UltiToolsAPI.connect(this)` for signals.
 - `Signal.mutable(value)` creates a `MutableSignal` holding a non-null value. `Signal` is the
   read-only type: return it from an accessor to expose the value without `set` or `update`.
-- `set` and `update` notify only when the new value is not `Objects.equals` to the current value.
-  `update` is atomic, but its function may run more than once for the same observed value under
-  concurrent updates, so it must be side-effect free.
+- `set` and `update` notify only when the new value is not `Objects.equals` to the current value,
+  except that an observed object field change is also a change. `update` is atomic, but its
+  function may run more than once for the same observed value under concurrent updates. Keep a
+  plain-value updater side-effect free; an object-value updater that mutates and returns the
+  current proxy must make that mutation repeat-safe or synchronize it.
+- Object values: when `Signal.mutable(value)` receives an observable mutable object, the signal
+  holds a ByteBuddy-generated subclass proxy with fields copied from the original. Mutating that
+  proxy through an overridable method notifies subscribers with the same reference. Observable
+  nested fields are wrapped recursively up to a bounded depth. The target needs a non-final,
+  non-sealed concrete class,
+  an accessible no-arg constructor, at least one instance field and one overridable method; the
+  no-arg constructor runs on each generated proxy and its side effects are repeated. `get()`
+  therefore returns a different instance whose `getClass()` and identity differ from the original.
+- Final classes, records, enums, interfaces, arrays, platform/framework types, and types without
+  instance fields or overridable methods keep ordinary value semantics. A mutable custom object
+  that cannot be proxied is rejected with `IllegalArgumentException` instead of silently losing
+  notifications. Direct field writes, collection element changes, arrays, and direct calls to
+  final or private methods are not observed; no Java agent is installed. Use this for your own
+  state holders, not arbitrary third-party object graphs whose constructors or fields have side
+  effects.
 - `subscribe` delivers the current value when the subscription becomes active, then each distinct
   change in subscription order. The returned `SignalSubscription` stops future deliveries and is
   idempotent and `AutoCloseable`.
