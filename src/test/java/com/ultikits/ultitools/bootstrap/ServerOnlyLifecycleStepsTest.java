@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
@@ -48,7 +49,9 @@ class ServerOnlyLifecycleStepsTest {
 
     @Test
     void paperBootInstallsTheConsoleMirrorDuringLoad(@TempDir Path root) throws Exception {
-        withFramework(root, false, framework -> assertThat(ConsoleMirror.isInstalled()).isTrue());
+        var mirrorInstalled = new AtomicBoolean();
+        withFramework(root, false, framework -> mirrorInstalled.set(ConsoleMirror.isInstalled()));
+        assertThat(mirrorInstalled).isTrue();
     }
 
     @Test

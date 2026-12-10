@@ -161,7 +161,9 @@ public final class TestTime {
         }
 
         @Override
-        public void flush() { }
+        public void flush() {
+            // Records are captured synchronously in memory; there is no output to flush.
+        }
 
         @Override
         public void close() {

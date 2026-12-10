@@ -18,7 +18,7 @@ class TestTimeScheduleContractTest {
         var server = mock(ServerMock.class);
         when(server.getScheduler()).thenReturn(mock(BukkitSchedulerMock.class));
         for (String method : new String[] {"syncLiteral", "asyncLiteral", "delayBound", "periodBound", "bothBound"}) {
-            var schedule = getClass().getDeclaredMethod(method).getAnnotation(Scheduled.class);
+            var schedule = Schedules.class.getDeclaredMethod(method).getAnnotation(Scheduled.class);
             var failure = catchThrowable(() -> new TestTime(server).advanceTicksFor(0, schedule));
             if (schedule.async() && !ConfigBindings.isBound(schedule)) {
                 assertThat(failure).as(method).isInstanceOf(IllegalArgumentException.class)
@@ -29,18 +29,20 @@ class TestTimeScheduleContractTest {
         }
     }
 
-    @Scheduled(delay = 1)
-    void syncLiteral() { }
+    private interface Schedules {
+        @Scheduled(delay = 1)
+        void syncLiteral();
 
-    @Scheduled(async = true, delay = 1)
-    void asyncLiteral() { }
+        @Scheduled(async = true, delay = 1)
+        void asyncLiteral();
 
-    @Scheduled(async = true, config = FixtureSettings.class, delayKey = "features.attempts")
-    void delayBound() { }
+        @Scheduled(async = true, config = FixtureSettings.class, delayKey = "features.attempts")
+        void delayBound();
 
-    @Scheduled(async = true, config = FixtureSettings.class, periodKey = "features.attempts")
-    void periodBound() { }
+        @Scheduled(async = true, config = FixtureSettings.class, periodKey = "features.attempts")
+        void periodBound();
 
-    @Scheduled(async = true, config = FixtureSettings.class, delayKey = "features.attempts", periodKey = "features.attempts")
-    void bothBound() { }
+        @Scheduled(async = true, config = FixtureSettings.class, delayKey = "features.attempts", periodKey = "features.attempts")
+        void bothBound();
+    }
 }
