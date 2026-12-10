@@ -99,6 +99,8 @@ import lombok.Setter;
 /**
  * UltiTools plugin main class.
  * Do not subclass this entry point in a module or external plugin. It is non-final only for test tooling.
+ * Public API types use {@link ApiStatus.NonExtendable} to document this contract. The framework's
+ * {@code @Final} is enforced only for scanned module classes; this entry point is not scanned.
  *
  * @author wisdommen, qianmo
  * @version 6.0.7

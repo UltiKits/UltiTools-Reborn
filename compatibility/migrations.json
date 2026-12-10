@@ -542,6 +542,15 @@
       "severity": "removed"
     },
     {
+      "oldQualifiedName": "com.ultikits.ultitools.context.ContextHolder",
+      "oldSimpleName": "ContextHolder",
+      "kind": "class",
+      "replacement": "There is no replacement for the ambient context. Use injection or obtain the bean registry for the owning module or connected external plugin.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#context-holder",
+      "severity": "removed"
+    },
+    {
       "oldQualifiedName": "com.ultikits.ultitools.websocket.ExponentialBackoffStrategy",
       "oldSimpleName": "ExponentialBackoffStrategy",
       "kind": "class",
@@ -557,6 +566,15 @@
       "replacement": "Leave panel reconnects to the built-in framework session; there is no module-facing strategy builder.",
       "since": "6.4.0",
       "migrationAnchor": "migration/7.0.md#exponential-backoff-strategy-builder",
+      "severity": "removed"
+    },
+    {
+      "oldQualifiedName": "com.ultikits.ultitools.websocket.MessageHandlerRegistry",
+      "oldSimpleName": "MessageHandlerRegistry",
+      "kind": "class",
+      "replacement": "Use PanelResponderRegistry to register a responder for module-owned panel messages; core dispatch is framework-owned.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#message-handler-registry",
       "severity": "removed"
     },
     {
@@ -587,10 +605,19 @@
       "severity": "removed"
     },
     {
+      "oldQualifiedName": "com.ultikits.ultitools.websocket.WebSocketMessageHandler",
+      "oldSimpleName": "WebSocketMessageHandler",
+      "kind": "class",
+      "replacement": "Use PanelResponderRegistry for module-owned panel request and response handlers. Framework-owned messages have no replacement handler API.",
+      "since": "6.3.0",
+      "migrationAnchor": "migration/7.0.md#web-socket-message-handler",
+      "severity": "removed"
+    },
+    {
       "oldQualifiedName": "com.ultikits.ultitools.widgets.Confirm",
       "oldSimpleName": "Confirm",
       "kind": "class",
-      "replacement": "Use ui.Confirm with UiService for an inventory confirmation screen, or implement a module-owned clickable chat prompt.",
+      "replacement": "Use ui.Confirm with UiService for an inventory confirmation screen, or attach an Adventure ClickEvent.callback to a module-owned chat component.",
       "since": "7.0.0",
       "migrationAnchor": "migration/7.0.md#widgets-confirm",
       "severity": "removed"
@@ -626,7 +653,7 @@
       "oldQualifiedName": "com.ultikits.ultitools.widgets.impl.ChatConfirm",
       "oldSimpleName": "ChatConfirm",
       "kind": "class",
-      "replacement": "Implement a module-owned clickable chat prompt.",
+      "replacement": "Implement a module-owned chat prompt with Adventure ClickEvent.callback on the confirmation component.",
       "since": "7.0.0",
       "migrationAnchor": "migration/7.0.md#chat-confirm",
       "severity": "removed"

@@ -9,7 +9,7 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 
 @Service
-public final class GreetingService implements GreetingActions {
+public class GreetingService implements GreetingActions {
     @Autowired
     private DemoModule module;
     @Autowired

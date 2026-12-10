@@ -67,10 +67,10 @@ class BootChecklistIT {
     @Test
     @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The check helper asserts the server observations.
     void ambiguousDescriptorNameWarnsButBothModulesLoad(RealServer server) throws Exception {
-        checkAlias(Files.readAllLines(server.consoleLog()));
+        checkAlias(Files.readAllLines(server.consoleLog()), server.console("ul list"));
     }
 
-    static void checkAlias(List<String> lines) {
+    static void checkAlias(List<String> lines, String roster) {
         // Discovery order is not a contract, but the winner must be the first name in the record.
         boolean secondFirst = lines.stream().anyMatch(line -> line.contains("'SharedName': [AliasSecond, AliasFirst]"));
         String order = secondFirst ? "AliasSecond, AliasFirst" : "AliasFirst, AliasSecond";
@@ -81,6 +81,7 @@ class BootChecklistIT {
         for (String version : List.of("1.0.0", "2.0.0")) {
             String loaded = "[UltiTools-API] SharedName loaded! Version: " + version + ".";
             assertTrue(lines.stream().anyMatch(line -> line.endsWith(loaded)), loaded);
+            assertTrue(roster.lines().anyMatch(("SharedName " + version)::equals), roster);
         }
     }
 

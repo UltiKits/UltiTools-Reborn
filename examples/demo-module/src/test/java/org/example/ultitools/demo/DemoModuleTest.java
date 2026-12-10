@@ -2,6 +2,7 @@ package org.example.ultitools.demo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Locale;
 
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
 
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.text.Messages;
 
@@ -36,8 +38,17 @@ class DemoModuleTest {
     }
 
     @Test
-    void dispatchesCommandAndRendersMessageWithTheTypedArgument(ServerMock server) {
+    void commandAndServiceClassesAllowSubclassBasedAdvice() {
+        assertThat(List.of(GreetCommand.class, GreetingService.class))
+                .allSatisfy(type -> assertThat(Modifier.isFinal(type.getModifiers())).as(type.getSimpleName()).isFalse());
+    }
+
+    @Test
+    void dispatchesCommandPersistsGreetingAndRendersTheTypedArgument(ServerMock server) {
         var player = server.addPlayer("Morgan");
+        var records = module.getDataOperator(GreetingRecord.class);
+        var recipient = WhereCondition.eq("recipient", "Casey");
+        assertThat(records.getAll(recipient)).isEmpty();
         // Discard join messages to check only the reply to this command.
         while (player.nextComponentMessage() != null) {
             // Drain the queue.
@@ -45,6 +56,7 @@ class DemoModuleTest {
         assertThat(server.dispatchCommand(player, "ultidemo greet Casey")).isTrue();
         assertThat(player.nextComponentMessage()).isNotNull().satisfies(reply ->
                 assertThat(PlainTextComponentSerializer.plainText().serialize(reply)).isEqualTo("Welcome, Casey!"));
+        assertThat(records.getAll(recipient)).extracting(GreetingRecord::getRecipient).containsExactly("Casey");
     }
 
     @Test
