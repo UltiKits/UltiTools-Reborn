@@ -1,0 +1,112 @@
+# Review guide
+
+This file tells reviewers of UltiTools-API pull requests what to report, what not to report,
+and which questions are already settled. It applies to human and automated reviewers alike.
+Project rules for contributors are in [CONTRIBUTING.md](CONTRIBUTING.md); the compatibility
+contract is in [COMPATIBILITY.md](COMPATIBILITY.md).
+
+## What P1 / P2 / P3 mean here
+
+- **P1** — correctness or security is broken: wrong results, data or item loss, a crash, a
+  permission or credential boundary that no longer holds.
+- **P2** — a real defect with a concrete trigger, where the trigger falls inside the threat model
+  stated in the PR body (the **Threat model** section of the PR template). A defect whose trigger
+  lies outside that model is P3 unless it is P1.
+- **P3** — minor: wording, naming, a missing test for an already-correct path, a defect outside
+  the threat model. Report **at most 5** P3 findings per review; keep the most useful ones.
+
+Evidence rules:
+
+- Every P1 and P2 needs evidence: a trigger path down to `file:line`, or a concrete input that
+  could be written as a failing test. Do not infer behaviour from names; read the code.
+- A finding you can only phrase as "might" or "theoretically" is P3.
+- Exception: for changes touching money, authentication or credentials, or concurrency, you may
+  report an unproven P2. Mark it `unverified` and say what would confirm it.
+- Mark defects that existed before this PR as **pre-existing**, separately from the PR's own
+  findings. They do not block the PR.
+
+## Do not report
+
+- Anything CI already checks. See [`.github/workflows`](.github/workflows): the `mvn -B clean verify`
+  build and tests (including JaCoCo coverage and the japicmp binary-compatibility gate), random-order
+  unit tests, the real MySQL comparison contracts, the English-only comment/Javadoc scope gate under
+  `src/main` (`check-cjk-scope.sh`), the UAT checklist table check, the test kit version check, and
+  the PR spec check of the PR body.
+- Generated files, such as `compatibility/DEPRECATIONS.md` (regenerated on every `mvn verify`) and
+  the recorded contract files under `src/test/resources/ulticloud-contract/`.
+- A case that `COMPATIBILITY.md` already lists as a known limitation, a documentation-only note, or
+  author guidance, unless the PR changes that behaviour or makes the limitation worse.
+- A case listed under **Settled precedents** below, on the same terms.
+
+## Always check
+
+- **Public API changes.** japicmp fails `mvn verify` on a binary-incompatible change to a public or
+  protected member of `com.ultikits.ultitools` (see the japicmp plugin in `pom.xml`). An exclude is
+  legitimate only for a removal registered in `compatibility/deprecations.json` and eligible under
+  [When a public API becomes eligible for removal](COMPATIBILITY.md#when-a-public-api-becomes-eligible-for-removal).
+  A behaviour change third-party developers must act on needs a `COMPATIBILITY.md` entry.
+- **Both kinds of consumer.** The framework serves module authors (`UltiToolsPlugin`) and external
+  plugin developers (`JavaPlugin` + `UltiToolsAPI.connect(this)`); see [CONTRIBUTING.md](CONTRIBUTING.md).
+  A change, its documentation and its error messages must work for both, or say which one they cover.
+- **Design-first rule.** An external contributor's new core feature or public API needs an issue
+  labelled `design:accepted`, named in the PR's **Accepted issue** section
+  ([CONTRIBUTING.md](CONTRIBUTING.md#design-first-for-core-additions)).
+- **Threat model.** The PR body states what the change protects against. Check that the stated
+  model matches the change; P2 severity is judged against it.
+- **Feature inventories.** A feature change updates `FEATURES.md` and `UAT-CHECKLIST.md`, or the PR
+  says why not (PR template checklist).
+
+## Settled precedents
+
+Each line: trigger → decision → source. Do not report these again unless the PR changes the
+behaviour described. `COMPATIBILITY.md` links point to the section that documents the case.
+
+- Server `/reload`, plugin-manager hot reload, or re-enabling UltiTools without a restart → unsupported, documented limitation → [Two-stage Paper startup and known limitations][C2].
+- A module refused after its early bootstrap hook ran keeps that start's enchantment, tag or data-pack contributions; a failed hook is not a class sandbox → documented limitation → [Two-stage Paper startup and known limitations][C2].
+- Code that relies on a server plugin it did not declare in `depend`/`softdepend` → not supported, by design → [Two-stage Paper startup and known limitations][C2].
+- Another plugin un-cancels a framework chest click (`setCancelled(false)` / `setResult(ALLOW)`) and duplicates display copies; number-key or Shift moves ignored during a pending redraw → documented limitation → [Chest backend known limitations][C3].
+- Storage-container writes to cursor, player inventory and offhand are not atomic if a server's setter throws → documented limitation → [Chest UI: storage container gestures][C4].
+- A bean creation callback synchronously waits for another thread that must create an unpublished singleton in the same container → documented limitation (deadlock by misuse) → [Bean creation and lifecycle ownership][C5].
+- Exception advice returns `null` (or `defaultValue = "null"`) for a primitive-returning method → documented, `NullPointerException` on unboxing → [Documentation-only notes (7.4)][C6].
+- Setting `net.bytebuddy.naming` to `fixed` or `caller` and getting `LinkageError` on a second proxy → documented, leave it unset → [Documentation-only notes (7.3)][C7].
+- Reloading messages after the running module's or plugin's JAR was replaced or removed → documented limitation → [Documentation-only notes (7.3)][C7].
+- External plugin disabled off the server thread by a custom plugin manager, `disconnect` called from its own in-flight registration, or a command-map wrapper still returned after disconnect → documented limitation → [#1236](https://github.com/UltiKits/UltiTools-Reborn/issues/1236), [Documentation-only notes (7.4)][C6].
+- `Messages` path helpers for an external plugin without a bundled catalogue resolving under `ultitools`; 7.3 helpers called from a constructor on 7.0–7.2 → documented, namespace not guaranteed → [#1248](https://github.com/UltiKits/UltiTools-Reborn/issues/1248), [Documentation-only notes (7.4)][C6].
+- Boss bars stay visible after the framework is disabled with players online; repeating entity tasks run during the death animation on Paper 26.3 → documented → [Documentation-only notes (7.4)][C6].
+- A no-break space (`U+00A0`) inside a raw command argument is split by console or panel normalization → documented limitation → [Commands: verbatim arguments and permission diagnosis][C8].
+- Mapping permissions or completions reveal that a subcommand exists or its permission name → by design, permissions do not keep branch names secret → [Commands: verbatim arguments and permission diagnosis][C8].
+- An operator edits a configuration file after it passed the write check, and the running host keeps its prepared settings → documented limitation → [Configuration (7.3)][C9].
+- Two servers share one writable configuration directory, or a map uses the literal key `==` → documented limitation → [#610](https://github.com/UltiKits/UltiTools-Reborn/issues/610), [Known limitations: shared directories and reserved map keys][C10].
+- Stale override text in catalogue-backed config comments, a single lowercase word resolving as a message key, or the legacy connector having no catalogue → documented limitation → [#999](https://github.com/UltiKits/UltiTools-Reborn/issues/999).
+- Declarative GUI widgets whose `initState` or `dispose()` throws, or siblings with duplicate or missing `SlotKey`s → documented author guidance → [#690](https://github.com/UltiKits/UltiTools-Reborn/issues/690), [Declarative GUI known limitations][C11].
+- A third-party JDBC driver that commits on close after a failed rollback → documented limitation, driver policy → [#642](https://github.com/UltiKits/UltiTools-Reborn/issues/642).
+- SQLite stores a `double` in a default column with 15 significant digits, so comparisons differ from JSON → documented, declare `type = "DOUBLE"` → [#675](https://github.com/UltiKits/UltiTools-Reborn/issues/675), [Behavioral changes that need no migration period][C14].
+- Remote file API: a separate local process swaps a path component for a link between check and use, a credential file hard-linked into an editable root, or a case variant of the security directory on case-insensitive macOS → documented limitation → [#691](https://github.com/UltiKits/UltiTools-Reborn/issues/691).
+- The panel command blocklist does not cover `execute … run`, `commands.yml` aliases, datapack functions, other plugins' re-dispatch or Brigadier redirects → by design, not a sandbox → [Known limitations of panel command hardening][C12].
+- JSON transaction commits lost on power loss or OS crash on Windows or macOS → documented durability limit → [#694](https://github.com/UltiKits/UltiTools-Reborn/issues/694).
+- The directory holding pending module-change records is not forced, so an abrupt system failure can lose the latest rename → documented → [Pending module changes][C15].
+- A panel responder request queued after its 3-second deadline while all workers are blocked holds a waiting slot → documented limitation → [#677](https://github.com/UltiKits/UltiTools-Reborn/issues/677).
+- A custom logging formatter or log parameter that logs again while being rendered keeps the start-up replay from finishing → documented, author misuse → [#571](https://github.com/UltiKits/UltiTools-Reborn/issues/571).
+- Live module unload, reload or update waits on the server thread and triggers Paper watchdog warnings → by design, not a crash → [Live-unload waits and Paper watchdog warnings][C13].
+- Behaviour on Paper or SnakeYAML versions other than the supported Paper 26.3 baseline → not planned → [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
+- Test state isolation under parallel test execution → not planned while Surefire runs tests sequentially → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
+
+[C2]: COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700
+[C3]: COMPATIBILITY.md#chest-backend-known-limitations-as-of-700
+[C4]: COMPATIBILITY.md#chest-ui-storage-container-gestures
+[C5]: COMPATIBILITY.md#bean-creation-and-lifecycle-ownership
+[C6]: COMPATIBILITY.md#documentation-only-notes
+[C7]: COMPATIBILITY.md#documentation-only-notes-1
+[C8]: COMPATIBILITY.md#commands-verbatim-arguments-and-permission-diagnosis
+[C9]: COMPATIBILITY.md#configuration
+[C10]: COMPATIBILITY.md#known-limitations-shared-directories-and-reserved-map-keys
+[C11]: COMPATIBILITY.md#declarative-gui-known-limitations-and-author-guidance
+[C12]: COMPATIBILITY.md#known-limitations-of-panel-command-hardening
+[C13]: COMPATIBILITY.md#live-unload-waits-and-paper-watchdog-warnings
+[C14]: COMPATIBILITY.md#behavioral-changes-that-need-no-migration-period
+[C15]: COMPATIBILITY.md#pending-module-changes
+
+## Adding a precedent
+
+When a review finding is answered with "documented limitation", "by design" or "not planned", add a
+line here in the same PR that documents or decides it. Remove a line when the behaviour changes.
