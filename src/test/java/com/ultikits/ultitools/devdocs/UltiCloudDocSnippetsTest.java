@@ -9,24 +9,27 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -75,7 +78,24 @@ class UltiCloudDocSnippetsTest {
     // docs-snippet:player-link-handler:begin
     public class PanelLinkHandler implements CloudPlayerLinks.LinkEventHandler {
 
-        private final Map<UUID, String> accounts = new ConcurrentHashMap<>();
+        private final AccountStore accounts;
+
+        public interface AccountStore {
+            CloudPlayerLinks.GameAccountResult inTransaction(
+                    Function<AccountTransaction, CloudPlayerLinks.GameAccountResult> work);
+        }
+
+        public interface AccountTransaction {
+            CloudPlayerLinks.GameAccountResult findResult(String completionId);
+
+            boolean insertAccountIfAbsent(UUID playerUuid, String playerName);
+
+            void saveResult(String completionId, CloudPlayerLinks.GameAccountResult result);
+        }
+
+        public PanelLinkHandler(AccountStore accounts) {
+            this.accounts = accounts;
+        }
 
         /** Call from registerSelf() with UltiTools.getInstance().getCloudPlayerLinks(). */
         public void install(UltiToolsPlugin module, CloudPlayerLinks links) {
@@ -94,10 +114,19 @@ class UltiCloudDocSnippetsTest {
                 return CompletableFuture.completedFuture(CloudPlayerLinks.GameAccountResult.NOT_REQUESTED);
             }
             // Runs on a framework worker thread: blocking work, such as a database write, is allowed here.
-            String previous = accounts.putIfAbsent(completion.playerUuid(), completion.playerName());
-            return CompletableFuture.completedFuture(previous == null
-                    ? CloudPlayerLinks.GameAccountResult.CREATED
-                    : CloudPlayerLinks.GameAccountResult.ACCOUNT_EXISTS);
+            var result = accounts.inTransaction(transaction -> {
+                String completionId = completion.completionId();
+                var saved = transaction.findResult(completionId);
+                if (saved != null) {
+                    return saved;
+                }
+                var outcome = transaction.insertAccountIfAbsent(completion.playerUuid(), completion.playerName())
+                        ? CloudPlayerLinks.GameAccountResult.CREATED
+                        : CloudPlayerLinks.GameAccountResult.ACCOUNT_EXISTS;
+                transaction.saveResult(completionId, outcome);
+                return outcome;
+            });
+            return CompletableFuture.completedFuture(result);
         }
 
         @Override
@@ -170,11 +199,12 @@ class UltiCloudDocSnippetsTest {
 
     @Test
     @DisplayName("player-link handler: installs on the API, provisions once, answers every completion")
-    void playerLinkHandlerRuns() throws Exception {
+    void playerLinkHandlerRuns(@TempDir Path stateDirectory) throws Exception {
         RecordingTransport transport = new RecordingTransport();
         CloudPlayerLinks links = new CloudPlayerLinks(transport);
         UltiToolsPlugin module = mock(UltiToolsPlugin.class);
-        PanelLinkHandler handler = new PanelLinkHandler();
+        FileAccountStore store = new FileAccountStore(stateDirectory.resolve("accounts.properties"));
+        PanelLinkHandler handler = new PanelLinkHandler(store);
 
         handler.install(module, links);
         assertThat(transport.events).containsExactly("setHandler");
@@ -188,18 +218,49 @@ class UltiCloudDocSnippetsTest {
         assertThat(transport.handler.onCompleted(provision).get(5, TimeUnit.SECONDS))
                 .isEqualTo(CloudPlayerLinks.GameAccountResult.CREATED);
         assertThat(transport.handler.onCompleted(provision).get(5, TimeUnit.SECONDS))
-                .isEqualTo(CloudPlayerLinks.GameAccountResult.ACCOUNT_EXISTS);
+                .isEqualTo(CloudPlayerLinks.GameAccountResult.CREATED);
 
         CloudPlayerLinks.LinkCompletion noAccount = new CloudPlayerLinks.LinkCompletion("01JBQ0000000000000000000A2",
                 "01JBQ0000000000000000000L2", CloudPlayerLinks.LinkProof.IN_GAME_SESSION, player, "Steve", false, null);
         assertThat(transport.handler.onCompleted(noAccount).get(5, TimeUnit.SECONDS))
                 .isEqualTo(CloudPlayerLinks.GameAccountResult.NOT_REQUESTED);
+        assertThat(store.accountInsertAttempts).isEqualTo(1);
 
         transport.handler.onExpired(new CloudPlayerLinks.LinkExpiry("01JBQ0000000000000000000L3", player, "Steve",
                 CloudPlayerLinks.ExpiryReason.EXPIRED));
 
         handler.uninstall(module, links);
         assertThat(transport.events).containsExactly("setHandler", "removeHandler");
+    }
+
+    @Test
+    @DisplayName("player-link handler: a restart does not provision a redelivered completion twice")
+    void playerLinkHandlerReplaysCompletionAfterRestart(@TempDir Path stateDirectory) throws Exception {
+        UUID player = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+        CloudPlayerLinks.LinkCompletion first = new CloudPlayerLinks.LinkCompletion("01JBQ0000000000000000000A1",
+                "01JBQ0000000000000000000L1", CloudPlayerLinks.LinkProof.WEB_REGISTRATION, player, "Steve", true,
+                "steve-web");
+        CloudPlayerLinks.LinkCompletion second = new CloudPlayerLinks.LinkCompletion("01JBQ0000000000000000000A2",
+                "01JBQ0000000000000000000L2", CloudPlayerLinks.LinkProof.WEB_REGISTRATION, player, "Steve", true,
+                "steve-web");
+
+        Path stateFile = stateDirectory.resolve("accounts.properties");
+        FileAccountStore initialStore = new FileAccountStore(stateFile);
+        PanelLinkHandler beforeRestart = new PanelLinkHandler(initialStore);
+        assertThat(beforeRestart.onCompleted(first).get(5, TimeUnit.SECONDS))
+                .isEqualTo(CloudPlayerLinks.GameAccountResult.CREATED);
+        assertThat(beforeRestart.onCompleted(second).get(5, TimeUnit.SECONDS))
+                .isEqualTo(CloudPlayerLinks.GameAccountResult.ACCOUNT_EXISTS);
+
+        assertThat(initialStore.accountInsertAttempts).isEqualTo(2);
+
+        FileAccountStore reopenedStore = new FileAccountStore(stateFile);
+        PanelLinkHandler afterRestart = new PanelLinkHandler(reopenedStore);
+        assertThat(afterRestart.onCompleted(second).get(5, TimeUnit.SECONDS))
+                .isEqualTo(CloudPlayerLinks.GameAccountResult.ACCOUNT_EXISTS);
+        assertThat(afterRestart.onCompleted(first).get(5, TimeUnit.SECONDS))
+                .isEqualTo(CloudPlayerLinks.GameAccountResult.CREATED);
+        assertThat(reopenedStore.accountInsertAttempts).isZero();
     }
 
     @Test
@@ -445,6 +506,54 @@ class UltiCloudDocSnippetsTest {
     // ---------------------------------------------------------------------------------------------
     // Test doubles
     // ---------------------------------------------------------------------------------------------
+
+    private static final class FileAccountStore implements PanelLinkHandler.AccountStore {
+        private final Path stateFile;
+        private int accountInsertAttempts;
+
+        private FileAccountStore(Path stateFile) {
+            this.stateFile = stateFile;
+        }
+
+        @Override
+        public CloudPlayerLinks.GameAccountResult inTransaction(
+                Function<PanelLinkHandler.AccountTransaction, CloudPlayerLinks.GameAccountResult> work) {
+            Properties state = new Properties();
+            try {
+                if (Files.exists(stateFile)) {
+                    try (var input = Files.newInputStream(stateFile)) {
+                        state.load(input);
+                    }
+                }
+                var result = work.apply(new PanelLinkHandler.AccountTransaction() {
+                    @Override
+                    public CloudPlayerLinks.GameAccountResult findResult(String completionId) {
+                        String saved = state.getProperty("completion." + completionId);
+                        return saved == null ? null : CloudPlayerLinks.GameAccountResult.valueOf(saved);
+                    }
+
+                    @Override
+                    public boolean insertAccountIfAbsent(UUID playerUuid, String playerName) {
+                        accountInsertAttempts++;
+                        return state.putIfAbsent("account." + playerUuid, playerName) == null;
+                    }
+
+                    @Override
+                    public void saveResult(String completionId, CloudPlayerLinks.GameAccountResult outcome) {
+                        state.setProperty("completion." + completionId, outcome.name());
+                    }
+                });
+                Path temporary = Files.createTempFile(stateFile.getParent(), "accounts-", ".tmp");
+                try (var output = Files.newOutputStream(temporary)) {
+                    state.store(output, null);
+                }
+                Files.move(temporary, stateFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return result;
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        }
+    }
 
     /** A player-link transport that records what the public API forwards to it. */
     static final class RecordingTransport implements CloudPlayerLinks.Transport {
