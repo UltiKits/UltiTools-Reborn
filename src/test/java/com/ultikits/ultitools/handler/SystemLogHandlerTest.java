@@ -318,7 +318,7 @@ class SystemLogHandlerTest {
         com.ultikits.ultitools.manager.ErrorReportCollector mockErc =
                 mock(com.ultikits.ultitools.manager.ErrorReportCollector.class);
         handler.publish(record);
-        SystemLogHandler.errorReportHandler(() -> mockErc, java.util.List.of()).publish(record);
+        SystemLogHandler.errorReportHandler(() -> mockErc, List.of()).publish(record);
 
         // Panel delivery IS suppressed (levels filter excludes "error")...
         verifyNoInteractions(mockTransmitter);
@@ -338,8 +338,8 @@ class SystemLogHandlerTest {
 
         com.ultikits.ultitools.manager.ErrorReportCollector mockErc =
                 mock(com.ultikits.ultitools.manager.ErrorReportCollector.class);
-        var root = java.util.logging.Logger.getLogger("");
-        var reporter = SystemLogHandler.errorReportHandler(() -> mockErc, java.util.List.of());
+        var root = Logger.getLogger("");
+        var reporter = SystemLogHandler.errorReportHandler(() -> mockErc, List.of());
         root.addHandler(handler);
         root.addHandler(reporter);
         try {

@@ -167,7 +167,7 @@ public final class CloudFeatures {
         features.playerLinkChannel.beginServerStartup();
         Bukkit.getPluginManager().registerEvents(new Listener() {
             @EventHandler(priority = EventPriority.MONITOR)
-            public void onServerLoad(ServerLoadEvent event) {
+            public void onServerLoad(ServerLoadEvent ignored) {
                 features.playerLinkChannel.completeServerStartup();
             }
         }, plugin);

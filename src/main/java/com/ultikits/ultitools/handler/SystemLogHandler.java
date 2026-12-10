@@ -248,10 +248,12 @@ public class SystemLogHandler extends Handler {
 
         @Override
         public void flush() {
+            // The collector owns any buffering.
         }
 
         @Override
         public void close() {
+            // This handler owns no resources.
         }
     }
 
@@ -444,32 +446,37 @@ public class SystemLogHandler extends Handler {
         }
 
         // Server-core log
-        if (loggerName.startsWith("net.minecraft") || 
-            loggerName.startsWith("org.bukkit") ||
-            loggerName.startsWith("org.spigotmc") ||
-            loggerName.startsWith("org.apache.logging") ||
-            loggerName.equals("Minecraft")) {
+        if (isServerLogger(loggerName)) {
             return "server";
         }
 
         // Database-related log
-        if (loggerName.startsWith("com.zaxxer.hikari") ||
-            loggerName.startsWith("org.hibernate") ||
-            loggerName.contains("database") ||
-            loggerName.contains("mysql") ||
-            loggerName.contains("sqlite")) {
+        if (isDatabaseLogger(loggerName)) {
             return "database";
         }
 
         // Network-related log
-        if (loggerName.contains("network") ||
-            loggerName.contains("netty") ||
-            loggerName.contains("http")) {
+        if (isNetworkLogger(loggerName)) {
             return "network";
         }
 
         // Everything else
         return "system";
+    }
+
+    private static boolean isServerLogger(String loggerName) {
+        return loggerName.startsWith("net.minecraft") || loggerName.startsWith("org.bukkit")
+                || loggerName.startsWith("org.spigotmc") || loggerName.startsWith("org.apache.logging")
+                || loggerName.equals("Minecraft");
+    }
+
+    private static boolean isDatabaseLogger(String loggerName) {
+        return loggerName.startsWith("com.zaxxer.hikari") || loggerName.startsWith("org.hibernate")
+                || loggerName.contains("database") || loggerName.contains("mysql") || loggerName.contains("sqlite");
+    }
+
+    private static boolean isNetworkLogger(String loggerName) {
+        return loggerName.contains("network") || loggerName.contains("netty") || loggerName.contains("http");
     }
 
     /**
@@ -532,35 +539,42 @@ public class SystemLogHandler extends Handler {
             }
 
             // Bukkit event handler
-            if (className.contains("EventExecutor") || className.contains("TimedEventExecutor")) {
-                // Try to find the event class name from surrounding frames
-                for (StackTraceElement f : frames) {
-                    if (f.getClassName().endsWith("Event") || f.getClassName().contains(".event.")) {
-                        String eventName = f.getClassName();
-                        int lastDot = eventName.lastIndexOf('.');
-                        if (lastDot >= 0) {
-                            eventName = eventName.substring(lastDot + 1);
-                        }
-                        return TriggerContext.event(eventName);
-                    }
-                }
-                return TriggerContext.event("unknown");
+            if (className.contains("EventExecutor")) {
+                return eventTrigger(frames);
             }
 
             // Scheduled task
-            if ("com.ultikits.ultitools.scheduling.internal.TaskRecord".equals(className)
-                    && "executeClaimed".equals(methodName)) {
-                return TriggerContext.scheduled("Scheduler");
-            }
-            if (className.contains("BukkitRunnable") && "run".equals(methodName)) {
-                return TriggerContext.scheduled("BukkitRunnable");
-            }
-            if (className.contains("CraftScheduler") || className.contains("ScheduledTask")) {
-                return TriggerContext.scheduled("ScheduledTask");
+            TriggerContext scheduled = scheduledTrigger(className, methodName);
+            if (scheduled != null) {
+                return scheduled;
             }
         }
 
         return TriggerContext.uncaught("unknown");
+    }
+
+    private static TriggerContext eventTrigger(StackTraceElement[] frames) {
+        for (StackTraceElement frame : frames) {
+            String eventName = frame.getClassName();
+            if (eventName.endsWith("Event") || eventName.contains(".event.")) {
+                return TriggerContext.event(eventName.substring(eventName.lastIndexOf('.') + 1));
+            }
+        }
+        return TriggerContext.event("unknown");
+    }
+
+    private static TriggerContext scheduledTrigger(String className, String methodName) {
+        if ("com.ultikits.ultitools.scheduling.internal.TaskRecord".equals(className)
+                && "executeClaimed".equals(methodName)) {
+            return TriggerContext.scheduled("Scheduler");
+        }
+        if (className.contains("BukkitRunnable") && "run".equals(methodName)) {
+            return TriggerContext.scheduled("BukkitRunnable");
+        }
+        if (className.contains("CraftScheduler") || className.contains("ScheduledTask")) {
+            return TriggerContext.scheduled("ScheduledTask");
+        }
+        return null;
     }
 
     /**
