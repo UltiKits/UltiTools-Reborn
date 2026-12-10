@@ -13,7 +13,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
@@ -37,21 +36,21 @@ import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
 @ExtendWith({MockBukkitHelper.ServerStateExtension.class, PanelReceiverStateExtension.class})
 class ServerOnlyLifecycleStepsTest {
     @Test
-    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // The assertions run inside withFramework while enabled.
     void testBootSkipsMetricsAndConsoleMirror(@TempDir Path root) throws Exception {
         try (var metrics = mockConstruction(Metrics.class)) {
-            withFramework(root, true, framework -> assertAll(
+            boolean mirrorInstalledDuringLoad = withFramework(root, true, framework -> assertAll(
                     () -> assertThat(metrics.constructed()).isEmpty(),
-                    () -> assertThat(ConsoleMirror.isInstalled()).as("mirror installed at load").isFalse(),
+                    () -> assertThat(ConsoleMirror.isInstalled()).as("mirror installed after enable").isFalse(),
                     () -> assertThat(ConsoleMirror.install()).as("later install attempt, as on panel reconnect").isFalse()));
+            assertThat(mirrorInstalledDuringLoad).isFalse();
         }
     }
 
     @Test
     void paperBootInstallsTheConsoleMirrorDuringLoad(@TempDir Path root) throws Exception {
-        var mirrorInstalled = new AtomicBoolean();
-        withFramework(root, false, framework -> mirrorInstalled.set(ConsoleMirror.isInstalled()));
-        assertThat(mirrorInstalled).isTrue();
+        boolean mirrorInstalledDuringLoad = withFramework(root, false,
+                framework -> assertThat(framework.isTestBoot()).isFalse());
+        assertThat(mirrorInstalledDuringLoad).isTrue();
     }
 
     @Test
@@ -92,7 +91,7 @@ class ServerOnlyLifecycleStepsTest {
         return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals("bStats-Metrics")).toList();
     }
 
-    private static void withFramework(Path root, boolean testBoot, java.util.function.Consumer<UltiTools> whileEnabled)
+    private static boolean withFramework(Path root, boolean testBoot, java.util.function.Consumer<UltiTools> whileEnabled)
             throws Exception {
         var previousLedger = ModuleContentLedgers.current();
         Logger julRoot = Logger.getLogger("");
@@ -117,9 +116,14 @@ class ServerOnlyLifecycleStepsTest {
                 BootstrapResult prepared = prepare(data, testBoot);
                 assertThat(prepared.classPathFailure()).isNull();
                 assertThat(prepared.isTestBoot()).isEqualTo(testBoot);
-                UltiTools framework = assertDoesNotThrow(() -> MockBukkit.loadWith(UltiTools.class, description, prepared));
+                PluginManagerMock pluginManager = server.getPluginManager();
+                UltiTools framework = assertDoesNotThrow(() -> UltiTools.class.cast(
+                        pluginManager.loadPlugin(UltiTools.class, description, new Object[] {prepared})));
+                boolean mirrorInstalledDuringLoad = ConsoleMirror.isInstalled();
+                pluginManager.enablePlugin(framework);
                 assertThat(framework.isEnabled()).isTrue();
                 whileEnabled.accept(framework);
+                return mirrorInstalledDuringLoad;
             } finally {
                 assertDoesNotThrow(MockBukkit::unmock);
             }
