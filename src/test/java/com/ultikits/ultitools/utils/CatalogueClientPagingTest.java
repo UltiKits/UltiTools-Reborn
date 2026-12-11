@@ -226,9 +226,14 @@ class CatalogueClientPagingTest {
             assertThat(messages).as("no sender API calls on the worker").isEmpty();
             assertThat(mainTasks).isNotEmpty();
             if ("update-all".equals(action)) {
-                assertThat(mainTasks).hasSize(1);
+                assertThat(mainTasks).hasSize(2);
+                mainTasks.getFirst().run();
+                assertThat(messages).containsExactly("正在更新 Demo...");
+                mainTasks.getLast().run();
+                assertThat(messages.getLast()).startsWith("全部处理完成：");
+            } else {
+                mainTasks.forEach(Runnable::run);
             }
-            mainTasks.forEach(Runnable::run);
             assertThat(messageThreads).isNotEmpty().allSatisfy(thread -> assertThat(thread).isSameAs(callingThread));
             assertCommandOutput(action, messages);
             assertQueries("install-version".equals(action) || "uninstall".equals(action) ? 0 : 3);
