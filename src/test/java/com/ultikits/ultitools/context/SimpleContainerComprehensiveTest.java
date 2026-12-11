@@ -693,7 +693,7 @@ class SimpleContainerComprehensiveTest {
 
     /**
      * GATE-05 group two (08-21) fixture: a @PostConstruct method whose body itself throws,
-     * exercising SimpleContainer.invokePostConstructMethods's own catch (Exception e) clause
+     * exercising ContainerBeanAssembly.invokePostConstructMethods's own catch (Exception e) clause
      * directly, rather than the constructor-injection path other fixtures in this file exercise.
      */
     public static class ThrowingPostConstructService {

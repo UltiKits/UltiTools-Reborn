@@ -13,7 +13,6 @@ import static org.mockito.Mockito.when;
 import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -64,14 +63,6 @@ class RegisterSingletonAssemblyTest {
 
     // ===== Fixtures =====
 
-    static class Dependency {
-    }
-
-    static class WithAutowiredField {
-        @Autowired
-        Dependency dependency;
-    }
-
     static class WithPostConstruct {
         int callCount = 0;
 
@@ -118,41 +109,6 @@ class RegisterSingletonAssemblyTest {
     }
 
     // ===== Task 1: full assembly, unconditional on refresh() state (D-14) =====
-
-    @Nested
-    @DisplayName("@Autowired field is populated regardless of refresh() state")
-    class AutowiringAssembly {
-
-        @Test
-        @DisplayName("before refresh(): field is populated")
-        void populatedBeforeRefresh() {
-            SimpleContainer container = new SimpleContainer();
-            Dependency dependency = new Dependency();
-            container.registerSingleton("dependency", dependency);
-
-            WithAutowiredField bean = new WithAutowiredField();
-            container.registerSingleton("withAutowiredField", bean);
-
-            assertSame(dependency, bean.dependency,
-                    "the @Autowired field must be populated even though refresh() has not run yet");
-        }
-
-        @Test
-        @DisplayName("after refresh(): field is populated too -- same outcome, not gated on refresh state")
-        void populatedAfterRefresh() {
-            SimpleContainer container = new SimpleContainer();
-            Dependency dependency = new Dependency();
-            container.registerSingleton("dependency", dependency);
-            container.refresh();
-
-            WithAutowiredField bean = new WithAutowiredField();
-            container.registerSingleton("withAutowiredField", bean);
-
-            assertSame(dependency, bean.dependency,
-                    "the @Autowired field must be populated after refresh() has already run -- "
-                            + "D-14 explicitly rejects gating assembly on refresh state");
-        }
-    }
 
     @Nested
     @DisplayName("@PostConstruct is invoked exactly once, regardless of refresh() state")

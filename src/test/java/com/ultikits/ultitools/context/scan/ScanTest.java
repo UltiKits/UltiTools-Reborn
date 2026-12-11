@@ -12,9 +12,9 @@ class ScanTest {
     void testProcessConfigurationClass() throws ClassNotFoundException {
         SimpleContainer container = new SimpleContainer();
         container.setClassLoader(this.getClass().getClassLoader());
-        
+
         container.processConfigurationClass(TestConfig.class);
-        
+
         assertTrue(container.containsBean("testComponent"), "Container should contain testComponent");
         assertNotNull(container.getBean("testComponent"), "Bean testComponent should not be null");
     }

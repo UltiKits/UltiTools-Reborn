@@ -25,7 +25,7 @@ import org.mockito.ArgumentCaptor;
 
 import com.ultikits.ultitools.annotations.PreDestroy;
 
-class SimpleContainerShutdownHookTest {
+class ContainerLifecycleTest {
     private static final Runtime JVM = Runtime.getRuntime();
     private static final Duration DEADLINE = Duration.ofSeconds(5);
 
