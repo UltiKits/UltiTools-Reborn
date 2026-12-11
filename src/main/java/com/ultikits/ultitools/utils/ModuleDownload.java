@@ -189,7 +189,7 @@ final class ModuleDownload {
     }
 
     /** @return the reason a staged download was refused, as the update reason names it */
-    private static String reasonOf(VerifiedDownload.Kind kind) {
+    static String reasonOf(VerifiedDownload.Kind kind) {
         switch (kind) {
             case SIZE_MISMATCH:
                 return "size mismatch";
