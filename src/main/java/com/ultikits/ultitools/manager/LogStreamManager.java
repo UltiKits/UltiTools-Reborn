@@ -48,14 +48,18 @@ public class LogStreamManager implements Listener {
      * @since 7.7.0
      */
     public static synchronized void startErrorCapture(UltiTools framework) {
+        var config = framework.getConfig();
+        var excluded = config == null ? List.<String>of() : config.getStringList("ultipanel.logging.excluded-loggers");
         if (errorCapture == null) {
-            var config = framework.getConfig();
-            errorCapture = SystemLogHandler.errorReportHandler(framework::getErrorReportCollector,
-                    config == null ? List.of() : config.getStringList("ultipanel.logging.excluded-loggers"));
+            errorCapture = SystemLogHandler.errorReportHandler(framework::getErrorReportCollector, excluded);
             Logger.getLogger("").addHandler(errorCapture);
+        } else {
+            SystemLogHandler.reloadErrorReportExclusions(errorCapture, excluded);
         }
         ErrorReportCollector collector = framework.getErrorReportCollector();
-        ensureConsoleMirror(Capability.LOGS.isEnabled(), collector != null && collector.isEnabled());
+        boolean logsEnabled = Capability.LOGS.isEnabled();
+        EarlyLogCapture.reloadExclusions(excluded);
+        ensureConsoleMirror(logsEnabled, collector != null && collector.isEnabled());
     }
 
     /** Retries the mirror while capture is active; a late welcome cannot reinstall it after reset. */
@@ -90,7 +94,9 @@ public class LogStreamManager implements Listener {
     }
 
     /**
-     * Stops the live log stream. Error capture continues until framework teardown ({@link #reset()}).
+     * Stops the live log stream. JUL error capture stays attached until the final {@link #reset()},
+     * including after the collector's deduplication scheduler stops. While still linked, a late
+     * error can enter the bounded queue but is not delivered after the cloud connection shuts down.
      */
     public void shutdown() {
         detachAllSystemLogHandlers();

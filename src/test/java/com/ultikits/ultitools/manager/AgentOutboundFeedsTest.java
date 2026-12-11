@@ -83,32 +83,89 @@ class AgentOutboundFeedsTest {
     }
 
     @Test
-    @DisplayName("a full batch is flushed on the agent thread, never on the logging thread")
-    void aFullBatchLeavesOnTheAgentThread() {
-        // The agent executor records its tasks instead of running them, so a send before they run is a send on the
-        // logging thread.
-        final AtomicInteger sends = new AtomicInteger();
-        CloudChannel channel = new RecordingChannel() {
-            @Override
-            public boolean send(String type, JsonObject payload) {
-                sends.incrementAndGet();
-                return true;
-            }
-        };
-        final List<Runnable> agentTasks = new ArrayList<>();
-        final AtomicBoolean logs = new AtomicBoolean(false); // off while established: no root-logger handler
-        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, logs::get, () -> false,
-                () -> null, System::currentTimeMillis, null, targets -> { });
-        feeds.established(channel, agentTasks::add, true);
-        logs.set(true);
-        for (int i = 0; i < 150; i++) {
-            feeds.offerLine(System.currentTimeMillis(), Level.INFO, "line " + i);
+    @DisplayName("a full batch flushes only logs on the agent thread and leaves errors for the periodic send")
+    void aFullBatchFlushesOnlyLogsOnTheAgentThread() {
+        Object scope = new Object();
+        var collector = new ErrorReportCollector(() -> scope);
+        var frames = new ArrayList<String>();
+        CloudChannel channel = recordingTypes(frames);
+        var agentTasks = new ArrayList<Runnable>();
+        var logs = new AtomicBoolean(false);
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, logs::get, () -> true,
+                () -> collector, () -> 1L, null, targets -> { });
+        try {
+            feeds.established(channel, agentTasks::add, true, true, scope);
+            collector.reportError(new IllegalStateException("periodic control"), null, null);
+            logs.set(true);
+            offerFullLogBatch(feeds);
+
+            assertThat(frames).as("nothing sent on the logging thread").isEmpty();
+            assertThat(agentTasks).as("one flush queued on the agent thread").hasSize(1);
+            agentTasks.getFirst().run();
+            assertThat(frames).containsExactly("log.lines");
+
+            feeds.agentSecond(channel);
+            assertThat(frames).containsExactly("log.lines", "error.report");
+        } finally {
+            feeds.shutdown();
         }
-        assertThat(sends.get()).as("nothing sent on the logging thread").isZero();
-        assertThat(agentTasks).as("one flush queued on the agent thread").hasSize(1);
-        agentTasks.get(0).run();
-        assertThat(sends.get()).isPositive();
-        feeds.shutdown();
+    }
+
+    @Test
+    void oldImmediateFlushLeavesReplacementConnectionsLinesAlone() {
+        var oldFrames = new ArrayList<String>();
+        var newFrames = new ArrayList<String>();
+        var oldTasks = new ArrayList<Runnable>();
+        var logs = new AtomicBoolean(false);
+        CloudChannel oldChannel = recordingTypes(oldFrames);
+        CloudChannel newChannel = recordingTypes(newFrames);
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, logs::get, () -> false,
+                () -> null, () -> 1L, null, targets -> { });
+        try {
+            feeds.established(oldChannel, oldTasks::add, true, false, null);
+            logs.set(true);
+            offerFullLogBatch(feeds);
+            assertThat(oldTasks).hasSize(1);
+
+            logs.set(false);
+            feeds.established(newChannel, Runnable::run, true, false, null);
+            logs.set(true);
+            feeds.offerLine(1L, Level.INFO, "on the replacement connection");
+            oldTasks.getFirst().run();
+
+            assertThat(oldFrames).as("replaced connection did not send the new line").isEmpty();
+            assertThat(newFrames).as("stale task did not flush the live connection either").isEmpty();
+            feeds.agentSecond(newChannel);
+            assertThat(newFrames).containsExactly("log.lines");
+        } finally {
+            feeds.shutdown();
+        }
+    }
+
+    @Test
+    void errorReportsAreNotAttemptedUntilWelcomeAcceptsErrors() {
+        Object scope = new Object();
+        var collector = new ErrorReportCollector(() -> scope);
+        var refusedFrames = new ArrayList<String>();
+        var acceptedFrames = new ArrayList<String>();
+        CloudChannel refusedChannel = recordingTypes(refusedFrames);
+        CloudChannel acceptedChannel = recordingTypes(acceptedFrames);
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> false, () -> true,
+                () -> collector, () -> 1L, null, targets -> { });
+        try {
+            collector.reportError(new IllegalStateException("waiting for errors capability"), null, null);
+            feeds.established(refusedChannel, Runnable::run, false, false, scope);
+            feeds.agentSecond(refusedChannel);
+            assertThat(refusedFrames).as("no send attempt, even with a writable channel").isEmpty();
+
+            feeds.closed(refusedChannel);
+            feeds.established(acceptedChannel, Runnable::run, false, true, scope);
+            feeds.agentSecond(acceptedChannel);
+            feeds.agentSecond(acceptedChannel);
+            assertThat(acceptedFrames).containsExactly("error.report");
+        } finally {
+            feeds.shutdown();
+        }
     }
 
     @Test
@@ -170,6 +227,66 @@ class AgentOutboundFeedsTest {
         transmitter.sendLog("info", "while accepting", "server", null);
         assertThat(offered).hasSize(1);
         assertThat(offered.get(0)).contains("while accepting");
+    }
+
+    @Test
+    void failedErrorHandOffRetriesInOrderWithoutRepeatingSentReports() {
+        ErrorReportCollector collector = new ErrorReportCollector();
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> false, () -> true,
+                () -> collector, System::currentTimeMillis, null, targets -> { });
+        var first = new IllegalStateException("sent first");
+        var second = new IllegalStateException("retry second");
+        var third = new IllegalStateException("still pending third");
+        for (int occurrence = 0; occurrence < 3; occurrence++) {
+            collector.reportError(first, null, null);
+        }
+        collector.reportError(second, null, null);
+        collector.reportError(second, null, null);
+        collector.reportError(third, null, null);
+
+        var accepted = new ArrayList<String>();
+        var attempted = new ArrayList<String>();
+        var writable = new AtomicBoolean(false);
+        CloudChannel channel = new RecordingChannel() {
+            @Override
+            public boolean send(String type, JsonObject payload) {
+                String message = payload.get("message").getAsString();
+                attempted.add(message);
+                if (!writable.get() && !message.equals(first.getMessage())) {
+                    return false;
+                }
+                accepted.add(message);
+                return true;
+            }
+        };
+        feeds.established(channel, Runnable::run, false);
+        try {
+            feeds.agentSecond();
+            writable.set(true);
+            feeds.agentSecond();
+            feeds.agentSecond();
+            assertThat(accepted).containsExactly(first.getMessage(), second.getMessage(), third.getMessage());
+            assertThat(attempted).containsExactly(first.getMessage(), second.getMessage(), second.getMessage(),
+                    third.getMessage());
+        } finally {
+            feeds.shutdown();
+        }
+    }
+
+    private static void offerFullLogBatch(AgentOutboundFeeds feeds) {
+        for (int line = 0; line < CloudLimits.defaults().logBatchMaxLines(); line++) {
+            feeds.offerLine(1L, Level.INFO, "line " + line);
+        }
+    }
+
+    private static CloudChannel recordingTypes(List<String> frames) {
+        return new RecordingChannel() {
+            @Override
+            public boolean send(String type, JsonObject payload) {
+                frames.add(type);
+                return true;
+            }
+        };
     }
 
     /** A channel that accepts everything and records nothing; tests override what they observe. */

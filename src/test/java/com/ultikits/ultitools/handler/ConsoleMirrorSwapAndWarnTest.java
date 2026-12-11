@@ -212,7 +212,8 @@ class ConsoleMirrorSwapAndWarnTest {
         }
 
         assertThat(warnings()).as("WARNING lines over two installs").hasSize(1);
-        assertThat(warnings().get(0)).contains("asynchronous loggers");
+        assertThat(warnings().get(0)).contains("asynchronous loggers", "Native Log4j lines are not streamed",
+                "their exceptions are not reported", "JUL capture still works");
     }
 
     @Test
@@ -227,6 +228,7 @@ class ConsoleMirrorSwapAndWarnTest {
         }
 
         assertThat(warnings()).as("WARNING lines over two installs").hasSize(1);
-        assertThat(warnings().get(0)).contains("could not mirror the server console");
+        assertThat(warnings().get(0)).contains("Native Log4j lines are not streamed",
+                "their exceptions are not reported", "JUL capture still works", "no context");
     }
 }

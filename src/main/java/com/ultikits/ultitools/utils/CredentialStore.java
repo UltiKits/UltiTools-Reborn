@@ -300,6 +300,12 @@ public final class CredentialStore {
         }
     }
 
+    static ReadResult peekCurrent() {
+        synchronized (LOCK) {
+            return readFrom(resolveTargetPath());
+        }
+    }
+
     /**
      * Replaces the entire content of {@code data.json} with {@code data}, atomically.
      * <p>

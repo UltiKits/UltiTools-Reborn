@@ -175,6 +175,7 @@ class SplitExternalLayoutTest {
 
         UltiToolsAPI.disconnect(plugin);
         try {
+            assertThat(UltiToolsAPI.isConnected(plugin)).isFalse();
             // Paper retains the command tree's shape; an unbound handler must not answer.
             player.performCommand(HELLO);
             assertThat(Activity.HelloCommand.calls()).isEqualTo(callsBefore + 1);
@@ -188,6 +189,7 @@ class SplitExternalLayoutTest {
             UltiToolsAPI.connect(plugin);
         }
 
+        assertExternalPluginConnected(plugin);
         assertHello(player);
         assertThat(Activity.HelloCommand.calls()).isEqualTo(callsBefore + 2);
         assertThat(sneak(server, player)).isTrue();

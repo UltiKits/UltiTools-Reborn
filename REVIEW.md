@@ -62,6 +62,8 @@ Evidence rules:
 
 ## Settled precedents
 
+- The socket accepts an error report before the heartbeat detects a broken connection, or a pre-6.3 credential has not migrated during startup → documented delivery and capture limits → [Panel runtime](COMPATIBILITY.md#panel-runtime).
+
 Each line: trigger → decision → source. Do not report these again unless the PR changes the
 behaviour described. `COMPATIBILITY.md` links point to the section that documents the case.
 

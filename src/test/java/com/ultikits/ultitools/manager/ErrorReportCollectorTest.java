@@ -21,8 +21,10 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +79,51 @@ class ErrorReportCollectorTest {
     void tearDown() {
         collector.shutdown();
         MockBukkitHelper.safeUnmock();
+    }
+
+    @Test
+    void reloadChangesTheRunningDedupResetPeriod() throws InterruptedException {
+        var config = new YamlConfiguration();
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        String key = "ultipanel.logging.error-reporting.dedup-window-seconds";
+        config.set("ultipanel.logging.error-reporting.sample-after-count", Integer.MAX_VALUE);
+        config.set(key, 60);
+        collector.init();
+        var failure = new IllegalArgumentException("repeat across a reloaded window");
+        var trigger = TriggerContext.scheduled("dedup probe");
+        collector.reportError(failure, "Probe", trigger);
+        assertThat(collector.drainErrors(10)).hasSize(1);
+        collector.reportError(failure, "Probe", trigger);
+        assertThat(collector.drainErrors(10)).isEmpty();
+
+        config.set(key, 1);
+        collector.loadConfiguration();
+        var afterReload = new IllegalStateException("new window control");
+        collector.reportError(afterReload, "Probe", trigger);
+        assertThat(collector.drainErrors(10)).hasSize(1);
+        long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        JsonArray reports;
+        do {
+            Thread.sleep(50);
+            collector.reportError(afterReload, "Probe", trigger);
+            reports = collector.drainErrors(10);
+        } while (reports.isEmpty() && System.nanoTime() < limit);
+
+        assertThat(reports).hasSize(1);
+    }
+
+    @Test
+    void invalidDedupWindowDoesNotPartiallyApplyReload() {
+        var config = new YamlConfiguration();
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        config.set("ultipanel.logging.error-reporting.enabled", false);
+        config.set("ultipanel.logging.error-reporting.dedup-window-seconds", 0);
+
+        collector.loadConfiguration();
+        collector.reportError(new IllegalStateException("report after invalid reload"), "Probe",
+                TriggerContext.scheduled("dedup probe"));
+
+        assertThat(collector.drainErrors(10)).hasSize(1);
     }
 
     @Nested
@@ -623,6 +670,49 @@ class ErrorReportCollectorTest {
     @Nested
     @DisplayName("Queue overflow")
     class QueueOverflowTests {
+
+        @Test
+        void pendingRetryStillCountsTowardTheQueueBound() {
+            for (int index = 0; index < 200; index++) {
+                collector.reportError(createExceptionAtLine("initial " + index, index), null, null);
+            }
+            collector.sendPendingReports(10, null, payload -> false);
+            collector.reportError(createExceptionAtLine("overflow", 200), null, null);
+
+            var sent = new ArrayList<String>();
+            for (int batch = 0; batch < 21; batch++) {
+                collector.sendPendingReports(10, null, payload -> sent.add(payload.get("message").getAsString()));
+            }
+            assertThat(sent).hasSize(200).doesNotHaveDuplicates().doesNotContain("overflow");
+        }
+
+        @Test
+        @ResourceLock(Resources.SYSTEM_ERR)
+        void linkChangeClearsPendingRetryWithoutDrainingThroughTheOldConnection() {
+            Object previousLink = new Object();
+            var link = new AtomicReference<>(previousLink);
+            var scoped = new ErrorReportCollector(link::get);
+            scoped.reportError(createExceptionAtLine("old link", 1), null, null);
+            scoped.sendPendingReports(10, previousLink, payload -> false);
+
+            var console = new ByteArrayOutputStream();
+            var previous = System.err;
+            try (var stderr = new PrintStream(console, true, StandardCharsets.UTF_8)) {
+                System.setErr(stderr);
+                link.set(new Object());
+                scoped.reportError(createExceptionAtLine("new link", 2), null, null);
+            } finally {
+                System.setErr(previous);
+            }
+
+            var sent = new ArrayList<String>();
+            scoped.sendPendingReports(10, previousLink, payload -> sent.add(payload.get("message").getAsString()));
+            assertThat(sent).isEmpty();
+            scoped.sendPendingReports(10, link.get(), payload -> sent.add(payload.get("message").getAsString()));
+            assertThat(sent).containsExactly("new link");
+            assertThat(console.toString(StandardCharsets.UTF_8).lines()).containsExactly(
+                    "[UltiPanel] ErrorReportCollector: Discarded 1 unsent error reports because the cloud link changed or was cleared");
+        }
 
         @Test
         @DisplayName("rejects errors when queue is full")

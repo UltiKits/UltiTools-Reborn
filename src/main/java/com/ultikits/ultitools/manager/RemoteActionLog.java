@@ -69,8 +69,11 @@ public class RemoteActionLog {
     // WebSocket managers' separately-constructed Gson instances that build the same way.
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
 
-    private volatile int maxSizeBytes = DEFAULT_MAX_SIZE_BYTES;
-    private volatile int maxFiles = DEFAULT_MAX_FILES;
+    private static final Rotation DEFAULT_ROTATION = new Rotation(DEFAULT_MAX_SIZE_BYTES, DEFAULT_MAX_FILES);
+    private Rotation activeRotation;
+    private File activeFolder;
+
+    private record Rotation(int sizeBytes, int files) { }
 
     /**
      * The {@link FileHandler} this specific instance attached to the shared static
@@ -84,15 +87,14 @@ public class RemoteActionLog {
     /**
      * Attaches the rotating {@link FileHandler} at
      * {@code <dataFolder>/security/action.log.%g}, creating the {@code security} directory if
-     * absent. Loads the rotation knobs from config.yml first — see {@link #loadConfiguration()}.
+     * absent. Replaces the handler only when its folder or rotation settings change.
      * <p>
      * <b>The file on disk is never literally {@code action.log}.</b> {@link FileHandler} always
      * substitutes {@code %g} with the current generation number when the pattern contains it, and
      * — confirmed empirically against this JDK's {@link FileHandler}, not merely inferred from its
      * javadoc — it auto-appends the same suffix even if {@code %g} were removed from the pattern,
      * because {@code max-files} defaults to {@value #DEFAULT_MAX_FILES} ({@code count > 1}): a
-     * generation suffix is unavoidable at any rotation-enabled setting, and only an operator
-     * setting {@code max-files} to {@code 1} (disabling rotation entirely) would remove it.
+     * pattern with an explicit {@code %g} keeps the suffix even when {@code max-files} is {@code 1}.
      * Generation {@code 0} is always the currently-active file that new records append to;
      * {@code action.log.1}, {@code action.log.2}, … are older rotated generations, oldest evicted
      * first once {@code max-files} is reached. Every operator-facing reference to this file's path
@@ -101,24 +103,40 @@ public class RemoteActionLog {
      *
      * @param dataFolder the plugin's data folder ({@code getDataFolder()})
      */
-    public void init(File dataFolder) {
-        loadConfiguration();
+    public synchronized void init(File dataFolder) {
+        Rotation previous = activeRotation;
+        File previousFolder = activeFolder;
+        Rotation requested = loadConfiguration(previous == null ? DEFAULT_ROTATION : previous);
+        if (attachedHandler != null && requested.equals(previous) && dataFolder.equals(previousFolder)) {
+            return;
+        }
+        shutdown();
+        if (!attach(dataFolder, requested) && previous != null) {
+            attach(previousFolder, previous);
+        }
+    }
+
+    private boolean attach(File dataFolder, Rotation rotation) {
         try {
             File securityDir = new File(dataFolder, "security");
             if (!securityDir.exists() && !securityDir.mkdirs()) {
                 System.err.println(
                         "[UltiPanel] RemoteActionLog: failed to create security directory: " + securityDir);
-                return;
+                return false;
             }
             File logPattern = new File(securityDir, "action.log.%g");
-            FileHandler handler = new FileHandler(logPattern.getPath(), maxSizeBytes, maxFiles, true);
+            FileHandler handler = new FileHandler(logPattern.getPath(), rotation.sizeBytes(), rotation.files(), true);
             handler.setFormatter(new JsonLineFormatter(gson));
             handler.setLevel(Level.ALL);
             ACTION_LOG.addHandler(handler);
             attachedHandler = handler;
+            activeRotation = rotation;
+            activeFolder = dataFolder;
+            return true;
         } catch (IOException | SecurityException e) {
             // NEVER use Logger here — this failure is about the log itself.
             System.err.println("[UltiPanel] RemoteActionLog: failed to attach file handler: " + e.getMessage());
+            return false;
         }
     }
 
@@ -134,7 +152,7 @@ public class RemoteActionLog {
      * duplicating every action-log line from that point on, exactly the defect this method exists
      * to prevent.
      */
-    public void shutdown() {
+    public synchronized void shutdown() {
         FileHandler handler = attachedHandler;
         if (handler == null) {
             return;
@@ -148,6 +166,8 @@ public class RemoteActionLog {
             System.err.println("[UltiPanel] RemoteActionLog: failed to detach file handler: " + e.getMessage());
         } finally {
             attachedHandler = null;
+            activeRotation = null;
+            activeFolder = null;
         }
     }
 
@@ -162,19 +182,24 @@ public class RemoteActionLog {
      * no-floor rule (which governs which commands may run, not whether the record of what ran
      * survives).
      */
-    private void loadConfiguration() {
+    private Rotation loadConfiguration(Rotation fallback) {
         try {
             UltiTools instance = UltiTools.getInstance();
             if (instance == null) {
-                return;
+                return fallback;
             }
-            maxSizeBytes = instance.getConfig().getInt(
+            int maxSizeBytes = instance.getConfig().getInt(
                     "ultipanel.logging.action-log.max-size-bytes", DEFAULT_MAX_SIZE_BYTES);
-            maxFiles = instance.getConfig().getInt(
+            int maxFiles = instance.getConfig().getInt(
                     "ultipanel.logging.action-log.max-files", DEFAULT_MAX_FILES);
+            if (maxSizeBytes < 0 || maxFiles < 1) {
+                throw new IllegalArgumentException("invalid audit log rotation limits");
+            }
+            return new Rotation(maxSizeBytes, maxFiles);
         } catch (Exception e) {
             // NEVER use Logger here — this failure is about the log itself.
             System.err.println("[UltiPanel] RemoteActionLog: failed to load config: " + e.getMessage());
+            return fallback;
         }
     }
 
@@ -183,7 +208,7 @@ public class RemoteActionLog {
      *
      * @param entry the entry to record
      */
-    public void record(Entry entry) {
+    public synchronized void record(Entry entry) {
         if (entry == null) {
             return;
         }

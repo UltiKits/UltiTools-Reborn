@@ -183,6 +183,9 @@ final class CloudSession {
      * field; they read the file only while the session holds no credential.
      */
     private volatile ServerCredential credential;
+    private volatile ErrorReportScope errorReportScope;
+
+    private record ErrorReportScope(String serverId) { }
 
     /**
      * The bounded buffer of unacknowledged reliable events of this session's credential, or
@@ -390,6 +393,25 @@ final class CloudSession {
             ServerCredentialStore.deleteIfMatches(retiring.getCredentialId());
         } finally {
             credential = null;
+            updateErrorReportScope(null);
+        }
+    }
+
+    synchronized void primeErrorReportScope() {
+        if (!invalidated && this == current()) {
+            updateErrorReportScope(credential == null ? ServerCredentialStore.peekCurrent() : credential);
+        }
+    }
+
+    Object errorReportScope() {
+        return !invalidated && this == current() ? errorReportScope : null;
+    }
+
+    private void updateErrorReportScope(ServerCredential owner) {
+        if (owner == null) {
+            errorReportScope = null;
+        } else if (errorReportScope == null || !errorReportScope.serverId().equals(owner.getServerId())) {
+            errorReportScope = new ErrorReportScope(owner.getServerId());
         }
     }
 
@@ -422,6 +444,7 @@ final class CloudSession {
         // Assigned even when the store is empty, exactly as before: a session whose saved
         // credential was deleted out of band must not keep reporting its own stale copy as linked.
         credential = loaded;
+        updateErrorReportScope(loaded);
         if (loaded == null) {
             return false;
         }
@@ -541,7 +564,8 @@ final class CloudSession {
                 capabilities::refusal, agentClock);
         // The inbound handlers of this connection, registered before its hello is sent. A rotation goes through
         // this session, the one owner of the current credential (plan 22-21 fix).
-        features.register(protocol.router(), protocol.channel(), protocol, this::rotateCredential, agentExecutor);
+        features.register(protocol.router(), protocol.channel(), protocol, this::rotateCredential, agentExecutor,
+                errorReportScope());
         return protocol;
     }
 
@@ -964,6 +988,7 @@ final class CloudSession {
                     // S-12: the buffered state belongs to the credential that was just revoked.
                     discardCloudState();
                     credential = null;
+                    updateErrorReportScope(null);
                 }
                 // Login checks the held credential before acquiring the session monitor.
                 PanelConnectionLog.log(Level.WARNING, notice + requestSuffix(requestId));
@@ -1096,6 +1121,7 @@ final class CloudSession {
         }
         ServerCredentialStore.save(newCredential);
         this.credential = newCredential;
+        updateErrorReportScope(newCredential);
         adoptCloudState(newCredential);
         return true;
     }

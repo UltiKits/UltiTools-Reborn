@@ -38,6 +38,7 @@ import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.AgentOutboundFeeds;
+import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.ConfigManager;
@@ -60,7 +61,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * survives every reconnect), and the one {@link SessionDedupeLedger} every handler shares (so the ledger monitor is
  * the same across connections). Each upgraded connection gets its own {@link AgentProtocol}; {@link CloudSession}
  * calls {@link #register(AgentMessageRouter, CloudChannel, AgentProtocol, CredentialRotationHandler.CredentialPersister,
- * ScheduledExecutorService)}
+ * ScheduledExecutorService, Object)}
  * once for it, which registers the request handlers on that connection's router and points the lifetime objects at
  * that connection. A {@code credential.rotate} is persisted through the session that owns the connection, never
  * through the store directly, because that session is the one owner of the current credential.
@@ -191,6 +192,12 @@ public final class CloudFeatures {
         return installed;
     }
 
+    /** Creates the startup collector, preserving early reports only for an existing cloud link. */
+    public static ErrorReportCollector newErrorReportCollector() {
+        CloudSession.current().primeErrorReportScope();
+        return new ErrorReportCollector(() -> CloudSession.current().errorReportScope());
+    }
+
     /** @return the player-link API; the same object for the whole enabled lifetime, never {@code null} */
     public CloudPlayerLinks playerLinks() {
         return playerLinks;
@@ -233,9 +240,11 @@ public final class CloudFeatures {
      * @param protocol the connection's protocol layer
      * @param rotation persists a {@code credential.rotate} through the session that owns this connection
      * @param agent    the connection's agent scheduler: sends outbound feeds and observes capability changes
+     * @param errorReportScope the cloud link permitted to drain error reports through this socket
      */
     void register(AgentMessageRouter router, CloudChannel channel, final AgentProtocol protocol,
-                  CredentialRotationHandler.CredentialPersister rotation, final ScheduledExecutorService agent) {
+                  CredentialRotationHandler.CredentialPersister rotation, final ScheduledExecutorService agent,
+                  Object errorReportScope) {
         Objects.requireNonNull(router, "router");
         Objects.requireNonNull(channel, "channel");
         Objects.requireNonNull(protocol, "protocol");
@@ -284,12 +293,14 @@ public final class CloudFeatures {
                     reconnectForNewCapabilities(protocol);
                     return;
                 }
-                outbound.established(live, agent, protocol.acceptedCapabilities().contains("logs"));
+                Set<String> accepted = protocol.acceptedCapabilities();
+                outbound.established(live, agent, accepted.contains("logs"), accepted.contains("errors"),
+                        errorReportScope);
                 reportSettingsIfChanged(live);
                 startMainTimer();
                 try {
-                    sending = agent.scheduleAtFixedRate(outbound::agentSecond, SEND_PERIOD_MS, SEND_PERIOD_MS,
-                            TimeUnit.MILLISECONDS);
+                    sending = agent.scheduleAtFixedRate(() -> outbound.agentSecond(live),
+                            SEND_PERIOD_MS, SEND_PERIOD_MS, TimeUnit.MILLISECONDS);
                     observing = agent.scheduleWithFixedDelay(this::observeCapabilities,
                             bindings.capabilityCheckMillis, bindings.capabilityCheckMillis, TimeUnit.MILLISECONDS);
                 } catch (RejectedExecutionException stopping) {
@@ -430,6 +441,7 @@ public final class CloudFeatures {
      * welcome arrives. Reads the configuration only; never writes an operator file (D-31).
      */
     public void onReload() {
+        outbound.reloadLogCapture();
         AgentProtocol current = protocol;
         if (current != null && current.isEstablished() && current.capabilitiesChangedSinceHello()) {
             reconnectForNewCapabilities(current);

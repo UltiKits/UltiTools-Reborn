@@ -9,27 +9,36 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.mockito.Mockito;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.manager.EarlyLogCapture;
+import com.ultikits.ultitools.manager.LogStreamManager;
 
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Test helper requires reflection for mocking
 public class TestHelper {
 
-    /** Restores the exact singleton that a fixture class borrowed, including {@code null}. */
+    /** Isolates framework capture and restores the exact singleton the class borrowed. */
     public static final class UltiToolsStateExtension implements BeforeAllCallback, AfterAllCallback {
         private static final ExtensionContext.Namespace NAMESPACE =
                 ExtensionContext.Namespace.create(UltiToolsStateExtension.class);
 
         @Override
         public void beforeAll(ExtensionContext context) throws ReflectiveOperationException {
+            resetCapture();
             UltiTools previous = (UltiTools) instanceField().get(null);
             context.getStore(NAMESPACE).put(context.getUniqueId(), new InstanceSnapshot(previous));
         }
 
         @Override
         public void afterAll(ExtensionContext context) throws ReflectiveOperationException {
+            resetCapture();
             InstanceSnapshot previous = context.getStore(NAMESPACE).remove(context.getUniqueId(), InstanceSnapshot.class);
             if (previous != null) {
                 instanceField().set(null, previous.plugin());
             }
+        }
+
+        private static void resetCapture() {
+            EarlyLogCapture.release();
+            LogStreamManager.reset();
         }
 
         private record InstanceSnapshot(UltiTools plugin) { }

@@ -128,8 +128,8 @@ public final class ConsoleMirror {
             try {
                 return installLocked();
             } catch (RuntimeException | LinkageError e) {
-                warnInstallFailureOnce("[UltiPanel] The panel's log stream could not mirror the server console, "
-                        + "so it carries plugin lines only: " + e);
+                warnInstallFailureOnce("[UltiPanel] Could not mirror the server's Log4j console. Native Log4j "
+                        + "lines are not streamed and their exceptions are not reported; JUL capture still works: " + e);
                 return false;
             }
         }
@@ -144,8 +144,8 @@ public final class ConsoleMirror {
         LoggerContext ctx = (LoggerContext) found;
         Configuration configuration = ctx.getConfiguration();
         if (usesAsyncLoggers(ctx, configuration)) {
-            warnInstallFailureOnce("[UltiPanel] The server's Log4j configuration uses asynchronous loggers, so "
-                    + "the panel's log stream does not mirror the server console and carries plugin lines only.");
+            warnInstallFailureOnce("[UltiPanel] The server's Log4j configuration uses asynchronous loggers. Native Log4j lines "
+                    + "are not streamed and their exceptions are not reported; JUL capture still works.");
             return false;
         }
         if (wrapForwarders() == 0) {
@@ -154,8 +154,8 @@ public final class ConsoleMirror {
             if (!forwarderMissingWarned) {
                 forwarderMissingWarned = true;
                 warn("[UltiPanel] Paper's log forwarder (" + FORWARD_LOG_HANDLER + ") was not found on this "
-                        + "server, so the panel will not mirror the server console and its log stream carries "
-                        + "plugin lines only.");
+                        + "server. Native Log4j lines are not streamed and their exceptions are not reported; "
+                        + "JUL capture still works.");
             }
             return false;
         }

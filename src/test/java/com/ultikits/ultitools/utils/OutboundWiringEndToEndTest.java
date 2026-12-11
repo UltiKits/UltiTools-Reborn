@@ -1,7 +1,12 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.net.URI;
@@ -9,8 +14,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -43,13 +50,19 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.bootstrap.ModuleClassPath;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
+import com.ultikits.ultitools.manager.EarlyLogCapture;
+import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.manager.OutboundTestAccess;
 import com.ultikits.ultitools.manager.RemoteActionLog;
 import com.ultikits.ultitools.manager.ServerMonitorManager;
 import com.ultikits.ultitools.manager.TriggerContext;
 import com.ultikits.ultitools.stub.UltiCloudStub;
+import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
 /**
@@ -124,6 +137,8 @@ class OutboundWiringEndToEndTest {
         }
         stub.close();
         CloudTestAccess.reset();
+        LogStreamManager.reset();
+        EarlyLogCapture.release();
         MockBukkitHelper.safeUnmock();
         Field instance = UltiTools.class.getDeclaredField("ultiTools");
         instance.setAccessible(true);
@@ -536,6 +551,106 @@ class OutboundWiringEndToEndTest {
         assertThat(stub.gateway().received("error.report")).as("counted, not resent").hasSize(1);
         assertThat(allReceivedText()).doesNotContain("secret");
         collector.shutdown();
+    }
+
+    @Test
+    void errorReportsCapturedDuringNetworkDisconnectReachTheSameAccount() throws Exception {
+        ErrorReportCollector collector = startProductionErrorCapture();
+        CloudFeatures.Bindings bindings = bindings();
+        bindings.errors = () -> collector;
+        connect(bindings);
+        stub.frontDoor().setUnreachable(true);
+        await(() -> !CloudAuthManager.status().isConnected(), "network offline");
+        var failure = new IllegalStateException("offline report probe");
+        collector.reportError(failure, "ReportProbe", TriggerContext.scheduled("offline"));
+        collector.reportError(failure, "ReportProbe", TriggerContext.scheduled("offline"));
+
+        stub.frontDoor().setUnreachable(false);
+        await(() -> CloudAuthManager.status().isConnected(), "same credential reconnected");
+        var reports = stub.gateway().awaitReceived("error.report", 1, 10_000L);
+        assertThat(reports).hasSize(1);
+        JsonObject payload = reports.getFirst().getAsJsonObject("payload");
+        assertThat(payload.get("message").getAsString()).isEqualTo("offline report probe");
+        assertThat(payload.get("occurrences").getAsInt()).isEqualTo(2);
+    }
+
+    @Test
+    void offlineErrorsWaitForAWelcomeThatAcceptsErrors() throws Exception {
+        ErrorReportCollector collector = startProductionErrorCapture();
+        CloudFeatures.Bindings bindings = bindings();
+        bindings.errors = () -> collector;
+        connect(bindings);
+        stub.frontDoor().setUnreachable(true);
+        await(() -> !CloudAuthManager.status().isConnected(), "network offline");
+        collector.reportError(new IllegalStateException("waiting for errors capability"), null, null);
+
+        stub.gateway().refuseCapabilities(Set.of("errors"));
+        stub.frontDoor().setUnreachable(false);
+        await(() -> CloudAuthManager.status().isConnected(), "reconnected with errors refused");
+        assertThat(CloudSession.current().agentProtocol().acceptedCapabilities()).doesNotContain("errors");
+        assertThat(stub.gateway().awaitReceived("error.report", 1, 2_500L)).isEmpty();
+
+        var refusing = CloudSession.current().agentProtocol();
+        stub.gateway().refuseCapabilities(Set.of());
+        stub.closeLive(1001, "welcome with errors enabled");
+        await(() -> {
+            var current = CloudSession.current().agentProtocol();
+            return current != null && current != refusing && current.isEstablished();
+        }, "welcome accepting errors");
+        assertThat(CloudSession.current().agentProtocol().acceptedCapabilities()).contains("errors");
+        assertThat(stub.gateway().awaitReceived("error.report", 1, 6_000L)).singleElement()
+                .satisfies(frame -> assertThat(frame.getAsJsonObject("payload").get("message").getAsString())
+                        .isEqualTo("waiting for errors capability"));
+    }
+
+    @Test
+    void logoutDropsThePendingQueueAndRejectsErrorsUntilTheNextCredential() throws Exception {
+        ErrorReportCollector collector = startProductionErrorCapture();
+        assertThat(PluginInitiationUtils.resumeSavedCredentialOnStartup()).isTrue();
+        var trigger = TriggerContext.scheduled("logout probe");
+        collector.reportError(new IllegalStateException("old account probe"), "ReportProbe", trigger);
+
+        CloudTestAccess.setBaseUrl("");
+        Scheduler scheduler = mock(Scheduler.class);
+        TaskContext async = mock(TaskContext.class);
+        when(scheduler.async()).thenReturn(async);
+        when(async.run(any(Runnable.class))).thenAnswer(call -> {
+            CompletableFuture.runAsync(call.<Runnable>getArgument(0)).get(5, TimeUnit.SECONDS);
+            return null;
+        });
+        FrameworkScheduling.install(scheduler);
+        try {
+            assertThat(CloudAuthManager.logout()).isTrue();
+        } finally {
+            FrameworkScheduling.uninstall(scheduler);
+        }
+        assertThat(CloudAuthManager.status().isLinked()).isFalse();
+        var localFailure = new IllegalArgumentException("after logout probe");
+        collector.reportError(localFailure, "ReportProbe", trigger);
+
+        assertThat(CloudSession.startNew().commitCredential(new ServerCredential(
+                CREDENTIAL, "next-credential", SERVER_ID, 43L, "Next link", 1_700_000_000_000L))).isTrue();
+        CloudFeatures.Bindings bindings = bindings();
+        bindings.errors = () -> collector;
+        connect(bindings);
+        collector.reportError(localFailure, "ReportProbe", trigger);
+
+        var reports = stub.gateway().awaitReceived("error.report", 1, 10_000L);
+        assertThat(reports).hasSize(1);
+        JsonObject payload = reports.getFirst().getAsJsonObject("payload");
+        assertThat(payload.get("message").getAsString()).isEqualTo("after logout probe");
+        assertThat(payload.get("occurrences").getAsInt()).isEqualTo(1);
+        assertThat(stub.gateway().awaitReceived("error.report", 2, 2_500L)).hasSize(1);
+    }
+
+    private static ErrorReportCollector startProductionErrorCapture() {
+        UltiTools plugin = UltiTools.getInstance();
+        doCallRealMethod().when(plugin).onLoad();
+        when(plugin.getErrorReportCollector()).thenCallRealMethod();
+        try (var moduleClassPath = mockStatic(ModuleClassPath.class)) {
+            plugin.onLoad();
+        }
+        return plugin.getErrorReportCollector();
     }
 
     @Test

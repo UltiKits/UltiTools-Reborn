@@ -10,9 +10,15 @@ import static org.mockito.Mockito.times;
 
 import java.lang.reflect.Field;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.StreamHandler;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
@@ -20,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
@@ -31,6 +38,7 @@ import com.ultikits.ultitools.handler.ConsoleMirror;
 import com.ultikits.ultitools.manager.EarlyLogCapture;
 import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.manager.PluginManager;
+import com.ultikits.ultitools.utils.CloudTestAccess;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -44,6 +52,9 @@ import com.ultikits.ultitools.utils.TestHelper;
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class UltiToolsOnLoadFailureTest {
 
+    @TempDir
+    Path state;
+
     private MockedStatic<UltiTools> instanceMock;
     private MockedStatic<ConsoleMirror> mirrorMock;
     private MockedStatic<ModuleClassPath> classPathMock;
@@ -53,6 +64,7 @@ class UltiToolsOnLoadFailureTest {
     void setUp() throws Exception {
         previousInstance = instanceField().get(null);
         classPathMock = mockStatic(ModuleClassPath.class);
+        CloudTestAccess.useTemporaryCredentials(state);
     }
 
     @AfterEach
@@ -67,6 +79,7 @@ class UltiToolsOnLoadFailureTest {
             instanceMock.close();
         }
         instanceField().set(null, previousInstance);
+        CloudTestAccess.reset();
     }
 
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // restores the framework singleton the test replaced
@@ -124,6 +137,7 @@ class UltiToolsOnLoadFailureTest {
     @ParameterizedTest
     @CsvSource({"true, true", "false, true", "true, false", "false, false"})
     void earlyJulErrorsRespectReportingRatherThanTheLogsSwitch(boolean logs, boolean reporting) {
+        CloudTestAccess.storeLinkedCredential("Probe", "01JTESTSERVER0000000000000");
         UltiTools plugin = mock(UltiTools.class);
         var config = new YamlConfiguration();
         config.set("ultipanel.capabilities.logs", logs);
@@ -153,6 +167,7 @@ class UltiToolsOnLoadFailureTest {
     @Test
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void reloadEnablesReportingWithoutStartingTheLogStream() throws Exception {
+        CloudTestAccess.storeLinkedCredential("Probe", "01JTESTSERVER0000000000000");
         var config = new YamlConfiguration();
         config.set("ultipanel.capabilities.logs", false);
         config.set("ultipanel.logging.error-reporting.enabled", false);
@@ -183,5 +198,92 @@ class UltiToolsOnLoadFailureTest {
         mirrorMock.verifyNoMoreInteractions();
         logger.log(Level.SEVERE, "disabled", new IllegalStateException("disabled reload probe"));
         assertThat(plugin.getErrorReportCollector().drainErrors(10)).isEmpty();
+    }
+
+    @Test
+    void withoutSavedCredentialsLocalFailuresDoNotEnterTheCloudQueue() {
+        var config = new YamlConfiguration();
+        config.set("ultipanel.capabilities.logs", false);
+        var logger = Logger.getLogger("plugin.UnlinkedProbe");
+        var plugin = mock(UltiTools.class);
+        lenient().when(plugin.getConfig()).thenReturn(config);
+        lenient().when(plugin.getLogger()).thenReturn(logger);
+        lenient().when(plugin.getErrorReportCollector()).thenCallRealMethod();
+        doCallRealMethod().when(plugin).onLoad();
+        mirrorMock = mockStatic(ConsoleMirror.class);
+        plugin.onLoad();
+        logger.log(Level.SEVERE, "local failure", new IllegalStateException("unlinked failure"));
+
+        assertThat(plugin.getErrorReportCollector().drainErrors(10)).isEmpty();
+    }
+
+    @Test
+    void startupErrorCaptureDoesNotMigrateTheCredentialStore() throws Exception {
+        Path legacy = Files.writeString(state.resolve("pre-migration-data.json"), "{}");
+        var plugin = mock(UltiTools.class);
+        lenient().when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("PreMigrationProbe"));
+        doCallRealMethod().when(plugin).onLoad();
+        mirrorMock = mockStatic(ConsoleMirror.class);
+
+        plugin.onLoad();
+
+        assertThat(legacy).exists();
+        assertThat(state.resolve("credentials.json")).doesNotExist();
+    }
+
+    @Test
+    void unreadableCredentialStoreDoesNotAbortStartupErrorCapture() throws Exception {
+        Files.createDirectory(state.resolve("credentials.json"));
+        var plugin = mock(UltiTools.class);
+        var logger = Logger.getLogger("UnreadableCredentialProbe");
+        lenient().when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        lenient().when(plugin.getLogger()).thenReturn(logger);
+        lenient().when(plugin.getErrorReportCollector()).thenCallRealMethod();
+        doCallRealMethod().when(plugin).onLoad();
+        mirrorMock = mockStatic(ConsoleMirror.class);
+
+        plugin.onLoad();
+        logger.log(Level.SEVERE, "local probe", new IllegalStateException("unreadable credential probe"));
+
+        assertThat(plugin.getErrorReportCollector().drainErrors(10)).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void reloadUpdatesExistingErrorAndStartupCaptureExclusions() throws Exception {
+        CloudTestAccess.storeLinkedCredential("Probe", "01JTESTSERVER0000000000000");
+        var config = new YamlConfiguration();
+        config.set("ultipanel.capabilities.logs", true);
+        config.set("ultipanel.logging.excluded-loggers", List.of("plugin.ReloadExcluded"));
+        var excluded = Logger.getLogger("plugin.ReloadExcluded.Child");
+        var included = Logger.getLogger("plugin.ReloadIncluded.Child");
+        var plugin = mock(UltiTools.class);
+        lenient().when(plugin.getConfig()).thenReturn(config);
+        lenient().when(plugin.getLogger()).thenReturn(included);
+        lenient().when(plugin.getErrorReportCollector()).thenCallRealMethod();
+        doCallRealMethod().when(plugin).onLoad();
+        doCallRealMethod().when(plugin).reloadPluginsAndReport();
+        var modules = UltiTools.class.getDeclaredField("pluginManager");
+        modules.setAccessible(true);
+        modules.set(plugin, mock(PluginManager.class));
+        mirrorMock = mockStatic(ConsoleMirror.class);
+        plugin.onLoad();
+
+        excluded.log(Level.SEVERE, "excluded startup record", new IllegalStateException("excluded before"));
+        assertThat(plugin.getErrorReportCollector().drainErrors(10)).isEmpty();
+        config.set("ultipanel.logging.excluded-loggers", List.of("plugin.ReloadIncluded"));
+        plugin.reloadPluginsAndReport();
+        excluded.log(Level.SEVERE, "included startup record after reload", new IllegalStateException("included after"));
+        included.log(Level.SEVERE, "excluded startup record after reload", new IllegalArgumentException("excluded after"));
+
+        assertThat(plugin.getErrorReportCollector().drainErrors(10).toString())
+                .contains("included after").doesNotContain("excluded after");
+        List<String> startupRecords = new ArrayList<>();
+        EarlyLogCapture.drainInto(new StreamHandler() {
+            @Override public void publish(LogRecord record) { startupRecords.add(record.getMessage()); }
+        }, () -> { });
+        assertThat(startupRecords).contains("included startup record after reload")
+                .doesNotContain("excluded startup record", "excluded startup record after reload");
     }
 }
