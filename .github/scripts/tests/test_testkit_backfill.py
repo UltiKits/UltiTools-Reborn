@@ -13,8 +13,9 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
-from xml.etree import ElementTree
 from zipfile import ZipFile
+
+from defusedxml.ElementTree import fromstring as parse_xml_text
 
 
 RELEASE = Path(__file__).resolve().parents[1] / "release.sh"
@@ -253,7 +254,7 @@ class BackfillTest(unittest.TestCase):
         manifest = folder / f"{BASE}-release-manifest.json"
         self.assertEqual({f.name for f in folder.iterdir()}, {*PAYLOADS, manifest.name})
         retained = (folder / f"{BASE}.pom").read_bytes()
-        self.assertIsNone(ElementTree.fromstring(retained).find("{*}repositories"))
+        self.assertIsNone(parse_xml_text(retained, forbid_dtd=True).find("{*}repositories"))
         self.assertEqual(retained, flattened)
         self.write_authority(manifest)
         self.assert_success(self.invoke("publish", dry=True, REAL_HANDOFF="1"))

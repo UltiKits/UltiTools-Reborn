@@ -69,8 +69,9 @@ def check(framework, testkit, libraries):
             raise ValueError(f"testkit must declare {label} exactly once; found {len(matches)}")
         dep = matches[0]
         actual = resolve_version(testkit, value(dep, "version"), label)
-        if expected_version is None and not re.fullmatch(r"[0-9][0-9A-Za-z._-]*", actual):
-            raise ValueError(f"testkit {label} must declare a fixed version, found {actual!r}")
+        if expected_version is None and (not re.fullmatch(r"[0-9][0-9A-Za-z._-]*", actual)
+                                         or actual.upper().endswith("-SNAPSHOT")):
+            raise ValueError(f"testkit {label} must declare a fixed version (not a SNAPSHOT), found {actual!r}")
         if expected_version is not None and actual != expected_version:
             raise ValueError(f"testkit {label} version {actual!r} does not match framework {expected_version!r}")
         if (value(dep, "scope") or "compile") != scope or value(dep, "optional").lower() == "true":
@@ -237,6 +238,8 @@ def self_test(framework, testkit, libraries):
         runtime(fixture, GSON).find("m:version", NS), "text", ""))
     reject("com.google.code.gson:gson must declare a fixed version", lambda fixture: setattr(
         runtime(fixture, GSON).find("m:version", NS), "text", "[2,3)"))
+    reject("com.google.code.gson:gson must declare a fixed version", lambda fixture: setattr(
+        runtime(fixture, GSON).find("m:version", NS), "text", "2.16.0-SNAPSHOT"))
     reject("com.google.code.gson:gson must be a non-optional compile dependency", set_gson_scope)
 
     gson_fixture = deepcopy(testkit)

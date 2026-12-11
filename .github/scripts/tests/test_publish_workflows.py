@@ -111,6 +111,15 @@ class ReleaseValidationTests(unittest.TestCase):
         self.helper.check_testkit_pom(source, source, problems, backfill=False)
         self.assertEqual([code for code, _ in problems.items], ['testkit_pom_repositories'])
 
+    def test_backfill_accepts_real_flattened_pom_with_padded_remove_setting(self):
+        source = (REPO_ROOT / 'testkit/pom.xml').read_bytes()
+        self.assertIn(b'<repositories>remove</repositories>', source)
+        source = source.replace(b'<repositories>remove</repositories>', b'<repositories> remove </repositories>')
+        flattened = real_flattened_pom_bytes('testkit/pom.xml', source)
+        problems = self.helper.Problems()
+        self.helper.check_testkit_pom(source, flattened, problems, backfill=True)
+        self.assertEqual(problems.items, [])
+
     def test_legacy_backfill_refuses_byte_changes_to_the_source_pom(self):
         source = b'<project><modelVersion>4.0.0</modelVersion></project>\n'
         problems = self.helper.Problems()

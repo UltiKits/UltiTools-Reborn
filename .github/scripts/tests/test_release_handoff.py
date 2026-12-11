@@ -971,6 +971,20 @@ class TracerHandoffTests(HandoffTestCase):
                 self.assert_blocked_without_writes(self.publish(manifest, authority, uat, "--dry-run"),
                                                    "authority_testkit_skip")
 
+    def test_framework_only_question_accepts_full_width_sentence_boundaries(self):
+        prepared = self.fx.run_release("--prepare", str(self.retain), "--framework-only", "Urgent fix")
+        self.assertEqual(prepared.returncode, 0, prepared.stdout.decode())
+        manifest = self.retain / MANIFEST
+        for question in ("UltiTools-API 7.7.1 是否发布？Test kit not published.",
+                         "只发布框架（已保留文件，不能删除）。 Test kit not published.",
+                         "请只发布框架！Test kit not published."):
+            with self.subTest(question=question):
+                authority, uat = self.fx.write_receipts(manifest, framework_only=True,
+                                                        authority_overrides={"question": question})
+                published = self.publish(manifest, authority, uat, "--dry-run")
+                self.assertEqual(published.returncode, 0, published.stdout.decode())
+        self.assertEqual(self.fx.gh_writes(), [])
+
     def test_prepare_retains_exact_files_and_creates_no_release(self):
         result = self.prepare()
         output = result.stdout.decode()

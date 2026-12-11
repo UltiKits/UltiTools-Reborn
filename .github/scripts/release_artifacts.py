@@ -765,9 +765,9 @@ def testkit_pom_model(project):
 
 def testkit_backfill_uses_source_pom(project):
     return not any(
-        plugin.findtext("{*}groupId") == "org.codehaus.mojo"
-        and plugin.findtext("{*}artifactId") == "flatten-maven-plugin"
-        and plugin.findtext("{*}configuration/{*}pomElements/{*}repositories") == "remove"
+        plugin.findtext("{*}groupId", "").strip() == "org.codehaus.mojo"
+        and plugin.findtext("{*}artifactId", "").strip() == "flatten-maven-plugin"
+        and plugin.findtext("{*}configuration/{*}pomElements/{*}repositories", "").strip() == "remove"
         for plugin in project.findall("{*}build/{*}plugins/{*}plugin")
     )
 
@@ -1036,8 +1036,9 @@ def check_authority(manifest, manifest_sha, path, problems, testkit=None, *, bac
         problems.add("authority_not_publish", "decision %r does not grant publication" % receipt.get("decision"))
     if not isinstance(receipt.get("question"), str) or not receipt["question"].strip():
         problems.add("authority_question_missing", "the question asked must be retained")
-    elif TESTKIT_SKIP in manifest and not re.search(r"(?:^|[.!?]\s+)[ \t]*Test kit not published\.(?=\s|$)",
-                                                  receipt["question"], re.IGNORECASE | re.MULTILINE):
+    elif TESTKIT_SKIP in manifest and not re.search(
+            r"(?:^|[.!?]\s+|[。！？]\s*)[ \t]*Test kit not published\.(?=\s|$)",
+            receipt["question"], re.IGNORECASE | re.MULTILINE):
         problems.add("authority_testkit_skip", 'framework-only authority question must include the standalone sentence '
                      '"Test kit not published."')
     check_authority_response(receipt, path, problems)
