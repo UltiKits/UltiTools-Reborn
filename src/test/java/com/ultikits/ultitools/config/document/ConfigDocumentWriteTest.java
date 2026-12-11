@@ -26,6 +26,21 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("ConfigDocument - diff-aware writes")
 class ConfigDocumentWriteTest {
 
+    @Test
+    void expandedSectionCommentsStayWithTheirDocumentAcrossRenders() throws Exception {
+        ConfigDocument first = ConfigDocument.parse("section:\n  # first note\nnext: 1\n");
+        ConfigDocument second = ConfigDocument.parse("section:\n  # second note\nnext: 2\n");
+        first.set(List.of("section", "first"), true);
+        second.set(List.of("section", "second"), false);
+
+        String firstRendering = "section:\n  first: true\n  # first note\nnext: 1\n";
+        String secondRendering = "section:\n  second: false\n  # second note\nnext: 2\n";
+        assertThat(first.render()).isEqualTo(firstRendering);
+        assertThat(second.render()).isEqualTo(secondRendering);
+        assertThat(first.render()).isEqualTo(firstRendering);
+        assertThat(second.render()).isEqualTo(secondRendering);
+    }
+
     @ParameterizedTest(name = "section ends: {0}")
     @org.junit.jupiter.params.provider.ValueSource(strings = {"remove-section", "remove-last", "smaller-map",
             "empty-map", "scalar", "list", "null", "nested-smaller", "same-size-list", "shorter-list",

@@ -1,14 +1,20 @@
 package com.ultikits.ultitools.config.document;
 
+import static com.ultikits.ultitools.config.document.ConfigDocumentNodes.carryComments;
+import static com.ultikits.ultitools.config.document.ConfigDocumentNodes.isBlockCollection;
+import static com.ultikits.ultitools.config.document.ConfigDocumentNodes.moveInLineCommentsToKey;
+import static com.ultikits.ultitools.config.document.ConfigDocumentNodes.newNode;
+import static com.ultikits.ultitools.config.document.ConfigDocumentNodes.removeTuples;
+import static com.ultikits.ultitools.config.document.ConfigDocumentNodes.retainDescendantEnds;
+
+import com.ultikits.ultitools.config.document.ConfigDocumentNodes.Expansion;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
-import java.io.StringReader;
-import java.io.StringWriter;
 import java.io.UncheckedIOException;
-import java.io.Writer;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -22,7 +28,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -35,11 +40,6 @@ import org.yaml.snakeyaml.comments.CommentLine;
 import org.yaml.snakeyaml.comments.CommentType;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
-import org.yaml.snakeyaml.emitter.Emitter;
-import org.yaml.snakeyaml.events.CommentEvent;
-import org.yaml.snakeyaml.events.Event;
-import org.yaml.snakeyaml.events.ScalarEvent;
-import org.yaml.snakeyaml.nodes.AnchorNode;
 import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
@@ -48,8 +48,6 @@ import org.yaml.snakeyaml.nodes.SequenceNode;
 import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.reader.UnicodeReader;
 import org.yaml.snakeyaml.representer.Representer;
-import org.yaml.snakeyaml.resolver.Resolver;
-import org.yaml.snakeyaml.serializer.Serializer;
 
 /**
  * One config file as a document: SnakeYAML's own node tree (comments, quoting and layout as they are in
@@ -98,8 +96,7 @@ public final class ConfigDocument {
     /** Bukkit's {@code YamlConfiguration} nesting limit, kept for compatibility. */
     static final int NESTING_DEPTH_LIMIT = 100;
 
-    private static final Pattern YAML_LINE_BREAK = Pattern.compile("\r\n|[\r\n\u0085\u2028\u2029]");
-    private static final Pattern WHITESPACE_ONLY_LINE = Pattern.compile("(?m)^ +$");
+    static final Pattern YAML_LINE_BREAK = Pattern.compile("\r\n|[\r\n\u0085\u2028\u2029]");
 
     private final DocumentStyle style;
     private final boolean anchored;
@@ -163,7 +160,7 @@ public final class ConfigDocument {
         DocumentStyle style = DocumentStyle.detect(text, root);
         boolean anchored = root != null && hasAnchors(root, Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>()));
         if (root != null) {
-            CommentPlacement.adjust(root);
+            ConfigDocumentCommentPlacement.adjust(root);
         }
         return new ConfigDocument(text, root, plain, style, anchored);
     }
@@ -418,6 +415,7 @@ public final class ConfigDocument {
         if (root == null) {
             root = new MappingNode(Tag.MAP, new ArrayList<NodeTuple>(), DumperOptions.FlowStyle.BLOCK);
         }
+        ConfigDocumentNodes nodes = nodes();
         MappingNode mapping = root;
         Map<String, Object> plainMapping = plain;
         List<MappingNode> parents = new ArrayList<>();
@@ -427,7 +425,7 @@ public final class ConfigDocument {
             Node before = at < 0 ? null : mapping.getValue().get(at).getValueNode();
             mapping = childMapping(mapping, path.get(i), plainMapping.get(path.get(i)));
             if (writtenWithNoValue(before)) {
-                recordExpansion(parents, path.subList(0, i + 1), mapping);
+                nodes.recordExpansion(parents, path.subList(0, i + 1), mapping);
             }
             plainMapping = childPlainMapping(plainMapping, path.get(i));
         }
@@ -438,14 +436,14 @@ public final class ConfigDocument {
             modified = true;
         } else if (!plainMapping.containsKey(last) || !PlainData.plainEquals(plainMapping.get(last), copy)) {
             NodeTuple old = mapping.getValue().get(index);
-            Node updated = update(old.getValueNode(), plainMapping.get(last), copy);
+            Node updated = nodes.update(old.getValueNode(), plainMapping.get(last), copy);
             mapping.getValue().set(index, new NodeTuple(old.getKeyNode(), updated));
             if (writtenWithNoValue(old.getValueNode()) && isBlockCollection(updated)) {
                 // A key left with no value written whole as a section or a list (#620 sweep): its comment stays the key's.
                 moveInLineCommentsToKey(updated, old.getKeyNode());
                 if (updated instanceof MappingNode) {
                     parents.add(mapping);
-                    recordExpansion(parents, path, (MappingNode) updated);
+                    nodes.recordExpansion(parents, path, (MappingNode) updated);
                 }
             }
             modified = true;
@@ -687,486 +685,20 @@ public final class ConfigDocument {
      */
     public String render() {
         boolean fromPlain = anchored && modified;
-        MappingNode out = fromPlain ? reRenderFromPlain() : root;
+        ConfigDocumentNodes nodes = nodes();
+        MappingNode out = fromPlain ? nodes.reRenderFromPlain(plain) : root;
         if (out == null) {
             return modified ? "" : source;
         }
         // The expansion comments are placed only on the document's own tree, never on a re-render from plain data.
-        List<Runnable> undo = fromPlain ? Collections.<Runnable>emptyList() : placeExpansionComments();
+        List<Runnable> undo = fromPlain ? Collections.<Runnable>emptyList() : nodes.placeExpansionComments();
         try {
-            return renderFrom(out);
+            return new ConfigDocumentRenderer(source, style, anchored).renderFrom(out);
         } finally {
             for (int i = undo.size() - 1; i >= 0; i--) {
                 undo.get(i).run();
             }
         }
-    }
-
-    @SuppressWarnings("PMD.NPathComplexity") // Presentation options are independent and retain the existing emitter configuration order.
-    private String renderFrom(MappingNode out) {
-        normalizeMultilineStrings(out, new IdentityHashMap<Node, Node>(), false);
-        String text = emit(out, style);
-        if (!style.finalLineBreak() && changedByMissingFinalLineBreak(text)) {
-            normalizeMultilineStrings(out, new IdentityHashMap<Node, Node>(), true);
-            text = emit(out, style);
-        }
-        if (style.upperCaseHex() || style.latin1AsUnicodeEscape()) {
-            text = normalizeEscapes(text, style.upperCaseHex(), style.latin1AsUnicodeEscape());
-        }
-        if (!style.finalLineBreak() && text.endsWith("\n")) {
-            text = text.substring(0, text.length() - 1);
-        }
-        if (!"\n".equals(style.lineBreak())) {
-            text = text.replace("\n", style.lineBreak());
-        }
-        return style.byteOrderMark() ? "\uFEFF" + text : text;
-    }
-
-    /** The emitter's text, with unchanged block scalars' consumed separator lines restored from the source. */
-    private String emit(Node out, DocumentStyle style) {
-        StringWriter writer = new StringWriter();
-        List<Event> events = serialize(out, writer, style);
-        String text = WHITESPACE_ONLY_LINE.matcher(realignCommentsAfterBlankLines(writer.toString(), events)).replaceAll("");
-        return preserveBlockScalarSeparators(text, out);
-    }
-
-    /**
-     * #883: strip/clip chomping discards trailing empty lines from a scalar's value, not from the operator's file.
-     * SnakeYAML consumes them while scanning, so they have no comment event for the emitter to reproduce. Reuse its
-     * observed scalar boundaries rather than guessing where indentation (including an explicit indicator) ends.
-     * Only unchanged block scalars still carry source marks; set/merge replacements have no marks. Their complete
-     * source spelling, including chomping, significant spaces and consumed empty lines, is copied into the matching
-     * emitted scalar. A scalar without trailing empty lines is left to the existing renderer.
-     * <p>
-     * This grants no write ownership: the gate still parses the result back, verifies every value and compares all
-     * unowned bytes. Unlocatable spans, changed indentation or an unparseable emission keep the original rendering,
-     * which the gate refuses if it cannot preserve the operator's content. Line breaks are restored to the document's
-     * style by renderFrom after this UNIX-line-break emission, just as for every other rendered line.
-     */
-    @SuppressWarnings("PMD.NPathComplexity") // Independent alignment guards keep each ambiguous restoration fail-closed.
-    private String preserveBlockScalarSeparators(String text, Node out) {
-        List<ScalarNode> written = scalars(out);
-        boolean hasSourceBlock = false;
-        for (ScalarNode scalar : written) {
-            hasSourceBlock |= isBlockScalar(scalar) && scalar.getStartMark() != null;
-        }
-        if (anchored || !hasSourceBlock) {
-            return text;
-        }
-        List<ScalarNode> read;
-        try {
-            read = scalars(compose(text));
-        } catch (ConfigParseException e) {
-            return text;
-        }
-        if (written.size() != read.size()) {
-            return text;
-        }
-        String body = source.startsWith("\uFEFF") ? source.substring(1) : source;
-        StringBuilder result = new StringBuilder(text.length());
-        int copied = 0;
-        for (int i = 0; i < written.size(); i++) {
-            ScalarNode original = written.get(i);
-            ScalarNode emitted = read.get(i);
-            int[] before = isBlockScalar(original) ? scalarLineRegion(body, original) : null;
-            if (before == null) {
-                continue;
-            }
-            int[] after = scalarLineRegion(text, emitted);
-            if (after == null || original.getStartMark().getColumn() != emitted.getStartMark().getColumn()) {
-                continue;
-            }
-            String spelling = body.substring(before[0], before[1]);
-            List<String> lines = OperatorFileWriter.lines(spelling);
-            if (lines.size() < 2 || !lines.get(lines.size() - 1).trim().isEmpty()) {
-                continue;
-            }
-            if (after[0] < copied) {
-                return text;
-            }
-            result.append(text, copied, after[0]);
-            result.append(YAML_LINE_BREAK.matcher(spelling).replaceAll("\n"));
-            copied = after[1];
-        }
-        return result.append(text, copied, text.length()).toString();
-    }
-
-    /** Scalar nodes in serialization order; unlike Serializer's events these retain the source marks. */
-    private static List<ScalarNode> scalars(Node tree) {
-        List<ScalarNode> result = new ArrayList<>();
-        collectScalars(tree, result, Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>()));
-        return result;
-    }
-
-    private static void collectScalars(Node node, List<ScalarNode> result, Set<Node> seen) {
-        if (node == null || !seen.add(node)) {
-            return;
-        }
-        if (node instanceof ScalarNode) {
-            result.add((ScalarNode) node);
-        } else if (node instanceof MappingNode) {
-            for (NodeTuple tuple : ((MappingNode) node).getValue()) {
-                collectScalars(tuple.getKeyNode(), result, seen);
-                collectScalars(tuple.getValueNode(), result, seen);
-            }
-        } else if (node instanceof SequenceNode) {
-            for (Node child : ((SequenceNode) node).getValue()) {
-                collectScalars(child, result, seen);
-            }
-        }
-    }
-
-    /**
-     * A block span excludes indentation consumed on the following line. A one-line scalar includes its terminating
-     * line break (the emitter can quote an empty block scalar); only whitespace or a comment may follow its token.
-     * Mark indices count Unicode code points, not UTF-16 characters. Tagged/anchored block headers are not restored.
-     */
-    @SuppressWarnings("PMD.NPathComplexity") // Validate marks, physical indentation and token tails separately before copying bytes.
-    private static int[] scalarLineRegion(String text, ScalarNode scalar) {
-        if (scalar.getStartMark() == null || scalar.getEndMark() == null) {
-            return null;
-        }
-        boolean block = isBlockScalar(scalar);
-        int start = scalar.getStartMark().getIndex();
-        int end = scalar.getEndMark().getIndex();
-        if (start < 0 || end <= start || end > text.codePointCount(0, text.length())) {
-            return null;
-        }
-        int from = text.offsetByCodePoints(0, start);
-        int to = text.offsetByCodePoints(0, end);
-        if (block) {
-            int columnStart = text.offsetByCodePoints(0, end - scalar.getEndMark().getColumn());
-            // Consecutive CR breaks can leave a nonzero end column. Trim only actual consumed indentation,
-            // never a line break or content merely because its mark reports a column.
-            if (columnStart >= from && text.substring(columnStart, to).replace(" ", "").isEmpty()) {
-                to = columnStart;
-            }
-            return text.charAt(from) == '|' || text.charAt(from) == '>' ? new int[] {from, to} : null;
-        }
-        if (scalar.getStartMark().getLine() != scalar.getEndMark().getLine()) {
-            return null;
-        }
-        java.util.regex.Matcher lineBreak = YAML_LINE_BREAK.matcher(text);
-        if (!lineBreak.find(to)) {
-            return null;
-        }
-        String rest = text.substring(to, lineBreak.start()).trim();
-        return rest.isEmpty() || rest.startsWith("#") ? new int[] {from, lineBreak.end()} : null;
-    }
-
-    private static boolean isBlockScalar(ScalarNode scalar) {
-        return scalar.getScalarStyle() == DumperOptions.ScalarStyle.LITERAL
-                || scalar.getScalarStyle() == DumperOptions.ScalarStyle.FOLDED;
-    }
-
-    /**
-     * Whether dropping the emitted text's final line break (a file without one keeps that style) would change a value:
-     * only a block scalar running to the end of the document can be changed, e.g. {@code |} ending a file whose last
-     * value ends with a line break. Then every multi-line string is written double-quoted instead (the #592
-     * measurement's adjacent finding: quoting every block scalar of such a file whenever it is written changed bytes no
-     * write owned, so the write gate refused every write to it).
-     */
-    private static boolean changedByMissingFinalLineBreak(String text) {
-        if (!text.endsWith("\n")) {
-            return false;
-        }
-        try {
-            return !PlainData.plainEquals(parse(text.substring(0, text.length() - 1)).toPlain(), parse(text).toPlain());
-        } catch (ConfigParseException | RuntimeException e) {
-            return true;
-        }
-    }
-
-    /**
-     * Serializes {@code out} exactly as {@code Yaml#serialize(Node, Writer)} does (the same {@link Serializer},
-     * {@link Emitter}, options and resolver), recording every event the emitter receives, so the comment lines it
-     * writes can be located afterwards by position (17-64 route change (i)).
-     *
-     * @return the events, in the order the emitter wrote them
-     */
-    private static List<Event> serialize(Node out, Writer writer, DocumentStyle style) {
-        DumperOptions options = dumperOptions(style);
-        Emitter emitter = new Emitter(writer, options);
-        List<Event> events = new ArrayList<>();
-        Serializer serializer = new Serializer(event -> {
-            events.add(event);
-            emitter.emit(event);
-        }, new Resolver(), options, null);
-        try {
-            serializer.open();
-            serializer.serialize(out);
-            serializer.close();
-        } catch (IOException e) {
-            throw new YAMLException(e);
-        }
-        return events;
-    }
-
-    /**
-     * Puts back every comment line SnakeYAML's emitter misplaces after a blank line (17-64 review round 1 R1-01,
-     * route change (i)). The emitter ({@code Emitter#writeCommentLines}, SnakeYAML 2.2) writes the first comment
-     * line after a blank line of a comment run at its current indentation plus the run's own column again - doubled
-     * indentation in a nested block - and every other line of the run at the run's column.
-     * <p>
-     * Nothing is injected into the document's text: the lines are located by position. The comment events the
-     * emitter received (in order, each carrying its original line's position) are matched one to one with the comment
-     * events of the emitted text read back; when the two sequences differ in length, type or text (a blank line
-     * matches a blank line by type: in memory its text is empty, read back it is the line break), the emitted text is
-     * returned unchanged. Each misplaced line - a comment line right after a blank line, with an earlier comment
-     * line in the same run - is written at its own original column, or, for a line added in memory (it has no
-     * position), at the column of the run's first comment line as emitted. Lines are located with the reader's own
-     * line numbering ({@link #moveComments}), and every move is checked before any is applied, so a misalignment
-     * leaves the output as emitted (review round 3).
-     */
-    @SuppressWarnings("PMD.NPathComplexity") // Each move is located and checked against the reader's line breaks before any is applied.
-    private static String realignCommentsAfterBlankLines(String text, List<Event> events) {
-        List<CommentEvent> written = new ArrayList<>();
-        for (Event event : events) {
-            if (event instanceof CommentEvent) {
-                written.add((CommentEvent) event);
-            }
-        }
-        if (written.isEmpty()) {
-            return text;
-        }
-        List<CommentEvent> read = new ArrayList<>();
-        try (Reader reader = new StringReader(text)) {
-            for (Event event : new Yaml(loaderOptions()).parse(reader)) {
-                if (event instanceof CommentEvent) {
-                    read.add((CommentEvent) event);
-                }
-            }
-        } catch (IOException | YAMLException e) {
-            return text;
-        }
-        if (read.size() != written.size()) {
-            return text;
-        }
-        for (int i = 0; i < read.size(); i++) {
-            CommentType type = read.get(i).getCommentType();
-            if (type != written.get(i).getCommentType()
-                    || type != CommentType.BLANK_LINE && !read.get(i).getValue().equals(written.get(i).getValue())) {
-                return text;
-            }
-        }
-        List<CommentMove> moves = new ArrayList<>();
-        int index = 0;
-        int firstColumn = -1;
-        boolean afterBlank = false;
-        for (Event event : events) {
-            if (!(event instanceof CommentEvent) || ((CommentEvent) event).getCommentType() == CommentType.IN_LINE) {
-                index += event instanceof CommentEvent ? 1 : 0;
-                firstColumn = -1;
-                afterBlank = false;
-                continue;
-            }
-            CommentEvent comment = (CommentEvent) event;
-            CommentEvent back = read.get(index++);
-            org.yaml.snakeyaml.error.Mark at = back.getStartMark();
-            if (comment.getCommentType() == CommentType.BLANK_LINE) {
-                afterBlank = firstColumn >= 0;
-                continue;
-            }
-            if (firstColumn < 0) {
-                firstColumn = at.getColumn();
-            } else if (afterBlank) {
-                int column = comment.getStartMark() != null ? comment.getStartMark().getColumn() : firstColumn;
-                if (column != at.getColumn()) {
-                    moves.add(new CommentMove(at.getLine(), at.getColumn(), column, "#" + back.getValue()));
-                }
-            }
-            afterBlank = false;
-        }
-        return moves.isEmpty() ? text : moveComments(text, moves);
-    }
-
-    /** One comment line to re-indent: where the reader found it, and what must be there for the move to apply. */
-    static final class CommentMove {
-        private final int line;
-        private final int column;
-        private final int target;
-        private final String expected;
-
-        /**
-         * @param line     the line, numbered as SnakeYAML's reader numbers it (0-based)
-         * @param column   the column of its {@code #} in the emitted text
-         * @param target   the column to write it at
-         * @param expected the line's exact text from its {@code #} to the line break: {@code "#"} + the comment
-         */
-        CommentMove(int line, int column, int target, String expected) {
-            this.line = line;
-            this.column = column;
-            this.target = target;
-            this.expected = expected;
-        }
-    }
-
-    /**
-     * Re-indents comment lines of {@code text}; every other character is copied unchanged. Lines are counted exactly as
-     * SnakeYAML's reader counts them - {@code \r\n}, {@code \r}, {@code \n}, U+0085, U+2028, U+2029 each end a line
-     * (review round 3 R3-01: the emitter writes U+2028 and U+2029 raw inside a value). Before any line is changed every
-     * move is checked: its line must hold, at the expected column, exactly {@code #} plus its comment, with only spaces
-     * before it; when one move fails the check, {@code text} is returned as it is, so a misalignment can never move a
-     * line it did not mean (review round 3 self-check).
-     *
-     * @param text  the emitted text
-     * @param moves the lines to re-indent
-     * @return the realigned text, or {@code text} unchanged
-     */
-    static String moveComments(String text, List<CommentMove> moves) {
-        List<int[]> lines = readerLines(text);
-        Map<Integer, CommentMove> byLine = new java.util.TreeMap<>();
-        for (CommentMove move : moves) {
-            if (move.line < 0 || move.line >= lines.size() || byLine.put(move.line, move) != null) {
-                return text;
-            }
-            String content = text.substring(lines.get(move.line)[0], lines.get(move.line)[1]);
-            if (move.column >= content.length() || !content.substring(move.column).equals(move.expected)
-                    || !content.substring(0, move.column).replace(" ", "").isEmpty()) {
-                return text;
-            }
-        }
-        StringBuilder result = new StringBuilder(text.length());
-        int copied = 0;
-        for (CommentMove move : byLine.values()) {
-            int start = lines.get(move.line)[0];
-            result.append(text, copied, start);
-            for (int i = 0; i < move.target; i++) {
-                result.append(' ');
-            }
-            copied = start + move.column;
-        }
-        result.append(text, copied, text.length());
-        return result.toString();
-    }
-
-    /** Each line's {start, end of content} in {@code text}, with SnakeYAML's reader's line breaks. */
-    private static List<int[]> readerLines(String text) {
-        List<int[]> lines = new ArrayList<>();
-        int start = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            boolean crlf = c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n';
-            if (crlf || c == '\r' || c == '\n' || c == '\u0085' || c == '\u2028' || c == '\u2029') {
-                lines.add(new int[] {start, i});
-                i += crlf ? 1 : 0;
-                start = i + 1;
-            }
-        }
-        lines.add(new int[] {start, text.length()});
-        return lines;
-    }
-
-    /** Escapes preserve NEL (which the scanner normalizes) and no-EOF multiline string content. */
-    private static Node normalizeMultilineStrings(Node node, Map<Node, Node> normalized, boolean preserveNoEof) {
-        Node previous = normalized.get(node);
-        if (previous != null) {
-            return previous;
-        }
-        normalized.put(node, node);
-        if (node instanceof ScalarNode && Tag.STR.equals(node.getTag())) {
-            ScalarNode scalar = (ScalarNode) node;
-            if ((scalar.getValue().indexOf('\u0085') >= 0 || preserveNoEof
-                    && (scalar.getValue().indexOf('\r') >= 0 || scalar.getValue().indexOf('\n') >= 0))
-                    && scalar.getScalarStyle() != DumperOptions.ScalarStyle.DOUBLE_QUOTED) {
-                ScalarNode replacement = new ScalarNode(scalar.getTag(), scalar.getValue(), scalar.getStartMark(),
-                        scalar.getEndMark(), DumperOptions.ScalarStyle.DOUBLE_QUOTED);
-                carryPresentation(node, replacement);
-                normalized.put(node, replacement);
-                return replacement;
-            }
-        } else if (node instanceof MappingNode) {
-            List<NodeTuple> tuples = ((MappingNode) node).getValue();
-            for (int i = 0; i < tuples.size(); i++) {
-                NodeTuple tuple = tuples.get(i);
-                Node key = normalizeMultilineStrings(tuple.getKeyNode(), normalized, preserveNoEof);
-                Node value = normalizeMultilineStrings(tuple.getValueNode(), normalized, preserveNoEof);
-                if (key != tuple.getKeyNode() || value != tuple.getValueNode()) {
-                    tuples.set(i, new NodeTuple(key, value));
-                }
-            }
-        } else if (node instanceof SequenceNode) {
-            List<Node> elements = ((SequenceNode) node).getValue();
-            for (int i = 0; i < elements.size(); i++) {
-                elements.set(i, normalizeMultilineStrings(elements.get(i), normalized, preserveNoEof));
-            }
-        } else if (node instanceof AnchorNode) {
-            Node real = ((AnchorNode) node).getRealNode();
-            Node replacement = normalizeMultilineStrings(real, normalized, preserveNoEof);
-            if (replacement != real) {
-                AnchorNode anchor = new AnchorNode(replacement);
-                carryPresentation(node, anchor);
-                normalized.put(node, anchor);
-                return anchor;
-            }
-        }
-        return node;
-    }
-
-    private static void carryPresentation(Node from, Node to) {
-        to.setAnchor(from.getAnchor());
-        to.setType(from.getType());
-        to.setTwoStepsConstruction(from.isTwoStepsConstruction());
-        carryComments(from, to);
-    }
-
-    @SuppressWarnings("PMD.NPathComplexity") // Node updates preserve type, whole-key order, aliases and comment ownership independently.
-    private Node update(Node old, Object oldPlain, Object value) {
-        if (value instanceof Map && oldPlain instanceof Map && old instanceof MappingNode && Tag.MAP.equals(old.getTag())) {
-            merge((MappingNode) old, (Map<?, ?>) oldPlain, (Map<?, ?>) value);
-            return old;
-        }
-        if (value instanceof List && oldPlain instanceof List && old instanceof SequenceNode && Tag.SEQ.equals(old.getTag())
-                && ((List<?>) value).size() == ((List<?>) oldPlain).size()
-                && ((SequenceNode) old).getValue().size() == ((List<?>) value).size()) {
-            List<Node> elements = ((SequenceNode) old).getValue();
-            List<?> oldList = (List<?>) oldPlain;
-            List<?> newList = (List<?>) value;
-            for (int i = 0; i < newList.size(); i++) {
-                if (!PlainData.plainEquals(oldList.get(i), newList.get(i))) {
-                    elements.set(i, update(elements.get(i), oldList.get(i), newList.get(i)));
-                }
-            }
-            return old;
-        }
-        Node created = newNode(value);
-        if (created instanceof SequenceNode && old instanceof SequenceNode) {
-            ((SequenceNode) created).setFlowStyle(((SequenceNode) old).getFlowStyle());
-        } else if (created instanceof MappingNode && old instanceof MappingNode) {
-            ((MappingNode) created).setFlowStyle(((MappingNode) old).getFlowStyle());
-        } else if (created instanceof ScalarNode && old instanceof ScalarNode && value instanceof String
-                && oldPlain instanceof String) {
-            ScalarNode scalar = (ScalarNode) created;
-            created = new ScalarNode(scalar.getTag(), scalar.getValue(), null, null, ((ScalarNode) old).getScalarStyle());
-        }
-        carryComments(old, created);
-        retainDescendantEnds(old, created);
-        return created;
-    }
-
-    private void merge(MappingNode old, Map<?, ?> oldPlain, Map<?, ?> value) {
-        List<NodeTuple> tuples = old.getValue();
-        removeTuples(old, tuple -> !Tag.MERGE.equals(tuple.getKeyNode().getTag())
-                && !value.containsKey(keyIdentity(tuple.getKeyNode())));
-        for (Map.Entry<?, ?> entry : value.entrySet()) {
-            String key = (String) entry.getKey();
-            int index = indexOf(old, key);
-            if (index < 0) {
-                tuples.add(new NodeTuple(representer().represent(key), newNode(entry.getValue())));
-            } else if (!oldPlain.containsKey(key) || !PlainData.plainEquals(oldPlain.get(key), entry.getValue())) {
-                NodeTuple tuple = tuples.get(index);
-                Node updated = update(tuple.getValueNode(), oldPlain.get(key), entry.getValue());
-                if (writtenWithNoValue(tuple.getValueNode()) && isBlockCollection(updated)) {
-                    // As in set: a key left with no value keeps the comment after its colon (#620 sweep).
-                    moveInLineCommentsToKey(updated, tuple.getKeyNode());
-                }
-                tuples.set(index, new NodeTuple(tuple.getKeyNode(), updated));
-            }
-        }
-    }
-
-    private Node newNode(Object plainValue) {
-        return representer().represent(PlainData.copy(plainValue));
     }
 
     private MappingNode childMapping(MappingNode mapping, String key, Object child) {
@@ -1203,7 +735,7 @@ public final class ConfigDocument {
      * 2026-10-06). A node built in memory has no marks and was not written by anyone, so it is not "no value" either.
      * <p>
      * The one answer to this question for the write gate ({@link OperatorFileWriter}, which expands only a key with no
-     * value, #620) and for this document's own comment handling ({@link #set}, {@code merge}, {@code childMapping}):
+     * value, #620) and for this document's own comment handling ({@link #set}, {@code ConfigDocumentNodes.merge}, {@code childMapping}):
      * gate-1 F1 of plan 17-75 found the two had separate predicates that disagreed on {@code !!null}.
      *
      * @param value a value node of a parsed document
@@ -1217,161 +749,6 @@ public final class ConfigDocument {
         return scalar.getValue().isEmpty() && scalar.getScalarStyle() == DumperOptions.ScalarStyle.PLAIN
                 && scalar.getStartMark() != null && scalar.getEndMark() != null
                 && scalar.getStartMark().getIndex() == scalar.getEndMark().getIndex();
-    }
-
-    private static void moveInLineCommentsToKey(Node from, Node key) {
-        List<CommentLine> moved = from.getInLineComments();
-        if (moved == null || moved.isEmpty()) {
-            return;
-        }
-        List<CommentLine> onKey = key.getInLineComments() == null
-                ? new ArrayList<CommentLine>() : new ArrayList<>(key.getInLineComments());
-        onKey.addAll(moved);
-        key.setInLineComments(onKey);
-        from.setInLineComments(null);
-    }
-
-    private static boolean isBlockCollection(Node node) {
-        return node instanceof MappingNode && ((MappingNode) node).getFlowStyle() != DumperOptions.FlowStyle.FLOW
-                || node instanceof SequenceNode && ((SequenceNode) node).getFlowStyle() != DumperOptions.FlowStyle.FLOW;
-    }
-
-    /**
-     * Records a section left with no value that this document made a section again ({@code keys} is its key path,
-     * {@code parents} the mappings holding each of those keys, from the top level), together with the comment lines
-     * indented under its line in the file - the lines a commented-out child leaves (#620). The reader attached them, as
-     * SnakeYAML does, to the next key in the file (or to the end of the document), where an unchanged render writes them
-     * at that key's column; they are the leading block comment lines of that key that start below the section line and
-     * at a column deeper than the section key.
-     */
-    @SuppressWarnings("PMD.NPathComplexity") // Finding the next key in file order and the run under the line are separate walks.
-    private void recordExpansion(List<MappingNode> parents, List<String> keys, MappingNode section) {
-        MappingNode parent = parents.get(keys.size() - 1);
-        int at = indexOf(parent, keys.get(keys.size() - 1));
-        Node key = at < 0 ? null : parent.getValue().get(at).getKeyNode();
-        if (key == null || key.getStartMark() == null) {
-            return;
-        }
-        Node holder = null;
-        for (int level = keys.size() - 1; level >= 0 && holder == null; level--) {
-            List<NodeTuple> tuples = parents.get(level).getValue();
-            int index = indexOf(parents.get(level), keys.get(level));
-            if (index >= 0 && index + 1 < tuples.size()) {
-                holder = tuples.get(index + 1).getKeyNode();
-            }
-        }
-        List<CommentLine> held = holder == null ? root.getEndComments() : holder.getBlockComments();
-        List<CommentLine> under = new ArrayList<>();
-        for (CommentLine line : held == null ? Collections.<CommentLine>emptyList() : held) {
-            if (line.getCommentType() != CommentType.BLOCK || line.getStartMark() == null
-                    || line.getStartMark().getLine() <= key.getStartMark().getLine()
-                    || line.getStartMark().getColumn() <= key.getStartMark().getColumn()) {
-                break;
-            }
-            under.add(line);
-        }
-        if (!under.isEmpty()) {
-            expansions.add(new Expansion(parent, section, holder, under));
-        }
-    }
-
-    /**
-     * For a render only: moves each recorded run of comment lines indented under an expanded section to the end of the
-     * section's last value - where the reader puts such lines once the section holds keys, and where the emitter writes
-     * them at the section's own indentation, byte for byte as the operator wrote them when their column is that one - and
-     * returns how to undo it, so the document's comments stay as read (the write gate's comment ownership is computed on
-     * them). A run is moved only while the section is still in the tree, holds keys, and the next key still starts with
-     * exactly those lines.
-     */
-    private List<Runnable> placeExpansionComments() {
-        List<Runnable> undo = new ArrayList<>();
-        for (Expansion expansion : expansions) {
-            List<NodeTuple> children = expansion.section.getValue();
-            List<CommentLine> held = expansion.holder == null ? root.getEndComments() : expansion.holder.getBlockComments();
-            if (children.isEmpty() || !holdsAsValue(expansion.parent, expansion.section)
-                    || !startsWithSame(held, expansion.lines)) {
-                continue;
-            }
-            List<CommentLine> rest = new ArrayList<>(held.subList(expansion.lines.size(), held.size()));
-            setHeldComments(expansion.holder, rest.isEmpty() ? null : rest);
-            Node target = children.get(children.size() - 1).getValueNode();
-            List<CommentLine> ends = target.getEndComments() == null
-                    ? new ArrayList<CommentLine>() : new ArrayList<>(target.getEndComments());
-            ends.addAll(expansion.lines);
-            target.setEndComments(ends);
-            undo.add(() -> {
-                setHeldComments(expansion.holder, held);
-                // Rendering may have replaced the value node (a multi-line string re-quoted), carrying its comments.
-                List<NodeTuple> now = expansion.section.getValue();
-                Node last = now.get(now.size() - 1).getValueNode();
-                List<CommentLine> kept = new ArrayList<>();
-                for (CommentLine line : last.getEndComments() == null
-                        ? Collections.<CommentLine>emptyList() : last.getEndComments()) {
-                    if (!containsSame(expansion.lines, line)) {
-                        kept.add(line);
-                    }
-                }
-                last.setEndComments(kept.isEmpty() ? null : kept);
-            });
-        }
-        return undo;
-    }
-
-    private void setHeldComments(Node holder, List<CommentLine> lines) {
-        if (holder == null) {
-            root.setEndComments(lines);
-        } else {
-            holder.setBlockComments(lines);
-        }
-    }
-
-    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Node identity is the point: the very node, not an equal one.
-    private static boolean holdsAsValue(MappingNode parent, Node value) {
-        for (NodeTuple tuple : parent.getValue()) {
-            if (tuple.getValueNode() == value) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    @SuppressWarnings("PMD.CompareObjectsWithEquals") // The same comment objects the reader attached, not equal text.
-    private static boolean startsWithSame(List<CommentLine> lines, List<CommentLine> prefix) {
-        if (lines == null || lines.size() < prefix.size()) {
-            return false;
-        }
-        for (int i = 0; i < prefix.size(); i++) {
-            if (lines.get(i) != prefix.get(i)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    @SuppressWarnings("PMD.CompareObjectsWithEquals") // The same comment objects the reader attached, not equal text.
-    private static boolean containsSame(List<CommentLine> lines, CommentLine line) {
-        for (CommentLine each : lines) {
-            if (each == line) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** A section left with no value that a {@link #set} made a section again, and the comment lines indented under it. */
-    private static final class Expansion {
-        private final MappingNode parent;
-        private final MappingNode section;
-        /** The key whose block comments hold the lines, or {@code null} for the end of the document. */
-        private final Node holder;
-        private final List<CommentLine> lines;
-
-        Expansion(MappingNode parent, MappingNode section, Node holder, List<CommentLine> lines) {
-            this.parent = parent;
-            this.section = section;
-            this.holder = holder;
-            this.lines = lines;
-        }
     }
 
     @SuppressWarnings("unchecked")
@@ -1459,190 +836,16 @@ public final class ConfigDocument {
         return -1;
     }
 
-    /** Index of the last tuple whose key identity equals {@code key} (the last duplicate wins, as on read). */
     private int indexOf(MappingNode mapping, String key) {
-        List<NodeTuple> tuples = mapping.getValue();
-        for (int i = tuples.size() - 1; i >= 0; i--) {
-            Node keyNode = tuples.get(i).getKeyNode();
-            if (!Tag.MERGE.equals(keyNode.getTag()) && key.equals(keyIdentity(keyNode))) {
-                return i;
-            }
-        }
-        return -1;
+        return ConfigDocumentNodes.indexOf(keyConstructor, mapping, key);
     }
 
     private String keyIdentity(Node keyNode) {
-        return String.valueOf(keyConstructor.construct(keyNode));
+        return ConfigDocumentNodes.keyIdentity(keyConstructor, keyNode);
     }
 
-    private MappingNode reRenderFromPlain() {
-        MappingNode fresh = (MappingNode) newNode(plain);
-        if (root != null) {
-            transplantNode(root, fresh, Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>()));
-            claimCommentOccurrences(fresh, Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>()),
-                    Collections.newSetFromMap(new IdentityHashMap<CommentLine, Boolean>()));
-        }
-        return fresh;
-    }
-
-    /** Carries all comment positions and the collection presentation that makes them emit correctly. */
-    private void transplantNode(Node from, Node to, Set<Node> retained) {
-        carryComments(from, to);
-        retained.add(from);
-        if (from instanceof MappingNode && to instanceof MappingNode) {
-            ((MappingNode) to).setFlowStyle(((MappingNode) from).getFlowStyle());
-            transplantComments((MappingNode) from, (MappingNode) to, retained);
-        } else if (from instanceof SequenceNode && to instanceof SequenceNode) {
-            ((SequenceNode) to).setFlowStyle(((SequenceNode) from).getFlowStyle());
-            List<Node> old = ((SequenceNode) from).getValue();
-            List<Node> fresh = ((SequenceNode) to).getValue();
-            for (int i = 0; i < Math.min(old.size(), fresh.size()); i++) {
-                transplantNode(old.get(i), fresh.get(i), retained);
-            }
-            List<CommentLine> ends = new ArrayList<>();
-            for (int i = fresh.size(); i < old.size(); i++) {
-                collectEnds(old.get(i), ends, retained);
-            }
-            prependEnds(to, ends);
-        } else {
-            List<CommentLine> ends = new ArrayList<>();
-            collectDescendantEnds(from, ends, retained);
-            prependEnds(to, ends);
-        }
-    }
-
-    private void transplantComments(MappingNode from, MappingNode to, Set<Node> retained) {
-        Set<NodeTuple> matched = Collections.newSetFromMap(new IdentityHashMap<NodeTuple, Boolean>());
-        for (NodeTuple tuple : to.getValue()) {
-            int index = indexOf(from, keyIdentity(tuple.getKeyNode()));
-            if (index < 0) {
-                continue;
-            }
-            NodeTuple original = from.getValue().get(index);
-            matched.add(original);
-            transplantNode(original.getKeyNode(), tuple.getKeyNode(), retained);
-            transplantNode(original.getValueNode(), tuple.getValueNode(), retained);
-        }
-        List<CommentLine> ends = new ArrayList<>();
-        for (NodeTuple tuple : from.getValue()) {
-            if (!matched.contains(tuple)) {
-                collectEnds(tuple.getKeyNode(), ends, retained);
-                collectEnds(tuple.getValueNode(), ends, retained);
-            }
-        }
-        appendMappingEnds(to, ends);
-    }
-
-    /** Every tuple deletion uses the same post-order preservation of section end comments. */
-    private static void removeTuples(MappingNode mapping, java.util.function.Predicate<NodeTuple> removed) {
-        List<NodeTuple> dropped = new ArrayList<>();
-        mapping.getValue().removeIf(tuple -> {
-            if (!removed.test(tuple)) {
-                return false;
-            }
-            dropped.add(tuple);
-            return true;
-        });
-        List<CommentLine> ends = new ArrayList<>();
-        Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>());
-        for (NodeTuple tuple : dropped) {
-            collectEnds(tuple.getKeyNode(), ends, seen);
-            collectEnds(tuple.getValueNode(), ends, seen);
-        }
-        appendMappingEnds(mapping, ends);
-    }
-
-    private static void retainDescendantEnds(Node from, Node to) {
-        List<CommentLine> ends = new ArrayList<>();
-        Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>());
-        seen.add(from);
-        collectDescendantEnds(from, ends, seen);
-        prependEnds(to, ends);
-    }
-
-    private static void collectDescendantEnds(Node node, List<CommentLine> ends, Set<Node> seen) {
-        if (node instanceof MappingNode) {
-            for (NodeTuple tuple : ((MappingNode) node).getValue()) {
-                collectEnds(tuple.getKeyNode(), ends, seen);
-                collectEnds(tuple.getValueNode(), ends, seen);
-            }
-        } else if (node instanceof SequenceNode) {
-            for (Node element : ((SequenceNode) node).getValue()) {
-                collectEnds(element, ends, seen);
-            }
-        } else if (node instanceof AnchorNode) {
-            collectEnds(((AnchorNode) node).getRealNode(), ends, seen);
-        }
-    }
-
-    private static void collectEnds(Node node, List<CommentLine> ends, Set<Node> seen) {
-        if (!seen.add(node)) {
-            return;
-        }
-        collectDescendantEnds(node, ends, seen);
-        if (node.getEndComments() != null) {
-            ends.addAll(node.getEndComments());
-        }
-    }
-
-    private static void appendMappingEnds(MappingNode mapping, List<CommentLine> ends) {
-        if (ends.isEmpty()) {
-            return;
-        }
-        if (mapping.getValue().isEmpty()) {
-            prependEnds(mapping, ends);
-        } else {
-            Node recipient = mapping.getValue().get(mapping.getValue().size() - 1).getValueNode();
-            List<CommentLine> comments = recipient.getEndComments() == null
-                    ? new ArrayList<CommentLine>() : new ArrayList<>(recipient.getEndComments());
-            comments.addAll(ends);
-            recipient.setEndComments(comments);
-        }
-    }
-
-    private static void prependEnds(Node recipient, List<CommentLine> ends) {
-        if (!ends.isEmpty()) {
-            List<CommentLine> comments = new ArrayList<>(ends);
-            if (recipient.getEndComments() != null) {
-                comments.addAll(recipient.getEndComments());
-            }
-            recipient.setEndComments(comments);
-        }
-    }
-
-    /** An expanded alias may carry the same physical comment object to several fresh nodes. */
-    private static void claimCommentOccurrences(Node node, Set<Node> seen, Set<CommentLine> claimed) {
-        if (!seen.add(node)) {
-            return;
-        }
-        node.setBlockComments(unclaimedComments(node.getBlockComments(), claimed));
-        node.setInLineComments(unclaimedComments(node.getInLineComments(), claimed));
-        if (node instanceof MappingNode) {
-            for (NodeTuple tuple : ((MappingNode) node).getValue()) {
-                claimCommentOccurrences(tuple.getKeyNode(), seen, claimed);
-                claimCommentOccurrences(tuple.getValueNode(), seen, claimed);
-            }
-        } else if (node instanceof SequenceNode) {
-            for (Node element : ((SequenceNode) node).getValue()) {
-                claimCommentOccurrences(element, seen, claimed);
-            }
-        } else if (node instanceof AnchorNode) {
-            claimCommentOccurrences(((AnchorNode) node).getRealNode(), seen, claimed);
-        }
-        node.setEndComments(unclaimedComments(node.getEndComments(), claimed));
-    }
-
-    private static List<CommentLine> unclaimedComments(List<CommentLine> comments, Set<CommentLine> claimed) {
-        if (comments == null) {
-            return null;
-        }
-        List<CommentLine> result = new ArrayList<>();
-        for (CommentLine line : comments) {
-            if (claimed.add(line)) {
-                result.add(line);
-            }
-        }
-        return result.isEmpty() ? null : result;
+    private ConfigDocumentNodes nodes() {
+        return new ConfigDocumentNodes(keyConstructor, root, expansions);
     }
 
     private static boolean sameComments(List<CommentLine> a, List<CommentLine> b) {
@@ -1658,12 +861,6 @@ public final class ConfigDocument {
             }
         }
         return true;
-    }
-
-    private static void carryComments(Node from, Node to) {
-        to.setBlockComments(from.getBlockComments());
-        to.setInLineComments(from.getInLineComments());
-        to.setEndComments(from.getEndComments());
     }
 
     private static void requireKeys(List<String> path) {
@@ -1710,46 +907,6 @@ public final class ConfigDocument {
         return result.toString();
     }
 
-    /**
-     * Rewrites the escapes inside every double-quoted scalar into the file's own form: {@code \}{@code xHH}
-     * as {@code \}{@code u00HH} when {@code latin1AsU}, and hex digits in upper case when {@code upper}.
-     */
-    @SuppressWarnings("PMD.NPathComplexity") // Independent escape-style options are applied in the existing scan order.
-    static String normalizeEscapes(String text, boolean upper, boolean latin1AsU) {
-        StringBuilder result = new StringBuilder(text.length() + 16);
-        int copied = 0;
-        for (Event event : new Yaml(loaderOptions()).parse(new StringReader(text))) {
-            if (!(event instanceof ScalarEvent)
-                    || ((ScalarEvent) event).getScalarStyle() != DumperOptions.ScalarStyle.DOUBLE_QUOTED) {
-                continue;
-            }
-            int start = text.offsetByCodePoints(0, event.getStartMark().getIndex());
-            int end = text.offsetByCodePoints(0, event.getEndMark().getIndex());
-            result.append(text, copied, start);
-            for (int i = start; i < end; i++) {
-                char c = text.charAt(i);
-                if (c != '\\' || i + 1 >= end) {
-                    result.append(c);
-                    continue;
-                }
-                char kind = text.charAt(i + 1);
-                int digits = kind == 'x' ? 2 : kind == 'u' ? 4 : kind == 'U' ? 8 : 0;
-                String hex = text.substring(i + 2, Math.min(i + 2 + digits, end));
-                if (upper) {
-                    hex = hex.toUpperCase(Locale.ROOT);
-                }
-                if (kind == 'x' && latin1AsU) {
-                    result.append("\\u00").append(hex);
-                } else {
-                    result.append(c).append(kind).append(hex);
-                }
-                i += 1 + hex.length();
-            }
-            copied = end;
-        }
-        return result.append(text, copied, text.length()).toString();
-    }
-
     static String sha256(byte[] bytes) {
         try {
             StringBuilder hex = new StringBuilder(64);
@@ -1762,7 +919,7 @@ public final class ConfigDocument {
         }
     }
 
-    private static Node compose(String text) throws ConfigParseException {
+    static Node compose(String text) throws ConfigParseException {
         try (Reader reader = new UnicodeReader(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)))) {
             return new Yaml(new NodeConstructor(), representer(), DocumentStyle.defaults().dumperOptions(), loaderOptions())
                     .compose(reader);
@@ -1782,15 +939,8 @@ public final class ConfigDocument {
         return options;
     }
 
-    private static Representer representer() {
+    static Representer representer() {
         return new PlainRepresenter(DocumentStyle.defaults().dumperOptions());
-    }
-
-    private static DumperOptions dumperOptions(DocumentStyle style) {
-        DumperOptions options = style.dumperOptions();
-        // Keep the anchor names the file uses; only nodes shared by an alias are anchored on output.
-        options.setAnchorGenerator(node -> node.getAnchor() != null ? node.getAnchor() : "id" + System.identityHashCode(node));
-        return options;
     }
 
     /** A {@link SafeConstructor} that constructs single nodes and flattens merge keys on request. */
@@ -1869,208 +1019,6 @@ public final class ConfigDocument {
             if (!path.add(node)) {
                 throw new YAMLException("A recursive alias refers to its own collection " + node.getStartMark());
             }
-        }
-    }
-
-    /** The two comment placements adjusted on read (see the class description). */
-    private static final class CommentPlacement {
-
-        @SuppressWarnings("PMD.UnnecessaryConstructor") // Static-only utility must not expose construction.
-        private CommentPlacement() {
-        }
-
-        static void adjust(MappingNode root) {
-            splitHeader(root);
-            reclaimAfterBlockScalars(root, root, null, Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>()));
-            relocate(root, Collections.newSetFromMap(new IdentityHashMap<Node, Boolean>()));
-        }
-
-        /**
-         * #592: SnakeYAML 2.2's scanner reads every comment line with a column above 0 that follows a multi-line block
-         * scalar ({@code |} or {@code >}) as an in-line comment of that scalar, which the emitter then writes at column
-         * 0 - and the key below reads as uncommented. Each such line (any in-line comment starting on a line after the
-         * scalar's own first line; a comment on the indicator line, {@code |- # note}, is the key's and is untouched)
-         * is given back, as a block comment with its original position, to the node that follows it in the file: the
-         * next key or list item at the same level, or for the last value of a section the next one further out, or
-         * for the last value of the document the document's end. That is exactly where SnakeYAML puts a comment after
-         * a plain value, so {@link #relocate} then applies the same deeper-indentation rule to both.
-         *
-         * @param node      the node to walk
-         * @param root      the document's top-level mapping (receives the lines after the document's last value)
-         * @param following the node read right after {@code node}'s subtree, {@code null} at the end of the document
-         * @param seen      nodes already walked (an alias is walked once)
-         */
-        private static void reclaimAfterBlockScalars(Node node, MappingNode root, Node following, Set<Node> seen) {
-            if (!seen.add(node)) {
-                return;
-            }
-            if (node instanceof ScalarNode) {
-                reclaim((ScalarNode) node, root, following);
-            } else if (node instanceof MappingNode) {
-                List<NodeTuple> tuples = ((MappingNode) node).getValue();
-                for (int i = 0; i < tuples.size(); i++) {
-                    reclaimAfterBlockScalars(tuples.get(i).getValueNode(), root,
-                            i + 1 < tuples.size() ? tuples.get(i + 1).getKeyNode() : following, seen);
-                }
-            } else if (node instanceof SequenceNode) {
-                List<Node> elements = ((SequenceNode) node).getValue();
-                for (int i = 0; i < elements.size(); i++) {
-                    reclaimAfterBlockScalars(elements.get(i), root, i + 1 < elements.size() ? elements.get(i + 1) : following, seen);
-                }
-            }
-        }
-
-        private static void reclaim(ScalarNode scalar, MappingNode root, Node following) {
-            if (!isBlockScalar(scalar) || scalar.getInLineComments() == null) {
-                return;
-            }
-            List<CommentLine> keep = new ArrayList<>();
-            List<CommentLine> moved = new ArrayList<>();
-            for (CommentLine line : scalar.getInLineComments()) {
-                if (line.getStartMark() != null && line.getStartMark().getLine() > scalar.getStartMark().getLine()) {
-                    moved.add(new CommentLine(line.getStartMark(), line.getEndMark(), line.getValue(), CommentType.BLOCK));
-                } else {
-                    keep.add(line);
-                }
-            }
-            if (moved.isEmpty()) {
-                return;
-            }
-            scalar.setInLineComments(keep.isEmpty() ? null : keep);
-            if (following == null) {
-                root.setEndComments(prepend(moved, root.getEndComments()));
-            } else {
-                following.setBlockComments(prepend(moved, following.getBlockComments()));
-            }
-        }
-
-        private static boolean isBlockScalar(ScalarNode scalar) {
-            return scalar.getStartMark() != null && (scalar.getScalarStyle() == DumperOptions.ScalarStyle.LITERAL
-                    || scalar.getScalarStyle() == DumperOptions.ScalarStyle.FOLDED);
-        }
-
-        /** {@code first} followed by {@code rest} (which may be {@code null}). */
-        private static List<CommentLine> prepend(List<CommentLine> first, List<CommentLine> rest) {
-            if (rest != null) {
-                first.addAll(rest);
-            }
-            return first;
-        }
-
-        /** Bukkit's {@code adjustNodeComments}: the first key's comments up to the last blank line are the header. */
-        private static void splitHeader(MappingNode root) {
-            if ((root.getBlockComments() != null && !root.getBlockComments().isEmpty()) || root.getValue().isEmpty()) {
-                return;
-            }
-            Node first = root.getValue().get(0).getKeyNode();
-            List<CommentLine> comments = first.getBlockComments();
-            if (comments == null) {
-                return;
-            }
-            int lastBlank = -1;
-            for (int i = 0; i < comments.size(); i++) {
-                if (comments.get(i).getCommentType() == CommentType.BLANK_LINE) {
-                    lastBlank = i;
-                }
-            }
-            if (lastBlank >= 0) {
-                root.setBlockComments(new ArrayList<>(comments.subList(0, lastBlank + 1)));
-                first.setBlockComments(new ArrayList<>(comments.subList(lastBlank + 1, comments.size())));
-            }
-        }
-
-        private static void relocate(Node node, Set<Node> seen) {
-            if (!seen.add(node)) {
-                return;
-            }
-            if (node instanceof MappingNode) {
-                List<NodeTuple> tuples = ((MappingNode) node).getValue();
-                for (int i = 0; i < tuples.size(); i++) {
-                    if (i > 0) {
-                        Node key = tuples.get(i).getKeyNode();
-                        key.setBlockComments(moveTrailing(key.getBlockComments(), column(key), tuples.get(i - 1).getValueNode()));
-                    }
-                    relocate(tuples.get(i).getValueNode(), seen);
-                }
-                if (!tuples.isEmpty()) {
-                    node.setEndComments(moveTrailing(node.getEndComments(), contentColumn(node), tuples.get(tuples.size() - 1).getValueNode()));
-                }
-            } else if (node instanceof SequenceNode) {
-                for (Node element : ((SequenceNode) node).getValue()) {
-                    relocate(element, seen);
-                }
-            }
-        }
-
-        /**
-         * Moves the leading comment lines indented deeper than {@code ownColumn} to the end of the deepest
-         * block mapping in {@code previous} whose keys start at the line's column, and returns the lines that
-         * stay. A moved line is attached to the end of that mapping's last value: SnakeYAML's emitter writes
-         * comments that follow a value at the indentation of the mapping holding it.
-         */
-        private static List<CommentLine> moveTrailing(List<CommentLine> comments, int ownColumn, Node previous) {
-            if (comments == null || ownColumn < 0) {
-                return comments;
-            }
-            int moved = 0;
-            while (moved < comments.size()) {
-                CommentLine line = comments.get(moved);
-                if (line.getCommentType() != CommentType.BLOCK || line.getStartMark() == null
-                        || line.getStartMark().getColumn() <= ownColumn) {
-                    break;
-                }
-                MappingNode section = sectionAt(previous, line.getStartMark().getColumn());
-                if (section == null) {
-                    break;
-                }
-                Node target = section.getValue().get(section.getValue().size() - 1).getValueNode();
-                List<CommentLine> end = target.getEndComments() == null
-                        ? new ArrayList<CommentLine>() : new ArrayList<>(target.getEndComments());
-                end.add(line);
-                target.setEndComments(end);
-                moved++;
-            }
-            return moved == 0 ? comments : new ArrayList<>(comments.subList(moved, comments.size()));
-        }
-
-        /** The block mapping along the last-child chain of {@code node} whose keys start at {@code column}. */
-        private static MappingNode sectionAt(Node node, int column) {
-            Node current = node;
-            while (current instanceof MappingNode || current instanceof SequenceNode) {
-                if (current instanceof MappingNode) {
-                    int content = contentColumn(current);
-                    if (content < 0 || content > column) {
-                        return null;
-                    }
-                    if (content == column) {
-                        return (MappingNode) current;
-                    }
-                }
-                current = lastChild(current);
-            }
-            return null;
-        }
-
-        private static int contentColumn(Node node) {
-            if (node instanceof MappingNode && ((MappingNode) node).getFlowStyle() != DumperOptions.FlowStyle.FLOW
-                    && !((MappingNode) node).getValue().isEmpty()) {
-                return column(((MappingNode) node).getValue().get(0).getKeyNode());
-            }
-            return -1;
-        }
-
-        private static Node lastChild(Node node) {
-            if (node instanceof MappingNode) {
-                List<NodeTuple> tuples = ((MappingNode) node).getValue();
-                return tuples.isEmpty() ? null : tuples.get(tuples.size() - 1).getValueNode();
-            }
-            List<Node> elements = ((SequenceNode) node).getValue();
-            return elements.isEmpty() || ((SequenceNode) node).getFlowStyle() == DumperOptions.FlowStyle.FLOW
-                    ? null : elements.get(elements.size() - 1);
-        }
-
-        private static int column(Node node) {
-            return node.getStartMark() == null ? -1 : node.getStartMark().getColumn();
         }
     }
 }
