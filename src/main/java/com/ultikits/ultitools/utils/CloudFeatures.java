@@ -61,7 +61,7 @@ import com.ultikits.ultitools.websocket.PanelResponderRegistry;
  * survives every reconnect), and the one {@link SessionDedupeLedger} every handler shares (so the ledger monitor is
  * the same across connections). Each upgraded connection gets its own {@link AgentProtocol}; {@link CloudSession}
  * calls {@link #register(AgentMessageRouter, CloudChannel, AgentProtocol, CredentialRotationHandler.CredentialPersister,
- * ScheduledExecutorService)}
+ * ScheduledExecutorService, Object)}
  * once for it, which registers the request handlers on that connection's router and points the lifetime objects at
  * that connection. A {@code credential.rotate} is persisted through the session that owns the connection, never
  * through the store directly, because that session is the one owner of the current credential.
@@ -240,6 +240,7 @@ public final class CloudFeatures {
      * @param protocol the connection's protocol layer
      * @param rotation persists a {@code credential.rotate} through the session that owns this connection
      * @param agent    the connection's agent scheduler: sends outbound feeds and observes capability changes
+     * @param errorReportScope the cloud link permitted to drain error reports through this socket
      */
     void register(AgentMessageRouter router, CloudChannel channel, final AgentProtocol protocol,
                   CredentialRotationHandler.CredentialPersister rotation, final ScheduledExecutorService agent,
