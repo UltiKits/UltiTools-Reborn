@@ -49,8 +49,9 @@
 #                             names the framework; scope.testkit holds its manifest_sha256 and
 #                             artifacts (bytes, filename, sha256 in manifest order). The test kit
 #                             goes to Maven Central only, not GitHub Packages. Omit scope.testkit
-#                             for a framework-only release and state "Test kit not published" in the
-#                             approval question; the approved manifest still binds the skip record.
+#                             for a framework-only release and include the standalone sentence
+#                             "Test kit not published." in the approval question; the approved manifest
+#                             still binds the skip record.
 #   --uat-receipt <f>         The gates record whose UAT accepted the retained framework JAR.
 #   --dry-run                 Alone: run the checks and builds without retaining or publishing. With
 #                             --publish-approved: run every re-check, create nothing.
@@ -60,6 +61,8 @@
 #   1. In a clean separate checkout at the existing remote tag v<version>, run the backfill prepare
 #      command above. If needed, invoke this script by absolute path from a current tooling checkout.
 #      The tag must contain aligned test kit source and the framework JAR and POM must be on Central.
+#      Tags configured to flatten out repositories retain the build's flattened POM;
+#      older tags retain the exact source POM bytes.
 #   2. Review the retained kit files and obtain explicit authority for those bytes. Use an observed
 #      phase21-authority/1 receipt with action testkit-backfill, the same manifest/response binding as
 #      normal publication, destinations ["MavenCentral"] and allowed_actions ["central-publish"].

@@ -695,6 +695,8 @@
                     <include>migrations.schema.json</include>
                 </includes>
             </resource>
+            <!-- generate-docs-index writes index.json here in process-resources, after the normal
+                 resource copy and before source:jar-no-fork reads this resource at package. -->
             <resource>
                 <directory>${project.build.outputDirectory}/META-INF/ultitools-docs</directory>
                 <targetPath>META-INF/ultitools-docs</targetPath>

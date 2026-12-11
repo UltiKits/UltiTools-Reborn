@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
@@ -105,7 +106,7 @@ class BackfillTest(unittest.TestCase):
         alignment = self.checkout / ".github/scripts/check-testkit-version.sh"
         alignment.parent.mkdir(parents=True)
         alignment.write_text("printf 'alignment checked\\n' >> \"$TRACE\"\n", encoding="ascii")
-        (self.checkout / ".gitignore").write_text("target/\n", encoding="ascii")
+        (self.checkout / ".gitignore").write_text("target/\n.flattened-pom.xml\n", encoding="ascii")
         self.git("add", ".")
         self.git("commit", "-qm", "fixture source")
         self.git("tag", "v7.0.0")
@@ -245,13 +246,15 @@ class BackfillTest(unittest.TestCase):
         self.assert_refused(self.invoke("publish", dry=True, RECEIPT_STATE="invalid"), "invalid authority")
         self.assert_not_published()
 
-    def test_real_helper_retains_kit_and_validates_exact_central_only_receipt(self):
-        self.write_kit_build()
+    def test_real_helper_retains_flattened_kit_and_validates_exact_central_only_receipt(self):
+        flattened = self.write_kit_build()
         self.assert_success(self.invoke(REAL_HANDOFF="1"))
         folder = self.root / "retained"
         manifest = folder / f"{BASE}-release-manifest.json"
         self.assertEqual({f.name for f in folder.iterdir()}, {*PAYLOADS, manifest.name})
-        self.assertEqual((folder / f"{BASE}.pom").read_bytes(), (self.checkout / "testkit/pom.xml").read_bytes())
+        retained = (folder / f"{BASE}.pom").read_bytes()
+        self.assertIsNone(ElementTree.fromstring(retained).find("{*}repositories"))
+        self.assertEqual(retained, flattened)
         self.write_authority(manifest)
         self.assert_success(self.invoke("publish", dry=True, REAL_HANDOFF="1"))
         self.assert_not_published()
@@ -260,7 +263,14 @@ class BackfillTest(unittest.TestCase):
         self.assert_refused(result, "authority_destinations")
         self.assert_not_published()
 
-    def write_kit_build(self):
+    def test_prepare_refuses_missing_flattened_pom_when_tag_uses_flattening(self):
+        self.write_kit_build(flatten=False)
+        result = self.invoke(REAL_HANDOFF="1")
+        self.assert_refused(result, ".flattened-pom.xml")
+        self.assertFalse((self.root / "retained").exists())
+        self.assert_not_published()
+
+    def write_kit_build(self, *, flatten=True):
         target = self.checkout / "testkit/target"
         target.mkdir()
         properties = "META-INF/maven/com.ultikits/ultitools-testkit/pom.properties"
@@ -271,6 +281,13 @@ class BackfillTest(unittest.TestCase):
             jar.writestr("fixture/Example.java", "class Example {}\n")
         with ZipFile(target / f"{BASE}-javadoc.jar", "w") as jar:
             jar.writestr("index.html", "<html></html>\n")
+        if flatten:
+            from test_publish_workflows import real_flattened_pom_bytes
+
+            source = self.checkout / "testkit/pom.xml"
+            flattened = real_flattened_pom_bytes("testkit/pom.xml", source.read_bytes())
+            source.with_name(".flattened-pom.xml").write_bytes(flattened)
+            return flattened
 
     def write_authority(self, manifest, *, destinations=None):
         data = json.loads(manifest.read_bytes())

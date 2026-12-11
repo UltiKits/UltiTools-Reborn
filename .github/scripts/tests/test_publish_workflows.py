@@ -104,6 +104,22 @@ class ReleaseValidationTests(unittest.TestCase):
         self.helper.check_testkit_pom(source, flattened, problems, backfill=False)
         self.assertEqual(problems.items, [])
 
+    def test_paired_release_refuses_testkit_pom_with_repositories(self):
+        source = (REPO_ROOT / 'testkit/pom.xml').read_bytes()
+        self.assertIsNotNone(element_tree.fromstring(source).find('m:repositories', POM_NS))
+        problems = self.helper.Problems()
+        self.helper.check_testkit_pom(source, source, problems, backfill=False)
+        self.assertEqual([code for code, _ in problems.items], ['testkit_pom_repositories'])
+
+    def test_legacy_backfill_refuses_byte_changes_to_the_source_pom(self):
+        source = b'<project><modelVersion>4.0.0</modelVersion></project>\n'
+        problems = self.helper.Problems()
+        self.helper.check_testkit_pom(source, source, problems, backfill=True)
+        self.assertEqual(problems.items, [])
+
+        self.helper.check_testkit_pom(source, source + b'\n', problems, backfill=True)
+        self.assertEqual([code for code, _ in problems.items], ['testkit_pom_not_source_bytes'])
+
     def test_download_refuses_an_existing_input_directory_before_calling_gh(self):
         script = SCRIPTS / 'download-release-artifacts.sh'
         with tempfile.TemporaryDirectory() as directory:
