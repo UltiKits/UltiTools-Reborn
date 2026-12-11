@@ -97,7 +97,7 @@ class EmbeddedDatapacksTest {
 
         assertThat(registry.failed(jar)).isTrue();
         assertThat(registry.worldgenRefusals()).containsExactly(new ModuleContributions.WorldgenRefusal(
-                "Demo", "one", "overlay/data/demo/worldgen/"));
+                "Demo", "one", "overlay/data/demo/worldgen/", false));
         assertThat(registry.hasDatapacks()).isFalse();
         assertThat(data.resolve("bootstrap/datapacks/demo.one.zip")).doesNotExist();
     }

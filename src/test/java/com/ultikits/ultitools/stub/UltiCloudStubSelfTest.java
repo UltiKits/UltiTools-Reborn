@@ -12,6 +12,9 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.ServerSocket;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -73,6 +76,37 @@ class UltiCloudStubSelfTest {
         }
         if (stub != null) {
             stub.close();
+        }
+    }
+
+    @Test
+    void adminUploadServesTheSuppliedJarAndItsMetadataForTheNamedModule() throws Exception {
+        byte[] jar = DemoFixtureJars.jar(StubCatalogue.VERSION, true);
+        String adminUrl = "http://127.0.0.1:" + stub.adminPort() + "/_stub/catalogue/jar/";
+        String versionUrl = stub.baseUrl() + "/v1/catalogue/modules/demo/versions/1.1.0";
+        try (var client = HttpClient.newHttpClient()) {
+            var wrongModule = HttpRequest.newBuilder(URI.create(adminUrl + "unknown"))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(jar)).build();
+            assertThat(client.send(wrongModule, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
+            assertThat(stub.catalogue().jar()).isNotEqualTo(jar);
+
+            var upload = HttpRequest.newBuilder(URI.create(adminUrl + "demo"))
+                    .header("Content-Type", "application/java-archive")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(jar)).build();
+            assertThat(client.send(upload, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
+
+            var metadata = RawHttp.get(stub.httpPort(), URI.create(versionUrl).getPath(), null).json()
+                    .getAsJsonObject("data");
+            assertThat(metadata.get("sizeBytes").getAsLong()).isEqualTo(jar.length);
+            String sha256 = StubCatalogue.sha256(jar);
+            assertThat(metadata.get("sha256").getAsString()).isEqualTo(sha256);
+
+            var download = HttpRequest.newBuilder(URI.create(versionUrl + "/download")).build();
+            var response = client.send(download, HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.body()).containsExactly(jar);
+            assertThat(response.headers().firstValue("X-Content-SHA256")).contains(sha256);
+            assertThat(stub.accessLog().text()).contains("POST /_stub/catalogue/jar/demo " + jar.length + " bytes -> 200");
         }
     }
 

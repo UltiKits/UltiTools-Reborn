@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.utils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mockStatic;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -24,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.ultikits.ultitools.UltiTools;
 
 /** Exact owner-id persistence using synthetic documents only; no Bukkit server is needed. */
 class ServerCredentialTest {
@@ -51,6 +53,22 @@ class ServerCredentialTest {
 
     private static ServerCredential credential(Long userId) {
         return new ServerCredential(SECRET, "cred-1", "test-server", userId, "Survival", LINKED_AT);
+    }
+
+    @Test
+    void malformedEntryIsIgnoredWhenTheFrameworkIsNoLongerRunning() throws IOException {
+        var valid = credential(43L);
+        ServerCredentialStore.save(valid);
+        assertThat(ServerCredentialStore.load()).isNotNull();
+        Files.writeString(credentialFile, new Gson().toJson(Map.of(ServerCredentialStore.KEY, "malformed")));
+
+        try (var framework = mockStatic(UltiTools.class)) {
+            framework.when(UltiTools::getInstance).thenReturn(null);
+            assertThat(ServerCredentialStore.load()).isNull();
+        } finally {
+            ServerCredentialStore.save(valid);
+            assertThat(ServerCredentialStore.load()).isNotNull();
+        }
     }
 
     private static Map<String, Object> document(Object userId) {

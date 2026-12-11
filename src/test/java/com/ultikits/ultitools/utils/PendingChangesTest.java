@@ -54,6 +54,7 @@ import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
 import com.ultikits.ultitools.utils.PendingChanges.Kind;
 import com.ultikits.ultitools.utils.PendingChanges.RevokeResult.Outcome;
 import com.ultikits.ultitools.utils.PendingChanges.State;
+import com.google.gson.JsonParser;
 
 class PendingChangesTest {
     @TempDir File server;
@@ -132,6 +133,36 @@ class PendingChangesTest {
         });
         assertThat(Files.readString(path)).contains("upm.pending.failure.target_exists", "demo-1.1.jar")
                 .doesNotContain(modules.getAbsolutePath());
+    }
+
+    @Test
+    void installCollisionAlsoWritesTheReasonForLegacyReaders() throws IOException {
+        assertThat(stage("1.1", true).getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        var path = pending.list().getFirst().recordFile().toPath();
+        moduleJar(new File(modules, "demo-1.1.jar"), "Demo", "1.0", "demo");
+        transactions.applyBeforeLoad();
+
+        var record = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        assertThat(record.has("failure")).isTrue();
+        assertThat(record.get("failure").getAsString()).isEqualTo("a file already exists: demo-1.1.jar");
+    }
+
+    @Test
+    void aHandEditedInvalidFailureKeyDoesNotHideOtherPendingChanges() throws IOException {
+        assertThat(stage("1.1", true).getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        var path = pending.list().getFirst().recordFile().toPath();
+        assertThat(transactions.stageChange("other", "1.0", "Other", new PendingChanges.Requester("console", null),
+                List::of, ignored -> null, catalogue("other", "1.0"),
+                (link, name, folder) -> moduleJar(new File(folder, name), "Other", "1.0", "other"), null).getOutcome())
+                .isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        var record = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        record.addProperty("state", "FAILED");
+        record.add("failureMessage", JsonParser.parseString("""
+                {"key":{"namespace":"ultitools","path":"INVALID!"},"files":"demo-1.1.jar"}
+                """));
+        Files.writeString(path, record.toString());
+
+        assertThat(pending.list()).extracting(PendingChanges.PendingChange::module).containsExactly("Other");
     }
 
     @Test

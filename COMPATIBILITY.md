@@ -927,8 +927,9 @@ publish a catalogue cannot replace an external catalogue either.
 ### Pending module changes
 
 - `/upm uninstall` scans and hashes candidate JARs off the Paper server thread. It still
-  replies on the server thread and does not unload a running module. `/upm update all`
-  sends its ordered replies as one batch after staging the attempts.
+  replies on the server thread and does not unload a running module.
+- As of 7.7.1, `/upm update all` announces each module when its staging starts. It still
+  sends the ordered outcomes and totals together after staging the attempts.
 - Transaction records are forced to disk before their atomic replacement. The containing
   directory is not forced, so an abrupt system failure may still lose the latest rename;
   check `/upm pending` after restarting.
@@ -936,6 +937,10 @@ publish a catalogue cannot replace an external catalogue either.
   pending list and panel. The panel still receives text; saved legacy reasons remain
   readable. Startup logs keep details needed for diagnosis. These administrative changes
   do not change how module authors or external plugin developers call the framework API.
+- As of 7.7.1, the record also stores the plain-English reason with file names only so
+  7.6 can display it after a downgrade. The live pending list skips a hand-edited
+  record with an invalid message key without hiding other readable records. Do not
+  edit the transaction journal by hand; at startup a warning identifies the unreadable record.
 
 ### Selection and UI lifecycle
 

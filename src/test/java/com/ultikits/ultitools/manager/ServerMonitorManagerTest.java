@@ -3,8 +3,10 @@ package com.ultikits.ultitools.manager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
@@ -66,6 +68,18 @@ class ServerMonitorManagerTest {
     @AfterEach
     void tearDown() {
         com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();
+    }
+
+    @Test
+    void lateSamplingFailureDoesNotThrowAfterFrameworkShutdown() {
+        try (var framework = mockStatic(UltiTools.class); var bukkit = mockStatic(Bukkit.class)) {
+            framework.when(UltiTools::getInstance).thenReturn(null);
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            bukkit.when(Bukkit::getWorlds).thenThrow(new IllegalStateException("sampling failed"));
+
+            assertThat(serverMonitorManager.sampleAndPublishState()).isFalse();
+            bukkit.verify(Bukkit::getWorlds);
+        }
     }
 
     @ParameterizedTest
