@@ -8,9 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Level;
-
-import org.bukkit.Bukkit;
+import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -23,18 +24,35 @@ import com.ultikits.ultitools.exceptions.UltiToolsException;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 
 final class ModuleRegistration {
-    private ModuleRegistration() {
+    private final Supplier<Logger> logger;
+    private final Supplier<UltiTools> frameworkSupplier;
+    private final Supplier<TabCompletionManager> completersSupplier;
+    private final IntSupplier frameworkVersion;
+    private final Supplier<ModuleDiscovery> discovery;
+    private final Supplier<ModuleEntityDiscovery> entities;
+    private final Supplier<ModuleLifecycle> lifecycle;
+
+    ModuleRegistration(Supplier<Logger> logger, Supplier<UltiTools> frameworkSupplier,
+            Supplier<TabCompletionManager> completersSupplier, IntSupplier frameworkVersion,
+            Supplier<ModuleDiscovery> discovery, Supplier<ModuleEntityDiscovery> entities, Supplier<ModuleLifecycle> lifecycle) {
+        this.logger = logger;
+        this.frameworkSupplier = frameworkSupplier;
+        this.completersSupplier = completersSupplier;
+        this.frameworkVersion = frameworkVersion;
+        this.discovery = discovery;
+        this.entities = entities;
+        this.lifecycle = lifecycle;
     }
 
-    static boolean register(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
+    boolean register(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
         // #483: before construction only the class is known; a module's name is its plugin.yml
         // name: (the no-argument constructor refuses a module without one, D-16).
         PluginYmlReader.PluginYmlInfo pluginYml = PluginYmlReader.read(pluginClass);
         String name = pluginYml.getName();
         // #554: a module whose required plugin is not installed is refused before it is
         // initialized, constructed, extracted or scanned.
-        if (ModuleDiscovery.refusesForUninstalledRequiredPlugin(pluginYml, pluginClass.getName(),
-                () -> ModuleDiscovery.bootstrapRefusalHint(manager, ModuleEntityDiscovery.resolveOwnJarFile(pluginClass), true))) {
+        if (discovery.get().refusesForUninstalledRequiredPlugin(pluginYml, pluginClass.getName(),
+                () -> discovery.get().bootstrapRefusalHint(manager, ModuleEntityDiscovery.resolveOwnJarFile(pluginClass), true))) {
             return false;
         }
         Map.Entry<String, Class<? extends UltiToolsPlugin>> previous = beginRegistration(manager,
@@ -46,7 +64,7 @@ final class ModuleRegistration {
         }
     }
 
-    private static boolean registerClass(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
+    private boolean registerClass(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
         try (var _ = ConfigManager.beginModuleInitialization(pluginClass)) {
             UltiToolsPlugin plugin;
             try {
@@ -59,7 +77,7 @@ final class ModuleRegistration {
         }
     }
 
-    static boolean register(PluginManager manager, UltiToolsPlugin plugin) {
+    boolean register(PluginManager manager, UltiToolsPlugin plugin) {
         Map.Entry<String, Class<? extends UltiToolsPlugin>> previous = beginRegistration(manager,
                 plugin.getPluginName(), plugin.getClass());
         try {
@@ -69,10 +87,10 @@ final class ModuleRegistration {
         }
     }
 
-    private static boolean registerInstance(PluginManager manager, UltiToolsPlugin plugin) {
+    private boolean registerInstance(PluginManager manager, UltiToolsPlugin plugin) {
         // #554: the caller constructed this instance; nothing more of it runs -- no gate, no
         // container, no scan -- when a plugin it requires is not installed.
-        if (ModuleDiscovery.refusesForUninstalledRequiredPlugin(PluginYmlReader.read(plugin.getClass()), plugin.getPluginName())) {
+        if (discovery.get().refusesForUninstalledRequiredPlugin(PluginYmlReader.read(plugin.getClass()), plugin.getPluginName())) {
             // The constructor already registered this instance's configuration entities; like
             // every other refusal of a constructed instance, release them (framework cleanup only,
             // no module code runs).
@@ -100,17 +118,17 @@ final class ModuleRegistration {
      * @param moduleName  the module refusing to load, however the caller identifies it
      * @param thrown      the throwable caught at the registration boundary
      */
-    static void logPluginInitializationFailure(Class<?> pluginClass, String moduleName, Throwable thrown) {
+    void logPluginInitializationFailure(Class<?> pluginClass, String moduleName, Throwable thrown) {
         if (isClassNotFoundKind(thrown)) {
             PluginYmlReader.PluginYmlInfo pluginYml = PluginYmlReader.read(pluginClass);
             List<String> missing = new ArrayList<>();
             for (String required : pluginYml.getDepend()) {
-                if (ModuleEntityDiscovery.isPluginAbsentOrDisabled(required)) {
+                if (entities.get().isPluginAbsentOrDisabled(required)) {
                     missing.add(required);
                 }
             }
             if (!missing.isEmpty()) {
-                ModuleDiscovery.logMissingRequiredPlugins(pluginYml.getName() != null ? pluginYml.getName() : moduleName, missing);
+                discovery.get().logMissingRequiredPlugins(pluginYml.getName() != null ? pluginYml.getName() : moduleName, missing);
                 return;
             }
         }
@@ -180,9 +198,9 @@ final class ModuleRegistration {
      * @param moduleName the module refusing to load, however the caller identifies it
      * @param thrown     the throwable caught at the registration boundary
      */
-    static void logPluginInitializationFailure(String moduleName, Throwable thrown) {
+    void logPluginInitializationFailure(String moduleName, Throwable thrown) {
         Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED, "Cannot initialize plugin for " + moduleName, thrown)
-                .log(Bukkit.getLogger(), Level.WARNING, thrown);
+                .log(logger.get(), Level.WARNING, thrown);
     }
 
     /**
@@ -203,7 +221,7 @@ final class ModuleRegistration {
      * @param plugin freshly constructed plugin instance, context not yet attached
      * @return true if the module may proceed to context construction
      */
-    static boolean passesCompatibilityGates(PluginManager manager, UltiToolsPlugin plugin) {
+    boolean passesCompatibilityGates(PluginManager manager, UltiToolsPlugin plugin) {
         return !hasNewerVersionLoaded(manager, plugin) && isUltiToolsVersionCompatible(manager, plugin);
     }
 
@@ -216,13 +234,13 @@ final class ModuleRegistration {
      * happen ahead of bean construction, while the unload cannot -- unloading early would turn
      * "the new version failed to initialize" into "the server is left with neither version".
      */
-    private static boolean hasNewerVersionLoaded(PluginManager manager, UltiToolsPlugin plugin) {
+    private boolean hasNewerVersionLoaded(PluginManager manager, UltiToolsPlugin plugin) {
         for (UltiToolsPlugin existing : manager.pluginList) {
             if (!existing.getMainClass().equals(plugin.getMainClass())) {
                 continue;
             }
             if (existing.isNewerVersionThan(plugin)) {
-                Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
+                logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
                         "Cannot load module '" + plugin.getPluginName() + "' (version " + plugin.getVersion()
                                 + "): a newer copy of " + plugin.getMainClass() + " is already registered (version "
                                 + existing.getVersion() + ").").render());
@@ -267,16 +285,16 @@ final class ModuleRegistration {
      * under that name at the time, which during a replacement is the old copy (see {@link
      * PluginManager#findRegistrationOwner(String)}).
      */
-    static void unregisterSupersededVersions(PluginManager manager, UltiToolsPlugin plugin) {
+    void unregisterSupersededVersions(PluginManager manager, UltiToolsPlugin plugin) {
         for (UltiToolsPlugin existing : manager.pluginList) {
             if (!existing.getMainClass().equals(plugin.getMainClass())) {
                 continue;
             }
             if (plugin.isNewerVersionThan(existing)) {
-                ConfigManager configs = UltiTools.getInstance().getConfigManager();
+                ConfigManager configs = frameworkSupplier.get().getConfigManager();
                 List<String> dropped = configs == null ? Collections.emptyList() : configs.unsavedPaths(existing);
                 if (!dropped.isEmpty()) {
-                    Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_UNSAVED_CHANGES_DROPPED,
+                    logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_UNSAVED_CHANGES_DROPPED,
                             "Superseded module " + existing.getPluginName()
                                     + " configuration changes dropped (incoming copy already read its files): "
                                     + String.join(", ", dropped)).render());
@@ -295,11 +313,11 @@ final class ModuleRegistration {
                 } catch (Exception | Error unexpectedFailure) {
                     // #528: recorded steps report their own failures; isolate exceptions outside
                     // those steps too, such as retrieving the container for an untracked copy.
-                    ModuleLifecycle.logPluginUnregistrationFailure(logName, unexpectedFailure);
+                    lifecycle.get().logPluginUnregistrationFailure(logName, unexpectedFailure);
                     failure = unexpectedFailure;
                 }
                 if (failure != null) {
-                    Bukkit.getLogger().log(Level.INFO, String.format("[UltiTools-API] Version %s of %s continues to load.",
+                    logger.get().log(Level.INFO, String.format("[UltiTools-API] Version %s of %s continues to load.",
                             incomingVersion, plugin.getPluginName()));
                 }
             }
@@ -332,18 +350,18 @@ final class ModuleRegistration {
      * #restoreSupersededRegistrations(PluginManager, UltiToolsPlugin)}. Registrations filed under a module name only
      * are not touched: they belong to whichever copy is listed under that name.
      */
-    static void releaseSupersededRegistrations(PluginManager manager, UltiToolsPlugin incoming) {
+    void releaseSupersededRegistrations(PluginManager manager, UltiToolsPlugin incoming) {
         List<UltiToolsPlugin> superseded = copiesSupersededBy(manager, incoming);
         if (superseded.isEmpty()) {
             return;
         }
         List<Runnable> restores = new ArrayList<>();
         manager.supersedeHandovers.put(incoming, restores);
-        UltiTools framework = UltiTools.getInstance();
+        UltiTools framework = frameworkSupplier.get();
         EventBus eventBus = framework == null ? null : framework.getEventBus();
         PanelResponderRegistry panelResponders = framework == null ? null : framework.getPanelResponderRegistry();
         for (UltiToolsPlugin existing : superseded) {
-            restores.add(TabCompletionManager.getInstance().releaseForSupersede(existing));
+            restores.add(completersSupplier.get().releaseForSupersede(existing));
             if (eventBus != null) {
                 restores.add(eventBus.releaseForSupersede(existing));
             }
@@ -362,21 +380,21 @@ final class ModuleRegistration {
     }
 
     /** Restores the registrations relinquished by still-loaded copies before a failed handover. */
-    static void restoreSupersededRegistrations(PluginManager manager, UltiToolsPlugin incoming) {
+    void restoreSupersededRegistrations(PluginManager manager, UltiToolsPlugin incoming) {
         List<Runnable> restores = manager.supersedeHandovers.remove(incoming);
         if (restores == null) {
             return;
         }
         for (Runnable restore : restores) {
-            ModuleLifecycle.runUnregisterStep(incoming, "give a superseded copy its registrations back", restore);
+            lifecycle.get().runUnregisterStep(incoming, "give a superseded copy its registrations back", restore);
         }
     }
 
-    static boolean isUltiToolsVersionCompatible(PluginManager manager, UltiToolsPlugin plugin) {
+    boolean isUltiToolsVersionCompatible(PluginManager manager, UltiToolsPlugin plugin) {
         int requiredLevel = plugin.getMinUltiToolsVersion();
-        int runningLevel = UltiTools.getPluginVersion();
+        int runningLevel = frameworkVersion.getAsInt();
         if (ModuleDiscovery.requiresNewerFramework(requiredLevel, runningLevel)) {
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_HIGH,
+            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_HIGH,
                     "Module '" + plugin.getPluginName() + "' requires api-version " + requiredLevel
                             + " in plugin.yml, but the running UltiTools-API level is " + runningLevel
                             + "; refusing to load.").render());
@@ -385,26 +403,26 @@ final class ModuleRegistration {
         return true;
     }
 
-    static boolean logModuleRefusal(UltiToolsPlugin plugin, boolean active) {
+    boolean logModuleRefusal(UltiToolsPlugin plugin, boolean active) {
         if (!active) {
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_LOAD_FAILED,
+            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_LOAD_FAILED,
                     "Module '" + plugin.getPluginName() + "' (version " + plugin.getVersion()
                             + ") did not load because registerSelf() returned false.").render());
         }
         return active;
     }
 
-    static void logModuleRegistrationFailure(UltiToolsPlugin plugin, Throwable failure) {
+    void logModuleRegistrationFailure(UltiToolsPlugin plugin, Throwable failure) {
         Diagnostic.fromFailure(ErrorCode.PLUGIN_LOAD_FAILED,
                 "Module '" + plugin.getPluginName() + "' failed during registration", failure)
-                .log(Bukkit.getLogger(), Level.WARNING, failure);
-        Bukkit.getLogger().log(Level.WARNING, "Module '" + plugin.getPluginName()
+                .log(logger.get(), Level.WARNING, failure);
+        logger.get().log(Level.WARNING, "Module '" + plugin.getPluginName()
                 + "' was not loaded; see the preceding registration diagnostic.");
     }
 
-    static void logSuppressedCleanup(Throwable failure) {
+    void logSuppressedCleanup(Throwable failure) {
         for (Throwable cleanup : failure.getSuppressed()) {
-            Bukkit.getLogger().log(Level.WARNING, cleanup, () -> "A failed registration could not be fully rolled back.");
+            logger.get().log(Level.WARNING, cleanup, () -> "A failed registration could not be fully rolled back.");
         }
     }
 
@@ -415,8 +433,8 @@ final class ModuleRegistration {
         }
     }
 
-    static void releaseConfigEntities(UltiToolsPlugin plugin) {
-        ConfigManager configs = UltiTools.getInstance().getConfigManager();
+    void releaseConfigEntities(UltiToolsPlugin plugin) {
+        ConfigManager configs = frameworkSupplier.get().getConfigManager();
         if (configs != null) { configs.unregisterAll(plugin); }
     }
 

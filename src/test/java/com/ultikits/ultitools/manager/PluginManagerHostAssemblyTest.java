@@ -232,7 +232,7 @@ class PluginManagerHostAssemblyTest {
     @Test
     void externalDisableEventReportsFailedStepOnceBeforeManagerCloses() throws Exception {
         MockBukkit.createMockPlugin("UltiTools");
-        ModuleLifecycle.registerPluginDisableListener();
+        PluginManager.moduleLifecycle().registerPluginDisableListener();
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
         UltiToolsAPI.connect(plugin);
         var failure = new IllegalStateException("listener removal failed");

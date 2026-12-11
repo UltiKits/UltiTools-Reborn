@@ -14,13 +14,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
 
-import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
@@ -39,7 +41,6 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
-import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.SecurityPolicy;
 
@@ -56,9 +57,23 @@ final class ModuleEntityDiscovery {
     private static final Pattern INTERNAL_CLASS_NAME_PATTERN =
             Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*(?:/[A-Za-z_$][A-Za-z0-9_$]*)*");
 
-    private ModuleEntityDiscovery() {
+    private final Supplier<Logger> logger;
+    private final Supplier<org.bukkit.plugin.PluginManager> plugins;
+    private final SkippedClassRecorder recordSkippedClass;
+    private final Consumer<String> emitSummary;
+
+    ModuleEntityDiscovery(Supplier<Logger> logger, Supplier<org.bukkit.plugin.PluginManager> plugins,
+            SkippedClassRecorder recordSkippedClass, Consumer<String> emitSummary) {
+        this.logger = logger;
+        this.plugins = plugins;
+        this.recordSkippedClass = recordSkippedClass;
+        this.emitSummary = emitSummary;
     }
 
+    @FunctionalInterface
+    interface SkippedClassRecorder {
+        void record(String ownerLabel, String className, Throwable cause);
+    }
     /**
      * Scans a plugin's own JAR for classes carrying {@code @Table}. This pass visits every entry
      * so a truncated result never makes a legitimate entity look unowned -- under D-15's
@@ -82,17 +97,17 @@ final class ModuleEntityDiscovery {
      * @param owner the class loader of the owner of the jar
      * @return every {@code @Table}-annotated class found, never null
      */
-    static Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner) {
+    Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner) {
         return scanEntitiesInJar(source, owner, null);
     }
 
-    static Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner, @Nullable String externalPluginName) {
+    Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner, @Nullable String externalPluginName) {
         File jar = source.path().toFile();
         return scanEntities(source, List.of(""), owner, externalPluginName == null ? jar.getName() : externalPluginName,
                 PluginYmlReader.readFromJarFile(jar).getSoftDepend(), externalPluginName != null);
     }
 
-    private static Set<Class<?>> scanEntities(PluginCodeSource source, List<String> scanPackages,
+    private Set<Class<?>> scanEntities(PluginCodeSource source, List<String> scanPackages,
             ClassLoader owner, String pluginName, List<String> softDepend, boolean externalPlugin) {
         String ownerLabel = (externalPlugin ? "Plugin '" : "Module '") + pluginName + "'";
         Set<Class<?>> entities = new HashSet<>();
@@ -104,7 +119,7 @@ final class ModuleEntityDiscovery {
                         continue;
                     }
                     if (!source.isDirectory() && scanned.size() == 1001) {
-                        Bukkit.getLogger().log(Level.WARNING,
+                        logger.get().log(Level.WARNING,
                                 "[UltiTools-API] Entity scan of " + pluginName + " has passed 1000 "
                                     + "classes -- the scan continues to completion (the cap is reported here, "
                                     + "not enforced, so no entity is silently dropped).");
@@ -114,16 +129,16 @@ final class ModuleEntityDiscovery {
             }
         } catch (IOException | LinkageError | RuntimeException e) {
             if (source.isDirectory()) {
-                Bukkit.getLogger().log(Level.SEVERE,
+                logger.get().log(Level.SEVERE,
                         "[UltiTools-API] Failed to scan class directory for entities: " + pluginName, e);
             } else {
                 new Diagnostic(ErrorCode.MODULE_JAR_ENTITY_SCAN_FAILED,
                         "Failed to scan " + ownerLabel + " JAR for entities: "
                                 + Objects.requireNonNullElse(Diagnostic.descriptionOf(e), e.getClass().getName()))
-                        .log(Bukkit.getLogger(), Level.SEVERE, e);
+                        .log(logger.get(), Level.SEVERE, e);
             }
         } finally {
-            ModuleScanDiagnostics.emitSummary(ownerLabel);
+            emitSummary.accept(ownerLabel);
         }
         return entities;
     }
@@ -140,13 +155,13 @@ final class ModuleEntityDiscovery {
      * @param source the source being scanned
      * @return the loaded class if it is a {@code @Table} entity, otherwise empty
      */
-    private static Optional<Class<?>> resolveEntityClass(
+    private Optional<Class<?>> resolveEntityClass(
             String className, String ownerLabel, List<String> softDepend, ClassLoader owner,
             PluginCodeSource source) {
         try {
             Class<?> aClass = ClassLoaderUtils.loadClass(className, owner);
             if (!source.defines(aClass)) {
-                Bukkit.getLogger().fine(() -> "Entity scan of " + ownerLabel + " skipped " + className
+                logger.get().fine(() -> "Entity scan of " + ownerLabel + " skipped " + className
                         + ": it is shadowed by a definition outside " + source.path() + ".");
                 return Optional.empty();
             }
@@ -161,21 +176,21 @@ final class ModuleEntityDiscovery {
                 // is not the "module was built against an older UltiTools-API version" signal
                 // ModuleScanDiagnostics' SEVERE summary exists to report. Deliberately excluded
                 // from that accumulator entirely, not merely logged twice.
-                Bukkit.getLogger().log(Level.FINE,
+                logger.get().log(Level.FINE,
                     "[UltiTools-API] Skipped class during entity scan (declared soft-dependency "
                         + "plugin is absent or disabled): " + className + " - "
                         + Objects.requireNonNullElse(Diagnostic.descriptionOf(e), e.getClass().getName()));
             } else {
                 // D-19: also accumulated for scanEntitiesInJar's one-SEVERE-per-module summary --
                 // skip-and-continue itself is unchanged.
-                ModuleScanDiagnostics.recordSkippedClass(ownerLabel, className, e);
-                Bukkit.getLogger().log(Level.FINE,
+                recordSkippedClass.record(ownerLabel, className, e);
+                logger.get().log(Level.FINE,
                     "[UltiTools-API] Could not load class during entity scan: " + className + " - "
                             + Objects.requireNonNullElse(Diagnostic.descriptionOf(e), e.getClass().getName()));
             }
         } catch (SecurityException e) {
             // This includes malformed entry names and classloader rejections such as package sealing.
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
+            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_CLASSES_SKIPPED,
                     ownerLabel + " skipped entity class '" + className + "' after a class loading rejection: "
                             + Objects.requireNonNullElse(Diagnostic.descriptionOf(e), e.getClass().getName())).render());
         }
@@ -230,7 +245,7 @@ final class ModuleEntityDiscovery {
      * @return {@code true} when this failure should be logged at FINE and excluded from the
      *         module's SEVERE skipped-class summary
      */
-    static boolean isAbsentSoftDependClasspathGap(Throwable failure, List<String> softDepend) {
+    boolean isAbsentSoftDependClasspathGap(Throwable failure, List<String> softDepend) {
         if (softDepend == null || softDepend.isEmpty() || !(failure instanceof NoClassDefFoundError)) {
             return false;
         }
@@ -250,11 +265,11 @@ final class ModuleEntityDiscovery {
      * @param pluginName a name from a module's declared {@code softdepend:} list
      * @return {@code true} if that plugin is not currently installed, or installed but disabled
      */
-    static boolean isPluginAbsentOrDisabled(String pluginName) {
+    boolean isPluginAbsentOrDisabled(String pluginName) {
         if (pluginName == null || pluginName.trim().isEmpty()) {
             return false;
         }
-        Plugin plugin = Bukkit.getPluginManager().getPlugin(pluginName);
+        Plugin plugin = plugins.get().getPlugin(pluginName);
         return plugin == null || !plugin.isEnabled();
     }
 
@@ -294,9 +309,9 @@ final class ModuleEntityDiscovery {
      * @param missingClassName the dotted class name reported missing
      * @return {@code true} if some other enabled plugin's own jar carries that class
      */
-    private static boolean isClassAvailableFromAnyEnabledPlugin(String missingClassName) {
+    private boolean isClassAvailableFromAnyEnabledPlugin(String missingClassName) {
         String entryName = missingClassName.replace('.', '/') + ".class";
-        for (Plugin plugin : Bukkit.getPluginManager().getPlugins()) {
+        for (Plugin plugin : plugins.get().getPlugins()) {
             if (plugin == null || !plugin.isEnabled()) {
                 continue;
             }
@@ -370,12 +385,12 @@ final class ModuleEntityDiscovery {
      * @throws PluginModuleException fail-closed, when {@code additionalEntities()} names an entity
      *                                that does not live on this plugin's own classpath (02-14)
      */
-    static EntityDiscovery scanPluginEntities(PluginManager manager, String pluginName, Class<? extends UltiToolsPlugin> pluginClass) {
+    EntityDiscovery scanPluginEntities(PluginManager manager, String pluginName, Class<? extends UltiToolsPlugin> pluginClass) {
         return manager.scanPluginEntities(pluginName, pluginClass, PluginCodeSource.resolve(pluginClass),
                 additionalModuleEntities(pluginClass));
     }
 
-    static EntityDiscovery scanPluginEntities(PluginManager manager, String pluginName, Class<? extends UltiToolsPlugin> pluginClass,
+    EntityDiscovery scanPluginEntities(PluginManager manager, String pluginName, Class<? extends UltiToolsPlugin> pluginClass,
             @Nullable PluginCodeSource source, Class<?>[] additionalEntities) {
         Set<Class<?>> entities = new HashSet<>();
         DataScope.DirectoryScan directory = null;
@@ -426,13 +441,13 @@ final class ModuleEntityDiscovery {
      * @throws PluginModuleException fail-closed, when {@code additionalEntities} names an entity
      *                                that does not live on this plugin's own classpath (02-14)
      */
-    static DataScope createExternalDataScope(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
+    DataScope createExternalDataScope(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner) {
         return manager.createExternalDataScope(adapter, additionalEntities, owner,
                 PluginCodeSource.resolve(adapter.getJavaPlugin().getClass()));
     }
 
-    static DataScope createExternalDataScope(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
+    DataScope createExternalDataScope(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner, @Nullable PluginCodeSource source) {
         Set<Class<?>> entities = new HashSet<>();
         DataScope.DirectoryScan directory = null;
@@ -455,7 +470,7 @@ final class ModuleEntityDiscovery {
     }
 
     /** Restricts discovery to the plugin's package even when plugins share one class directory. */
-    static Set<Class<?>> scanExternalEntityDirectory(PluginCodeSource source, String scanPackage, ClassLoader owner,
+    Set<Class<?>> scanExternalEntityDirectory(PluginCodeSource source, String scanPackage, ClassLoader owner,
             String pluginName) {
         return scanEntities(source, List.of(scanPackage), owner, pluginName, List.of(), true);
     }
@@ -523,7 +538,7 @@ final class ModuleEntityDiscovery {
      * @throws PluginModuleException fail-closed (D-15), naming the declarer, the entity, and the
      *                                actual owner where one is known
      */
-    static void validateAdditionalEntity(PluginManager manager, String declaringPluginName, Class<?> declaringClass,
+    void validateAdditionalEntity(PluginManager manager, String declaringPluginName, Class<?> declaringClass,
             File declaringOwnJarFile, Class<?> entityClass) {
         File entityJarFile = resolveOwnJarFile(entityClass);
 
@@ -556,7 +571,7 @@ final class ModuleEntityDiscovery {
      * @param declaringClass the declaring plugin's own class, excluded from the comparison
      * @return true if a different, already-known plugin's own jar matches
      */
-    private static boolean belongsToAnotherKnownPlugin(PluginManager manager, File entityJarFile, Class<?> declaringClass) {
+    private boolean belongsToAnotherKnownPlugin(PluginManager manager, File entityJarFile, Class<?> declaringClass) {
         String entityPath = canonicalPath(entityJarFile);
         for (Class<? extends UltiToolsPlugin> known : manager.pluginClassList) {
             if (known == declaringClass) {
@@ -567,7 +582,7 @@ final class ModuleEntityDiscovery {
                 return true;
             }
         }
-        for (Plugin loaded : Bukkit.getPluginManager().getPlugins()) {
+        for (Plugin loaded : plugins.get().getPlugins()) {
             if (loaded.getClass() == declaringClass) {
                 continue;
             }

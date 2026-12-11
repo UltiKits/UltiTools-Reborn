@@ -309,11 +309,11 @@ class PluginManagerEntityScanSoftDependTest {
     // ---- scan helpers -------------------------------------------------------------------------
 
     private static Set<Class<?>> invokeScanEntitiesInJar(File pluginJar, ClassLoader loader) throws Throwable {
-        return ModuleEntityDiscovery.scanEntitiesInJar(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
+        return PluginManager.moduleEntityDiscovery().scanEntitiesInJar(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
     }
 
     private boolean invokeIsAbsentSoftDependClasspathGap(Throwable failure, List<String> softDepend) {
-        return ModuleEntityDiscovery.isAbsentSoftDependClasspathGap(failure, softDepend);
+        return PluginManager.moduleEntityDiscovery().isAbsentSoftDependClasspathGap(failure, softDepend);
     }
 
     private String invokeExtractMissingClassName(Throwable failure) {

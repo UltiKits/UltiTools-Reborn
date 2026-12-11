@@ -100,7 +100,7 @@ class PluginManagerDependencyOrderTest {
 
     private List<Class<? extends UltiToolsPlugin>> invokeSort(
             List<Class<? extends UltiToolsPlugin>> plugins) {
-        return ModuleDiscovery.sortPluginsByDependencies(pluginManager, plugins);
+        return PluginManager.moduleDiscovery().sortPluginsByDependencies(pluginManager, plugins);
     }
 
     // Fixtures - independent of PluginDependencyResolverTest's own fixtures so this test class

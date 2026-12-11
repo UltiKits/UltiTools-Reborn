@@ -9,15 +9,15 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
-import org.bukkit.Bukkit;
 import org.bukkit.command.CommandExecutor;
 import org.jetbrains.annotations.Nullable;
 
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
@@ -42,7 +42,12 @@ import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 
 final class PluginHostWiring {
-    private PluginHostWiring() {
+    private final Supplier<DataStore> dataStoreSupplier;
+    private final Supplier<Logger> logger;
+
+    PluginHostWiring(Supplier<DataStore> dataStoreSupplier, Supplier<Logger> logger) {
+        this.dataStoreSupplier = dataStoreSupplier;
+        this.logger = logger;
     }
 
     /**
@@ -122,7 +127,7 @@ final class PluginHostWiring {
      * @param scope   the identity token minted for the caller, used to resolve that plugin's
      *                {@code DataSource} for the {@code @Transactional} advisor
      */
-    static void wireAop(SimpleContainer context, DataScope scope) {
+    void wireAop(SimpleContainer context, DataScope scope) {
         AopProxyResolver resolver = new AopProxyResolver();
 
         // One AnnotationLookupCache instance per annotation type, shared between the advisor and
@@ -164,8 +169,8 @@ final class PluginHostWiring {
      * @param scope    the identity token used to resolve the plugin's {@code DataSource}
      * @param resolver the resolver {@code wireAop} is assembling
      */
-    private static void wireTransactional(SimpleContainer context, DataScope scope, AopProxyResolver resolver) {
-        DataStore dataStore = UltiTools.getInstance().getDataStore();
+    private void wireTransactional(SimpleContainer context, DataScope scope, AopProxyResolver resolver) {
+        DataStore dataStore = dataStoreSupplier.get();
         DataSource dataSource;
         try {
             dataSource = dataStore.getDataSource(scope);
@@ -366,7 +371,7 @@ final class PluginHostWiring {
      * @param plugin      the plugin instance
      */
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // Injects a plugin's private static instance field
-    static void setPluginStaticInstance(Class<? extends UltiToolsPlugin> pluginClass, UltiToolsPlugin plugin,
+    void setPluginStaticInstance(Class<? extends UltiToolsPlugin> pluginClass, UltiToolsPlugin plugin,
             RegistrationLedger ledger) {
         try {
             java.lang.reflect.Field instanceField = pluginClass.getDeclaredField("instance");
@@ -379,7 +384,7 @@ final class PluginHostWiring {
             }
         } catch (NoSuchFieldException ignored) {
         } catch (Exception failure) {
-            Bukkit.getLogger().log(Level.FINE,
+            logger.get().log(Level.FINE,
                     "[UltiTools-API] Could not pre-set static instance for " + pluginClass.getName());
         }
     }
