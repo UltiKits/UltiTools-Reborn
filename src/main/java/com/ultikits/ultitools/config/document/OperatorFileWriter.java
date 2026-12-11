@@ -246,14 +246,20 @@ public final class OperatorFileWriter {
     @ApiStatus.Internal
     public static Result writeCrashSafe(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit)
             throws IOException {
+        return new OperatorFileWriter(LOGGER, WARNED_ANCHORED)
+                .writeStrict(file, owned, expectedFingerprint, edit, OperatorFileWriter::fault);
+    }
+
+    Result writeStrict(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
+            Consumer<Step> fault) throws IOException {
         synchronized (AtomicConfigWriter.WRITE_LOAD_LOCK) {
             try {
                 StrictYamlPublication.Target target = StrictYamlPublication.prepare(file, ABSENT.equals(expectedFingerprint));
-                return stage(target.path, owned, expectedFingerprint, edit, null, target).commit();
+                return stageVerified(target.path, owned, expectedFingerprint, edit, null, target, fault).commit();
             } catch (StrictYamlPublication.Refused refusal) {
-                return refuse(LOGGER, file.toAbsolutePath(), owned, Collections.emptyList(), refusal.getMessage());
+                return refuse(logger, file.toAbsolutePath(), owned, Collections.emptyList(), refusal.getMessage());
             } catch (StrictYamlPublication.Changed conflict) {
-                return changed(LOGGER, file.toAbsolutePath(), owned, Collections.emptyList(), conflict.getMessage());
+                return changed(logger, file.toAbsolutePath(), owned, Collections.emptyList(), conflict.getMessage());
             }
         }
     }
@@ -288,13 +294,14 @@ public final class OperatorFileWriter {
 
     static Staged stage(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
             AtomicConfigWriter.FileOperations files) throws IOException {
-        return stage(file, owned, expectedFingerprint, edit, files, null);
+        return new OperatorFileWriter(LOGGER, WARNED_ANCHORED)
+                .stageVerified(file, owned, expectedFingerprint, edit, files, null, OperatorFileWriter::fault);
     }
 
-    private static Staged stage(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
-            AtomicConfigWriter.FileOperations files, StrictYamlPublication.Target strict) throws IOException {
-        Staged verified = new OperatorFileWriter(LOGGER, WARNED_ANCHORED)
-                .verifyWrite(file, owned, expectedFingerprint, edit, strict != null, false, null, OperatorFileWriter::fault);
+    private Staged stageVerified(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
+            AtomicConfigWriter.FileOperations files, StrictYamlPublication.Target strict, Consumer<Step> fault)
+            throws IOException {
+        Staged verified = verifyWrite(file, owned, expectedFingerprint, edit, strict != null, false, null, fault);
         if (verified.isPending()) { verified.stagePublication(files, strict); }
         return verified;
     }
