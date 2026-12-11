@@ -1411,6 +1411,51 @@ public final class ConfigDocument {
         return index < 0 ? null : mapping.getValue().get(index).getKeyNode();
     }
 
+    /** Finds a source comment excluded from value ownership while its list keeps the same length. */
+    int retainedListItemCommentLine(List<String> path, Object updated, List<String> lines) {
+        MappingNode mapping = findMapping(path);
+        int index = mapping == null ? -1 : indexOf(mapping, path.get(path.size() - 1));
+        return index < 0 ? -1 : retainedListItemCommentLine(mapping.getValue().get(index).getValueNode(), updated, lines);
+    }
+
+    private int retainedListItemCommentLine(Node original, Object updated, List<String> lines) {
+        if (original instanceof MappingNode mapping && updated instanceof Map<?, ?> values) {
+            for (NodeTuple tuple : mapping.getValue()) {
+                int line = retainedListItemCommentLine(tuple.getValueNode(), values.get(keyIdentity(tuple.getKeyNode())), lines);
+                if (line >= 0) { return line; }
+            }
+        } else if (original instanceof SequenceNode sequence && updated instanceof List<?> values
+                && sequence.getFlowStyle() == DumperOptions.FlowStyle.BLOCK && sequence.getValue().size() == values.size()) {
+            int dashColumn = sequence.getStartMark().getColumn();
+            for (int index = 0; index < values.size(); index++) {
+                Node item = sequence.getValue().get(index);
+                int itemLine = item.getStartMark().getLine();
+                int line = beforeListItem(item.getBlockComments(), itemLine, dashColumn, lines);
+                if (line < 0 && item instanceof MappingNode itemMapping && !itemMapping.getValue().isEmpty()) {
+                    line = beforeListItem(itemMapping.getValue().getFirst().getKeyNode().getBlockComments(),
+                            itemLine, dashColumn, lines);
+                }
+                if (line < 0) { line = retainedListItemCommentLine(item, values.get(index), lines); }
+                if (line >= 0) { return line; }
+            }
+        }
+        return -1;
+    }
+
+    /** SnakeYAML also stores a comment after the dash as a block comment when the value starts on a later line. */
+    private static int beforeListItem(List<CommentLine> comments, int itemLine, int dashColumn, List<String> lines) {
+        if (comments == null) { return -1; }
+        for (CommentLine comment : comments) {
+            if (comment.getCommentType() != CommentType.BLOCK || comment.getStartMark() == null) { continue; }
+            int commentLine = comment.getStartMark().getLine();
+            if (!lines.get(commentLine).stripLeading().startsWith("#")) { continue; }
+            for (int line = itemLine; line > commentLine; line--) {
+                if (lines.get(line).startsWith("-", dashColumn)) { return commentLine; }
+            }
+        }
+        return -1;
+    }
+
     /** Index of the last tuple whose key identity equals {@code key} (the last duplicate wins, as on read). */
     private int indexOf(MappingNode mapping, String key) {
         List<NodeTuple> tuples = mapping.getValue();

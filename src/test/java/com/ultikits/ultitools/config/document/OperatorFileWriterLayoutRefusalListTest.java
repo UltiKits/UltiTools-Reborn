@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.io.TempDir;
@@ -20,7 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * Pinning tests for the existing refused layouts documented in {@code COMPATIBILITY.md} "Layouts the write gate
  * cannot keep". A refusal names the offending line when layout comparison can locate it, or gives the parse-back
  * reason without a line number. The control cases are layouts the gate keeps byte for byte, so a write to another
- * key goes through. No renderer behaviour is changed by these tests.
+ * key goes through.
  * <p>
  * Most cases write the setting {@code a} (1 to 2, or insert it). The list-comment cases write another key or own the
  * list itself, including the exception where changing its length drops the item comment.
@@ -190,6 +192,71 @@ class OperatorFileWriterLayoutRefusalListTest {
         assertThat(result.reason()).as(layout).isEqualTo(reason);
         assertThat(Files.readAllBytes(file)).as("the file keeps its bytes").isEqualTo(bytes);
         assertThat(Files.getLastModifiedTime(file)).as("the file keeps its mtime").isEqualTo(modified);
+    }
+
+    static Stream<Arguments> blockStyleListItemComments() {
+        return Stream.of(
+                Arguments.of("before a later item", "a:\n- x\n# n\n- y\nc: 1\n", List.of("x", "z"), 3),
+                Arguments.of("before the first item", "a:\n  # n\n  - x\n  - y\nc: 1\n", List.of("x", "z"), 2),
+                Arguments.of("after a literal item", "a:\n  - |-\n    x\n  # n\n  - y\nc: 1\n", List.of("x", "z"), 4),
+                Arguments.of("before a mapping item", "a:\n- x\n# n\n- k: y\nc: 1\n", List.of("x", Map.of("k", "z")), 3));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("blockStyleListItemComments")
+    void owningABlockStyleListAtTheSameLengthRefusesMovingTheComment(String layout, String text, List<?> value, int line)
+            throws Exception {
+        Path file = write(text);
+        Files.setLastModifiedTime(file, FileTime.fromMillis(1000000000000L));
+        FileTime modified = Files.getLastModifiedTime(file);
+        byte[] bytes = Files.readAllBytes(file);
+
+        OperatorFileWriter.Result result = OperatorFileWriter.write(file,
+                OwnedPaths.builder().value(Collections.singletonList("a")).build(), null,
+                document -> document.set(Collections.singletonList("a"), value));
+
+        assertThat(result.outcome()).as(layout).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
+        assertThat(result.reason()).isEqualTo("the file's layout outside the keys this write owns would change (line " + line + ")");
+        assertThat(Files.readAllBytes(file)).isEqualTo(bytes);
+        assertThat(Files.getLastModifiedTime(file)).isEqualTo(modified);
+    }
+
+    @org.junit.jupiter.api.Test
+    void owningAParentMappingDoesNotOwnTheBlockCommentBeforeItsListItem() throws Exception {
+        String text = "section:\n  a:\n  - x\n  # n\n  - y\nc: 1\n";
+        Path file = write(text);
+
+        OperatorFileWriter.Result result = OperatorFileWriter.write(file,
+                OwnedPaths.builder().value(List.of("section")).build(), null,
+                document -> document.set(List.of("section"), Map.of("a", List.of("x", "z"))));
+
+        assertThat(result.outcome()).isEqualTo(OperatorFileWriter.Outcome.REFUSED);
+        assertThat(result.reason()).isEqualTo("the file's layout outside the keys this write owns would change (line 4)");
+        assertThat(read(file)).isEqualTo(text);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("writableScalarLists")
+    void permittedBlockStyleListWritesKeepTheExpectedBytes(String layout, String text, List<String> value,
+            String expected) throws Exception {
+        Path file = write(text);
+
+        OperatorFileWriter.Result result = OperatorFileWriter.write(file,
+                OwnedPaths.builder().value(List.of("a")).build(), null, document -> document.set(List.of("a"), value));
+
+        assertThat(result.outcome()).as(layout).isEqualTo(OperatorFileWriter.Outcome.WRITTEN);
+        assertThat(result.reason()).isEmpty();
+        assertThat(read(file)).isEqualTo(expected);
+    }
+
+    static Stream<Arguments> writableScalarLists() {
+        return Stream.of(
+                Arguments.of("a change in length", "a:\n- x\n# n\n- y\nc: 1\n", List.of("z"), "a:\n- z\nc: 1\n"),
+                Arguments.of("a trailing inline comment", "a:\n- x\n- y # n\nc: 1\n", List.of("x", "z"),
+                        "a:\n- x\n- z # n\nc: 1\n"),
+                Arguments.of("no comments", "a:\n- x\n- y\nc: 1\n", List.of("x", "z"), "a:\n- x\n- z\nc: 1\n"),
+                Arguments.of("a hash inside literal text", "a:\n  - |-\n    # text\n  - y\nc: 1\n", List.of("# text", "z"),
+                        "a:\n  - |-\n    # text\n  - z\nc: 1\n"));
     }
 
     @org.junit.jupiter.api.Test
