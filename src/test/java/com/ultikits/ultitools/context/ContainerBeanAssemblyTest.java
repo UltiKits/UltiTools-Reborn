@@ -25,7 +25,7 @@ class ContainerBeanAssemblyTest {
         container.registerSingleton("dependency", dependency);
 
         WithAutowiredField bean = new WithAutowiredField();
-        new ContainerBeanAssembly(container).registerSingleton("withAutowiredField", bean);
+        container.registerSingleton("withAutowiredField", bean);
 
         assertSame(dependency, bean.dependency,
                 "the @Autowired field must be populated even though refresh() has not run yet");
@@ -40,7 +40,7 @@ class ContainerBeanAssemblyTest {
         container.refresh();
 
         WithAutowiredField bean = new WithAutowiredField();
-        new ContainerBeanAssembly(container).registerSingleton("withAutowiredField", bean);
+        container.registerSingleton("withAutowiredField", bean);
 
         assertSame(dependency, bean.dependency,
                 "the @Autowired field must be populated after refresh() has already run -- "

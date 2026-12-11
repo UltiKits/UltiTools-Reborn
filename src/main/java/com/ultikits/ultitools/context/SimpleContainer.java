@@ -668,7 +668,6 @@ public class SimpleContainer implements BeanRegistry {
      * seconds for this container; if its wait times out or is interrupted, bean release may not
      * be finished when it returns. An interrupted waiter retains its interrupt status.
      */
-    @SuppressWarnings("PMD.CompareObjectsWithEquals") // Only the registered hook thread may acknowledge its snapshot.
     public void close() {
         new ContainerLifecycle(this).close();
     }

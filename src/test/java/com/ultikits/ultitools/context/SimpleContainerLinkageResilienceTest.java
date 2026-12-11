@@ -30,7 +30,8 @@ import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import org.bukkit.command.CommandExecutor;
 
 /**
- * 07-21 Task 2: proves {@code SimpleContainer.createBean}/{@code preInstantiateSingletons} skip a
+ * 07-21 Task 2: proves {@code ContainerBeanAssembly.createBean} and
+ * {@code ContainerLifecycle.preInstantiateSingletons} skip a
  * bean whose class references a symbol absent from the classpath -- instead of letting the whole
  * container's {@code refresh()} (and therefore the whole plugin module) abort on a bare,
  * uncaught {@link NoClassDefFoundError}, matching the real-server evidence in
@@ -44,7 +45,8 @@ import org.bukkit.command.CommandExecutor;
  * poisoned bean's {@link NoClassDefFoundError} is genuine, not mocked.
  * <br>
  * 07-21 任务 2：证明当某个 Bean 的类引用了类路径中不存在的符号时，
- * {@code SimpleContainer.createBean}/{@code preInstantiateSingletons} 会跳过该 Bean——
+ * {@code ContainerBeanAssembly.createBean} 和 {@code ContainerLifecycle.preInstantiateSingletons}
+ * 会跳过该 Bean——
  * 而不是让整个容器的 {@code refresh()}（进而整个插件模块）因一个未捕获的裸
  * {@link NoClassDefFoundError} 而中止。
  */

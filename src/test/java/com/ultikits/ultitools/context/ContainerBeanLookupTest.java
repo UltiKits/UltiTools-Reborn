@@ -18,7 +18,7 @@ class ContainerBeanLookupTest {
         container.registerBean(HighPriorityGreeter.class);
         container.refresh();
 
-        Greeter bean = new ContainerBeanLookup(container).getBean(Greeter.class);
+        Greeter bean = container.getBean(Greeter.class);
 
         assertNotNull(bean);
         assertEquals("high", bean.greet());

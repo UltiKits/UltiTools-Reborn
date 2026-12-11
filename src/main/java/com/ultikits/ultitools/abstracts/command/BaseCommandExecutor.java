@@ -255,7 +255,7 @@ public abstract class BaseCommandExecutor {
      *
      * @since 6.3.0
      */
-    // @PreDestroy methods are invoked reflectively by SimpleContainer.invokePreDestroyMethods
+    // @PreDestroy methods are invoked reflectively by ContainerBeanAssembly.invokePreDestroyMethods
     // (which calls setAccessible(true) before invoking), so PMD cannot see this private method's
     // only call site and misreports it as unused.
     @PreDestroy

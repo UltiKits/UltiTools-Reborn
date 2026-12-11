@@ -37,7 +37,7 @@ public class AopProxyResolver {
     /**
      * Bean class to the class the container should instantiate for it.
      * <p>
-     * {@code resolve} is called from {@code SimpleContainer.createBean}, which runs once per
+     * {@code resolve} is called from {@code ContainerBeanAssembly.instantiatedType} during each
      * instantiation - so for a prototype-scoped bean it ran on every {@code getBean()}, repeating
      * three hierarchy scans, re-emitting the "annotation ignored" warning that the javadoc calls a
      * startup warning, and asking ByteBuddy for a brand new proxy class each time. The answer

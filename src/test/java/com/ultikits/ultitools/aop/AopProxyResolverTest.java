@@ -762,7 +762,7 @@ class AopProxyResolverTest {
                 () -> bare.resolve(OverridesTransactional.class));
         assertTrue(thrown.getMessage().contains("save"), thrown.getMessage());
     }
-    // resolve() runs inside SimpleContainer.createBean, which runs per instantiation - so for a
+    // resolve() runs inside ContainerBeanAssembly.instantiatedType during instantiation - so for a
     // prototype-scoped bean this used to repeat the whole analysis, re-emit the "annotation
     // ignored" warning the javadoc calls a startup warning, and hand back a brand new ByteBuddy
     // class on every getBean(). Reusing the class is also what stops a prototype bean from

@@ -56,15 +56,14 @@ class ContainerLifecycleTest {
     @Test
     void duplicateRegistrationKeepsOneHookAndCloseRejectsLateRegistration() {
         var container = new SimpleContainer();
-        var lifecycle = new ContainerLifecycle(container);
         Thread original = null;
         try {
-            lifecycle.registerShutdownHook();
+            container.registerShutdownHook();
             original = RegisteredContainerHook.capture(container);
-            lifecycle.registerShutdownHook();
+            container.registerShutdownHook();
             assertThat(RegisteredContainerHook.capture(container)).isSameAs(original);
-            lifecycle.close();
-            lifecycle.registerShutdownHook();
+            container.close();
+            container.registerShutdownHook();
             assertThat(RegisteredContainerHook.candidate(container)).isNull();
             assertThat(JVM.removeShutdownHook(original)).isFalse();
         } finally {
