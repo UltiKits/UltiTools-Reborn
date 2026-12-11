@@ -25,6 +25,7 @@ import com.ultikits.ultitools.bootstrap.BootstrapResult;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -44,7 +45,7 @@ import org.jetbrains.annotations.Nullable;
  */
 @ApiStatus.Internal
 public class SimpleContainer implements BeanRegistry {
-    static final Logger LOGGER = Logger.getLogger(SimpleContainer.class.getName());
+    private static final Logger LOGGER = Logger.getLogger(SimpleContainer.class.getName());
     
     final Map<String, Object> singletonObjects = new ConcurrentHashMap<>();
     private final ReentrantLock creationLock = new ReentrantLock();
@@ -331,7 +332,7 @@ public class SimpleContainer implements BeanRegistry {
             }
         }
         if (retireOnClose != null) {
-            ContainerBeanAssembly.invokePreDestroyMethods(retireOnClose);
+            ContainerBeanAssembly.invokePreDestroyMethods(retireOnClose, LOGGER);
         }
         throw new ContainerClosedDuringCreation(creation.key);
     }
@@ -480,7 +481,7 @@ public class SimpleContainer implements BeanRegistry {
      *         the container is closing or closes before publication
      */
     public void registerSingleton(String name, Object instance) {
-        new ContainerBeanAssembly(this).registerSingleton(name, instance);
+        beanAssembly().registerSingleton(name, instance);
     }
 
     /**
@@ -669,7 +670,7 @@ public class SimpleContainer implements BeanRegistry {
      * be finished when it returns. An interrupted waiter retains its interrupt status.
      */
     public void close() {
-        new ContainerLifecycle(this).close();
+        lifecycle().close();
     }
 
     /**
@@ -737,7 +738,7 @@ public class SimpleContainer implements BeanRegistry {
      */
     public java.util.Collection<Object> getSingletonValues() {
         synchronized (singletonLock) {
-            return Collections.unmodifiableCollection(new ContainerLifecycle(this).distinctManagedSingletonInstances());
+            return Collections.unmodifiableCollection(lifecycle().distinctManagedSingletonInstances());
         }
     }
 
@@ -771,7 +772,7 @@ public class SimpleContainer implements BeanRegistry {
      * a new run and register its hook again. A {@link #refresh()} does not start a new run.
      */
     public void registerShutdownHook() {
-        new ContainerLifecycle(this).registerShutdownHook();
+        lifecycle().registerShutdownHook();
     }
 
     /**
@@ -972,7 +973,7 @@ public class SimpleContainer implements BeanRegistry {
      * Initialize all singletons.
      */
     public void preInstantiateSingletons() {
-        new ContainerLifecycle(this).preInstantiateSingletons();
+        lifecycle().preInstantiateSingletons();
     }
 
     /**
@@ -1084,4 +1085,13 @@ public class SimpleContainer implements BeanRegistry {
         new ContainerComponentDiscovery(this).processConfigurationClass(configClass);
     }
 
+    final ContainerBeanAssembly beanAssembly() {
+        return new ContainerBeanAssembly(this, LOGGER, ModuleScanDiagnostics::recordSkippedClass);
+    }
+
+    private ContainerLifecycle lifecycle() {
+        return new ContainerLifecycle(this, LOGGER,
+                hook -> Runtime.getRuntime().addShutdownHook(hook),
+                hook -> Runtime.getRuntime().removeShutdownHook(hook), ModuleScanDiagnostics::emitSummary);
+    }
 }
