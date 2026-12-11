@@ -1,8 +1,8 @@
 package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
+import com.ultikits.ultitools.manager.PluginManager.ModuleMessages;
 import com.ultikits.ultitools.text.Arg;
-import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -11,14 +11,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
-import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -44,7 +45,19 @@ final class ModuleDiscovery {
 
     private static final String FRAMEWORK_PACKAGE_INTERNAL = "com/ultikits/ultitools/";
 
-    private ModuleDiscovery() {
+    private final Supplier<Logger> logger;
+    private final Supplier<org.bukkit.plugin.PluginManager> plugins;
+    private final IntSupplier frameworkVersion;
+    private final Predicate<String> readBooleanProperty;
+    private final ModuleMessages messages;
+
+    ModuleDiscovery(Supplier<Logger> logger, Supplier<org.bukkit.plugin.PluginManager> plugins,
+            IntSupplier frameworkVersion, Predicate<String> readBooleanProperty, ModuleMessages messages) {
+        this.logger = logger;
+        this.plugins = plugins;
+        this.frameworkVersion = frameworkVersion;
+        this.readBooleanProperty = readBooleanProperty;
+        this.messages = messages;
     }
 
     /**
@@ -60,13 +73,13 @@ final class ModuleDiscovery {
      * refused still prints the summary; {@code No UltiTools plugin found.} is kept for a folder with
      * no module JAR at all.
      */
-    static void loadDiscoveredModules(PluginManager manager) {
+    void loadDiscoveredModules(PluginManager manager) {
         int success = 0;
         if (manager.pluginClassList.isEmpty() && manager.discoveryRefusals == 0) {
-            Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] No UltiTools plugin found.");
+            logger.get().log(Level.INFO, "[UltiTools-API] No UltiTools plugin found.");
             return;
         }
-        Bukkit.getLogger().log(Level.INFO, String.format("[UltiTools-API] %d UltiTools plugin(s) found.", manager.pluginClassList.size()));
+        logger.get().log(Level.INFO, String.format("[UltiTools-API] %d UltiTools plugin(s) found.", manager.pluginClassList.size()));
 
         // Sort plugins by dependencies using Kahn's algorithm
         List<Class<? extends UltiToolsPlugin>> sortedPlugins = sortPluginsByDependencies(manager, manager.pluginClassList);
@@ -76,8 +89,8 @@ final class ModuleDiscovery {
                 success++;
             }
         }
-        Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Plugin Loading completed.");
-        Bukkit.getLogger().log(
+        logger.get().log(Level.INFO, "[UltiTools-API] Plugin Loading completed.");
+        logger.get().log(
                 Level.INFO,
                 String.format("[UltiTools-API] Succeeded loaded %d, Failed %d.", success,
                         manager.discoveryRefusals + manager.pluginClassList.size() - success)
@@ -92,13 +105,13 @@ final class ModuleDiscovery {
      * @param pluginFolder the modules folder
      * @return {@code false} when the folder could not be listed
      */
-    static boolean discoverModuleClasses(PluginManager manager, File pluginFolder) {
+    boolean discoverModuleClasses(PluginManager manager, File pluginFolder) {
         File[] plugins = com.ultikits.ultitools.utils.ModuleFileTransactions.moduleJars(pluginFolder);
         if (plugins == null) {
             return false;
         }
 
-        Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Found " + plugins.length + " file(s):");
+        logger.get().log(Level.INFO, "[UltiTools-API] Found " + plugins.length + " file(s):");
 
         int refused = 0;
         for (File file : plugins) {
@@ -128,7 +141,7 @@ final class ModuleDiscovery {
      * <p>A main class none of whose copies loaded gets no line here: each copy has already been
      * refused with its own line saying why.
      */
-    static void warnOnDuplicateModuleJars(PluginManager manager) {
+    void warnOnDuplicateModuleJars(PluginManager manager) {
         for (Map.Entry<String, List<File>> duplicate : manager.moduleJarIndex.duplicates().entrySet()) {
             File supplier = manager.moduleJarIndex.supplierOf(duplicate.getKey());
             if (supplier == null) {
@@ -142,8 +155,8 @@ final class ModuleDiscovery {
                     bootstrapHints.append(bootstrapRefusalHint(manager, jar, true));
                 }
             }
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
-                    FrameworkMessages.plain(MODULE_DUPLICATE_MAIN_CLASS,
+            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
+                    messages.render(MODULE_DUPLICATE_MAIN_CLASS,
                             Arg.string("main_class", String.valueOf(duplicate.getKey())),
                             Arg.string("jars", String.join(", ", names)), Arg.string("loaded_from", supplier.getName()))
                             + bootstrapHints)
@@ -188,17 +201,17 @@ final class ModuleDiscovery {
      * @param fallbackName the name to log when the {@code plugin.yml} has no {@code name:}
      * @return {@code true} when the module was refused and the line logged
      */
-    static boolean refusesForUninstalledRequiredPlugin(PluginYmlReader.PluginYmlInfo pluginYml,
+    boolean refusesForUninstalledRequiredPlugin(PluginYmlReader.PluginYmlInfo pluginYml,
             String fallbackName) {
         return refusesForUninstalledRequiredPlugin(pluginYml, fallbackName, () -> "");
     }
 
-    static boolean refusesForUninstalledRequiredPlugin(PluginYmlReader.PluginYmlInfo pluginYml,
+    boolean refusesForUninstalledRequiredPlugin(PluginYmlReader.PluginYmlInfo pluginYml,
             String fallbackName, Supplier<String> bootstrapHint) {
         List<String> missing = new ArrayList<>();
         for (String required : pluginYml.getDepend()) {
             if (required != null && !required.trim().isEmpty()
-                    && Bukkit.getPluginManager().getPlugin(required) == null) {
+                    && plugins.get().getPlugin(required) == null) {
                 missing.add(required);
             }
         }
@@ -211,22 +224,22 @@ final class ModuleDiscovery {
     }
 
     /** Logs the one {@link ManagerKeys#MODULE_MISSING_REQUIRED_PLUGIN} line, without a trace (#554). */
-    static void logMissingRequiredPlugins(String moduleName, List<String> missing) {
+    void logMissingRequiredPlugins(String moduleName, List<String> missing) {
         logMissingRequiredPlugins(moduleName, missing, "");
     }
 
-    static void logMissingRequiredPlugins(String moduleName, List<String> missing, String bootstrapHint) {
-        Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
-                FrameworkMessages.plain(MODULE_MISSING_REQUIRED_PLUGIN, Arg.string("module", String.valueOf(moduleName)),
+    void logMissingRequiredPlugins(String moduleName, List<String> missing, String bootstrapHint) {
+        logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+                messages.render(MODULE_MISSING_REQUIRED_PLUGIN, Arg.string("module", String.valueOf(moduleName)),
                         Arg.string("plugins", String.join(", ", missing))) + bootstrapHint).render());
     }
 
-    static String bootstrapRefusalHint(PluginManager manager, @Nullable File jar, boolean nameJar) {
+    String bootstrapRefusalHint(PluginManager manager, @Nullable File jar, boolean nameJar) {
         if (jar == null || !manager.moduleJarAdmission.shouldWarnAboutBootstrapContributions(jar)) {
             return "";
         }
         return " " + (nameJar ? "'" + jar.getName() + "': " : "")
-                + FrameworkMessages.plain(MODULE_BOOTSTRAP_RAN_BEFORE_REFUSAL);
+                + messages.render(MODULE_BOOTSTRAP_RAN_BEFORE_REFUSAL);
     }
 
     /**
@@ -313,7 +326,7 @@ final class ModuleDiscovery {
      * that cannot be read -- no comparison says otherwise, and the line keeps the older-module
      * wording, the cause in practice (an operator upgrading the framework but not the module).
      */
-    static String frameworkApiMismatchRefusal(File pluginJar, PluginYmlReader.PluginYmlInfo ymlInfo,
+    String frameworkApiMismatchRefusal(File pluginJar, PluginYmlReader.PluginYmlInfo ymlInfo,
             String mainClassName, Throwable failure) {
         List<String> declared = new ArrayList<>();
         if (ymlInfo.getVersion() != null && !ymlInfo.getVersion().trim().isEmpty()) {
@@ -359,9 +372,9 @@ final class ModuleDiscovery {
     }
 
     /** The installed framework's API level, or {@code null} when it cannot be read (no env.yml, malformed version). */
-    private static Integer installedFrameworkApiVersion() {
+    private Integer installedFrameworkApiVersion() {
         try {
-            return UltiTools.getPluginVersion();
+            return frameworkVersion.getAsInt();
         } catch (RuntimeException e) {
             return null;
         }
@@ -384,26 +397,26 @@ final class ModuleDiscovery {
      * @param plugins list of plugin classes to sort
      * @return sorted list of plugin classes
      */
-    static List<Class<? extends UltiToolsPlugin>> sortPluginsByDependencies(PluginManager manager,
+    List<Class<? extends UltiToolsPlugin>> sortPluginsByDependencies(PluginManager manager,
             List<Class<? extends UltiToolsPlugin>> plugins) {
 
-        if (Boolean.getBoolean(LEGACY_PLUGIN_LOADING_PROPERTY)) {
-            Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_LEGACY_LOAD_ORDER_ACTIVE,
+        if (readBooleanProperty.test(LEGACY_PLUGIN_LOADING_PROPERTY)) {
+            logger.get().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_LEGACY_LOAD_ORDER_ACTIVE,
                     "Legacy unsorted plugin load order is ACTIVE because -Dultitools.useLegacyPluginLoading=true "
                             + "is set on the command line. Dependency resolution is skipped entirely; modules load "
                             + "in file-name order and may fail to initialize if they rely on load order.").render());
             return new ArrayList<>(plugins);
         }
 
-        PluginDependencyResolver resolver = new PluginDependencyResolver(Bukkit.getLogger());
+        PluginDependencyResolver resolver = new PluginDependencyResolver(logger.get());
 
         try {
             List<Class<? extends UltiToolsPlugin>> sorted = resolver.resolve(plugins);
-            Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Plugin load order resolved successfully.");
+            logger.get().log(Level.INFO, "[UltiTools-API] Plugin load order resolved successfully.");
             return sorted;
         } catch (CircularDependencyException e) {
             logCycleDiagnosis(e.getCyclePaths());
-            Bukkit.getLogger().log(Level.SEVERE,
+            logger.get().log(Level.SEVERE,
                 "[UltiTools-API] The cycle members and their dependents are excluded from this "
                     + "load; every other module still loads. Set "
                     + "-Dultitools.useLegacyPluginLoading=true to restore the old unsorted load "
@@ -411,11 +424,11 @@ final class ModuleDiscovery {
                     + "unpredictable order)." + dependencyRefusalHints(manager, plugins, e.getSortedPrefix()));
             return new ArrayList<>(e.getSortedPrefix());
         } catch (MissingDependencyException e) {
-            Bukkit.getLogger().log(Level.SEVERE,
+            logger.get().log(Level.SEVERE,
                 "[UltiTools-API] A required plugin dependency is missing.");
-            Bukkit.getLogger().log(Level.SEVERE, e.getMessage());
+            logger.get().log(Level.SEVERE, e.getMessage());
             if (e.getCyclePaths().isEmpty()) {
-                Bukkit.getLogger().log(Level.SEVERE,
+                logger.get().log(Level.SEVERE,
                     "[UltiTools-API] The declaring module and its dependents are excluded from this "
                         + "load; every other module still loads. Set "
                         + "-Dultitools.useLegacyPluginLoading=true to restore the old unsorted load "
@@ -427,13 +440,13 @@ final class ModuleDiscovery {
             // be false here (the cycle members are excluded too), so name the cycles and every
             // module that is not loaded instead.
             logCycleDiagnosis(e.getCyclePaths());
-            Bukkit.getLogger().log(Level.SEVERE,
+            logger.get().log(Level.SEVERE,
                 "[UltiTools-API] The declaring module, its dependents, the cycle members and every "
                     + "module ordered after them are excluded from this load; every other module "
                     + "still loads. Set -Dultitools.useLegacyPluginLoading=true to restore the old "
                     + "unsorted load order instead (not recommended: modules may fail to initialize "
                     + "in an unpredictable order).");
-            Bukkit.getLogger().log(Level.SEVERE,
+            logger.get().log(Level.SEVERE,
                 "[UltiTools-API] Not loaded: "
                     + String.join(", ", new TreeSet<>(e.getRefusedPlugins())) + "."
                     + dependencyRefusalHints(manager, plugins, e.getSortedPrefix()));
@@ -441,7 +454,7 @@ final class ModuleDiscovery {
         }
     }
 
-    private static String dependencyRefusalHints(PluginManager manager, List<Class<? extends UltiToolsPlugin>> candidates,
+    private String dependencyRefusalHints(PluginManager manager, List<Class<? extends UltiToolsPlugin>> candidates,
             List<Class<? extends UltiToolsPlugin>> sortedPrefix) {
         var retained = new HashSet<>(sortedPrefix);
         return String.join("", candidates.stream().filter(candidate -> !retained.contains(candidate))
@@ -456,15 +469,15 @@ final class ModuleDiscovery {
      *
      * @param cyclePaths each cycle as a list of plugin names whose first and last entries match
      */
-    private static void logCycleDiagnosis(List<List<String>> cyclePaths) {
-        Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY,
+    private void logCycleDiagnosis(List<List<String>> cyclePaths) {
+        logger.get().log(Level.SEVERE, new Diagnostic(ErrorCode.PLUGIN_CIRCULAR_DEPENDENCY,
                 "Circular dependency detected among plugins: " + String.join("; ", cyclePaths.stream()
                         .map(cycle -> String.join(" -> ", cycle)).toList()) + ".")
                 .render());
         for (List<String> cyclePath : cyclePaths) {
-            Bukkit.getLogger().log(Level.SEVERE,
+            logger.get().log(Level.SEVERE,
                 "[UltiTools-API]   Loop: " + String.join(" -> ", cyclePath));
-            Bukkit.getLogger().log(Level.SEVERE,
+            logger.get().log(Level.SEVERE,
                 "[UltiTools-API]   Please have the author of '" + cyclePath.get(0)
                     + "' fix the circular dependency.");
         }

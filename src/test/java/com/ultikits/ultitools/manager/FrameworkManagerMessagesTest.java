@@ -90,8 +90,8 @@ class FrameworkManagerMessagesTest {
             index.record("fixture.Main", new File("a.jar"));
             index.record("fixture.Main", new File("b.jar"));
             index.recordSupplier("fixture.Main", new File("a.jar"));
-            ModuleDiscovery.warnOnDuplicateModuleJars(manager);
-            ModuleDiscovery.logMissingRequiredPlugins("Probe", List.of("Vault"));
+            PluginManager.moduleDiscovery().warnOnDuplicateModuleJars(manager);
+            PluginManager.moduleDiscovery().logMissingRequiredPlugins("Probe", List.of("Vault"));
             assertThat(logs).hasSize(2);
             assertDiagnostic(logs.get(0), ErrorCode.MODULE_DUPLICATE_COPY, code.equals("en")
                     ? "These JAR files all declare the same module main class fixture.Main: a.jar, b.jar. The module's classes load only from a.jar; the other copies are not loaded."
@@ -115,7 +115,7 @@ class FrameworkManagerMessagesTest {
             var owner = ConfigOwner.forModule(module, path -> configDirectory.resolve(path).toFile());
             var report = new ReloadReport();
             var error = ErrorCode.CONFIG_VALIDATION_FAILED;
-            HostConfigBindings.keepRunning(
+            PluginManager.hostConfigBindings().keepRunning(
                     owner, report, "fixture.Config#cooldown", null, new HashMap<>(), new HashSet<>(), "detail", error);
             assertThat(report.getPartialReasons()).containsExactly(code.equals("en")
                     ? "config-bound @CmdCD Config key 'cooldown' was not updated: detail; the running 0s is kept"

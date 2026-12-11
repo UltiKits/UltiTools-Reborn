@@ -1,9 +1,9 @@
 package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
+import com.ultikits.ultitools.manager.PluginManager.ModuleMessages;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
 import java.lang.reflect.Method;
 import java.util.AbstractMap;
@@ -14,10 +14,10 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
-
-import org.bukkit.Bukkit;
+import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
@@ -37,16 +37,28 @@ import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 final class HostConfigBindings {
-    private HostConfigBindings() {
+    private final BooleanSupplier wrongThread;
+    private final Supplier<String> threadName;
+    private final Supplier<Logger> logger;
+    private final ModuleMessages messages;
+    private final ModuleMessages reloadReason;
+
+    HostConfigBindings(BooleanSupplier wrongThread, Supplier<String> threadName, Supplier<Logger> logger,
+            ModuleMessages messages, ModuleMessages reloadReason) {
+        this.wrongThread = wrongThread;
+        this.threadName = threadName;
+        this.logger = logger;
+        this.messages = messages;
+        this.reloadReason = reloadReason;
     }
 
-    static void applyReloadedConfigBindings(PluginManager manager, ConfigOwner owner, ReloadReport report) {
-        if (Bukkit.getServer() != null && !Bukkit.isPrimaryThread()) {
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
+    void applyReloadedConfigBindings(PluginManager manager, ConfigOwner owner, ReloadReport report) {
+        if (wrongThread.getAsBoolean()) {
+            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
                     String.format("%s: reload was called off the main thread (%s); config-bound @Scheduled and "
                                     + "@CmdCD values were not applied. Run /ul reload from the console or in game.",
-                            owner.name(), Thread.currentThread().getName())).render());
-            report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_OFF_THREAD));
+                            owner.name(), threadName.get())).render());
+            report.partial(reloadReason.render(CONFIG_BINDING_OFF_THREAD));
             return;
         }
         runReloadHalf(owner, "@Scheduled", report, () -> rescheduleBoundTasks(manager, owner, report));
@@ -65,7 +77,7 @@ final class HostConfigBindings {
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // Per-host isolation barrier -- see applyReloadedConfigBindings.
-    private static void runReloadHalf(ConfigOwner owner, String what, ReloadReport report, Runnable half) {
+    private void runReloadHalf(ConfigOwner owner, String what, ReloadReport report, Runnable half) {
         try {
             half.run();
         } catch (RuntimeException e) {
@@ -73,16 +85,16 @@ final class HostConfigBindings {
             ErrorCode code = specific == null ? ErrorCode.CONFIG_ERROR : specific.code();
             String detail = specific == null ? Diagnostic.descriptionOf(e) : specific.whatHappened();
             new Diagnostic(code, owner.name() + ": "
-                    + FrameworkMessages.plain(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
+                    + messages.render(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
                             Arg.string("cause", String.valueOf(detail))))
-                    .log(Bukkit.getLogger(), Level.WARNING, e);
+                    .log(logger.get(), Level.WARNING, e);
             String cause = detail == null ? e.getClass().getSimpleName() : detail;
-            report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
+            report.partial(reloadReason.render(CONFIG_BINDING_STEP_FAILED, Arg.string("what", String.valueOf(what)),
                     Arg.string("cause", String.valueOf(cause))));
         }
     }
 
-    private static void refreshCooldownBindings(ConfigOwner owner, ReloadReport report) {
+    private void refreshCooldownBindings(ConfigOwner owner, ReloadReport report) {
         SimpleContainer context = switch (owner.key()) {
             case UltiToolsPlugin module -> module.getContext();
             case ExternalPluginAdapter adapter -> adapter.getContext();
@@ -112,7 +124,7 @@ final class HostConfigBindings {
      * Re-reads one bound cooldown into {@code next}: the new value when it is valid, otherwise the
      * running one with one WARNING per binding key -- also when the config's own reload failed.
      */
-    private static void refreshOne(ConfigOwner owner, ReloadReport report, String bindingKey, Supplier<Long> source,
+    private void refreshOne(ConfigOwner owner, ReloadReport report, String bindingKey, Supplier<Long> source,
                                    Integer before, Map<String, Integer> next, Set<String> reported) {
         Long seconds;
         try {
@@ -124,7 +136,7 @@ final class HostConfigBindings {
         }
         if (!ConfigBindings.isValidCooldownSeconds(seconds)) {
             keepRunning(owner, report, bindingKey, before, next, reported,
-                    ConfigBindings.reloadReason(CONFIG_BINDING_COOLDOWN_INVALID, Arg.string("value", String.valueOf(seconds)),
+                    reloadReason.render(CONFIG_BINDING_COOLDOWN_INVALID, Arg.string("value", String.valueOf(seconds)),
                             Arg.text("rule", Text.of(CONFIG_BINDING_COOLDOWN_RULE, Arg.number("max", Integer.MAX_VALUE)))),
                     ErrorCode.CONFIG_VALIDATION_FAILED);
             return;
@@ -132,25 +144,25 @@ final class HostConfigBindings {
         int value = seconds.intValue();
         next.put(bindingKey, value);
         if (before != null && before != value && reported.add(bindingKey)) {
-            Bukkit.getLogger().log(Level.INFO, String.format(
+            logger.get().log(Level.INFO, String.format(
                     "[UltiTools-API] %s: config-bound @CmdCD %s is now %ds (was %ds); cooldowns already running keep "
                             + "their end time", owner.name(), describeBindingKey(bindingKey), value, before));
         }
     }
 
-    static void keepRunning(ConfigOwner owner, ReloadReport report, String bindingKey, Integer before,
+    void keepRunning(ConfigOwner owner, ReloadReport report, String bindingKey, Integer before,
                                     Map<String, Integer> next, Set<String> reported, String reportWhy, ErrorCode code) {
         if (before != null) {
             next.put(bindingKey, before);
         }
         if (reported.add(bindingKey)) {
-            Bukkit.getLogger().log(Level.WARNING, new Diagnostic(code, ConfigBindings.reloadReason(
+            logger.get().log(Level.WARNING, new Diagnostic(code, reloadReason.render(
                     CONFIG_BINDING_COOLDOWN_NOT_UPDATED_WARNING,
                     Arg.string("module", String.valueOf(owner.name())),
                     Arg.string("binding", describeBindingKey(bindingKey)), Arg.string("reason", String.valueOf(reportWhy)),
                     Arg.number("seconds", before == null ? 0 : before))).render());
             // #595: one reason per binding key, like the warning.
-            report.partial(ConfigBindings.reloadReason(CONFIG_BINDING_COOLDOWN_KEPT,
+            report.partial(reloadReason.render(CONFIG_BINDING_COOLDOWN_KEPT,
                     Arg.string("binding", describeBindingKey(bindingKey)), Arg.string("reason", String.valueOf(reportWhy)),
                     Arg.number("seconds", before == null ? 0 : before)));
         }

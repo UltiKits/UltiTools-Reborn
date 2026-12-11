@@ -2,27 +2,34 @@ package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
 import com.ultikits.ultitools.text.Arg;
-import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
-import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.manager.PluginManager.ModuleMessages;
 
 final class ModuleReload {
     /** Code point of the full-width colon the Chinese catalogue ends a headline with. */
     private static final int FULL_WIDTH_COLON = 0xFF1A;
 
-    private ModuleReload() {
+    private final Supplier<Logger> logger;
+    private final Function<JavaPlugin, ReloadReport> reloadExternal;
+    private final ModuleMessages messages;
+
+    ModuleReload(Supplier<Logger> logger, Function<JavaPlugin, ReloadReport> reloadExternal, ModuleMessages messages) {
+        this.logger = logger;
+        this.reloadExternal = reloadExternal;
+        this.messages = messages;
     }
 
     static boolean isLoggedPartialReloadLine(List<String> summary, int index) {
@@ -65,15 +72,15 @@ final class ModuleReload {
         }
     }
 
-    static List<String> reloadAllAndReport(PluginManager manager) {
-        Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Reloading all plugins...");
+    List<String> reloadAllAndReport(PluginManager manager) {
+        logger.get().log(Level.INFO, "[UltiTools-API] Reloading all plugins...");
         ReloadGroup modules = new ReloadGroup(false);
         for (UltiToolsPlugin plugin : new ArrayList<>(manager.pluginList)) {
             modules.reload(plugin.getPluginName(), plugin::reloadWithReport);
         }
         ReloadGroup external = new ReloadGroup(true);
         for (JavaPlugin plugin : manager.getConnectedExternalPlugins()) {
-            external.reload(plugin.getName(), () -> UltiToolsAPI.reload(plugin));
+            external.reload(plugin.getName(), () -> reloadExternal.apply(plugin));
         }
         ReloadSummary summary = new ReloadSummary();
         summary.append(modules);
@@ -83,17 +90,17 @@ final class ModuleReload {
         Level summaryLevel = modules.hasIssues() || external.hasIssues() ? Level.WARNING : Level.INFO;
         for (int index = 0; index < summary.size(); index++) {
             if (!PluginManager.isLoggedPartialReloadLine(summary, index)) {
-                Bukkit.getLogger().log(summaryLevel, "[UltiTools-API] " + summary.get(index));
+                logger.get().log(summaryLevel, "[UltiTools-API] " + summary.get(index));
             }
         }
-        Bukkit.getLogger().log(
+        logger.get().log(
                 Level.WARNING,
                 "[UltiTools-API] Reload only refreshes configuration and messages. Restart the server to install or uninstall plugins."
         );
         return summary;
     }
 
-    private static final class ReloadGroup {
+    private final class ReloadGroup {
         private final boolean external;
         private final List<String> failed = new ArrayList<>();
         private final List<String> partialLines = new ArrayList<>();
@@ -108,7 +115,7 @@ final class ModuleReload {
             try {
                 ReloadReport report = action.get();
                 if (report.isPartial()) {
-                    partialLines.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_PARTIAL : RELOAD_PARTIAL,
+                    partialLines.add(messages.render(external ? RELOAD_EXTERNAL_PARTIAL : RELOAD_PARTIAL,
                             Arg.string(external ? "plugin" : "module", String.valueOf(name)),
                             Arg.string("reasons", String.join("; ", report.getPartialReasons()))));
                 }
@@ -125,18 +132,18 @@ final class ModuleReload {
             Arg count = Arg.number("total", total);
             Arg partial = Arg.number("partial", partialLines.size());
             if (!failed.isEmpty()) {
-                summary.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_SUMMARY_FAILED : RELOAD_SUMMARY_FAILED,
+                summary.add(messages.render(external ? RELOAD_EXTERNAL_SUMMARY_FAILED : RELOAD_SUMMARY_FAILED,
                         Arg.number("failed", failed.size()), count,
                         Arg.string(external ? "plugins" : "modules", String.join(", ", failed))));
                 if (!partialLines.isEmpty()) {
-                    summary.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_SUMMARY_MIXED_PARTIAL
+                    summary.add(messages.render(external ? RELOAD_EXTERNAL_SUMMARY_MIXED_PARTIAL
                             : RELOAD_SUMMARY_MIXED_PARTIAL, partial));
                 }
             } else if (!partialLines.isEmpty()) {
-                summary.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_SUMMARY_PARTIAL : RELOAD_SUMMARY_PARTIAL,
+                summary.add(messages.render(external ? RELOAD_EXTERNAL_SUMMARY_PARTIAL : RELOAD_SUMMARY_PARTIAL,
                         count, partial));
             } else {
-                summary.add(FrameworkMessages.plain(external ? RELOAD_EXTERNAL_SUMMARY_ALL : RELOAD_SUMMARY_ALL, count));
+                summary.add(messages.render(external ? RELOAD_EXTERNAL_SUMMARY_ALL : RELOAD_SUMMARY_ALL, count));
             }
         }
     }

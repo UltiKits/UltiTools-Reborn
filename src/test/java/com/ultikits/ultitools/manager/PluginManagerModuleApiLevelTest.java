@@ -148,7 +148,7 @@ class PluginManagerModuleApiLevelTest {
             UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
             when(plugin.getMinUltiToolsVersion()).thenReturn(701);
             when(plugin.getPluginName()).thenReturn("Newer701");
-            assertThat(ModuleRegistration.isUltiToolsVersionCompatible(manager, plugin)).isFalse();
+            assertThat(PluginManager.moduleRegistration().isUltiToolsVersionCompatible(manager, plugin)).isFalse();
         }
         assertThat(logs).singleElement().satisfies(record -> {
             assertThat(record.getLevel()).isEqualTo(java.util.logging.Level.WARNING);

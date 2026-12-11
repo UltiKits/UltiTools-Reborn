@@ -14,22 +14,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
-import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.context.PluginCodeSource;
 import com.ultikits.ultitools.context.SimpleContainer;
 
 import lombok.SneakyThrows;
 
 final class ExternalPluginLifecycle {
-    private ExternalPluginLifecycle() {
+    private final Supplier<SimpleContainer> parentContext;
+    private final Predicate<JavaPlugin> isConnected;
+    private final Supplier<ModuleLifecycle> lifecycle;
+
+    ExternalPluginLifecycle(Supplier<SimpleContainer> parentContext, Predicate<JavaPlugin> isConnected,
+            Supplier<ModuleLifecycle> lifecycle) {
+        this.parentContext = parentContext;
+        this.isConnected = isConnected;
+        this.lifecycle = lifecycle;
     }
 
     static void rememberAssembly(PluginManager manager, HostAssembly assembly) {
@@ -46,16 +53,16 @@ final class ExternalPluginLifecycle {
     }
 
     /** Returns the external plugins whose UltiTools connections have completed. */
-    static List<JavaPlugin> getConnectedExternalPlugins(PluginManager manager) {
+    List<JavaPlugin> getConnectedExternalPlugins(PluginManager manager) {
         return externalAssemblies(manager).stream()
                 .map(assembly -> ((ExternalHost) assembly.host()).adapter())
                 .map(ExternalPluginAdapter::getJavaPlugin)
-                .filter(UltiToolsAPI::isConnected)
+                .filter(isConnected)
                 .sorted(Comparator.comparing(JavaPlugin::getName))
                 .toList();
     }
 
-    static void registerExternal(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
+    void registerExternal(PluginManager manager, ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
         if (manager.externalHosts.putIfAbsent(adapter, Optional.empty()) != null) {
             throw new IllegalStateException("External plugin adapter for " + adapter.getPluginName()
                     + " was already used; create a new ExternalPluginAdapter to connect again.");
@@ -65,8 +72,8 @@ final class ExternalPluginLifecycle {
         assembly.attach();
     }
 
-    private static void bindExternalVersions(PluginManager manager) {
-        var parent = UltiTools.getInstance().getDependenceManagers().getContext();
+    private void bindExternalVersions(PluginManager manager) {
+        SimpleContainer parent = parentContext.get();
         if (parent != null) {
             synchronized (manager.externalHosts) {
                 String binding = "ultitools.internal.externalPluginVersions";
@@ -130,12 +137,12 @@ final class ExternalPluginLifecycle {
     }
 
     @SneakyThrows
-    static void unregisterExternal(PluginManager manager, ExternalPluginAdapter adapter) {
+    void unregisterExternal(PluginManager manager, ExternalPluginAdapter adapter) {
         Throwable failure;
         try {
             failure = manager.detachExternal(adapter, null);
         } catch (Throwable unexpectedFailure) {
-            ModuleLifecycle.logPluginUnregistrationFailure(adapter.getPluginName(), unexpectedFailure);
+            lifecycle.get().logPluginUnregistrationFailure(adapter.getPluginName(), unexpectedFailure);
             throw unexpectedFailure;
         }
         if (failure != null) {

@@ -3,6 +3,7 @@ package com.ultikits.ultitools.manager;
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
 import static com.ultikits.ultitools.manager.ModuleRegistration.moduleAssemblyFailure;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.text.internal.ModuleTexts;
@@ -50,6 +51,8 @@ import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.annotations.command.CmdCD;
 import com.ultikits.ultitools.aop.ProxyFactory;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
+import com.ultikits.ultitools.api.UltiToolsAPI;
+import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.bootstrap.BootstrapResult;
@@ -63,6 +66,7 @@ import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.utils.ClassLoaderUtils;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.ModuleIds;
+import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.SecurityPolicy;
 
@@ -218,6 +222,50 @@ public class PluginManager {
         ExternalPluginLifecycle.rememberAssembly(this, assembly);
     }
 
+    @FunctionalInterface
+    interface ModuleMessages {
+        String render(MessageKey key, Arg... args);
+    }
+
+    static ModuleDiscovery moduleDiscovery() {
+        return new ModuleDiscovery(Bukkit::getLogger, Bukkit::getPluginManager,
+                UltiTools::getPluginVersion, Boolean::getBoolean, FrameworkMessages::plain);
+    }
+
+    static ModuleEntityDiscovery moduleEntityDiscovery() {
+        return new ModuleEntityDiscovery(Bukkit::getLogger, Bukkit::getPluginManager,
+                ModuleScanDiagnostics::recordSkippedClass, ModuleScanDiagnostics::emitSummary);
+    }
+
+    static ModuleLifecycle moduleLifecycle() {
+        return new ModuleLifecycle(Bukkit::getLogger, Bukkit::getPluginManager, UltiTools::getInstance,
+                TabCompletionManager::getInstance, UltiToolsAPI::isConnected, UltiToolsAPI::onPluginDisable);
+    }
+
+    static ModuleRegistration moduleRegistration() {
+        return new ModuleRegistration(Bukkit::getLogger, UltiTools::getInstance, TabCompletionManager::getInstance,
+                UltiTools::getPluginVersion, PluginManager::moduleDiscovery, PluginManager::moduleEntityDiscovery,
+                PluginManager::moduleLifecycle);
+    }
+
+    private static ModuleReload moduleReload() {
+        return new ModuleReload(Bukkit::getLogger, UltiToolsAPI::reload, FrameworkMessages::plain);
+    }
+
+    static HostConfigBindings hostConfigBindings() {
+        return new HostConfigBindings(() -> Bukkit.getServer() != null && !Bukkit.isPrimaryThread(),
+                () -> Thread.currentThread().getName(), Bukkit::getLogger, FrameworkMessages::plain, ConfigBindings::reloadReason);
+    }
+
+    private static PluginHostWiring pluginHostWiring() {
+        return new PluginHostWiring(() -> UltiTools.getInstance().getDataStore(), Bukkit::getLogger);
+    }
+
+    private static ExternalPluginLifecycle externalPluginLifecycle() {
+        return new ExternalPluginLifecycle(() -> UltiTools.getInstance().getDependenceManagers().getContext(),
+                UltiToolsAPI::isConnected, PluginManager::moduleLifecycle);
+    }
+
     /** Creates a standalone manager with its own admission snapshot. */
     public PluginManager() {
         this(new ModuleJarAdmission());
@@ -285,8 +333,8 @@ public class PluginManager {
         if (dependencies != null) { this.uiManager = dependencies.getUiManager(); }
         this.playerCacheManager = new PlayerCacheManager();
         ModuleLifecycle.registerFrameworkScheduledOwners(this);
-        ModuleLifecycle.registerPlayerQuitListener(this);
-        ModuleLifecycle.registerPluginDisableListener();
+        moduleLifecycle().registerPlayerQuitListener(this);
+        moduleLifecycle().registerPluginDisableListener();
         // #517: the same folder the module class loader was built over, from the one method that
         // computes it -- not the JVM's working directory, which a launcher may set anywhere.
         File pluginFolder = com.ultikits.ultitools.utils.ModuleFileTransactions.modulesFolder(
@@ -298,11 +346,11 @@ public class PluginManager {
     }
 
     void loadDiscoveredModules() {
-        ModuleDiscovery.loadDiscoveredModules(this);
+        moduleDiscovery().loadDiscoveredModules(this);
     }
 
     boolean discoverModuleClasses(File pluginFolder) {
-        return ModuleDiscovery.discoverModuleClasses(this, pluginFolder);
+        return moduleDiscovery().discoverModuleClasses(this, pluginFolder);
     }
 
     /**
@@ -312,7 +360,7 @@ public class PluginManager {
      * @return Register result
      */
     public boolean register(Class<? extends UltiToolsPlugin> pluginClass) {
-        return ModuleRegistration.register(this, pluginClass);
+        return moduleRegistration().register(this, pluginClass);
     }
 
     /**
@@ -320,18 +368,18 @@ public class PluginManager {
      * @return Register result
      */
     public boolean register(UltiToolsPlugin plugin) {
-        return ModuleRegistration.register(this, plugin);
+        return moduleRegistration().register(this, plugin);
     }
 
     final boolean registerModule(UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> type, ClassLoader loader,
             boolean constructedHere) {
         var assembly = new HostAssembly(new ModuleHost(this, plugin, type, loader), new SimpleContainer());
         try {
-            if (!ModuleRegistration.passesCompatibilityGates(this, plugin)) {
-                ModuleRegistration.releaseConfigEntities(plugin);
+            if (!moduleRegistration().passesCompatibilityGates(this, plugin)) {
+                moduleRegistration().releaseConfigEntities(plugin);
                 return false;
             }
-            boolean registered = ModuleRegistration.logModuleRefusal(plugin, assembly.attach());
+            boolean registered = moduleRegistration().logModuleRefusal(plugin, assembly.attach());
             if (registered && MergedAnnotationResolver.find(type, EnableAutoRegister.class) == null) {
                 Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_ERROR,
                         "Module '" + plugin.getPluginName() + "' main class " + type.getName()
@@ -348,20 +396,20 @@ public class PluginManager {
             throw invalid;
         } catch (Exception | Error failure) {
             if (assembly.isAssembled()) {
-                ModuleRegistration.logModuleRegistrationFailure(plugin, failure);
+                moduleRegistration().logModuleRegistrationFailure(plugin, failure);
             } else if (constructedHere) {
                 logPluginInitializationFailure(type, type.getName(),
                         failure instanceof Error ? failure : moduleAssemblyFailure(type, failure));
             } else {
-                ModuleRegistration.logPluginInitializationFailure(type, plugin.getPluginName(), failure);
+                moduleRegistration().logPluginInitializationFailure(type, plugin.getPluginName(), failure);
             }
-            ModuleRegistration.logSuppressedCleanup(failure);
+            moduleRegistration().logSuppressedCleanup(failure);
             return false;
         }
     }
 
     static void logPluginInitializationFailure(Class<?> pluginClass, String moduleName, Throwable thrown) {
-        ModuleRegistration.logPluginInitializationFailure(pluginClass, moduleName, thrown);
+        moduleRegistration().logPluginInitializationFailure(pluginClass, moduleName, thrown);
     }
 
     /**
@@ -403,11 +451,11 @@ public class PluginManager {
     }
 
     static void logPluginInitializationFailure(String moduleName, Throwable thrown) {
-        ModuleRegistration.logPluginInitializationFailure(moduleName, thrown);
+        moduleRegistration().logPluginInitializationFailure(moduleName, thrown);
     }
 
     static void logPluginUnregistrationFailure(String name, Throwable thrown) {
-        ModuleLifecycle.logPluginUnregistrationFailure(name, thrown);
+        moduleLifecycle().logPluginUnregistrationFailure(name, thrown);
     }
 
     static String rootCauseMessage(Throwable thrown) {
@@ -462,7 +510,7 @@ public class PluginManager {
     }
 
     void recordModuleRegistryCleanup(UltiToolsPlugin plugin, BooleanSupplier nameStillInUse, RegistrationLedger ledger) {
-        ModuleLifecycle.recordModuleRegistryCleanup(plugin, nameStillInUse, ledger);
+        moduleLifecycle().recordModuleRegistryCleanup(plugin, nameStillInUse, ledger);
     }
 
     void recordCacheCleanup(SimpleContainer context, RegistrationLedger ledger) {
@@ -470,18 +518,18 @@ public class PluginManager {
     }
 
     static void releasePlayerLinkHandler(UltiToolsPlugin plugin) {
-        ModuleLifecycle.releasePlayerLinkHandler(plugin);
+        moduleLifecycle().releasePlayerLinkHandler(plugin);
     }
 
     static void releasePlayerLinkHandler(ExternalPluginAdapter adapter) {
-        ModuleLifecycle.releasePlayerLinkHandler(adapter);
+        moduleLifecycle().releasePlayerLinkHandler(adapter);
     }
 
     /**
      * Unregister all plugins, logging each host's teardown failure without skipping other hosts.
      */
     public void close() {
-        ModuleLifecycle.close(this);
+        moduleLifecycle().close(this);
     }
 
     /**
@@ -520,7 +568,7 @@ public class PluginManager {
     }
 
     void applyReloadedConfigBindings(ConfigOwner owner, ReloadReport report) {
-        HostConfigBindings.applyReloadedConfigBindings(this, owner, report);
+        hostConfigBindings().applyReloadedConfigBindings(this, owner, report);
     }
 
     /**
@@ -559,7 +607,7 @@ public class PluginManager {
     }
 
     List<JavaPlugin> getConnectedExternalPlugins() {
-        return ExternalPluginLifecycle.getConnectedExternalPlugins(this);
+        return externalPluginLifecycle().getConnectedExternalPlugins(this);
     }
 
     /**
@@ -575,7 +623,7 @@ public class PluginManager {
      */
     @ApiStatus.Internal
     public List<String> reloadAllAndReport() {
-        return ModuleReload.reloadAllAndReport(this);
+        return moduleReload().reloadAllAndReport(this);
     }
 
     /**
@@ -608,7 +656,7 @@ public class PluginManager {
      * @return Plugin main class, or {@code null} if the module is refused
      */
     final Class<? extends UltiToolsPlugin> loadPluginMainClass(ClassLoader classLoader, File pluginJar) { // NOPMD - classLoader used implicitly by Class.forName
-        String bootstrapHint = ModuleDiscovery.bootstrapRefusalHint(this, pluginJar, false);
+        String bootstrapHint = moduleDiscovery().bootstrapRefusalHint(this, pluginJar, false);
         // Validate jar file security
         if (!SecurityPolicy.isValidModuleJar(pluginJar)) {
             Bukkit.getLogger().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_JAR_INVALID,
@@ -718,7 +766,7 @@ public class PluginManager {
                 // -- the defect is a version mismatch, not a framework fault.
                 Bukkit.getLogger().log(Level.SEVERE,
                         new Diagnostic(ErrorCode.MODULE_API_LINKAGE_MISMATCH,
-                                ModuleDiscovery.frameworkApiMismatchRefusal(pluginJar, ymlInfo, mainClassName, frameworkFailure) + bootstrapHint).render());
+                                moduleDiscovery().frameworkApiMismatchRefusal(pluginJar, ymlInfo, mainClassName, frameworkFailure) + bootstrapHint).render());
                 Bukkit.getLogger().log(Level.FINE,
                     "[UltiTools-API] Linkage failure behind the refusal of module '" + pluginJar.getName() + "'", e);
                 return null;
@@ -824,12 +872,12 @@ public class PluginManager {
     record EntityDiscovery(Set<Class<?>> entities, DataScope.DirectoryScan directory) {}
 
     EntityDiscovery scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass) {
-        return ModuleEntityDiscovery.scanPluginEntities(this, pluginName, pluginClass);
+        return moduleEntityDiscovery().scanPluginEntities(this, pluginName, pluginClass);
     }
 
     EntityDiscovery scanPluginEntities(String pluginName, Class<? extends UltiToolsPlugin> pluginClass,
             @Nullable PluginCodeSource source, Class<?>[] additionalEntities) {
-        return ModuleEntityDiscovery.scanPluginEntities(this, pluginName, pluginClass, source, additionalEntities);
+        return moduleEntityDiscovery().scanPluginEntities(this, pluginName, pluginClass, source, additionalEntities);
     }
 
     static Class<?>[] additionalModuleEntities(Class<? extends UltiToolsPlugin> pluginClass) {
@@ -838,17 +886,17 @@ public class PluginManager {
 
     DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner) {
-        return ModuleEntityDiscovery.createExternalDataScope(this, adapter, additionalEntities, owner);
+        return moduleEntityDiscovery().createExternalDataScope(this, adapter, additionalEntities, owner);
     }
 
     DataScope createExternalDataScope(ExternalPluginAdapter adapter, Class<?>[] additionalEntities,
             ClassLoader owner, @Nullable PluginCodeSource source) {
-        return ModuleEntityDiscovery.createExternalDataScope(this, adapter, additionalEntities, owner, source);
+        return moduleEntityDiscovery().createExternalDataScope(this, adapter, additionalEntities, owner, source);
     }
 
     static Set<Class<?>> scanExternalEntityDirectory(PluginCodeSource source, String scanPackage, ClassLoader owner,
             String pluginName) {
-        return ModuleEntityDiscovery.scanExternalEntityDirectory(source, scanPackage, owner, pluginName);
+        return moduleEntityDiscovery().scanExternalEntityDirectory(source, scanPackage, owner, pluginName);
     }
 
     /**
@@ -872,11 +920,11 @@ public class PluginManager {
     }
 
     void unregisterSupersededVersions(UltiToolsPlugin plugin) {
-        ModuleRegistration.unregisterSupersededVersions(this, plugin);
+        moduleRegistration().unregisterSupersededVersions(this, plugin);
     }
 
     void releaseSupersededRegistrations(UltiToolsPlugin incoming) {
-        ModuleRegistration.releaseSupersededRegistrations(this, incoming);
+        moduleRegistration().releaseSupersededRegistrations(this, incoming);
     }
 
     void discardSupersededRegistrations(UltiToolsPlugin incoming) {
@@ -884,7 +932,7 @@ public class PluginManager {
     }
 
     void restoreSupersededRegistrations(UltiToolsPlugin incoming) {
-        ModuleRegistration.restoreSupersededRegistrations(this, incoming);
+        moduleRegistration().restoreSupersededRegistrations(this, incoming);
     }
 
     void listModule(UltiToolsPlugin plugin) {
@@ -900,11 +948,11 @@ public class PluginManager {
     }
 
     static void wireAop(SimpleContainer context, DataScope scope) {
-        PluginHostWiring.wireAop(context, scope);
+        pluginHostWiring().wireAop(context, scope);
     }
 
     static void releaseConfigEntities(UltiToolsPlugin plugin) {
-        ModuleRegistration.releaseConfigEntities(plugin);
+        moduleRegistration().releaseConfigEntities(plugin);
     }
 
     final UltiToolsPlugin constructPlugin(Class<? extends UltiToolsPlugin> pluginClass) {
@@ -921,7 +969,7 @@ public class PluginManager {
             if (configs != null) {
                 for (UltiToolsPlugin candidate : configs.registeredOwners(pluginClass)) {
                     if (!before.contains(candidate) && !pluginList.contains(candidate)) {
-                        ModuleRegistration.releaseConfigEntities(candidate);
+                        moduleRegistration().releaseConfigEntities(candidate);
                     }
                 }
             }
@@ -960,7 +1008,7 @@ public class PluginManager {
 
     void setPluginStaticInstance(Class<? extends UltiToolsPlugin> pluginClass, UltiToolsPlugin plugin,
             RegistrationLedger ledger) {
-        PluginHostWiring.setPluginStaticInstance(pluginClass, plugin, ledger);
+        pluginHostWiring().setPluginStaticInstance(pluginClass, plugin, ledger);
     }
 
     static void restoreStaticInstance(java.lang.reflect.Field field, UltiToolsPlugin plugin, Object previous) {
@@ -1013,7 +1061,7 @@ public class PluginManager {
      * @since 6.3.0
      */
     public void registerExternal(ExternalPluginAdapter adapter, Class<?>[] additionalEntities) {
-        ExternalPluginLifecycle.registerExternal(this, adapter, additionalEntities);
+        externalPluginLifecycle().registerExternal(this, adapter, additionalEntities);
     }
 
     @Nullable TextEngine.ExternalCatalogue registerExternalMessages(ExternalPluginAdapter adapter,
@@ -1055,7 +1103,7 @@ public class PluginManager {
      */
     @SneakyThrows
     public void unregisterExternal(ExternalPluginAdapter adapter) {
-        ExternalPluginLifecycle.unregisterExternal(this, adapter);
+        externalPluginLifecycle().unregisterExternal(this, adapter);
     }
 
     final @Nullable Throwable detachExternal(ExternalPluginAdapter adapter, @Nullable HostAssembly expected) {

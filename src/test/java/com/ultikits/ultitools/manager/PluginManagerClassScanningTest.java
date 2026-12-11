@@ -805,14 +805,14 @@ class PluginManagerClassScanningTest {
     private Set<Class<?>> invokeScanEntitiesInJar(File pluginJar, String... childFirstNames) throws Throwable {
         try (var loader = new ChildFirstClassLoader(new URL[]{pluginJar.toURI().toURL()},
                 UltiTools.getJavaPluginClassLoader(), childFirstNames)) {
-            return ModuleEntityDiscovery.scanEntitiesInJar(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
+            return PluginManager.moduleEntityDiscovery().scanEntitiesInJar(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
         }
     }
 
     private void invokeValidateAdditionalEntity(
             String declaringPluginName, Class<?> declaringClass, File declaringOwnJarFile, Class<?> entityClass
     ) {
-        ModuleEntityDiscovery.validateAdditionalEntity(
+        PluginManager.moduleEntityDiscovery().validateAdditionalEntity(
                 pluginManager, declaringPluginName, declaringClass, declaringOwnJarFile, entityClass);
     }
 

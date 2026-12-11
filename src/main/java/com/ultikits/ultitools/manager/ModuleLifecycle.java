@@ -7,9 +7,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
-import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -20,7 +23,6 @@ import org.jetbrains.annotations.Nullable;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.api.ExternalPluginAdapter;
-import com.ultikits.ultitools.api.UltiToolsAPI;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.events.EventBus;
 import com.ultikits.ultitools.websocket.CloudPlayerLinks;
@@ -31,7 +33,22 @@ import com.ultikits.ultitools.exceptions.UltiToolsException;
 import lombok.SneakyThrows;
 
 final class ModuleLifecycle {
-    private ModuleLifecycle() {
+    private final Supplier<Logger> logger;
+    private final Supplier<org.bukkit.plugin.PluginManager> plugins;
+    private final Supplier<UltiTools> frameworkSupplier;
+    private final Supplier<TabCompletionManager> completersSupplier;
+    private final Predicate<JavaPlugin> isConnected;
+    private final Consumer<JavaPlugin> disableExternal;
+
+    ModuleLifecycle(Supplier<Logger> logger, Supplier<org.bukkit.plugin.PluginManager> plugins,
+            Supplier<UltiTools> frameworkSupplier, Supplier<TabCompletionManager> completersSupplier,
+            Predicate<JavaPlugin> isConnected, Consumer<JavaPlugin> disableExternal) {
+        this.logger = logger;
+        this.plugins = plugins;
+        this.frameworkSupplier = frameworkSupplier;
+        this.completersSupplier = completersSupplier;
+        this.isConnected = isConnected;
+        this.disableExternal = disableExternal;
     }
 
     /**
@@ -44,8 +61,8 @@ final class ModuleLifecycle {
      * @param name the host or framework service, including the failed steps when known
      * @param thrown the teardown failure
      */
-    static void logPluginUnregistrationFailure(String name, Throwable thrown) {
-        Bukkit.getLogger().log(
+    void logPluginUnregistrationFailure(String name, Throwable thrown) {
+        logger.get().log(
                 Level.WARNING,
                 String.format("[UltiTools-API] Failed to unregister plugin %s: %s", name, rootCauseMessage(thrown)),
                 thrown
@@ -107,10 +124,12 @@ final class ModuleLifecycle {
         return assembly.detach(logName);
     }
 
-    static void recordModuleRegistryCleanup(UltiToolsPlugin plugin, BooleanSupplier nameStillInUse, RegistrationLedger ledger) {
-        ledger.pushForDetach("unregister panel responders", () -> releasePanelResponders(plugin, nameStillInUse.getAsBoolean()));
-        ledger.pushForDetach("unregister EventBus handlers", () -> releaseEventHandlers(plugin, nameStillInUse.getAsBoolean()));
-        ledger.pushForDetach("unregister tab-completion completers", () -> releaseCompleters(plugin, nameStillInUse.getAsBoolean()));
+    void recordModuleRegistryCleanup(UltiToolsPlugin plugin, BooleanSupplier nameStillInUse, RegistrationLedger ledger) {
+        Supplier<UltiTools> frameworkLookup = frameworkSupplier;
+        Supplier<TabCompletionManager> completersLookup = completersSupplier;
+        ledger.pushForDetach("unregister panel responders", () -> releasePanelResponders(plugin, nameStillInUse.getAsBoolean(), frameworkLookup));
+        ledger.pushForDetach("unregister EventBus handlers", () -> releaseEventHandlers(plugin, nameStillInUse.getAsBoolean(), frameworkLookup));
+        ledger.pushForDetach("unregister tab-completion completers", () -> releaseCompleters(plugin, nameStillInUse.getAsBoolean(), completersLookup));
     }
 
     static void recordCacheCleanup(PluginManager manager, SimpleContainer context, RegistrationLedger ledger) {
@@ -134,8 +153,9 @@ final class ModuleLifecycle {
      * then -- unless another copy of the module shares its name -- those recorded by name only
      * (#506).
      */
-    private static void releaseCompleters(UltiToolsPlugin plugin, boolean nameStillInUse) {
-        TabCompletionManager completions = TabCompletionManager.getInstance();
+    private static void releaseCompleters(UltiToolsPlugin plugin, boolean nameStillInUse,
+            Supplier<TabCompletionManager> completersLookup) {
+        TabCompletionManager completions = completersLookup.get();
         completions.unregisterByOwnerInstance(plugin);
         if (!nameStillInUse) {
             completions.unregisterByOwner(plugin.getPluginName());
@@ -146,8 +166,9 @@ final class ModuleLifecycle {
      * Releases {@code plugin}'s EventBus handlers, by instance and then, unless another copy of the
      * module shares its name, by name (#506).
      */
-    private static void releaseEventHandlers(UltiToolsPlugin plugin, boolean nameStillInUse) {
-        EventBus eventBus = UltiTools.getInstance().getEventBus();
+    private static void releaseEventHandlers(UltiToolsPlugin plugin, boolean nameStillInUse,
+            Supplier<UltiTools> frameworkLookup) {
+        EventBus eventBus = frameworkLookup.get().getEventBus();
         if (eventBus == null) {
             return;
         }
@@ -161,8 +182,9 @@ final class ModuleLifecycle {
      * Releases {@code plugin}'s panel responders, by instance and then, unless another copy of the
      * module shares its name, by name (#506).
      */
-    private static void releasePanelResponders(UltiToolsPlugin plugin, boolean nameStillInUse) {
-        PanelResponderRegistry panelResponderRegistry = UltiTools.getInstance().getPanelResponderRegistry();
+    private static void releasePanelResponders(UltiToolsPlugin plugin, boolean nameStillInUse,
+            Supplier<UltiTools> frameworkLookup) {
+        PanelResponderRegistry panelResponderRegistry = frameworkLookup.get().getPanelResponderRegistry();
         if (panelResponderRegistry == null) {
             return;
         }
@@ -176,22 +198,22 @@ final class ModuleLifecycle {
      * Removes the player-link handler {@code plugin} set, if it is the owner (plan 22-21). Null-safe while the
      * framework has no instance or no player-link API yet (an enable that failed before creating it).
      */
-    static void releasePlayerLinkHandler(UltiToolsPlugin plugin) {
+    void releasePlayerLinkHandler(UltiToolsPlugin plugin) {
         CloudPlayerLinks links = playerLinks();
         if (links != null) {
             links.removeHandler(plugin);
         }
     }
 
-    static void releasePlayerLinkHandler(ExternalPluginAdapter adapter) {
+    void releasePlayerLinkHandler(ExternalPluginAdapter adapter) {
         CloudPlayerLinks links = playerLinks();
         if (links != null) {
             links.removeHandler(adapter.getJavaPlugin());
         }
     }
 
-    private static @Nullable CloudPlayerLinks playerLinks() {
-        UltiTools framework = UltiTools.getInstance();
+    private @Nullable CloudPlayerLinks playerLinks() {
+        UltiTools framework = frameworkSupplier.get();
         return framework == null ? null : framework.getCloudPlayerLinks();
     }
 
@@ -209,7 +231,7 @@ final class ModuleLifecycle {
      *                        WARNING log line if it throws
      * @param step            the cleanup action to attempt
      */
-    static void runUnregisterStep(UltiToolsPlugin plugin, String stepDescription, Runnable step) {
+    void runUnregisterStep(UltiToolsPlugin plugin, String stepDescription, Runnable step) {
         try {
             step.run();
         } catch (Exception | Error e) {
@@ -217,21 +239,21 @@ final class ModuleLifecycle {
         }
     }
 
-    static void close(PluginManager manager) {
+    void close(PluginManager manager) {
         if (manager.uiManager != null) {
             closeStep("framework UI", manager.uiManager::beginShutdown);
         }
         for (HostAssembly assembly : ExternalPluginLifecycle.externalAssemblies(manager)) {
             ExternalPluginAdapter adapter = ((ExternalHost) assembly.host()).adapter();
             closeStep(adapter.getPluginName(), () -> {
-                if (UltiToolsAPI.isConnected(adapter.getJavaPlugin())) {
-                    UltiToolsAPI.onPluginDisable(adapter.getJavaPlugin());
+                if (isConnected.test(adapter.getJavaPlugin())) {
+                    disableExternal.accept(adapter.getJavaPlugin());
                 } else {
                     manager.detachExternal(adapter, assembly);
                 }
             });
         }
-        Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Unregistering all plugins...");
+        logger.get().log(Level.INFO, "[UltiTools-API] Unregistering all plugins...");
         for (UltiToolsPlugin plugin : new ArrayList<>(manager.pluginList)) {
             closeStep(plugin.getPluginName(),
                     () -> detachModule(manager, plugin, manager.isNameInUseByAnotherLoadedCopy(plugin), true, plugin.getPluginName()));
@@ -246,7 +268,7 @@ final class ModuleLifecycle {
         }
     }
 
-    private static void closeStep(String name, Runnable cleanup) {
+    private void closeStep(String name, Runnable cleanup) {
         try {
             cleanup.run();
         } catch (Throwable failure) {
@@ -299,15 +321,15 @@ final class ModuleLifecycle {
     /**
      * Register a Bukkit listener for PlayerQuitEvent to clean up @PlayerCache maps.
      */
-    static void registerPlayerQuitListener(PluginManager manager) {
-        Bukkit.getPluginManager().registerEvents(new Listener() {
+    void registerPlayerQuitListener(PluginManager manager) {
+        plugins.get().registerEvents(new Listener() {
             @EventHandler
             public void onPlayerQuit(PlayerQuitEvent event) {
                 if (manager.playerCacheManager != null) {
                     manager.playerCacheManager.onPlayerQuit(event.getPlayer().getUniqueId());
                 }
             }
-        }, Bukkit.getPluginManager().getPlugin("UltiTools"));
+        }, plugins.get().getPlugin("UltiTools"));
     }
 
     /**
@@ -315,14 +337,15 @@ final class ModuleLifecycle {
      *
      * @since 6.2.2
      */
-    static void registerPluginDisableListener() {
-        Bukkit.getPluginManager().registerEvents(new Listener() {
+    void registerPluginDisableListener() {
+        Consumer<JavaPlugin> onDisable = disableExternal;
+        plugins.get().registerEvents(new Listener() {
             @EventHandler
             public void onPluginDisable(PluginDisableEvent event) {
                 if (event.getPlugin() instanceof JavaPlugin) {
-                    UltiToolsAPI.onPluginDisable((JavaPlugin) event.getPlugin());
+                    onDisable.accept((JavaPlugin) event.getPlugin());
                 }
             }
-        }, Bukkit.getPluginManager().getPlugin("UltiTools"));
+        }, plugins.get().getPlugin("UltiTools"));
     }
 }
