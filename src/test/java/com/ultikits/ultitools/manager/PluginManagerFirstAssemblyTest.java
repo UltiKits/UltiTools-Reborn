@@ -33,6 +33,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
@@ -313,16 +314,20 @@ class PluginManagerFirstAssemblyTest {
                             "[ULTI-6000] What happened: Module 'AutoRegistrationFixtureModule'",
                             AutoRegistrationFixtureModule.class.getName(),
                             "has neither @UltiToolsModule nor @EnableAutoRegister",
-                            "Commands and listeners are not registered automatically. Bean scanning still runs.",
-                            "add @UltiToolsModule or @EnableAutoRegister to the main class",
-                            "\nHow to fix:",
+                            "Commands, listeners, and @ConfigEntity classes are not registered automatically. "
+                                    + "Bean scanning still runs.",
+                            "\nHow to fix: To enable automatic registration, add @UltiToolsModule or "
+                                    + "@EnableAutoRegister to the main class.",
+                            "@EnableAutoRegister(cmdExecutor = false, eventListener = false, config = false) "
+                                    + "to explicitly keep automatic registration disabled and silence this warning.",
                             "\nWhere to read: META-INF/ultitools-docs/errors/ULTI-6000.md in the UltiTools-API JAR");
                 });
     }
 
     @ParameterizedTest
     @ValueSource(classes = {AutoRegistrationFixtureModule.Standard.class, AutoRegistrationFixtureModule.Direct.class,
-            AutoRegistrationFixtureModule.Composed.class})
+            AutoRegistrationFixtureModule.Composed.class, AutoRegistrationFixtureModule.Manual.class,
+            AutoRegistrationFixtureModule.Inherited.class})
     void supportedAutoRegistrationAnnotationsDoNotWarn(Class<? extends UltiToolsPlugin> module) throws Exception {
         loadAutoRegistrationFixture(module);
 
@@ -330,10 +335,9 @@ class PluginManagerFirstAssemblyTest {
     }
 
     private void loadAutoRegistrationFixture(Class<? extends UltiToolsPlugin> module) throws Exception {
-        Class<?>[] classes = module == AutoRegistrationFixtureModule.class
-                ? new Class<?>[]{module, AutoRegistrationFixtureBean.class}
-                : new Class<?>[]{module, AutoRegistrationFixtureModule.class, AutoRegistrationFixtureBean.class,
-                        AutoRegistrationFixtureModule.ComposedAutoRegister.class};
+        Class<?>[] classes = Stream.of(module, AutoRegistrationFixtureModule.class, AutoRegistrationFixtureBean.class,
+                        AutoRegistrationFixtureModule.ComposedAutoRegister.class, AutoRegistrationFixtureModule.Manual.class)
+                .distinct().toArray(Class<?>[]::new);
         try (FixtureJarClassLoader loader = loaderFor(module.getName(), module.getSimpleName(), classes)) {
             Loaded loaded = load(EntryPoint.REGISTER_CLASS, loader, module.getName());
             assertLoaded(loaded, EntryPoint.REGISTER_CLASS);

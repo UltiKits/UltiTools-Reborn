@@ -80,7 +80,11 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
      * @return the three-part diagnostic
      */
     public String render() {
-        return prefix(code) + whatHappened + guidance(code);
+        return renderWithFix(code.getFixText());
+    }
+
+    public String renderWithFix(String howToFix) {
+        return prefix(code) + whatHappened + guidance(code, howToFix);
     }
 
     /** Renders this occurrence without its fix and documentation lines. */
@@ -326,7 +330,11 @@ public record Diagnostic(ErrorCode code, String whatHappened) {
     }
 
     private static String guidance(ErrorCode error) {
-        return "\nHow to fix: " + error.getFixText()
+        return guidance(error, error.getFixText());
+    }
+
+    private static String guidance(ErrorCode error, String howToFix) {
+        return "\nHow to fix: " + howToFix
                 + "\nWhere to read: META-INF/ultitools-docs/" + error.getDocumentationPath()
                 + " in the UltiTools-API JAR";
     }

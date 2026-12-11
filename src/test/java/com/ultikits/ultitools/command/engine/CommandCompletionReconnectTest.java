@@ -8,28 +8,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
 
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
+import com.ultikits.testfixtures.completionrejoin.FieldJournal;
 import com.ultikits.ultitools.UltiTools;
-import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
-import com.ultikits.ultitools.annotations.command.CmdExecutor;
-import com.ultikits.ultitools.annotations.command.CmdMapping;
-import com.ultikits.ultitools.annotations.command.CmdParam;
-import com.ultikits.ultitools.annotations.command.CmdSender;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 
 class CommandCompletionReconnectTest {
 
-    private static final String PROVIDER = "@reconnect-test-sites";
-    private static final List<String> SITES = List.of("forest", "river", "mountain");
-
     @Test
-    void firstRequestAfterEachReconnectReachesTheRegisteredPrefixProvider() {
+    void registeredPrefixProviderReceivesEachMockBukkitRequest() {
         MockBukkitHelper.ensureCleanState();
         var server = MockBukkit.mock();
         var completions = TabCompletionManager.getInstance();
@@ -39,12 +30,13 @@ class CommandCompletionReconnectTest {
             ulti.when(UltiTools::getInstance).thenReturn(framework);
             var lifecycle = CommandTestSupport.lifecycle(framework);
             var engine = new CommandEngine(new StringNativeArgumentTypes(), Logger.getAnonymousLogger());
-            completions.register(PROVIDER, context -> {
+            completions.register(FieldJournal.PROVIDER, context -> {
                 requests.add(context);
-                return SITES.stream().filter(site -> site.startsWith(context.getPartialArg())).toList();
+                return FieldJournal.sitesForPrefix(context.getPartialArg());
             });
             var fixture = new FieldJournal();
-            assertThat(engine.register(fixture, "CompletionFixture", fixture, "", "", true, List.of("fieldjournal")))
+            assertThat(engine.register(fixture, "CompletionFixture", fixture, "", FieldJournal.PERMISSION,
+                    false, List.of("fieldjournal")))
                     .isTrue();
             var dispatcher = lifecycle.fire().getDispatcher();
             var player = server.addPlayer("JournalPlayer");
@@ -54,6 +46,7 @@ class CommandCompletionReconnectTest {
                 assertThat(player.disconnect()).isTrue();
                 assertThat(player.reconnect()).isTrue();
                 assertThat(player.isOnline()).isTrue();
+                assertThat(player.hasPermission(FieldJournal.PERMISSION)).isTrue();
                 var source = CommandTestSupport.source(player);
 
                 assertThat(CommandTestSupport.clientSuggestions(dispatcher, "fieldjournal record r", source))
@@ -64,23 +57,10 @@ class CommandCompletionReconnectTest {
             }
 
             assertThat(CommandTestSupport.clientSuggestions(dispatcher, "fieldjournal record ",
-                    CommandTestSupport.source(player))).containsExactlyInAnyOrderElementsOf(SITES);
+                    CommandTestSupport.source(player))).containsExactlyInAnyOrderElementsOf(FieldJournal.SITES);
         } finally {
-            completions.unregister(PROVIDER);
+            completions.unregister(FieldJournal.PROVIDER);
             MockBukkitHelper.safeUnmock();
-        }
-    }
-
-    @CmdExecutor(alias = "fieldjournal", requireOp = true)
-    static class FieldJournal extends BaseCommandExecutor {
-        @CmdMapping(format = "record <site>")
-        public void record(@CmdSender Player player, @CmdParam(value = "site", suggest = PROVIDER) String site) {
-            player.sendMessage(site);
-        }
-
-        @Override
-        protected void handleHelp(CommandSender sender) {
-            sender.sendMessage("/fieldjournal record <site>");
         }
     }
 }

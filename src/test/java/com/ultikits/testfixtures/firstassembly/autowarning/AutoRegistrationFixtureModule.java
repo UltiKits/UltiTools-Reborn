@@ -23,6 +23,11 @@ public class AutoRegistrationFixtureModule extends UltiToolsPlugin {
     @ComposedAutoRegister
     public static class Composed extends AutoRegistrationFixtureModule { }
 
+    @EnableAutoRegister(cmdExecutor = false, eventListener = false, config = false)
+    public static class Manual extends AutoRegistrationFixtureModule { }
+
+    public static class Inherited extends Manual { }
+
     @Retention(RetentionPolicy.RUNTIME)
     @EnableAutoRegister
     public @interface ComposedAutoRegister { }
