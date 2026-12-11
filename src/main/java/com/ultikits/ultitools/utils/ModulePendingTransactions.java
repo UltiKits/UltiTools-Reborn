@@ -27,7 +27,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.logging.Level;
 
-import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.DownloadKey;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.FailureMessage;
@@ -35,7 +34,6 @@ import com.ultikits.ultitools.utils.ModuleFileTransactions.Record;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.RecordRefused;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Removal;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.RemovedModule;
-import org.bukkit.command.CommandSender;
 import org.jetbrains.annotations.Nullable;
 
 final class ModulePendingTransactions {
@@ -70,7 +68,7 @@ final class ModulePendingTransactions {
             try {
                 byte[] bytes = Files.readAllBytes(file.toPath());
                 Record record = GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), Record.class);
-                String problem = record == null ? "empty record" : journal.problemWith(record, file);
+                String problem = record == null ? "empty record" : transactions.problemWith(record, file);
                 if (problem != null) {
                     throw new IOException(problem);
                 }
@@ -250,98 +248,11 @@ final class ModulePendingTransactions {
         }
     }
 
-    PluginInstallUtils.PendingResult queueRemoval(String name, String key, String version, RemovedModule identity,
-                                                  List<File> files, List<String> undetermined, CommandSender sender,
-                                                  boolean running) {
-        var result = PluginInstallUtils.PendingResult.builder();
-        Record downloading = cancelDownload(identity);
-        if (downloading != null) {
-            result.add(UpmKeys.REVOKE_DONE_DOWNLOADING, string("module", displayName(downloading)));
-        }
-        try {
-            Record record = new Record();
-            record.type = Record.REMOVE;
-            record.removalIdentifyString = normalize(key);
-            record.key = record.removalIdentifyString == null ? name : record.removalIdentifyString;
-            record.moduleName = name;
-            record.fromVersion = version;
-            Record previous = findStored(identity, record).map(Stored::record).orElse(null);
-            return queueRemovalOf(record, previous, downloading, files, undetermined, sender, running, result);
-        } catch (IOException | SecurityException failure) {
-            return result.add(UpmKeys.UNINSTALL_NOT_RECORDED, string("module", name),
-                    string("error", describe(failure))).build();
-        }
-    }
-
-    @SuppressWarnings("PMD.ExcessiveParameterList")
-    private PluginInstallUtils.PendingResult queueRemovalOf(Record record, Record previous, Record downloading,
-                                                            List<File> files, List<String> undetermined, CommandSender sender,
-                                                            boolean running, PluginInstallUtils.PendingResult.Builder result)
-            throws IOException {
-        Arg module = string("module", displayName(record));
-        if (previous != null) {
-            switch (previous.state) {
-                case Record.NEEDS_OPERATOR:
-                    return result.add(UpmKeys.UNINSTALL_REFUSED_HELD_FOR_OPERATOR, module,
-                            string("file", journal.recordFileOf(previous).getAbsolutePath())).build();
-                case Record.FAILED:
-                    result.add(UpmKeys.PENDING_PREVIOUS_FAILED, module, string("failure", text(failureText(previous))));
-                    String error = startup.discardFailed(previous);
-                    if (error != null) {
-                        throw new IOException(error);
-                    }
-                    previous = null;
-                    break;
-                case Record.PENDING:
-                    if (Record.INSTALL.equals(previous.type) && !running) {
-                        String cancelError = cancelPending(previous);
-                        if (cancelError != null) {
-                            throw new IOException(cancelError);
-                        }
-                        return result.add(UpmKeys.UNINSTALL_CANCELLED_INSTALL, string("module", displayName(previous)),
-                                string("version", previous.newVersion)).build();
-                    }
-                    if (Record.REMOVE.equals(previous.type)) {
-                        return result.add(UpmKeys.UNINSTALL_ALREADY_QUEUED, module)
-                                .warning(displayName(previous), removalContent(previous)).build();
-                    }
-                    break;
-                default:
-                    return result.add(UpmKeys.PENDING_UNFINISHED, module).build();
-            }
-        }
-        if (files.isEmpty()) {
-            if (!running && downloading != null && Record.INSTALL.equals(downloading.type)) {
-                return result.build();
-            }
-            if (running) {
-                result.add(UpmKeys.UNINSTALL_NO_JAR, module, string("folder", transactions.modulesFolder.getAbsolutePath()));
-            } else {
-                result.add(UpmKeys.UNINSTALL_NOT_FOUND);
-            }
-            return result.undetermined(undetermined).build();
-        }
-        for (File file : files) {
-            record.removals.add(captureRemoval(file));
-        }
-        record.state = Record.PENDING;
-        record.requestedAt = System.currentTimeMillis();
-        record.requestedBy = PendingChanges.Requester.from(sender);
-        startup.checkReplacement(previous);
-        journal.publish(record, previous);
-        result.queued().add(UpmKeys.UNINSTALL_QUEUED, module,
-                string("files", String.join(", ", record.removals.stream().map(r -> r.name).toList())));
-        if (previous != null && Record.UPDATE.equals(previous.type)) {
-            result.add(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE, module, string("version", previous.newVersion));
-        }
-        return result.warning(displayName(record), removalContent(record)).undetermined(undetermined).build();
-    }
-
-    private static ModuleContent removalContent(Record record) {
+    static ModuleContent removalContent(Record record) {
         return ModuleContentLedgers.contentOf(record.removalIdentifyString, displayName(record));
     }
 
-    private Record cancelDownload(RemovedModule identity) {
+    Record cancelDownload(RemovedModule identity) {
         DownloadKey download = activeDownload(identity, false);
         if (download == null) {
             return null;
@@ -350,7 +261,7 @@ final class ModulePendingTransactions {
         return STAGING.get(download);
     }
 
-    private Removal captureRemoval(File file) throws IOException {
+    Removal captureRemoval(File file) throws IOException {
         if (!isDirectChild(transactions.modulesFolder, file) || !isJarName(file.getName())) {
             throw new IOException(file.getAbsolutePath() + " is not a JAR in " + transactions.modulesFolder.getAbsolutePath());
         }

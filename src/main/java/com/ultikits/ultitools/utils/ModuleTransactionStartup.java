@@ -16,7 +16,6 @@ import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteTree;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.describe;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.exists;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.idOf;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.readSha256;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.sha256Of;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.stripSuffix;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.supersededIds;
@@ -51,7 +50,6 @@ import com.ultikits.ultitools.utils.ModuleFileTransactions.HeldFile;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.NeedsOperator;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Record;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.RecordRefused;
-import com.ultikits.ultitools.utils.ModuleFileTransactions.Removal;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Report;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StartOutcome;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -217,7 +215,7 @@ final class ModuleTransactionStartup {
             return;
         }
         if (Record.REMOVE.equals(record.type)) {
-            applyRemoval(record);
+            transactions.applyDeferredRemoval(record);
             return;
         }
         if (!Record.UPDATE.equals(record.type) && !Record.INSTALL.equals(record.type)) {
@@ -937,112 +935,6 @@ final class ModuleTransactionStartup {
                     string("module", String.valueOf(record.moduleName)),
                     string("old_version", String.valueOf(record.oldVersion)),
                     string("loaded", String.valueOf(record.oldVersion)));
-        }
-    }
-
-    /**
-     * Deletes the JARs an uninstall recorded, before any module loads: each only if it is confirmed
-     * to still be the file that was recorded. One that still cannot be deleted stays recorded for the
-     * next start and is reported; one confirmed to be a different file -- replaced since -- is left
-     * alone, reported, and its entry dropped. One whose content or metadata cannot be read to confirm
-     * its identity is not deleted either, and keeps its entry exactly as recorded, reported SEVERE
-     * with the read error:
-     * whether it is still the recorded file is unknown, and dropping the entry would let a module the
-     * operator uninstalled load at every later start.
-     */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    private void applyRemoval(Record record) throws RecordRefused {
-        List<Removal> recorded = record.removals == null ? Collections.<Removal>emptyList() : record.removals;
-        List<File> targets = new ArrayList<>();
-        for (Removal removal : recorded) {
-            // Every name is checked before any file is touched, so a record with one bad name
-            // deletes nothing at all.
-            targets.add(confined(transactions.modulesFolder, removal.name));
-        }
-        List<Removal> remaining = new ArrayList<>();
-        List<String> deleted = new ArrayList<>();
-        boolean skipped = false;
-        for (int i = 0; i < recorded.size(); i++) {
-            Removal removal = recorded.get(i);
-            File file = targets.get(i);
-            if (!exists(file)) {
-                continue;
-            }
-            RecordedIdentity identity = recordedIdentity(removal, file);
-            if (identity.readError != null) {
-                transactions.report(Level.SEVERE, UpmKeys.START_REMOVAL_UNREADABLE, string("module", displayName(record)),
-                        string("file", file.getAbsolutePath()), string("error", describe(identity.readError)));
-                remaining.add(removal);
-                transactions.pendingRemovals.add(removal.name);
-                continue;
-            }
-            if (!identity.same) {
-                skipped = true;
-                transactions.report(Level.WARNING, UpmKeys.START_REMOVAL_SKIPPED, string("module", displayName(record)),
-                        string("file", file.getAbsolutePath()));
-                continue;
-            }
-            try {
-                transactions.ops.delete(file.toPath());
-                deleted.add(file.getName());
-            } catch (IOException | RuntimeException e) {
-                transactions.report(Level.SEVERE, UpmKeys.START_REMOVAL_FAILED, string("module", displayName(record)),
-                        string("file", file.getAbsolutePath()), string("error", describe(e)));
-                remaining.add(removal);
-                transactions.pendingRemovals.add(removal.name);
-            }
-        }
-        if (!deleted.isEmpty()) {
-            transactions.report(Level.INFO, UpmKeys.START_REMOVAL_REMOVED, string("module", displayName(record)),
-                    string("files", String.join(", ", deleted)));
-        }
-        transactions.outcome(record, remaining.isEmpty() && !skipped ? StartOutcome.Result.APPLIED : StartOutcome.Result.NOT_APPLIED);
-        if (remaining.isEmpty()) {
-            deleteQuietly(journal.recordFileOf(record));
-        } else {
-            record.removals = remaining;
-            journal.persist(record);
-        }
-    }
-
-    /**
-     * Whether a file still matches the recorded size and SHA-256. A changed timestamp does not
-     * cancel the removal, and an unchanged timestamp cannot substitute for hashing the file.
-     * The timestamp is still read so that a metadata read failure defers the uninstall, just like
-     * a content read failure: the file is neither confirmed the same nor confirmed different.
-     */
-    private static RecordedIdentity recordedIdentity(Removal removal, File file) {
-        if (removal.sha256 == null) {
-            return RecordedIdentity.DIFFERENT;
-        }
-        try {
-            if (Files.size(file.toPath()) != removal.size) {
-                return RecordedIdentity.DIFFERENT;
-            }
-            Files.getLastModifiedTime(file.toPath());
-            return removal.sha256.equals(readSha256(file)) ? RecordedIdentity.SAME : RecordedIdentity.DIFFERENT;
-        } catch (IOException e) {
-            return new RecordedIdentity(false, e);
-        } catch (SecurityException e) {
-            return new RecordedIdentity(false, new IOException(file.getAbsolutePath() + ": access denied", e));
-        }
-    }
-
-    /**
-     * What {@link #recordedIdentity} found: the same file, a different file, or -- with the read
-     * error -- a file whose content could not be read to tell.
-     */
-    private static final class RecordedIdentity {
-        static final RecordedIdentity SAME = new RecordedIdentity(true, null);
-        static final RecordedIdentity DIFFERENT = new RecordedIdentity(false, null);
-
-        final boolean same;
-        /** Why the content or metadata could not be read; {@code null} when the reads succeeded. */
-        final IOException readError;
-
-        RecordedIdentity(boolean same, IOException readError) {
-            this.same = same;
-            this.readError = readError;
         }
     }
 

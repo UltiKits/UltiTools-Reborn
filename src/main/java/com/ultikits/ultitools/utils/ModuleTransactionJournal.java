@@ -23,11 +23,11 @@ import java.util.Locale;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Record;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.RecordRefused;
-import com.ultikits.ultitools.utils.ModuleFileTransactions.Removal;
 
 final class ModuleTransactionJournal {
 
@@ -174,7 +174,7 @@ final class ModuleTransactionJournal {
     Record readRecordOrReport(File recordFile) {
         try {
             Record record = readRecord(recordFile);
-            String problem = record == null ? "unrecognised record" : problemWith(record, recordFile);
+            String problem = record == null ? "unrecognised record" : transactions.problemWith(record, recordFile);
             if (problem != null) {
                 transactions.report(Level.WARNING, UpmKeys.START_RECORD_REFUSED,
                         string("file", String.valueOf(recordFile.getAbsolutePath())),
@@ -188,48 +188,6 @@ final class ModuleTransactionJournal {
                     string("error", String.valueOf(describe(e))));
             return null;
         }
-    }
-
-    /**
-     * Why a record read from a file cannot be carried out, or {@code null} when it can: the one
-     * validation start-up and staging share.
-     */
-    String problemWith(Record record, File recordFile) {
-        if (!(Record.INSTALL.equals(record.type) || Record.UPDATE.equals(record.type) || Record.REMOVE.equals(record.type))
-                || record.key == null || record.state == null
-                || !recordFile.getName().equals(recordFileOf(record).getName())) {
-            return "unrecognised record";
-        }
-        String missing = missingField(record);
-        return missing == null ? null : "missing field " + missing;
-    }
-
-    /** The first field a record of its type needs and lacks, or {@code null} when it is complete. */
-    private static String missingField(Record record) {
-        if (Record.REMOVE.equals(record.type)) {
-            if (record.removals == null || record.removals.isEmpty()) {
-                return "removals";
-            }
-            for (Removal removal : record.removals) {
-                if (removal == null || removal.name == null || removal.sha256 == null) {
-                    return "removals[].name/sha256";
-                }
-            }
-            return null;
-        }
-        if (Record.UPDATE.equals(record.type) && (record.oldName == null || record.oldVersion == null
-                || record.oldSha256 == null)) {
-            return record.oldName == null ? "oldName" : record.oldVersion == null ? "oldVersion" : "oldSha256";
-        }
-        String[][] fields = {
-            {"moduleName", record.moduleName}, {"stagedName", record.stagedName}, {"targetName", record.targetName},
-            {"newVersion", record.newVersion}, {"stagedSha256", record.stagedSha256}};
-        for (String[] field : fields) {
-            if (field[1] == null) {
-                return field[0];
-            }
-        }
-        return null;
     }
 
     /**

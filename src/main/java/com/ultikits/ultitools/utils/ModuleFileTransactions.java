@@ -2,7 +2,24 @@ package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
 import static com.ultikits.ultitools.utils.ModulePendingTransactions.displayName;
+import static com.ultikits.ultitools.utils.ModulePendingTransactions.failureText;
+import static com.ultikits.ultitools.utils.ModulePendingTransactions.identityOf;
 import static com.ultikits.ultitools.utils.ModulePendingTransactions.kindOf;
+import static com.ultikits.ultitools.utils.ModulePendingTransactions.removalContent;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.BACKUP_FOLDER;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.STAGED_FOLDER;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.confined;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteQuietly;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.describe;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.discardStaging;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.exists;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.idOf;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.mayHoldFiles;
+import static com.ultikits.ultitools.utils.ModuleTransactionJournal.readSha256;
+import static com.ultikits.ultitools.utils.ModuleTransactionStaging.cancelled;
+import static com.ultikits.ultitools.utils.ModuleTransactionStaging.fetch;
+import static com.ultikits.ultitools.utils.ModuleTransactionStaging.resultFor;
+import static com.ultikits.ultitools.utils.ModuleTransactionStaging.verifyStaged;
 
 import java.io.File;
 import java.io.IOException;
@@ -23,19 +40,20 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
-import org.bukkit.Bukkit;
-import org.bukkit.command.CommandSender;
-
-import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.Nullable;
-
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.utils.ModulePendingTransactions.Stored;
+import com.ultikits.ultitools.utils.ModuleTransactionStaging.Reservation;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
+import org.bukkit.command.CommandSender;
+import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * The files of the module subsystem and the transactions that change them: which folder modules
@@ -134,6 +152,7 @@ public final class ModuleFileTransactions {
     static final AtomicLong GENERATION = new AtomicLong();
     final List<Report> reports = new ArrayList<>();
     private final List<StartOutcome> startOutcomes = new ArrayList<>();
+
     final List<Record> appliedThisStart = new ArrayList<>();
     /** The modules-folder file names a recorded deletion still has to remove after this start's removals. */
     final java.util.Set<String> pendingRemovals = new java.util.HashSet<>();
@@ -167,6 +186,7 @@ public final class ModuleFileTransactions {
                     record.fromVersion == null ? record.oldVersion : record.fromVersion, record.newVersion, result));
         }
     }
+
     /**
      * The transactions of the framework whose data folder is given.
      *
@@ -351,8 +371,176 @@ public final class ModuleFileTransactions {
                             PendingChanges.Requester requester, java.util.function.Supplier<List<UltiToolsPlugin>> loaded,
                             Function<UltiToolsPlugin, File> codeSource, Catalogue catalogue, Downloader downloader,
                             Function<UltiToolsPlugin, String> mainClassOf) {
-        return new ModuleTransactionStaging(this).stageChange(identifyString, requestedVersion, installName, requester,
-                loaded, codeSource, catalogue, downloader, mainClassOf);
+        String key = normalize(identifyString);
+        if (key == null) {
+            return StageResult.failed(null, UpmKeys.REASON_NO_IDENTIFY_STRING);
+        }
+        var pending = new ModulePendingTransactions(this);
+        var journal = new ModuleTransactionJournal(this);
+        var staging = new ModuleTransactionStaging(this);
+        var startup = new ModuleTransactionStartup(this);
+        boolean explicitInstall = installName != null;
+        var runningKey = new DownloadKey(transactionsFolder, key);
+        Record record = new Record();
+        record.key = key;
+        record.requestedBy = requester;
+        record.requestedAt = System.currentTimeMillis();
+        record.newVersion = requestedVersion;
+        Record previous;
+        String previousFailure = null;
+        Reservation reservation = null;
+        synchronized (LOCK) {
+            try {
+                List<UltiToolsPlugin> modules = loaded.get();
+                UltiToolsPlugin module = modules.stream().filter(it -> key.equals(normalize(it.getIdentifyString())))
+                        .findFirst().orElse(null);
+                record.type = module == null ? Record.INSTALL : Record.UPDATE;
+                record.moduleName = module == null ? (explicitInstall ? installName : identifyString) : module.getPluginName();
+                record.oldVersion = module == null ? null : module.getVersion();
+                record.fromVersion = record.oldVersion;
+                File oldJar = module == null ? null : codeSource.apply(module);
+                record.oldName = oldJar == null ? null : oldJar.getName();
+                RemovedModule identity = identityOf(record);
+                StageResult refusal = staging.refuseReservation(record, identity, identifyString);
+                if (refusal != null) {
+                    return refusal;
+                }
+                previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
+                if (previous != null) {
+                    if (Record.NEEDS_OPERATOR.equals(previous.state)) {
+                        return StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, failureText(previous),
+                                journal.recordFileOf(previous).getAbsolutePath()).withModule(displayName(previous));
+                    }
+                    if (Record.FAILED.equals(previous.state)) {
+                        previousFailure = failureText(previous);
+                        String error = startup.discardFailed(previous);
+                        if (error != null) {
+                            return staging.cleanupRefusal(previous, error);
+                        }
+                        previous = null;
+                    } else if (!Record.PENDING.equals(previous.state)) {
+                        return resultFor(StageResult.Outcome.UNFINISHED, previous, null, null);
+                    } else if (!explicitInstall && Record.REMOVE.equals(previous.type)) {
+                        return resultFor(StageResult.Outcome.PENDING_UNINSTALL, previous, null, null);
+                    }
+                }
+                if (module == null && !explicitInstall && (previous == null || !Record.INSTALL.equals(previous.type))) {
+                    return StageResult.failed(previousFailure, UpmKeys.REASON_NOT_LOADED, identifyString);
+                }
+                if (previous != null && module == null) {
+                    record.moduleName = previous.moduleName;
+                }
+                if (requestedVersion != null) {
+                    StageResult noDownload = staging.decideVersion(record, previous, previousFailure, explicitInstall);
+                    if (noDownload != null) {
+                        return noDownload;
+                    }
+                }
+                File work = journal.workFolder(record);
+                if (mayHoldFiles(new File(work, BACKUP_FOLDER))) {
+                    return StageResult.failed(previousFailure, UpmKeys.REASON_LEFTOVER_BACKUP,
+                            new File(work, BACKUP_FOLDER).getAbsolutePath());
+                }
+                if (module != null) {
+                    reservation = staging.locate(key, identifyString, modules, codeSource, previousFailure);
+                    if (reservation.refusal() != null) {
+                        return reservation.refusal();
+                    }
+                    record.oldSha256 = reservation.oldSha256();
+                }
+                STAGING.put(runningKey, record);
+            } catch (SecurityException denied) {
+                return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
+            } catch (IOException failure) {
+                return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_UNREADABLE,
+                        journal.recordFileOf(record).getAbsolutePath(), text(failure.getMessage()));
+            }
+        }
+        File incoming = null;
+        try {
+            String version = requestedVersion == null ? catalogue.latestVersion(identifyString) : requestedVersion;
+            String target = PluginInstallUtils.installedJarName(identifyString, version);
+            synchronized (LOCK) {
+                if (CANCELLED.contains(runningKey)) {
+                    return cancelled(previousFailure);
+                }
+                record.newVersion = version;
+                record.targetName = target;
+                StageResult noDownload = staging.decideTarget(record, previous, previousFailure, explicitInstall);
+                if (noDownload != null) {
+                    return noDownload;
+                }
+            }
+            String url = target == null ? null : catalogue.downloadLink(identifyString, version);
+            if (url == null) {
+                return StageResult.failed(previousFailure, UpmKeys.REASON_NO_DOWNLOAD, identifyString);
+            }
+            if (reservation != null) {
+                StageResult refusal = staging.refuseBeforeDownload(identifyString, url, target, reservation, mainClassOf);
+                if (refusal != null) {
+                    return refusal;
+                }
+            }
+            // Keep the previous journal and staged bytes intact until the replacement is durable.
+            Files.createDirectories(transactionsFolder.toPath());
+            incoming = Files.createTempDirectory(transactionsFolder.toPath(), "incoming-").toFile();
+            File stagedFolder = new File(incoming, STAGED_FOLDER);
+            String error = fetch(downloader, url, target, incoming, stagedFolder);
+            File staged = new File(stagedFolder, target);
+            StageResult refusal = error == null ? verifyStaged(record, incoming, staged, version, previousFailure)
+                    : StageResult.failed(previousFailure, UpmKeys.REASON_DOWNLOAD_FAILED, error);
+            synchronized (LOCK) {
+                if (CANCELLED.contains(runningKey)) {
+                    return cancelled(previousFailure);
+                }
+                if (refusal != null) {
+                    return refusal;
+                }
+                // The lock and the download reservation prevent other writers from replacing this slot.
+                // If a caller revoked its predecessor by id while downloading, cancel rather than revive it.
+                if (previous != null && !exists(journal.recordFileOf(previous))) {
+                    return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
+                }
+                if (reservation == null) {
+                    String name = PluginYmlReader.readFromStagedJar(staged).getName();
+                    if (name != null && !name.isBlank()) {
+                        record.moduleName = name;
+                    }
+                    Record match = pending.findStored(identityOf(record), record).map(Stored::record).orElse(null);
+                    if (match != null && (previous == null || !idOf(match).equals(idOf(previous)))) {
+                        return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
+                    }
+                }
+                record.state = Record.PENDING;
+                staging.publishDownload(record, previous, staged);
+                // Show the durable entry, not the download reservation, as soon as it is published.
+                STAGING.remove(runningKey);
+            }
+            crashPoints.reached(CrashPoints.AFTER_RECORD_WRITTEN);
+            StageResult.Outcome queued = reservation == null
+                    ? previous == null ? StageResult.Outcome.QUEUED_INSTALL : StageResult.Outcome.REPLACED_INSTALL
+                    : previous == null ? StageResult.Outcome.STAGED : Record.REMOVE.equals(previous.type)
+                    ? StageResult.Outcome.CANCELLED_UNINSTALL : StageResult.Outcome.REPLACED_UPDATE;
+            return resultFor(queued, record, previous, previousFailure);
+        } catch (NoCompatibleVersionException e) {
+            return StageResult.failed(previousFailure, UpmKeys.REASON_NO_COMPATIBLE_UPDATE, identifyString,
+                    e.getFrameworkLevel(), ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL, e.getFrameworkLevel());
+        } catch (SecurityException denied) {
+            return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
+        } catch (IOException failure) {
+            return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_FAILED, describe(failure));
+        } finally {
+            if (incoming != null) {
+                discardStaging(incoming);
+            }
+            synchronized (LOCK) {
+                STAGING.remove(runningKey, record);
+                // Only this reservation can be cancelled while it is still registered.
+                if (!STAGING.containsKey(runningKey)) {
+                    CANCELLED.remove(runningKey);
+                }
+            }
+        }
     }
 
     PendingChanges.Snapshot pendingSnapshot() {
@@ -390,7 +578,92 @@ public final class ModuleFileTransactions {
     PluginInstallUtils.PendingResult queueRemoval(String name, String key, String version, RemovedModule identity,
                                                   List<File> files, List<String> undetermined, CommandSender sender,
                                                   boolean running) {
-        return new ModulePendingTransactions(this).queueRemoval(name, key, version, identity, files, undetermined, sender, running);
+        var pending = new ModulePendingTransactions(this);
+        var result = PluginInstallUtils.PendingResult.builder();
+        Record downloading = pending.cancelDownload(identity);
+        if (downloading != null) {
+            result.add(UpmKeys.REVOKE_DONE_DOWNLOADING, string("module", displayName(downloading)));
+        }
+        try {
+            Record record = new Record();
+            record.type = Record.REMOVE;
+            record.removalIdentifyString = normalize(key);
+            record.key = record.removalIdentifyString == null ? name : record.removalIdentifyString;
+            record.moduleName = name;
+            record.fromVersion = version;
+            Record previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
+            return queueRemovalOf(record, previous, downloading, files, undetermined, sender, running, result);
+        } catch (IOException | SecurityException failure) {
+            return result.add(UpmKeys.UNINSTALL_NOT_RECORDED, string("module", name),
+                    string("error", describe(failure))).build();
+        }
+    }
+
+    @SuppressWarnings("PMD.ExcessiveParameterList")
+    private PluginInstallUtils.PendingResult queueRemovalOf(Record record, Record previous, Record downloading,
+                                                            List<File> files, List<String> undetermined, CommandSender sender,
+                                                            boolean running, PluginInstallUtils.PendingResult.Builder result)
+            throws IOException {
+        var pending = new ModulePendingTransactions(this);
+        var journal = new ModuleTransactionJournal(this);
+        var startup = new ModuleTransactionStartup(this);
+        Arg module = string("module", displayName(record));
+        if (previous != null) {
+            switch (previous.state) {
+                case Record.NEEDS_OPERATOR:
+                    return result.add(UpmKeys.UNINSTALL_REFUSED_HELD_FOR_OPERATOR, module,
+                            string("file", journal.recordFileOf(previous).getAbsolutePath())).build();
+                case Record.FAILED:
+                    result.add(UpmKeys.PENDING_PREVIOUS_FAILED, module, string("failure", text(failureText(previous))));
+                    String error = startup.discardFailed(previous);
+                    if (error != null) {
+                        throw new IOException(error);
+                    }
+                    previous = null;
+                    break;
+                case Record.PENDING:
+                    if (Record.INSTALL.equals(previous.type) && !running) {
+                        String cancelError = pending.cancelPending(previous);
+                        if (cancelError != null) {
+                            throw new IOException(cancelError);
+                        }
+                        return result.add(UpmKeys.UNINSTALL_CANCELLED_INSTALL, string("module", displayName(previous)),
+                                string("version", previous.newVersion)).build();
+                    }
+                    if (Record.REMOVE.equals(previous.type)) {
+                        return result.add(UpmKeys.UNINSTALL_ALREADY_QUEUED, module)
+                                .warning(displayName(previous), removalContent(previous)).build();
+                    }
+                    break;
+                default:
+                    return result.add(UpmKeys.PENDING_UNFINISHED, module).build();
+            }
+        }
+        if (files.isEmpty()) {
+            if (!running && downloading != null && Record.INSTALL.equals(downloading.type)) {
+                return result.build();
+            }
+            if (running) {
+                result.add(UpmKeys.UNINSTALL_NO_JAR, module, string("folder", modulesFolder.getAbsolutePath()));
+            } else {
+                result.add(UpmKeys.UNINSTALL_NOT_FOUND);
+            }
+            return result.undetermined(undetermined).build();
+        }
+        for (File file : files) {
+            record.removals.add(pending.captureRemoval(file));
+        }
+        record.state = Record.PENDING;
+        record.requestedAt = System.currentTimeMillis();
+        record.requestedBy = PendingChanges.Requester.from(sender);
+        startup.checkReplacement(previous);
+        journal.publish(record, previous);
+        result.queued().add(UpmKeys.UNINSTALL_QUEUED, module,
+                string("files", String.join(", ", record.removals.stream().map(r -> r.name).toList())));
+        if (previous != null && Record.UPDATE.equals(previous.type)) {
+            result.add(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE, module, string("version", previous.newVersion));
+        }
+        return result.warning(displayName(record), removalContent(record)).undetermined(undetermined).build();
     }
 
     static String text(String value) {
@@ -470,6 +743,160 @@ public final class ModuleFileTransactions {
      */
     List<Report> pendingReports() {
         return Collections.unmodifiableList(new ArrayList<>(reports));
+    }
+
+    /**
+     * Deletes the JARs an uninstall recorded, before any module loads: each only if it is confirmed
+     * to still be the file that was recorded. One that still cannot be deleted stays recorded for the
+     * next start and is reported; one confirmed to be a different file -- replaced since -- is left
+     * alone, reported, and its entry dropped. One whose content or metadata cannot be read to confirm
+     * its identity is not deleted either, and keeps its entry exactly as recorded, reported SEVERE
+     * with the read error:
+     * whether it is still the recorded file is unknown, and dropping the entry would let a module the
+     * operator uninstalled load at every later start.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void applyRemoval(Record record) throws RecordRefused {
+        var journal = new ModuleTransactionJournal(this);
+        List<Removal> recorded = record.removals == null ? Collections.<Removal>emptyList() : record.removals;
+        List<File> targets = new ArrayList<>();
+        for (Removal removal : recorded) {
+            // Every name is checked before any file is touched, so a record with one bad name
+            // deletes nothing at all.
+            targets.add(confined(modulesFolder, removal.name));
+        }
+        List<Removal> remaining = new ArrayList<>();
+        List<String> deleted = new ArrayList<>();
+        boolean skipped = false;
+        for (int i = 0; i < recorded.size(); i++) {
+            Removal removal = recorded.get(i);
+            File file = targets.get(i);
+            if (!exists(file)) {
+                continue;
+            }
+            RecordedIdentity identity = recordedIdentity(removal, file);
+            if (identity.readError != null) {
+                report(Level.SEVERE, UpmKeys.START_REMOVAL_UNREADABLE, string("module", displayName(record)),
+                        string("file", file.getAbsolutePath()), string("error", describe(identity.readError)));
+                remaining.add(removal);
+                pendingRemovals.add(removal.name);
+                continue;
+            }
+            if (!identity.same) {
+                skipped = true;
+                report(Level.WARNING, UpmKeys.START_REMOVAL_SKIPPED, string("module", displayName(record)),
+                        string("file", file.getAbsolutePath()));
+                continue;
+            }
+            try {
+                ops.delete(file.toPath());
+                deleted.add(file.getName());
+            } catch (IOException | RuntimeException e) {
+                report(Level.SEVERE, UpmKeys.START_REMOVAL_FAILED, string("module", displayName(record)),
+                        string("file", file.getAbsolutePath()), string("error", describe(e)));
+                remaining.add(removal);
+                pendingRemovals.add(removal.name);
+            }
+        }
+        if (!deleted.isEmpty()) {
+            report(Level.INFO, UpmKeys.START_REMOVAL_REMOVED, string("module", displayName(record)),
+                    string("files", String.join(", ", deleted)));
+        }
+        outcome(record, remaining.isEmpty() && !skipped ? StartOutcome.Result.APPLIED : StartOutcome.Result.NOT_APPLIED);
+        if (remaining.isEmpty()) {
+            deleteQuietly(journal.recordFileOf(record));
+        } else {
+            record.removals = remaining;
+            journal.persist(record);
+        }
+    }
+
+    void applyDeferredRemoval(Record record) throws RecordRefused {
+        applyRemoval(record);
+    }
+
+    /**
+     * Whether a file still matches the recorded size and SHA-256. A changed timestamp does not
+     * cancel the removal, and an unchanged timestamp cannot substitute for hashing the file.
+     * The timestamp is still read so that a metadata read failure defers the uninstall, just like
+     * a content read failure: the file is neither confirmed the same nor confirmed different.
+     */
+    private static RecordedIdentity recordedIdentity(Removal removal, File file) {
+        if (removal.sha256 == null) {
+            return RecordedIdentity.DIFFERENT;
+        }
+        try {
+            if (Files.size(file.toPath()) != removal.size) {
+                return RecordedIdentity.DIFFERENT;
+            }
+            Files.getLastModifiedTime(file.toPath());
+            return removal.sha256.equals(readSha256(file)) ? RecordedIdentity.SAME : RecordedIdentity.DIFFERENT;
+        } catch (IOException e) {
+            return new RecordedIdentity(false, e);
+        } catch (SecurityException e) {
+            return new RecordedIdentity(false, new IOException(file.getAbsolutePath() + ": access denied", e));
+        }
+    }
+
+    /**
+     * What {@link #recordedIdentity} found: the same file, a different file, or -- with the read
+     * error -- a file whose content could not be read to tell.
+     */
+    private static final class RecordedIdentity {
+        static final RecordedIdentity SAME = new RecordedIdentity(true, null);
+        static final RecordedIdentity DIFFERENT = new RecordedIdentity(false, null);
+
+        final boolean same;
+        /** Why the content or metadata could not be read; {@code null} when the reads succeeded. */
+        final IOException readError;
+
+        RecordedIdentity(boolean same, IOException readError) {
+            this.same = same;
+            this.readError = readError;
+        }
+    }
+
+    /**
+     * Why a record read from a file cannot be carried out, or {@code null} when it can: the one
+     * validation start-up and staging share.
+     */
+    String problemWith(Record record, File recordFile) {
+        var journal = new ModuleTransactionJournal(this);
+        if (!(Record.INSTALL.equals(record.type) || Record.UPDATE.equals(record.type) || Record.REMOVE.equals(record.type))
+                || record.key == null || record.state == null
+                || !recordFile.getName().equals(journal.recordFileOf(record).getName())) {
+            return "unrecognised record";
+        }
+        String missing = missingField(record);
+        return missing == null ? null : "missing field " + missing;
+    }
+
+    /** The first field a record of its type needs and lacks, or {@code null} when it is complete. */
+    private static String missingField(Record record) {
+        if (Record.REMOVE.equals(record.type)) {
+            if (record.removals == null || record.removals.isEmpty()) {
+                return "removals";
+            }
+            for (Removal removal : record.removals) {
+                if (removal == null || removal.name == null || removal.sha256 == null) {
+                    return "removals[].name/sha256";
+                }
+            }
+            return null;
+        }
+        if (Record.UPDATE.equals(record.type) && (record.oldName == null || record.oldVersion == null
+                || record.oldSha256 == null)) {
+            return record.oldName == null ? "oldName" : record.oldVersion == null ? "oldVersion" : "oldSha256";
+        }
+        String[][] fields = {
+            {"moduleName", record.moduleName}, {"stagedName", record.stagedName}, {"targetName", record.targetName},
+            {"newVersion", record.newVersion}, {"stagedSha256", record.stagedSha256}};
+        for (String[] field : fields) {
+            if (field[1] == null) {
+                return field[0];
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------------------------------

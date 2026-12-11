@@ -1,18 +1,11 @@
 package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.CANCELLED;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.LOCK;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.LOGGER;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.STAGING;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.moduleJars;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.normalize;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.text;
 import static com.ultikits.ultitools.utils.ModulePendingTransactions.displayName;
 import static com.ultikits.ultitools.utils.ModulePendingTransactions.failureText;
-import static com.ultikits.ultitools.utils.ModulePendingTransactions.identityOf;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.BACKUP_FOLDER;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.STAGED_FOLDER;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.canonicalPath;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteQuietly;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteTree;
@@ -22,7 +15,6 @@ import static com.ultikits.ultitools.utils.ModuleTransactionJournal.exists;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.idOf;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.isDirectChild;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.isJarName;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.mayHoldFiles;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.readSha256;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.sha256Of;
 
@@ -41,16 +33,11 @@ import java.util.logging.Level;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.ModuleApiLevels;
-import com.ultikits.ultitools.utils.ModuleFileTransactions.Catalogue;
-import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
-import com.ultikits.ultitools.utils.ModuleFileTransactions.DownloadKey;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Downloader;
-import com.ultikits.ultitools.utils.ModuleFileTransactions.NoCompatibleVersionException;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Record;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.RecordRefused;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.RemovedModule;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StageResult;
-import com.ultikits.ultitools.utils.ModulePendingTransactions.Stored;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -69,184 +56,7 @@ final class ModuleTransactionStaging {
         startup = new ModuleTransactionStartup(transactions);
     }
 
-    /**
-     * Stages a change to a specified version, or the latest compatible version when unspecified.
-     * A non-null install name identifies an explicit install request, even when it becomes an update.
-     */
-    @SuppressWarnings("PMD.ExcessiveParameterList")
-    StageResult stageChange(String identifyString, String requestedVersion, String installName,
-                            PendingChanges.Requester requester, java.util.function.Supplier<List<UltiToolsPlugin>> loaded,
-                            Function<UltiToolsPlugin, File> codeSource, Catalogue catalogue, Downloader downloader,
-                            Function<UltiToolsPlugin, String> mainClassOf) {
-        String key = normalize(identifyString);
-        if (key == null) {
-            return StageResult.failed(null, UpmKeys.REASON_NO_IDENTIFY_STRING);
-        }
-        boolean explicitInstall = installName != null;
-        var runningKey = new DownloadKey(transactions.transactionsFolder, key);
-        Record record = new Record();
-        record.key = key;
-        record.requestedBy = requester;
-        record.requestedAt = System.currentTimeMillis();
-        record.newVersion = requestedVersion;
-        Record previous;
-        String previousFailure = null;
-        Reservation reservation = null;
-        synchronized (LOCK) {
-            try {
-                List<UltiToolsPlugin> modules = loaded.get();
-                UltiToolsPlugin module = modules.stream().filter(it -> key.equals(normalize(it.getIdentifyString())))
-                        .findFirst().orElse(null);
-                record.type = module == null ? Record.INSTALL : Record.UPDATE;
-                record.moduleName = module == null ? (explicitInstall ? installName : identifyString) : module.getPluginName();
-                record.oldVersion = module == null ? null : module.getVersion();
-                record.fromVersion = record.oldVersion;
-                File oldJar = module == null ? null : codeSource.apply(module);
-                record.oldName = oldJar == null ? null : oldJar.getName();
-                RemovedModule identity = identityOf(record);
-                StageResult refusal = refuseReservation(record, identity, identifyString);
-                if (refusal != null) {
-                    return refusal;
-                }
-                previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
-                if (previous != null) {
-                    if (Record.NEEDS_OPERATOR.equals(previous.state)) {
-                        return StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, failureText(previous),
-                                journal.recordFileOf(previous).getAbsolutePath()).withModule(displayName(previous));
-                    }
-                    if (Record.FAILED.equals(previous.state)) {
-                        previousFailure = failureText(previous);
-                        String error = startup.discardFailed(previous);
-                        if (error != null) {
-                            return cleanupRefusal(previous, error);
-                        }
-                        previous = null;
-                    } else if (!Record.PENDING.equals(previous.state)) {
-                        return resultFor(StageResult.Outcome.UNFINISHED, previous, null, null);
-                    } else if (!explicitInstall && Record.REMOVE.equals(previous.type)) {
-                        return resultFor(StageResult.Outcome.PENDING_UNINSTALL, previous, null, null);
-                    }
-                }
-                if (module == null && !explicitInstall && (previous == null || !Record.INSTALL.equals(previous.type))) {
-                    return StageResult.failed(previousFailure, UpmKeys.REASON_NOT_LOADED, identifyString);
-                }
-                if (previous != null && module == null) {
-                    record.moduleName = previous.moduleName;
-                }
-                if (requestedVersion != null) {
-                    StageResult noDownload = decideVersion(record, previous, previousFailure, explicitInstall);
-                    if (noDownload != null) {
-                        return noDownload;
-                    }
-                }
-                File work = journal.workFolder(record);
-                if (mayHoldFiles(new File(work, BACKUP_FOLDER))) {
-                    return StageResult.failed(previousFailure, UpmKeys.REASON_LEFTOVER_BACKUP,
-                            new File(work, BACKUP_FOLDER).getAbsolutePath());
-                }
-                if (module != null) {
-                    reservation = locate(key, identifyString, modules, codeSource, previousFailure);
-                    if (reservation.refusal != null) {
-                        return reservation.refusal;
-                    }
-                    record.oldSha256 = reservation.oldSha256;
-                }
-                STAGING.put(runningKey, record);
-            } catch (SecurityException denied) {
-                return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
-            } catch (IOException failure) {
-                return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_UNREADABLE,
-                        journal.recordFileOf(record).getAbsolutePath(), text(failure.getMessage()));
-            }
-        }
-        File incoming = null;
-        try {
-            String version = requestedVersion == null ? catalogue.latestVersion(identifyString) : requestedVersion;
-            String target = PluginInstallUtils.installedJarName(identifyString, version);
-            synchronized (LOCK) {
-                if (CANCELLED.contains(runningKey)) {
-                    return cancelled(previousFailure);
-                }
-                record.newVersion = version;
-                record.targetName = target;
-                StageResult noDownload = decideTarget(record, previous, previousFailure, explicitInstall);
-                if (noDownload != null) {
-                    return noDownload;
-                }
-            }
-            String url = target == null ? null : catalogue.downloadLink(identifyString, version);
-            if (url == null) {
-                return StageResult.failed(previousFailure, UpmKeys.REASON_NO_DOWNLOAD, identifyString);
-            }
-            if (reservation != null) {
-                StageResult refusal = refuseBeforeDownload(identifyString, url, target, reservation, mainClassOf);
-                if (refusal != null) {
-                    return refusal;
-                }
-            }
-            // Keep the previous journal and staged bytes intact until the replacement is durable.
-            Files.createDirectories(transactions.transactionsFolder.toPath());
-            incoming = Files.createTempDirectory(transactions.transactionsFolder.toPath(), "incoming-").toFile();
-            File stagedFolder = new File(incoming, STAGED_FOLDER);
-            String error = fetch(downloader, url, target, incoming, stagedFolder);
-            File staged = new File(stagedFolder, target);
-            StageResult refusal = error == null ? verifyStaged(record, incoming, staged, version, previousFailure)
-                    : StageResult.failed(previousFailure, UpmKeys.REASON_DOWNLOAD_FAILED, error);
-            synchronized (LOCK) {
-                if (CANCELLED.contains(runningKey)) {
-                    return cancelled(previousFailure);
-                }
-                if (refusal != null) {
-                    return refusal;
-                }
-                // The lock and the download reservation prevent other writers from replacing this slot.
-                // If a caller revoked its predecessor by id while downloading, cancel rather than revive it.
-                if (previous != null && !exists(journal.recordFileOf(previous))) {
-                    return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
-                }
-                if (reservation == null) {
-                    String name = PluginYmlReader.readFromStagedJar(staged).getName();
-                    if (name != null && !name.isBlank()) {
-                        record.moduleName = name;
-                    }
-                    Record match = pending.findStored(identityOf(record), record).map(Stored::record).orElse(null);
-                    if (match != null && (previous == null || !idOf(match).equals(idOf(previous)))) {
-                        return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
-                    }
-                }
-                record.state = Record.PENDING;
-                publishDownload(record, previous, staged);
-                // Show the durable entry, not the download reservation, as soon as it is published.
-                STAGING.remove(runningKey);
-            }
-            transactions.crashPoints.reached(CrashPoints.AFTER_RECORD_WRITTEN);
-            StageResult.Outcome queued = reservation == null
-                    ? previous == null ? StageResult.Outcome.QUEUED_INSTALL : StageResult.Outcome.REPLACED_INSTALL
-                    : previous == null ? StageResult.Outcome.STAGED : Record.REMOVE.equals(previous.type)
-                    ? StageResult.Outcome.CANCELLED_UNINSTALL : StageResult.Outcome.REPLACED_UPDATE;
-            return resultFor(queued, record, previous, previousFailure);
-        } catch (NoCompatibleVersionException e) {
-            return StageResult.failed(previousFailure, UpmKeys.REASON_NO_COMPATIBLE_UPDATE, identifyString,
-                    e.getFrameworkLevel(), ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL, e.getFrameworkLevel());
-        } catch (SecurityException denied) {
-            return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
-        } catch (IOException failure) {
-            return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_FAILED, describe(failure));
-        } finally {
-            if (incoming != null) {
-                discardStaging(incoming);
-            }
-            synchronized (LOCK) {
-                STAGING.remove(runningKey, record);
-                // Only this reservation can be cancelled while it is still registered.
-                if (!STAGING.containsKey(runningKey)) {
-                    CANCELLED.remove(runningKey);
-                }
-            }
-        }
-    }
-
-    private StageResult refuseReservation(Record record, RemovedModule identity, String identifyString) {
+    StageResult refuseReservation(Record record, RemovedModule identity, String identifyString) {
         if (pending.activeDownload(identity, true) != null) {
             return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, null);
         }
@@ -256,7 +66,7 @@ final class ModuleTransactionStaging {
         return refuseOccupiedInstallTarget(PluginInstallUtils.installedJarName(identifyString, record.newVersion), null);
     }
 
-    private StageResult decideTarget(Record record, Record previous, String previousFailure, boolean explicitInstall) {
+    StageResult decideTarget(Record record, Record previous, String previousFailure, boolean explicitInstall) {
         if (Record.INSTALL.equals(record.type)) {
             StageResult occupied = refuseOccupiedInstallTarget(record.targetName, previousFailure);
             if (occupied != null) {
@@ -274,11 +84,11 @@ final class ModuleTransactionStaging {
         return null;
     }
 
-    private static StageResult cancelled(String previousFailure) {
+    static StageResult cancelled(String previousFailure) {
         return StageResult.failed(previousFailure, UpmKeys.REASON_CANCELLED_WHILE_DOWNLOADING);
     }
 
-    private StageResult decideVersion(Record record, Record previous, String previousFailure, boolean explicitInstall) {
+    StageResult decideVersion(Record record, Record previous, String previousFailure, boolean explicitInstall) {
         if (record.newVersion == null) {
             return null;
         }
@@ -299,19 +109,19 @@ final class ModuleTransactionStaging {
         return null;
     }
 
-    private static StageResult resultFor(StageResult.Outcome outcome, Record record, Record previous, String failure) {
+    static StageResult resultFor(StageResult.Outcome outcome, Record record, Record previous, String failure) {
         return StageResult.of(outcome, displayName(record), record.oldVersion, record.newVersion, failure)
                 .withPreviousVersion(previous == null ? null : previous.newVersion);
     }
 
-    private StageResult cleanupRefusal(Record previous, String error) {
+    StageResult cleanupRefusal(Record previous, String error) {
         return Record.NEEDS_OPERATOR.equals(previous.state)
                 ? StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, failureText(previous),
                         journal.recordFileOf(previous).getAbsolutePath()).withModule(displayName(previous))
                 : StageResult.failed(failureText(previous), UpmKeys.REASON_PREVIOUS_UNRESTORED, error);
     }
 
-    private void publishDownload(Record record, Record previous, File source) throws IOException {
+    void publishDownload(Record record, Record previous, File source) throws IOException {
         startup.checkReplacement(previous);
         File destination;
         try {
@@ -348,7 +158,7 @@ final class ModuleTransactionStaging {
     }
 
     /** The loaded module to update and the JAR in the modules folder it was loaded from. */
-    private Reservation locate(String key, String identifyString, List<UltiToolsPlugin> loaded,
+    Reservation locate(String key, String identifyString, List<UltiToolsPlugin> loaded,
                                Function<UltiToolsPlugin, File> codeSource, String previousFailure) {
         UltiToolsPlugin module = null;
         for (UltiToolsPlugin plugin : loaded) {
@@ -431,7 +241,7 @@ final class ModuleTransactionStaging {
     }
 
     /** The loaded module and its JAR, or the reason it cannot be staged. */
-    private record Reservation(UltiToolsPlugin module, File oldJar, String oldSha256, String previousFailure,
+    record Reservation(UltiToolsPlugin module, File oldJar, String oldSha256, String previousFailure,
                                StageResult refusal) {
         static Reservation refused(StageResult result) {
             return new Reservation(null, null, null, null, result);
@@ -445,7 +255,7 @@ final class ModuleTransactionStaging {
      *
      * @return the refusal, or {@code null} to download
      */
-    private StageResult refuseBeforeDownload(String identifyString, String link, String targetName,
+    StageResult refuseBeforeDownload(String identifyString, String link, String targetName,
                                              Reservation reservation, Function<UltiToolsPlugin, String> mainClassOf) {
         if (link == null || targetName == null) {
             return StageResult.failed(reservation.previousFailure, UpmKeys.REASON_NO_DOWNLOAD, identifyString);
@@ -518,7 +328,7 @@ final class ModuleTransactionStaging {
      *
      * @return the refusal, with the staging discarded, or {@code null} when the JAR is accepted
      */
-    private static StageResult verifyStaged(Record record, File work, File staged, String latest,
+    static StageResult verifyStaged(Record record, File work, File staged, String latest,
                                             String previousFailure) {
         String targetName = staged.getName();
         if (!staged.isFile() || !SecurityPolicy.isValidModuleJar(staged)) {
@@ -601,7 +411,7 @@ final class ModuleTransactionStaging {
      *         folder is then discarded
      */
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // a download failure of any kind is reported
-    private static String fetch(Downloader downloader, String link, String targetName, File work,
+    static String fetch(Downloader downloader, String link, String targetName, File work,
                                 File stagedFolder) {
         discardStaging(work);
         try {
