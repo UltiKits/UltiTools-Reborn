@@ -10,23 +10,32 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
+import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.manager.ConfigManager;
 
 
 final class ConfigEntityComments {
     private final AbstractConfigEntity entity;
+    private final AbstractConfigEntity.StartupConfigWriter startupWriter;
+    private final BiPredicate<ConfigOwner, String> configThreadAllowed;
+    private final Logger logger;
 
-    ConfigEntityComments(AbstractConfigEntity entity) {
+    ConfigEntityComments(AbstractConfigEntity entity, AbstractConfigEntity.StartupConfigWriter startupWriter,
+            BiPredicate<ConfigOwner, String> configThreadAllowed, Logger logger) {
         this.entity = entity;
+        this.startupWriter = startupWriter;
+        this.configThreadAllowed = configThreadAllowed;
+        this.logger = logger;
     }
 
     private boolean isTokenComment(Field field) {
@@ -46,7 +55,7 @@ final class ConfigEntityComments {
         }
         if (resolved != null) { return resolved; }
         if (entity.warnedCommentKeys.add(entity.configSettings().fieldPath(field))) {
-            AbstractConfigEntity.LOGGER.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_COMMENT_KEY_MISSING,
+            logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_COMMENT_KEY_MISSING,
                     entity.configOwner.diagnosticLabel() + ", file '" + entity.configFilePath
                             + "', key '" + entity.configSettings().fieldPath(field) + "': missing comment catalogue key '" + key + "'"));
         }
@@ -214,7 +223,7 @@ final class ConfigEntityComments {
         Exception cause;
         try {
             if (initialize) {
-                return ConfigManager.writeStartupConfig(entity.configOwner, path, owned.build(), ConfigEntityLoading.expectedBase(loaded),
+                return startupWriter.write(entity.configOwner, path, owned.build(), ConfigEntityLoading.expectedBase(loaded),
                         this::updateTokenComments,
                         () -> failure -> entity.configLoading().initializationNotPublished(loaded.document(), ConfigEntityLoading.expectedBase(loaded), failure));
             }
@@ -225,14 +234,14 @@ final class ConfigEntityComments {
         } catch (RuntimeException failure) {
             cause = failure;
         }
-        AbstractConfigEntity.LOGGER.warning("Cannot rewrite comments in " + entity.configFilePath + ": "
+        logger.warning("Cannot rewrite comments in " + entity.configFilePath + ": "
                 + cause.getClass().getSimpleName() + "; the file keeps its comments");
         return null;
     }
 
     @ApiStatus.Internal
     void refreshFrameworkComments() {
-        if (!ConfigManager.permitsConfigThreadForOwner(entity.configOwner,
+        if (!configThreadAllowed.test(entity.configOwner,
                 "refresh comments " + entity.configFilePath)) { return; }
         synchronized (entity) {
             if (entity.document == null || entity.configOwner == null || entity.lastLoadUnparseable || entity.pendingInitialization != null

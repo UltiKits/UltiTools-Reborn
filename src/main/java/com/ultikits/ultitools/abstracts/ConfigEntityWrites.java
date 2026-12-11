@@ -3,6 +3,7 @@ package com.ultikits.ultitools.abstracts;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Type;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.ArrayList;
@@ -10,13 +11,16 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.google.common.reflect.TypeToken;
-import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.config.ConfigEntryPresenceException;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.config.document.ConfigDocument;
@@ -32,7 +36,6 @@ import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
 import com.ultikits.ultitools.config.convert.builtin.GenericConverters;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.manager.ConfigManager;
 
 
 final class ConfigEntityWrites {
@@ -42,9 +45,21 @@ final class ConfigEntityWrites {
             + " then reload";
 
     private final AbstractConfigEntity entity;
+    private final BiFunction<ConfigOwner, Path, ConfigLoadResult> startupReader;
+    private final AbstractConfigEntity.StartupConfigWriter startupWriter;
+    private final BiPredicate<ConfigOwner, String> configThreadAllowed;
+    private final Logger logger;
+    private final Supplier<Logger> refusalLogger;
 
-    ConfigEntityWrites(AbstractConfigEntity entity) {
+    ConfigEntityWrites(AbstractConfigEntity entity, BiFunction<ConfigOwner, Path, ConfigLoadResult> startupReader,
+            AbstractConfigEntity.StartupConfigWriter startupWriter, BiPredicate<ConfigOwner, String> configThreadAllowed,
+            Logger logger, Supplier<Logger> refusalLogger) {
         this.entity = entity;
+        this.startupReader = startupReader;
+        this.startupWriter = startupWriter;
+        this.configThreadAllowed = configThreadAllowed;
+        this.logger = logger;
+        this.refusalLogger = refusalLogger;
     }
 
     /**
@@ -159,8 +174,8 @@ final class ConfigEntityWrites {
      */
     @SuppressWarnings("PMD.NPathComplexity") // The save rule classifies every change (on disk, writable, not written) on one read.
     void saveModuleChanges() throws IOException {
-        java.nio.file.Path target = entity.configOwner.configFile(entity.configFilePath).toPath();
-        ConfigLoadResult loaded = ConfigManager.readStartupConfig(entity.configOwner, target);
+        Path target = entity.configOwner.configFile(entity.configFilePath).toPath();
+        ConfigLoadResult loaded = startupReader.apply(entity.configOwner, target);
         if (entity.protectFailedLoad(loaded)) {
             throw new IOException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD, "Cannot save file '" + entity.configFilePath + "': current file is " + loaded.state()));
         }
@@ -214,7 +229,7 @@ final class ConfigEntityWrites {
             // Against exactly the bytes checked above: a file that changed since is abandoned by the gate, named once.
             OperatorFileWriter.Result result;
             try {
-                result = ConfigManager.writeStartupConfig(entity.configOwner, target, saveOwnership(toWrite, read),
+                result = startupWriter.write(entity.configOwner, target, saveOwnership(toWrite, read),
                         ConfigEntityLoading.expectedBase(loaded), candidate -> apply(candidate, toWrite),
                         () -> savePublicationFailure(loaded.fingerprint()));
             } catch (IOException failure) {
@@ -513,7 +528,7 @@ final class ConfigEntityWrites {
 
     private void requireOperatorWriteThread(String operation) {
         if (entity.configOwner == null) { throw entity.configValidation().uninitialized(operation); }
-        if (!ConfigManager.permitsConfigThreadForOwner(entity.configOwner, operation + " " + entity.configFilePath)) {
+        if (!configThreadAllowed.test(entity.configOwner, operation + " " + entity.configFilePath)) {
             throw new IllegalStateException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
                     "Configuration " + operation + " of file '" + entity.configFilePath + "' requires the server thread"));
         }
@@ -551,7 +566,7 @@ final class ConfigEntityWrites {
      */
     @SuppressWarnings("PMD.NPathComplexity") // Each precondition refuses with its own reason before anything is staged.
     OperatorFileWriter.Staged stageOperatorChanges(List<ModuleChange> changes) throws IOException {
-        java.nio.file.Path target = entity.configOwner.configFile(entity.configFilePath).toPath();
+        Path target = entity.configOwner.configFile(entity.configFilePath).toPath();
         if (entity.lastLoadUnparseable) {
             throw refused("the file could not be read or parsed when it was last loaded; reload a valid file first");
         }
@@ -611,7 +626,7 @@ final class ConfigEntityWrites {
         String reason = entity.configValidation().describeKey(change.field, change.leaf) + (change.presence == EntryPresence.MUST_BE_ABSENT
                 ? " is already in the file, so it was not created" : " is not in the file, so it was not written");
         String file = entity.configOwner.configFile(entity.configFilePath).getAbsolutePath();
-        AbstractConfigEntity.LOGGER.fine("Configuration file " + file + " was not written: " + reason);
+        logger.fine("Configuration file " + file + " was not written: " + reason);
         return new ConfigEntryPresenceException(file, reason, change.presence);
     }
 
@@ -655,9 +670,7 @@ final class ConfigEntityWrites {
     /** @param reason why nothing was written, or {@code null} for the save rule's "not the value made from" */
     private void warnNotWritten(List<String> keys, String reason) {
         // Values are deliberately omitted: any key may hold a credential.
-        UltiTools instance = UltiTools.getInstance();
-        Logger logger = instance == null ? AbstractConfigEntity.LOGGER : instance.getLogger();
-        logger.log(Level.WARNING, ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
+        refusalLogger.get().log(Level.WARNING, ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
                 "Configuration file '" + entity.configOwner.configFile(entity.configFilePath).getAbsolutePath()
                         + "': the " + entity.configOwner.kindLabel() + "'s changes to " + String.join(", ", keys) + " were not written, because "
                         + (reason == null ? "the file does not hold the value they were made from there (edited, deleted or"

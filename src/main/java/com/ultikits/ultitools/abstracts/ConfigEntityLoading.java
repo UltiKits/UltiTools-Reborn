@@ -7,6 +7,7 @@ import java.lang.reflect.Type;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -16,7 +17,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.logging.Logger;
 
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
@@ -28,7 +32,6 @@ import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 
@@ -40,9 +43,16 @@ final class ConfigEntityLoading {
     private static final int UNDECLARED_KEYS_LISTED = 10;
 
     private final AbstractConfigEntity entity;
+    private final BiFunction<ConfigOwner, Path, ConfigLoadResult> startupReader;
+    private final AbstractConfigEntity.StartupConfigWriter startupWriter;
+    private final Logger logger;
 
-    ConfigEntityLoading(AbstractConfigEntity entity) {
+    ConfigEntityLoading(AbstractConfigEntity entity, BiFunction<ConfigOwner, Path, ConfigLoadResult> startupReader,
+            AbstractConfigEntity.StartupConfigWriter startupWriter, Logger logger) {
         this.entity = entity;
+        this.startupReader = startupReader;
+        this.startupWriter = startupWriter;
+        this.logger = logger;
     }
 
     /**
@@ -111,7 +121,7 @@ final class ConfigEntityLoading {
         entity.warnedCommentKeys.clear();
         entity.commentWriteNotAppliedAtLoad = false;
         var path = entity.configOwner.configFile(entity.configFilePath).toPath();
-        ConfigLoadResult loaded = initialize ? ConfigManager.readStartupConfig(entity.configOwner, path) : ConfigDocument.load(path);
+        ConfigLoadResult loaded = initialize ? startupReader.apply(entity.configOwner, path) : ConfigDocument.load(path);
         String failedCause = initialize ? null : failedLoadCause(loaded);
         if (failedCause != null) {
             // Protected until a later successful load; reload() restores everything else.
@@ -204,7 +214,7 @@ final class ConfigEntityLoading {
         // The bytes this entity bound or the gate wrote, never a fresh read: a later edit stays a change on disk.
         entity.savedFileFingerprint = entityFingerprint(bound);
         if (!conflicts.isEmpty()) {
-            AbstractConfigEntity.LOGGER.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
+            logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MODULE_CHANGE_CONFLICT,
                     "Configuration file '" + entity.configFilePath + "': " + String.join("; ", conflicts)));
         }
     }
@@ -237,12 +247,12 @@ final class ConfigEntityLoading {
         // #829: at most UNDECLARED_KEYS_LISTED lines name a key; one more line counts the rest.
         for (List<String> path : unknown.subList(0, Math.min(unknown.size(), UNDECLARED_KEYS_LISTED))) {
             // Dots are split conservatively for secret-key display only, never for ownership identity.
-            AbstractConfigEntity.LOGGER.warning(ConfigEntityValidation.diagnosticLine(entity.configOwner.diagnosticLabel()) + ", file '"
+            logger.warning(ConfigEntityValidation.diagnosticLine(entity.configOwner.diagnosticLabel()) + ", file '"
                     + ConfigEntityValidation.diagnosticLine(entity.configFilePath) + "', key " + ConfigEntityValidation.diagnosticLine(entity.configPanel().describeUndeclared(String.join(".", path)))
                     + ": no @ConfigEntry declaration for this key/subtree; left unchanged");
         }
         if (unknown.size() > UNDECLARED_KEYS_LISTED) {
-            AbstractConfigEntity.LOGGER.warning(ConfigEntityValidation.diagnosticLine(entity.configOwner.diagnosticLabel()) + ", file '"
+            logger.warning(ConfigEntityValidation.diagnosticLine(entity.configOwner.diagnosticLabel()) + ", file '"
                     + ConfigEntityValidation.diagnosticLine(entity.configFilePath) + "': " + (unknown.size() - UNDECLARED_KEYS_LISTED)
                     + " more keys have no @ConfigEntry declaration (not listed); left unchanged");
         }
@@ -284,7 +294,7 @@ final class ConfigEntityLoading {
                     "Could not bind the declared default of", field, invalidDefault);
         }
         if (deleted) {
-            AbstractConfigEntity.LOGGER.warning("File " + entity.configFilePath + ", key '" + entity.configSettings().fieldPath(field) + "': missing from the file; using the"
+            logger.warning("File " + entity.configFilePath + ", key '" + entity.configSettings().fieldPath(field) + "': missing from the file; using the"
                     + " declared default (the file is not changed)");
         }
     }
@@ -295,7 +305,7 @@ final class ConfigEntityLoading {
      * in memory, and the file is not changed (17-65 review round 2 R2-02).
      */
     void warnGateFailure(String action, RuntimeException failure) {
-        AbstractConfigEntity.LOGGER.warning("Cannot " + action + " " + entity.configFilePath + ": " + failure.getClass().getSimpleName()
+        logger.warning("Cannot " + action + " " + entity.configFilePath + ": " + failure.getClass().getSimpleName()
                 + "; the declared defaults are used in memory and the file is unchanged");
     }
 
@@ -344,7 +354,7 @@ final class ConfigEntityLoading {
             entity.configComments().ownFrameworkComments(builder, read);
             owned = builder.build();
         }
-        return ConfigManager.writeStartupConfig(entity.configOwner, entity.configOwner.configFile(entity.configFilePath).toPath(),
+        return startupWriter.write(entity.configOwner, entity.configOwner.configFile(entity.configFilePath).toPath(),
                 owned, expected, candidate -> {
                     for (Map.Entry<Field, List<String>> entry : at.entrySet()) {
                         candidate.set(entry.getValue(), inserted.get(entry.getKey()));
@@ -357,7 +367,7 @@ final class ConfigEntityLoading {
     private void warnUnplacedDefaults(Map<String, List<String>> unplaced) {
         for (Map.Entry<String, List<String>> entry : unplaced.entrySet()) {
             // Names and the reason only, never a value; the declared defaults run in memory (#614).
-            AbstractConfigEntity.LOGGER.warning("Configuration file " + entity.configOwner.configFile(entity.configFilePath).getAbsolutePath() + ": "
+            logger.warning("Configuration file " + entity.configOwner.configFile(entity.configFilePath).getAbsolutePath() + ": "
                     + (entry.getValue().size() == 1 ? "setting " : "settings ") + String.join(", ", entry.getValue())
                     + (entry.getValue().size() == 1 ? " was" : " were") + " not inserted: " + entry.getKey()
                     + ". The declared defaults are used in memory; delete one of the forms, or add the settings by hand.");
@@ -452,7 +462,7 @@ final class ConfigEntityLoading {
         // value, so it is redacted with it, and it is kept on one log line.
         String reason = conversionReason(failure);
         String because = reason == null ? "" : " (reason: " + (redacted ? "<redacted>" : reason) + ")";
-        AbstractConfigEntity.LOGGER.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED,
+        logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_STORED_VALUE_CONVERSION_FAILED,
                 "File '" + entity.configFilePath + "', key '" + key + "', declared as " + ConfigEntityValidation.typeName(failure.declaredType())
                         + ": found " + found + " " + value + because + "; skipped or using the declared default"));
     }
