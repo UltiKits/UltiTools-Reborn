@@ -185,15 +185,9 @@ final class OperatorWriteVerification {
         }
         Node before = compose(text);
         Node after = compose(rendered);
-        // An empty document (a 0-byte, blank or comment-only file, or one the edit empties) has no node tree; it is
-        // compared as an empty mapping (owned-span self-check revision 2, 17-65 review round 2 R2-02/R2-04).
-        if (before == null && !original.toPlain().isEmpty() || after == null && !candidate.toPlain().isEmpty()) {
-            return "the rendered text would not parse back";
-        }
-        // A 0-byte file has no last line, so it has no final line break to keep (same revision as above).
-        if (hasByteOrderMark(text) != hasByteOrderMark(rendered)
-                || !text.isEmpty() && endsWithLineBreak(text) != endsWithLineBreak(rendered)) {
-            return "the file's layout would change (byte-order mark or final line break)";
+        failure = verifyDocumentLayout(text, rendered, original, candidate, before, after);
+        if (failure != null) {
+            return failure;
         }
         Side left = new Side(original, before, lines(text));
         ConfigDocument written = owned.hasCommentRanges() ? parseOrNull(rendered) : candidate;
@@ -207,6 +201,21 @@ final class OperatorWriteVerification {
             failure = markExpandedSection(left, right, expanded.get(i), hasByteOrderMark(text), hasByteOrderMark(rendered));
         }
         return failure != null ? failure : compareUnowned(left, right);
+    }
+
+    private static String verifyDocumentLayout(String text, String rendered, ConfigDocument original,
+            ConfigDocument candidate, Node before, Node after) {
+        // An empty document (a 0-byte, blank or comment-only file, or one the edit empties) has no node tree; it is
+        // compared as an empty mapping (owned-span self-check revision 2, 17-65 review round 2 R2-02/R2-04).
+        if (before == null && !original.toPlain().isEmpty() || after == null && !candidate.toPlain().isEmpty()) {
+            return "the rendered text would not parse back";
+        }
+        // A 0-byte file has no last line, so it has no final line break to keep (same revision as above).
+        if (hasByteOrderMark(text) != hasByteOrderMark(rendered)
+                || !text.isEmpty() && endsWithLineBreak(text) != endsWithLineBreak(rendered)) {
+            return "the file's layout would change (byte-order mark or final line break)";
+        }
+        return null;
     }
 
     private static String verifyCommentRanges(Changes changes, OwnedPaths owned, ConfigDocument candidate,
