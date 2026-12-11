@@ -1,0 +1,555 @@
+package com.ultikits.ultitools.abstracts;
+
+import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Type;
+import java.lang.reflect.ParameterizedType;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.logging.Level;
+
+import com.ultikits.ultitools.config.convert.ConversionException;
+import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
+import com.ultikits.ultitools.annotations.ConfigEntry;
+import com.ultikits.ultitools.annotations.config.NotEmpty;
+import com.ultikits.ultitools.annotations.config.Pattern;
+import com.ultikits.ultitools.annotations.config.Range;
+import com.ultikits.ultitools.annotations.config.Size;
+import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.exceptions.Diagnostic;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.manager.ConfigManager;
+import com.ultikits.ultitools.utils.ReflectionUtil;
+
+
+@SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+final class ConfigEntityValidation {
+    private final AbstractConfigEntity entity;
+
+    ConfigEntityValidation(AbstractConfigEntity entity) {
+        this.entity = entity;
+    }
+
+    /** Representative classes of each kind a constraint checks, for "can a value of the declared type be one of them". */
+    private static final List<Class<?>> NUMBER_KINDS = Arrays.asList(Integer.class, Long.class, Double.class, Float.class,
+            Short.class, Byte.class, java.math.BigInteger.class, java.math.BigDecimal.class);
+
+    private static final List<Class<?>> TEXT_KINDS = Arrays.asList(String.class, Character.class);
+
+    private static final List<Class<?>> CONTAINER_KINDS = Arrays.asList(ArrayList.class, LinkedHashSet.class,
+            LinkedHashMap.class, Object[].class);
+
+    /** The key a warning names for a change: the setting's path, then the map keys, any key below a secret-shaped one redacted. */
+    String describeKey(Field field, List<String> leaf) {
+        StringBuilder text = new StringBuilder(entity.settings.fieldPath(field));
+        for (String key : displayKeys(secretSetting(field), leaf)) { text.append('.').append(key); }
+        return "'" + text + "'";
+    }
+
+    /**
+     * The one display rule for map keys in every configuration diagnostic bound for the server log or the panel (#673,
+     * case 54): once the setting or a key above is secret-shaped, every deeper key shows as {@code <redacted>}; the
+     * secret-shaped key itself is shown, so the operator still sees which setting to fix. Only the displayed text is
+     * redacted - whether a value is secret is decided from the real keys ({@link #secretPath}), never from this text.
+     *
+     * @param secretAbove whether a key above {@code keys} - the field name or a declared path segment - is secret-shaped
+     * @param keys        the real keys, outermost first
+     * @return the keys to display, in the same order
+     */
+    List<String> displayKeys(boolean secretAbove, List<String> keys) {
+        List<String> shown = new ArrayList<>(keys.size());
+        boolean secret = secretAbove;
+        for (String key : keys) {
+            shown.add(secret ? "<redacted>" : key);
+            secret |= isSecretShapedFieldName(key);
+        }
+        return shown;
+    }
+
+    /** Whether a setting is secret-shaped: its field name or a segment of its declared path. */
+    boolean secretSetting(Field field) {
+        boolean secret = isSecretShapedFieldName(field.getName());
+        for (String key : entity.settings.keys(field)) { secret |= isSecretShapedFieldName(key); }
+        return secret;
+    }
+
+    /** Whether a value of {@code field} at {@code leaf} is secret: the setting or a real key down to it is secret-shaped. */
+    boolean secretPath(Field field, List<String> leaf) {
+        boolean secret = secretSetting(field);
+        for (String key : leaf) { secret |= isSecretShapedFieldName(key); }
+        return secret;
+    }
+
+    IllegalStateException uninitialized(String operation) {
+        return new IllegalStateException(configDiagnostic(ErrorCode.CONFIG_ENTITY_NOT_INITIALIZED,
+                "Cannot " + operation + " file '" + entity.configFilePath + "': configuration entity "
+                        + entity.getClass().getName() + " is not initialized"));
+    }
+
+    ConfigurationException conversionDiagnostic(ErrorCode code, String operation, Field field,
+                                                          ConversionException failure) {
+        String reason = ConfigEntityLoading.conversionReason(failure);
+        boolean secret = secretSetting(field) || failure.path().stream().anyMatch(this::isSecretShapedFieldName);
+        return new ConfigurationException(code, configDiagnostic(code,
+                operation + " key " + entity.panel.describeFailure(field, failure.path()) + " in file '" + entity.configFilePath
+                        + "' (declared as " + typeName(failure.declaredType()) + ")"
+                        + (reason == null ? "" : ": " + (secret ? "<redacted>" : reason))), failure);
+    }
+
+    static String configDiagnostic(ErrorCode code, String whatHappened) {
+        return new Diagnostic(code, ConfigEntityLoading.singleLineDiagnostic(whatHappened)).render();
+    }
+
+    /** Keeps identifiers on one physical log line, without including any configuration value. */
+    static String diagnosticLine(String text) {
+        return String.valueOf(text).replaceAll("[\\p{Cntrl}\\u2028\\u2029\\u0085]+", " ");
+    }
+
+    boolean containsSecret(Object value) {
+        if (value instanceof Map) {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                if (isSecretShapedFieldName(String.valueOf(entry.getKey())) || containsSecret(entry.getValue())) { return true; }
+            }
+        } else if (value instanceof List) {
+            for (Object child : (List<?>) value) { if (containsSecret(child)) { return true; } }
+        }
+        return false;
+    }
+
+    static String typeName(Type type) {
+        if (type instanceof Class) { return ((Class<?>) type).getSimpleName(); }
+        if (type instanceof ParameterizedType) {
+            ParameterizedType parameterized = (ParameterizedType) type;
+            List<String> arguments = new ArrayList<>();
+            for (Type argument : parameterized.getActualTypeArguments()) { arguments.add(typeName(argument)); }
+            return typeName(parameterized.getRawType()) + "<" + String.join(", ", arguments) + ">";
+        }
+        return type.getTypeName();
+    }
+
+    void validate() {
+        List<Field> configFields = entity.settings.configEntryFields();
+        if (configFields.isEmpty()) {
+            return;
+        }
+
+        // Proves this class still supports one of the two framework idioms (D-02/D-03) - the
+        // constructed instance itself is discarded, only its existence matters here.
+        ensureConstructable();
+
+        List<String> violations = new ArrayList<>();
+        for (Field field : configFields) {
+            field.setAccessible(true);
+            try {
+                String violation = validateSingleField(field);
+                if (violation != null) {
+                    violations.add(violation);
+                }
+            } catch (IllegalAccessException e) {
+                AbstractConfigEntity.LOGGER.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
+                        "Could not validate field '" + field.getDeclaringClass().getName() + "#" + field.getName()
+                                + "' (key '" + entity.settings.fieldPath(field) + "') in file '" + entity.configFilePath + "': field was not accessible"), e);
+            }
+        }
+
+        if (!violations.isEmpty()) {
+            if (entity.validatingEdit) { throw editValidationFailed(violations); }
+            throw validationFailed(violations);
+        }
+    }
+
+    private ConfigurationException validationFailed(List<String> violations) {
+        String prefix = entity.validatingReload ? " did not reload configuration file '" : " refused to load: configuration file '";
+        String fileSuffix = entity.validatingReload ? "': it" : "'";
+        String advice = entity.validatingReload
+                ? ". The file was not modified and the running values are kept - fix the value(s) and reload again."
+                : ". The file was not modified - fix the value(s) and restart.";
+        return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, ownerLabel() + prefix + entity.configFilePath
+                + fileSuffix + " violates its validation constraints (" + violations.size() + "): "
+                + String.join("; ", violations) + advice);
+    }
+
+    /** Edit refusal, shared by annotation and binding-range checks; memory and file are restored by the caller. */
+    ConfigurationException editValidationFailed(List<String> violations) {
+        return new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED,
+                ownerLabel() + ": configuration edit was not applied to file '" + entity.configFilePath
+                        + "': " + String.join("; ", violations)
+                        + ". The file and running values are unchanged - correct the proposed value(s) and try again.");
+    }
+
+    private String ownerLabel() {
+        return entity.configOwner == null ? "Module '" + entity.getClass().getSimpleName() + "'" : entity.configOwner.diagnosticLabel();
+    }
+
+    /** The declared key for an edit, retaining the established Java-field diagnostics at load and reload. */
+    private String validationLocation(Field field) {
+        return entity.validatingEdit ? "key " + describeKey(field, Collections.<String>emptyList())
+                : "field '" + field.getName() + "'";
+    }
+
+    /**
+     * Constructs and discards an instance of this config class through the same two-step
+     * fallback {@code ConfigManager.registerAll} uses at registration time - a {@code (String)}
+     * constructor first, then an accessible no-arg constructor. Existence, not the constructed
+     * value, is what this proves: the framework needs every registered config class to still be
+     * buildable through one of its two documented idioms (D-02). Neither resolving is a genuine
+     * config-class error (D-03).
+     *
+     * @throws ConfigurationException if neither constructor resolves
+     */
+    private void ensureConstructable() {
+        constructSibling();
+    }
+
+    /**
+     * Constructs a fresh instance of this config class through the {@code (String)} constructor, or
+     * failing that the no-arg constructor - the two idioms {@link #ensureConstructable()} proves -
+     * for the existing validation constructability precondition only.
+     *
+     * @return a new, uninitialized instance of this entity's class
+     * @throws ConfigurationException if neither constructor resolves
+     */
+    private AbstractConfigEntity constructSibling() {
+        try {
+            try {
+                return entity.getClass().getDeclaredConstructor(String.class).newInstance(entity.configFilePath);
+            } catch (NoSuchMethodException e) {
+                // Try no-arg constructor (class may hardcode path via super() call)
+                return entity.getClass().getDeclaredConstructor().newInstance();
+            }
+        } catch (InstantiationException | InvocationTargetException | IllegalAccessException | NoSuchMethodException e) {
+            throw ConfigurationException.unconstructable(entity.getClass().getName(), e);
+        }
+    }
+
+    /**
+     * Describes the single validation constraint {@code field} violates, if any.
+     *
+     * @param field the field to check, already made accessible
+     * @return a violation description naming the field, its actual value (redacted for
+     *         {@code @Pattern} on a secret-shaped field name, T-04-04) and the broken constraint,
+     *         or {@code null} if the field's value satisfies its annotations
+     */
+    private String validateSingleField(Field field) throws IllegalAccessException {
+        Object value = field.get(entity);
+
+        String unreadable = unreadableKind(field, value);
+        if (unreadable != null) {
+            return unreadable;
+        }
+        if (isRangeViolation(field, value)) {
+            Range range = field.getAnnotation(Range.class);
+            return String.format("%s value %s is out of range [%s, %s]",
+                    validationLocation(field), value, range.min(), range.max());
+        }
+        if (isNotEmptyViolation(field, value)) {
+            return String.format("%s must not be empty", validationLocation(field));
+        }
+        if (isSizeViolation(field, value)) {
+            Size size = field.getAnnotation(Size.class);
+            int len = getValueLength(value);
+            return String.format("%s size %d is out of bounds [%d, %d]",
+                    validationLocation(field), len, size.min(), size.max());
+        }
+        if (isPatternViolation(field, value)) {
+            Pattern pattern = field.getAnnotation(Pattern.class);
+            String displayValue = (isSecretShapedFieldName(field.getName()) || entity.validatingEdit && secretSetting(field))
+                    ? "<redacted>" : "'" + value + "'";
+            return String.format("%s value %s does not match pattern '%s'",
+                    validationLocation(field), displayValue, pattern.regex());
+        }
+        return null;
+    }
+
+    /**
+     * Whether a field name looks like it stores a secret. Only {@code @Pattern} violations echo
+     * an arbitrary string value; {@code @Range}/{@code @Size} violations always echo a number or
+     * a length, and {@code @NotEmpty} violations are empty by definition, so neither can leak a
+     * secret verbatim (T-04-04).
+     * <p>
+     * Widened in 6.3.0 to also cover {@code key}/{@code auth}/
+     * {@code private}/{@code cert}, accepting the resulting false positives (a field merely
+     * named e.g. {@code publicKey} is redacted too) as the safer default, per Phase 2 D-15's
+     * fail-closed preference. The reason for the widening is new, not cosmetic: before the
+     * write-path refusal added by this same 6.3.0 change, a {@code @Pattern} refusal message
+     * went only to the local console; now both remote config-write handlers forward it
+     * verbatim to UltiPanel over the WebSocket (T-04-56), so a name-heuristic miss here leaks
+     * the server, not just the console.
+     */
+    boolean isSecretShapedFieldName(String fieldName) {
+        String lower = fieldName.toLowerCase(Locale.ROOT);
+        return lower.contains("password") || lower.contains("secret")
+                || lower.contains("token") || lower.contains("credential")
+                || lower.contains("apikey") || lower.contains("api_key")
+                || lower.contains("key") || lower.contains("auth")
+                || lower.contains("private") || lower.contains("cert");
+    }
+
+    /**
+     * A violation for a bound value of a kind the field's annotation cannot read - possible only when the setting is
+     * declared as a supertype such as {@code Object} (final review of plan 17-76: a declared constraint works or is
+     * refused, never passes silently). {@code @Range} reads numbers, {@code @Pattern} text, {@code @Size} text,
+     * collections, maps and arrays, {@code @NotEmpty} the same kinds; {@code null} is left to {@code @NotEmpty} as before.
+     * It is a violation like any other, with that annotation's outcome (refused at load; at reload the reload is refused
+     * and the running values are kept). The message names the field and the value's kind, never the value.
+     *
+     * @return the violation, or {@code null} when every annotation on the field can read the value
+     */
+    private String unreadableKind(Field field, Object value) {
+        if (value == null) { return null; }
+        boolean text = value instanceof String || value instanceof Character;
+        boolean sized = text || getValueLength(value) >= 0;
+        String reason = null;
+        String annotation = null;
+        if (field.getAnnotation(Range.class) != null && !(value instanceof Number)) {
+            annotation = "@Range"; reason = "it checks numbers only";
+        } else if (field.getAnnotation(Pattern.class) != null && !text) {
+            annotation = "@Pattern"; reason = "it checks text only";
+        } else if (field.getAnnotation(Size.class) != null && !sized) {
+            annotation = "@Size"; reason = "it counts text, lists, sets, maps and arrays only";
+        } else if (field.getAnnotation(NotEmpty.class) != null && !sized) {
+            annotation = "@NotEmpty"; reason = "it applies to text, lists, sets, maps and arrays only";
+        }
+        return annotation == null ? null : String.format("%s holds a %s, which %s cannot read (%s)",
+                validationLocation(field), value.getClass().getSimpleName(), annotation, reason);
+    }
+
+    private boolean isRangeViolation(Field field, Object value) {
+        Range range = field.getAnnotation(Range.class);
+        if (range == null || !(value instanceof Number)) return false;
+        double num = ((Number) value).doubleValue();
+        // Written as "not inside" so NaN, for which every comparison is false, is out of every range (#625); an
+        // infinity is inside only a range whose bound is that infinity.
+        return !(num >= range.min() && num <= range.max());
+    }
+
+    private boolean isNotEmptyViolation(Field field, Object value) {
+        // An empty list, set, map or array is a violation wherever nothing replaces it - a panel write (#630). A load or
+        // reload has already replaced the file's empty value with the declared default (useDeclaredDefaultIfEmpty).
+        return field.getAnnotation(NotEmpty.class) != null
+                && (value == null || isEmptyContainer(value) || value.toString().trim().isEmpty());
+    }
+
+    private boolean isSizeViolation(Field field, Object value) {
+        Size size = field.getAnnotation(Size.class);
+        if (size == null || value == null) return false;
+        int len = getValueLength(value);
+        return len >= 0 && (len < size.min() || len > size.max());
+    }
+
+    private boolean isPatternViolation(Field field, Object value) {
+        Pattern pattern = field.getAnnotation(Pattern.class);
+        // A char is text too (#631): its one character is matched as a string.
+        return pattern != null && (value instanceof String || value instanceof Character)
+                && !String.valueOf(value).matches(pattern.regex());
+    }
+
+    /**
+     * What {@code @Size} counts: a text's length (a {@code char} is one character), a collection's size, a map's
+     * entries and an array's length (maps and arrays since 6.3.0, #631); {@code -1} for anything else.
+     */
+    int getValueLength(Object value) {
+        if (value instanceof java.util.Collection) return ((java.util.Collection<?>) value).size();
+        if (value instanceof Map) return ((Map<?, ?>) value).size();
+        if (value instanceof String) return ((String) value).length();
+        if (value instanceof Character) return 1;
+        if (value != null && value.getClass().isArray()) return java.lang.reflect.Array.getLength(value);
+        return -1;
+    }
+
+    /**
+     * The value kind {@code @NotEmpty} treats as a container on {@code field}: {@code "list"} (a list or an array),
+     * {@code "set"}, {@code "map"} or {@code "collection"} by the field's declared type, or {@code null} for any other
+     * type (text keeps its refusal).
+     */
+    private String containerKind(Field field) {
+        Class<?> raw = ConversionTypes.raw(entity.settings.declaredType(field));
+        if (Map.class.isAssignableFrom(raw)) { return "map"; }
+        if (Set.class.isAssignableFrom(raw)) { return "set"; }
+        // An array is written as a list in the file (#631).
+        if (List.class.isAssignableFrom(raw) || raw.isArray()) { return "list"; }
+        return java.util.Collection.class.isAssignableFrom(raw) ? "collection" : null;
+    }
+
+    /** Whether a container value holds nothing: {@code null}, an empty collection, map or array. */
+    static boolean isEmptyContainer(Object value) {
+        return value == null || value instanceof java.util.Collection && ((java.util.Collection<?>) value).isEmpty()
+                || value instanceof Map && ((Map<?, ?>) value).isEmpty()
+                || value.getClass().isArray() && java.lang.reflect.Array.getLength(value) == 0;
+    }
+
+    /**
+     * A {@code @NotEmpty} list, set or map that a load or reload bound empty - the file holds it empty or {@code null},
+     * or every entry failed to bind - runs on the field's declared default in memory (#630, maintainer decision of
+     * 2026-10-06). One WARNING names the file, the key, the value kind, the value as written and the default; both are
+     * redacted when the field name, a key segment, or a map key inside the value or the default is secret-shaped, as a
+     * conversion warning is. It is not a violation, so the module loads.
+     * <p>
+     * Why it cannot overwrite operator content: nothing here writes. The setting's baseline becomes the default the
+     * field now holds (the load records the bound value after this call) and the file's value stays the one last read,
+     * so {@link AbstractConfigEntity#save()} finds no module change to write and never puts the default over the operator's empty value.
+     *
+     * @param field the setting just bound, already made accessible
+     * @param raw   the value as the file holds it
+     */
+    void useDeclaredDefaultIfEmpty(Field field, Object raw) {
+        if (field.getAnnotation(NotEmpty.class) == null) { return; }
+        String kind = containerKind(field);
+        if (kind == null || !isEmptyContainer(ReflectionUtil.getFieldValue(entity, field))) { return; }
+        Object declared = entity.declaredDefaults.get(field);
+        try {
+            Object value = entity.settings.registry().fromPlainResult(declared, entity.settings.declaredType(field), entity.configFilePath, entity.settings.keys(field),
+                    field.getAnnotation(ConfigEntry.class)).value();
+            ReflectionUtil.setFieldValue(entity, field, value);
+        } catch (ConversionException invalidDefault) {
+            throw conversionDiagnostic(ErrorCode.CONFIG_DEFAULT_CONVERSION_FAILED,
+                    "Could not bind the declared default of", field, invalidDefault);
+        }
+        boolean secret = isSecretShapedFieldName(field.getName()) || containsSecret(raw) || containsSecret(declared);
+        for (String key : entity.settings.keys(field)) { secret |= isSecretShapedFieldName(key); }
+        AbstractConfigEntity.LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
+                "File '" + entity.configFilePath + "', key '" + entity.settings.fieldPath(field) + "': the " + kind + " is empty (found "
+                        + oneLine(secret, raw) + ") but the setting is declared @NotEmpty; using the declared default "
+                        + oneLine(secret, declared) + " in memory (the file is not changed)"));
+    }
+
+    /** A value for a warning on one log line, or {@code <redacted>}. */
+    private static String oneLine(boolean redacted, Object value) {
+        return redacted ? "<redacted>" : String.valueOf(value).replaceAll("[\\p{Cntrl}\\u2028\\u2029\\u0085]+", " ");
+    }
+
+    /**
+     * Refuses, at load and before the file is read, a constraint declaration the framework cannot hold (maintainer
+     * decision of 2026-10-06, option A; #630, #631). One refusal names every such field; no file is read or written:
+     * <ul>
+     *   <li>a constraint on a value type it can never check: {@code @Range} off numbers, {@code @Pattern} off text,
+     *       {@code @Size} and {@code @NotEmpty} off text, collections, maps and arrays (text is a {@code String} or a
+     *       {@code char});</li>
+     *   <li>a constraint on a field of this class that is not a {@code @ConfigEntry} setting;</li>
+     *   <li>a {@code @NotEmpty} list, set, map or array whose declared default is empty, or outside the field's own
+     *       {@code @Size}, which leaves nothing valid to run in place of an empty value.</li>
+     * </ul>
+     * Only this class's own fields are read, each by its declared type through {@link ConversionTypes#raw}: the check never
+     * walks into a setting's value type (maintainer decision of 2026-10-06, the simplest route). A constraint annotation
+     * on a field of a value type, a nested class or anything a converter produces is never checked and not reported - the
+     * documented limit (COMPATIBILITY.md); a module validates such fields in its converter.
+     */
+    void checkConstraintDeclarations() {
+        List<String> errors = new ArrayList<>();
+        List<Field> entries = entity.settings.configEntryFields();
+        for (Field field : ReflectionUtil.getFields(entity.getClass())) {
+            if (!entries.contains(field)) {
+                for (java.lang.annotation.Annotation constraint : constraintsOn(field)) {
+                    errors.add("field '" + field.getName() + "' carries @" + constraint.annotationType().getSimpleName()
+                            + " but is not a @ConfigEntry setting, so the framework cannot check it");
+                }
+                continue;
+            }
+            Class<?> raw = ConversionTypes.raw(entity.settings.declaredType(field));
+            String setting = "field '" + field.getName() + "' (key '" + entity.settings.fieldPath(field) + "')";
+            for (java.lang.annotation.Annotation constraint : constraintsOn(field)) {
+                String unsupported = unsupportedBy(constraint, raw);
+                if (unsupported != null) {
+                    errors.add(setting + ": @" + constraint.annotationType().getSimpleName() + " on " + raw.getSimpleName()
+                            + " - " + unsupported + ", so the framework cannot check it there");
+                }
+            }
+            String kind = containerKind(field);
+            if (field.getAnnotation(NotEmpty.class) != null && kind != null) {
+                String defaultError = defaultCannotStandIn(field, kind);
+                if (defaultError != null) { errors.add(setting + ": " + defaultError); }
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, ownerLabel()
+                    + " refused to load: configuration class " + entity.getClass().getName() + " (file '" + entity.configFilePath
+                    + "') declares " + (errors.size() == 1 ? "a constraint" : errors.size() + " constraints")
+                    + " the framework cannot hold: " + String.join("; ", errors)
+                    + ". The file was not read or modified - this is a defect in the "
+                    + (entity.configOwner == null ? "module" : entity.configOwner.kindLabel()) + "'s declaration, not in the file.");
+        }
+    }
+
+    /**
+     * Why the declared default of a {@code @NotEmpty} list, set, map or array cannot stand in for an empty value, or
+     * {@code null} when it can (#630, maintainer decision of 2026-10-06): it is empty itself, or it violates the field's
+     * other constraint - {@code @Size}, the only other one such a field can carry (the declaration check refuses
+     * {@code @Range} and {@code @Pattern} on it).
+     */
+    private String defaultCannotStandIn(Field field, String kind) {
+        // Measured on the Java default, not its plain form, which a converter may shape differently.
+        Integer measured = entity.declaredDefaultLengths.get(field);
+        int length = measured == null ? 0 : measured;
+        if (length == 0) {
+            return "@NotEmpty " + kind + " whose declared default is empty, so there is no value to use when the file"
+                    + " holds an empty one";
+        }
+        Size size = field.getAnnotation(Size.class);
+        if (size != null && length >= 0 && (length < size.min() || length > size.max())) {
+            return "the declared default of this @NotEmpty " + kind + " holds " + length + " entries, outside its own @Size ["
+                    + size.min() + ", " + size.max() + "], so it cannot stand in for an empty value";
+        }
+        return null;
+    }
+
+    /** The four constraint annotations {@code element} carries, in a fixed order. */
+    private static List<java.lang.annotation.Annotation> constraintsOn(java.lang.reflect.AnnotatedElement element) {
+        List<java.lang.annotation.Annotation> constraints = new ArrayList<>();
+        for (Class<? extends java.lang.annotation.Annotation> type : Arrays.asList(NotEmpty.class, Size.class,
+                Pattern.class, Range.class)) {
+            java.lang.annotation.Annotation constraint = element.getAnnotation(type);
+            if (constraint != null) { constraints.add(constraint); }
+        }
+        return constraints;
+    }
+
+    /**
+     * Why {@code constraint} cannot be checked on a setting declared as {@code raw}, or {@code null} when it can: the
+     * value kinds the validation step reads ({@link #isRangeViolation}, {@link #isPatternViolation},
+     * {@link #getValueLength}, {@link #isNotEmptyViolation}).
+     */
+    private static String unsupportedBy(java.lang.annotation.Annotation constraint, Class<?> raw) {
+        Class<? extends java.lang.annotation.Annotation> type = constraint.annotationType();
+        if (type == Range.class) { return isNumberType(raw) ? null : "@Range checks numbers only"; }
+        if (type == Pattern.class) { return isTextType(raw) ? null : "@Pattern checks text only"; }
+        if (isTextType(raw) || isContainerType(raw)) { return null; }
+        return type == Size.class ? "@Size counts text, lists, sets, maps and arrays only"
+                : "@NotEmpty applies to text, lists, sets, maps and arrays only";
+    }
+
+    /**
+     * Whether a field declared as {@code raw} can hold a value of one of {@code kinds}: {@code raw} is one of them, a
+     * subtype, or a supertype such as {@code Object}, {@code Serializable}, {@code Comparable}, {@code CharSequence} or
+     * {@code Number} (final review F1 of plan 17-76). The runtime validator checks the value bound at load, so only a
+     * declared type that can never hold a checkable value is a declaration error.
+     */
+    private static boolean canHold(Class<?> raw, List<Class<?>> kinds) {
+        Class<?> declared = ConversionTypes.boxed(raw);
+        for (Class<?> kind : kinds) {
+            if (declared.isAssignableFrom(kind) || kind.isAssignableFrom(declared)) { return true; }
+        }
+        return false;
+    }
+
+    private static boolean isNumberType(Class<?> raw) {
+        return raw != boolean.class && raw != char.class && raw != void.class
+                && (Number.class.isAssignableFrom(ConversionTypes.boxed(raw)) || canHold(raw, NUMBER_KINDS));
+    }
+
+    private static boolean isTextType(Class<?> raw) {
+        return canHold(raw, TEXT_KINDS);
+    }
+
+    private static boolean isContainerType(Class<?> raw) {
+        return java.util.Collection.class.isAssignableFrom(raw) || Map.class.isAssignableFrom(raw) || raw.isArray()
+                || canHold(raw, CONTAINER_KINDS);
+    }
+}
