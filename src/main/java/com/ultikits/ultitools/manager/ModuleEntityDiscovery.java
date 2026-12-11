@@ -236,7 +236,8 @@ final class ModuleEntityDiscovery {
      * </ol>
      * A module that declares no {@code softdepend:} at all, or whose every declared {@code
      * softdepend:} plugin is actually present and enabled, always stays SEVERE via {@link
-     * ModuleScanDiagnostics} -- this cannot silently swallow a module's own broken reference merely
+     * com.ultikits.ultitools.utils.ModuleScanDiagnostics ModuleScanDiagnostics} -- this cannot silently
+     * swallow a module's own broken reference merely
      * because it happens to run alongside some unrelated, genuinely-installed optional plugin.
      *
      * @param failure    the exception caught while loading the scanned class
