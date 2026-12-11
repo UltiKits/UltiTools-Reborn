@@ -84,10 +84,66 @@ class SimpleContainerCreationTest {
             String message = records.getFirst().getMessage();
             assertTrue(message.contains("unproxied"));
             assertTrue(message.contains("AOP advice will not run"));
-            assertTrue(message.contains("return null"));
+            assertTrue(message.contains("If the container has a matching AOP advisor"));
+            assertTrue(message.contains("return null from existingInstance"));
         } finally {
             logger.removeHandler(handler);
             container.close();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void closeRefusesPostConstructLookupWithoutLoggingCreationFailure(boolean separateContainer) throws Exception {
+        var container = new SimpleContainer();
+        var dependencyContainer = separateContainer ? new SimpleContainer() : container;
+        var callbackEntered = new CountDownLatch(1);
+        var closeEntered = new CountDownLatch(1);
+        var releaseClose = new CountDownLatch(1);
+        dependencyContainer.registerSingleton("closeBarrier", new Object() {
+            @PreDestroy
+            void destroy() {
+                waitForLookup(closeEntered, releaseClose).run();
+            }
+        });
+        var bean = new CallbackBean(() -> {
+            waitForLookup(callbackEntered, closeEntered).run();
+            dependencyContainer.getBean("dependency");
+        });
+        container.setBeanInstantiationExtensions(List.of(new BeanInstantiationExtension() {
+            @Override
+            public Object existingInstance(Class<?> declaredType) {
+                return declaredType == CallbackBean.class ? bean : null;
+            }
+        }));
+        container.registerBeanDefinition("callback", new BeanDefinition(CallbackBean.class));
+        dependencyContainer.registerBeanDefinition("dependency", new BeanDefinition(MainThreadBean.class));
+        var creation = new FutureTask<>(() -> container.getBean("callback"));
+        Thread creator = Thread.ofVirtual().unstarted(creation);
+        var close = new FutureTask<>(dependencyContainer::close, null);
+        var records = new CopyOnWriteArrayList<LogRecord>();
+        Logger logger = Logger.getLogger(SimpleContainer.class.getName());
+        Handler handler = captureLogs(creator, records);
+        logger.addHandler(handler);
+        try {
+            creator.start();
+            assertTrue(callbackEntered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            Thread.ofVirtual().start(close);
+
+            var failure = assertThrows(ExecutionException.class, () -> creation.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertInstanceOf(ContainerException.class, failure.getCause());
+            assertEquals(1, records.size());
+            assertEquals(Level.INFO, records.getFirst().getLevel(), records.getFirst()::getMessage);
+            assertTrue(records.getFirst().getMessage().contains("a container was closing or closed before publication"),
+                    records.getFirst()::getMessage);
+        } finally {
+            releaseClose.countDown();
+            logger.removeHandler(handler);
+            close.run();
+            close.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (separateContainer) {
+                container.close();
+            }
         }
     }
 

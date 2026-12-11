@@ -69,8 +69,6 @@ public class SimpleContainer implements BeanRegistry {
     private static final Logger LOGGER = Logger.getLogger(SimpleContainer.class.getName());
     private static final ThreadLocal<Set<ContainerException>> DEPENDENCY_FAILURES = new ThreadLocal<>();
     
-    // === Three-level cache for circular dependency resolution ===
-    // Level 1: Complete singleton objects (fully initialized)
     private final Map<String, Object> singletonObjects = new ConcurrentHashMap<>();
     private final ReentrantLock creationLock = new ReentrantLock();
     private final Object singletonLock = new Object();
@@ -350,8 +348,7 @@ public class SimpleContainer implements BeanRegistry {
     }
     
     /**
-     * Add a fully initialized singleton to level 1 cache.
-     * Clears from level 2 and level 3 caches.
+     * Publishes a fully initialized singleton by name.
      *
      * @param beanName bean name
      * @param singletonObject fully initialized singleton
@@ -386,6 +383,7 @@ public class SimpleContainer implements BeanRegistry {
                 && singletonObjects.values().stream().noneMatch(bean -> bean == previous)) {
             singletonCreationOrder.remove(previous);
             singletonReplacements.values().removeIf(replacement -> replacement == previous);
+            typeMappings.values().removeIf(bound -> bound == previous);
         }
     }
 
@@ -811,8 +809,10 @@ public class SimpleContainer implements BeanRegistry {
         BeanDefinition definition = beanDefinitions.get(beanName);
         if (definition != null && type.isAssignableFrom(definition.getBeanClass())
                 && (definition.getBeanClass().equals(type) || declaresOwnBeanName(type))) {
-            bean = getBean(beanName); // Use getBean(name) for thread-safe creation
-            return (T) bean;
+            T namedBean = getBean(beanName, type);
+            if (namedBean != null) {
+                return namedBean;
+            }
         }
 
         // A prior assignability adjudication for this exact type, if one has already happened
@@ -990,8 +990,8 @@ public class SimpleContainer implements BeanRegistry {
      * naming {@code type} plus a singleton of something else under the same name would otherwise
      * report a presence that is not there.
      * <p>
-     * Neither branch instantiates: {@link #getSingleton(String, boolean)} is a Level 1 cache read
-     * with no early reference, and {@link #typeMappings} holds already-constructed objects.
+     * Neither branch instantiates: {@link #getSingleton(String, boolean)} reads only published
+     * singletons here, and {@link #typeMappings} holds already-constructed objects.
      *
      * @param type the type to look for
      * @return {@code true} if a constructed instance assignable to {@code type} is already held
@@ -1480,7 +1480,7 @@ public class SimpleContainer implements BeanRegistry {
 
     /**
      * Create bean from definition.
-     * Uses three-level cache to support circular dependency resolution for setter injection.
+     * Exposes early singleton references only to the creating thread for circular dependencies.
      *
      * @param name bean name
      * @param definition bean definition
@@ -1558,8 +1558,7 @@ public class SimpleContainer implements BeanRegistry {
                 warnIfUnproxiedExtensionBean(name, original, creation.generation);
             }
 
-            // Add to level 3 cache for early reference support (before autowiring)
-            // This allows other beans being created to get a reference to this bean
+            // Record the early-reference factory on this thread's pending creation before autowiring.
             if (singleton) {
                 final Object earlyBean = bean;
                 addSingletonFactory(name, () -> earlyBean);
@@ -1587,7 +1586,6 @@ public class SimpleContainer implements BeanRegistry {
                 bean = processor.postProcessAfterInitialization(bean, name);
             }
 
-            // Store singleton in level 1 cache (final location)
             if (singleton) {
                 // Check if early reference was created and exposed
                 Object earlySingletonRef = creation.earlyReference;
@@ -1613,7 +1611,7 @@ public class SimpleContainer implements BeanRegistry {
             return bean;
         } catch (ContainerClosedDuringCreation e) {
             LOGGER.info(() -> "Abandoning creation of bean " + beanSubject(name, definition)
-                    + ": its container closed before publication.");
+                    + ": a container was closing or closed before publication.");
             throw e;
         } catch (ContainerException e) {
             // A ContainerException raised deeper in bean creation (e.g. an unresolvable
@@ -1690,7 +1688,8 @@ public class SimpleContainer implements BeanRegistry {
         }
         LOGGER.warning(() -> "Bean '" + name + "' (" + type.getName() + ", " + annotationSite
                 + "): AOP advice will not run because the instantiation extension supplied an unproxied instance. "
-                + "To let the container create the proxy, return null from existingInstance; "
+                + "If the container has a matching AOP advisor, return null from existingInstance "
+                + "to let it create the proxy; "
                 + "use constructorCandidates if constructor filtering is needed.");
     }
 
@@ -1923,6 +1922,9 @@ public class SimpleContainer implements BeanRegistry {
                     method.invoke(bean);
                     LOGGER.fine("Invoked @PostConstruct method: " + method.getName());
                 } catch (Exception e) {
+                    if (e.getCause() instanceof ContainerClosedDuringCreation refusal) {
+                        throw refusal;
+                    }
                     throw Diagnostic.forPostConstruct(name, method.getDeclaringClass(), method.getName(), e)
                             .asContainerException(e);
                 }

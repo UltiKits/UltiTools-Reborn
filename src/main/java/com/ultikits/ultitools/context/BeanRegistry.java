@@ -21,8 +21,10 @@ import com.ultikits.ultitools.exceptions.ContainerException;
  * bean does not wait for the creation lock.
  * <p>
  * Single-bean lookups fall back to the parent (the framework's shared container) if there
- * is no local match. If the container has recorded a creation failure for the selected
- * bean, lookup rethrows that failure instead of retrying or falling back to the parent.
+ * is no local match. The container remembers {@link LinkageError} and
+ * {@link TypeNotPresentException} from bean creation and rethrows them on later lookups
+ * of that bean instead of retrying or falling back to the parent. Other creation failures
+ * are not cached; lookup retries creation the next time.
  *
  * @since 7.6.0
  */
@@ -45,8 +47,9 @@ public interface BeanRegistry {
      * managed instance under another name does not initialize it again.
      * Initialization runs on the registering thread outside the container's bookkeeping lock.
      * The new binding is available only after initialization succeeds.
-     * Reusing a name for a different instance replaces its binding. The replaced instance
-     * does not receive {@code @PreDestroy} unless it remains managed under another name.
+     * Reusing a name for a different instance replaces its binding. If no other name in this
+     * container refers to the replaced instance, all local type bindings to it are removed
+     * and it does not receive {@code @PreDestroy} from this container.
      *
      * @param name the bean name
      * @param instance the existing instance
