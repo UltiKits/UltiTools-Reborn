@@ -211,6 +211,7 @@ final class ConfigEntityComments {
         OwnedPaths.Builder owned = OwnedPaths.builder();
         ownFrameworkComments(owned, loaded.document());
         var path = entity.configOwner.configFile(entity.configFilePath).toPath();
+        Exception cause;
         try {
             if (initialize) {
                 return ConfigManager.writeStartupConfig(entity.configOwner, path, owned.build(), ConfigEntityLoading.expectedBase(loaded),
@@ -218,17 +219,20 @@ final class ConfigEntityComments {
                         () -> failure -> entity.configLoading().initializationNotPublished(loaded.document(), ConfigEntityLoading.expectedBase(loaded), failure));
             }
             return OperatorFileWriter.write(path, owned.build(), ConfigEntityLoading.expectedBase(loaded), this::updateTokenComments);
-        } catch (IOException | RuntimeException failure) {
-            if (failure instanceof IOException) { entity.configWrites().noteFailedWrite((IOException) failure); }
-            AbstractConfigEntity.LOGGER.warning("Cannot rewrite comments in " + entity.configFilePath + ": "
-                    + failure.getClass().getSimpleName() + "; the file keeps its comments");
-            return null;
+        } catch (IOException failure) {
+            entity.configWrites().noteFailedWrite(failure);
+            cause = failure;
+        } catch (RuntimeException failure) {
+            cause = failure;
         }
+        AbstractConfigEntity.LOGGER.warning("Cannot rewrite comments in " + entity.configFilePath + ": "
+                + cause.getClass().getSimpleName() + "; the file keeps its comments");
+        return null;
     }
 
     @ApiStatus.Internal
     void refreshFrameworkComments() {
-        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(entity.configOwner,
+        if (!ConfigManager.permitsConfigThreadForOwner(entity.configOwner,
                 "refresh comments " + entity.configFilePath)) { return; }
         synchronized (entity) {
             if (entity.document == null || entity.configOwner == null || entity.lastLoadUnparseable || entity.pendingInitialization != null
@@ -246,20 +250,4 @@ final class ConfigEntityComments {
         }
     }
 
-    /**
-     * Splits a {@code @ConfigEntry.comment()} value into one {@link List} element per line, in
-     * declaration order, ready for {@link org.bukkit.configuration.ConfigurationSection}'s
-     * comment-writing API. No blank leading element is added (Claude's Discretion, D-07) - it
-     * would produce a diff on every regenerated file for a purely cosmetic gain, contrary to
-     * D-01's touch-as-little-as-possible posture.
-     *
-     * @param comment the raw {@code comment()} attribute value, possibly empty
-     * @return one element per line, or an empty list if {@code comment} is blank
-     */
-    private static List<String> splitComment(String comment) {
-        if (comment == null || comment.isEmpty()) {
-            return Collections.emptyList();
-        }
-        return Arrays.asList(comment.split("\n"));
-    }
 }

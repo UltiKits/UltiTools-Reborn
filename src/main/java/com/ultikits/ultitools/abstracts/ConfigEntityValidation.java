@@ -32,12 +32,6 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
 final class ConfigEntityValidation {
-    private final AbstractConfigEntity entity;
-
-    ConfigEntityValidation(AbstractConfigEntity entity) {
-        this.entity = entity;
-    }
-
     /** Representative classes of each kind a constraint checks, for "can a value of the declared type be one of them". */
     private static final List<Class<?>> NUMBER_KINDS = Arrays.asList(Integer.class, Long.class, Double.class, Float.class,
             Short.class, Byte.class, java.math.BigInteger.class, java.math.BigDecimal.class);
@@ -46,6 +40,12 @@ final class ConfigEntityValidation {
 
     private static final List<Class<?>> CONTAINER_KINDS = Arrays.asList(ArrayList.class, LinkedHashSet.class,
             LinkedHashMap.class, Object[].class);
+
+    private final AbstractConfigEntity entity;
+
+    ConfigEntityValidation(AbstractConfigEntity entity) {
+        this.entity = entity;
+    }
 
     /** The key a warning names for a change: the setting's path, then the map keys, any key below a secret-shaped one redacted. */
     String describeKey(Field field, List<String> leaf) {

@@ -36,6 +36,11 @@ import com.ultikits.ultitools.manager.ConfigManager;
 
 
 final class ConfigEntityWrites {
+    /** The refusal reason while {@link AbstractConfigEntity#fileNotRestored} holds (#622): a phrase without any value. */
+    private static final String NOT_RESTORED = "the file changed since it was read: a write to it failed part-way and"
+            + " could not be undone, so it may hold part of that write; compare it with the backup the server log names,"
+            + " then reload";
+
     private final AbstractConfigEntity entity;
 
     ConfigEntityWrites(AbstractConfigEntity entity) {
@@ -508,7 +513,7 @@ final class ConfigEntityWrites {
 
     private void requireOperatorWriteThread(String operation) {
         if (entity.configOwner == null) { throw entity.configValidation().uninitialized(operation); }
-        if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(entity.configOwner, operation + " " + entity.configFilePath)) {
+        if (!ConfigManager.permitsConfigThreadForOwner(entity.configOwner, operation + " " + entity.configFilePath)) {
             throw new IllegalStateException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
                     "Configuration " + operation + " of file '" + entity.configFilePath + "' requires the server thread"));
         }
@@ -659,11 +664,6 @@ final class ConfigEntityWrites {
                                 + " unusable since it was read)" : reason)
                         + ". The file keeps its text; the " + entity.configOwner.kindLabel() + "'s values stay in memory."));
     }
-
-    /** The refusal reason while {@link AbstractConfigEntity#fileNotRestored} holds (#622): a phrase without any value. */
-    private static final String NOT_RESTORED = "the file changed since it was read: a write to it failed part-way and"
-            + " could not be undone, so it may hold part of that write; compare it with the backup the server log names,"
-            + " then reload";
 
     /**
      * Records that a write to this file could not be put back after it failed part-way (#622), so the file is treated as

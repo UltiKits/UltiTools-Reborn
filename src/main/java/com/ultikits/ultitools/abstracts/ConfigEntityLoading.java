@@ -34,13 +34,16 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
 final class ConfigEntityLoading {
+    private static final Object ABSENT_RELOAD_VALUE = new Object();
+
+    /** Undeclared keys named one per line in a file's start-up diagnostic before the rest are counted (#829). */
+    private static final int UNDECLARED_KEYS_LISTED = 10;
+
     private final AbstractConfigEntity entity;
 
     ConfigEntityLoading(AbstractConfigEntity entity) {
         this.entity = entity;
     }
-
-    private static final Object ABSENT_RELOAD_VALUE = new Object();
 
     /**
      * The safe cause of a load that could not read or parse the file, or {@code null} when it did.
@@ -206,9 +209,6 @@ final class ConfigEntityLoading {
         }
     }
 
-    /** Undeclared keys named one per line in a file's start-up diagnostic before the rest are counted (#829). */
-    private static final int UNDECLARED_KEYS_LISTED = 10;
-
     /**
      * Reports annotation ownership against the original read, before any default/comment write (#499).
      * A complete declared value owns its subtree, including converter-defined and dynamic container keys.
@@ -336,13 +336,7 @@ final class ConfigEntityLoading {
             if (!unplaced.containsKey(reason)) { unplaced.put(reason, new ArrayList<String>()); }
             unplaced.get(reason).add("'" + entity.configSettings().fieldPath(field) + "'");
         }
-        for (Map.Entry<String, List<String>> entry : unplaced.entrySet()) {
-            // Names and the reason only, never a value; the declared defaults run in memory (#614).
-            AbstractConfigEntity.LOGGER.warning("Configuration file " + entity.configOwner.configFile(entity.configFilePath).getAbsolutePath() + ": "
-                    + (entry.getValue().size() == 1 ? "setting " : "settings ") + String.join(", ", entry.getValue())
-                    + (entry.getValue().size() == 1 ? " was" : " were") + " not inserted: " + entry.getKey()
-                    + ". The declared defaults are used in memory; delete one of the forms, or add the settings by hand.");
-        }
+        warnUnplacedDefaults(unplaced);
         OwnedPaths owned = OwnedPaths.wholeFile();
         if (!absent) {
             OwnedPaths.Builder builder = OwnedPaths.builder();
@@ -358,6 +352,16 @@ final class ConfigEntityLoading {
                     }
                     entity.configComments().updateTokenComments(candidate);
                 }, () -> failure -> initializationNotPublished(read, expected, failure));
+    }
+
+    private void warnUnplacedDefaults(Map<String, List<String>> unplaced) {
+        for (Map.Entry<String, List<String>> entry : unplaced.entrySet()) {
+            // Names and the reason only, never a value; the declared defaults run in memory (#614).
+            AbstractConfigEntity.LOGGER.warning("Configuration file " + entity.configOwner.configFile(entity.configFilePath).getAbsolutePath() + ": "
+                    + (entry.getValue().size() == 1 ? "setting " : "settings ") + String.join(", ", entry.getValue())
+                    + (entry.getValue().size() == 1 ? " was" : " were") + " not inserted: " + entry.getKey()
+                    + ". The declared defaults are used in memory; delete one of the forms, or add the settings by hand.");
+        }
     }
 
     void initializationNotPublished(ConfigDocument read, String expected, IOException failure) {

@@ -56,13 +56,6 @@ public abstract class AbstractConfigEntity {
 
     static final Logger LOGGER = Logger.getLogger(AbstractConfigEntity.class.getName());
 
-    final ConfigEntityWrites configWrites() { return new ConfigEntityWrites(this); }
-    final ConfigEntitySettings configSettings() { return new ConfigEntitySettings(this); }
-    final ConfigEntityLoading configLoading() { return new ConfigEntityLoading(this); }
-    final ConfigEntityComments configComments() { return new ConfigEntityComments(this); }
-    final ConfigEntityPanel configPanel() { return new ConfigEntityPanel(this); }
-    final ConfigEntityValidation configValidation() { return new ConfigEntityValidation(this); }
-
     final String configFilePath;
     private final List<ConfigChangeListener> changeListeners = new CopyOnWriteArrayList<>();
     @Getter(AccessLevel.NONE)
@@ -143,6 +136,13 @@ public abstract class AbstractConfigEntity {
      */
     @Getter(AccessLevel.NONE)
     final Map<String, Map<String, Predicate<Long>>> bindingRanges = new ConcurrentHashMap<>();
+
+    final ConfigEntityWrites configWrites() { return new ConfigEntityWrites(this); }
+    final ConfigEntitySettings configSettings() { return new ConfigEntitySettings(this); }
+    final ConfigEntityLoading configLoading() { return new ConfigEntityLoading(this); }
+    final ConfigEntityComments configComments() { return new ConfigEntityComments(this); }
+    final ConfigEntityPanel configPanel() { return new ConfigEntityPanel(this); }
+    final ConfigEntityValidation configValidation() { return new ConfigEntityValidation(this); }
 
     /** A detached raw entry acknowledgment; absent and explicit null are different states. */
     static final class RawEntry {
@@ -568,8 +568,8 @@ public abstract class AbstractConfigEntity {
      * <p>
      * <b>Why it cannot overwrite operator content.</b> It reads the file afresh and hands the config write gate
      * ({@link OperatorFileWriter}) a comment-only write that owns just the comment lines the framework identifies
-     * as its own above token-commented keys ({@link ConfigEntityComments#frameworkCommentRanges}, #604), checked against the bytes of that
-     * fresh read: no value, no key and no other comment line can change, so an operator's invalid value, a key
+     * as its own above token-commented keys (#604), checked against the bytes of that fresh read: no value, no key
+     * and no other comment line can change, so an operator's invalid value, a key
      * deleted to reset it, a hand-written note and an edit saved after the reload read the file all stay as typed,
      * and a file that changed again before publishing, uses anchors or has a layout the renderer would normalize is
      * refused with the gate's one warning. Nothing is attempted when the last load refused the file as unreadable
@@ -592,7 +592,7 @@ public abstract class AbstractConfigEntity {
     }
 
     /** Flushes only a validated manager batch's initialization write, through the config write gate and only
-     * while the file still holds the bytes {@code initForBatch} read (#602); see {@link ConfigEntityLoading#writeInitialization}.
+     * while the file still holds the bytes {@code initForBatch} read (#602).
      * @throws IOException when replacement fails; the entity is then protected until reload
      */
     @ApiStatus.Internal

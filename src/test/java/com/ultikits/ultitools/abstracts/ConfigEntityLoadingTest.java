@@ -55,12 +55,17 @@ class ConfigEntityLoadingTest {
     @DisplayName("reload() 不应该再直接调用裸的 YamlConfiguration.loadConfiguration(File) 静态工厂 (#357)")
     void reloadNoLongerUsesTheBareStaticFactory() throws IOException {
         Path sources = Path.of("src", "main", "java", "com", "ultikits", "ultitools", "abstracts");
-        for (String sourceName : List.of("AbstractConfigEntity.java", "ConfigEntityLoading.java")) {
-            assertThat(Files.readString(sources.resolve(sourceName)))
+        List<Path> configSources = new ArrayList<>();
+        configSources.add(sources.resolve("AbstractConfigEntity.java"));
+        try (var helpers = Files.newDirectoryStream(sources, "ConfigEntity*.java")) {
+            helpers.forEach(configSources::add);
+        }
+        for (Path source : configSources) {
+            assertThat(Files.readString(source))
                     .as("%s: reload() must build its own parser and enable comment parsing before "
                             + "load() runs, the same way init() does - the bare static factory "
                             + "parses the file inside itself before returning, so parseComments"
-                            + "(true) could never reach that read (#357)", sourceName)
+                            + "(true) could never reach that read (#357)", source.getFileName())
                     .doesNotContain("YamlConfiguration.loadConfiguration(");
         }
     }
