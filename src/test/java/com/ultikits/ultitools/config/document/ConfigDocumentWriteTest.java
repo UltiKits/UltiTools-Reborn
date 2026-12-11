@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Plan 17-56 Task 2: a write preserves unaddressed content and comments while the emitter normalizes layout, map keys stay whole and keep their original text
@@ -25,6 +27,27 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @DisplayName("ConfigDocument - diff-aware writes")
 class ConfigDocumentWriteTest {
+
+    @ParameterizedTest(name = "section is last: {0}")
+    @ValueSource(booleans = {false, true})
+    void expandedSectionCommentsStayWithTheirDocumentAcrossRenders(boolean sectionIsLast) throws Exception {
+        String firstFollowingKey = sectionIsLast ? "" : "next: 1\n";
+        String secondFollowingKey = sectionIsLast ? "" : "next: 2\n";
+        ConfigDocument first = ConfigDocument.parse("section:\n  # first note\n" + firstFollowingKey);
+        ConfigDocument second = ConfigDocument.parse("section:\n  # second note\n" + secondFollowingKey);
+        first.set(List.of("section", "first"), true);
+        second.set(List.of("section", "second"), false);
+
+        String firstRendering = "section:\n  first: true\n  # first note\n" + firstFollowingKey;
+        String secondRendering = "section:\n  second: false\n  # second note\n" + secondFollowingKey;
+        assertThat(first.render()).isEqualTo(firstRendering);
+        assertThat(second.render()).isEqualTo(secondRendering);
+        assertThat(first.render()).isEqualTo(firstRendering);
+        assertThat(second.render()).isEqualTo(secondRendering);
+
+        int expansionRecordModifiers = ConfigDocument.class.getDeclaredField("expansions").getModifiers();
+        assertThat(Modifier.isStatic(expansionRecordModifiers)).as("expansion records are shared").isFalse();
+    }
 
     @ParameterizedTest(name = "section ends: {0}")
     @org.junit.jupiter.params.provider.ValueSource(strings = {"remove-section", "remove-last", "smaller-map",
