@@ -36,7 +36,7 @@ class ServerArtifactsTest {
         try (var loader = classpath(framework, module)) {
             var failure = assertThrows(ServerDiagnostic.Failure.class,
                     () -> ServerArtifacts.resolve(loader, project, null, ProjectKind.MODULE));
-            assertThat(failure).hasMessageContainingAll("ULTI-TEST-SERVER-", "UltiTools-API " + version,
+            assertThat(failure).hasMessageContainingAll("[ULTI-TEST-SERVER-003]", "UltiTools-API " + version,
                     "ultitools-testkit " + ServerFixtures.kitVersion(), "9999.0.x");
         }
     }
