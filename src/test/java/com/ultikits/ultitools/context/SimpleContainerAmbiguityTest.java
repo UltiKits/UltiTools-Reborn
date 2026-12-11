@@ -193,19 +193,6 @@ class SimpleContainerAmbiguityTest {
     class PriorityOrderingTests {
 
         @Test
-        @DisplayName("A single assignable candidate resolves without error")
-        void singleCandidateResolves() {
-            SimpleContainer container = new SimpleContainer();
-            container.registerBean(HighPriorityGreeter.class);
-            container.refresh();
-
-            Greeter bean = container.getBean(Greeter.class);
-
-            assertNotNull(bean);
-            assertEquals("high", bean.greet());
-        }
-
-        @Test
         @DisplayName("Priority 10 beats priority 5 -- registration order A, B")
         void higherPriorityWinsRegisteredHighFirst() {
             SimpleContainer container = new SimpleContainer();

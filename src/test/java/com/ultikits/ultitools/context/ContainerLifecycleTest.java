@@ -25,7 +25,7 @@ import org.mockito.ArgumentCaptor;
 
 import com.ultikits.ultitools.annotations.PreDestroy;
 
-class SimpleContainerShutdownHookTest {
+class ContainerLifecycleTest {
     private static final Runtime JVM = Runtime.getRuntime();
     private static final Duration DEADLINE = Duration.ofSeconds(5);
 
@@ -56,14 +56,15 @@ class SimpleContainerShutdownHookTest {
     @Test
     void duplicateRegistrationKeepsOneHookAndCloseRejectsLateRegistration() {
         var container = new SimpleContainer();
+        var lifecycle = new ContainerLifecycle(container);
         Thread original = null;
         try {
-            container.registerShutdownHook();
+            lifecycle.registerShutdownHook();
             original = RegisteredContainerHook.capture(container);
-            container.registerShutdownHook();
+            lifecycle.registerShutdownHook();
             assertThat(RegisteredContainerHook.capture(container)).isSameAs(original);
-            container.close();
-            container.registerShutdownHook();
+            lifecycle.close();
+            lifecycle.registerShutdownHook();
             assertThat(RegisteredContainerHook.candidate(container)).isNull();
             assertThat(JVM.removeShutdownHook(original)).isFalse();
         } finally {
