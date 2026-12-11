@@ -939,7 +939,8 @@ publish a catalogue cannot replace an external catalogue either.
   do not change how module authors or external plugin developers call the framework API.
 - As of 7.7.1, the record also stores the plain-English reason with file names only so
   7.6 can display it after a downgrade. The live pending list skips a hand-edited
-  record with an invalid message key without hiding other readable records.
+  record with an invalid message key without hiding other readable records. Do not
+  edit the transaction journal by hand; at startup a warning identifies the unreadable record.
 
 ### Selection and UI lifecycle
 
