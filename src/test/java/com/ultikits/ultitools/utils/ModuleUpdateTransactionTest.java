@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +25,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 
@@ -64,6 +67,27 @@ class ModuleUpdateTransactionTest {
         return new ModuleFileTransactions(dataFolder).stageUpdate("demo",
                 Collections.singletonList(loadedOld), sources, catalogue("demo", "1.1"),
                 downloading("Demo", "1.1", "demo"));
+    }
+
+    enum StageEntryPoint { LIST, LIST_WITH_MAIN_CLASS, SUPPLIER }
+
+    @ParameterizedTest
+    @EnumSource(StageEntryPoint.class)
+    void stageUpdateOverloadUsesCallerCodeSource(StageEntryPoint entryPoint) {
+        ModuleFileTransactions changes = new ModuleFileTransactions(dataFolder);
+        var loaded = List.of(loadedOld);
+        Function<UltiToolsPlugin, String> mainClass = module -> "com.example.demo.DemoModule";
+        var versions = catalogue("demo", "1.1");
+        var downloader = downloading("Demo", "1.1", "demo");
+        var result = switch (entryPoint) {
+            case LIST -> changes.stageUpdate("demo", loaded, sources, versions, downloader);
+            case LIST_WITH_MAIN_CLASS -> changes.stageUpdate("demo", loaded, sources, versions, downloader, mainClass);
+            case SUPPLIER -> changes.stageUpdate("demo", () -> loaded, sources, versions, downloader, mainClass);
+        };
+
+        assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
+        assertThat(changes.pendingIdentifyString("Demo")).isEqualTo("demo");
+        assertThat(oldJar).isFile();
     }
 
     @Test
