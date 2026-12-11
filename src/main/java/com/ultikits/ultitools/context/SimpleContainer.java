@@ -4,7 +4,6 @@ import com.ultikits.ultitools.config.ConfigOwner;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1921,8 +1920,7 @@ public class SimpleContainer implements BeanRegistry {
                     method.invoke(bean);
                     LOGGER.fine("Invoked @PostConstruct method: " + method.getName());
                 } catch (Exception e) {
-                    if (e instanceof InvocationTargetException invocation
-                            && invocation.getCause() instanceof ContainerClosedDuringCreation refusal) {
+                    if (e.getCause() instanceof ContainerClosedDuringCreation refusal) {
                         throw refusal;
                     }
                     throw Diagnostic.forPostConstruct(name, method.getDeclaringClass(), method.getName(), e)
