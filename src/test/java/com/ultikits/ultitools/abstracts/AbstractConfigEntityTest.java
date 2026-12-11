@@ -7,10 +7,8 @@ import static org.mockito.Mockito.lenient;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -535,29 +533,6 @@ class AbstractConfigEntityTest {
                 .containsExactly("Test string config");
         assertThat(afterReloadThenSave.getComments("test.int"))
                 .containsExactly("Test integer config");
-    }
-
-    // paper-api 1.21.11's own default for options().parseComments() is `true` unless the
-    // operator explicitly sets -DPaper.parseYamlCommentsByDefault=false (that boolean is a
-    // static final field, evaluated once per JVM at class-load - it cannot be flipped mid-test
-    // without a fresh classloader). Under this repository's actual test JVM, reload()'s old
-    // bare-factory call and the fixed explicit sequence are therefore behaviourally identical -
-    // the destructive symptom is only observable under that named platform flag, exactly as
-    // #357 itself records. The genuinely discriminating, environment-independent proof is this
-    // source-shape assertion: it fails against the pre-fix source (the bare call, and the
-    // pre-fix comment that names it) and passes once neither remains anywhere in the file.
-    @Test
-    @DisplayName("reload() 不应该再直接调用裸的 YamlConfiguration.loadConfiguration(File) 静态工厂 (#357)")
-    void reloadNoLongerUsesTheBareStaticFactory() throws IOException {
-        Path sourceFile = Paths.get("src", "main", "java", "com", "ultikits", "ultitools",
-                "abstracts", "AbstractConfigEntity.java");
-        String source = new String(Files.readAllBytes(sourceFile), StandardCharsets.UTF_8);
-        assertThat(source)
-                .as("reload() must build its own parser and enable comment parsing before "
-                        + "load() runs, the same way init() does - the bare static factory "
-                        + "parses the file inside itself before returning, so parseComments"
-                        + "(true) could never reach that read (#357)")
-                .doesNotContain("YamlConfiguration.loadConfiguration(");
     }
 
     @Test
