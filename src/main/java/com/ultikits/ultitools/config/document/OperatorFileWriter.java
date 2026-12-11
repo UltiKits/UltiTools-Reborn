@@ -54,7 +54,8 @@ import org.yaml.snakeyaml.representer.Representer;
  *       edited values equal the file's;</li>
  *   <li>owned spans are computed on both sides from SnakeYAML node marks: a value path's span runs from its
  *       key's line to the last line of its value, plus the comment lines directly above the key when the key
- *       is inserted or removed or its comment is owned; an owned comment's span is those comment lines - or,
+ *       is inserted or removed or its comment is owned. A block comment before a list item is not value-owned
+ *       while that list keeps its length. An owned comment's span is those comment lines - or,
  *       for a framework comment run ({@link OwnedPaths.Builder#frameworkComment(List, int)}), only the run's last
  *       lines, so the comment lines above the run are unowned and must come out unchanged (#604); an inserted key
  *       whose nearest key in the file is a section the operator left with no value ({@code messages:}, nothing after
@@ -1086,6 +1087,11 @@ public final class OperatorFileWriter {
         for (List<String> path : changes.values) {
             boolean present = left.document.contains(path);
             boolean stays = right.document.contains(path);
+            int itemComment = present && stays
+                    ? left.document.retainedListItemCommentLine(path, right.document.get(path), left.lines) : -1;
+            if (itemComment >= 0) {
+                return layoutChanged(itemComment);
+            }
             int[] comment = present && stays && changes.comments.contains(path) && owned.commentRanges(path) == null
                     ? ownedCommentLines(owned, left, right, path) : new int[] {0, 0};
             if (comment == null) {
@@ -1151,10 +1157,14 @@ public final class OperatorFileWriter {
             if (i >= beforeKept.size() || i >= afterKept.size()
                     || !sameLine(left.lines, beforeKept.get(i), left.owned, right.lines, afterKept.get(i), right.owned)) {
                 int line = i < beforeKept.size() ? beforeKept.get(i) : left.lines.size() - 1;
-                return "the file's layout outside the keys this write owns would change (line " + (line + 1) + ")";
+                return layoutChanged(line);
             }
         }
         return null;
+    }
+
+    private static String layoutChanged(int line) {
+        return "the file's layout outside the keys this write owns would change (line " + (line + 1) + ")";
     }
 
     /** One side of the comparison: its document, node tree, lines, nodes by line and owned-line marks. */
