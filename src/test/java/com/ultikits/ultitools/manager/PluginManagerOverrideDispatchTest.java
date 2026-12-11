@@ -28,6 +28,7 @@ class PluginManagerOverrideDispatchTest {
             case CONFIG_BINDINGS -> manager.applyReloadedConfigBindings(mock(UltiToolsPlugin.class));
             case ENTITY_SCAN -> manager.scanPluginEntities("Probe", UltiToolsPlugin.class);
             case ERROR_ATTRIBUTION -> manager.errorReportOrigin(Assertions.class);
+            default -> throw new AssertionError("Unhandled entry point: " + entryPoint);
         }
         assertThat(manager.calls).containsExactly(entryPoint);
     }

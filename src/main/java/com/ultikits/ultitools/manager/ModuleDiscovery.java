@@ -50,7 +50,7 @@ final class ModuleDiscovery {
     /**
      * The part of {@link PluginManager#init(ClassLoader)} after discovery: orders the discovered module classes
      * by their dependencies, registers each, and logs the load summary. Package-private so a test
-     * can drive it after {@link #discoverModuleClasses(File)} over a folder of its own.
+     * can drive it after {@link #discoverModuleClasses(PluginManager, File)} over a folder of its own.
      *
      * <p>The summary's {@code Failed} is every module JAR of this start that did not end up loaded
      * (18-41): the JARs discovery refused, the module classes dependency resolution excluded (a

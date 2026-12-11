@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.manager;
 
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
+import static com.ultikits.ultitools.manager.ModuleRegistration.moduleAssemblyFailure;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
@@ -349,8 +350,8 @@ public class PluginManager {
             if (assembly.isAssembled()) {
                 ModuleRegistration.logModuleRegistrationFailure(plugin, failure);
             } else if (constructedHere) {
-                ModuleRegistration.logPluginInitializationFailure(type, type.getName(),
-                        failure instanceof Error ? failure : ModuleRegistration.moduleAssemblyFailure(type, failure));
+                logPluginInitializationFailure(type, type.getName(),
+                        failure instanceof Error ? failure : moduleAssemblyFailure(type, failure));
             } else {
                 ModuleRegistration.logPluginInitializationFailure(type, plugin.getPluginName(), failure);
             }

@@ -254,7 +254,7 @@ final class ModuleRegistration {
      * <p>
      * Registrations (#562): every registration recorded against an old copy -- panel responders,
      * EventBus handlers, tab completers -- was already released before the new copy's container
-     * refresh, by {@link #releaseSupersededRegistrations(UltiToolsPlugin)}, so the new copy could
+     * refresh, by {@link #releaseSupersededRegistrations(PluginManager, UltiToolsPlugin)}, so the new copy could
      * claim the types and keys the old copy held; had the new copy failed, they would have been
      * given back to the old copy, which keeps running. The order is therefore: release the old
      * copies' registrations, refresh the new copy's container and run its {@code registerSelf()},
@@ -308,7 +308,7 @@ final class ModuleRegistration {
 
     /**
      * The loaded copies {@code plugin} supersedes: same main class, older version. The same
-     * determination {@link #unregisterSupersededVersions(UltiToolsPlugin)} unloads by.
+     * determination {@link #unregisterSupersededVersions(PluginManager, UltiToolsPlugin)} unloads by.
      */
     private static List<UltiToolsPlugin> copiesSupersededBy(PluginManager manager, UltiToolsPlugin plugin) {
         List<UltiToolsPlugin> superseded = new ArrayList<>();
@@ -328,8 +328,8 @@ final class ModuleRegistration {
      * registration, so {@code incoming} can claim the panel message types and completer keys they
      * held, and nothing it publishes while it loads reaches their code. Each registry hands back the
      * action that restores what it released; they are kept until {@link
-     * #discardSupersededRegistrations(UltiToolsPlugin)} or {@link
-     * #restoreSupersededRegistrations(UltiToolsPlugin)}. Registrations filed under a module name only
+     * #discardSupersededRegistrations(PluginManager, UltiToolsPlugin)} or {@link
+     * #restoreSupersededRegistrations(PluginManager, UltiToolsPlugin)}. Registrations filed under a module name only
      * are not touched: they belong to whichever copy is listed under that name.
      */
     static void releaseSupersededRegistrations(PluginManager manager, UltiToolsPlugin incoming) {
