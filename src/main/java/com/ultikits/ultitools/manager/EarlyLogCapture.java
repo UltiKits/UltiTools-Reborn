@@ -68,7 +68,7 @@ public final class EarlyLogCapture extends Handler {
     private static EarlyLogCapture active;
 
     private final Deque<LogRecord> records = new ArrayDeque<>();
-    private final List<String> excludedLoggers;
+    private List<String> excludedLoggers;
     private final int maxRecords;
     private final long maxBytes;
     private final long deadline;
@@ -177,6 +177,14 @@ public final class EarlyLogCapture extends Handler {
         }
     }
 
+    static void reloadExclusions(List<String> excludedLoggers) {
+        synchronized (LOCK) {
+            if (active != null) {
+                active.excludedLoggers = List.copyOf(excludedLoggers);
+            }
+        }
+    }
+
     /**
      * Releases the capture if the stream did not start within {@link #RELEASE_AFTER_MS}. Scheduled
      * once from {@code UltiTools#onEnable()} so a quiet server does not wait for its next log line.
@@ -201,12 +209,11 @@ public final class EarlyLogCapture extends Handler {
     @Override
     public void publish(LogRecord record) {
         // A panel-connection line is never sent to the panel, so it is not kept for it either.
-        if (record == null || !isLoggable(record) || isExcluded(record.getLoggerName())
-                || PanelConnectionLog.isPanelConnectionRecord(record)) {
+        if (record == null || !isLoggable(record) || PanelConnectionLog.isPanelConnectionRecord(record)) {
             return;
         }
         synchronized (LOCK) {
-            if (active != this) {
+            if (active != this || isExcluded(record.getLoggerName())) {
                 return;
             }
             if (!draining && expired()) {

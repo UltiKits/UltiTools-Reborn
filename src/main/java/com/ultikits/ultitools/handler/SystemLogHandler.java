@@ -13,8 +13,9 @@ import org.jetbrains.annotations.ApiStatus;
 
 import java.io.Serial;
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -63,7 +64,7 @@ public class SystemLogHandler extends Handler {
 
     // Excluded-logger configuration
     @Getter @Setter
-    private Set<String> excludedLoggers;
+    private volatile Set<String> excludedLoggers;
 
     // Minimum log level
     @Getter @Setter
@@ -86,10 +87,7 @@ public class SystemLogHandler extends Handler {
      */
     private void initializeDefaultConfiguration() {
         // Log levels enabled by default
-        enabledLevels = new HashSet<>();
-        enabledLevels.add("info");
-        enabledLevels.add("warning");
-        enabledLevels.add("error");
+        enabledLevels = defaultLevels();
         // enabledLevels.add("debug"); // debug logging is disabled by default
 
         // No logger is excluded by default (#485). An entry matches a record whose logger name
@@ -104,10 +102,14 @@ public class SystemLogHandler extends Handler {
         // console; the default stays empty so nothing the console shows is hidden. Loop prevention
         // does not depend on this list: the PUBLISHING guard above drops any record produced while
         // one is being delivered.
-        excludedLoggers = new HashSet<>();
+        excludedLoggers = new CopyOnWriteArraySet<>();
 
         // Apply the minimum level
         setLevel(minimumLevel);
+    }
+
+    private static Set<String> defaultLevels() {
+        return new CopyOnWriteArraySet<>(Set.of("info", "warning", "error"));
     }
 
     /**
@@ -152,19 +154,18 @@ public class SystemLogHandler extends Handler {
         }
         try {
             // Load the log-level configuration
-            if (instance.getConfig().contains("ultipanel.logging.levels")) {
-                enabledLevels.clear();
-                for (String level : instance.getConfig().getStringList("ultipanel.logging.levels")) {
-                    enabledLevels.add(level.toLowerCase());
+            var config = instance.getConfig();
+            Set<String> levels = defaultLevels();
+            if (config.contains("ultipanel.logging.levels")) {
+                levels = new CopyOnWriteArraySet<>();
+                for (String level : config.getStringList("ultipanel.logging.levels")) {
+                    levels.add(level.toLowerCase(Locale.ROOT));
                 }
-                syncHandlerLevelWithEnabledLevels();
             }
+            setEnabledLevels(levels);
 
             // Load the excluded-logger configuration
-            if (instance.getConfig().contains("ultipanel.logging.excluded-loggers")) {
-                excludedLoggers.clear();
-                excludedLoggers.addAll(instance.getConfig().getStringList("ultipanel.logging.excluded-loggers"));
-            }
+            excludedLoggers = new CopyOnWriteArraySet<>(config.getStringList("ultipanel.logging.excluded-loggers"));
             
             instance.getLogger().info(FrameworkMessages.plain(HandlerKeys.PANEL_SYSLOG_CONFIG_LOADED));
             
@@ -214,9 +215,16 @@ public class SystemLogHandler extends Handler {
         return new ErrorReportHandler(collector, excludedLoggers);
     }
 
+    @ApiStatus.Internal
+    public static void reloadErrorReportExclusions(Handler handler, Collection<String> excludedLoggers) {
+        if (handler instanceof ErrorReportHandler capture) {
+            capture.excludedLoggers = Set.copyOf(excludedLoggers);
+        }
+    }
+
     static final class ErrorReportHandler extends Handler {
         private final Supplier<ErrorReportCollector> collector;
-        private final Set<String> excludedLoggers;
+        private volatile Set<String> excludedLoggers;
         private final ThreadLocal<Boolean> publishing = ThreadLocal.withInitial(() -> false);
 
         private ErrorReportHandler(Supplier<ErrorReportCollector> collector, Collection<String> excludedLoggers) {

@@ -194,12 +194,16 @@ class ConsoleMirrorTest {
     @ValueSource(booleans = {false, true})
     void capturesLog4jAndJulWithoutStreaming(boolean logsEnabled) {
         Logger.getLogger("").removeHandler(handler);
+        ConsoleMirror.uninstall();
+        var config = new YamlConfiguration();
+        config.set("ultipanel.capabilities.logs", logsEnabled);
         ErrorReportCollector collector = new ErrorReportCollector();
         var plugin = TestHelper.mockUltiToolsInstance(framework -> {
-            lenient().when(framework.getConfig()).thenReturn(new YamlConfiguration());
+            lenient().when(framework.getConfig()).thenReturn(config);
             lenient().when(framework.getErrorReportCollector()).thenReturn(collector);
         });
         LogStreamManager.startErrorCapture(plugin);
+        assertThat(ConsoleMirror.isInstalled()).isTrue();
         CloudChannel channel = mock(CloudChannel.class);
         lenient().when(channel.isOpen()).thenReturn(true);
         AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> logsEnabled, () -> true,
@@ -237,18 +241,36 @@ class ConsoleMirrorTest {
     }
 
     @Test
-    void log4jErrorCaptureOutlivesCloudLogoutButNotReset() {
+    void aLateWelcomeAfterResetDoesNotReinstallTheMirror() {
+        ConsoleMirror.uninstall();
+        var plugin = TestHelper.mockUltiToolsInstance();
+        LogStreamManager.startErrorCapture(plugin);
+        assertThat(ConsoleMirror.isInstalled()).isTrue();
+        LogStreamManager.reset();
+        assertThat(ConsoleMirror.isInstalled()).isFalse();
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> false, () -> true,
+                () -> null, System::currentTimeMillis, null, targets -> { });
+        try {
+            feeds.established(mock(CloudChannel.class), Runnable::run, false);
+            assertThat(ConsoleMirror.isInstalled()).isFalse();
+        } finally {
+            feeds.shutdown();
+        }
+    }
+
+    @Test
+    void log4jErrorCaptureOutlivesLogStreamShutdownButNotReset() {
         ErrorReportCollector collector = new ErrorReportCollector();
         TestHelper.mockUltiToolsInstance(framework ->
                 lenient().when(framework.getErrorReportCollector()).thenReturn(collector));
         var manager = LogStreamManager.getInstance();
         try {
             manager.shutdown();
-            LogManager.getRootLogger().error("after logout", new IllegalStateException("logout probe"));
+            LogManager.getRootLogger().error("after log stream stop", new IllegalStateException("stream probe"));
 
             var reports = collector.drainErrors(10);
             assertThat(reports).hasSize(1);
-            assertThat(reports.get(0).getAsJsonObject().get("stackTrace").getAsString()).contains("logout probe");
+            assertThat(reports.get(0).getAsJsonObject().get("stackTrace").getAsString()).contains("stream probe");
 
             LogStreamManager.reset();
             assertThat(ConsoleMirror.isInstalled()).isFalse();

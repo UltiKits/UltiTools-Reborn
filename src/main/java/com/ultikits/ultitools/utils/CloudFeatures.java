@@ -38,6 +38,7 @@ import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.AgentOutboundFeeds;
+import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.entities.Capability;
 import com.ultikits.ultitools.manager.CommandExecutionManager;
 import com.ultikits.ultitools.manager.ConfigManager;
@@ -191,6 +192,12 @@ public final class CloudFeatures {
         return installed;
     }
 
+    /** Creates the startup collector, preserving early reports only for an existing cloud link. */
+    public static ErrorReportCollector newErrorReportCollector() {
+        CloudSession.current().primeErrorReportScope();
+        return new ErrorReportCollector(() -> CloudSession.current().errorReportScope());
+    }
+
     /** @return the player-link API; the same object for the whole enabled lifetime, never {@code null} */
     public CloudPlayerLinks playerLinks() {
         return playerLinks;
@@ -235,7 +242,8 @@ public final class CloudFeatures {
      * @param agent    the connection's agent scheduler: sends outbound feeds and observes capability changes
      */
     void register(AgentMessageRouter router, CloudChannel channel, final AgentProtocol protocol,
-                  CredentialRotationHandler.CredentialPersister rotation, final ScheduledExecutorService agent) {
+                  CredentialRotationHandler.CredentialPersister rotation, final ScheduledExecutorService agent,
+                  Object errorReportScope) {
         Objects.requireNonNull(router, "router");
         Objects.requireNonNull(channel, "channel");
         Objects.requireNonNull(protocol, "protocol");
@@ -288,8 +296,8 @@ public final class CloudFeatures {
                 reportSettingsIfChanged(live);
                 startMainTimer();
                 try {
-                    sending = agent.scheduleAtFixedRate(outbound::agentSecond, SEND_PERIOD_MS, SEND_PERIOD_MS,
-                            TimeUnit.MILLISECONDS);
+                    sending = agent.scheduleAtFixedRate(() -> outbound.agentSecond(live, errorReportScope),
+                            SEND_PERIOD_MS, SEND_PERIOD_MS, TimeUnit.MILLISECONDS);
                     observing = agent.scheduleWithFixedDelay(this::observeCapabilities,
                             bindings.capabilityCheckMillis, bindings.capabilityCheckMillis, TimeUnit.MILLISECONDS);
                 } catch (RejectedExecutionException stopping) {
@@ -430,6 +438,7 @@ public final class CloudFeatures {
      * welcome arrives. Reads the configuration only; never writes an operator file (D-31).
      */
     public void onReload() {
+        outbound.reloadLogCapture();
         AgentProtocol current = protocol;
         if (current != null && current.isEstablished() && current.capabilitiesChangedSinceHello()) {
             reconnectForNewCapabilities(current);

@@ -247,13 +247,16 @@ public final class AgentOutboundFeeds {
 
     /** The once-a-second agent-thread run: sends the buffered log lines and the pending error reports. Never throws. */
     public void agentSecond() {
-        CloudChannel channel = live;
-        if (channel == null) {
+        agentSecond(live, null);
+    }
+
+    public void agentSecond(CloudChannel channel, Object errorReportScope) {
+        if (channel == null || channel != live) {
             return;
         }
         try {
             logs.flush(channel);
-            sendErrorReports(channel);
+            sendErrorReports(channel, errorReportScope);
         } catch (RuntimeException failure) {
             PanelConnectionLog.log(Level.WARNING, "UltiCloud: the once-a-second send failed ("
                     + failure.getClass().getSimpleName() + ").");
@@ -281,12 +284,12 @@ public final class AgentOutboundFeeds {
      * Sends what the collector grouped since the last second, while the {@code errors} switch is on. While it is off
      * or no connection is established the reports stay in the collector's bounded queue.
      */
-    private void sendErrorReports(CloudChannel channel) {
+    private void sendErrorReports(CloudChannel channel, Object errorReportScope) {
         ErrorReportCollector collector = errors == null ? null : errors.get();
         if (collector == null || !errorsEnabled.getAsBoolean()) {
             return;
         }
-        for (JsonObject payload : collector.drainErrorReportPayloads(ERRORS_PER_SECOND)) {
+        for (JsonObject payload : collector.drainErrorReportPayloads(ERRORS_PER_SECOND, errorReportScope)) {
             channel.send(ERROR_REPORT, payload);
         }
     }
@@ -358,6 +361,12 @@ public final class AgentOutboundFeeds {
         handler.loadConfiguration();
         capture = handler;
         EarlyLogCapture.drainInto(handler.replayHandler(), () -> root.addHandler(handler));
+    }
+
+    public synchronized void reloadLogCapture() {
+        if (capture != null) {
+            capture.loadConfiguration();
+        }
     }
 
     /** @return the batcher, for tests */

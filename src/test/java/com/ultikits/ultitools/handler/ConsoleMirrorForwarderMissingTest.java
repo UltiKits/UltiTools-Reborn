@@ -148,7 +148,7 @@ class ConsoleMirrorForwarderMissingTest {
         assertThat(context.getConfiguration().getRootLogger().getAppenders())
                 .as("Log4j root appenders").doesNotContainKey(ConsoleMirror.APPENDER_NAME);
         assertThat(warnings()).as("WARNING lines").hasSize(1);
-        assertThat(warnings().get(0)).contains("will not mirror the server console");
+        assertThat(warnings().get(0)).contains("Native Log4j lines are not streamed", "their exceptions are not reported");
         assertThat(Logger.getLogger("").getHandlers()).as("the forwarder is left as it was").contains(forwarder);
 
         Logger.getLogger(pluginLoggerName).info("module enabled");

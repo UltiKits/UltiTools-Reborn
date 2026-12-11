@@ -165,7 +165,7 @@ class ServerRootWiringTest {
         CloudFeatures features = CloudFeatures.start(bindings);
         try (var scope = ServerRoot.overrideForTestBoot(tempDir.resolve("replacement").toFile())) {
             features.register(router, mock(CloudChannel.class), mock(AgentProtocol.class),
-                    mock(CredentialRotationHandler.CredentialPersister.class), mock(ScheduledExecutorService.class));
+                    mock(CredentialRotationHandler.CredentialPersister.class), mock(ScheduledExecutorService.class), null);
             assertPublishedConfigPath(router);
         } finally {
             features.shutdown();

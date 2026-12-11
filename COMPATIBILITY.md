@@ -939,19 +939,32 @@ publish a catalogue cannot replace an external catalogue either.
 
 - Remote teleports that outlast the 25-second reply deadline are logged as `UNKNOWN` in the remote
   action log. Their eventual outcome is recorded separately, without sending a second reply.
-- When error reporting is enabled, JUL `SEVERE` and mirrored Log4j `ERROR` records with an
-  attached exception are captured even when live log streaming is off or the server is logged
-  out of UltiCloud. Without a compatible console mirror, only JUL records are captured from logging.
+- As of 7.7.1, enabled error reporting queues JUL `SEVERE` and mirrored Log4j `ERROR` exceptions
+  only for a linked server, even with live logs off. A saved credential allows capture during
+  startup before the first connection. During a network outage, the queue retains up to 200 reports
+  in memory, subject to normal deduplication, sampling and batch limits; the same link can send
+  them after reconnecting. Errors before the first link and after an administrator logs out are
+  not queued. Unsent reports from a previous link are not sent to the next one. Local logging is
+  unchanged. Without a compatible console mirror, native Log4j exceptions cannot be reported from logs.
+- As of 7.7.1, `/ul reload` refreshes live log levels, logger exclusions for both the live stream
+  and log-based error reports, all `error-reporting` settings (including the deduplication timer
+  period), and remote action-log rotation. No restart is required.
 - The unused `ultipanel.logging.batch` keys are no longer shipped in `config.yml`. Existing copies
   may keep or remove those keys; the framework ignores them and does not remove them from existing files.
 - Responder versions use the leading dotted numeric core, after an optional `v` prefix. Both
   `2.0rc1` and `2.0-rc1` declare `2.0.0`, not `2.0.1`.
+- As of 7.7.1, this documentation explicitly records the existing fallback: with no leading
+  numeric core, versions such as `R1.2` or `build-5` advertise `0.0.0`.
 
 ### Player-link completion delivery
 
 - If a player-link completion arrives before startup has finished and no handler is registered,
   the framework defers it until server startup completes. Modules and external plugins can still
   register the handler during enable. After startup, the existing no-handler results apply.
+- As of 7.7.1, this documentation clarifies that startup deferral applies only to completions.
+  An expiry without a handler is dropped with a warning and the gateway does not retry it. If
+  UltiTools is enabled after Bukkit has already fired `ServerLoadEvent`, a handlerless completion
+  can stay deferred for that run because no startup-complete signal reaches the framework.
 
 ### Real-server test kit (experimental)
 

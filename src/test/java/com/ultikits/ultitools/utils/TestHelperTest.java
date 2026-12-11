@@ -3,19 +3,24 @@ package com.ultikits.ultitools.utils;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.manager.ErrorReportCollector;
+import com.ultikits.ultitools.manager.LogStreamManager;
 
 /**
  * TestHelper 自身的回归测试。
@@ -37,6 +42,28 @@ class TestHelperTest {
      * 300 轮留了很大余量，同时保证这个用例本身跑得够快。
      */
     private static final int ROUNDS = 300;
+
+    @Test
+    void classBoundariesClearLeakedErrorCapture() throws ReflectiveOperationException {
+        var extension = new TestHelper.UltiToolsStateExtension();
+        var context = mock(ExtensionContext.class);
+        when(context.getStore(org.mockito.ArgumentMatchers.any())).thenReturn(mock(ExtensionContext.Store.class));
+        var collector = new ErrorReportCollector();
+        var plugin = TestHelper.mockUltiToolsInstance(mock ->
+                lenient().when(mock.getErrorReportCollector()).thenReturn(collector));
+        var logger = Logger.getLogger("plugin.CaptureIsolationProbe");
+        LogStreamManager.startErrorCapture(plugin);
+        logger.log(Level.SEVERE, "before boundary", new IllegalStateException("before boundary"));
+        assertThat(collector.drainErrors(10)).hasSize(1);
+
+        extension.beforeAll(context);
+        logger.log(Level.SEVERE, "after setup", new IllegalStateException("after setup"));
+        assertThat(collector.drainErrors(10)).isEmpty();
+        LogStreamManager.startErrorCapture(plugin);
+        extension.afterAll(context);
+        logger.log(Level.SEVERE, "after teardown", new IllegalStateException("after teardown"));
+        assertThat(collector.drainErrors(10)).isEmpty();
+    }
 
     @Test
     @DisplayName("发布出去的 mock 必须已经打完桩：并发调用不得污染 stubbing")

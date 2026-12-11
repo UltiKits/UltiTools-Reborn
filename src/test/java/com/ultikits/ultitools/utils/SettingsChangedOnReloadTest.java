@@ -24,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
@@ -41,6 +42,8 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.Capability;
+import com.ultikits.ultitools.manager.RemoteActionLog;
+import com.ultikits.ultitools.manager.LogStreamManager;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.stub.UltiCloudStub;
 import com.ultikits.ultitools.websocket.PanelConnectionLog;
@@ -63,6 +66,7 @@ class SettingsChangedOnReloadTest {
 
     static final String SERVER_ID = "01JTESTSERVER0000000000000";
     private static final String CREDENTIAL = "ucs_TESTSECRET";
+    private static final long CAPABILITY_CHECK_MILLIS = 250L;
 
     @TempDir
     Path temp;
@@ -72,6 +76,7 @@ class SettingsChangedOnReloadTest {
     private UltiTools plugin;
     private final List<AgentConnection.Handle> openedSockets = new CopyOnWriteArrayList<>();
     private final YamlConfiguration config = new YamlConfiguration();
+    private RemoteActionLog actionLog;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -113,7 +118,9 @@ class SettingsChangedOnReloadTest {
         stub.gateway().refuseCapabilities(Set.of("link"));
         recordSockets();
         CloudTestAccess.storeLinkedCredential("Survival", SERVER_ID);
-        features = CloudFeatures.start(CloudFeatures.Bindings.forTesting());
+        CloudFeatures.Bindings bindings = CloudFeatures.Bindings.forTesting();
+        bindings.capabilityCheckMillis = CAPABILITY_CHECK_MILLIS;
+        features = CloudFeatures.start(bindings);
         setField(plugin, "cloudFeatures", features);
     }
 
@@ -121,6 +128,10 @@ class SettingsChangedOnReloadTest {
     void tearDown() throws Exception {
         CloudSession.current().invalidate();
         features.shutdown();
+        LogStreamManager.reset();
+        if (actionLog != null) {
+            actionLog.shutdown();
+        }
         stub.close();
         CloudTestAccess.reset();
         MockBukkitHelper.safeUnmock();
@@ -131,6 +142,72 @@ class SettingsChangedOnReloadTest {
         Field field = UltiTools.class.getDeclaredField(name);
         field.setAccessible(true);
         field.set(target, value);
+    }
+
+    @Test
+    void reloadChangesLiveLogFiltersOnTheOpenSocket() throws Exception {
+        var logger = Logger.getLogger("LiveReloadProbe.child");
+        config.set("ultipanel.logging.levels", List.of("info"));
+        LogStreamManager.startErrorCapture(plugin);
+        connect();
+        awaitLine(logger, Level.INFO, "before reload control");
+
+        config.set("ultipanel.logging.excluded-loggers", List.of("LiveReloadProbe"));
+        config.set("ultipanel.logging.levels", List.of("warning"));
+        plugin.reloadPluginsAndReport();
+        logger.warning("excluded warning after reload");
+        var other = Logger.getLogger("OtherLiveReloadProbe");
+        other.info("excluded level after reload");
+        awaitLine(other, Level.WARNING, "after reload control");
+        assertThat(stub.gateway().received("log.lines").toString())
+                .doesNotContain("excluded warning after reload", "excluded level after reload");
+        assertThat(hellos()).isEqualTo(1);
+
+        config.set("ultipanel.logging.excluded-loggers", null);
+        config.set("ultipanel.logging.levels", null);
+        plugin.reloadPluginsAndReport();
+        awaitLine(logger, Level.INFO, "defaults restored after reload");
+        assertThat(hellos()).isEqualTo(1);
+    }
+
+    private void awaitLine(Logger logger, Level level, String text) throws InterruptedException {
+        await(() -> {
+            if (stub.gateway().received("log.lines").toString().contains(text)) {
+                return true;
+            }
+            logger.log(level, text);
+            return false;
+        }, text);
+    }
+
+    @Test
+    void reloadChangesAuditRotationWithoutAddingASecondWriter() throws Exception {
+        actionLog = new RemoteActionLog();
+        setField(plugin, "remoteActionLog", actionLog);
+        config.set("ultipanel.logging.action-log.max-size-bytes", 16384);
+        config.set("ultipanel.logging.action-log.max-files", 1);
+        actionLog.init(plugin.getDataFolder());
+        Path security = plugin.getDataFolder().toPath().resolve("security");
+        recordAuditProbe("before reload");
+        assertThat(security.resolve("action.log.1")).doesNotExist();
+
+        config.set("ultipanel.logging.action-log.max-size-bytes", 256);
+        config.set("ultipanel.logging.action-log.max-files", 2);
+        plugin.reloadPluginsAndReport();
+        recordAuditProbe("after reload");
+
+        Path archive = security.resolve("action.log.1");
+        assertThat(archive).exists();
+        assertThat(Files.readAllLines(archive)).hasSize(2);
+        try (var files = Files.list(security)) {
+            assertThat(files.map(path -> path.getFileName().toString()).toList())
+                    .containsOnly("action.log.0", "action.log.1", "action.log.0.lck");
+        }
+    }
+
+    private void recordAuditProbe(String marker) {
+        actionLog.record(RemoteActionLog.Entry.allowed(Capability.COMMANDS, "command.execute",
+                marker + "a".repeat(256), "panel"));
     }
 
     private void recordSockets() {
@@ -271,7 +348,8 @@ class SettingsChangedOnReloadTest {
                 .containsExactlyInAnyOrderElementsOf(declared.stream().filter(name -> !"link".equals(name)).toList());
     }
 
-    private void assertSecondSocketStayedOpen() {
+    private void assertSecondSocketStayedOpen() throws InterruptedException {
+        Thread.sleep(3 * CAPABILITY_CHECK_MILLIS);
         assertThat(openedSockets).hasSize(2);
         verify(openedSockets.get(1), never()).closeAttempt(anyInt(), anyString());
     }

@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +78,37 @@ class ErrorReportCollectorTest {
     void tearDown() {
         collector.shutdown();
         MockBukkitHelper.safeUnmock();
+    }
+
+    @Test
+    void reloadChangesTheRunningDedupResetPeriod() throws InterruptedException {
+        var config = new YamlConfiguration();
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        String key = "ultipanel.logging.error-reporting.dedup-window-seconds";
+        config.set("ultipanel.logging.error-reporting.sample-after-count", Integer.MAX_VALUE);
+        config.set(key, 60);
+        collector.init();
+        var failure = new IllegalArgumentException("repeat across a reloaded window");
+        var trigger = TriggerContext.scheduled("dedup probe");
+        collector.reportError(failure, "Probe", trigger);
+        assertThat(collector.drainErrors(10)).hasSize(1);
+        collector.reportError(failure, "Probe", trigger);
+        assertThat(collector.drainErrors(10)).isEmpty();
+
+        config.set(key, 1);
+        collector.loadConfiguration();
+        var afterReload = new IllegalStateException("new window control");
+        collector.reportError(afterReload, "Probe", trigger);
+        assertThat(collector.drainErrors(10)).hasSize(1);
+        long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        JsonArray reports;
+        do {
+            Thread.sleep(50);
+            collector.reportError(afterReload, "Probe", trigger);
+            reports = collector.drainErrors(10);
+        } while (reports.isEmpty() && System.nanoTime() < limit);
+
+        assertThat(reports).hasSize(1);
     }
 
     @Nested

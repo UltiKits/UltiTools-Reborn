@@ -21,6 +21,8 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +32,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
+import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -201,6 +204,42 @@ class PlayerLinkLiveTest {
         assertThat(result.get("replyTo").getAsString()).isEqualTo(completedId);
         assertThat(result.getAsJsonObject("payload").get("code").getAsString()).isEqualTo("auth_plugin_unavailable");
         assertThat(handlerCalls.get()).isZero();
+    }
+
+    @Test
+    void serverLoadEventReleasesADeferredHandlerlessCompletion() throws Exception {
+        MockBukkitHelper.ensureCleanState();
+        var server = MockBukkit.mock();
+        UltiTools plugin = publishUltiTools();
+        try {
+            var loader = MockBukkit.createMockPlugin().getPluginLoader();
+            lenient().when(plugin.getPluginLoader()).thenReturn(loader);
+            PluginInitiationUtils.startAcceptingPanelMessages();
+            features = CloudFeatures.start(plugin);
+            setFeatures(plugin, features);
+            assertThat(PluginInitiationUtils.resumeSavedCredentialOnStartup()).isTrue();
+            PluginInitiationUtils.initWebsocket();
+            await(() -> CloudAuthManager.status().isConnected(), "connected during server startup");
+            assertThat(CloudSession.current().agentProtocol().acceptedCapabilities()).contains("link");
+            String completedId = UltiCloudStub.Contract.newUlid();
+            stub.gateway().send("player.link.completed", "web-registration", null, completedId,
+                    UltiCloudStub.Contract.newUlid());
+            assertThat(stub.gateway().awaitReceived("player.link.completed.result", 1, 750L)).isEmpty();
+
+            server.getPluginManager().callEvent(new ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP));
+
+            var results = stub.gateway().awaitReceived("player.link.completed.result", 1, 5_000L);
+            assertThat(results).as("completion after the startup event; protocol errors: %s",
+                    stub.gateway().received("error")).singleElement().satisfies(result -> {
+                assertThat(result.get("replyTo").getAsString()).isEqualTo(completedId);
+                assertThat(result.getAsJsonObject("payload").get("code").getAsString())
+                        .isEqualTo("auth_plugin_unavailable");
+            });
+        } finally {
+            HandlerList.unregisterAll(plugin);
+            stopServer();
+            MockBukkitHelper.safeUnmock();
+        }
     }
 
     @Test

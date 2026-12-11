@@ -5,6 +5,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 
 /**
  * The only reader and writer of the {@code cloud_credential} entry of
@@ -66,6 +67,16 @@ final class ServerCredentialStore {
         }
         REPORTED_MALFORMED.set(false);
         return credential;
+    }
+
+    /** Reads only the current file; the ordinary credential load still owns migration and diagnostics. */
+    static ServerCredential peekCurrent() {
+        try {
+            CredentialStore.ReadResult result = CredentialStore.peekCurrent();
+            return result.isParsed() ? ServerCredential.fromDocument(result.data().get(KEY)) : null;
+        } catch (DataAccessException | SecurityException unreadable) {
+            return null;
+        }
     }
 
     /**

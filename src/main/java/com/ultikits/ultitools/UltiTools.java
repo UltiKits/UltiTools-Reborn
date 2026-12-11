@@ -356,7 +356,7 @@ public class UltiTools extends JavaPlugin {
         // capture would then stay on the root logger, holding records and this class loader, until
         // the next log line after its limit. Released here before the failure leaves onLoad.
         try {
-            errorReportCollector = new ErrorReportCollector();
+            errorReportCollector = CloudFeatures.newErrorReportCollector();
             refreshErrorCapture();
             // Plugin classloader initialization
             URL serverJar = ModuleClassPath.serverJarOf(getLogger());
@@ -429,7 +429,7 @@ public class UltiTools extends JavaPlugin {
         // return above creates nothing.
         initPanelResponderRegistry();
         if (errorReportCollector == null) {
-            errorReportCollector = new ErrorReportCollector();
+            errorReportCollector = CloudFeatures.newErrorReportCollector();
         }
         errorReportCollector.init();
         logStreamManager = LogStreamManager.getInstance();
@@ -1085,6 +1085,9 @@ public class UltiTools extends JavaPlugin {
         // Refresh Bukkit config from disk so language changes are picked up
         reloadConfig();
         refreshErrorCapture();
+        if (remoteActionLog != null) {
+            remoteActionLog.init(getDataFolder());
+        }
         // Refresh the message locale from the new configuration
         initializeTextFallback();
         DependenceManagers managers = getDependenceManagers();

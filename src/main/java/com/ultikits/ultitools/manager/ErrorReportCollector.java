@@ -22,11 +22,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import org.jetbrains.annotations.ApiStatus;
 
 /**
@@ -67,6 +69,7 @@ public class ErrorReportCollector {
     private static final int FINGERPRINT_STACK_FRAMES = 3;
     private static final long BYTES_PER_MB = 1024L * 1024L;
     private static final long QUEUE_DROP_LOG_INTERVAL = TimeUnit.SECONDS.toNanos(1);
+    private static final Object UNSCOPED = new Object();
 
     // Config values (volatile for cross-thread visibility)
     private volatile boolean enabled = true;
@@ -83,12 +86,16 @@ public class ErrorReportCollector {
     private final AtomicLong queueDrops = new AtomicLong();
     private final AtomicLong lastQueueDropLog = new AtomicLong(Long.MIN_VALUE);
     private final LongSupplier nanoTime;
+    private final Supplier<Object> cloudScope;
+    private final Object reportsLock = new Object();
+    private Object pendingScope;
 
     // Lifetime occurrence counter per fingerprint and module (never reset, used for sampling)
     private final ConcurrentHashMap<String, AtomicInteger> lifetimeCounters = new ConcurrentHashMap<>();
 
     // Scheduler for dedup window reset
     private ScheduledExecutorService scheduler;
+    private ScheduledFuture<?> dedupReset;
 
     /** Creates a collector with a monotonic clock for queue-drop diagnostics. */
     public ErrorReportCollector() {
@@ -96,46 +103,64 @@ public class ErrorReportCollector {
     }
 
     ErrorReportCollector(LongSupplier nanoTime) {
+        this(nanoTime, () -> UNSCOPED);
+    }
+
+    /** Creates a collector whose pending state belongs to the current cloud identity. */
+    public ErrorReportCollector(Supplier<Object> cloudScope) {
+        this(System::nanoTime, cloudScope);
+    }
+
+    private ErrorReportCollector(LongSupplier nanoTime, Supplier<Object> cloudScope) {
         this.nanoTime = nanoTime;
+        this.cloudScope = cloudScope;
     }
 
     /**
      * Initialize the collector and start the dedup window reset scheduler.
      */
-    public void init() {
+    public synchronized void init() {
+        shutdown();
         loadConfiguration();
-        if (scheduler != null && !scheduler.isShutdown()) {
-            scheduler.shutdown();
-        }
         scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "ErrorReportCollector-DedupReset");
             t.setDaemon(true);
             return t;
         });
-        scheduler.scheduleAtFixedRate(this::resetDedupWindow,
-                dedupWindowSeconds, dedupWindowSeconds, TimeUnit.SECONDS);
+        scheduleDedupReset();
     }
 
     /**
      * Shutdown the collector.
      */
-    public void shutdown() {
-        if (scheduler != null && !scheduler.isShutdown()) {
+    public synchronized void shutdown() {
+        if (scheduler != null) {
+            dedupReset.cancel(false);
             scheduler.shutdown();
+            scheduler = null;
+            dedupReset = null;
         }
+    }
+
+    private void scheduleDedupReset() {
+        if (dedupReset != null) {
+            dedupReset.cancel(false);
+        }
+        dedupReset = scheduler.scheduleAtFixedRate(this::resetDedupWindow,
+                dedupWindowSeconds, dedupWindowSeconds, TimeUnit.SECONDS);
     }
 
     /**
      * Load configuration from UltiTools config.yml.
      */
-    public void loadConfiguration() {
+    public synchronized void loadConfiguration() {
         try {
             UltiTools instance = UltiTools.getInstance();
             if (instance == null) return;
 
             enabled = instance.getConfig().getBoolean(
                     "ultipanel.logging.error-reporting.enabled", true);
-            dedupWindowSeconds = instance.getConfig().getInt(
+            int newDedupWindow = instance.getConfig().getInt(
                     "ultipanel.logging.error-reporting.dedup-window-seconds", 300);
             maxErrorsPerBatch = instance.getConfig().getInt(
                     "ultipanel.logging.error-reporting.max-errors-per-batch", 10);
@@ -143,6 +168,15 @@ public class ErrorReportCollector {
                     "ultipanel.logging.error-reporting.sample-after-count", 10);
             sampleRate = instance.getConfig().getDouble(
                     "ultipanel.logging.error-reporting.sample-rate", 0.1);
+            if (newDedupWindow < 1) {
+                throw new IllegalArgumentException("dedup-window-seconds must be positive");
+            }
+            if (newDedupWindow != dedupWindowSeconds) {
+                dedupWindowSeconds = newDedupWindow;
+                if (scheduler != null) {
+                    scheduleDedupReset();
+                }
+            }
         } catch (Exception e) {
             // NEVER use Logger here
             System.err.println("[UltiPanel] ErrorReportCollector: Failed to load config: " + e.getMessage());
@@ -157,8 +191,9 @@ public class ErrorReportCollector {
      * @param ctx        trigger context (who/what caused this)
      */
     public void reportError(Throwable throwable, String moduleName, TriggerContext ctx) {
-        if (enabled && throwable != null) {
-            reportResolvedError(throwable, moduleName, moduleIdentifierOf(moduleName), ctx);
+        Object scope = cloudScope.get();
+        if (enabled && throwable != null && scope != null) {
+            reportResolvedError(throwable, moduleName, moduleIdentifierOf(moduleName), ctx, scope);
         }
     }
 
@@ -179,7 +214,8 @@ public class ErrorReportCollector {
      * @since 6.5.0
      */
     public void reportErrorFromClass(Throwable throwable, Class<?> sourceClass, TriggerContext ctx) {
-        if (!enabled || throwable == null) {
+        Object scope = cloudScope.get();
+        if (!enabled || throwable == null || scope == null) {
             return;
         }
         try {
@@ -187,57 +223,67 @@ public class ErrorReportCollector {
             PluginManager modules = instance == null ? null : instance.getPluginManager();
             PluginManager.ErrorReportOrigin origin = modules == null ? PluginManager.ErrorReportOrigin.UNATTRIBUTED
                     : modules.errorReportOrigin(sourceClass);
-            reportResolvedError(throwable, origin.name(), origin.identifier(), ctx);
+            reportResolvedError(throwable, origin.name(), origin.identifier(), ctx, scope);
         } catch (RuntimeException unavailable) {
-            reportError(throwable, null, ctx);
+            reportResolvedError(throwable, null, null, ctx, scope);
         }
     }
 
-    private void reportResolvedError(Throwable failure, String moduleName, String moduleId, TriggerContext ctx) {
+    private void reportResolvedError(Throwable failure, String moduleName, String moduleId, TriggerContext ctx,
+                                     Object scope) {
         if (!enabled) return;
-        if (failure == null) return;
 
         Throwable throwable = Diagnostic.originalFailure(failure);
         try {
             String fingerprint = computeFingerprint(throwable);
             String key = groupKeyOf(fingerprint, moduleId);
-
-            // Layer 3: Sampling — after N total occurrences per module and error, only accept 1 in M
-            AtomicInteger lifetime = lifetimeCounters.computeIfAbsent(
-                    key, k -> new AtomicInteger(0));
-            int totalCount = lifetime.incrementAndGet();
-            if (totalCount > sampleAfterCount) {
-                if (ThreadLocalRandom.current().nextDouble() >= sampleRate) {
-                    return;
+            synchronized (reportsLock) {
+                if (scope == refreshScope()) {
+                    enqueue(throwable, moduleName, moduleId, ctx, fingerprint, key);
                 }
-            }
-
-            // Layer 1: Fingerprint and module dedup within window
-            ErrorReport existing = dedupMap.get(key);
-            if (existing != null) {
-                existing.incrementCount();
-                return;
-            }
-
-            // Queue size check
-            if (errorQueue.size() >= MAX_QUEUE_SIZE) {
-                queueDrops.incrementAndGet();
-                logQueueDrops();
-                return;
-            }
-
-            // Create new report with the same module identity used for sampling and dedup
-            ErrorReport report = createReport(throwable, fingerprint, moduleName, moduleId, ctx);
-            ErrorReport prev = dedupMap.putIfAbsent(key, report);
-            if (prev != null) {
-                // Another thread beat us — just increment
-                prev.incrementCount();
-            } else {
-                errorQueue.offer(report);
             }
         } catch (Exception e) {
             System.err.println("[UltiPanel] ErrorReportCollector: Failed to report error: " + e.getMessage());
         }
+    }
+
+    private void enqueue(Throwable throwable, String moduleName, String moduleId, TriggerContext ctx,
+                         String fingerprint, String key) {
+        // Layer 3: Sampling — after N total occurrences per module and error, only accept 1 in M
+        int totalCount = lifetimeCounters.computeIfAbsent(key, unused -> new AtomicInteger()).incrementAndGet();
+        if (totalCount > sampleAfterCount && ThreadLocalRandom.current().nextDouble() >= sampleRate) {
+            return;
+        }
+
+        // Layer 1: Fingerprint and module dedup within window
+        ErrorReport existing = dedupMap.get(key);
+        if (existing != null) {
+            existing.incrementCount();
+            return;
+        }
+
+        if (errorQueue.size() >= MAX_QUEUE_SIZE) {
+            queueDrops.incrementAndGet();
+            logQueueDrops();
+            return;
+        }
+
+        ErrorReport report = createReport(throwable, fingerprint, moduleName, moduleId, ctx);
+        dedupMap.put(key, report);
+        errorQueue.offer(report);
+    }
+
+    private Object refreshScope() {
+        Object scope = cloudScope.get();
+        if (scope != pendingScope) {
+            errorQueue.clear();
+            dedupMap.clear();
+            lifetimeCounters.clear();
+            queueDrops.set(0);
+            lastQueueDropLog.set(Long.MIN_VALUE);
+            pendingScope = scope;
+        }
+        return scope;
     }
 
     /**
@@ -250,7 +296,7 @@ public class ErrorReportCollector {
      */
     public JsonArray drainErrors(int max) {
         JsonArray result = new JsonArray();
-        for (ErrorReport report : drainReports(max)) {
+        for (ErrorReport report : drainReports(max, null)) {
             result.add(report.toJson());
         }
         return result;
@@ -269,8 +315,12 @@ public class ErrorReportCollector {
      * @return the payloads, most frequent first; empty while error reporting is off
      */
     List<JsonObject> drainErrorReportPayloads(int max) {
+        return drainErrorReportPayloads(max, null);
+    }
+
+    List<JsonObject> drainErrorReportPayloads(int max, Object connectionScope) {
         List<JsonObject> payloads = new ArrayList<>();
-        for (ErrorReport report : drainReports(max)) {
+        for (ErrorReport report : drainReports(max, connectionScope)) {
             JsonObject payload = AgentEventEncoders.errorReport(report.view());
             if (payload != null) {
                 payloads.add(payload);
@@ -279,9 +329,17 @@ public class ErrorReportCollector {
         return payloads;
     }
 
-    private List<ErrorReport> drainReports(int max) {
-        if (!enabled) return Collections.emptyList();
+    private List<ErrorReport> drainReports(int max, Object connectionScope) {
+        synchronized (reportsLock) {
+            Object scope = refreshScope();
+            if (!enabled || scope == null || (connectionScope != null && scope != connectionScope && scope != UNSCOPED)) {
+                return Collections.emptyList();
+            }
+            return drainBatch(max);
+        }
+    }
 
+    private List<ErrorReport> drainBatch(int max) {
         int limit = Math.min(max, maxErrorsPerBatch);
         List<ErrorReport> drained = new ArrayList<>();
         ErrorReport report;
@@ -347,8 +405,11 @@ public class ErrorReportCollector {
      * Reset the dedup window — allows the same error to be reported again.
      */
     private void resetDedupWindow() {
-        dedupMap.clear();
-        logQueueDrops();
+        synchronized (reportsLock) {
+            refreshScope();
+            dedupMap.clear();
+            logQueueDrops();
+        }
     }
 
     /**
