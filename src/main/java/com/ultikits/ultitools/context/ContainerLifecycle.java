@@ -8,15 +8,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.logging.Logger;
 
 import com.ultikits.ultitools.context.SimpleContainer.ActiveClose;
-import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 final class ContainerLifecycle {
     private final SimpleContainer container;
+    private final Logger logger;
+    private final Consumer<Thread> registerHook;
+    private final Consumer<Thread> removeHook;
+    private final Consumer<String> emitScanSummary;
 
-    ContainerLifecycle(SimpleContainer container) {
+    ContainerLifecycle(SimpleContainer container, Logger logger, Consumer<Thread> registerHook,
+            Consumer<Thread> removeHook, Consumer<String> emitScanSummary) {
         this.container = container;
+        this.logger = logger;
+        this.registerHook = registerHook;
+        this.removeHook = removeHook;
+        this.emitScanSummary = emitScanSummary;
     }
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // Only the registered hook thread may acknowledge its snapshot.
@@ -72,13 +82,13 @@ final class ContainerLifecycle {
                 if (caller == container.shutdownHook) { container.shutdownHook = null; }
             }
         }
-        SimpleContainer.LOGGER.warning("Stopped waiting for container close; the container may still be releasing its beans.");
+        logger.warning("Stopped waiting for container close; the container may still be releasing its beans.");
     }
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // Only this exact hook can release its own snapshot reference.
     private void removeShutdownHook(Thread hook) {
         try {
-            Runtime.getRuntime().removeShutdownHook(hook);
+            removeHook.accept(hook);
         } catch (IllegalStateException ignored) {
             if (hook != Thread.currentThread()) {
                 // The JVM will still call this particular thread. Keep its identity until it arrives.
@@ -91,7 +101,7 @@ final class ContainerLifecycle {
     }
 
     private void closeBeans() {
-        SimpleContainer.LOGGER.fine("Closing container...");
+        logger.fine("Closing container...");
 
         List<Object> beans;
         synchronized (container.singletonLock) {
@@ -104,7 +114,7 @@ final class ContainerLifecycle {
             beans.sort(Comparator.comparingLong(container.singletonCreationOrder::get));
         }
         for (Object bean : beans.reversed()) {
-            ContainerBeanAssembly.invokePreDestroyMethods(bean);
+            ContainerBeanAssembly.invokePreDestroyMethods(bean, logger);
         }
 
         synchronized (container.singletonLock) {
@@ -131,7 +141,7 @@ final class ContainerLifecycle {
             container.isStarted = false;
         }
 
-        SimpleContainer.LOGGER.info("Container closed.");
+        logger.info("Container closed.");
     }
 
     /**
@@ -160,7 +170,7 @@ final class ContainerLifecycle {
                 return;
             }
             Thread hook = new Thread(container::close);
-            Runtime.getRuntime().addShutdownHook(hook);
+            registerHook.accept(hook);
             container.shutdownHook = hook;
             container.closedForShutdownHooks = false;
         }
@@ -189,7 +199,7 @@ final class ContainerLifecycle {
             // PluginManager-keyed one -- three independent accumulator keys, matching the
             // multi-keyed-accumulator design plan 07-04 already established. A container with no
             // skipped bean never invokes the emitter at all.
-            ModuleScanDiagnostics.emitSummary(container.diagnosticOwnerLabel());
+            emitScanSummary.accept(container.diagnosticOwnerLabel());
         }
     }
 }

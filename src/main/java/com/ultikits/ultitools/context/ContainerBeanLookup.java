@@ -42,13 +42,13 @@ final class ContainerBeanLookup {
         BeanDefinition definition = container.beanDefinitions.get(name);
         if (definition != null) {
             if (!definition.isSingleton()) {
-                return new ContainerBeanAssembly(container).createPrototype(name, definition, generation);
+                return container.beanAssembly().createPrototype(name, definition, generation);
             }
             return container.withCreationLock(name, generation, () -> {
                 try (BeanCreation creation = container.beginCreation(name, generation)) {
                     throwIfUnresolvable(name);
                     Object published = container.singletonObjects.get(name);
-                    return published == null ? new ContainerBeanAssembly(container).createBean(name, definition, creation) : published;
+                    return published == null ? container.beanAssembly().createBean(name, definition, creation) : published;
                 }
             });
         }

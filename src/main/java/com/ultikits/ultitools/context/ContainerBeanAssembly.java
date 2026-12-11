@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import com.ultikits.ultitools.annotations.ExceptionCatch;
 import com.ultikits.ultitools.annotations.PostConstruct;
@@ -21,7 +22,6 @@ import com.ultikits.ultitools.context.SimpleContainer.PrototypeIdentity;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import org.jetbrains.annotations.Nullable;
@@ -31,9 +31,18 @@ final class ContainerBeanAssembly {
     private static final ThreadLocal<Set<ContainerException>> DEPENDENCY_FAILURES = new ThreadLocal<>();
 
     private final SimpleContainer container;
+    private final Logger logger;
+    private final SkippedClassRecorder skippedClassRecorder;
 
-    ContainerBeanAssembly(SimpleContainer container) {
+    @FunctionalInterface
+    interface SkippedClassRecorder {
+        void record(@Nullable String ownerLabel, String className, Throwable failure);
+    }
+
+    ContainerBeanAssembly(SimpleContainer container, Logger logger, SkippedClassRecorder skippedClassRecorder) {
         this.container = container;
+        this.logger = logger;
+        this.skippedClassRecorder = skippedClassRecorder;
     }
 
     void registerSingleton(String name, Object instance) {
@@ -207,7 +216,7 @@ final class ContainerBeanAssembly {
             Set<ContainerException> dependencyFailures) {
         String callbackFailure = null;
         try {
-            SimpleContainer.LOGGER.fine("Creating bean: " + name);
+            logger.fine("Creating bean: " + name);
 
             Method factory = definition.getFactoryMethod();
             List<BeanInstantiationExtension> extensions = container.beanInstantiationExtensions;
@@ -293,10 +302,10 @@ final class ContainerBeanAssembly {
                 }, standIn ? null : assembled);
             }
 
-            SimpleContainer.LOGGER.fine("Successfully created bean: " + name);
+            logger.fine("Successfully created bean: " + name);
             return bean;
         } catch (ContainerClosedDuringCreation e) {
-            SimpleContainer.LOGGER.info(() -> "Abandoning creation of bean " + beanSubject(name, definition)
+            logger.info(() -> "Abandoning creation of bean " + beanSubject(name, definition)
                     + ": a container was closing or closed before publication.");
             throw e;
         } catch (ContainerException e) {
@@ -308,13 +317,13 @@ final class ContainerBeanAssembly {
             // rethrow for the same reason: a refusal that is swallowed or re-typed upstream is
             // indistinguishable from the silent no-op it replaces (D-08, D-09).
             if (dependencyFailures.contains(e)) {
-                SimpleContainer.LOGGER.severe("Failed to create bean " + beanSubject(name, definition)
+                logger.severe("Failed to create bean " + beanSubject(name, definition)
                         + " because a dependency failed; see the earlier error");
             } else {
                 ErrorCode code = e.getErrorCode() == null ? ErrorCode.BEAN_CREATION_FAILED : e.getErrorCode();
                 String occurrence = callbackFailure == null
                         ? "Failed to create bean: " + beanSubject(name, definition) : callbackFailure;
-                new Diagnostic(code, occurrence).log(SimpleContainer.LOGGER, Level.SEVERE, e);
+                new Diagnostic(code, occurrence).log(logger, Level.SEVERE, e);
             }
             throw e;
         } catch (LinkageError | TypeNotPresentException e) {
@@ -339,19 +348,19 @@ final class ContainerBeanAssembly {
             }
             boolean failedInitializer = isFailedStaticInitializer(e);
             if (!failedInitializer) {
-                SkippedBeanDiagnostics.warn(container.diagnosticOwnerLabel(), definition.getBeanClass(), e, SimpleContainer.LOGGER);
+                SkippedBeanDiagnostics.warn(container.diagnosticOwnerLabel(), definition.getBeanClass(), e, logger);
             }
-            ModuleScanDiagnostics.recordSkippedClass(container.diagnosticOwnerLabel(), definition.getBeanClass().getName(), e);
+            skippedClassRecorder.record(container.diagnosticOwnerLabel(), definition.getBeanClass().getName(), e);
             ErrorCode code = failedInitializer ? ErrorCode.BEAN_CREATION_FAILED : ErrorCode.MODULE_CLASSES_SKIPPED;
             String reason = failedInitializer ? "its class's static initializer failed."
                     : "its class references a symbol absent from the classpath.";
             Diagnostic.fromCause(code, "Skipping bean " + beanSubject(name, definition) + ": " + reason, e)
-                    .log(SimpleContainer.LOGGER, Level.WARNING, e);
+                    .log(logger, Level.WARNING, e);
             throw e;
         } catch (Exception e) {
             Diagnostic diagnostic = Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED,
                     "Failed to create bean: " + beanSubject(name, definition), e);
-            diagnostic.log(SimpleContainer.LOGGER, Level.SEVERE, e);
+            diagnostic.log(logger, Level.SEVERE, e);
             // GATE-05 group two (08-21): routed to the typed container hierarchy. A
             // ContainerException raised deeper in this method is already caught and rethrown
             // unchanged by the catch (ContainerException e) clause above, so this branch only
@@ -372,7 +381,7 @@ final class ContainerBeanAssembly {
                 return;
             }
         }
-        SimpleContainer.LOGGER.warning(() -> "Bean '" + name + "' (" + type.getName() + ", " + annotationSite
+        logger.warning(() -> "Bean '" + name + "' (" + type.getName() + ", " + annotationSite
                 + "): AOP advice will not run because the instantiation extension supplied an unproxied instance. "
                 + "If the container has a matching AOP advisor, return null from existingInstance "
                 + "to let it create the proxy; "
@@ -615,7 +624,7 @@ final class ContainerBeanAssembly {
                 try {
                     method.setAccessible(true);
                     method.invoke(bean);
-                    SimpleContainer.LOGGER.fine("Invoked @PostConstruct method: " + method.getName());
+                    logger.fine("Invoked @PostConstruct method: " + method.getName());
                 } catch (Exception e) {
                     if (e.getCause() instanceof ContainerClosedDuringCreation refusal) {
                         throw refusal;
@@ -631,17 +640,18 @@ final class ContainerBeanAssembly {
      * Invoke methods annotated with @PreDestroy on a bean.
      *
      * @param bean the bean instance
+     * @param logger the container logger
      */
-    static void invokePreDestroyMethods(Object bean) {
+    static void invokePreDestroyMethods(Object bean, Logger logger) {
         // Same hierarchy walk and de-dup as invokePostConstructMethods; see the comment there.
         for (Method method : ReflectionUtil.getAllMethods(bean.getClass())) {
             if (method.isAnnotationPresent(PreDestroy.class)) {
                 try {
                     method.setAccessible(true);
                     method.invoke(bean);
-                    SimpleContainer.LOGGER.fine("Invoked @PreDestroy method: " + method.getName());
+                    logger.fine("Invoked @PreDestroy method: " + method.getName());
                 } catch (Throwable e) { // NOPMD - must catch Error (e.g. NoClassDefFoundError when dependency plugins unload first)
-                    SimpleContainer.LOGGER.log(Level.WARNING, "Failed to invoke @PreDestroy method: " + method.getName(), e);
+                    logger.log(Level.WARNING, "Failed to invoke @PreDestroy method: " + method.getName(), e);
                 }
             }
         }
