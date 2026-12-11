@@ -1411,7 +1411,7 @@ public final class ConfigDocument {
         return index < 0 ? null : mapping.getValue().get(index).getKeyNode();
     }
 
-    /** Finds a source comment excluded from value ownership while its list keeps the same length. */
+    /** Returns the zero-based line of a list item comment that would move on a same-length write, or -1 if none. */
     int retainedListItemCommentLine(List<String> path, Object updated, List<String> lines) {
         MappingNode mapping = findMapping(path);
         int index = mapping == null ? -1 : indexOf(mapping, path.get(path.size() - 1));
@@ -1430,9 +1430,9 @@ public final class ConfigDocument {
             for (int index = 0; index < values.size(); index++) {
                 Node item = sequence.getValue().get(index);
                 int itemLine = item.getStartMark().getLine();
-                int line = beforeListItem(item.getBlockComments(), itemLine, dashColumn, lines);
+                int line = movedListItemCommentLine(item.getBlockComments(), itemLine, dashColumn, lines);
                 if (line < 0 && item instanceof MappingNode itemMapping && !itemMapping.getValue().isEmpty()) {
-                    line = beforeListItem(itemMapping.getValue().getFirst().getKeyNode().getBlockComments(),
+                    line = movedListItemCommentLine(itemMapping.getValue().getFirst().getKeyNode().getBlockComments(),
                             itemLine, dashColumn, lines);
                 }
                 if (line < 0) { line = retainedListItemCommentLine(item, values.get(index), lines); }
@@ -1442,13 +1442,16 @@ public final class ConfigDocument {
         return -1;
     }
 
-    /** SnakeYAML also stores a comment after the dash as a block comment when the value starts on a later line. */
-    private static int beforeListItem(List<CommentLine> comments, int itemLine, int dashColumn, List<String> lines) {
+    /** The emitter writes the first block comment on the dash line, even when it was on its own line in the source. */
+    private static int movedListItemCommentLine(List<CommentLine> comments, int itemLine, int dashColumn,
+            List<String> lines) {
         if (comments == null) { return -1; }
+        String bareDash = " ".repeat(dashColumn) + "-";
         for (CommentLine comment : comments) {
             if (comment.getCommentType() != CommentType.BLOCK || comment.getStartMark() == null) { continue; }
             int commentLine = comment.getStartMark().getLine();
             if (!lines.get(commentLine).stripLeading().startsWith("#")) { continue; }
+            if (commentLine > 0 && lines.get(commentLine - 1).stripTrailing().equals(bareDash)) { return commentLine; }
             for (int line = itemLine; line > commentLine; line--) {
                 if (lines.get(line).startsWith("-", dashColumn)) { return commentLine; }
             }

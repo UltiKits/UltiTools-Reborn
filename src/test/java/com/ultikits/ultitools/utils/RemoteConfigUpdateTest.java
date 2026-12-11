@@ -45,7 +45,8 @@ class RemoteConfigUpdateTest {
             + "cooldown: 3\n"
             + "enabled: true\n"
             + "mode: fast\n"
-            + "code: abc\n";
+            + "code: abc\n"
+            + "items: [x, y]\n";
 
     @TempDir
     Path root;
@@ -337,6 +338,22 @@ class RemoteConfigUpdateTest {
     }
 
     @Test
+    void aSameLengthListUpdateNamesTheBlockCommentLineAndDoesNotWrite() throws Exception {
+        Files.writeString(file, CONFIG.replace("items: [x, y]\n", "items:\n- x\n# keep this comment\n- y\n"));
+        byte[] before = Files.readAllBytes(file);
+
+        dispatchUpdate("01JB2Z8Y3K4M5N6P7Q8R9S0TY0", version(),
+                "[{\"key\":\"items\",\"value\":[\"x\",\"z\"]}]");
+
+        JsonObject payload = payload("config.update.result");
+        assertThat(payload.get("status").getAsString()).isEqualTo("error");
+        assertThat(payload.get("code").getAsString()).isEqualTo("write_denied");
+        assertThat(payload.get("message").getAsString()).isEqualTo(
+                "Nothing was written: the file's layout outside the keys this write owns would change (line 9).");
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+    }
+
+    @Test
     void fileWorkRunsOnlyOnTheInjectedExecutor() throws Exception {
         List<Runnable> queued = new ArrayList<>();
         RemoteConfigHandler handler = new RemoteConfigHandler(
@@ -540,7 +557,7 @@ class RemoteConfigUpdateTest {
                 + "\",\"ts\":1761274800000,\"payload\":" + payload + "}";
     }
 
-    /** One module configuration whose settable entries cover a text, a bounded number, an enum and a pattern. */
+    /** One module configuration with text, bounded number, boolean, enum, pattern and list entries. */
     @ConfigEntity("config.yml")
     public static final class PatchConfig extends AbstractConfigEntity {
         @ConfigEntry(path = "prefix")
@@ -555,6 +572,8 @@ class RemoteConfigUpdateTest {
         @ConfigEntry(path = "code")
         @Pattern(regex = "[a-z]+")
         public String code = "abc";
+        @ConfigEntry(path = "items")
+        public List<String> items = List.of("x", "y");
 
         public PatchConfig(String configFilePath) {
             super(configFilePath);

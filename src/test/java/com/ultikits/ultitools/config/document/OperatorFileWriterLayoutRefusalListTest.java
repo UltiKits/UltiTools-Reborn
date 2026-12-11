@@ -199,7 +199,11 @@ class OperatorFileWriterLayoutRefusalListTest {
                 Arguments.of("before a later item", "a:\n- x\n# n\n- y\nc: 1\n", List.of("x", "z"), 3),
                 Arguments.of("before the first item", "a:\n  # n\n  - x\n  - y\nc: 1\n", List.of("x", "z"), 2),
                 Arguments.of("after a literal item", "a:\n  - |-\n    x\n  # n\n  - y\nc: 1\n", List.of("x", "z"), 4),
-                Arguments.of("before a mapping item", "a:\n- x\n# n\n- k: y\nc: 1\n", List.of("x", Map.of("k", "z")), 3));
+                Arguments.of("before a mapping item", "a:\n- x\n# n\n- k: y\nc: 1\n", List.of("x", Map.of("k", "z")), 3),
+                Arguments.of("after a bare dash introducing a mapping", "a:\n-\n  # n\n  k: x\n- k: y\nc: 1\n",
+                        List.of(Map.of("k", "x"), Map.of("k", "z")), 3),
+                Arguments.of("after a bare dash introducing a scalar", "a:\n-\n  # n\n  x\n- y\nc: 1\n",
+                        List.of("x", "z"), 3));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -254,6 +258,12 @@ class OperatorFileWriterLayoutRefusalListTest {
                 Arguments.of("a change in length", "a:\n- x\n# n\n- y\nc: 1\n", List.of("z"), "a:\n- z\nc: 1\n"),
                 Arguments.of("a trailing inline comment", "a:\n- x\n- y # n\nc: 1\n", List.of("x", "z"),
                         "a:\n- x\n- z # n\nc: 1\n"),
+                Arguments.of("an inline dash comment followed by a standalone comment",
+                        "a:\n- # inline\n  # n\n  x\n- y\nc: 1\n", List.of("x", "z"),
+                        "a:\n- # inline\n  # n\n  x\n- z\nc: 1\n"),
+                Arguments.of("a blank line between a bare dash and its comment",
+                        "a:\n-\n\n  # n\n  x\n- y\nc: 1\n", List.of("x", "z"),
+                        "a:\n- \n  # n\n  x\n- z\nc: 1\n"),
                 Arguments.of("no comments", "a:\n- x\n- y\nc: 1\n", List.of("x", "z"), "a:\n- x\n- z\nc: 1\n"),
                 Arguments.of("a hash inside literal text", "a:\n  - |-\n    # text\n  - y\nc: 1\n", List.of("# text", "z"),
                         "a:\n  - |-\n    # text\n  - z\nc: 1\n"));
