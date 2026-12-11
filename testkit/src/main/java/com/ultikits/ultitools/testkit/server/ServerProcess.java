@@ -34,14 +34,14 @@ final class ServerProcess {
     private Thread output;
     private IOException logFailure;
 
-    private ServerProcess(Path log) {
+    private ServerProcess(Path log, int probeTimeoutSeconds) {
         this.log = log;
-        this.probeTimeoutSeconds = ServerProperties.positiveSeconds(ServerProperties.PROBE_TIMEOUT, 10);
+        this.probeTimeoutSeconds = probeTimeoutSeconds;
         this.shutdownHook = new Thread(this::onJvmShutdown, "ultitools-testkit-paper-shutdown");
     }
 
-    static ServerProcess start(ProcessBuilder builder, Path log, Duration timeout) {
-        var server = new ServerProcess(log);
+    static ServerProcess start(ProcessBuilder builder, Path log, Duration timeout, int probeTimeoutSeconds) {
+        var server = new ServerProcess(log, probeTimeoutSeconds);
         // The hook and launch share a monitor, so shutdown cannot miss a child still being created.
         Runtime.getRuntime().addShutdownHook(server.shutdownHook);
         try {

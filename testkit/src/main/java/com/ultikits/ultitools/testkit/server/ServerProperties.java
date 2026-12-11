@@ -6,7 +6,7 @@ import java.util.List;
 
 final class ServerProperties {
     static final String REQUIRE_SERVER_TESTS = "ultitools.test.requireServerTests";
-    static final String PROBE_TIMEOUT = "ultitools.test.probeTimeoutSeconds";
+    private static final String PROBE_TIMEOUT = "ultitools.test.probeTimeoutSeconds";
     private static final String PAPER_JVM_ARGS = "ultitools.test.paperJvmArgs";
     private static final String PAPER_CACHE_DIRECTORY = "ultitools.test.paperCacheDirectory";
 
@@ -16,6 +16,10 @@ final class ServerProperties {
     static List<String> paperJvmArgs() {
         String args = System.getProperty(PAPER_JVM_ARGS, "").strip();
         return args.isEmpty() ? List.of() : List.of(args.split("\\s+"));
+    }
+
+    static int probeTimeoutSeconds() {
+        return positiveSeconds(PROBE_TIMEOUT, 10);
     }
 
     static Path paperCacheDirectory() {

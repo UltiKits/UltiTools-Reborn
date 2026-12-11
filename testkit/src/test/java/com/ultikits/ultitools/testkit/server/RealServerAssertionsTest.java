@@ -103,10 +103,30 @@ class RealServerAssertionsTest {
             withServer("no-probe", List.of(), server -> assertThatThrownBy(() -> server.assertNoErrors("expected fixture noise"))
                     .isInstanceOf(ServerDiagnostic.Failure.class)
                     .hasMessageContainingAll("ULTI-TEST-SERVER-016", "console.log", "probe did not load")
-                    .hasMessageNotContaining("expected fixture noise"));
+                    .hasMessageNotContaining("expected fixture noise")
+                    .satisfies(failure -> assertThat(failure.getMessage().lines().toList())
+                            .containsSubsequence("First unallowed entries already in console.log:",
+                                    "How to fix: Check console.log for probe loading or protocol errors, and ensure Paper is still running and responsive.")
+                            .last().asString().startsWith("Where to read: "))
+                    .hasCauseInstanceOf(java.util.concurrent.TimeoutException.class));
         } finally {
             restore(property, previous);
         }
+    }
+
+    @Test
+    void taggedErrorTextDoesNotBecomeAThrowableHeader() throws java.io.IOException {
+        Path log = Files.writeString(temp.resolve("tagged.log"), """
+                [Server thread/WARN]: [Fixture] Error: status text
+                    at example.Fixture.run(Fixture.java:42)
+                [Server thread/WARN]: [Fixture] java.lang.AssertionError: actual throwable
+                    at example.Fixture.run(Fixture.java:43)
+                """);
+
+        assertThat(ServerLogErrors.findToEnd(log, List.of())).containsExactly(
+                "    at example.Fixture.run(Fixture.java:42)",
+                "[Server thread/WARN]: [Fixture] java.lang.AssertionError: actual throwable\n"
+                        + "    at example.Fixture.run(Fixture.java:43)");
     }
 
     @Test
@@ -237,7 +257,8 @@ class RealServerAssertionsTest {
         var artifacts = externalName == null ? module : new ServerArtifacts(module.framework(), module.project(),
                 UltiToolsServerTest.ProjectKind.EXTERNAL_PLUGIN, externalName, List.of());
         RealServer server = RealServer.start(run, artifacts,
-                ServerFixtures.paperJar(scenarioDirectory.resolve("fake-paper.jar")), TIMEOUT, allowedErrors);
+                ServerFixtures.paperJar(scenarioDirectory.resolve("fake-paper.jar")), TIMEOUT, allowedErrors,
+                ServerProperties.probeTimeoutSeconds());
         try {
             scenario.run(server);
         } finally {

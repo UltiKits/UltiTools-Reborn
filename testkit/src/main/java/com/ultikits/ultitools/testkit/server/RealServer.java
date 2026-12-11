@@ -36,11 +36,11 @@ public final class RealServer {
 
     // The extension calls this only after an explicit EULA opt-in.
     static RealServer start(Path directory, ServerArtifacts artifacts, Path paper, Duration timeout) {
-        return start(directory, artifacts, paper, timeout, List.of());
+        return start(directory, artifacts, paper, timeout, List.of(), ServerProperties.probeTimeoutSeconds());
     }
 
     static RealServer start(Path directory, ServerArtifacts artifacts, Path paper, Duration timeout,
-                            List<String> allowedErrors) {
+                            List<String> allowedErrors, int probeTimeoutSeconds) {
         List<String> rules = List.copyOf(allowedErrors);
         rules.forEach(RealServer::requireAllowedError);
         stage(directory, artifacts);
@@ -52,7 +52,7 @@ public final class RealServer {
         // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder -- The test runner supplies JVM arguments; no shell interprets them.
         var builder = new ProcessBuilder(command);
         builder.directory(directory.toFile());
-        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout), rules, artifacts);
+        return new RealServer(directory, log, ServerProcess.start(builder, log, timeout, probeTimeoutSeconds), rules, artifacts);
     }
 
     static void stage(Path directory, ServerArtifacts artifacts) {
@@ -182,9 +182,9 @@ public final class RealServer {
      * replies joined by newlines (empty if none). An optional leading slash is accepted. Unrelated logs,
      * broadcasts, and asynchronous replies are not captured. This sender is not the physical stdin console
      * instance; commands that explicitly require that instance are outside this method's scope.
-     * A Brigadier syntax error can reach the probe as a {@code CommandException}; the method then fails
-     * with a command diagnostic rather than returning the usage text a player would see. A probe timeout
-     * stops waiting for feedback but does not cancel the command.
+     * If dispatch throws a runtime exception, the probe reports a command diagnostic instead of returning feedback.
+     * Console feedback does not establish what a player would see for invalid command syntax.
+     * A probe timeout stops waiting for feedback but does not cancel the command.
      */
     public String console(String command) {
         String line = stripLeadingSlash(requireText(command, "Console command").strip(), "Console command");

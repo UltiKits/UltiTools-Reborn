@@ -19,6 +19,7 @@ class AdditionalPluginServerIT {
         server.assertExternalPluginConnected();
         assertThat(server.consoleLog()).content().containsSubsequence("also-install: plain plugin enabled",
                 "also-install: dependency plugin enabled and connected");
+        server.assertNoErrors(STDERR_MARKER, PLUGIN_MARKER);
     }
 
     @Test

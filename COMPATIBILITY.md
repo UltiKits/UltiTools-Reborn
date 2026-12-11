@@ -963,6 +963,9 @@ publish a catalogue cannot replace an external catalogue either.
   a run directory; its skip is still recorded by JUnit.
 - Optional Paper JVM arguments, the Paper cache path and probe timeouts can be configured for
   both project kinds; all three retain their previous defaults. Probe timeouts do not cancel commands.
+- As of 7.7.1, an invalid probe timeout fails setup with `ULTI-TEST-SERVER-002` before creating a
+  run directory or downloading Paper. If the log probe fails, `assertNoErrors()` reports existing
+  unallowed log entries in the diagnostic's “What happened” section.
 - `assertCommandRegistered` accepts one leading slash and still matches case exactly. Descriptor
   preflight accepts duplicate keys with the last value winning, as Paper 26.3 does.
 
@@ -971,6 +974,10 @@ publish a catalogue cannot replace an external catalogue either.
 - For module authors and external plugin developers, a `TestTime.advanceTicksAndAwait` timeout
   includes asynchronous `@Scheduled` failures logged by the framework during that call.
   A fresh completion signal is still required.
+- As of 7.7.1, the timeout cause contract is documented: if an asynchronous task failure was
+  observed, the first task exception is the cause of the `AssertionError`, and the
+  `TimeoutException` is suppressed. Otherwise, `TimeoutException` is the cause. This behavior
+  was introduced in 7.7.0.
 - Failed test-field bean resolution in a listed module reports `ULTI-TEST-INPROC-006` with the
   original container exception as its cause. This does not extend field injection to external
   plugins' containers.

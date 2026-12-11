@@ -62,6 +62,12 @@ class ModuleBootstrapsTest {
         assertThat(ModuleBootstraps.moduleName(classes, metadata)).isEqualTo("DeclaredName");
     }
 
+    @Test
+    void classpathModuleWithoutNameOrMainUsesItsOutputDirectory() throws Exception {
+        var classes = Files.createDirectory(temporary.resolve("test-classes"));
+        assertThat(ModuleBootstraps.moduleName(classes, mock(PluginYmlInfo.class))).isEqualTo("test-classes");
+    }
+
     private static Logger capturingLogger(List<LogRecord> records) {
         Logger capture = Logger.getAnonymousLogger();
         capture.setUseParentHandlers(false);
