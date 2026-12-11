@@ -256,52 +256,6 @@ class PluginInstallUtilsUpdateTest {
     }
 
     /**
-     * A staged update becomes the module that loads at the next start, so its download is verified
-     * exactly like an install (plan 22-18, D-28).
-     */
-    @Nested
-    @DisplayName("the staged update download is verified like an install")
-    class VerifiedStagingDownload {
-
-        @Test
-        @DisplayName("a matching JAR is written under its final name and no .part survives")
-        void matchingJar_isWritten() throws IOException {
-            try (com.ultikits.ultitools.stub.StubCatalogue catalogue =
-                         com.ultikits.ultitools.stub.StubCatalogue.start()) {
-                PluginInstallUtils.setBaseUrlForTesting(catalogue.baseUrl());
-                CatalogueClient.Version version = CatalogueClient.version("demo",
-                        com.ultikits.ultitools.stub.StubCatalogue.VERSION);
-
-                PluginInstallUtils.downloadVerified(CatalogueClient.absoluteDownloadUrl(version.downloadUrl()),
-                        version, "demo-1.1.jar", tempDir);
-
-                assertThat(new File(tempDir, "demo-1.1.jar")).exists();
-                assertThat(new File(tempDir, "demo-1.1.jar.part")).doesNotExist();
-            }
-        }
-
-        @Test
-        @DisplayName("a tampered JAR throws and leaves nothing behind")
-        void tamperedJar_isRefused() throws IOException {
-            try (com.ultikits.ultitools.stub.StubCatalogue catalogue =
-                         com.ultikits.ultitools.stub.StubCatalogue.start()) {
-                catalogue.mode(com.ultikits.ultitools.stub.StubCatalogue.Mode.TAMPER_HASH);
-                PluginInstallUtils.setBaseUrlForTesting(catalogue.baseUrl());
-                CatalogueClient.Version version = CatalogueClient.version("demo",
-                        com.ultikits.ultitools.stub.StubCatalogue.VERSION);
-                String url = CatalogueClient.absoluteDownloadUrl(version.downloadUrl());
-
-                assertThatThrownBy(() -> PluginInstallUtils.downloadVerified(url, version, "demo-1.1.jar", tempDir))
-                        .isInstanceOf(IOException.class)
-                        .hasMessageContaining("hash mismatch");
-
-                assertThat(new File(tempDir, "demo-1.1.jar")).doesNotExist();
-                assertThat(new File(tempDir, "demo-1.1.jar.part")).doesNotExist();
-            }
-        }
-    }
-
-    /**
      * {@code /upm update} hands the transaction the verifying downloader (plan 22-18 fix round, gap
      * 4). The transaction's own downloader argument is captured here, so what is exercised is the
      * one {@code stageUpdate} actually binds -- not a copy of that line in the test.

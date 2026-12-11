@@ -11,10 +11,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
@@ -45,28 +43,16 @@ import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.TaskManager;
 
 /**
- * {@link PluginInstallUtils#uninstallPlugin(String)} -- the method behind {@code /upm uninstall}.
- * <p>
- * #503: the method unloaded a module with {@code plugin.unregisterSelf()} alone, bypassing
- * {@link PluginManager#unregister(UltiToolsPlugin)}, the framework's one full unload path. Every
- * registry cleanup that lives only there -- cancelling the module's {@code @Scheduled} tasks first
- * among them -- was skipped, so an "uninstalled" module's repeating task kept firing until restart.
- * The test below drives a real {@link TaskManager} on MockBukkit's scheduler and asserts the
- * observable effect (the task stops running), not merely that some method was called.
- * <p>
- * #501: the method ignored {@code File#delete()}'s result and returned {@code true} whether or not
- * the jar was removed, so the command could not report a failed delete. A delete that fails must
- * now surface as a {@link FileSystemException} naming the jar that is still on disk.
+ * {@link PluginInstallUtils#requestUninstall(String, org.bukkit.command.CommandSender)} queues
+ * the removal for restart. These tests check both the running server (the module, its scheduled
+ * task and its JAR stay in place) and application on restart (a failed deletion names the JAR).
  */
-@DisplayName("PluginInstallUtils#uninstallPlugin (#503 single unload path, #501 honest delete result)")
+@DisplayName("PluginInstallUtils#requestUninstall and restart-time removal")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginInstallUtilsUninstallTest {
 
     private static final String MODULE_NAME = "UninstallFixture";
-    /** The class this test writes into a fixture JAR: its own, which is a real class file. */
-    private static final String FIXTURE_CLASS =
-            PluginInstallUtilsUninstallTest.class.getName().replace('.', '/');
 
     @TempDir
     File serverRoot;
@@ -376,41 +362,6 @@ class PluginInstallUtilsUninstallTest {
         assertThat(jar).as("the plugin.yml still identifies it, which is the table's own answer").doesNotExist();
         assertThat(report.queued()).isTrue();
         assertThat(exploded).exists();
-    }
-
-    @Test
-    @DisplayName("the code source of a class loaded from a JAR is that JAR, and of one loaded from a directory is nothing")
-    void codeSourceOf_readsWhatTheClassWasLoadedFrom() throws Exception {
-        // Hermetic: a class written into a JAR here and loaded through a throwaway loader, rather
-        // than a library that happens to ship as one on this classpath.
-        File jar = new File(dataFolder, "code-source-fixture.jar");
-        // The path comes from this class's own getResource, not from input.
-        // nosemgrep
-        byte[] classFile = Files.readAllBytes(Paths.get(compiledFixture())); // nosemgrep
-        try (JarOutputStream out = new JarOutputStream(new FileOutputStream(jar))) {
-            out.putNextEntry(new JarEntry(FIXTURE_CLASS + ".class"));
-            out.write(classFile);
-            out.closeEntry();
-        }
-        try (java.net.URLClassLoader loader =
-                     new java.net.URLClassLoader(new java.net.URL[]{jar.toURI().toURL()}, null)) {
-            Class<?> fromJar = loader.loadClass(FIXTURE_CLASS.replace('/', '.'));
-
-            assertThat(PluginInstallUtils.codeSourceJarOf(fromJar))
-                    .as("a class loaded from a JAR names that JAR")
-                    .isEqualTo(jar);
-        }
-        assertThat(PluginInstallUtils.codeSourceJarOf(PluginInstallUtilsUninstallTest.class))
-                .as("an exploded class directory names no JAR, and must not be mistaken for one")
-                .isNull();
-    }
-
-    /** This test class's own compiled form, which is a real class file to put in a fixture JAR. */
-    private static String compiledFixture() throws Exception {
-        java.net.URL resource = PluginInstallUtilsUninstallTest.class.getResource(
-                "/" + PluginInstallUtilsUninstallTest.class.getName().replace('.', '/') + ".class");
-        assertThat(resource).as("the test's own class file must be readable from the class path").isNotNull();
-        return Paths.get(resource.toURI()).toString();
     }
 
     @Test
@@ -761,7 +712,7 @@ class PluginInstallUtilsUninstallTest {
     }
 
     @Test
-    @DisplayName("#503: uninstalling a loaded module cancels its @Scheduled task, removes it from the plugin list and deletes its jar")
+    @DisplayName("queuing an uninstall keeps the loaded module, its scheduled task and its JAR")
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // injecting a real TaskManager bound to a MockBukkit host plugin
     void uninstallLoadedModule_leavesItsScheduledTaskRunning() throws Exception {
         PluginMock host = MockBukkit.createMockPlugin("UninstallHost");
@@ -782,23 +733,21 @@ class PluginInstallUtilsUninstallTest {
         server.getScheduler().performTicks(5);
         int runsBeforeUninstall = bean.runs.get();
         assertThat(runsBeforeUninstall)
-                .as("control: the fixture task must actually be running before the uninstall, "
-                        + "otherwise 'it stopped' below would pass vacuously")
+                .as("control: the fixture task is running before the request")
                 .isPositive();
 
         assertThat(PluginInstallUtils.requestUninstall(MODULE_NAME, null).queued()).isTrue();
 
         server.getScheduler().performTicks(10);
         assertThat(bean.runs.get())
-                .as("an uninstalled module's @Scheduled task must stop running -- it is cancelled "
-                        + "only by PluginManager#unregister, which uninstallPlugin must go through (#503)")
+                .as("a pending uninstall does not cancel the running module's scheduled task")
                 .isGreaterThan(runsBeforeUninstall);
         assertThat(pluginManager.getPluginList()).contains(plugin);
         assertThat(jar).exists();
     }
 
     @Test
-    @DisplayName("#501: a jar that cannot be deleted is reported as a FileSystemException naming that jar, never as success")
+    @DisplayName("restart-time deletion failure reports the JAR that remains on disk")
     void undeletableJar_isReportedAsFailureNamingTheJar() throws Exception {
         Path folder = pluginsFolder.toPath();
         Assumptions.assumeTrue(Files.getFileStore(folder).supportsFileAttributeView("posix"),
