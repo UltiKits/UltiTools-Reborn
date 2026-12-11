@@ -13,8 +13,10 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,9 +27,11 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -88,6 +92,8 @@ public class ErrorReportCollector {
     private final LongSupplier nanoTime;
     private final Supplier<Object> cloudScope;
     private final Object reportsLock = new Object();
+    private final Deque<ErrorReport> pendingDelivery = new ArrayDeque<>();
+    private final AtomicBoolean sending = new AtomicBoolean();
     private Object pendingScope;
 
     // Lifetime occurrence counter per fingerprint and module (never reset, used for sampling)
@@ -158,19 +164,19 @@ public class ErrorReportCollector {
             UltiTools instance = UltiTools.getInstance();
             if (instance == null) return;
 
-            enabled = instance.getConfig().getBoolean(
-                    "ultipanel.logging.error-reporting.enabled", true);
             int newDedupWindow = instance.getConfig().getInt(
                     "ultipanel.logging.error-reporting.dedup-window-seconds", 300);
+            if (newDedupWindow < 1) {
+                throw new IllegalArgumentException("dedup-window-seconds must be positive");
+            }
+            enabled = instance.getConfig().getBoolean(
+                    "ultipanel.logging.error-reporting.enabled", true);
             maxErrorsPerBatch = instance.getConfig().getInt(
                     "ultipanel.logging.error-reporting.max-errors-per-batch", 10);
             sampleAfterCount = instance.getConfig().getInt(
                     "ultipanel.logging.error-reporting.sample-after-count", 10);
             sampleRate = instance.getConfig().getDouble(
                     "ultipanel.logging.error-reporting.sample-rate", 0.1);
-            if (newDedupWindow < 1) {
-                throw new IllegalArgumentException("dedup-window-seconds must be positive");
-            }
             if (newDedupWindow != dedupWindowSeconds) {
                 dedupWindowSeconds = newDedupWindow;
                 if (scheduler != null) {
@@ -262,7 +268,7 @@ public class ErrorReportCollector {
             return;
         }
 
-        if (errorQueue.size() >= MAX_QUEUE_SIZE) {
+        if (errorQueue.size() + pendingDelivery.size() >= MAX_QUEUE_SIZE) {
             queueDrops.incrementAndGet();
             logQueueDrops();
             return;
@@ -276,12 +282,18 @@ public class ErrorReportCollector {
     private Object refreshScope() {
         Object scope = cloudScope.get();
         if (!sameScope(scope, pendingScope)) {
+            int discarded = errorQueue.size() + pendingDelivery.size();
             errorQueue.clear();
+            pendingDelivery.clear();
             dedupMap.clear();
             lifetimeCounters.clear();
             queueDrops.set(0);
             lastQueueDropLog.set(Long.MIN_VALUE);
             pendingScope = scope;
+            if (discarded > 0) {
+                System.err.println("[UltiPanel] ErrorReportCollector: Discarded " + discarded
+                        + " unsent error reports because the cloud link changed or was cleared");
+            }
         }
         return scope;
     }
@@ -302,7 +314,7 @@ public class ErrorReportCollector {
      */
     public JsonArray drainErrors(int max) {
         JsonArray result = new JsonArray();
-        for (ErrorReport report : drainReports(max, null)) {
+        for (ErrorReport report : drainReports(max)) {
             result.add(report.toJson());
         }
         return result;
@@ -321,12 +333,8 @@ public class ErrorReportCollector {
      * @return the payloads, most frequent first; empty while error reporting is off
      */
     List<JsonObject> drainErrorReportPayloads(int max) {
-        return drainErrorReportPayloads(max, null);
-    }
-
-    List<JsonObject> drainErrorReportPayloads(int max, Object connectionScope) {
         List<JsonObject> payloads = new ArrayList<>();
-        for (ErrorReport report : drainReports(max, connectionScope)) {
+        for (ErrorReport report : drainReports(max)) {
             JsonObject payload = AgentEventEncoders.errorReport(report.view());
             if (payload != null) {
                 payloads.add(payload);
@@ -335,15 +343,59 @@ public class ErrorReportCollector {
         return payloads;
     }
 
-    private List<ErrorReport> drainReports(int max, Object connectionScope) {
+    private List<ErrorReport> drainReports(int max) {
         synchronized (reportsLock) {
             Object scope = refreshScope();
-            if (!enabled || scope == null
-                    || (connectionScope != null && !sameScope(scope, connectionScope) && !sameScope(scope, UNSCOPED))) {
+            if (!enabled || scope == null) {
                 return Collections.emptyList();
             }
             return drainBatch(max);
         }
+    }
+
+    /** Retains unhanded reports ahead of new batches without holding the queue lock across socket calls. */
+    void sendPendingReports(int max, Object connectionScope, Predicate<JsonObject> handOff) {
+        if (!sending.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            for (ErrorReport report : prepareDelivery(max, connectionScope)) {
+                synchronized (reportsLock) {
+                    if (!matchesConnection(connectionScope) || pendingDelivery.peekFirst() != report) {
+                        return;
+                    }
+                }
+                JsonObject payload = AgentEventEncoders.errorReport(report.view());
+                if (payload != null && !handOff.test(payload)) {
+                    return;
+                }
+                synchronized (reportsLock) {
+                    if (pendingDelivery.peekFirst() == report) {
+                        pendingDelivery.removeFirst();
+                    }
+                }
+            }
+        } finally {
+            sending.set(false);
+        }
+    }
+
+    private List<ErrorReport> prepareDelivery(int max, Object connectionScope) {
+        synchronized (reportsLock) {
+            int limit = Math.min(max, maxErrorsPerBatch);
+            if (!matchesConnection(connectionScope) || limit <= 0) {
+                return List.of();
+            }
+            if (pendingDelivery.isEmpty()) {
+                pendingDelivery.addAll(drainBatch(limit));
+            }
+            return pendingDelivery.stream().limit(limit).toList();
+        }
+    }
+
+    private boolean matchesConnection(Object connectionScope) {
+        Object scope = refreshScope();
+        return enabled && scope != null && (sameScope(scope, connectionScope) || sameScope(scope, UNSCOPED));
     }
 
     private List<ErrorReport> drainBatch(int max) {

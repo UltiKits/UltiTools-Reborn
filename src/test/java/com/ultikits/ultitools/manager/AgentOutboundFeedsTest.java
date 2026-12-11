@@ -172,6 +172,50 @@ class AgentOutboundFeedsTest {
         assertThat(offered.get(0)).contains("while accepting");
     }
 
+    @Test
+    void failedErrorHandOffRetriesInOrderWithoutRepeatingSentReports() {
+        ErrorReportCollector collector = new ErrorReportCollector();
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> false, () -> true,
+                () -> collector, System::currentTimeMillis, null, targets -> { });
+        var first = new IllegalStateException("sent first");
+        var second = new IllegalStateException("retry second");
+        var third = new IllegalStateException("still pending third");
+        for (int occurrence = 0; occurrence < 3; occurrence++) {
+            collector.reportError(first, null, null);
+        }
+        collector.reportError(second, null, null);
+        collector.reportError(second, null, null);
+        collector.reportError(third, null, null);
+
+        var accepted = new ArrayList<String>();
+        var attempted = new ArrayList<String>();
+        var writable = new AtomicBoolean(false);
+        CloudChannel channel = new RecordingChannel() {
+            @Override
+            public boolean send(String type, JsonObject payload) {
+                String message = payload.get("message").getAsString();
+                attempted.add(message);
+                if (!writable.get() && !message.equals(first.getMessage())) {
+                    return false;
+                }
+                accepted.add(message);
+                return true;
+            }
+        };
+        feeds.established(channel, Runnable::run, false);
+        try {
+            feeds.agentSecond();
+            writable.set(true);
+            feeds.agentSecond();
+            feeds.agentSecond();
+            assertThat(accepted).containsExactly(first.getMessage(), second.getMessage(), third.getMessage());
+            assertThat(attempted).containsExactly(first.getMessage(), second.getMessage(), second.getMessage(),
+                    third.getMessage());
+        } finally {
+            feeds.shutdown();
+        }
+    }
+
     /** A channel that accepts everything and records nothing; tests override what they observe. */
     private static class RecordingChannel implements CloudChannel {
         @Override public boolean isOpen() { return true; }

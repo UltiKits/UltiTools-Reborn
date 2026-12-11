@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CompletableFuture;
@@ -571,6 +572,35 @@ class OutboundWiringEndToEndTest {
         JsonObject payload = reports.getFirst().getAsJsonObject("payload");
         assertThat(payload.get("message").getAsString()).isEqualTo("offline report probe");
         assertThat(payload.get("occurrences").getAsInt()).isEqualTo(2);
+    }
+
+    @Test
+    void offlineErrorsWaitForAWelcomeThatAcceptsErrors() throws Exception {
+        ErrorReportCollector collector = startProductionErrorCapture();
+        CloudFeatures.Bindings bindings = bindings();
+        bindings.errors = () -> collector;
+        connect(bindings);
+        stub.frontDoor().setUnreachable(true);
+        await(() -> !CloudAuthManager.status().isConnected(), "network offline");
+        collector.reportError(new IllegalStateException("waiting for errors capability"), null, null);
+
+        stub.gateway().refuseCapabilities(Set.of("errors"));
+        stub.frontDoor().setUnreachable(false);
+        await(() -> CloudAuthManager.status().isConnected(), "reconnected with errors refused");
+        assertThat(CloudSession.current().agentProtocol().acceptedCapabilities()).doesNotContain("errors");
+        assertThat(stub.gateway().awaitReceived("error.report", 1, 2_500L)).isEmpty();
+
+        var refusing = CloudSession.current().agentProtocol();
+        stub.gateway().refuseCapabilities(Set.of());
+        stub.closeLive(1001, "welcome with errors enabled");
+        await(() -> {
+            var current = CloudSession.current().agentProtocol();
+            return current != null && current != refusing && current.isEstablished();
+        }, "welcome accepting errors");
+        assertThat(CloudSession.current().agentProtocol().acceptedCapabilities()).contains("errors");
+        assertThat(stub.gateway().awaitReceived("error.report", 1, 6_000L)).singleElement()
+                .satisfies(frame -> assertThat(frame.getAsJsonObject("payload").get("message").getAsString())
+                        .isEqualTo("waiting for errors capability"));
     }
 
     @Test

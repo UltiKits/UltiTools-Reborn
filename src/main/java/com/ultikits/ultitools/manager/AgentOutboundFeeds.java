@@ -83,12 +83,10 @@ public final class AgentOutboundFeeds {
     private final UltiPanelLogTransmitter transmitter;
     private final AtomicBoolean flushQueued = new AtomicBoolean();
 
-    /** The live channel between a welcome and its close, or {@code null}. */
-    private volatile CloudChannel live;
-    /** The agent thread of the live connection, for an immediate flush of a full batch. */
-    private volatile Executor agentThread;
-    /** Whether the gateway accepted {@code logs} on the live connection; {@code false} while none is live. */
-    private volatile boolean logsAccepted;
+    /** The live channel and its accepted capabilities between welcome and close, or {@code null}. */
+    private volatile LiveConnection live;
+    private record LiveConnection(CloudChannel channel, Executor executor, boolean logsAccepted,
+                                  boolean errorsAccepted, Object errorReportScope) { }
     /** The handler this object attached to the root logger, or {@code null}. Guarded by {@code this}. */
     private SystemLogHandler capture;
     /** Main thread only. */
@@ -185,10 +183,13 @@ public final class AgentOutboundFeeds {
      * @param logsAccepted whether the welcome accepted {@code logs}
      */
     public void established(CloudChannel channel, Executor agentThread, boolean logsAccepted) {
+        established(channel, agentThread, logsAccepted, true, null);
+    }
+
+    public void established(CloudChannel channel, Executor agentThread, boolean logsAccepted, boolean errorsAccepted,
+                            Object errorReportScope) {
         logs.reset();
-        this.agentThread = agentThread;
-        this.logsAccepted = logsAccepted;
-        this.live = channel;
+        this.live = new LiveConnection(channel, agentThread, logsAccepted, errorsAccepted, errorReportScope);
         AgentTelemetry current = telemetry();
         if (current != null) {
             current.onWelcome(channel);
@@ -206,10 +207,9 @@ public final class AgentOutboundFeeds {
      * @param channel the closed connection's channel; a close of an older connection does not clear a newer one
      */
     public void closed(CloudChannel channel) {
-        if (live == channel) {
+        LiveConnection connection = live;
+        if (connection != null && connection.channel() == channel) {
             live = null;
-            agentThread = null;
-            logsAccepted = false;
         }
         logs.reset();
         AgentTelemetry current = telemetry;
@@ -239,24 +239,33 @@ public final class AgentOutboundFeeds {
             sampler.sampleAndPublishState();
         }
         secondsSampled++;
-        CloudChannel channel = live;
-        if (channel != null) {
-            current.tick(channel);
+        LiveConnection connection = live;
+        if (connection != null) {
+            current.tick(connection.channel());
         }
     }
 
     /** The once-a-second agent-thread run: sends the buffered log lines and the pending error reports. Never throws. */
     public void agentSecond() {
-        agentSecond(live, null);
+        flush(live, true);
     }
 
-    public void agentSecond(CloudChannel channel, Object errorReportScope) {
-        if (channel == null || channel != live) {
+    public void agentSecond(CloudChannel channel) {
+        LiveConnection connection = live;
+        if (connection != null && connection.channel() == channel) {
+            flush(connection, true);
+        }
+    }
+
+    private void flush(LiveConnection connection, boolean sendErrors) {
+        if (connection == null || connection != live) {
             return;
         }
         try {
-            logs.flush(channel);
-            sendErrorReports(channel, errorReportScope);
+            logs.flush(connection.channel());
+            if (sendErrors && connection.errorsAccepted()) {
+                sendErrorReports(connection);
+            }
         } catch (RuntimeException failure) {
             PanelConnectionLog.log(Level.WARNING, "UltiCloud: the once-a-second send failed ("
                     + failure.getClass().getSimpleName() + ").");
@@ -268,8 +277,6 @@ public final class AgentOutboundFeeds {
      */
     public void shutdown() {
         live = null;
-        agentThread = null;
-        logsAccepted = false;
         logs.reset();
         synchronized (this) {
             SystemLogHandler attached = capture;
@@ -284,14 +291,13 @@ public final class AgentOutboundFeeds {
      * Sends what the collector grouped since the last second, while the {@code errors} switch is on. While it is off
      * or no connection is established the reports stay in the collector's bounded queue.
      */
-    private void sendErrorReports(CloudChannel channel, Object errorReportScope) {
+    private void sendErrorReports(LiveConnection connection) {
         ErrorReportCollector collector = errors == null ? null : errors.get();
         if (collector == null || !errorsEnabled.getAsBoolean()) {
             return;
         }
-        for (JsonObject payload : collector.drainErrorReportPayloads(ERRORS_PER_SECOND, errorReportScope)) {
-            channel.send(ERROR_REPORT, payload);
-        }
+        collector.sendPendingReports(ERRORS_PER_SECOND, connection.errorReportScope(),
+                payload -> connection == live && connection.channel().send(ERROR_REPORT, payload));
     }
 
     /**
@@ -328,19 +334,20 @@ public final class AgentOutboundFeeds {
 
     /** @return whether a line would be sent: a connection is live, accepted {@code logs}, and the switch is on */
     private boolean linesWanted() {
-        return live != null && logsAccepted && logsEnabled.getAsBoolean();
+        LiveConnection connection = live;
+        return connection != null && connection.logsAccepted() && logsEnabled.getAsBoolean();
     }
 
     /** A full batch leaves at once, on the agent thread, never inline on the logging thread (22-13). */
     private void requestFlush() {
-        Executor executor = agentThread;
-        if (executor == null || !flushQueued.compareAndSet(false, true)) {
+        LiveConnection connection = live;
+        if (connection == null || connection.executor() == null || !flushQueued.compareAndSet(false, true)) {
             return;
         }
         try {
-            executor.execute(() -> {
+            connection.executor().execute(() -> {
                 flushQueued.set(false);
-                agentSecond();
+                flush(connection, false);
             });
         } catch (RejectedExecutionException closing) {
             flushQueued.set(false);

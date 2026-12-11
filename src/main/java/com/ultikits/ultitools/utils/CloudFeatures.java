@@ -293,11 +293,13 @@ public final class CloudFeatures {
                     reconnectForNewCapabilities(protocol);
                     return;
                 }
-                outbound.established(live, agent, protocol.acceptedCapabilities().contains("logs"));
+                Set<String> accepted = protocol.acceptedCapabilities();
+                outbound.established(live, agent, accepted.contains("logs"), accepted.contains("errors"),
+                        errorReportScope);
                 reportSettingsIfChanged(live);
                 startMainTimer();
                 try {
-                    sending = agent.scheduleAtFixedRate(() -> outbound.agentSecond(live, errorReportScope),
+                    sending = agent.scheduleAtFixedRate(() -> outbound.agentSecond(live),
                             SEND_PERIOD_MS, SEND_PERIOD_MS, TimeUnit.MILLISECONDS);
                     observing = agent.scheduleWithFixedDelay(this::observeCapabilities,
                             bindings.capabilityCheckMillis, bindings.capabilityCheckMillis, TimeUnit.MILLISECONDS);

@@ -940,11 +940,16 @@ publish a catalogue cannot replace an external catalogue either.
 - Remote teleports that outlast the 25-second reply deadline are logged as `UNKNOWN` in the remote
   action log. Their eventual outcome is recorded separately, without sending a second reply.
 - As of 7.7.1, enabled error reporting queues JUL `SEVERE` and mirrored Log4j `ERROR` exceptions
-  only for a linked server, even with live logs off. A saved credential allows capture during
-  startup before the first connection. During a network outage, the queue retains up to 200 reports
-  in memory, subject to normal deduplication, sampling and batch limits; the same link can send
-  them after reconnecting. Errors before the first link and after an administrator logs out are
-  not queued. Unsent reports from a previous link are not sent to the next one. Local logging is
+  only for a linked server, even with live logs off. A valid credential saved in the current
+  location allows capture during startup before the first connection. When upgrading directly
+  from before 6.3.0, startup errors before the old credential layout is migrated are logged only
+  locally. Before connection or after a detected disconnect, the queue retains up to 200 reports
+  in memory for the same link, subject to deduplication, sampling and batch limits. It waits for
+  the gateway to accept `errors` and retains a report if the socket refuses it. There is no gateway
+  acknowledgement: if the socket accepts a report after the network stops carrying traffic but
+  before the heartbeat detects the disconnect (about 90 seconds), that report may be lost.
+  Unlike in earlier versions, errors before the first link or after administrator logout are not
+  queued. Unsent reports from a previous link are not sent to the next one. Local logging is
   unchanged. Without a compatible console mirror, native Log4j exceptions cannot be reported from logs.
 - As of 7.7.1, `/ul reload` refreshes live log levels, logger exclusions for both the live stream
   and log-based error reports, all `error-reporting` settings (including the deduplication timer
