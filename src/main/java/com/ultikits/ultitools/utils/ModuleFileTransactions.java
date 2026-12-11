@@ -2,24 +2,18 @@ package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
 import static com.ultikits.ultitools.utils.ModulePendingTransactions.displayName;
-import static com.ultikits.ultitools.utils.ModulePendingTransactions.failureText;
 import static com.ultikits.ultitools.utils.ModulePendingTransactions.identityOf;
 import static com.ultikits.ultitools.utils.ModulePendingTransactions.kindOf;
-import static com.ultikits.ultitools.utils.ModulePendingTransactions.removalContent;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.BACKUP_FOLDER;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.STAGED_FOLDER;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.confined;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteQuietly;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.describe;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.discardStaging;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.exists;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.idOf;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.mayHoldFiles;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.readSha256;
 import static com.ultikits.ultitools.utils.ModuleTransactionStaging.cancelled;
-import static com.ultikits.ultitools.utils.ModuleTransactionStaging.fetch;
 import static com.ultikits.ultitools.utils.ModuleTransactionStaging.resultFor;
-import static com.ultikits.ultitools.utils.ModuleTransactionStaging.verifyStaged;
 
 import java.io.File;
 import java.io.IOException;
@@ -34,8 +28,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -47,6 +44,10 @@ import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.CatalogueLoader;
+import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
+import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.internal.MessageRenderer;
 import com.ultikits.ultitools.utils.ModulePendingTransactions.Stored;
 import com.ultikits.ultitools.utils.ModuleTransactionStaging.Reservation;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -123,33 +124,38 @@ public final class ModuleFileTransactions {
     /** The "actual hash" a report gives for a staged JAR that is not there. */
     static final String MISSING = "<missing>";
 
-    static final Logger LOGGER = Logger.getLogger(ModuleFileTransactions.class.getName());
+    private static final Logger LOGGER = Logger.getLogger(ModuleFileTransactions.class.getName());
 
-    static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     /**
      * Serialises every change to the transaction folder made while the server runs, so two
      * {@code /upm} commands running on async threads cannot both stage the same module.
      */
-    static final Object LOCK = new Object();
+    private static final Object LOCK = new Object();
 
     /**
      * The modules (by identify-string) whose update is being downloaded right now, each with the
      * module's name and old JAR file name an uninstall matches on; guarded by {@link #LOCK}.
      */
-    static final java.util.Map<DownloadKey, Record> STAGING = new java.util.HashMap<>();
+    private static final java.util.Map<DownloadKey, Record> STAGING = new java.util.HashMap<>();
 
     /**
      * The downloads in {@link #STAGING} an uninstall cancelled while they ran: their record is never
      * written (round-9 review); guarded by {@link #LOCK}.
      */
-    static final java.util.Set<DownloadKey> CANCELLED = new java.util.HashSet<>();
+    private static final java.util.Set<DownloadKey> CANCELLED = new java.util.HashSet<>();
+
+    private static final Dependencies DEFAULT_DEPENDENCIES = new Dependencies(LOGGER, GSON,
+            ModuleApiLevels::frameworkLevel, FrameworkMessages::plain, () -> LegacyFailureText.RENDERER,
+            ModuleContentLedgers::contentOf);
 
     final File modulesFolder;
     final File transactionsFolder;
     final FileOps ops;
     final CrashPoints crashPoints;
-    static final AtomicLong GENERATION = new AtomicLong();
+    private static final AtomicLong GENERATION = new AtomicLong();
+    private final Dependencies dependencies;
     final List<Report> reports = new ArrayList<>();
     private final List<StartOutcome> startOutcomes = new ArrayList<>();
 
@@ -158,6 +164,23 @@ public final class ModuleFileTransactions {
     final java.util.Set<String> pendingRemovals = new java.util.HashSet<>();
 
     record DownloadKey(File folder, String identifyString) { }
+
+    record Dependencies(Logger logger, Gson gson, IntSupplier frameworkLevel,
+                        BiFunction<MessageKey, Arg[], String> plain,
+                        java.util.function.Supplier<MessageRenderer> legacyRenderer,
+                        BiFunction<String, String, ModuleContent> content) { }
+
+    private static final class LegacyFailureText {
+        private static final MessageRenderer RENDERER = renderer();
+
+        private static MessageRenderer renderer() {
+            var source = ModuleFileTransactions.class.getProtectionDomain().getCodeSource();
+            var catalogue = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
+                    source == null ? null : source.getLocation()).catalogue();
+            return new MessageRenderer(namespace -> catalogue.namespace().equals(namespace) ? catalogue : null,
+                    new ConfiguredLocaleResolver(() -> "en", () -> "en", LOGGER), LOGGER);
+        }
+    }
 
     /** A decision observed at this start; kept in memory until shutdown. */
     @ApiStatus.Internal
@@ -205,10 +228,40 @@ public final class ModuleFileTransactions {
      * @param crashPoints        called at every named point of a transaction
      */
     ModuleFileTransactions(File modulesFolder, File transactionsFolder, FileOps ops, CrashPoints crashPoints) {
+        this(modulesFolder, transactionsFolder, ops, crashPoints, DEFAULT_DEPENDENCIES);
+    }
+
+    ModuleFileTransactions(File modulesFolder, File transactionsFolder, FileOps ops, CrashPoints crashPoints,
+                           Dependencies dependencies) {
         this.modulesFolder = modulesFolder;
         this.transactionsFolder = transactionsFolder;
         this.ops = ops;
         this.crashPoints = crashPoints;
+        this.dependencies = dependencies;
+    }
+
+    private ModuleTransactionJournal journal() {
+        return new ModuleTransactionJournal(this, dependencies.gson(), dependencies.logger(), GENERATION);
+    }
+
+    private ModuleTransactionStartup startup(ModuleTransactionJournal journal) {
+        return new ModuleTransactionStartup(this, journal, dependencies.plain(), dependencies.legacyRenderer(),
+                this::applyRemoval);
+    }
+
+    private ModulePendingTransactions pending(ModuleTransactionJournal journal, ModuleTransactionStartup startup) {
+        return new ModulePendingTransactions(this, journal, startup, LOCK, STAGING, CANCELLED, dependencies);
+    }
+
+    private ModulePendingTransactions pending() {
+        var journal = journal();
+        return pending(journal, startup(journal));
+    }
+
+    private ModuleTransactionStaging staging(ModulePendingTransactions pending, ModuleTransactionJournal journal,
+                                             ModuleTransactionStartup startup) {
+        return new ModuleTransactionStaging(this, pending, journal, startup, dependencies.logger(),
+                dependencies.frameworkLevel());
     }
 
     /**
@@ -375,10 +428,10 @@ public final class ModuleFileTransactions {
         if (key == null) {
             return StageResult.failed(null, UpmKeys.REASON_NO_IDENTIFY_STRING);
         }
-        var pending = new ModulePendingTransactions(this);
-        var journal = new ModuleTransactionJournal(this);
-        var staging = new ModuleTransactionStaging(this);
-        var startup = new ModuleTransactionStartup(this);
+        var journal = journal();
+        var startup = startup(journal);
+        var pending = pending(journal, startup);
+        var staging = staging(pending, journal, startup);
         boolean explicitInstall = installName != null;
         var runningKey = new DownloadKey(transactionsFolder, key);
         Record record = new Record();
@@ -408,11 +461,11 @@ public final class ModuleFileTransactions {
                 previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
                 if (previous != null) {
                     if (Record.NEEDS_OPERATOR.equals(previous.state)) {
-                        return StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, failureText(previous),
+                        return StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, pending.failureText(previous),
                                 journal.recordFileOf(previous).getAbsolutePath()).withModule(displayName(previous));
                     }
                     if (Record.FAILED.equals(previous.state)) {
-                        previousFailure = failureText(previous);
+                        previousFailure = pending.failureText(previous);
                         String error = startup.discardFailed(previous);
                         if (error != null) {
                             return staging.cleanupRefusal(previous, error);
@@ -485,9 +538,9 @@ public final class ModuleFileTransactions {
             Files.createDirectories(transactionsFolder.toPath());
             incoming = Files.createTempDirectory(transactionsFolder.toPath(), "incoming-").toFile();
             File stagedFolder = new File(incoming, STAGED_FOLDER);
-            String error = fetch(downloader, url, target, incoming, stagedFolder);
+            String error = staging.fetch(downloader, url, target, incoming, stagedFolder);
             File staged = new File(stagedFolder, target);
-            StageResult refusal = error == null ? verifyStaged(record, incoming, staged, version, previousFailure)
+            StageResult refusal = error == null ? staging.verifyStaged(record, incoming, staged, version, previousFailure)
                     : StageResult.failed(previousFailure, UpmKeys.REASON_DOWNLOAD_FAILED, error);
             synchronized (LOCK) {
                 if (CANCELLED.contains(runningKey)) {
@@ -531,7 +584,7 @@ public final class ModuleFileTransactions {
             return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_FAILED, describe(failure));
         } finally {
             if (incoming != null) {
-                discardStaging(incoming);
+                journal.discardStaging(incoming);
             }
             synchronized (LOCK) {
                 STAGING.remove(runningKey, record);
@@ -544,7 +597,7 @@ public final class ModuleFileTransactions {
     }
 
     PendingChanges.Snapshot pendingSnapshot() {
-        return new ModulePendingTransactions(this).pendingSnapshot();
+        return pending().pendingSnapshot();
     }
 
     /**
@@ -554,19 +607,19 @@ public final class ModuleFileTransactions {
      * @return the queued catalogue identifier, or null if the change cannot be identified
      */
     public String pendingIdentifyString(String name) {
-        return new ModulePendingTransactions(this).pendingIdentifyString(name);
+        return pending().pendingIdentifyString(name);
     }
 
     PendingChanges.PendingChange findPending(String name) {
-        return new ModulePendingTransactions(this).findPending(name);
+        return pending().findPending(name);
     }
 
     PendingChanges.RevokeResult revokePending(String id, String expectedRevision, boolean checkRevision) {
-        return new ModulePendingTransactions(this).revokePending(id, expectedRevision, checkRevision);
+        return pending().revokePending(id, expectedRevision, checkRevision);
     }
 
     PendingChanges.RevokeResult revokeByModule(String name) {
-        return new ModulePendingTransactions(this).revokeByModule(name);
+        return pending().revokeByModule(name);
     }
 
     static <T> T underLock(java.util.function.Supplier<T> work) {
@@ -578,7 +631,7 @@ public final class ModuleFileTransactions {
     PluginInstallUtils.PendingResult queueRemoval(String name, String key, String version, RemovedModule identity,
                                                   List<File> files, List<String> undetermined, CommandSender sender,
                                                   boolean running) {
-        var pending = new ModulePendingTransactions(this);
+        var pending = pending();
         var result = PluginInstallUtils.PendingResult.builder();
         Record downloading = pending.cancelDownload(identity);
         if (downloading != null) {
@@ -604,9 +657,9 @@ public final class ModuleFileTransactions {
                                                             List<File> files, List<String> undetermined, CommandSender sender,
                                                             boolean running, PluginInstallUtils.PendingResult.Builder result)
             throws IOException {
-        var pending = new ModulePendingTransactions(this);
-        var journal = new ModuleTransactionJournal(this);
-        var startup = new ModuleTransactionStartup(this);
+        var journal = journal();
+        var startup = startup(journal);
+        var pending = pending(journal, startup);
         Arg module = string("module", displayName(record));
         if (previous != null) {
             switch (previous.state) {
@@ -614,7 +667,7 @@ public final class ModuleFileTransactions {
                     return result.add(UpmKeys.UNINSTALL_REFUSED_HELD_FOR_OPERATOR, module,
                             string("file", journal.recordFileOf(previous).getAbsolutePath())).build();
                 case Record.FAILED:
-                    result.add(UpmKeys.PENDING_PREVIOUS_FAILED, module, string("failure", text(failureText(previous))));
+                    result.add(UpmKeys.PENDING_PREVIOUS_FAILED, module, string("failure", text(pending.failureText(previous))));
                     String error = startup.discardFailed(previous);
                     if (error != null) {
                         throw new IOException(error);
@@ -632,7 +685,7 @@ public final class ModuleFileTransactions {
                     }
                     if (Record.REMOVE.equals(previous.type)) {
                         return result.add(UpmKeys.UNINSTALL_ALREADY_QUEUED, module)
-                                .warning(displayName(previous), removalContent(previous)).build();
+                                .warning(displayName(previous), pending.removalContent(previous)).build();
                     }
                     break;
                 default:
@@ -663,7 +716,7 @@ public final class ModuleFileTransactions {
         if (previous != null && Record.UPDATE.equals(previous.type)) {
             result.add(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE, module, string("version", previous.newVersion));
         }
-        return result.warning(displayName(record), removalContent(record)).undetermined(undetermined).build();
+        return result.warning(displayName(record), pending.removalContent(record)).undetermined(undetermined).build();
     }
 
     static String text(String value) {
@@ -678,7 +731,7 @@ public final class ModuleFileTransactions {
      * @return the record files, empty when there is none (or the folder cannot be listed)
      */
     public List<String> heldForOperator(RemovedModule removed) {
-        return new ModulePendingTransactions(this).heldForOperator(removed);
+        return pending().heldForOperator(removed);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -691,7 +744,7 @@ public final class ModuleFileTransactions {
      * with one transaction; every problem becomes a report line and the next record is processed.
      */
     public void applyBeforeLoad() {
-        new ModuleTransactionStartup(this).applyBeforeLoad();
+        startup(journal()).applyBeforeLoad();
     }
 
     /**
@@ -702,7 +755,7 @@ public final class ModuleFileTransactions {
      * @param codeSource which JAR a loaded module came from
      */
     public void observeAfterLoad(List<UltiToolsPlugin> loaded, Function<UltiToolsPlugin, File> codeSource) {
-        new ModuleTransactionStartup(this).observeAfterLoad(loaded, codeSource);
+        startup(journal()).observeAfterLoad(loaded, codeSource);
     }
 
     /**
@@ -757,7 +810,7 @@ public final class ModuleFileTransactions {
      */
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     private void applyRemoval(Record record) throws RecordRefused {
-        var journal = new ModuleTransactionJournal(this);
+        var journal = journal();
         List<Removal> recorded = record.removals == null ? Collections.<Removal>emptyList() : record.removals;
         List<File> targets = new ArrayList<>();
         for (Removal removal : recorded) {
@@ -804,15 +857,11 @@ public final class ModuleFileTransactions {
         }
         outcome(record, remaining.isEmpty() && !skipped ? StartOutcome.Result.APPLIED : StartOutcome.Result.NOT_APPLIED);
         if (remaining.isEmpty()) {
-            deleteQuietly(journal.recordFileOf(record));
+            journal.deleteQuietly(journal.recordFileOf(record));
         } else {
             record.removals = remaining;
             journal.persist(record);
         }
-    }
-
-    void applyDeferredRemoval(Record record) throws RecordRefused {
-        applyRemoval(record);
     }
 
     /**
@@ -861,7 +910,7 @@ public final class ModuleFileTransactions {
      * validation start-up and staging share.
      */
     String problemWith(Record record, File recordFile) {
-        var journal = new ModuleTransactionJournal(this);
+        var journal = journal();
         if (!(Record.INSTALL.equals(record.type) || Record.UPDATE.equals(record.type) || Record.REMOVE.equals(record.type))
                 || record.key == null || record.state == null
                 || !recordFile.getName().equals(journal.recordFileOf(record).getName())) {
@@ -923,7 +972,7 @@ public final class ModuleFileTransactions {
 
     /** A file's SHA-256 through the framework's one hashing helper, or {@code null} when it cannot be read. */
     static String sha256Of(File file) {
-        return ModuleTransactionJournal.sha256Of(file);
+        return ModuleTransactionJournal.sha256Of(file, LOGGER);
     }
 
     // ------------------------------------------------------------------------------------------

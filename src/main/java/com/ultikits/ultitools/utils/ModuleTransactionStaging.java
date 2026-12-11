@@ -1,22 +1,16 @@
 package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.LOGGER;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.moduleJars;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.normalize;
 import static com.ultikits.ultitools.utils.ModulePendingTransactions.displayName;
-import static com.ultikits.ultitools.utils.ModulePendingTransactions.failureText;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.canonicalPath;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteQuietly;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteTree;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.describe;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.discardStaging;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.exists;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.idOf;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.isDirectChild;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.isJarName;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.readSha256;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.sha256Of;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -29,7 +23,9 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.ModuleApiLevels;
@@ -48,12 +44,18 @@ final class ModuleTransactionStaging {
     private final ModulePendingTransactions pending;
     private final ModuleTransactionJournal journal;
     private final ModuleTransactionStartup startup;
+    private final Logger logger;
+    private final IntSupplier frameworkLevel;
 
-    ModuleTransactionStaging(ModuleFileTransactions transactions) {
+    ModuleTransactionStaging(ModuleFileTransactions transactions, ModulePendingTransactions pending,
+                             ModuleTransactionJournal journal, ModuleTransactionStartup startup, Logger logger,
+                             IntSupplier frameworkLevel) {
         this.transactions = transactions;
-        pending = new ModulePendingTransactions(transactions);
-        journal = new ModuleTransactionJournal(transactions);
-        startup = new ModuleTransactionStartup(transactions);
+        this.pending = pending;
+        this.journal = journal;
+        this.startup = startup;
+        this.logger = logger;
+        this.frameworkLevel = frameworkLevel;
     }
 
     StageResult refuseReservation(Record record, RemovedModule identity, String identifyString) {
@@ -116,9 +118,9 @@ final class ModuleTransactionStaging {
 
     StageResult cleanupRefusal(Record previous, String error) {
         return Record.NEEDS_OPERATOR.equals(previous.state)
-                ? StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, failureText(previous),
+                ? StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, pending.failureText(previous),
                         journal.recordFileOf(previous).getAbsolutePath()).withModule(displayName(previous))
-                : StageResult.failed(failureText(previous), UpmKeys.REASON_PREVIOUS_UNRESTORED, error);
+                : StageResult.failed(pending.failureText(previous), UpmKeys.REASON_PREVIOUS_UNRESTORED, error);
     }
 
     void publishDownload(Record record, Record previous, File source) throws IOException {
@@ -142,17 +144,17 @@ final class ModuleTransactionStaging {
         try {
             journal.publish(record, previous);
         } catch (IOException failure) {
-            deleteQuietly(destination);
+            journal.deleteQuietly(destination);
             if (previous == null || !idOf(previous).equals(idOf(record))) {
-                deleteTree(journal.workFolder(record));
+                journal.deleteTree(journal.workFolder(record));
             }
             throw failure;
         }
         if (previous != null && idOf(previous).equals(idOf(record))) {
             try {
-                deleteQuietly(journal.stagedOf(previous));
+                journal.deleteQuietly(journal.stagedOf(previous));
             } catch (RecordRefused refusal) {
-                LOGGER.log(Level.WARNING, "Could not clean the earlier staged JAR", refusal);
+                logger.log(Level.WARNING, "Could not clean the earlier staged JAR", refusal);
             }
         }
     }
@@ -180,7 +182,7 @@ final class ModuleTransactionStaging {
         if (sharedOrAmbiguous != null) {
             return Reservation.refused(sharedOrAmbiguous);
         }
-        String oldSha256 = sha256Of(oldJar);
+        String oldSha256 = journal.sha256Of(oldJar);
         if (oldSha256 == null) {
             return Reservation.refused(StageResult.failed(previousFailure, UpmKeys.REASON_OLD_JAR_UNREADABLE,
                     oldJar.getAbsolutePath()));
@@ -328,11 +330,11 @@ final class ModuleTransactionStaging {
      *
      * @return the refusal, with the staging discarded, or {@code null} when the JAR is accepted
      */
-    static StageResult verifyStaged(Record record, File work, File staged, String latest,
+    StageResult verifyStaged(Record record, File work, File staged, String latest,
                                             String previousFailure) {
         String targetName = staged.getName();
         if (!staged.isFile() || !SecurityPolicy.isValidModuleJar(staged)) {
-            discardStaging(work);
+            journal.discardStaging(work);
             return StageResult.failed(previousFailure, UpmKeys.REASON_INVALID_JAR, targetName);
         }
         String stagedVersion;
@@ -341,11 +343,11 @@ final class ModuleTransactionStaging {
             stagedVersion = declaredVersion(staged, record.key);
             stagedHash = readSha256(staged);
         } catch (IOException readError) {
-            discardStaging(work);
+            journal.discardStaging(work);
             return StageResult.failed(previousFailure, UpmKeys.REASON_STAGED_UNREADABLE, targetName, describe(readError));
         }
         if (stagedVersion == null) {
-            discardStaging(work);
+            journal.discardStaging(work);
             return StageResult.failed(previousFailure, UpmKeys.REASON_WRONG_IDENTITY, targetName, record.key);
         }
         StageResult wrongVersion = refuseOtherVersion(work, targetName, stagedVersion, latest, previousFailure);
@@ -368,12 +370,12 @@ final class ModuleTransactionStaging {
      *
      * @return the refusal, with the staging discarded, or {@code null} when the versions agree
      */
-    private static StageResult refuseOtherVersion(File work, String targetName, String stagedVersion, String latest,
+    private StageResult refuseOtherVersion(File work, String targetName, String stagedVersion, String latest,
                                                   String previousFailure) {
         if (stagedVersion.trim().equals(latest.trim())) {
             return null;
         }
-        discardStaging(work);
+        journal.discardStaging(work);
         return StageResult.failed(previousFailure, UpmKeys.REASON_WRONG_VERSION, targetName, stagedVersion.trim(),
                 latest.trim());
     }
@@ -387,19 +389,19 @@ final class ModuleTransactionStaging {
      *
      * @return the refusal, with the staging discarded, or {@code null} when the level is accepted
      */
-    private static StageResult refuseOtherApiLevel(File work, File staged, String previousFailure) {
-        int level = ModuleApiLevels.frameworkLevel();
+    private StageResult refuseOtherApiLevel(File work, File staged, String previousFailure) {
+        int level = frameworkLevel.getAsInt();
         int floor = ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL;
         String declared = PluginYmlReader.readFromStagedJar(staged).getApiVersion();
         if (declared == null || declared.trim().isEmpty()) {
-            discardStaging(work);
+            journal.discardStaging(work);
             return StageResult.failed(previousFailure, UpmKeys.REASON_NO_API_LEVEL, staged.getName(), level, floor, level);
         }
         Integer moduleLevel = ModuleApiLevels.parse(declared);
         if (moduleLevel != null && ModuleApiLevels.isInstallable(moduleLevel, floor, level)) {
             return null;
         }
-        discardStaging(work);
+        journal.discardStaging(work);
         return StageResult.failed(previousFailure, UpmKeys.REASON_INCOMPATIBLE_API_LEVEL, staged.getName(), declared.trim(),
                 level, floor, level);
     }
@@ -411,15 +413,15 @@ final class ModuleTransactionStaging {
      *         folder is then discarded
      */
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // a download failure of any kind is reported
-    static String fetch(Downloader downloader, String link, String targetName, File work,
+    String fetch(Downloader downloader, String link, String targetName, File work,
                                 File stagedFolder) {
-        discardStaging(work);
+        journal.discardStaging(work);
         try {
             Files.createDirectories(stagedFolder.toPath());
             downloader.download(link, targetName, stagedFolder);
             return null;
         } catch (IOException | RuntimeException e) {
-            discardStaging(work);
+            journal.discardStaging(work);
             return describe(e);
         }
     }
@@ -429,7 +431,7 @@ final class ModuleTransactionStaging {
      * identify-string and a version -- identity and version only, read the same way
      * {@code UltiToolsPlugin} reads them, and nothing about whether its classes would load.
      */
-    private static String declaredVersion(File jar, String key) throws IOException {
+    private String declaredVersion(File jar, String key) throws IOException {
         try (java.util.jar.JarFile jarFile = new java.util.jar.JarFile(jar)) {
             java.util.jar.JarEntry entry = jarFile.getJarEntry("plugin.yml");
             if (entry == null) {
@@ -447,7 +449,7 @@ final class ModuleTransactionStaging {
                 return version;
             }
         } catch (InvalidConfigurationException e) {
-            LOGGER.log(Level.FINE, "Could not parse plugin.yml of " + jar, e);
+            logger.log(Level.FINE, "Could not parse plugin.yml of " + jar, e);
             return null;
         } catch (SecurityException e) {
             throw new IOException(jar.getName() + ": plugin.yml access denied", e);

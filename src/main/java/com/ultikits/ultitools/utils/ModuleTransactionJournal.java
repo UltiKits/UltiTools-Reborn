@@ -1,9 +1,6 @@
 package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.GENERATION;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.GSON;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.LOGGER;
 
 import java.io.File;
 import java.io.IOException;
@@ -20,7 +17,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 import com.google.gson.Gson;
@@ -38,9 +37,23 @@ final class ModuleTransactionJournal {
     static final String BACKUP_FOLDER = "backup";
 
     private final ModuleFileTransactions transactions;
+    private final Gson gson;
+    private final Logger logger;
+    private final AtomicLong generation;
 
-    ModuleTransactionJournal(ModuleFileTransactions transactions) {
+    ModuleTransactionJournal(ModuleFileTransactions transactions, Gson gson, Logger logger, AtomicLong generation) {
         this.transactions = transactions;
+        this.gson = gson;
+        this.logger = logger;
+        this.generation = generation;
+    }
+
+    long generation() {
+        return generation.get();
+    }
+
+    Record decodeRecord(String json) {
+        return gson.fromJson(json, Record.class);
     }
 
     void publish(Record record, Record previous) throws IOException {
@@ -48,13 +61,13 @@ final class ModuleTransactionJournal {
             record.supersedes = idOf(previous);
         }
         writeRecord(record);
-        GENERATION.incrementAndGet();
+        generation.incrementAndGet();
         if (record.supersedes != null) {
             try {
                 purgeSuperseded(record);
             } catch (IOException cleanup) {
                 // The new journal is authoritative even if cleanup could not finish; startup retries.
-                LOGGER.log(Level.WARNING, "An obsolete transaction could not be cleaned up", cleanup);
+                logger.log(Level.WARNING, "An obsolete transaction could not be cleaned up", cleanup);
             }
         }
     }
@@ -200,9 +213,9 @@ final class ModuleTransactionJournal {
      *                     every reader handles a malformed record through its checked path
      */
     @SuppressWarnings("PMD.AvoidCatchingGenericException") // any parse failure means "this record cannot be read"
-    static Record readRecord(File recordFile) throws IOException {
+    Record readRecord(File recordFile) throws IOException {
         try (Reader reader = Files.newBufferedReader(recordFile.toPath(), StandardCharsets.UTF_8)) {
-            return GSON.fromJson(reader, Record.class);
+            return gson.fromJson(reader, Record.class);
         } catch (RuntimeException malformed) {
             throw new IOException(recordFile.getAbsolutePath() + " is not a readable record: " + describe(malformed),
                     malformed);
@@ -222,7 +235,7 @@ final class ModuleTransactionJournal {
             Path temporary = Files.createTempFile(transactions.transactionsFolder.toPath(), TEMPORARY_PREFIX, TEMPORARY_SUFFIX);
             try {
                 try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
-                    GSON.toJson(record, writer);
+                    gson.toJson(record, writer);
                 }
                 try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
                     channel.force(true);
@@ -281,7 +294,7 @@ final class ModuleTransactionJournal {
                     && name.endsWith(TEMPORARY_SUFFIX));
         } catch (SecurityException e) {
             // Clean-up only: a leftover temporary file is never read as a record.
-            LOGGER.log(Level.FINE, "Could not list " + transactions.transactionsFolder, e);
+            logger.log(Level.FINE, "Could not list " + transactions.transactionsFolder, e);
             return;
         }
         if (temporaries != null) {
@@ -302,7 +315,7 @@ final class ModuleTransactionJournal {
             folders = transactions.transactionsFolder.listFiles(File::isDirectory);
         } catch (SecurityException e) {
             // Clean-up only: an orphan folder is left for a later start, never deleted unread.
-            LOGGER.log(Level.FINE, "Could not list " + transactions.transactionsFolder, e);
+            logger.log(Level.FINE, "Could not list " + transactions.transactionsFolder, e);
             return;
         }
         if (folders == null) {
@@ -428,12 +441,12 @@ final class ModuleTransactionJournal {
         }
     }
 
-    static boolean deleteQuietly(File file) {
+    boolean deleteQuietly(File file) {
         try {
             Files.deleteIfExists(file.toPath());
             return true;
         } catch (IOException | SecurityException e) {
-            LOGGER.log(Level.FINE, "Could not delete " + file, e);
+            logger.log(Level.FINE, "Could not delete " + file, e);
             return false;
         }
     }
@@ -442,7 +455,7 @@ final class ModuleTransactionJournal {
      * Deletes what staging put in a working folder, and the folder itself only if nothing else is
      * in it -- a kept old JAR is never deleted by staging.
      */
-    static void discardStaging(File work) {
+    void discardStaging(File work) {
         deleteTree(new File(work, STAGED_FOLDER));
         // Deleted only when shown empty: a folder that cannot be listed may hold a kept old JAR.
         if (!mayHoldFiles(work)) {
@@ -455,7 +468,7 @@ final class ModuleTransactionJournal {
      *
      * @return whether it is gone
      */
-    static boolean deleteTree(File folder) {
+    boolean deleteTree(File folder) {
         // The existence check is inside the guard too: a denied access here is "not deleted", never an
         // exception, so discarding a staging or cancelling an update cannot throw (Codex, #561).
         try {
@@ -465,7 +478,7 @@ final class ModuleTransactionJournal {
             walkAndDelete(folder);
             return true;
         } catch (IOException | SecurityException | java.io.UncheckedIOException e) {
-            LOGGER.log(Level.FINE, "Could not delete " + folder, e);
+            logger.log(Level.FINE, "Could not delete " + folder, e);
             return false;
         }
     }
@@ -500,11 +513,15 @@ final class ModuleTransactionJournal {
     }
 
     /** A file's SHA-256 through the framework's one hashing helper, or {@code null} when it cannot be read. */
-    static String sha256Of(File file) {
+    String sha256Of(File file) {
+        return sha256Of(file, logger);
+    }
+
+    static String sha256Of(File file, Logger logger) {
         try {
             return ResourceHashSidecar.sha256(file);
         } catch (java.io.UncheckedIOException | SecurityException e) {
-            LOGGER.log(Level.FINE, "Could not read " + file, e);
+            logger.log(Level.FINE, "Could not read " + file, e);
             return null;
         }
     }

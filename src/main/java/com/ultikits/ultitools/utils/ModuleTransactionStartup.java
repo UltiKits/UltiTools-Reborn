@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.LOGGER;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.MISSING;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.normalize;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.text;
@@ -11,12 +10,9 @@ import static com.ultikits.ultitools.utils.ModuleTransactionJournal.BACKUP_FOLDE
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.STAGED_FOLDER;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.canonicalPath;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.confined;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteQuietly;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.deleteTree;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.describe;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.exists;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.idOf;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.sha256Of;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.stripSuffix;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.supersededIds;
 
@@ -33,7 +29,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 
@@ -41,8 +39,6 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.text.internal.CatalogueLoader;
-import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.MessageRenderer;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.FailureMessage;
@@ -60,10 +56,23 @@ final class ModuleTransactionStartup {
     private final ModuleFileTransactions transactions;
 
     private final ModuleTransactionJournal journal;
+    private final BiFunction<MessageKey, Arg[], String> plain;
+    private final Supplier<MessageRenderer> legacyRenderer;
+    private final DeferredRemoval deferredRemoval;
 
-    ModuleTransactionStartup(ModuleFileTransactions transactions) {
+    ModuleTransactionStartup(ModuleFileTransactions transactions, ModuleTransactionJournal journal,
+                             BiFunction<MessageKey, Arg[], String> plain, Supplier<MessageRenderer> legacyRenderer,
+                             DeferredRemoval deferredRemoval) {
         this.transactions = transactions;
-        journal = new ModuleTransactionJournal(transactions);
+        this.journal = journal;
+        this.plain = plain;
+        this.legacyRenderer = legacyRenderer;
+        this.deferredRemoval = deferredRemoval;
+    }
+
+    @FunctionalInterface
+    interface DeferredRemoval {
+        void apply(Record record) throws RecordRefused;
     }
 
     /** Which start-up step a rollback is finished from; it decides what the log line says. */
@@ -215,7 +224,7 @@ final class ModuleTransactionStartup {
             return;
         }
         if (Record.REMOVE.equals(record.type)) {
-            transactions.applyDeferredRemoval(record);
+            deferredRemoval.apply(record);
             return;
         }
         if (!Record.UPDATE.equals(record.type) && !Record.INSTALL.equals(record.type)) {
@@ -366,7 +375,7 @@ final class ModuleTransactionStartup {
         File target = confined(transactions.modulesFolder, record.targetName);
         requireRecorded(record, may(target, record.stagedSha256), may(journal.stagedOf(record), record.stagedSha256));
         String error = returnStagedJar(record);
-        if (error == null && (!deleteTree(journal.workFolder(record)) || !deleteQuietly(journal.recordFileOf(record)))) {
+        if (error == null && (!journal.deleteTree(journal.workFolder(record)) || !journal.deleteQuietly(journal.recordFileOf(record)))) {
             error = "could not clean the transaction folder or record";
         }
         if (error != null) {
@@ -431,7 +440,7 @@ final class ModuleTransactionStartup {
             throws RecordRefused {
         // The staged JAR must still be the file that was downloaded, checked before anything in the
         // modules folder is touched -- on a first attempt and on one resumed after the old JAR moved.
-        String actual = sha256Of(staged);
+        String actual = journal.sha256Of(staged);
         if (!record.stagedSha256.equals(actual)) {
             failStagedIdentity(record, staged, actual == null ? MISSING : actual);
             return true;
@@ -506,8 +515,8 @@ final class ModuleTransactionStartup {
         if (exists(old) && !transactions.pendingRemovals.contains(record.oldName)) {
             return false;
         }
-        deleteTree(work);
-        deleteQuietly(journal.recordFileOf(record));
+        journal.deleteTree(work);
+        journal.deleteQuietly(journal.recordFileOf(record));
         transactions.outcome(record, StartOutcome.Result.NOT_APPLIED);
         transactions.report(Level.WARNING, UpmKeys.START_UPDATE_ABANDONED, string("module", String.valueOf(record.moduleName)),
                 string("version", String.valueOf(record.newVersion)),
@@ -682,7 +691,7 @@ final class ModuleTransactionStartup {
 
     /** What is wrong with one expected file, or {@code null} when it is as recorded. */
     private @Nullable HeldFile unexpected(Expected expected) {
-        String actual = exists(expected.file) ? sha256Of(expected.file) : MISSING;
+        String actual = exists(expected.file) ? journal.sha256Of(expected.file) : MISSING;
         boolean recorded = MISSING.equals(actual) ? !expected.mustExist : expected.hashes.contains(actual);
         if (recorded) {
             return null;
@@ -698,7 +707,7 @@ final class ModuleTransactionStartup {
 
     private String startupHoldDiagnostic(Record record) {
         if (record.heldFiles == null || record.heldFiles.isEmpty()) {
-            return String.valueOf(failureText(record));
+            return String.valueOf(failureText(record, plain));
         }
         return record.heldFiles.stream().map(file -> {
             File root = file.installed() ? transactions.modulesFolder : transactions.transactionsFolder;
@@ -837,7 +846,7 @@ final class ModuleTransactionStartup {
             requireRecorded(record, may(journal.stagedOf(record), record.stagedSha256),
                     must(confined(transactions.modulesFolder, record.targetName), record.stagedSha256));
             transactions.outcome(record, StartOutcome.Result.APPLIED);
-            if (!deleteTree(journal.workFolder(record)) || !deleteQuietly(journal.recordFileOf(record))) {
+            if (!journal.deleteTree(journal.workFolder(record)) || !journal.deleteQuietly(journal.recordFileOf(record))) {
                 reportInstall(Level.WARNING, UpmKeys.START_INSTALL_CLEANUP_DEFERRED, record,
                         string("folder", journal.workFolder(record).getAbsolutePath()));
             } else {
@@ -850,7 +859,7 @@ final class ModuleTransactionStartup {
         requireRecorded(record, may(journal.backupOf(record), record.oldSha256), may(journal.stagedOf(record), record.stagedSha256),
                 must(confined(transactions.modulesFolder, record.targetName), record.stagedSha256));
         transactions.outcome(record, StartOutcome.Result.APPLIED);
-        if (!deleteTree(journal.workFolder(record)) || !deleteQuietly(journal.recordFileOf(record))) {
+        if (!journal.deleteTree(journal.workFolder(record)) || !journal.deleteQuietly(journal.recordFileOf(record))) {
             // Kept as COMMITTING: the next start finishes it. The module is updated either way.
             transactions.report(Level.WARNING, UpmKeys.START_UPDATE_CLEANUP_DEFERRED,
                     string("module", String.valueOf(record.moduleName)),
@@ -892,8 +901,8 @@ final class ModuleTransactionStartup {
                         string("backup", String.valueOf(backup.getAbsolutePath())),
                         string("target", String.valueOf(target.getAbsolutePath())));
             }
-            deleteTree(journal.workFolder(record));
-            deleteQuietly(journal.recordFileOf(record));
+            journal.deleteTree(journal.workFolder(record));
+            journal.deleteQuietly(journal.recordFileOf(record));
             return;
         }
         try {
@@ -915,8 +924,8 @@ final class ModuleTransactionStartup {
                     string("error", String.valueOf(describe(e))));
             return;
         }
-        deleteTree(journal.workFolder(record));
-        deleteQuietly(journal.recordFileOf(record));
+        journal.deleteTree(journal.workFolder(record));
+        journal.deleteQuietly(journal.recordFileOf(record));
         transactions.outcome(record, StartOutcome.Result.ROLLED_BACK);
         if (phase == RollbackPhase.AFTER_LOAD) {
             transactions.report(Level.WARNING, UpmKeys.START_UPDATE_ROLLED_BACK,
@@ -939,29 +948,17 @@ final class ModuleTransactionStartup {
     }
 
     /** Whether {@code file} is the JAR this transaction staged, by content. */
-    private static boolean isStagedJar(File file, Record record) {
+    private boolean isStagedJar(File file, Record record) {
         if (record.stagedSha256 == null || !Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             return false;
         }
-        return record.stagedSha256.equals(sha256Of(file));
+        return record.stagedSha256.equals(journal.sha256Of(file));
     }
 
-    private static void rememberFailure(Record record, MessageKey key, String files) {
+    private void rememberFailure(Record record, MessageKey key, String files) {
         record.failureMessage = new FailureMessage(key, files);
         String rendered = PlainTextComponentSerializer.plainText().serialize(
-                LegacyFailureText.RENDERER.render(Text.of(key, string("files", text(files))), Locale.ENGLISH));
+                legacyRenderer.get().render(Text.of(key, string("files", text(files))), Locale.ENGLISH));
         record.failure = rendered.equals(key.toString()) ? rendered + ": " + text(files) : rendered;
-    }
-
-    private static final class LegacyFailureText {
-        private static final MessageRenderer RENDERER = renderer();
-
-        private static MessageRenderer renderer() {
-            var source = ModuleFileTransactions.class.getProtectionDomain().getCodeSource();
-            var catalogue = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
-                    source == null ? null : source.getLocation()).catalogue();
-            return new MessageRenderer(namespace -> catalogue.namespace().equals(namespace) ? catalogue : null,
-                    new ConfiguredLocaleResolver(() -> "en", () -> "en", LOGGER), LOGGER);
-        }
     }
 }
