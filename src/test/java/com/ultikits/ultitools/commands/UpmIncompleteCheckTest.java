@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +38,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.entities.UpdateInfo;
 import com.ultikits.ultitools.manager.UpdateManager;
+import com.ultikits.ultitools.utils.ModuleContent;
+import com.ultikits.ultitools.utils.ModuleFileTransactions.StageResult;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 
 /**
@@ -266,6 +269,34 @@ class UpmIncompleteCheckTest {
 
         assertThat(all()).doesNotContain(NONE);
         assertThat(all()).contains(String.format(INCOMPLETE, "Demo"));
+    }
+
+    @Test
+    void updateAllAnnouncesEachModuleBeforeStagingIt() {
+        Map<String, UpdateInfo> updates = new LinkedHashMap<>();
+        for (String name : List.of("Demo", "Other")) {
+            UpdateInfo info = new UpdateInfo();
+            info.setPluginName(name);
+            info.setIdentifyString(name);
+            updates.put(name, info);
+        }
+        when(updateManager.getModuleUpdates()).thenReturn(updates);
+        try (MockedStatic<PluginInstallUtils> utils = mockStatic(PluginInstallUtils.class)) {
+            for (String name : updates.keySet()) {
+                var stage = mock(StageResult.class);
+                utils.when(() -> PluginInstallUtils.stageUpdate(name, sender)).thenAnswer(ignored -> {
+                    assertThat(said).last().isEqualTo(ChatColor.YELLOW + "正在更新 " + name + "...");
+                    return stage;
+                });
+                utils.when(() -> PluginInstallUtils.updateResult(name, stage))
+                        .thenReturn(new PluginInstallUtils.PendingResult(false, List.of(), null, ModuleContent.NONE));
+            }
+
+            runCommand("all");
+
+            assertThat(said).filteredOn(line -> line.contains("正在更新 ")).containsExactly(
+                    ChatColor.YELLOW + "正在更新 Demo...", ChatColor.YELLOW + "正在更新 Other...");
+        }
     }
 
     @Test

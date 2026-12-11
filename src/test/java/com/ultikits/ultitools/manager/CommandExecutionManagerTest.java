@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -305,6 +306,19 @@ class CommandExecutionManagerTest {
 
             manager.execute("stop", "console", mainThread, new RecordingSink());
 
+            assertThat(mainThread.handed).isZero();
+        }
+
+        @Test
+        void lateRefusalStillReachesTheSinkAfterFrameworkShutdown() {
+            var sink = new RecordingSink();
+            var mainThread = new CountingExecutor();
+            try (var framework = mockStatic(UltiTools.class)) {
+                framework.when(UltiTools::getInstance).thenReturn(null);
+                manager.execute("stop", "console", mainThread, sink);
+            }
+
+            assertThat(sink.blockedMatched).isEqualTo("stop");
             assertThat(mainThread.handed).isZero();
         }
 

@@ -470,18 +470,18 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             }
             return;
         }
-        List<UpdateAttempt> attempts = new ArrayList<>();
+        List<PluginInstallUtils.PendingResult> attempts = new ArrayList<>();
         for (UpdateInfo info : updateManager.getModuleUpdates().values()) {
             String module = info.getPluginName();
-            attempts.add(new UpdateAttempt(module, PluginInstallUtils.updateResult(module,
-                    PluginInstallUtils.stageUpdate(info.getIdentifyString(), sender))));
+            send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(module)));
+            attempts.add(PluginInstallUtils.updateResult(module,
+                    PluginInstallUtils.stageUpdate(info.getIdentifyString(), sender)));
         }
         List<String> unconfirmed = unconfirmedModules(updateManager);
         replyOnServerThread(() -> {
             int staged = 0;
-            for (UpdateAttempt attempt : attempts) {
-                send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(attempt.module())));
-                if (sendResult(sender, attempt.result())) {
+            for (PluginInstallUtils.PendingResult attempt : attempts) {
+                if (sendResult(sender, attempt)) {
                     staged++;
                 }
             }
@@ -490,8 +490,6 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             sendIncompleteIfAny(sender, unconfirmed);
         });
     }
-
-    private record UpdateAttempt(String module, PluginInstallUtils.PendingResult result) { }
 
     /**
      * Decides whether {@code installedPlugin} (a currently loaded module) and {@code

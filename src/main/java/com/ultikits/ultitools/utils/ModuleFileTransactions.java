@@ -32,7 +32,11 @@ import org.bukkit.command.CommandSender;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.ultitools.text.internal.CatalogueLoader;
+import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.internal.MessageRenderer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import static com.ultikits.ultitools.text.Arg.string;
@@ -1003,7 +1007,7 @@ public final class ModuleFileTransactions {
                     throw new IOException(problem);
                 }
                 records.add(new Stored(record, sha256(bytes).substring(0, 16)));
-            } catch (IOException | JsonParseException invalid) {
+            } catch (IOException | RuntimeException invalid) {
                 if (direct != null && file.equals(recordFileOf(direct))) {
                     throw new IOException(invalid.getMessage(), invalid);
                 }
@@ -3014,8 +3018,22 @@ public final class ModuleFileTransactions {
     }
 
     private static void rememberFailure(Record record, MessageKey key, String files) {
-        record.failure = null;
         record.failureMessage = new FailureMessage(key, files);
+        String rendered = PlainTextComponentSerializer.plainText().serialize(
+                LegacyFailureText.RENDERER.render(Text.of(key, string("files", text(files))), Locale.ENGLISH));
+        record.failure = rendered.equals(key.toString()) ? rendered + ": " + text(files) : rendered;
+    }
+
+    private static final class LegacyFailureText {
+        private static final MessageRenderer RENDERER = renderer();
+
+        private static MessageRenderer renderer() {
+            var source = ModuleFileTransactions.class.getProtectionDomain().getCodeSource();
+            var catalogue = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
+                    source == null ? null : source.getLocation()).catalogue();
+            return new MessageRenderer(namespace -> catalogue.namespace().equals(namespace) ? catalogue : null,
+                    new ConfiguredLocaleResolver(() -> "en", () -> "en", LOGGER), LOGGER);
+        }
     }
 
     private static @Nullable String failureText(Record record) {

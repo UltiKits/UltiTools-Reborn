@@ -120,7 +120,7 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
                 validateDirectoryPack(pack);
             } else {
                 try (ZipFile archive = new ZipFile(codeRoot.toFile())) {
-                    refuseWorldgen(worldgenRestriction(archive, pack), pack);
+                    refuseWorldgen(worldgenRestriction(archive, name, pack));
                 }
             }
         } catch (IOException failure) {
@@ -145,7 +145,9 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
                 String relative = packRoot.relativize(entry).toString().replace(File.separatorChar, '/');
                 return Files.isDirectory(entry, NOFOLLOW_LINKS) ? relative + '/' : relative;
             }).map(ModuleContributions::worldgenDirectory).filter(Objects::nonNull).findFirst().orElse(null);
-            refuseWorldgen(worldgen, pack);
+            if (worldgen != null) {
+                refuseWorldgen(new WorldgenRefusal(name, pack, worldgen, false));
+            }
         } catch (UncheckedIOException failure) {
             throw failure.getCause();
         }
@@ -153,21 +155,21 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
             throw new IOException("missing " + metadataName);
         }
         if (hasFilter(metadataName, () -> Files.newInputStream(metadata))) {
-            refuseWorldgen(WorldgenRefusal.FILTER, pack);
+            refuseWorldgen(new WorldgenRefusal(name, pack, null, true));
         }
     }
 
-    private void refuseWorldgen(@Nullable String directory, String pack) {
-        if (directory != null) {
+    private void refuseWorldgen(@Nullable WorldgenRefusal refusal) {
+        if (refusal != null) {
             if (worldgenRefusal == null) {
-                worldgenRefusal = new WorldgenRefusal(name, pack, directory);
+                worldgenRefusal = refusal;
             }
             throw worldgenRefusal.failure();
         }
     }
 
     // Inspect every path, including overlay roots, not just the data directory at the pack root.
-    static @Nullable String worldgenRestriction(ZipFile archive, String pack) throws IOException {
+    static @Nullable WorldgenRefusal worldgenRestriction(ZipFile archive, String module, String pack) throws IOException {
         String prefix = "datapacks/" + pack + '/';
         var entries = archive.entries();
         while (entries.hasMoreElements()) {
@@ -175,7 +177,7 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
             if (entry.startsWith(prefix)) {
                 String directory = worldgenDirectory(entry.substring(prefix.length()));
                 if (directory != null) {
-                    return directory;
+                    return new WorldgenRefusal(module, pack, directory, false);
                 }
             }
         }
@@ -184,7 +186,8 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
         if (entry == null || entry.isDirectory()) {
             throw new IOException("missing " + metadata);
         }
-        return hasFilter(metadata, () -> archive.getInputStream(entry)) ? WorldgenRefusal.FILTER : null;
+        return hasFilter(metadata, () -> archive.getInputStream(entry))
+                ? new WorldgenRefusal(module, pack, null, true) : null;
     }
 
     private static @Nullable String worldgenDirectory(String relative) {
@@ -243,13 +246,7 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
         }
     }
 
-    record WorldgenRefusal(String module, String pack, String directory) {
-        private static final String FILTER = "pack.mcmeta filter";
-
-        boolean hasFilter() {
-            return FILTER.equals(directory);
-        }
-
+    record WorldgenRefusal(String module, String pack, @Nullable String directory, boolean hasFilter) {
         IllegalArgumentException failure() {
             if (hasFilter()) {
                 return new IllegalArgumentException("Data pack '" + pack + "' in module '" + module

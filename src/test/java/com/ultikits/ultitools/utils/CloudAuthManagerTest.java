@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
@@ -688,6 +690,24 @@ class CloudAuthManagerTest {
             revoke.get().run();
             assertThat(sessionBeforeLogout.getCredential()).as("logout 之后这个会话不应再持有旧凭据").isNull();
             assertThat(ServerCredentialStore.load()).as("and the stored credential is deleted").isNull();
+        }
+
+        @Test
+        void lateLogoutHandlesCredentialWriteFailureAfterFrameworkShutdown() throws Exception {
+            CloudSession session = CloudSession.current();
+            session.commitCredential(credentialWithId("cred-own"));
+            AtomicReference<Runnable> revoke = new AtomicReference<>();
+            assertThat(logoutCapturingRevoke(revoke)).isTrue();
+            var path = dataFolder.toPath().resolve("credentials.json");
+            Files.writeString(path, "{");
+
+            try (var framework = mockStatic(UltiTools.class)) {
+                framework.when(UltiTools::getInstance).thenReturn(null);
+                revoke.get().run();
+            }
+
+            assertThat(session.getCredential()).isNull();
+            assertThat(Files.readString(path)).isEqualTo("{");
         }
 
         @Test

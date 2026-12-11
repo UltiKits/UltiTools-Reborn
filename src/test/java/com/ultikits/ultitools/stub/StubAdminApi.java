@@ -29,7 +29,7 @@ import com.sun.net.httpserver.HttpServer;
  * condition deterministically. Every action ({@code POST}) writes one {@code ADMIN} line to the
  * access log, with its masked body and its status, so a verdict can quote the action it took.
  *
- * <p>Bodies are JSON objects; answers are {@code {"ok":true,...}} or
+ * <p>Bodies are JSON objects except for the binary catalogue JAR upload; answers are {@code {"ok":true,...}} or
  * {@code {"ok":false,"error":"..."}} with 400 (a request the contract or the stub does not allow),
  * 409 (no plugin connected), 404 or 405. {@link #ENDPOINTS} lists every endpoint; {@code GET /_stub}
  * returns the same list.
@@ -40,6 +40,8 @@ public final class StubAdminApi {
 
     /** The prefix of every admin path. */
     public static final String PREFIX = "/_stub";
+
+    private static final String CATALOGUE_JAR = PREFIX + "/catalogue/jar/";
 
     /** Every endpoint with its body, as {@code GET /_stub} and {@code --help} print them. */
     public static final List<String> ENDPOINTS = Collections.unmodifiableList(Arrays.asList(
@@ -58,6 +60,7 @@ public final class StubAdminApi {
                     + "  decide the latest device authorization's next poll",
             "POST /_stub/revoke      {\"state\": \"up\"|\"down\"}  down resets every credential-revoke connection",
             "POST /_stub/catalogue   {\"mode\": \"<StubCatalogue.Mode>\"}  e.g. tamper_hash, tamper_size, wrong_header",
+            "POST /_stub/catalogue/jar/<moduleId>  raw JAR body; replace the known module's public download",
             "POST /_stub/credential  {\"credential\": \"ucs_...\", \"serverId\": \"<ULID>\"}  accept a stored credential",
             "GET  /_stub/log         the access log as text",
             "GET  /_stub/frames      ?type=<type>&direction=in|out|all  recorded frames as JSON, masked",
@@ -102,13 +105,40 @@ public final class StubAdminApi {
             if ("GET".equals(method)) {
                 get(exchange, path, exchange.getRequestURI().getRawQuery());
             } else if ("POST".equals(method)) {
-                post(exchange, path);
+                if (path.startsWith(CATALOGUE_JAR)) {
+                    uploadJar(exchange, path);
+                } else {
+                    post(exchange, path);
+                }
             } else {
                 reply(exchange, 405, failure("only GET and POST"));
             }
         } finally {
             exchange.close();
         }
+    }
+
+    private void uploadJar(HttpExchange exchange, String path) throws IOException {
+        int status;
+        JsonObject answer;
+        int bytes = 0;
+        if (!StubCatalogue.MODULE.equals(path.substring(CATALOGUE_JAR.length()))) {
+            status = 404;
+            answer = failure("no public stub download for that module id");
+        } else {
+            byte[] jar = StubDeviceAuthority.readAll(exchange.getRequestBody());
+            bytes = jar.length;
+            if (bytes == 0) {
+                status = 400;
+                answer = failure("expected a non-empty JAR body");
+            } else {
+                stub.catalogue().jar(jar);
+                status = 200;
+                answer = success();
+            }
+        }
+        log.log("ADMIN", "POST " + path + " " + bytes + " bytes -> " + status);
+        reply(exchange, status, answer);
     }
 
     private void get(HttpExchange exchange, String path, String query) throws IOException {

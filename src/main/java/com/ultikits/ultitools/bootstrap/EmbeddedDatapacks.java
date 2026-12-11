@@ -62,9 +62,8 @@ final class EmbeddedDatapacks {
             for (String name : module.packNames()) {
                 id = module.packId(name);
                 // Recheck the actual archive about to be handed to Paper, even if it was replaced after declaration.
-                String refused = ModuleContributions.worldgenRestriction(archive, name);
-                if (refused != null) {
-                    var rejection = new ModuleContributions.WorldgenRefusal(module.name(), name, refused);
+                var rejection = ModuleContributions.worldgenRestriction(archive, module.name(), name);
+                if (rejection != null) {
                     registry.recordWorldgenRefusal(rejection);
                     throw rejection.failure();
                 }
