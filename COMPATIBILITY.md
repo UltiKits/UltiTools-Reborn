@@ -898,6 +898,12 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### Framework diagnostics
 
+- As of 7.7.1, a module that loads without `@UltiToolsModule` or `@EnableAutoRegister`
+  logs one `ULTI-6000` warning. The module still loads and scans beans; commands, listeners,
+  and `@ConfigEntity` classes are not registered automatically. To keep intentional manual
+  registration without the warning, declare
+  `@EnableAutoRegister(cmdExecutor = false, eventListener = false, config = false)` on the
+  module's main class. Plugins using `UltiToolsAPI.connect(this)` are unaffected.
 - Module authors and external plugin developers see parameter types in `ULTI-4021`, so warnings
   about invalid async processing message keys identify the affected overload.
 - Scanned executors with composed class-level `@CmdExecutor` and `@CmdTarget`, including inherited

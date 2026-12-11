@@ -29,6 +29,7 @@ import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.interfaces.DataStore;
 
@@ -97,7 +98,7 @@ class PluginManagerSupersedeFailureTest {
     }
 
     private static UltiToolsPlugin module(String version) {
-        UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
+        UltiToolsPlugin plugin = mock(SupersedeFixture.class);
         lenient().when(plugin.getPluginName()).thenReturn("Dup");
         lenient().when(plugin.getMainClass()).thenReturn("com.example.Dup");
         lenient().when(plugin.getVersion()).thenReturn(version);
@@ -157,5 +158,14 @@ class PluginManagerSupersedeFailureTest {
         assertThat(bukkitLogs).filteredOn(record -> record.getLevel().equals(Level.INFO))
                 .extracting(LogRecord::getMessage)
                 .containsOnlyOnce("[UltiTools-API] Version 2.0.0 of Dup continues to load.");
+    }
+
+    @UltiToolsModule(scanBasePackages = "com.ultikits.testfixtures.supersede", cmdExecutor = false,
+            eventListener = false, config = false)
+    private static class SupersedeFixture extends UltiToolsPlugin {
+        @Override
+        public boolean registerSelf() {
+            return true;
+        }
     }
 }

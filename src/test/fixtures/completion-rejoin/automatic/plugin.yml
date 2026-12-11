@@ -1,0 +1,4 @@
+name: CompletionRejoinFixture
+main: com.ultikits.testfixtures.completionrejoin.CompletionRejoinModule
+version: '1.0.0'
+api-version: 770
