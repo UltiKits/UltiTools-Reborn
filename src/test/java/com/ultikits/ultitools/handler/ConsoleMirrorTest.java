@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.Collections;
 import java.util.concurrent.TimeUnit;
@@ -206,6 +207,7 @@ class ConsoleMirrorTest {
         assertThat(ConsoleMirror.isInstalled()).isTrue();
         CloudChannel channel = mock(CloudChannel.class);
         lenient().when(channel.isOpen()).thenReturn(true);
+        when(channel.send(eq("error.report"), any())).thenReturn(true);
         AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> logsEnabled, () -> true,
                 () -> collector, System::currentTimeMillis, null, targets -> { });
         try {
