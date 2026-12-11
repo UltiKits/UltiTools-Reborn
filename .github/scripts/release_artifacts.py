@@ -763,13 +763,23 @@ def testkit_pom_model(project):
     return element_tree.canonicalize(element_tree.tostring(project, encoding="unicode"), strip_text=True)
 
 
+def testkit_backfill_uses_source_pom(project):
+    return not any(
+        plugin.findtext("{*}groupId", "").strip() == "org.codehaus.mojo"
+        and plugin.findtext("{*}artifactId", "").strip() == "flatten-maven-plugin"
+        and plugin.findtext("{*}configuration/{*}pomElements/{*}repositories", "").strip() == "remove"
+        for plugin in project.findall("{*}build/{*}plugins/{*}plugin")
+    )
+
+
 def check_testkit_pom(source, retained, problems, *, backfill):
-    if backfill:
-        if retained != source:
-            problems.add("testkit_pom_not_source_bytes", "the backfilled test kit POM must equal the verified source POM")
-        return
     try:
-        source_model, retained_model = parse_release_xml(source), parse_release_xml(retained)
+        source_model = parse_release_xml(source)
+        if backfill and testkit_backfill_uses_source_pom(source_model):
+            if retained != source:
+                problems.add("testkit_pom_not_source_bytes", "the backfilled test kit POM must equal the verified source POM")
+            return
+        retained_model = parse_release_xml(retained)
     except element_tree.ParseError as exc:
         problems.add("pom_unreadable", exc)
         return
@@ -1026,8 +1036,11 @@ def check_authority(manifest, manifest_sha, path, problems, testkit=None, *, bac
         problems.add("authority_not_publish", "decision %r does not grant publication" % receipt.get("decision"))
     if not isinstance(receipt.get("question"), str) or not receipt["question"].strip():
         problems.add("authority_question_missing", "the question asked must be retained")
-    elif TESTKIT_SKIP in manifest and not re.search(r"\btest kit not published\b", receipt["question"], re.IGNORECASE):
-        problems.add("authority_testkit_skip", 'framework-only authority question must state "Test kit not published"')
+    elif TESTKIT_SKIP in manifest and not re.search(
+            r"(?:^|[.!?]\s+|[。！？]\s*)[ \t]*Test kit not published\.(?=\s|$)",
+            receipt["question"], re.IGNORECASE | re.MULTILINE):
+        problems.add("authority_testkit_skip", 'framework-only authority question must include the standalone sentence '
+                     '"Test kit not published."')
     check_authority_response(receipt, path, problems)
     check_authority_scope(receipt, manifest, manifest_sha, problems, testkit, backfill=backfill)
     return receipt
@@ -1152,10 +1165,15 @@ def read_build_payloads(checkout, pom, source_pom, version, problems, *, backfil
         if data is not None:
             contents[role] = data
     if pom == TESTKIT_POM:
-        flattened = source_pom if backfill else read_regular(project / ".flattened-pom.xml", problems, "pom")
-        if flattened is not None:
-            check_testkit_pom(source_pom, flattened, problems, backfill=backfill)
-            contents["pom"] = flattened
+        try:
+            use_source_pom = backfill and testkit_backfill_uses_source_pom(parse_release_xml(source_pom))
+        except element_tree.ParseError as exc:
+            problems.add("pom_unreadable", exc)
+            return contents, plugin, names
+        retained = source_pom if use_source_pom else read_regular(project / ".flattened-pom.xml", problems, "pom")
+        if retained is not None:
+            check_testkit_pom(source_pom, retained, problems, backfill=backfill)
+            contents["pom"] = retained
     else:
         flattened = read_regular(project / ".flattened-pom.xml", problems, "pom")
         if flattened is not None:

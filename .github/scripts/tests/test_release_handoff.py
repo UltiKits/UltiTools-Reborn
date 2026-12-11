@@ -126,7 +126,8 @@ if "verify" in argv:
         kit_pom = (project / "pom.xml").read_bytes()
         flattened = re.sub(rb"\s*<repositories>.*?</repositories>", b"", kit_pom, count=1, flags=re.S) + b"\n"
         if variant == "kit-pom-changed-dependency":
-            flattened = flattened.replace(b"<version>2.15.0</version>", b"<version>0.0.0</version>", 1)
+            flattened = re.sub(rb"(<artifactId>gson</artifactId>\s*<version>)[^<]+", rb"\g<1>0.0.0",
+                               flattened, count=1)
         if variant != "kit-pom-missing":
             (project / ".flattened-pom.xml").write_bytes(flattened)
         basename = "ultitools-testkit-%s" % version
@@ -956,6 +957,33 @@ class TracerHandoffTests(HandoffTestCase):
         authority, uat = self.fx.write_receipts(manifest, framework_only=True,
                                                 authority_overrides={"question": "Publish the release?"})
         self.assert_blocked_without_writes(self.publish(manifest, authority, uat), "authority_testkit_skip")
+
+    def test_framework_only_question_refuses_a_negated_or_questioned_exclusion(self):
+        prepared = self.fx.run_release("--prepare", str(self.retain), "--framework-only", "Urgent fix")
+        self.assertEqual(prepared.returncode, 0, prepared.stdout.decode())
+        manifest = self.retain / MANIFEST
+        for question in ('Publish both artifacts? It is not true that the test kit not published clause applies.',
+                         'Publish the framework? Test kit not published?',
+                         'Is the statement "Test kit not published." false?'):
+            with self.subTest(question=question):
+                authority, uat = self.fx.write_receipts(manifest, framework_only=True,
+                                                        authority_overrides={"question": question})
+                self.assert_blocked_without_writes(self.publish(manifest, authority, uat, "--dry-run"),
+                                                   "authority_testkit_skip")
+
+    def test_framework_only_question_accepts_full_width_sentence_boundaries(self):
+        prepared = self.fx.run_release("--prepare", str(self.retain), "--framework-only", "Urgent fix")
+        self.assertEqual(prepared.returncode, 0, prepared.stdout.decode())
+        manifest = self.retain / MANIFEST
+        for question in ("UltiTools-API 7.7.1 是否发布？Test kit not published.",
+                         "只发布框架（已保留文件，不能删除）。 Test kit not published.",
+                         "请只发布框架！Test kit not published."):
+            with self.subTest(question=question):
+                authority, uat = self.fx.write_receipts(manifest, framework_only=True,
+                                                        authority_overrides={"question": question})
+                published = self.publish(manifest, authority, uat, "--dry-run")
+                self.assertEqual(published.returncode, 0, published.stdout.decode())
+        self.assertEqual(self.fx.gh_writes(), [])
 
     def test_prepare_retains_exact_files_and_creates_no_release(self):
         result = self.prepare()
