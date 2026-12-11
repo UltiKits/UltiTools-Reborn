@@ -79,6 +79,8 @@ class CommandCompletionReconnectTest {
         }
 
         @Override
-        protected void handleHelp(CommandSender sender) { }
+        protected void handleHelp(CommandSender sender) {
+            sender.sendMessage("/fieldjournal record <site>");
+        }
     }
 }
