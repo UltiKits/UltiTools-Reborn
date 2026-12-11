@@ -43,8 +43,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
+import com.ultikits.testfixtures.firstassembly.autowarning.AutoRegistrationFixtureBean;
+import com.ultikits.testfixtures.firstassembly.autowarning.AutoRegistrationFixtureModule;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -296,6 +300,49 @@ class PluginManagerFirstAssemblyTest {
                 .as("the module must load through %s; WARNINGs logged:%s", entryPoint, loggedWarnings())
                 .isTrue();
         assertThat(loaded.plugin).as("the loaded instance").isNotNull();
+    }
+
+    @Test
+    void unannotatedModuleLoadsAndScansBeansButLogsOneWarning() throws Exception {
+        loadAutoRegistrationFixture(AutoRegistrationFixtureModule.class);
+
+        assertThat(warnings).filteredOn(record -> record.getMessage().startsWith("[ULTI-6000]"))
+                .singleElement().satisfies(record -> {
+                    assertThat(record.getLevel()).isEqualTo(Level.WARNING);
+                    assertThat(record.getMessage()).contains(
+                            "[ULTI-6000] What happened: Module 'AutoRegistrationFixtureModule'",
+                            AutoRegistrationFixtureModule.class.getName(),
+                            "has neither @UltiToolsModule nor @EnableAutoRegister",
+                            "Commands and listeners are not registered automatically. Bean scanning still runs.",
+                            "add @UltiToolsModule or @EnableAutoRegister to the main class",
+                            "\nHow to fix:",
+                            "\nWhere to read: META-INF/ultitools-docs/errors/ULTI-6000.md in the UltiTools-API JAR");
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {AutoRegistrationFixtureModule.Standard.class, AutoRegistrationFixtureModule.Direct.class,
+            AutoRegistrationFixtureModule.Composed.class})
+    void supportedAutoRegistrationAnnotationsDoNotWarn(Class<? extends UltiToolsPlugin> module) throws Exception {
+        loadAutoRegistrationFixture(module);
+
+        assertThat(warnings).noneMatch(record -> record.getMessage().startsWith("[ULTI-6000]"));
+    }
+
+    private void loadAutoRegistrationFixture(Class<? extends UltiToolsPlugin> module) throws Exception {
+        Class<?>[] classes = module == AutoRegistrationFixtureModule.class
+                ? new Class<?>[]{module, AutoRegistrationFixtureBean.class}
+                : new Class<?>[]{module, AutoRegistrationFixtureModule.class, AutoRegistrationFixtureBean.class,
+                        AutoRegistrationFixtureModule.ComposedAutoRegister.class};
+        try (FixtureJarClassLoader loader = loaderFor(module.getName(), module.getSimpleName(), classes)) {
+            Loaded loaded = load(EntryPoint.REGISTER_CLASS, loader, module.getName());
+            assertLoaded(loaded, EntryPoint.REGISTER_CLASS);
+            try {
+                assertThat(loaded.plugin.getContext().getBean("autoRegistrationFixtureBean")).isNotNull();
+            } finally {
+                loaded.manager.unregister(loaded.plugin);
+            }
+        }
     }
 
     static Object call(Object target, String method) throws Exception {

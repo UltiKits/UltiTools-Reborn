@@ -72,6 +72,7 @@ import com.ultikits.ultitools.annotations.ComponentScan;
 import com.ultikits.ultitools.annotations.ExceptionCatch;
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.annotations.command.CmdCD;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
@@ -599,7 +600,16 @@ public class PluginManager {
                 releaseConfigEntities(plugin);
                 return false;
             }
-            return logModuleRefusal(plugin, assembly.attach());
+            boolean registered = logModuleRefusal(plugin, assembly.attach());
+            if (registered && MergedAnnotationResolver.find(type, EnableAutoRegister.class) == null) {
+                Bukkit.getLogger().log(Level.WARNING, new Diagnostic(ErrorCode.PLUGIN_ERROR,
+                        "Module '" + plugin.getPluginName() + "' main class " + type.getName()
+                                + " has neither @UltiToolsModule nor @EnableAutoRegister. "
+                                + "Commands and listeners are not registered automatically. Bean scanning still runs. "
+                                + "To enable automatic registration, add @UltiToolsModule or @EnableAutoRegister to the main class.")
+                        .render());
+            }
+            return registered;
         } catch (InvalidTestBeanReplacement invalid) {
             throw invalid;
         } catch (Exception | Error failure) {
