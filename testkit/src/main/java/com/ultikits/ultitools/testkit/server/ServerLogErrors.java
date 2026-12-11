@@ -14,6 +14,7 @@ final class ServerLogErrors {
     private static final Pattern LOG_TAG = Pattern.compile("^(?:\\[[^\\]]+]:?[ \\t]+)+");
     private static final Pattern THROWABLE = Pattern.compile(
             "(?:Exception in thread \"[^\"]+\" |(?:[\\w$]+\\.)+[\\w$]+(?=:|$)|[\\w$]*(?:Exception|Error|Throwable)(?=:|$))");
+    private static final Pattern BARE_THROWABLE_LABEL = Pattern.compile("(?:Exception|Error|Throwable)(?=:|$)");
     private static final Pattern FRAME = Pattern.compile("(?:at [^\\s(]+\\([^)]*\\)|\\.\\.\\. \\d+ (?:more|common frames omitted)"
             + "|Caused by: |Suppressed: |\\[CIRCULAR REFERENCE:)");
     private static final int MAX_REPORTED_EVENTS = 10;
@@ -45,19 +46,21 @@ final class ServerLogErrors {
         return scan.findings;
     }
 
-    private record LogLine(String raw, String message, boolean prefixed, boolean severe) {
+    private record LogLine(String raw, String message, boolean prefixed, boolean severe, boolean tagged) {
         private static LogLine parse(String raw) {
             var prefix = PREFIX.matcher(raw);
-            if (!prefix.find()) {
-                return new LogLine(raw, stripLogTag(raw), false, false);
-            }
-            String level = prefix.group(1) != null ? prefix.group(1) : prefix.group(2);
-            return new LogLine(raw, stripLogTag(raw.substring(prefix.end())), true,
-                    level.equals("ERROR") || level.equals("SEVERE"));
+            boolean prefixed = prefix.find();
+            String level = prefixed ? (prefix.group(1) != null ? prefix.group(1) : prefix.group(2)) : "";
+            String message = (prefixed ? raw.substring(prefix.end()) : raw).strip();
+            var tag = LOG_TAG.matcher(message);
+            boolean tagged = tag.lookingAt();
+            return new LogLine(raw, tagged ? message.substring(tag.end()) : message, prefixed,
+                    level.equals("ERROR") || level.equals("SEVERE"), tagged);
         }
 
-        private static String stripLogTag(String message) {
-            return LOG_TAG.matcher(message.strip()).replaceFirst("");
+        private boolean startsThrowable() {
+            return THROWABLE.matcher(message).lookingAt()
+                    && !(tagged && BARE_THROWABLE_LABEL.matcher(message).lookingAt());
         }
     }
 
@@ -74,7 +77,7 @@ final class ServerLogErrors {
 
         private void accept(LogLine line) {
             boolean frame = FRAME.matcher(line.message()).lookingAt();
-            boolean throwable = THROWABLE.matcher(line.message()).lookingAt();
+            boolean throwable = line.startsThrowable();
             if (frame) {
                 appendFrame(line.raw());
             } else if (event != null && !line.prefixed() && throwable) {

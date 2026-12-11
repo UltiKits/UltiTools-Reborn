@@ -56,7 +56,7 @@ class UltiToolsServerExtensionTest {
         var context = mock(ExtensionContext.class);
         doReturn(type).when(context).getRequiredTestClass();
         var extension = new UltiToolsServerExtension(() -> fail("Server preparation started"),
-                () -> "disabled", (base, run, test, timeout) -> fail("Server started"));
+                () -> "disabled", (base, run, test, timeout, probeTimeout, cacheDirectory) -> fail("Server started"));
         assertThatThrownBy(() -> extension.beforeAll(context)).isInstanceOf(ServerDiagnostic.Failure.class)
                 .hasMessageContaining("ULTI-TEST-SERVER-002").hasMessageContaining(option);
     }
@@ -75,7 +75,7 @@ class UltiToolsServerExtensionTest {
     void noExplicitConsentAbortsTheWholeClassBeforeTheStarterOrUserLifecycle() {
         var starts = new AtomicInteger();
         WithoutConsent.extension = new UltiToolsServerExtension(() -> project,
-                () -> UltiToolsServerExtension.skipReason(null, "false", null), (base, run, test, timeout) -> {
+                () -> UltiToolsServerExtension.skipReason(null, "false", null), (base, run, test, timeout, probeTimeout, cacheDirectory) -> {
                     starts.incrementAndGet();
                     throw new AssertionError("No server work is allowed without opt-in");
                 });
@@ -96,13 +96,51 @@ class UltiToolsServerExtensionTest {
         try {
             WithoutConsent.extension = new UltiToolsServerExtension(() -> project,
                     () -> UltiToolsServerExtension.skipReason(null, "false", null),
-                    (base, run, test, timeout) -> fail("Paper must not start without EULA consent"));
+                    (base, run, test, timeout, probeTimeout, cacheDirectory) -> fail("Paper must not start without EULA consent"));
             var summary = execute(WithoutConsent.class);
             assertThat(summary.getContainersAbortedCount()).isZero();
             assertThat(summary.getTestsStartedCount()).isZero();
             assertThat(summary.getFailures()).singleElement().satisfies(failure ->
                     assertThat(failure.getException()).hasMessageContainingAll("ULTI-TEST-SERVER-001",
                             property + "=true", "ultitools.test.acceptMojangEula=true"));
+            assertThat(project.resolve("target/ultitools-server")).doesNotExist();
+        } finally {
+            restore(property, previous);
+        }
+    }
+
+    @Test
+    void invalidProbeTimeoutFailsBeforePreparingPaper() {
+        String property = "ultitools.test.probeTimeoutSeconds";
+        String previous = System.getProperty(property);
+        try {
+            WithoutConsent.extension = new UltiToolsServerExtension(() -> project, () -> null,
+                    (base, run, test, timeout, probeTimeout, cacheDirectory) -> fail("Paper preparation started"));
+            for (String value : List.of("0", "-1", "not-a-number")) {
+                System.setProperty(property, value);
+                var summary = execute(WithoutConsent.class);
+                assertThat(summary.getFailures()).as("probe timeout %s", value).singleElement().satisfies(failure ->
+                        assertThat(failure.getException()).isInstanceOf(ServerDiagnostic.Failure.class)
+                                .hasMessageContainingAll("ULTI-TEST-SERVER-002", property, "positive integer"));
+                assertThat(project.resolve("target/ultitools-server")).doesNotExist();
+            }
+        } finally {
+            restore(property, previous);
+        }
+    }
+
+    @Test
+    void invalidPaperCachePathFailsBeforePreparingPaper() {
+        String property = "ultitools.test.paperCacheDirectory";
+        String previous = System.setProperty(property, "invalid\0path");
+        try {
+            WithoutConsent.extension = new UltiToolsServerExtension(() -> project, () -> null,
+                    (base, run, test, timeout, probeTimeout, cacheDirectory) -> fail("Paper preparation started"));
+            var summary = execute(WithoutConsent.class);
+            assertThat(summary.getFailures()).singleElement().satisfies(failure ->
+                    assertThat(failure.getException()).isInstanceOf(ServerDiagnostic.Failure.class)
+                            .hasMessageContainingAll("ULTI-TEST-SERVER-002", property, "valid directory path")
+                            .hasCauseInstanceOf(java.nio.file.InvalidPathException.class));
             assertThat(project.resolve("target/ultitools-server")).doesNotExist();
         } finally {
             restore(property, previous);
@@ -167,9 +205,9 @@ class UltiToolsServerExtensionTest {
         var artifacts = ServerFixtures.artifacts(project);
         var starts = new AtomicInteger();
         ExerciseTests.extension = new UltiToolsServerExtension(() -> project,
-                () -> UltiToolsServerExtension.skipReason(null, null, "true"), (base, run, type, timeout) -> {
+                () -> UltiToolsServerExtension.skipReason(null, null, "true"), (base, run, type, timeout, probeTimeout, cacheDirectory) -> {
                     starts.incrementAndGet();
-                    return RealServer.start(run, artifacts, paper, timeout);
+                    return RealServer.start(run, artifacts, paper, timeout, List.of(), probeTimeout);
                 });
         var summary = execute(ExerciseTests.class);
         assertThat(starts.get()).isEqualTo(1);

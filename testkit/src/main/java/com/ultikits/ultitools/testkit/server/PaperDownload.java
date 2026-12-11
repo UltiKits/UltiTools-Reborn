@@ -57,8 +57,8 @@ final class PaperDownload {
     private final Path cacheDirectory;
     private final String userAgent;
 
-    static PaperDownload defaults() {
-        return new PaperDownload(FILL, ServerProperties.paperCacheDirectory(),
+    static PaperDownload defaults(Path cacheDirectory) {
+        return new PaperDownload(FILL, cacheDirectory,
                 System.getProperty(CONTACT_PROPERTY, DEFAULT_CONTACT));
     }
 

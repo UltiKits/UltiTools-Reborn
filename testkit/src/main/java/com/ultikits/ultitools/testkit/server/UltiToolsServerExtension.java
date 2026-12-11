@@ -75,6 +75,8 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
         if (skipped != null) {
             throw new TestAbortedException(skipped);
         }
+        int probeTimeoutSeconds = ServerProperties.probeTimeoutSeconds();
+        Path paperCacheDirectory = ServerProperties.paperCacheDirectory();
         Path project = projectDirectory.get().toAbsolutePath().normalize();
         var run = ServerRun.create(project, testClass);
         context.getStore(namespace(context)).put(ServerRun.class, run);
@@ -84,7 +86,8 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
             if (startup <= 0 || shutdown <= 0) {
                 throw ServerDiagnostic.CONFIGURATION.failure("Paper startup and shutdown timeouts must be positive.");
             }
-            run.start(project, testClass, starter, Duration.ofSeconds(startup), Duration.ofSeconds(shutdown));
+            run.start(project, testClass, starter, Duration.ofSeconds(startup), Duration.ofSeconds(shutdown),
+                    probeTimeoutSeconds, paperCacheDirectory);
             context.publishReportEntry("Paper startup", run.startupMillis() + " ms; " + run.directory());
         } catch (RuntimeException failure) {
             run.recordFailure(context, failure);
@@ -92,14 +95,16 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
         }
     }
 
-    private static RealServer startServer(Path projectDirectory, Path runDirectory, Class<?> testClass, Duration startup) {
+    private static RealServer startServer(Path projectDirectory, Path runDirectory, Class<?> testClass, Duration startup,
+                                          int probeTimeoutSeconds, Path paperCacheDirectory) {
         var options = AnnotationSupport.findAnnotation(testClass, UltiToolsServerTest.class);
         var kind = options.map(UltiToolsServerTest::projectKind).orElse(UltiToolsServerTest.ProjectKind.MODULE);
         var artifacts = ServerArtifacts.resolve(testClass.getClassLoader(), projectDirectory,
                 System.getProperty(ServerArtifacts.MODULE_JAR_PROPERTY), kind,
                 options.map(annotation -> List.of(annotation.alsoInstall())).orElseGet(List::of));
         var allowedErrors = options.map(annotation -> List.of(annotation.allowedErrors())).orElseGet(List::of);
-        return RealServer.start(runDirectory, artifacts, PaperDownload.defaults().resolve(), startup, allowedErrors);
+        Path paper = PaperDownload.defaults(paperCacheDirectory).resolve();
+        return RealServer.start(runDirectory, artifacts, paper, startup, allowedErrors, probeTimeoutSeconds);
     }
 
     @Override
@@ -195,6 +200,7 @@ final class UltiToolsServerExtension implements BeforeAllCallback, AfterAllCallb
 
     @FunctionalInterface
     interface Starter {
-        RealServer start(Path projectDirectory, Path runDirectory, Class<?> testClass, Duration startup);
+        RealServer start(Path projectDirectory, Path runDirectory, Class<?> testClass, Duration startup,
+                         int probeTimeoutSeconds, Path paperCacheDirectory);
     }
 }

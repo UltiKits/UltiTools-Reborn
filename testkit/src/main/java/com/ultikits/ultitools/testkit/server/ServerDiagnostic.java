@@ -56,19 +56,23 @@ public enum ServerDiagnostic {
     }
 
     Failure failure(String happened, Throwable cause) {
-        return new Failure(this, message(happened), cause);
+        return new Failure(this, happened, fix, cause);
     }
 
     Failure failureWithFix(String happened, String remedy) {
-        return new Failure(this, message(happened, remedy), null);
+        return new Failure(this, happened, remedy, null);
     }
 
     static final class Failure extends IllegalStateException {
         private final ServerDiagnostic diagnostic;
+        private final String happened;
+        private final String remedy;
 
-        private Failure(ServerDiagnostic diagnostic, String message, Throwable cause) {
-            super(message, cause);
+        private Failure(ServerDiagnostic diagnostic, String happened, String remedy, Throwable cause) {
+            super(diagnostic.message(happened, remedy), cause);
             this.diagnostic = diagnostic;
+            this.happened = happened;
+            this.remedy = remedy;
         }
 
         ServerDiagnostic diagnostic() {
@@ -76,7 +80,12 @@ public enum ServerDiagnostic {
         }
 
         Failure withDetails(String details) {
-            return new Failure(diagnostic, getMessage() + "\n" + details, this);
+            var enriched = new Failure(diagnostic, happened + "\n" + details, remedy, getCause());
+            enriched.setStackTrace(getStackTrace());
+            for (Throwable suppressed : getSuppressed()) {
+                enriched.addSuppressed(suppressed);
+            }
+            return enriched;
         }
     }
 }

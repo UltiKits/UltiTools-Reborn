@@ -2,6 +2,7 @@ package com.ultikits.ultitools.testkit.time;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.PluginDescriptionFile;
@@ -62,27 +63,38 @@ class TestTimeTest {
 
     @Test
     void timeoutReportsTheOriginalAsyncScheduledBodyFailure(ServerMock server) throws Exception {
+        var schedule = FailingSchedule.class.getDeclaredMethod("fail").getAnnotation(Scheduled.class);
+        assertScheduledFailureOnTimeout(server, time ->
+                time.advanceTicksAndAwait(41, schedule, new CompletableFuture<>(), Duration.ofSeconds(1)));
+    }
+
+    @Test
+    void rawWaitAlsoCapturesTheFrameworkScheduledFailureLog(ServerMock server) {
+        assertScheduledFailureOnTimeout(server, time ->
+                time.advanceTicksAndAwait(41, new CompletableFuture<>(), Duration.ofSeconds(1)));
+    }
+
+    private static void assertScheduledFailureOnTimeout(ServerMock server, java.util.function.Consumer<TestTime> wait) {
         var framework = UltiTools.getInstance();
         var module = framework.getPluginManager().getPluginList().getFirst();
         var tasks = new TaskManager(framework);
         var fixture = new FailingSchedule();
-        var schedule = FailingSchedule.class.getDeclaredMethod("fail").getAnnotation(Scheduled.class);
-        var completion = new CompletableFuture<Void>();
         var handlers = server.getLogger().getHandlers();
         var time = new TestTime(server);
         tasks.registerScheduledMethods(module, fixture);
         try {
             long start = server.getScheduler().getCurrentTick();
-            assertThatThrownBy(() -> time.advanceTicksAndAwait(41, schedule, completion,
-                    Duration.ofSeconds(1)))
+            assertThatThrownBy(() -> wait.accept(time))
                     .isInstanceOf(AssertionError.class)
                     .hasMessageContaining("fixture async schedule failed")
-                    .hasRootCause(fixture.failure);
+                    .hasCause(fixture.failure)
+                    .satisfies(failure -> assertThat(failure.getSuppressed()).singleElement()
+                            .isInstanceOf(TimeoutException.class));
             assertThat(server.getScheduler().getCurrentTick()).isEqualTo(start + 41);
             assertThatThrownBy(() -> time.advanceTicksAndAwait(0, new CompletableFuture<>(), Duration.ofMillis(25)))
                     .isInstanceOf(AssertionError.class)
                     .hasMessageNotContaining("fixture async schedule failed")
-                    .hasCauseInstanceOf(java.util.concurrent.TimeoutException.class);
+                    .hasCauseInstanceOf(TimeoutException.class);
             assertThat(server.getLogger().getHandlers()).containsExactly(handlers);
         } finally {
             tasks.cancelAll(module);

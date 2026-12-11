@@ -1,11 +1,14 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.annotations.Scheduled;
+import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import fixture.inprocess.FixtureSettings;
 import org.junit.jupiter.api.Test;
@@ -29,6 +32,19 @@ class TestTimeScheduleContractTest {
         }
     }
 
+    @Test
+    void rejectsAnAsyncConfigScheduleWithoutAnyTimingKey() throws Exception {
+        var schedule = Schedules.class.getDeclaredMethod("configWithoutKey").getAnnotation(Scheduled.class);
+        var server = mock(ServerMock.class);
+
+        assertThat(ConfigBindings.isBound(schedule)).isTrue();
+        assertThatThrownBy(() -> ConfigBindings.checkShape("configWithoutKey", schedule))
+                .isInstanceOf(PluginModuleException.class).hasMessageContaining("but neither periodKey nor delayKey");
+        assertThatThrownBy(() -> new TestTime(server).advanceTicksFor(1, schedule))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ULTI-TEST-INPROC-013");
+        verifyNoInteractions(server);
+    }
+
     private interface Schedules {
         @Scheduled(delay = 1)
         void syncLiteral();
@@ -44,5 +60,8 @@ class TestTimeScheduleContractTest {
 
         @Scheduled(async = true, config = FixtureSettings.class, delayKey = "features.attempts", periodKey = "features.attempts")
         void bothBound();
+
+        @Scheduled(async = true, config = FixtureSettings.class)
+        void configWithoutKey();
     }
 }

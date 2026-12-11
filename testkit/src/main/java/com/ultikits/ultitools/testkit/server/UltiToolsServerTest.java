@@ -51,13 +51,14 @@ import java.lang.annotation.Target;
  * (default 180, for Paperclip's initial bundle preparation).
  * Override the launcher and bundle cache root with {@code ultitools.test.paperCacheDirectory}; the
  * default is {@code ${user.home}/.cache/ultitools-testkit/paper}. Relative paths resolve against the test JVM's
- * working directory.
+ * working directory. Invalid path strings are rejected before creating a run directory or downloading Paper.
  *
  * <p>Use {@code ultitools.test.paperJvmArgs} for whitespace-separated arguments such as
  * {@code -Xms512m -Xmx1g -Dexample.flag=true} on the Paper server JVM. No arguments are added by default.
  * Shell quoting and arguments containing whitespace are not supported. This does not configure the test JVM
  * or the Paperclip bundle-preparation JVM. Set {@code ultitools.test.probeTimeoutSeconds} to a positive
- * integer to change the reply wait per probe request (default 10 seconds). Timing out does not cancel work in Paper.
+ * integer to change the reply wait per probe request (default 10 seconds). Invalid values are rejected before
+ * creating a run directory or downloading Paper. Timing out does not cancel work in Paper.
  */
 @Documented
 @Inherited

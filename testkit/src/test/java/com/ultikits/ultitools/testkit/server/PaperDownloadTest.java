@@ -40,9 +40,9 @@ class PaperDownloadTest {
         String previousHome = System.setProperty("user.home", temporary.toString());
         String previousCache = System.clearProperty(property);
         try {
-            assertThat(PaperDownload.defaults().resolve()).isEqualTo(defaultLauncher);
+            assertThat(PaperDownload.defaults(ServerProperties.paperCacheDirectory()).resolve()).isEqualTo(defaultLauncher);
             System.setProperty(property, temporary.resolve("Paper cache").toString());
-            assertThat(PaperDownload.defaults().resolve()).isEqualTo(overrideLauncher);
+            assertThat(PaperDownload.defaults(ServerProperties.paperCacheDirectory()).resolve()).isEqualTo(overrideLauncher);
         } finally {
             System.setProperty("user.home", previousHome);
             if (previousCache == null) {
