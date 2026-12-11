@@ -11,6 +11,30 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.ultikits.ultitools.annotations.Service;
 
 class BeanRegistryTest {
+    @Test
+    void replacingLastNameRemovesOldConcreteTypeBinding() {
+        SimpleContainer context = new SimpleContainer();
+        try {
+            BeanRegistry registry = context;
+            PreferredHelper original = new PreferredHelper();
+            Helper replacement = new Helper();
+            registry.registerSingleton("primary", original);
+            registry.registerSingleton("alias", original);
+            assertThat(registry.getBean(PreferredHelper.class)).isSameAs(original);
+
+            registry.registerSingleton("primary", replacement);
+            assertThat(registry.getBean("primary")).isSameAs(replacement);
+            assertThat(registry.getBean(PreferredHelper.class)).isSameAs(original);
+
+            registry.registerSingleton("alias", replacement);
+            assertThat(registry.getBean("alias")).isSameAs(replacement);
+            assertThat(registry.getBean(Helper.class)).isSameAs(replacement);
+            assertThat(registry.getBean(PreferredHelper.class)).isNull();
+        } finally {
+            context.close();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void collectionsUseLocalNamesAndOrderDistinctInstances(boolean preferredFirst) {
