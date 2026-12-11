@@ -15,10 +15,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.StreamHandler;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
@@ -280,10 +280,8 @@ class UltiToolsOnLoadFailureTest {
         assertThat(plugin.getErrorReportCollector().drainErrors(10).toString())
                 .contains("included after").doesNotContain("excluded after");
         List<String> startupRecords = new ArrayList<>();
-        EarlyLogCapture.drainInto(new Handler() {
+        EarlyLogCapture.drainInto(new StreamHandler() {
             @Override public void publish(LogRecord record) { startupRecords.add(record.getMessage()); }
-            @Override public void flush() { }
-            @Override public void close() { }
         }, () -> { });
         assertThat(startupRecords).contains("included startup record after reload")
                 .doesNotContain("excluded startup record", "excluded startup record after reload");

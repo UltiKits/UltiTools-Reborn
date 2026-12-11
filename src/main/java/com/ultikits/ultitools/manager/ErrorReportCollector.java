@@ -238,7 +238,7 @@ public class ErrorReportCollector {
             String fingerprint = computeFingerprint(throwable);
             String key = groupKeyOf(fingerprint, moduleId);
             synchronized (reportsLock) {
-                if (scope == refreshScope()) {
+                if (sameScope(scope, refreshScope())) {
                     enqueue(throwable, moduleName, moduleId, ctx, fingerprint, key);
                 }
             }
@@ -275,7 +275,7 @@ public class ErrorReportCollector {
 
     private Object refreshScope() {
         Object scope = cloudScope.get();
-        if (scope != pendingScope) {
+        if (!sameScope(scope, pendingScope)) {
             errorQueue.clear();
             dedupMap.clear();
             lifetimeCounters.clear();
@@ -284,6 +284,12 @@ public class ErrorReportCollector {
             pendingScope = scope;
         }
         return scope;
+    }
+
+    /** Relinking the same server still creates a different scope token. */
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private static boolean sameScope(Object first, Object second) {
+        return first == second;
     }
 
     /**
@@ -332,7 +338,8 @@ public class ErrorReportCollector {
     private List<ErrorReport> drainReports(int max, Object connectionScope) {
         synchronized (reportsLock) {
             Object scope = refreshScope();
-            if (!enabled || scope == null || (connectionScope != null && scope != connectionScope && scope != UNSCOPED)) {
+            if (!enabled || scope == null
+                    || (connectionScope != null && !sameScope(scope, connectionScope) && !sameScope(scope, UNSCOPED))) {
                 return Collections.emptyList();
             }
             return drainBatch(max);
