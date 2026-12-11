@@ -194,7 +194,7 @@ class ErrorReportCollectorTest {
             assertThat(message + "\n" + stack).containsOnlyOnce("How to fix:")
                     .containsOnlyOnce("Where to read:")
                     .contains(ErrorCode.BEAN_POST_CONSTRUCT_FAILED.getFixText());
-            assertThat(stack).contains("ContainerException:", "SimpleContainer.invokePostConstructMethods");
+            assertThat(stack).contains("ContainerException:", "ContainerBeanAssembly.invokePostConstructMethods");
             assertThat(report.get("errorCode").getAsString()).isEqualTo("ULTI-2009");
             assertThat(failure).hasCauseInstanceOf(java.lang.reflect.InvocationTargetException.class)
                     .hasRootCauseMessage("inner callback failed");
