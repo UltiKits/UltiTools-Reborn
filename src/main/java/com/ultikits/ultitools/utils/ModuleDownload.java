@@ -2,7 +2,6 @@ package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.number;
 import static com.ultikits.ultitools.text.Arg.string;
-import static com.ultikits.ultitools.utils.PluginInstallUtils.LOGGER;
 import static com.ultikits.ultitools.utils.PluginInstallUtils.PART_SUFFIX;
 
 import java.io.File;
@@ -10,14 +9,22 @@ import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.function.BiFunction;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import com.ultikits.ultitools.manager.ModuleApiLevels;
-import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.utils.PluginInstallUtils.PendingResult;
 
 final class ModuleDownload {
-    private ModuleDownload() {
+    private final Logger logger;
+    private final BiFunction<MessageKey, Arg[], String> render;
+
+    ModuleDownload(Logger logger, BiFunction<MessageKey, Arg[], String> render) {
+        this.logger = logger;
+        this.render = render;
     }
 
     /**
@@ -25,14 +32,14 @@ final class ModuleDownload {
      * and either renames it to {@code fileName} or deletes it. No partial file survives this method,
      * whatever happens.
      */
-    static PendingResult downloadAndAdmit(String url, CatalogueClient.Version metadata, String fileName,
-                                          File folder, String requested, String version, int level) {
+    PendingResult downloadAndAdmit(String url, CatalogueClient.Version metadata, String fileName,
+                                   File folder, String requested, String version, int level) {
         File part = new File(folder, fileName + PART_SUFFIX);
         VerifiedDownload.Result download = VerifiedDownload.fetch(url, metadata.sha256(), metadata.sizeBytes(),
                 part.toPath());
         if (download.kind() != VerifiedDownload.Kind.OK) {
-            LOGGER.log(Level.SEVERE, failureLine(requested, version, download.kind()));
-            LOGGER.log(Level.FINE, "Catalogue download for " + requested + " " + version + " was refused: "
+            logger.log(Level.SEVERE, failureLine(requested, version, download.kind()));
+            logger.log(Level.FINE, "Catalogue download for " + requested + " " + version + " was refused: "
                     + download.kind() + "; expected sha256 " + VerifiedDownload.shortHash(metadata.sha256())
                     + ", size " + metadata.sizeBytes());
             return isIntegrityFailure(download.kind())
@@ -49,7 +56,7 @@ final class ModuleDownload {
             moveIntoPlace(part, new File(folder, fileName));
             admitted = true;
         } catch (IOException e) {
-            LOGGER.log(Level.SEVERE, "Failed to install " + requested + " " + version + ": " + e.getMessage());
+            logger.log(Level.SEVERE, "Failed to install " + requested + " " + version + ": " + e.getMessage());
             return PendingResult.reply(UpmKeys.INSTALL_FAILED);
         } finally {
             if (!admitted) {
@@ -73,10 +80,10 @@ final class ModuleDownload {
      * @param kind why the download was refused
      * @return the line
      */
-    static String failureLine(String module, String version, VerifiedDownload.Kind kind) {
+    String failureLine(String module, String version, VerifiedDownload.Kind kind) {
         if (isIntegrityFailure(kind)) {
-            return FrameworkMessages.plain(UtilsKeys.INSTALL_REASON_INTEGRITY_FAILED,
-                    string("module", module), string("version", version));
+            return render.apply(UtilsKeys.INSTALL_REASON_INTEGRITY_FAILED,
+                    new Arg[]{string("module", module), string("version", version)});
         }
         switch (kind) {
             case NOT_AVAILABLE:
@@ -109,7 +116,7 @@ final class ModuleDownload {
      * check of {@link SecurityPolicy#isValidModuleJar} does not apply to the {@code .part} name), then
      * the declared {@code api-version}.
      */
-    private static PendingResult refusalOf(File part, String requested, String version, int level) {
+    private PendingResult refusalOf(File part, String requested, String version, int level) {
         int floor = ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL;
         if (!isSafeArchive(part)) {
             return PendingResult.reply(UpmKeys.INSTALL_REFUSED_JAR_INVALID, string("module", requested),
@@ -129,11 +136,11 @@ final class ModuleDownload {
         return null;
     }
 
-    private static boolean isSafeArchive(File file) {
+    private boolean isSafeArchive(File file) {
         try (java.util.jar.JarFile jar = new java.util.jar.JarFile(file)) {
             return SecurityPolicy.isSafeFileStructure(file.length(), jar.size());
         } catch (IOException | SecurityException e) {
-            LOGGER.log(Level.FINE, "Downloaded file is not a readable JAR: " + file.getName(), e);
+            logger.log(Level.FINE, "Downloaded file is not a readable JAR: " + file.getName(), e);
             return false;
         }
     }
@@ -148,11 +155,11 @@ final class ModuleDownload {
         }
     }
 
-    private static void deleteQuietly(File file) {
+    private void deleteQuietly(File file) {
         try {
             Files.deleteIfExists(file.toPath());
         } catch (IOException | SecurityException e) {
-            LOGGER.log(Level.WARNING, "Could not delete the unchecked download " + file.getAbsolutePath(), e);
+            logger.log(Level.WARNING, "Could not delete the unchecked download " + file.getAbsolutePath(), e);
         }
     }
 
@@ -169,7 +176,7 @@ final class ModuleDownload {
      * @param folder   the folder to write it into
      * @throws IOException when the catalogue offers no public download or the file does not verify
      */
-    static void downloadVerified(String link, CatalogueClient.Version metadata, String fileName, File folder)
+    void downloadVerified(String link, CatalogueClient.Version metadata, String fileName, File folder)
             throws IOException {
         if (metadata == null) {
             throw new IOException("the version's catalogue entry could not be read");
@@ -184,7 +191,7 @@ final class ModuleDownload {
             moveIntoPlace(part, new File(folder, fileName));
             return;
         }
-        LOGGER.log(Level.SEVERE, failureLine(fileName, metadata.version(), result.kind()));
+        logger.log(Level.SEVERE, failureLine(fileName, metadata.version(), result.kind()));
         throw new IOException("the downloaded file did not pass its integrity check (" + reasonOf(result.kind()) + ")");
     }
 

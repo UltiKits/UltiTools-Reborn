@@ -46,7 +46,11 @@ class ModulesFolderSingleSourceTest {
 
     /** The body of the first method or constructor with this name, found by brace matching. */
     private static String body(String source, String methodName) {
-        Matcher matcher = Pattern.compile("\\b" + Pattern.quote(methodName) + "\\s*\\([^;{]*\\)\\s*(throws[^{]*)?\\{")
+        return body(source, methodName, "[^;{]*");
+    }
+
+    private static String body(String source, String methodName, String parameters) {
+        Matcher matcher = Pattern.compile("\\b" + Pattern.quote(methodName) + "\\s*\\(" + parameters + "\\)\\s*(throws[^{]*)?\\{")
                 .matcher(source);
         assertThat(matcher.find()).as("method %s exists", methodName).isTrue();
         int depth = 0;
@@ -112,7 +116,8 @@ class ModulesFolderSingleSourceTest {
         assertThat(body(install, "PendingResult installVersion"))
                 .contains("transactions(framework).stageChange(", "download, download");
         assertThat(body(install, "void download")).contains("downloadAndAdmit(url, metadata, file, folder,");
-        assertThat(install).contains("ModuleUninstall.requestUninstallLocked(name.trim(), requester, codeSource)");
+        assertThat(body(install, "PendingResult requestUninstall", "[^;{]*\\bcodeSource\\s*"))
+                .contains("ModuleFileTransactions.underLock(", ".requestUninstallLocked(");
         assertThat(body(read("utils/ModuleUninstall.java"), "PendingResult requestUninstallLocked"))
                 .contains("ModuleFileTransactions.modulesFolder(frame.getDataFolder())");
         String transactions = read("utils/ModuleFileTransactions.java");
