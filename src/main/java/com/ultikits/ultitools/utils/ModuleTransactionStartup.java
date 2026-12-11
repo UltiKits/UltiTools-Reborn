@@ -515,7 +515,7 @@ final class ModuleTransactionStartup {
         return true;
     }
 
-    /** An existence check of the apply or a rollback, through {@link FileOps} so a test can make it fail. */
+    /** An existence check of the apply or a rollback, through {@code ModuleFileTransactions.FileOps} so a test can make it fail. */
     private boolean present(File file) {
         return transactions.ops.exists(file.toPath());
     }
