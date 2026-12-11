@@ -12,7 +12,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -427,16 +426,10 @@ class PluginManagerLegacyModuleLoadTest {
         return matching.get(0);
     }
 
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     private Class<? extends UltiToolsPlugin> loadWith(File jar, Map<String, Object> defs) throws Exception {
         try (URLClassLoader loader = new FixtureLoader(defs)) {
             injectUltiToolsClassLoader(loader);
-            Method method = PluginManager.class.getDeclaredMethod("loadPluginMainClass", ClassLoader.class, File.class);
-            method.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            Class<? extends UltiToolsPlugin> result =
-                    (Class<? extends UltiToolsPlugin>) method.invoke(pluginManager, loader, jar);
-            return result;
+            return pluginManager.loadPluginMainClass(loader, jar);
         }
     }
 

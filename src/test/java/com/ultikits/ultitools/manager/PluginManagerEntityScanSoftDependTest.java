@@ -5,10 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
-import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -60,7 +56,6 @@ import com.ultikits.ultitools.utils.TestHelper;
  */
 @DisplayName("PluginManager 实体扫描 softdepend 缺失日志级别测试（UltiEconomy#20 / #550）")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
-@SuppressWarnings("PMD.AvoidAccessibilityAlteration")
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class PluginManagerEntityScanSoftDependTest {
 
@@ -311,28 +306,18 @@ class PluginManagerEntityScanSoftDependTest {
                 absentSoftDepend)).isFalse();
     }
 
-    // ---- reflection helpers -------------------------------------------------------------------
+    // ---- scan helpers -------------------------------------------------------------------------
 
-    @SuppressWarnings("unchecked")
     private static Set<Class<?>> invokeScanEntitiesInJar(File pluginJar, ClassLoader loader) throws Throwable {
-        MethodHandle scan = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup())
-                .findStatic(PluginManager.class, "scanEntitiesInJar",
-                        MethodType.methodType(Set.class, PluginCodeSource.class, ClassLoader.class));
-        return (Set<Class<?>>) scan.invoke(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
+        return ModuleEntityDiscovery.scanEntitiesInJar(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
     }
 
-    private boolean invokeIsAbsentSoftDependClasspathGap(Throwable failure, List<String> softDepend)
-            throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod(
-                "isAbsentSoftDependClasspathGap", Throwable.class, List.class);
-        method.setAccessible(true);
-        return (boolean) method.invoke(null, failure, softDepend);
+    private boolean invokeIsAbsentSoftDependClasspathGap(Throwable failure, List<String> softDepend) {
+        return ModuleEntityDiscovery.isAbsentSoftDependClasspathGap(failure, softDepend);
     }
 
-    private String invokeExtractMissingClassName(Throwable failure) throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod("extractMissingClassName", Throwable.class);
-        method.setAccessible(true);
-        return (String) method.invoke(null, failure);
+    private String invokeExtractMissingClassName(Throwable failure) {
+        return ModuleEntityDiscovery.extractMissingClassName(failure);
     }
 
     // ---- jar construction ----------------------------------------------------------------------

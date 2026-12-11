@@ -268,7 +268,7 @@ public class JsonStore implements DataStore {
      * Resolves (creating on first use) the {@link JsonTransactionManager} for {@code scope},
      * giving the JSON backend a real {@link com.ultikits.ultitools.interfaces.TransactionManager}
      * so {@code @Transactional} is no longer refused on {@code datasource.type: json} (02-05,
-     * D-03). Called by {@code PluginManager.wireAop}'s JSON branch, a different package -- public
+     * D-03). Called by {@code PluginHostWiring.wireJsonTransactional}, a different package -- public
      * for that reason, even though it is not part of the officially-extensible {@link DataStore}
      * contract; the staging, table locking and journaling it drives stay package-private in this
      * package, on {@link SimpleJsonDataOperator}, {@link JsonTransaction}, {@link JsonIdentity} and

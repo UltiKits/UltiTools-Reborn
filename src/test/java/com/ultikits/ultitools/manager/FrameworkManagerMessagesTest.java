@@ -17,8 +17,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -92,12 +90,8 @@ class FrameworkManagerMessagesTest {
             index.record("fixture.Main", new File("a.jar"));
             index.record("fixture.Main", new File("b.jar"));
             index.recordSupplier("fixture.Main", new File("a.jar"));
-            var duplicate = PluginManager.class.getDeclaredMethod("warnOnDuplicateModuleJars");
-            duplicate.setAccessible(true);
-            duplicate.invoke(manager);
-            var missing = PluginManager.class.getDeclaredMethod("logMissingRequiredPlugins", String.class, List.class);
-            missing.setAccessible(true);
-            missing.invoke(null, "Probe", List.of("Vault"));
+            ModuleDiscovery.warnOnDuplicateModuleJars(manager);
+            ModuleDiscovery.logMissingRequiredPlugins("Probe", List.of("Vault"));
             assertThat(logs).hasSize(2);
             assertDiagnostic(logs.get(0), ErrorCode.MODULE_DUPLICATE_COPY, code.equals("en")
                     ? "These JAR files all declare the same module main class fixture.Main: a.jar, b.jar. The module's classes load only from a.jar; the other copies are not loaded."
@@ -119,13 +113,10 @@ class FrameworkManagerMessagesTest {
             var module = mock(UltiToolsPlugin.class);
             when(module.getPluginName()).thenReturn("Probe");
             var owner = ConfigOwner.forModule(module, path -> configDirectory.resolve(path).toFile());
-            var method = PluginManager.class.getDeclaredMethod("keepRunning", ConfigOwner.class, ReloadReport.class,
-                    String.class, Integer.class, Map.class, Set.class, String.class,
-                    ErrorCode.class);
-            method.setAccessible(true);
             var report = new ReloadReport();
             var error = ErrorCode.CONFIG_VALIDATION_FAILED;
-            method.invoke(null, owner, report, "fixture.Config#cooldown", null, new HashMap<>(), new HashSet<>(), "detail", error);
+            HostConfigBindings.keepRunning(
+                    owner, report, "fixture.Config#cooldown", null, new HashMap<>(), new HashSet<>(), "detail", error);
             assertThat(report.getPartialReasons()).containsExactly(code.equals("en")
                     ? "config-bound @CmdCD Config key 'cooldown' was not updated: detail; the running 0s is kept"
                     : "绑定配置的 @CmdCD Config key 'cooldown' 未更新：detail；继续使用运行中的 0 秒");

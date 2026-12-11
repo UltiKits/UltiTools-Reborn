@@ -54,11 +54,11 @@ public class MysqlDataStore implements DataStore {
      * plugin container even though every plugin shares the one global {@link #dataSource} (D-02):
      * {@code contextHolder} is a per-instance {@code ThreadLocal} (FOUND-04), so two plugins each
      * doing a {@code @Transactional} write on MySQL must never cross transaction state, exactly
-     * as {@code PluginManager.wireTransactional}'s own javadoc already documents for the JDBC
+     * as {@code PluginHostWiring.wireTransactional}'s own javadoc already documents for the JDBC
      * path. Not static -- same reload-safety reasoning as {@link #dataOperatorMap}.
      * <p>
      * The single seam through which both {@link #transactionManagerFor(DataScope)} (called by
-     * {@code PluginManager.wireTransactional} for the AOP interceptor) and {@link #getOperator}
+     * {@code PluginHostWiring.wireTransactional} for the AOP interceptor) and {@link #getOperator}
      * (below) resolve a manager for the same identity -- {@code computeIfAbsent} guarantees the
      * second caller gets back the exact instance the first one built (T-02-TAM-11).
      */
@@ -139,7 +139,7 @@ public class MysqlDataStore implements DataStore {
     /**
      * Resolves the same per-plugin-container {@link JdbcTransactionManager} instance {@link
      * #getOperator} wires onto the operators it hands out for {@code scope}'s own identity -- the
-     * seam {@code PluginManager.wireTransactional} calls to bind the AOP {@code @Transactional}
+     * seam {@code PluginHostWiring.wireTransactional} calls to bind the AOP {@code @Transactional}
      * interceptor to it, so a module's data operators and its {@code @Transactional} beans share
      * one transaction, not two (T-02-TAM-11), despite every plugin sharing the one global {@link
      * #dataSource}.

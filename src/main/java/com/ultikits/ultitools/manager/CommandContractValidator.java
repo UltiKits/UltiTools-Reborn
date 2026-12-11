@@ -90,7 +90,7 @@ final class CommandContractValidator {
     /**
      * Builds the refusal message for {@link #validateCommandExecutorContract(BaseCommandExecutor)},
      * naming the offending class and, when {@code method} is non-null, the offending mapping
-     * method -- mirroring {@link PluginManager#additionalEntityRefusalMessage(String, Class, String)}'s
+     * method -- mirroring {@code ModuleEntityDiscovery.additionalEntityRefusalMessage}'s
      * message-builder shape.
      *
      * @param executorClass          the offending executor class

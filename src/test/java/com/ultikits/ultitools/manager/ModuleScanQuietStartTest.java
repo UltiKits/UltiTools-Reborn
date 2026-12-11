@@ -266,9 +266,7 @@ class ModuleScanQuietStartTest {
         Object mainClass = load.invoke(pluginManager, moduleLoader, moduleJar);
         assertThat(mainClass).as("control: %s's main class was found", moduleJar.getName()).isEqualTo(CleanPlugin.class);
 
-        MethodHandle scan = lookup.findStatic(PluginManager.class, "scanEntitiesInJar",
-                MethodType.methodType(Set.class, PluginCodeSource.class, ClassLoader.class));
-        scan.invoke(PluginCodeSource.fromPath(moduleJar.toPath()), moduleLoader);
+        ModuleEntityDiscovery.scanEntitiesInJar(PluginCodeSource.fromPath(moduleJar.toPath()), moduleLoader);
     }
 
     @ParameterizedTest(name = "entity scan: {0}")
