@@ -30,6 +30,7 @@ class SimpleContainerDependencyTest {
             verifyNoInteractions(logger, recorder);
             assembly.registerSingleton("bean", bean);
             assertSame(bean, container.getBean("bean"));
+            assertThat(bean.callbacks).containsExactly("initialize");
             verify(logger).fine("Invoked @PostConstruct method: initialize");
             verifyNoInteractions(recorder);
         } finally {
@@ -61,7 +62,8 @@ class SimpleContainerDependencyTest {
     @Test
     void registeredHookUsesInjectedActionsAndCloseLogger() {
         var container = new SimpleContainer();
-        container.registerSingleton("bean", new LifecycleBean());
+        var bean = new LifecycleBean();
+        container.registerSingleton("bean", bean);
         var logger = mock(Logger.class);
         var register = threadAction();
         var remove = threadAction();
@@ -75,6 +77,7 @@ class SimpleContainerDependencyTest {
             verify(register).accept(hook);
             verifyNoInteractions(remove);
             lifecycle.close();
+            assertThat(bean.callbacks).containsExactly("initialize", "destroy");
             verify(remove).accept(hook);
             verify(logger).fine("Invoked @PreDestroy method: destroy");
             verify(logger).info("Container closed.");
@@ -109,10 +112,16 @@ class SimpleContainerDependencyTest {
     }
 
     static final class LifecycleBean {
+        private final List<String> callbacks = new ArrayList<>();
+
         @PostConstruct
-        void initialize() { }
+        void initialize() {
+            callbacks.add("initialize");
+        }
 
         @PreDestroy
-        void destroy() { }
+        void destroy() {
+            callbacks.add("destroy");
+        }
     }
 }
