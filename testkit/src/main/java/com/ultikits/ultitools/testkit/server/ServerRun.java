@@ -38,11 +38,11 @@ final class ServerRun implements AutoCloseable {
     }
 
     void start(Path project, Class<?> testClass, UltiToolsServerExtension.Starter starter, Duration startup,
-               Duration shutdown, int probeTimeoutSeconds) {
+               Duration shutdown, int probeTimeoutSeconds, Path paperCacheDirectory) {
         stopTimeout = shutdown;
         long start = System.nanoTime();
         try {
-            server = starter.start(project, directory, testClass, startup, probeTimeoutSeconds);
+            server = starter.start(project, directory, testClass, startup, probeTimeoutSeconds, paperCacheDirectory);
         } finally {
             startupMillis = elapsedMillis(start);
         }

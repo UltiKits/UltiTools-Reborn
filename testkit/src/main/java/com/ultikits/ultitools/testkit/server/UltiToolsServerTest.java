@@ -51,7 +51,7 @@ import java.lang.annotation.Target;
  * (default 180, for Paperclip's initial bundle preparation).
  * Override the launcher and bundle cache root with {@code ultitools.test.paperCacheDirectory}; the
  * default is {@code ${user.home}/.cache/ultitools-testkit/paper}. Relative paths resolve against the test JVM's
- * working directory.
+ * working directory. Invalid path strings are rejected before creating a run directory or downloading Paper.
  *
  * <p>Use {@code ultitools.test.paperJvmArgs} for whitespace-separated arguments such as
  * {@code -Xms512m -Xmx1g -Dexample.flag=true} on the Paper server JVM. No arguments are added by default.

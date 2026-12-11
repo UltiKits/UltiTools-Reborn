@@ -963,9 +963,16 @@ publish a catalogue cannot replace an external catalogue either.
   a run directory; its skip is still recorded by JUnit.
 - Optional Paper JVM arguments, the Paper cache path and probe timeouts can be configured for
   both project kinds; all three retain their previous defaults. Probe timeouts do not cancel commands.
-- As of 7.7.1, an invalid probe timeout fails setup with `ULTI-TEST-SERVER-002` before creating a
-  run directory or downloading Paper. If the log probe fails, `assertNoErrors()` reports existing
-  unallowed log entries in the diagnostic's “What happened” section.
+- As of 7.7.1, an invalid probe timeout or an invalid `ultitools.test.paperCacheDirectory` path string
+  fails setup with `ULTI-TEST-SERVER-002` before creating a run directory or downloading Paper.
+- As of 7.7.1, if the log probe fails, `assertNoErrors()` reports existing unallowed log entries in the
+  diagnostic's “What happened” section. The underlying cause (for example, `TimeoutException`) is
+  now the direct cause instead of a second copy of the probe diagnostic.
+- As of 7.7.1, a bare tagged label such as `[Plugin] Error: status` below `ERROR` or `SEVERE` does not
+  open a stack trace. If frames immediately follow it, the first frame opens the entry, so allow-listing
+  the status text does not match it. Class-shaped text such as `[Plugin] ConfigError: status` can still
+  be reported as a header when followed by a frame. Pass the exception object to the logger rather
+  than printing your own frames below a status message.
 - `assertCommandRegistered` accepts one leading slash and still matches case exactly. Descriptor
   preflight accepts duplicate keys with the last value winning, as Paper 26.3 does.
 

@@ -94,6 +94,7 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - Live module unload, reload or update waits on the server thread (bounded: about 10 seconds each for commands and UI storage, about 20 seconds combined) and triggers Paper watchdog warnings → by design, not a crash; a longer or unbounded wait is not covered → [Live-unload waits and Paper watchdog warnings][C13].
 - Behaviour on Paper or SnakeYAML versions other than Paper 26.3 build 258 → not promised, not planned → [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
 - Test state isolation under parallel test execution → not planned while Surefire runs tests sequentially → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
+- Class-shaped status text or a bare tagged label followed directly by manually printed stack frames → `assertNoErrors()` groups transcript text without exception metadata; documented header and allow-list limitations → [Real-server test kit](COMPATIBILITY.md#real-server-test-kit-experimental).
 
 [C2]: COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700
 [C3]: COMPATIBILITY.md#chest-backend-known-limitations-as-of-700
