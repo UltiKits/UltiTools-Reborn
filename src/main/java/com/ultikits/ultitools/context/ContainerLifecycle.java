@@ -185,7 +185,7 @@ final class ContainerLifecycle {
                     try {
                         container.getBean(beanName);
                     } catch (LinkageError | TypeNotPresentException e) {
-                        // createBean already recorded the skip via ModuleScanDiagnostics and
+                        // createBean already recorded the skip through the injected recorder and
                         // logged a local WARNING (07-21) -- this catch only needs to move on to
                         // the next bean, so one poisoned bean no longer takes the whole module
                         // (and every other bean it declares) down with it.
@@ -197,8 +197,8 @@ final class ContainerLifecycle {
             // D-19: one SEVERE summary for this container's bean-creation phase, independently
             // keyed from ComponentScanner's own basePackage-keyed summary and from any
             // PluginManager-keyed one -- three independent accumulator keys, matching the
-            // multi-keyed-accumulator design plan 07-04 already established. A container with no
-            // skipped bean never invokes the emitter at all.
+            // multi-keyed-accumulator design plan 07-04 already established. The emitter logs
+            // nothing when no skipped beans were recorded.
             emitScanSummary.accept(container.diagnosticOwnerLabel());
         }
     }

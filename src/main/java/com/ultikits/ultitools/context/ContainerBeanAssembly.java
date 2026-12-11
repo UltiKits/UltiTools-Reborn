@@ -339,7 +339,7 @@ final class ContainerBeanAssembly {
             // re-invoking createBean and re-throwing. Because the fast-path means createBean can
             // now only ever run its real body once per bean name per container lifetime, this
             // single put is sufficient on its own -- no separate dedup guard is needed, and the
-            // recordSkippedClass call below now fires exactly once per distinct poisoned bean
+            // injected recorder below now fires exactly once per distinct poisoned bean
             // name rather than once per encounter.
             synchronized (container.singletonLock) {
                 if (!container.closing && container.closeGeneration == creation.generation) {

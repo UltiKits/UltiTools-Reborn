@@ -1,15 +1,20 @@
 package com.ultikits.ultitools.context;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.junit.jupiter.api.Test;
@@ -17,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.context.ContainerBeanAssembly.SkippedClassRecorder;
+import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 
 class SimpleContainerDependencyTest {
     @Test
@@ -105,6 +111,56 @@ class SimpleContainerDependencyTest {
         assertThat(calls).isEmpty();
         assertSame(failure, assertThrows(IllegalStateException.class, lifecycle::preInstantiateSingletons));
         assertThat(calls).containsExactly("lookup:lifecycleBean", "summary:Module 'owner'");
+    }
+
+    @Test
+    void facadeWiresTheContainerLoggerIntoAssemblyAndClose() {
+        var container = new SimpleContainer();
+        var bean = new LifecycleBean();
+        var logger = Logger.getLogger(SimpleContainer.class.getName());
+        var originalLevel = logger.getLevel();
+        var handler = mock(Handler.class);
+        logger.addHandler(handler);
+        logger.setLevel(Level.FINE);
+        try {
+            container.registerSingleton("bean", bean);
+            container.close();
+
+            assertThat(bean.callbacks).containsExactly("initialize", "destroy");
+            verify(handler).publish(argThat(record -> record.getLevel() == Level.FINE
+                    && record.getMessage().equals("Invoked @PostConstruct method: initialize")));
+            verify(handler).publish(argThat(record -> record.getLevel() == Level.FINE
+                    && record.getMessage().equals("Invoked @PreDestroy method: destroy")));
+        } finally {
+            logger.removeHandler(handler);
+            logger.setLevel(originalLevel);
+            container.close();
+        }
+    }
+
+    @Test
+    void facadeWiresTheModuleScanRecorderAndSummaryEmitter() {
+        var container = new SimpleContainer();
+        container.setDisplayName("owner");
+        container.registerBean(LifecycleBean.class);
+        var failure = new NoClassDefFoundError("missing/Dependency");
+        container.setBeanInstantiationExtensions(List.of(new BeanInstantiationExtension() {
+            @Override
+            public Object existingInstance(Class<?> declaredType) {
+                throw failure;
+            }
+        }));
+
+        try (var diagnostics = mockStatic(ModuleScanDiagnostics.class)) {
+            assertDoesNotThrow(container::preInstantiateSingletons);
+
+            diagnostics.verify(() -> ModuleScanDiagnostics.recordSkippedClass(
+                    "Module 'owner'", LifecycleBean.class.getName(), failure));
+            diagnostics.verify(() -> ModuleScanDiagnostics.emitSummary("Module 'owner'"));
+            diagnostics.verifyNoMoreInteractions();
+        } finally {
+            container.close();
+        }
     }
 
     private static Consumer<Thread> threadAction() {
