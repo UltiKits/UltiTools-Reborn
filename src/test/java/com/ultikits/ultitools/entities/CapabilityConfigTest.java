@@ -29,10 +29,9 @@ import com.ultikits.ultitools.utils.TestHelper;
 
 /**
  * The ten config-backed {@link Capability} constants' defaults and independence, plus the
- * comment-preserving {@code config.yml} migration and {@link RemoteActionLog}'s rotation-config
- * load — both reached via reflection since {@code UltiTools.migrateCapabilitiesConfig(File, Logger)}
- * and {@code RemoteActionLog.loadConfiguration()} are private, and this test's package differs from
- * both classes' own package.
+ * comment-preserving {@code config.yml} migration and {@link RemoteActionLog}'s rotation behavior.
+ * The migration is reached via reflection since
+ * {@code UltiTools.migrateCapabilitiesConfig(File, Logger)} is private.
  * <p>
  * The migration is driven against temporary {@code config.yml} files built with {@link TempDir}
  * rather than a live server — no MockBukkit needed since {@link YamlConfiguration} is a standalone
@@ -236,42 +235,48 @@ class CapabilityConfigTest {
         private static final int DEFAULT_MAX_SIZE_BYTES = 1_048_576;
         private static final int DEFAULT_MAX_FILES = 5;
 
-        private void invokeLoadConfiguration(RemoteActionLog log) throws Exception {
-            Method method = RemoteActionLog.class.getDeclaredMethod("loadConfiguration");
-            method.setAccessible(true);
-            method.invoke(log);
-        }
+        private void assertRotation(int sizeBytes, int fileCount) {
+            RemoteActionLog log = new RemoteActionLog();
+            var security = tempDir.toPath().resolve("security");
+            var firstArchive = security.resolve("action.log.1");
+            try {
+                log.init(tempDir);
+                var entry = RemoteActionLog.Entry.allowed(Capability.COMMANDS, "execute_command",
+                        "a".repeat(sizeBytes / 2), "panel");
+                log.record(entry);
+                assertThat(security.resolve("action.log.0")).isNotEmptyFile();
+                assertThat(firstArchive).doesNotExist();
+                log.record(entry);
+                assertThat(firstArchive).isNotEmptyFile();
 
-        private int readIntField(RemoteActionLog log, String name) throws Exception {
-            Field field = RemoteActionLog.class.getDeclaredField(name);
-            field.setAccessible(true);
-            return field.getInt(log);
+                var oversized = RemoteActionLog.Entry.allowed(Capability.COMMANDS, "execute_command",
+                        "a".repeat(sizeBytes), "panel");
+                for (int write = 0; write < fileCount; write++) {
+                    log.record(oversized);
+                }
+                assertThat(security.resolve("action.log." + (fileCount - 1))).isNotEmptyFile();
+                assertThat(security.resolve("action.log." + fileCount)).doesNotExist();
+            } finally {
+                log.shutdown();
+            }
         }
 
         @Test
         @DisplayName("从 config.yml 读取轮转大小与文件数")
-        void readsRotationKnobsFromConfig() throws Exception {
+        void readsRotationKnobsFromConfig() {
             YamlConfiguration config = new YamlConfiguration();
             config.set("ultipanel.logging.action-log.max-size-bytes", 2048);
             config.set("ultipanel.logging.action-log.max-files", 3);
             TestHelper.mockUltiToolsInstance(ultiTools ->
                     lenient().when(ultiTools.getConfig()).thenReturn(config));
 
-            RemoteActionLog log = new RemoteActionLog();
-            invokeLoadConfiguration(log);
-
-            assertThat(readIntField(log, "maxSizeBytes")).isEqualTo(2048);
-            assertThat(readIntField(log, "maxFiles")).isEqualTo(3);
+            assertRotation(2048, 3);
         }
 
         @Test
         @DisplayName("没有可用配置时回退到出厂默认值")
-        void fallsBackToDefaultsWhenConfigUnavailable() throws Exception {
-            RemoteActionLog log = new RemoteActionLog();
-            invokeLoadConfiguration(log);
-
-            assertThat(readIntField(log, "maxSizeBytes")).isEqualTo(DEFAULT_MAX_SIZE_BYTES);
-            assertThat(readIntField(log, "maxFiles")).isEqualTo(DEFAULT_MAX_FILES);
+        void fallsBackToDefaultsWhenConfigUnavailable() {
+            assertRotation(DEFAULT_MAX_SIZE_BYTES, DEFAULT_MAX_FILES);
         }
     }
 }
