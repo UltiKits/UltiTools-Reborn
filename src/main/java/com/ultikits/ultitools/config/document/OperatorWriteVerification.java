@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import org.yaml.snakeyaml.DumperOptions;
@@ -29,7 +30,10 @@ final class OperatorWriteVerification {
 
     private static final String COMMENT_NOT_LOCATED = "the comment of a key this write owns cannot be located in the file";
 
-    private OperatorWriteVerification() {
+    private final Consumer<OperatorFileWriter.Step> fault;
+
+    OperatorWriteVerification(Consumer<OperatorFileWriter.Step> fault) {
+        this.fault = fault;
     }
 
     /** The owned paths the edit actually changed: values (inserted, set or removed) and comments. */
@@ -177,7 +181,7 @@ final class OperatorWriteVerification {
 
     // ---------------------------------------------------------------------------------------------- checks
 
-    static String verify(String text, String rendered, ConfigDocument original, ConfigDocument candidate,
+    String verify(String text, String rendered, ConfigDocument original, ConfigDocument candidate,
             Changes changes, OwnedPaths owned, List<List<String>> expanded) {
         String failure = verifyValues(original, candidate, rendered, changes.values, expanded, false);
         if (failure != null) {
@@ -488,9 +492,9 @@ final class OperatorWriteVerification {
      * stripped it is an empty mapping, which is read back as the {@code null} it was.
      */
     @SuppressWarnings("PMD.NPathComplexity") // Parse-back, value equality and the owned-path strip are independent checks.
-    static String verifyValues(ConfigDocument original, ConfigDocument candidate, String rendered,
+    String verifyValues(ConfigDocument original, ConfigDocument candidate, String rendered,
             List<List<String>> changedValues, List<List<String>> expanded, boolean wholeFile) {
-        OperatorFileWriter.fault(OperatorFileWriter.Step.SELF_CHECK);
+        fault.accept(OperatorFileWriter.Step.SELF_CHECK);
         ConfigDocument reparsed = parseOrNull(rendered);
         if (reparsed == null) {
             return "the rendered text would not parse back";
