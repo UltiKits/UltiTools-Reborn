@@ -61,7 +61,7 @@ public class SQLiteDataStore implements DataStore {
      * Not static -- same reload-safety reasoning as the other two maps.
      * <p>
      * This is the single seam through which BOTH {@link #transactionManagerFor(DataScope)}
-     * (called by {@code PluginManager.wireTransactional} for the AOP interceptor) and {@link
+     * (called by {@code PluginHostWiring.wireTransactional} for the AOP interceptor) and {@link
      * #getOperator} (below, for the operators this store returns to callers) resolve a manager
      * for the same file -- {@code computeIfAbsent} guarantees the second caller to touch a given
      * key gets back the exact instance the first one built, never a second, independent one
@@ -121,7 +121,7 @@ public class SQLiteDataStore implements DataStore {
     /**
      * Resolves the same per-plugin-container {@link JdbcTransactionManager} instance {@link
      * #getOperator} wires onto the operators it hands out for {@code scope}'s own database file
-     * -- the seam {@code PluginManager.wireTransactional} calls to bind the AOP {@code
+     * -- the seam {@code PluginHostWiring.wireTransactional} calls to bind the AOP {@code
      * @Transactional} interceptor to it, so a module's data operators and its {@code
      * @Transactional} beans share one transaction, not two (T-02-TAM-11).
      *

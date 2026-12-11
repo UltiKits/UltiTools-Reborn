@@ -22,7 +22,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.mockito.MockedStatic;
 
 import java.io.File;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -149,9 +148,7 @@ class PluginManagerModuleApiLevelTest {
             UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
             when(plugin.getMinUltiToolsVersion()).thenReturn(701);
             when(plugin.getPluginName()).thenReturn("Newer701");
-            Method compatible = PluginManager.class.getDeclaredMethod("isUltiToolsVersionCompatible", UltiToolsPlugin.class);
-            compatible.setAccessible(true); // NOPMD - test-only reflective call to a private check
-            assertThat(compatible.invoke(manager, plugin)).isEqualTo(false);
+            assertThat(ModuleRegistration.isUltiToolsVersionCompatible(manager, plugin)).isFalse();
         }
         assertThat(logs).singleElement().satisfies(record -> {
             assertThat(record.getLevel()).isEqualTo(java.util.logging.Level.WARNING);
@@ -224,10 +221,7 @@ class PluginManagerModuleApiLevelTest {
         return jar.toFile();
     }
 
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-    private static Object load(PluginManager manager, File jar) throws Exception {
-        Method load = PluginManager.class.getDeclaredMethod("loadPluginMainClass", ClassLoader.class, File.class);
-        load.setAccessible(true);
-        return load.invoke(manager, PluginManagerModuleApiLevelTest.class.getClassLoader(), jar);
+    private static Object load(PluginManager manager, File jar) {
+        return manager.loadPluginMainClass(PluginManagerModuleApiLevelTest.class.getClassLoader(), jar);
     }
 }

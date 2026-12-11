@@ -4,7 +4,6 @@ import static com.ultikits.ultitools.manager.PluginManagerTest.assertDiagnostic;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -38,7 +37,6 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  */
 @DisplayName("PluginManager 依赖排序拒绝范围测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
-@SuppressWarnings("PMD.AvoidAccessibilityAlteration")
 @ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class PluginManagerDependencyOrderTest {
 
@@ -100,13 +98,9 @@ class PluginManagerDependencyOrderTest {
         return joined.toString();
     }
 
-    @SuppressWarnings("unchecked")
     private List<Class<? extends UltiToolsPlugin>> invokeSort(
-            List<Class<? extends UltiToolsPlugin>> plugins) throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod(
-                "sortPluginsByDependencies", List.class);
-        method.setAccessible(true);
-        return (List<Class<? extends UltiToolsPlugin>>) method.invoke(pluginManager, plugins);
+            List<Class<? extends UltiToolsPlugin>> plugins) {
+        return ModuleDiscovery.sortPluginsByDependencies(pluginManager, plugins);
     }
 
     // Fixtures - independent of PluginDependencyResolverTest's own fixtures so this test class

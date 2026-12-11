@@ -16,10 +16,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
-import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -806,34 +802,22 @@ class PluginManagerClassScanningTest {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private Set<Class<?>> invokeScanEntitiesInJar(File pluginJar, String... childFirstNames) throws Throwable {
-        MethodHandle scan = MethodHandles.privateLookupIn(PluginManager.class, MethodHandles.lookup())
-                .findStatic(PluginManager.class, "scanEntitiesInJar",
-                        MethodType.methodType(Set.class, PluginCodeSource.class, ClassLoader.class));
         try (var loader = new ChildFirstClassLoader(new URL[]{pluginJar.toURI().toURL()},
                 UltiTools.getJavaPluginClassLoader(), childFirstNames)) {
-            return (Set<Class<?>>) scan.invoke(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
+            return ModuleEntityDiscovery.scanEntitiesInJar(PluginCodeSource.fromPath(pluginJar.toPath()), loader);
         }
     }
 
     private void invokeValidateAdditionalEntity(
             String declaringPluginName, Class<?> declaringClass, File declaringOwnJarFile, Class<?> entityClass
-    ) throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod(
-                "validateAdditionalEntity", String.class, Class.class, File.class, Class.class);
-        method.setAccessible(true);
-        try {
-            method.invoke(pluginManager, declaringPluginName, declaringClass, declaringOwnJarFile, entityClass);
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            throw unwrap(e);
-        }
+    ) {
+        ModuleEntityDiscovery.validateAdditionalEntity(
+                pluginManager, declaringPluginName, declaringClass, declaringOwnJarFile, entityClass);
     }
 
-    private File invokeResolveOwnJarFile(Class<?> aClass) throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod("resolveOwnJarFile", Class.class);
-        method.setAccessible(true);
-        return (File) method.invoke(null, aClass);
+    private File invokeResolveOwnJarFile(Class<?> aClass) {
+        return ModuleEntityDiscovery.resolveOwnJarFile(aClass);
     }
 
     /**
@@ -860,29 +844,8 @@ class PluginManagerClassScanningTest {
         ((List) field.get(pluginManager)).add(standIn);
     }
 
-    private static Exception unwrap(java.lang.reflect.InvocationTargetException e) {
-        Throwable cause = e.getCause();
-        if (cause instanceof RuntimeException) {
-            return (RuntimeException) cause;
-        }
-        if (cause instanceof Exception) {
-            return (Exception) cause;
-        }
-        return e;
-    }
-
-    private Class<? extends UltiToolsPlugin> invokeLoadPluginMainClass(File pluginJar) throws Exception {
-        Method method = PluginManager.class.getDeclaredMethod(
-                "loadPluginMainClass", ClassLoader.class, File.class
-        );
-        method.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        Class<? extends UltiToolsPlugin> result = (Class<? extends UltiToolsPlugin>) method.invoke(
-                pluginManager,
-                Thread.currentThread().getContextClassLoader(),
-                pluginJar
-        );
-        return result;
+    private Class<? extends UltiToolsPlugin> invokeLoadPluginMainClass(File pluginJar) {
+        return pluginManager.loadPluginMainClass(Thread.currentThread().getContextClassLoader(), pluginJar);
     }
 
     private File createJar(String name, Object... entries) throws IOException {

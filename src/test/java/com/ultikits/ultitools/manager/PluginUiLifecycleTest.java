@@ -498,7 +498,9 @@ class PluginUiLifecycleTest {
 
     @Test
     void hostCleanupHasOneUiAndTaskCancellationImplementationEach() throws Exception {
-        String source = Files.readString(Path.of("src/main/java/com/ultikits/ultitools/manager/PluginManager.java"));
+        Path managers = Path.of("src/main/java/com/ultikits/ultitools/manager");
+        String source = Files.readString(managers.resolve("PluginManager.java"))
+                + Files.readString(managers.resolve("PluginHostWiring.java"));
         String tasks = "taskManager.cancelAll(ownerToken)";
         String unload = "uiManager.unload(ownerToken)";
         assertThat(source.split(Pattern.quote(tasks), -1)).hasSize(2);
