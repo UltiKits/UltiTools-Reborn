@@ -47,9 +47,9 @@ public interface BeanRegistry {
      * managed instance under another name does not initialize it again.
      * Initialization runs on the registering thread outside the container's bookkeeping lock.
      * The new binding is available only after initialization succeeds.
-     * Reusing a name for a different instance replaces its binding. If no other name
-     * refers to the replaced instance, its concrete-class binding is also removed and
-     * it does not receive {@code @PreDestroy}.
+     * Reusing a name for a different instance replaces its binding. If no other name in this
+     * container refers to the replaced instance, all local type bindings to it are removed
+     * and it does not receive {@code @PreDestroy} from this container.
      *
      * @param name the bean name
      * @param instance the existing instance

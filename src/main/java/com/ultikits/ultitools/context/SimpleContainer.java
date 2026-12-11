@@ -383,7 +383,7 @@ public class SimpleContainer implements BeanRegistry {
                 && singletonObjects.values().stream().noneMatch(bean -> bean == previous)) {
             singletonCreationOrder.remove(previous);
             singletonReplacements.values().removeIf(replacement -> replacement == previous);
-            typeMappings.computeIfPresent(previous.getClass(), (type, bound) -> bound == previous ? null : bound);
+            typeMappings.values().removeIf(bound -> bound == previous);
         }
     }
 
@@ -809,8 +809,10 @@ public class SimpleContainer implements BeanRegistry {
         BeanDefinition definition = beanDefinitions.get(beanName);
         if (definition != null && type.isAssignableFrom(definition.getBeanClass())
                 && (definition.getBeanClass().equals(type) || declaresOwnBeanName(type))) {
-            bean = getBean(beanName); // Use getBean(name) for thread-safe creation
-            return (T) bean;
+            T namedBean = getBean(beanName, type);
+            if (namedBean != null) {
+                return namedBean;
+            }
         }
 
         // A prior assignability adjudication for this exact type, if one has already happened
@@ -1609,7 +1611,7 @@ public class SimpleContainer implements BeanRegistry {
             return bean;
         } catch (ContainerClosedDuringCreation e) {
             LOGGER.info(() -> "Abandoning creation of bean " + beanSubject(name, definition)
-                    + ": its container closed before publication.");
+                    + ": a container was closing or closed before publication.");
             throw e;
         } catch (ContainerException e) {
             // A ContainerException raised deeper in bean creation (e.g. an unresolvable

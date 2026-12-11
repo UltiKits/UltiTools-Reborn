@@ -888,11 +888,13 @@ publish a catalogue cannot replace an external catalogue either.
   `null` from `existingInstance` to let the container construct the proxy.
 - When creation from a bean definition loses a race with container shutdown, the refusal is now
   logged at `INFO` rather than `SEVERE` (#1349).
-- As of 7.7.1, this also applies when an `@PostConstruct` callback's bean lookup loses that race.
+- As of 7.7.1, this also applies when an `@PostConstruct` callback's bean lookup loses that race,
+  including when the lookup is in another container.
 - As of 7.7.1, the missing-proxy warning says that returning `null` from `existingInstance`
   lets the container construct the proxy only if it has a matching AOP advisor.
-- As of 7.7.1, replacing a singleton's last registered name removes its stale concrete-class
-  binding, so lookups no longer return the replaced instance through that binding.
+- As of 7.7.1, replacing a singleton's last registered name in a container removes all local
+  type bindings to that instance, including a definition's declared type when it differs
+  from the instance's runtime class. A remaining name preserves the instance's bindings.
 
 ### Framework diagnostics
 

@@ -2,6 +2,7 @@ package com.ultikits.ultitools.context;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,36 @@ class BeanRegistryTest {
             registry.registerSingleton("alias", replacement);
             assertThat(registry.getBean("alias")).isSameAs(replacement);
             assertThat(registry.getBean(Helper.class)).isSameAs(replacement);
+            assertThat(registry.getBean(PreferredHelper.class)).isNull();
+        } finally {
+            context.close();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"svc", "helper"})
+    void replacingLastNameRemovesTypeBindingsForDefinitionSubclass(String name) {
+        SimpleContainer context = new SimpleContainer();
+        try {
+            BeanRegistry registry = context;
+            PreferredHelper original = new PreferredHelper();
+            Object replacement = new Object();
+            context.setBeanInstantiationExtensions(List.of(new BeanInstantiationExtension() {
+                @Override
+                public Object existingInstance(Class<?> declaredType) {
+                    return declaredType == Helper.class ? original : null;
+                }
+            }));
+            context.registerBeanDefinition(name, new BeanDefinition(Helper.class));
+            assertThat(registry.getBean(name)).isSameAs(original);
+            assertThat(registry.getBean(Helper.class)).isSameAs(original);
+            registry.registerType(PreferredHelper.class, original);
+            assertThat(registry.getBean(PreferredHelper.class)).isSameAs(original);
+
+            registry.registerSingleton(name, replacement);
+
+            assertThat(registry.getBean(name)).isSameAs(replacement);
+            assertThat(registry.getBean(Helper.class)).isNull();
             assertThat(registry.getBean(PreferredHelper.class)).isNull();
         } finally {
             context.close();
