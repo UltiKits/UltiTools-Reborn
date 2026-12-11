@@ -108,7 +108,12 @@ public final class OperatorFileWriter {
         SELF_CHECK
     }
 
-    private OperatorFileWriter() {
+    private final Logger logger;
+    private final Set<Path> warnedAnchored;
+
+    OperatorFileWriter(Logger logger, Set<Path> warnedAnchored) {
+        this.logger = logger;
+        this.warnedAnchored = warnedAnchored;
     }
 
     /** What a write did. */
@@ -241,14 +246,20 @@ public final class OperatorFileWriter {
     @ApiStatus.Internal
     public static Result writeCrashSafe(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit)
             throws IOException {
+        return new OperatorFileWriter(LOGGER, WARNED_ANCHORED)
+                .writeStrict(file, owned, expectedFingerprint, edit, OperatorFileWriter::fault);
+    }
+
+    Result writeStrict(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
+            Consumer<Step> fault) throws IOException {
         synchronized (AtomicConfigWriter.WRITE_LOAD_LOCK) {
             try {
                 StrictYamlPublication.Target target = StrictYamlPublication.prepare(file, ABSENT.equals(expectedFingerprint));
-                return stage(target.path, owned, expectedFingerprint, edit, null, target).commit();
+                return stageVerified(target.path, owned, expectedFingerprint, edit, null, target, fault).commit();
             } catch (StrictYamlPublication.Refused refusal) {
-                return refuse(file.toAbsolutePath(), owned, Collections.emptyList(), refusal.getMessage());
+                return refuse(logger, file.toAbsolutePath(), owned, Collections.emptyList(), refusal.getMessage());
             } catch (StrictYamlPublication.Changed conflict) {
-                return changed(file.toAbsolutePath(), owned, Collections.emptyList(), conflict.getMessage());
+                return changed(logger, file.toAbsolutePath(), owned, Collections.emptyList(), conflict.getMessage());
             }
         }
     }
@@ -283,12 +294,14 @@ public final class OperatorFileWriter {
 
     static Staged stage(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
             AtomicConfigWriter.FileOperations files) throws IOException {
-        return stage(file, owned, expectedFingerprint, edit, files, null);
+        return new OperatorFileWriter(LOGGER, WARNED_ANCHORED)
+                .stageVerified(file, owned, expectedFingerprint, edit, files, null, OperatorFileWriter::fault);
     }
 
-    private static Staged stage(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
-            AtomicConfigWriter.FileOperations files, StrictYamlPublication.Target strict) throws IOException {
-        Staged verified = verifyWrite(file, owned, expectedFingerprint, edit, strict != null, false, null);
+    private Staged stageVerified(Path file, OwnedPaths owned, String expectedFingerprint, Consumer<ConfigDocument> edit,
+            AtomicConfigWriter.FileOperations files, StrictYamlPublication.Target strict, Consumer<Step> fault)
+            throws IOException {
+        Staged verified = verifyWrite(file, owned, expectedFingerprint, edit, strict != null, false, null, fault);
         if (verified.isPending()) { verified.stagePublication(files, strict); }
         return verified;
     }
@@ -297,15 +310,16 @@ public final class OperatorFileWriter {
     @ApiStatus.Internal
     public static Result prepareStartupWrite(Path file, OwnedPaths owned, String expectedFingerprint,
             Consumer<ConfigDocument> edit, byte[] projected, BiConsumer<byte[], Staged> retain) {
-        Staged verified = verifyWrite(file, owned, expectedFingerprint, edit, false, true, projected);
+        Staged verified = new OperatorFileWriter(LOGGER, WARNED_ANCHORED)
+                .verifyWrite(file, owned, expectedFingerprint, edit, false, true, projected, OperatorFileWriter::fault);
         if (!verified.isPending()) { return verified.settledResult(); }
         retain.accept(verified.rendered.getBytes(StandardCharsets.UTF_8), verified);
         return written(verified.rendered, verified.candidate, verified.read);
     }
 
     @SuppressWarnings("PMD.NPathComplexity")
-    private static Staged verifyWrite(Path file, OwnedPaths owned, String expectedFingerprint,
-            Consumer<ConfigDocument> edit, boolean strict, boolean startup, byte[] projected) {
+    private Staged verifyWrite(Path file, OwnedPaths owned, String expectedFingerprint,
+            Consumer<ConfigDocument> edit, boolean strict, boolean startup, byte[] projected, Consumer<Step> fault) {
         Path absolute = file.toAbsolutePath();
         Snapshot snapshot;
         ConfigDocument candidate;
@@ -324,34 +338,35 @@ public final class OperatorFileWriter {
             }
             candidate = snapshot.candidate;
             step = EDITING;
-            fault(Step.EDIT);
+            fault.accept(Step.EDIT);
             edit.accept(candidate);
             Changes changes = Changes.of(snapshot.original, candidate, owned);
             keys = describe(changes.values, changes.comments);
             if (!owned.isWholeFile() && changes.isEmpty()) {
                 return Staged.settled(PlainData.plainEquals(snapshot.original.toPlain(), candidate.toPlain())
                         ? new Result(Outcome.UNCHANGED, "", candidate, snapshot.fingerprint, snapshot.fingerprint)
-                        : refuse(absolute, owned, keys, "the write would change keys it does not own"));
+                        : refuse(logger, absolute, owned, keys, "the write would change keys it does not own"));
             }
             EmptySections sections = owned.isWholeFile() ? EmptySections.NONE
                     : EmptySections.of(snapshot.text, snapshot.original, candidate, changes);
             if (sections.refusal != null) {
-                return Staged.settled(refuse(absolute, owned, keys, sections.refusal));
+                return Staged.settled(refuse(logger, absolute, owned, keys, sections.refusal));
             }
             step = RENDERING;
-            fault(Step.RENDER);
+            fault.accept(Step.RENDER);
             rendered = candidate.render();
             if (rendered.equals(snapshot.text) && !(strict && ABSENT.equals(snapshot.fingerprint))) {
                 return Staged.settled(new Result(Outcome.UNCHANGED, "", candidate, snapshot.fingerprint, snapshot.fingerprint));
             }
             step = CHECKING;
+            OperatorWriteVerification verification = new OperatorWriteVerification(fault);
             String failure = owned.isWholeFile()
-                    ? OperatorWriteVerification.verifyValues(snapshot.original, candidate, rendered,
+                    ? verification.verifyValues(snapshot.original, candidate, rendered,
                             Collections.<List<String>>emptyList(), Collections.<List<String>>emptyList(), true)
-                    : OperatorWriteVerification.verify(snapshot.text, rendered, snapshot.original,
+                    : verification.verify(snapshot.text, rendered, snapshot.original,
                             candidate, changes, owned, sections.expanded);
             if (failure != null) {
-                return Staged.settled(refuse(absolute, owned, keys, failure));
+                return Staged.settled(refuse(logger, absolute, owned, keys, failure));
             }
         } catch (RuntimeException failure) {
             // A runtime failure while the file is read, the edit applied, the document rendered or the rendering checked -
@@ -359,11 +374,11 @@ public final class OperatorFileWriter {
             // its composer, or any other unchecked failure there - is the gate's refusal like every other layout it
             // cannot keep (#624): nothing is written and the reason names the keys, the step and the failure's class,
             // never its message, which may quote the file.
-            return Staged.settled(refuse(absolute, owned, Collections.<String>emptyList(),
+            return Staged.settled(refuse(logger, absolute, owned, Collections.<String>emptyList(),
                     runtimeFailure(owned, step, failure)));
         }
         return new Staged(file, absolute, owned, keys, rendered, candidate, snapshot.fingerprint,
-                ABSENT.equals(snapshot.fingerprint) ? null : snapshot.text);
+                ABSENT.equals(snapshot.fingerprint) ? null : snapshot.text, logger);
     }
 
     /**
@@ -429,6 +444,7 @@ public final class OperatorFileWriter {
         private final ConfigDocument candidate;
         private final String read;
         private final String readText;
+        private final Logger logger;
         private Publication temporary;
         private boolean finished;
         /** Whether this write replaced or created the target (the published state). */
@@ -441,7 +457,7 @@ public final class OperatorFileWriter {
         private boolean notPutBack;
 
         private Staged(Path file, Path absolute, OwnedPaths owned, List<String> keys, String rendered,
-                ConfigDocument candidate, String read, String readText) {
+                ConfigDocument candidate, String read, String readText, Logger logger) {
             this.settled = null;
             this.file = file;
             this.absolute = absolute;
@@ -451,6 +467,7 @@ public final class OperatorFileWriter {
             this.candidate = candidate;
             this.read = read;
             this.readText = readText;
+            this.logger = logger;
         }
 
         private Staged(Result settled) {
@@ -463,6 +480,7 @@ public final class OperatorFileWriter {
             this.candidate = null;
             this.read = null;
             this.readText = null;
+            this.logger = null;
             this.temporary = null;
             this.finished = true;
         }
@@ -543,7 +561,7 @@ public final class OperatorFileWriter {
                         throw appeared; // A provider refusing atomic replacement is an I/O failure, not create conflict.
                     }
                     // A file appeared at the target after the re-read: it is left as it is, and this is reported below.
-                    LOGGER.fine("Config creation lost the race to an existing file at " + absolute);
+                    logger.fine("Config creation lost the race to an existing file at " + absolute);
                 } catch (AtomicConfigWriter.RestoreFailedException failedPutBack) {
                     // The only failure after which bytes of this write may remain in the target (#622).
                     notPutBack = true;
@@ -561,7 +579,7 @@ public final class OperatorFileWriter {
             if (published) {
                 return written(rendered, candidate, read);
             }
-            return changed(absolute, owned, keys, creating ? "a file appeared while the new content was being prepared"
+            return changed(logger, absolute, owned, keys, creating ? "a file appeared while the new content was being prepared"
                     : "the file changed while the new content was being prepared");
         }
 
@@ -611,7 +629,7 @@ public final class OperatorFileWriter {
                 }
                 String writtenFingerprint = ConfigDocument.sha256(rendered.getBytes(StandardCharsets.UTF_8));
                 if (!nowFingerprint.equals(writtenFingerprint)) {
-                    LOGGER.warning("Configuration file " + absolute + " was not restored after a failed write: it changed"
+                    logger.warning("Configuration file " + absolute + " was not restored after a failed write: it changed"
                             + " after this write replaced it, so it is kept as it is now. Keys this write had changed: "
                             + String.join(", ", keys.isEmpty() ? describe(owned.values(), owned.comments()) : keys) + ".");
                     return false;
@@ -718,20 +736,21 @@ public final class OperatorFileWriter {
         return new Result(Outcome.WRITTEN, "", candidate, ConfigDocument.sha256(rendered.getBytes(StandardCharsets.UTF_8)), read);
     }
 
-    private static Result fail(Outcome outcome, Path absolute, OwnedPaths owned, List<String> keys, String reason) {
-        return outcome == Outcome.FILE_CHANGED ? changed(absolute, owned, keys, reason) : refuse(absolute, owned, keys, reason);
+    private Result fail(Outcome outcome, Path absolute, OwnedPaths owned, List<String> keys, String reason) {
+        return outcome == Outcome.FILE_CHANGED ? changed(logger, absolute, owned, keys, reason)
+                : refuse(logger, absolute, owned, keys, reason);
     }
 
     /** An anchored file is refused on every write but named once per file per server run. */
-    private static Result refuseAnchored(Path absolute, OwnedPaths owned) {
+    Result refuseAnchored(Path absolute, OwnedPaths owned) {
         Path canonical = absolute.normalize();
         try {
             canonical = absolute.toRealPath();
         } catch (IOException | SecurityException e) {
-            LOGGER.fine("Using the normalized path of " + absolute + " for its anchored-file warning");
+            logger.fine("Using the normalized path of " + absolute + " for its anchored-file warning");
         }
-        if (WARNED_ANCHORED.add(canonical)) {
-            warn(absolute, owned, Collections.<String>emptyList(), ANCHORED
+        if (warnedAnchored.add(canonical)) {
+            warn(logger, absolute, owned, Collections.<String>emptyList(), ANCHORED
                     + " (named once per server run; the declared defaults are used for keys the file lacks)");
         }
         return new Result(Outcome.REFUSED, ANCHORED, null);
@@ -742,17 +761,17 @@ public final class OperatorFileWriter {
         WARNED_ANCHORED.clear();
     }
 
-    private static Result refuse(Path absolute, OwnedPaths owned, List<String> keys, String reason) {
-        warn(absolute, owned, keys, reason);
+    private static Result refuse(Logger logger, Path absolute, OwnedPaths owned, List<String> keys, String reason) {
+        warn(logger, absolute, owned, keys, reason);
         return new Result(Outcome.REFUSED, reason, null);
     }
 
-    private static Result changed(Path absolute, OwnedPaths owned, List<String> keys, String reason) {
-        warn(absolute, owned, keys, reason);
+    private static Result changed(Logger logger, Path absolute, OwnedPaths owned, List<String> keys, String reason) {
+        warn(logger, absolute, owned, keys, reason);
         return new Result(Outcome.FILE_CHANGED, reason, null);
     }
 
-    private static void warn(Path absolute, OwnedPaths owned, List<String> keys, String reason) {
+    private static void warn(Logger logger, Path absolute, OwnedPaths owned, List<String> keys, String reason) {
         List<String> named = keys;
         if (named.isEmpty()) {
             named = owned.isWholeFile() ? Collections.singletonList("the whole file")
@@ -761,7 +780,7 @@ public final class OperatorFileWriter {
         // Before an edit/render succeeds only ownership is known, not which keys would change.
         String label = keys.isEmpty() ? ". Keys this write owns: " : ". Keys this write would have changed: ";
         // Values are deliberately omitted: any key may hold a credential.
-        LOGGER.warning("Configuration file " + absolute + " was not written: " + reason
+        logger.warning("Configuration file " + absolute + " was not written: " + reason
                 + label + String.join(", ", named)
                 + ". The values in memory are used; the file is unchanged.");
     }
