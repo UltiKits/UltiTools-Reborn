@@ -24,6 +24,7 @@ import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
 import com.ultikits.ultitools.config.document.ConfigDocument;
+import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.annotations.ConfigEntry;
@@ -55,20 +56,15 @@ public abstract class AbstractConfigEntity {
 
     static final Logger LOGGER = Logger.getLogger(AbstractConfigEntity.class.getName());
 
+    final ConfigEntityWrites configWrites() { return new ConfigEntityWrites(this); }
+    final ConfigEntitySettings configSettings() { return new ConfigEntitySettings(this); }
+    final ConfigEntityLoading configLoading() { return new ConfigEntityLoading(this); }
+    final ConfigEntityComments configComments() { return new ConfigEntityComments(this); }
+    final ConfigEntityPanel configPanel() { return new ConfigEntityPanel(this); }
+    final ConfigEntityValidation configValidation() { return new ConfigEntityValidation(this); }
+
     final String configFilePath;
     private final List<ConfigChangeListener> changeListeners = new CopyOnWriteArrayList<>();
-    @Getter(AccessLevel.NONE)
-    final ConfigEntityWrites writes = new ConfigEntityWrites(this);
-    @Getter(AccessLevel.NONE)
-    final ConfigEntitySettings settings = new ConfigEntitySettings(this);
-    @Getter(AccessLevel.NONE)
-    final ConfigEntityLoading loading = new ConfigEntityLoading(this);
-    @Getter(AccessLevel.NONE)
-    final ConfigEntityComments comments = new ConfigEntityComments(this);
-    @Getter(AccessLevel.NONE)
-    final ConfigEntityPanel panel = new ConfigEntityPanel(this);
-    @Getter(AccessLevel.NONE)
-    final ConfigEntityValidation validation = new ConfigEntityValidation(this);
     @Getter(AccessLevel.NONE)
     ConfigOwner configOwner;
     @Getter(AccessLevel.NONE)
@@ -219,7 +215,7 @@ public abstract class AbstractConfigEntity {
     public void save() throws IOException {
         synchronized (this) {
             if (lastLoadUnparseable) { return; }
-            writes.saveModuleChanges();
+            configWrites().saveModuleChanges();
         }
     }
 
@@ -259,7 +255,7 @@ public abstract class AbstractConfigEntity {
      * @since 6.3.0
      */
     public final void saveOperatorChange(String... entryPaths) throws IOException {
-        writes.saveOperatorChange(entryPaths);
+        configWrites().saveOperatorChange(entryPaths);
     }
 
     /**
@@ -296,7 +292,7 @@ public abstract class AbstractConfigEntity {
      * @since 6.3.0
      */
     public final void saveOperatorMapEntry(String entryPath, String... mapKeys) throws IOException {
-        writes.writeOperatorMapEntry(null, entryPath, mapKeys);
+        configWrites().writeOperatorMapEntry(null, entryPath, mapKeys);
     }
 
     /**
@@ -345,7 +341,7 @@ public abstract class AbstractConfigEntity {
                     "Map edit of key '" + entryPath + "' in file '" + configFilePath + "' lacks an entry presence "
                             + "precondition (EntryPresence.MUST_BE_PRESENT or EntryPresence.MUST_BE_ABSENT)"));
         }
-        writes.writeOperatorMapEntry(required, entryPath, mapKeys);
+        configWrites().writeOperatorMapEntry(required, entryPath, mapKeys);
     }
 
     /**
@@ -361,7 +357,7 @@ public abstract class AbstractConfigEntity {
         synchronized (this) {
             if (document == null || configOwner == null || lastLoadUnparseable) { return false; }
             if (savedSnapshot == null) { return true; }
-            try { return !ConfigEntitySettings.orderedEquals(savedSnapshot, settings.currentPlain(settings.configEntryFields())); }
+            try { return !ConfigEntitySettings.orderedEquals(savedSnapshot, configSettings().currentPlain(configSettings().configEntryFields())); }
             catch (RuntimeException failure) {
                 LOGGER.warning("Cannot compare the state of " + configFilePath + "; treating it as changed");
                 return true;
@@ -376,9 +372,9 @@ public abstract class AbstractConfigEntity {
     public final List<String> unsavedEntryPaths() {
         synchronized (this) {
             List<String> paths = new ArrayList<>();
-            for (Field field : settings.configEntryFields()) {
-                if (savedSnapshot == null || !ConfigEntitySettings.orderedEquals(savedSnapshot.get(field), settings.plainValue(field))) {
-                    paths.add(settings.fieldPath(field));
+            for (Field field : configSettings().configEntryFields()) {
+                if (savedSnapshot == null || !ConfigEntitySettings.orderedEquals(savedSnapshot.get(field), configSettings().plainValue(field))) {
+                    paths.add(configSettings().fieldPath(field));
                 }
             }
             return paths;
@@ -535,6 +531,14 @@ public abstract class AbstractConfigEntity {
         return configOwner != null && configOwner.key() instanceof UltiToolsPlugin module ? module : null;
     }
 
+    final boolean protectFailedLoad(ConfigLoadResult loaded) {
+        String cause = ConfigEntityLoading.failedLoadCause(loaded);
+        if (cause == null) { return false; }
+        lastLoadUnparseable = true;
+        LOGGER.severe("Cannot load " + configFilePath + ": " + cause + "; file will not be overwritten");
+        return true;
+    }
+
     /** Binds the entity to its host, deferring initialization writes when part of a batch. */
     @ApiStatus.Internal
     public final void initForOwner(ConfigOwner owner, boolean deferred) throws IOException {
@@ -543,10 +547,10 @@ public abstract class AbstractConfigEntity {
             deferInitialization = deferred;
             lastInitIncomplete = true;
             this.configOwner = owner;
-            settings.registry().checkEntityFieldsForOwner(getClass(), owner, configFilePath);
-            settings.captureDefaults();
-            validation.checkConstraintDeclarations();
-            try { loading.load(true); }
+            configSettings().registry().checkEntityFieldsForOwner(getClass(), owner, configFilePath);
+            configSettings().captureDefaults();
+            configValidation().checkConstraintDeclarations();
+            try { configLoading().load(true); }
             finally { deferInitialization = false; }
             lastInitIncomplete = false;
         }
@@ -584,7 +588,7 @@ public abstract class AbstractConfigEntity {
      */
     @ApiStatus.Internal
     public final void refreshFrameworkComments() {
-        comments.refreshFrameworkComments();
+        configComments().refreshFrameworkComments();
     }
 
     /** Flushes only a validated manager batch's initialization write, through the config write gate and only
@@ -598,13 +602,13 @@ public abstract class AbstractConfigEntity {
             pendingInitialization = null;
             if (pending == null || lastLoadUnparseable) { return; }
             OperatorFileWriter.Result result;
-            try { result = loading.writeInitialization(pending.inserted, pending.expected, pending.read); }
-            catch (IOException failure) { lastLoadUnparseable = true; writes.noteFailedWrite(failure); throw failure; }
+            try { result = configLoading().writeInitialization(pending.inserted, pending.expected, pending.read); }
+            catch (IOException failure) { lastLoadUnparseable = true; configWrites().noteFailedWrite(failure); throw failure; }
             catch (RuntimeException failure) {
-                loading.warnGateFailure("insert the missing keys into", failure);
+                configLoading().warnGateFailure("insert the missing keys into", failure);
                 document = pending.read;
                 savedSnapshot = pending.baseline;
-                settings.acknowledgeRaw(document, settings.configEntryFields());
+                configSettings().acknowledgeRaw(document, configSettings().configEntryFields());
                 savedFileFingerprint = ConfigEntityLoading.entityFingerprint(pending.expected);
                 return;
             }
@@ -612,7 +616,7 @@ public abstract class AbstractConfigEntity {
             // and the entity records the bytes it bound - never the operator's newer file - as last read (#602).
             document = result.applied() ? result.document() : pending.read;
             savedSnapshot = pending.baseline;
-            settings.acknowledgeRaw(document, settings.configEntryFields());
+            configSettings().acknowledgeRaw(document, configSettings().configEntryFields());
             savedFileFingerprint = ConfigEntityLoading.entityFingerprint(result.applied() ? result.fingerprint() : pending.expected);
         }
     }
@@ -682,8 +686,8 @@ public abstract class AbstractConfigEntity {
             boolean saved = false;
             try {
                 List<Field> touchedFields = new ArrayList<>();
-                Map<Field, List<List<String>>> leaves = panel.applyAndValidate(jsonObject, touchedFields, new ArrayList<>());
-                writes.writeOperatorChanges(writes.panelChanges(touchedFields, leaves));
+                Map<Field, List<List<String>>> leaves = configPanel().applyAndValidate(jsonObject, touchedFields, new ArrayList<>());
+                configWrites().writeOperatorChanges(configWrites().panelChanges(touchedFields, leaves));
                 saved = true;
             } finally {
                 // A refusal or a failed file replacement leaves the entity exactly as before.
@@ -705,10 +709,10 @@ public abstract class AbstractConfigEntity {
             PanelCheckpoint before = new PanelCheckpoint();
             try {
                 List<Field> touched = new ArrayList<>();
-                Map<Field, List<List<String>>> leaves = panel.applyAndValidate(properties, touched, new ArrayList<>());
-                List<ConfigEntityWrites.ModuleChange> changes = writes.panelChanges(touched, leaves);
+                Map<Field, List<List<String>>> leaves = configPanel().applyAndValidate(properties, touched, new ArrayList<>());
+                List<ConfigEntityWrites.ModuleChange> changes = configWrites().panelChanges(touched, leaves);
                 java.nio.file.Path target = configOwner.configFile(configFilePath).toPath();
-                OperatorFileWriter.Staged staged = changes.isEmpty() ? null : writes.stageOperatorChanges(changes);
+                OperatorFileWriter.Staged staged = changes.isEmpty() ? null : configWrites().stageOperatorChanges(changes);
                 Map<Field, Object> bound = new LinkedHashMap<>();
                 for (Field field : touched) { bound.put(field, ReflectionUtil.getFieldValue(this, field)); }
                 before.restore();
@@ -721,7 +725,7 @@ public abstract class AbstractConfigEntity {
 
     /** Complete entity state before a panel candidate or a reload attempt, including raw and effective acknowledgments. */
     private final class PanelCheckpoint {
-        private final List<Field> fields = settings.configEntryFields();
+        private final List<Field> fields = configSettings().configEntryFields();
         private final List<Object> values = new ArrayList<>();
         private final ConfigDocument oldDocument = document;
         private final Map<Field, Object> baseline = savedSnapshot == null ? null : new LinkedHashMap<>(savedSnapshot);
@@ -770,8 +774,8 @@ public abstract class AbstractConfigEntity {
             if (staged == null) { return; }
             OperatorFileWriter.Result result;
             try { result = staged.commit(); }
-            catch (IOException failure) { writes.noteFailedWrite(failure); throw failure; }
-            if (!result.applied()) { throw writes.refused(result.reason()); }
+            catch (IOException failure) { configWrites().noteFailedWrite(failure); throw failure; }
+            if (!result.applied()) { throw configWrites().refused(result.reason()); }
             committed = result;
         }
         /** Acknowledges only after every manager-owned replacement succeeds. */
@@ -781,7 +785,7 @@ public abstract class AbstractConfigEntity {
                     ReflectionUtil.setFieldValue(AbstractConfigEntity.this, entry.getKey(), entry.getValue());
                 }
                 if (committed != null) {
-                    writes.acknowledgeWritten(committed.readFingerprint(), committed.fingerprint(), committed.document(), changes);
+                    configWrites().acknowledgeWritten(committed.readFingerprint(), committed.fingerprint(), committed.document(), changes);
                 }
             }
         }
@@ -796,7 +800,7 @@ public abstract class AbstractConfigEntity {
                 try {
                     if (staged != null) { staged.restore(); }
                 } catch (IOException failure) {
-                    writes.noteFailedWrite(failure); throw failure;
+                    configWrites().noteFailedWrite(failure); throw failure;
                 } finally {
                     before.restore(); discard();
                 }
@@ -834,7 +838,7 @@ public abstract class AbstractConfigEntity {
     public void validateProposedProperties(JsonObject jsonObject) {
         synchronized (this) {
             PanelCheckpoint before = new PanelCheckpoint();
-            try { panel.applyAndValidate(jsonObject, new ArrayList<>(), new ArrayList<>()); }
+            try { configPanel().applyAndValidate(jsonObject, new ArrayList<>(), new ArrayList<>()); }
             finally { before.restore(); }
         }
     }
@@ -870,7 +874,7 @@ public abstract class AbstractConfigEntity {
                 if (path.isEmpty()) {
                     path = field.getName();
                 }
-                jsonObject.addProperty(path, comments.panelComment(field));
+                jsonObject.addProperty(path, configComments().panelComment(field));
             }
         }
         return jsonObject;
@@ -891,7 +895,7 @@ public abstract class AbstractConfigEntity {
      *                                 two framework-supported idioms (D-03)
      */
     protected void validateFields() {
-        validation.validate();
+        configValidation().validate();
     }
 
     // ==================== Configuration Change Listener Support ====================
@@ -971,14 +975,14 @@ public abstract class AbstractConfigEntity {
      */
     public void reload() throws IOException {
         if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(configOwner, "reload " + configFilePath)) { return; }
-        if (configOwner == null) { throw validation.uninitialized("reload"); }
+        if (configOwner == null) { throw configValidation().uninitialized("reload"); }
         synchronized (this) {
-            settings.registry().checkEntityFieldsForOwner(getClass(), configOwner, configFilePath);
+            configSettings().registry().checkEntityFieldsForOwner(getClass(), configOwner, configFilePath);
             PanelCheckpoint before = new PanelCheckpoint();
             boolean notRestored = fileNotRestored;
             boolean loaded = false;
             try {
-                loading.load(false);
+                configLoading().load(false);
                 loaded = true;
             } finally {
                 // Restore on every failure, unchecked errors included, then let it propagate. A file

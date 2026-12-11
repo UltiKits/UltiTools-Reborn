@@ -67,21 +67,21 @@ final class ConfigEntityPanel {
             if (displayed.has(path) && PlainData.plainEquals(jsonToPlain(displayed.get(path)), raw)) { continue; }
             Field owner = panelOwner(path);
             if (owner == null) { refused.add(describeUndeclared(path) + ": no declared entry"); continue; }
-            if (path.equals(entity.settings.fieldPath(owner))) {
+            if (path.equals(entity.configSettings().fieldPath(owner))) {
                 proposed.put(owner, raw); leaves.remove(owner); whole.add(owner); continue;
             }
-            Object source = entity.document == null ? null : entity.document.get(entity.settings.keysIn(entity.document, owner));
+            Object source = entity.document == null ? null : entity.document.get(entity.configSettings().keysIn(entity.document, owner));
             AbstractConfigEntity.RawEntry lastRead = entity.acknowledgedRaw.get(owner);
             List<List<String>> matches = new ArrayList<>();
-            String rest = path.substring(entity.settings.fieldPath(owner).length() + 1);
+            String rest = path.substring(entity.configSettings().fieldPath(owner).length() + 1);
             matchMapPaths(source, rest, new ArrayList<>(), matches);
             if (matches.size() != 1) {
-                refused.add(entity.validation.describeKey(owner, ConfigEntitySettings.dottedKeys(rest)) + ": "
+                refused.add(entity.configValidation().describeKey(owner, ConfigEntitySettings.dottedKeys(rest)) + ": "
                         + (matches.isEmpty() ? "not found" : "ambiguous " + describeReadings(owner, matches)));
                 continue;
             }
             List<String> match = matches.get(0);
-            int depth = ConfigEntitySettings.splitDepth(entity.settings.declaredType(owner), match);
+            int depth = ConfigEntitySettings.splitDepth(entity.configSettings().declaredType(owner), match);
             if (depth < match.size()) {
                 // An edit inside a value that is one value (a serializable, a list): the unit edited is that whole value, as
                 // the panel shows it with this field changed, so a module's unsaved change of the same value is not mixed
@@ -92,7 +92,7 @@ final class ConfigEntityPanel {
                 // the file at write time (route change, R3-01): an edit made on disk since is refused, never rebuilt over.
                 boolean readHolds = lastRead != null && lastRead.present && (unit.isEmpty() || ConfigEntitySettings.mapContains(lastRead.value, unit));
                 if (!readHolds) {
-                    refused.add(entity.validation.describeKey(owner, match) + ": the file changed since it was read; reload first");
+                    refused.add(entity.configValidation().describeKey(owner, match) + ": the file changed since it was read; reload first");
                     continue;
                 }
                 Object readUnit = unit.isEmpty() ? lastRead.value : ConfigEntitySettings.mapLeaf(lastRead.value, unit);
@@ -100,16 +100,16 @@ final class ConfigEntityPanel {
                         .putIfAbsent(unit, new AbstractConfigEntity.RawEntry(true, readUnit));
                 // The edited field takes the number type the module's own value holds there (a whole number sent for a
                 // Vector coordinate becomes 7.0), so the value written is one the module reads back (#609).
-                Object edited = ConfigEntitySettings.isSerializedMap(readUnit) ? ConfigEntitySettings.widenLike(raw, ConfigEntitySettings.mapLeaf(ConfigEntitySettings.mapLeaf(entity.settings.plainValue(owner), unit), inside))
+                Object edited = ConfigEntitySettings.isSerializedMap(readUnit) ? ConfigEntitySettings.widenLike(raw, ConfigEntitySettings.mapLeaf(ConfigEntitySettings.mapLeaf(entity.configSettings().plainValue(owner), unit), inside))
                         : raw;
                 if (unit.isEmpty()) {
                     Object shown = whole.contains(owner) && proposed.containsKey(owner) ? proposed.get(owner) : readUnit;
                     proposed.put(owner, ConfigEntitySettings.patchedMap(shown, inside, edited)); leaves.remove(owner); whole.add(owner);
                     continue;
                 }
-                Object tree = proposed.containsKey(owner) ? proposed.get(owner) : entity.settings.plainValue(owner);
-                if (!(tree instanceof Map)) { refused.add(entity.validation.describeKey(owner, match) + ": not a map entry"); continue; }
-                if (!ConfigEntitySettings.parentInMemory(tree, unit)) { refused.add(entity.validation.describeKey(owner, match) + ": not found in memory"); continue; }
+                Object tree = proposed.containsKey(owner) ? proposed.get(owner) : entity.configSettings().plainValue(owner);
+                if (!(tree instanceof Map)) { refused.add(entity.configValidation().describeKey(owner, match) + ": not a map entry"); continue; }
+                if (!ConfigEntitySettings.parentInMemory(tree, unit)) { refused.add(entity.configValidation().describeKey(owner, match) + ": not found in memory"); continue; }
                 List<List<String>> touched = leaves.get(owner);
                 Object shown = whole.contains(owner) || touched != null && touched.contains(unit) ? ConfigEntitySettings.mapLeaf(tree, unit)
                         : readUnit;
@@ -120,10 +120,10 @@ final class ConfigEntityPanel {
                 }
                 continue;
             }
-            Object tree = proposed.containsKey(owner) ? proposed.get(owner) : entity.settings.plainValue(owner);
-            if (!(tree instanceof Map)) { refused.add(entity.validation.describeKey(owner, match) + ": not a map entry"); continue; }
+            Object tree = proposed.containsKey(owner) ? proposed.get(owner) : entity.configSettings().plainValue(owner);
+            if (!(tree instanceof Map)) { refused.add(entity.configValidation().describeKey(owner, match) + ": not a map entry"); continue; }
             // A group the module removed in memory (unsaved) is not there to edit: refused, never a runtime error (R4-I3).
-            if (!ConfigEntitySettings.parentInMemory(tree, match)) { refused.add(entity.validation.describeKey(owner, match) + ": not found in memory"); continue; }
+            if (!ConfigEntitySettings.parentInMemory(tree, match)) { refused.add(entity.configValidation().describeKey(owner, match) + ": not found in memory"); continue; }
             replaceMapLeaf(tree, match, raw);
             proposed.put(owner, tree);
             if (!whole.contains(owner)) { leaves.computeIfAbsent(owner, ignored -> new ArrayList<>()).add(match); }
@@ -154,10 +154,10 @@ final class ConfigEntityPanel {
     /** Finds the longest declared setting prefix for a panel path, with an exact setting taking precedence. */
     private Field panelOwner(String path) {
         Field owner = null;
-        for (Field field : entity.settings.configEntryFields()) {
-            String entry = entity.settings.fieldPath(field);
+        for (Field field : entity.configSettings().configEntryFields()) {
+            String entry = entity.configSettings().fieldPath(field);
             if (path.equals(entry)) { owner = field; break; }
-            if (path.startsWith(entry + ".") && (owner == null || entry.length() > entity.settings.fieldPath(owner).length())) {
+            if (path.startsWith(entry + ".") && (owner == null || entry.length() > entity.configSettings().fieldPath(owner).length())) {
                 owner = field;
             }
         }
@@ -186,9 +186,9 @@ final class ConfigEntityPanel {
                 // Whole numbers inside a serialized composite are widened where the module's own value holds a
                 // floating-point number there, for the conversion only (#609, R4-I1): Bukkit's Vector reads its
                 // coordinates as Double without widening; the bytes the operator wrote are not changed by this.
-                Object candidate = ConfigEntitySettings.widenLike(proposal.getValue(), entity.settings.plainValue(field), false);
-                ConversionResult<Object> result = entity.settings.registry().fromPlainResult(candidate, entity.settings.declaredType(field),
-                        entity.configFilePath, entity.settings.keys(field), field.getAnnotation(ConfigEntry.class));
+                Object candidate = ConfigEntitySettings.widenLike(proposal.getValue(), entity.configSettings().plainValue(field), false);
+                ConversionResult<Object> result = entity.configSettings().registry().fromPlainResult(candidate, entity.configSettings().declaredType(field),
+                        entity.configFilePath, entity.configSettings().keys(field), field.getAnnotation(ConfigEntry.class));
                 if (!result.failures().isEmpty()) {
                     for (ConversionFailure failure : result.failures()) {
                         refused.add(describeFailure(field, failure.path()) + ": invalid panel value for "
@@ -210,13 +210,13 @@ final class ConfigEntityPanel {
      * segments, so everything below the first secret-shaped segment is redacted (#673).
      */
     String describeUndeclared(String path) {
-        return "'" + String.join(".", entity.validation.displayKeys(false, ConfigEntitySettings.dottedKeys(path))) + "'";
+        return "'" + String.join(".", entity.configValidation().displayKeys(false, ConfigEntitySettings.dottedKeys(path))) + "'";
     }
 
     /** Every reading of an ambiguous panel path, as the real keys of {@code owner}'s map displayed by {@link ConfigEntityValidation#displayKeys}. */
     private List<List<String>> describeReadings(Field owner, List<List<String>> readings) {
         List<List<String>> shown = new ArrayList<>(readings.size());
-        for (List<String> reading : readings) { shown.add(entity.validation.displayKeys(entity.validation.secretSetting(owner), reading)); }
+        for (List<String> reading : readings) { shown.add(entity.configValidation().displayKeys(entity.configValidation().secretSetting(owner), reading)); }
         return shown;
     }
 
@@ -225,11 +225,11 @@ final class ConfigEntityPanel {
      * below the setting's declared keys; a path that does not start with them is displayed whole by the same rule.
      */
     String describeFailure(Field field, List<String> path) {
-        List<String> declared = entity.settings.keys(field);
+        List<String> declared = entity.configSettings().keys(field);
         if (path.size() >= declared.size() && path.subList(0, declared.size()).equals(declared)) {
-            return entity.validation.describeKey(field, path.subList(declared.size(), path.size()));
+            return entity.configValidation().describeKey(field, path.subList(declared.size(), path.size()));
         }
-        return "'" + String.join(".", entity.validation.displayKeys(entity.validation.secretSetting(field), path)) + "'";
+        return "'" + String.join(".", entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), path)) + "'";
     }
 
     private static void matchMapPaths(Object node, String remaining, List<String> prefix, List<List<String>> matches) {
@@ -308,7 +308,7 @@ final class ConfigEntityPanel {
             }
         }
         if (!violations.isEmpty()) {
-            throw entity.validation.editValidationFailed(violations);
+            throw entity.configValidation().editValidationFailed(violations);
         }
     }
 }

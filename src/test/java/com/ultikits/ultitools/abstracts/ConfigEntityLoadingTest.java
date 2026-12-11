@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.abstracts;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.spy;
 
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.config.ConfigOwnerStubs;
@@ -15,6 +16,18 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ConfigEntityLoadingTest {
     @TempDir Path directory;
+
+    @Test
+    void initializationUsesTheInvokedEntityRatherThanTheOriginalOfASpy() throws IOException {
+        HookedEntity original = new HookedEntity("config.yml");
+        HookedEntity entity = spy(original);
+        Files.writeString(directory.resolve("config.yml"), "example: from disk\n");
+
+        entity.initForOwner(ConfigOwnerStubs.plugin(new Object(), "Loading fixture", directory), false);
+
+        assertThat(entity.value).isEqualTo("from disk");
+        assertThat(original.value).isEqualTo("before");
+    }
 
     @Test
     void reloadDispatchesSubclassHooksInOrderOnTheOriginalMonitor() throws IOException {

@@ -269,8 +269,8 @@ final class ConfigEntitySettings {
                 for (ConversionFailure failure : result.failures()) {
                     List<String> path = failure.path();
                     List<String> relative = path.subList(keys(field).size(), path.size());
-                    boolean secret = entity.validation.isSecretShapedFieldName(field.getName());
-                    for (String key : path) { secret |= entity.validation.isSecretShapedFieldName(key); }
+                    boolean secret = entity.configValidation().isSecretShapedFieldName(field.getName());
+                    for (String key : path) { secret |= entity.configValidation().isSecretShapedFieldName(key); }
                     locations.add(secret ? "<redacted>" : relative.toString());
                 }
                 AbstractConfigEntity.LOGGER.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_NULL_ELEMENTS_OMITTED,
@@ -279,7 +279,7 @@ final class ConfigEntitySettings {
             }
             return PlainData.copy(result.value());
         } catch (ConversionException failure) {
-            throw entity.validation.conversionDiagnostic(ErrorCode.CONFIG_VALUE_SERIALIZATION_FAILED,
+            throw entity.configValidation().conversionDiagnostic(ErrorCode.CONFIG_VALUE_SERIALIZATION_FAILED,
                     "Could not serialize", field, failure);
         }
     }
@@ -298,7 +298,7 @@ final class ConfigEntitySettings {
             for (Field field : configEntryFields()) { entity.declaredDefaults.put(field, plainValue(field, false, null)); }
             for (Field field : configEntryFields()) {
                 Object javaDefault = ReflectionUtil.getFieldValue(entity, field);
-                entity.declaredDefaultLengths.put(field, ConfigEntityValidation.isEmptyContainer(javaDefault) ? 0 : entity.validation.getValueLength(javaDefault));
+                entity.declaredDefaultLengths.put(field, ConfigEntityValidation.isEmptyContainer(javaDefault) ? 0 : entity.configValidation().getValueLength(javaDefault));
             }
             entity.defaultsCaptured = true;
         }

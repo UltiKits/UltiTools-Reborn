@@ -49,7 +49,7 @@ final class ConfigEntityValidation {
 
     /** The key a warning names for a change: the setting's path, then the map keys, any key below a secret-shaped one redacted. */
     String describeKey(Field field, List<String> leaf) {
-        StringBuilder text = new StringBuilder(entity.settings.fieldPath(field));
+        StringBuilder text = new StringBuilder(entity.configSettings().fieldPath(field));
         for (String key : displayKeys(secretSetting(field), leaf)) { text.append('.').append(key); }
         return "'" + text + "'";
     }
@@ -77,7 +77,7 @@ final class ConfigEntityValidation {
     /** Whether a setting is secret-shaped: its field name or a segment of its declared path. */
     boolean secretSetting(Field field) {
         boolean secret = isSecretShapedFieldName(field.getName());
-        for (String key : entity.settings.keys(field)) { secret |= isSecretShapedFieldName(key); }
+        for (String key : entity.configSettings().keys(field)) { secret |= isSecretShapedFieldName(key); }
         return secret;
     }
 
@@ -99,7 +99,7 @@ final class ConfigEntityValidation {
         String reason = ConfigEntityLoading.conversionReason(failure);
         boolean secret = secretSetting(field) || failure.path().stream().anyMatch(this::isSecretShapedFieldName);
         return new ConfigurationException(code, configDiagnostic(code,
-                operation + " key " + entity.panel.describeFailure(field, failure.path()) + " in file '" + entity.configFilePath
+                operation + " key " + entity.configPanel().describeFailure(field, failure.path()) + " in file '" + entity.configFilePath
                         + "' (declared as " + typeName(failure.declaredType()) + ")"
                         + (reason == null ? "" : ": " + (secret ? "<redacted>" : reason))), failure);
     }
@@ -136,7 +136,7 @@ final class ConfigEntityValidation {
     }
 
     void validate() {
-        List<Field> configFields = entity.settings.configEntryFields();
+        List<Field> configFields = entity.configSettings().configEntryFields();
         if (configFields.isEmpty()) {
             return;
         }
@@ -156,7 +156,7 @@ final class ConfigEntityValidation {
             } catch (IllegalAccessException e) {
                 AbstractConfigEntity.LOGGER.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
                         "Could not validate field '" + field.getDeclaringClass().getName() + "#" + field.getName()
-                                + "' (key '" + entity.settings.fieldPath(field) + "') in file '" + entity.configFilePath + "': field was not accessible"), e);
+                                + "' (key '" + entity.configSettings().fieldPath(field) + "') in file '" + entity.configFilePath + "': field was not accessible"), e);
             }
         }
 
@@ -371,7 +371,7 @@ final class ConfigEntityValidation {
      * type (text keeps its refusal).
      */
     private String containerKind(Field field) {
-        Class<?> raw = ConversionTypes.raw(entity.settings.declaredType(field));
+        Class<?> raw = ConversionTypes.raw(entity.configSettings().declaredType(field));
         if (Map.class.isAssignableFrom(raw)) { return "map"; }
         if (Set.class.isAssignableFrom(raw)) { return "set"; }
         // An array is written as a list in the file (#631).
@@ -406,7 +406,7 @@ final class ConfigEntityValidation {
         if (kind == null || !isEmptyContainer(ReflectionUtil.getFieldValue(entity, field))) { return; }
         Object declared = entity.declaredDefaults.get(field);
         try {
-            Object value = entity.settings.registry().fromPlainResult(declared, entity.settings.declaredType(field), entity.configFilePath, entity.settings.keys(field),
+            Object value = entity.configSettings().registry().fromPlainResult(declared, entity.configSettings().declaredType(field), entity.configFilePath, entity.configSettings().keys(field),
                     field.getAnnotation(ConfigEntry.class)).value();
             ReflectionUtil.setFieldValue(entity, field, value);
         } catch (ConversionException invalidDefault) {
@@ -414,9 +414,9 @@ final class ConfigEntityValidation {
                     "Could not bind the declared default of", field, invalidDefault);
         }
         boolean secret = isSecretShapedFieldName(field.getName()) || containsSecret(raw) || containsSecret(declared);
-        for (String key : entity.settings.keys(field)) { secret |= isSecretShapedFieldName(key); }
+        for (String key : entity.configSettings().keys(field)) { secret |= isSecretShapedFieldName(key); }
         AbstractConfigEntity.LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
-                "File '" + entity.configFilePath + "', key '" + entity.settings.fieldPath(field) + "': the " + kind + " is empty (found "
+                "File '" + entity.configFilePath + "', key '" + entity.configSettings().fieldPath(field) + "': the " + kind + " is empty (found "
                         + oneLine(secret, raw) + ") but the setting is declared @NotEmpty; using the declared default "
                         + oneLine(secret, declared) + " in memory (the file is not changed)"));
     }
@@ -444,7 +444,7 @@ final class ConfigEntityValidation {
      */
     void checkConstraintDeclarations() {
         List<String> errors = new ArrayList<>();
-        List<Field> entries = entity.settings.configEntryFields();
+        List<Field> entries = entity.configSettings().configEntryFields();
         for (Field field : ReflectionUtil.getFields(entity.getClass())) {
             if (!entries.contains(field)) {
                 for (java.lang.annotation.Annotation constraint : constraintsOn(field)) {
@@ -453,8 +453,8 @@ final class ConfigEntityValidation {
                 }
                 continue;
             }
-            Class<?> raw = ConversionTypes.raw(entity.settings.declaredType(field));
-            String setting = "field '" + field.getName() + "' (key '" + entity.settings.fieldPath(field) + "')";
+            Class<?> raw = ConversionTypes.raw(entity.configSettings().declaredType(field));
+            String setting = "field '" + field.getName() + "' (key '" + entity.configSettings().fieldPath(field) + "')";
             for (java.lang.annotation.Annotation constraint : constraintsOn(field)) {
                 String unsupported = unsupportedBy(constraint, raw);
                 if (unsupported != null) {

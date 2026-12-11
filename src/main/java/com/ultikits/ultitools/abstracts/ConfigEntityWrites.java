@@ -156,12 +156,12 @@ final class ConfigEntityWrites {
     void saveModuleChanges() throws IOException {
         java.nio.file.Path target = entity.configOwner.configFile(entity.configFilePath).toPath();
         ConfigLoadResult loaded = ConfigManager.readStartupConfig(entity.configOwner, target);
-        if (entity.loading.protectFailedLoad(loaded)) {
+        if (entity.protectFailedLoad(loaded)) {
             throw new IOException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_EDIT_REQUIRES_RELOAD, "Cannot save file '" + entity.configFilePath + "': current file is " + loaded.state()));
         }
         ConfigDocument read = loaded.state() == ConfigLoadResult.State.LOADED ? loaded.document() : ConfigDocument.empty();
-        List<Field> fields = entity.settings.configEntryFields();
-        Map<Field, Object> current = entity.settings.currentPlain(fields, true);
+        List<Field> fields = entity.configSettings().configEntryFields();
+        Map<Field, Object> current = entity.configSettings().currentPlain(fields, true);
         if (entity.savedSnapshot == null) { entity.savedSnapshot = new LinkedHashMap<>(entity.declaredDefaults); }
         List<ModuleChange> writable = new ArrayList<>();
         List<String> unwritten = new ArrayList<>();
@@ -169,7 +169,7 @@ final class ConfigEntityWrites {
             Object base = entity.savedSnapshot.get(field);
             Object mine = current.get(field);
             List<List<String>> leaves = new ArrayList<>();
-            ConfigEntitySettings.changedLeaves(base, mine, entity.settings.declaredType(field), new ArrayList<>(), leaves);
+            ConfigEntitySettings.changedLeaves(base, mine, entity.configSettings().declaredType(field), new ArrayList<>(), leaves);
             if (leaves.isEmpty()) {
                 // Equal content (at most a different map order): nothing a file write could carry.
                 entity.savedSnapshot.put(field, mine);
@@ -180,17 +180,17 @@ final class ConfigEntityWrites {
             if (reportedSeveralSpellings(read, field, leaves)) { continue; }
             // The setting is written where the file holds it (a flat dotted key stays flat); one now written twice is not
             // the value the module started from and is not written (#612).
-            boolean twice = entity.settings.heldTwice(read, field);
+            boolean twice = entity.configSettings().heldTwice(read, field);
             for (List<String> leaf : leaves) {
-                List<String> path = new ArrayList<>(entity.settings.keysIn(read, field)); path.addAll(leaf);
+                List<String> path = new ArrayList<>(entity.configSettings().keysIn(read, field)); path.addAll(leaf);
                 ModuleChange change = new ModuleChange(field, leaf, path, mine, entity.acknowledgedRaw.get(field));
                 if (!twice && startedFromFile(field, leaf, base)) { writable.add(change); }
-                else { unwritten.add(entity.validation.describeKey(field, leaf)); }
+                else { unwritten.add(entity.configValidation().describeKey(field, leaf)); }
             }
         }
         if (entity.fileNotRestored) {
             // The file may hold part of a failed write (#622): it is not what was read, so nothing is written over it.
-            for (ModuleChange change : writable) { unwritten.add(entity.validation.describeKey(change.field, change.leaf)); }
+            for (ModuleChange change : writable) { unwritten.add(entity.configValidation().describeKey(change.field, change.leaf)); }
             if (!unwritten.isEmpty()) { warnNotWritten(unwritten, NOT_RESTORED); }
             return;
         }
@@ -203,7 +203,7 @@ final class ConfigEntityWrites {
                     || read.get(change.path.subList(0, change.path.size() - 1)) instanceof Map;
             if (change.holds(present, now, change.present, change.value)) { onDisk.add(change); }
             else if (parentIsMapping && change.holds(present, now, change.readPresent, change.readValue)) { toWrite.add(change); }
-            else { unwritten.add(entity.validation.describeKey(change.field, change.leaf)); }
+            else { unwritten.add(entity.configValidation().describeKey(change.field, change.leaf)); }
         }
         if (!toWrite.isEmpty()) {
             // Against exactly the bytes checked above: a file that changed since is abandoned by the gate, named once.
@@ -255,7 +255,7 @@ final class ConfigEntityWrites {
             if (!bound && entity.document != null) {
                 // The entity's own document is addressed where it holds the setting: the file's form may have changed
                 // since it was read, and the written path follows the file (#612, PR #613 local Codex run 1).
-                List<String> mine = new ArrayList<>(entity.settings.keysIn(entity.document, field)); mine.addAll(change.leaf);
+                List<String> mine = new ArrayList<>(entity.configSettings().keysIn(entity.document, field)); mine.addAll(change.leaf);
                 if (change.present) { entity.document.set(mine, change.value); } else { entity.document.remove(mine); }
             }
         }
@@ -316,10 +316,10 @@ final class ConfigEntityWrites {
         }
         ConfigEntry entry = field.getAnnotation(ConfigEntry.class);
         try {
-            ConversionResult<Object> converted = entity.settings.registry().fromPlainResult(PlainData.copy(probe), entity.settings.declaredType(field),
-                    entity.configFilePath, entity.settings.keys(field), entry);
+            ConversionResult<Object> converted = entity.configSettings().registry().fromPlainResult(PlainData.copy(probe), entity.configSettings().declaredType(field),
+                    entity.configFilePath, entity.configSettings().keys(field), entry);
             if (!converted.failures().isEmpty()) { return false; }
-            Object plain = entity.settings.registry().toPlainResult(converted.value(), entity.settings.declaredType(field), entity.configFilePath, entity.settings.keys(field), entry,
+            Object plain = entity.configSettings().registry().toPlainResult(converted.value(), entity.configSettings().declaredType(field), entity.configFilePath, entity.configSettings().keys(field), entry,
                     probe).value();
             return PlainData.plainEquals(PlainData.copy(plain), base);
         } catch (ConversionException | RuntimeException unusable) {
@@ -341,7 +341,7 @@ final class ConfigEntityWrites {
             }
             List<ModuleChange> changes = new ArrayList<>();
             for (Field field : named) {
-                changes.add(new ModuleChange(field, Collections.<String>emptyList(), entity.settings.keys(field), entity.settings.plainValue(field, true),
+                changes.add(new ModuleChange(field, Collections.<String>emptyList(), entity.configSettings().keys(field), entity.configSettings().plainValue(field, true),
                         entity.acknowledgedRaw.get(field)));
             }
             writeOperatorChanges(changes);
@@ -353,7 +353,7 @@ final class ConfigEntityWrites {
         requireOperatorWriteThread("saveOperatorMapEntry");
         synchronized (entity) {
             Field field = declaredEntry(entryPath);
-            if (!Map.class.isAssignableFrom(TypeToken.of(entity.settings.declaredType(field)).getRawType())) {
+            if (!Map.class.isAssignableFrom(TypeToken.of(entity.configSettings().declaredType(field)).getRawType())) {
                 throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
                         "Configuration key '" + entryPath + "' in file '" + entity.configFilePath + "' is not a map setting"));
             }
@@ -369,15 +369,15 @@ final class ConfigEntityWrites {
                 }
                 leaf.add(key);
             }
-            if (ConfigEntitySettings.splitDepth(entity.settings.declaredType(field), leaf) < leaf.size()) {
+            if (ConfigEntitySettings.splitDepth(entity.configSettings().declaredType(field), leaf) < leaf.size()) {
                 // The entry is one value - a serializable or a list - and is written whole (17-65 review round 2 R2-01).
                 throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_MAP_ENTRY_INVALID,
-                        "The map keys " + entity.validation.displayKeys(entity.validation.secretSetting(field), leaf) + " of '" + entryPath + "' in file '"
+                        "The map keys " + entity.configValidation().displayKeys(entity.configValidation().secretSetting(field), leaf) + " of '" + entryPath + "' in file '"
                                 + entity.configFilePath + "' reach inside an entry that is not a map; name the entry itself"));
             }
-            Object mine = entity.settings.plainValue(field, true);
+            Object mine = entity.configSettings().plainValue(field, true);
             leaf = spelledLeaf(field, leaf, mine);
-            List<String> path = new ArrayList<>(entity.settings.keys(field)); path.addAll(leaf);
+            List<String> path = new ArrayList<>(entity.configSettings().keys(field)); path.addAll(leaf);
             ModuleChange change = new ModuleChange(field, leaf, path, mine, entity.acknowledgedRaw.get(field));
             change.presence = required;
             writeOperatorChanges(Collections.singletonList(change));
@@ -398,7 +398,7 @@ final class ConfigEntityWrites {
         AbstractConfigEntity.RawEntry read = entity.acknowledgedRaw.get(field);
         Object moduleLevel = mine;
         Object fileLevel = read == null || !read.present ? null : read.value;
-        Type type = entity.settings.declaredType(field);
+        Type type = entity.configSettings().declaredType(field);
         List<String> spelled = new ArrayList<>(leaf.size());
         for (String key : leaf) {
             String text = key;
@@ -418,7 +418,7 @@ final class ConfigEntityWrites {
     /** One key of {@link #spelledLeaf}: {@code above} holds the keys already resolved, outermost first. */
     private String spelledKey(Field field, List<String> above, String key, Type keyType, Object moduleLevel, Object fileLevel)
             throws ConfigWriteRefusedException {
-        List<String> location = new ArrayList<>(entity.settings.keys(field)); location.addAll(above); location.add(key);
+        List<String> location = new ArrayList<>(entity.configSettings().keys(field)); location.addAll(above); location.add(key);
         Object typed = readKey(key, keyType, location);
         if (typed == null) { return key; }
         List<String> matches = keysReadingBack(moduleLevel, typed, keyType, location);
@@ -447,7 +447,7 @@ final class ConfigEntityWrites {
      */
     private Object readKey(String text, Type keyType, List<String> location) {
         try {
-            ConversionResult<Object> key = entity.settings.registry().fromPlainResult(text, keyType, entity.configFilePath, location);
+            ConversionResult<Object> key = entity.configSettings().registry().fromPlainResult(text, keyType, entity.configFilePath, location);
             return key.failures().isEmpty() ? key.value() : null;
         } catch (ConversionException | RuntimeException unusable) {
             return null;
@@ -463,8 +463,8 @@ final class ConfigEntityWrites {
      */
     private String severalSpellingsReason(Field field, List<List<String>> leaves) {
         List<String> named = new ArrayList<>(leaves.size());
-        for (List<String> leaf : leaves) { named.add(entity.validation.describeKey(field, leaf)); }
-        return "setting " + entity.validation.describeKey(field, Collections.<String>emptyList()) + " holds the map key "
+        for (List<String> leaf : leaves) { named.add(entity.configValidation().describeKey(field, leaf)); }
+        return "setting " + entity.configValidation().describeKey(field, Collections.<String>emptyList()) + " holds the map key "
                 + String.join(", ", named) + " in several spellings; delete all but one of them, then reload";
     }
 
@@ -475,11 +475,11 @@ final class ConfigEntityWrites {
      * or never held still counts.
      */
     private List<List<String>> severalSpellings(ConfigDocument read, Field field) {
-        List<String> location = entity.settings.keysIn(read, field);
+        List<String> location = entity.configSettings().keysIn(read, field);
         if (!read.contains(location)) { return Collections.emptyList(); }
         List<List<String>> leaves = new ArrayList<>();
-        int setting = entity.settings.keys(field).size();
-        for (List<String> path : entity.settings.registry().ambiguousFileKeys(entity.settings.declaredType(field), read.get(location), entity.configFilePath, entity.settings.keys(field))) {
+        int setting = entity.configSettings().keys(field).size();
+        for (List<String> path : entity.configSettings().registry().ambiguousFileKeys(entity.configSettings().declaredType(field), read.get(location), entity.configFilePath, entity.configSettings().keys(field))) {
             leaves.add(new ArrayList<>(path.subList(setting, path.size())));
         }
         return leaves;
@@ -501,13 +501,13 @@ final class ConfigEntityWrites {
         List<List<String>> ambiguous = severalSpellings(read, field);
         if (ambiguous.isEmpty()) { return false; }
         List<String> named = new ArrayList<>(leaves.size());
-        for (List<String> leaf : leaves) { named.add(entity.validation.describeKey(field, leaf)); }
+        for (List<String> leaf : leaves) { named.add(entity.configValidation().describeKey(field, leaf)); }
         warnNotWritten(named, severalSpellingsReason(field, ambiguous));
         return true;
     }
 
     private void requireOperatorWriteThread(String operation) {
-        if (entity.configOwner == null) { throw entity.validation.uninitialized(operation); }
+        if (entity.configOwner == null) { throw entity.configValidation().uninitialized(operation); }
         if (!com.ultikits.ultitools.manager.ConfigManager.permitsConfigThreadForOwner(entity.configOwner, operation + " " + entity.configFilePath)) {
             throw new IllegalStateException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_OPERATION_WRONG_THREAD,
                     "Configuration " + operation + " of file '" + entity.configFilePath + "' requires the server thread"));
@@ -516,8 +516,8 @@ final class ConfigEntityWrites {
 
     /** The field declared at {@code entryPath} ({@link ConfigEntry#path()}, or the field name for an empty path). */
     private Field declaredEntry(String entryPath) {
-        for (Field field : entity.settings.configEntryFields()) {
-            if (entity.settings.fieldPath(field).equals(entryPath)) { return field; }
+        for (Field field : entity.configSettings().configEntryFields()) {
+            if (entity.configSettings().fieldPath(field).equals(entryPath)) { return field; }
         }
         throw new IllegalArgumentException(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_ENTRY_UNDECLARED,
                 "'" + entryPath + "' is not a declared configuration entry of file '" + entity.configFilePath + "'"));
@@ -552,20 +552,20 @@ final class ConfigEntityWrites {
         }
         if (entity.fileNotRestored) { throw refused(NOT_RESTORED); }
         ConfigLoadResult loaded = ConfigDocument.load(target);
-        if (entity.loading.protectFailedLoad(loaded)) { throw refused("the file cannot be read or parsed"); }
+        if (entity.protectFailedLoad(loaded)) { throw refused("the file cannot be read or parsed"); }
         ConfigDocument read = loaded.state() == ConfigLoadResult.State.LOADED ? loaded.document() : ConfigDocument.empty();
         for (ModuleChange change : changes) {
             // Written on the line the file holds the setting on - a flat dotted key stays flat - and refused when the file
             // now holds it twice, since writing one form would leave the other (#612).
-            if (entity.settings.heldTwice(read, change.field)) { throw refused(entity.settings.heldTwiceReason(change.field) + "; delete one of them, then reload"); }
+            if (entity.configSettings().heldTwice(read, change.field)) { throw refused(entity.configSettings().heldTwiceReason(change.field) + "; delete one of them, then reload"); }
             refuseSeveralSpellings(read, change.field);
-            if (change.present && read.readings(entity.settings.fieldPath(change.field)).isEmpty() && entity.settings.insertKeysIn(read, change.field) == null) {
+            if (change.present && read.readings(entity.configSettings().fieldPath(change.field)).isEmpty() && entity.configSettings().insertKeysIn(read, change.field) == null) {
                 // Inserted below the section the file holds, never into a second form of it (#614). Only a change that
                 // writes a value inserts; removing from a setting the file no longer holds writes nothing (Codex run 1).
-                throw refused("setting '" + entity.settings.fieldPath(change.field) + "' cannot be inserted: " + entity.settings.unplacedReason(read, change.field)
+                throw refused("setting '" + entity.configSettings().fieldPath(change.field) + "' cannot be inserted: " + entity.configSettings().unplacedReason(read, change.field)
                         + "; delete one of the forms, then reload");
             }
-            change.relocate(entity.settings.keysIn(read, change.field));
+            change.relocate(entity.configSettings().keysIn(read, change.field));
         }
         for (ModuleChange change : changes) {
             // A field edited inside a composite value is written as the whole value built from what was last read: only
@@ -573,7 +573,7 @@ final class ConfigEntityWrites {
             // rebuilt over an edit made since (17-65 route change after review round 3, R3-01).
             if (change.required != null && !change.holds(read.contains(change.path), read.get(change.path),
                     change.required.present, change.required.value)) {
-                throw refused(entity.validation.describeKey(change.field, change.leaf) + ": the file changed since it was read; reload first");
+                throw refused(entity.configValidation().describeKey(change.field, change.leaf) + ": the file changed since it was read; reload first");
             }
         }
         for (ModuleChange change : changes) {
@@ -591,7 +591,7 @@ final class ConfigEntityWrites {
         OperatorFileWriter.Staged staged = OperatorFileWriter.stage(target, saveOwnership(changes, read), ConfigEntityLoading.expectedBase(loaded),
                 candidate -> {
                     apply(candidate, changes);
-                    for (Field field : inserted) { entity.comments.addEntryComment(candidate, field); }
+                    for (Field field : inserted) { entity.configComments().addEntryComment(candidate, field); }
                 });
         if (!staged.isPending() && !staged.settledResult().applied()) { throw refused(staged.settledResult().reason()); }
         return staged;
@@ -603,7 +603,7 @@ final class ConfigEntityWrites {
 
     /** The refusal of a map-entry write whose presence condition did not hold: logged at FINE only, the caller reports it (#623). */
     private ConfigEntryPresenceException presenceRefused(ModuleChange change) {
-        String reason = entity.validation.describeKey(change.field, change.leaf) + (change.presence == EntryPresence.MUST_BE_ABSENT
+        String reason = entity.configValidation().describeKey(change.field, change.leaf) + (change.presence == EntryPresence.MUST_BE_ABSENT
                 ? " is already in the file, so it was not created" : " is not in the file, so it was not written");
         String file = entity.configOwner.configFile(entity.configFilePath).getAbsolutePath();
         AbstractConfigEntity.LOGGER.fine("Configuration file " + file + " was not written: " + reason);
@@ -618,13 +618,13 @@ final class ConfigEntityWrites {
     List<ModuleChange> panelChanges(List<Field> touched, Map<Field, List<List<String>>> leaves) {
         List<ModuleChange> changes = new ArrayList<>();
         for (Field field : touched) {
-            Object mine = entity.settings.plainValue(field, true);
+            Object mine = entity.configSettings().plainValue(field, true);
             AbstractConfigEntity.RawEntry read = entity.acknowledgedRaw.get(field);
             Map<List<String>, AbstractConfigEntity.RawEntry> required = entity.compositeReads.get(field);
             Map<List<String>, Object> wholes = entity.compositeWrites.get(field);
             List<List<String>> fieldLeaves = leaves.get(field);
             if (fieldLeaves == null) {
-                ModuleChange change = new ModuleChange(field, Collections.<String>emptyList(), entity.settings.keys(field), mine, read);
+                ModuleChange change = new ModuleChange(field, Collections.<String>emptyList(), entity.configSettings().keys(field), mine, read);
                 change.required = required == null ? null : required.get(Collections.<String>emptyList());
                 if (change.required != null && wholes != null && wholes.containsKey(Collections.<String>emptyList())) {
                     change.writeWhole(wholes.get(Collections.<String>emptyList()));
@@ -633,7 +633,7 @@ final class ConfigEntityWrites {
                 continue;
             }
             for (List<String> leaf : fieldLeaves) {
-                List<String> path = new ArrayList<>(entity.settings.keys(field)); path.addAll(leaf);
+                List<String> path = new ArrayList<>(entity.configSettings().keys(field)); path.addAll(leaf);
                 ModuleChange change = new ModuleChange(field, leaf, path, mine, read);
                 change.required = required == null ? null : required.get(leaf);
                 if (change.required != null && wholes != null && wholes.containsKey(leaf)) {

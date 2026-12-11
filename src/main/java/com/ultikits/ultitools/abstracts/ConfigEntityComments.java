@@ -45,10 +45,10 @@ final class ConfigEntityComments {
             // Catalogue failure must not prevent configuration values from loading.
         }
         if (resolved != null) { return resolved; }
-        if (entity.warnedCommentKeys.add(entity.settings.fieldPath(field))) {
+        if (entity.warnedCommentKeys.add(entity.configSettings().fieldPath(field))) {
             AbstractConfigEntity.LOGGER.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_COMMENT_KEY_MISSING,
                     entity.configOwner.diagnosticLabel() + ", file '" + entity.configFilePath
-                            + "', key '" + entity.settings.fieldPath(field) + "': missing comment catalogue key '" + key + "'"));
+                            + "', key '" + entity.configSettings().fieldPath(field) + "': missing comment catalogue key '" + key + "'"));
         }
         return token;
     }
@@ -64,7 +64,7 @@ final class ConfigEntityComments {
     boolean addEntryComment(ConfigDocument target, Field field) {
         String comment = resolvedComment(field);
         if (comment.isEmpty()) { return false; }
-        List<String> at = entity.settings.keysIn(target, field);
+        List<String> at = entity.configSettings().keysIn(target, field);
         List<String> before = target.blockComment(at);
         Map<Integer, Integer> ranges = isTokenComment(field) ? frameworkCommentRanges(target, field)
                 : Map.of(before.size(), before.size());
@@ -81,7 +81,7 @@ final class ConfigEntityComments {
      * An otherwise empty block allows insertion immediately above the key.
      */
     private Map<Integer, Integer> frameworkCommentRanges(ConfigDocument target, Field field) {
-        List<String> comment = target.blockCommentAsWritten(entity.settings.keysIn(target, field));
+        List<String> comment = target.blockCommentAsWritten(entity.configSettings().keysIn(target, field));
         if (comment.stream().allMatch(java.util.Objects::isNull)) {
             return Map.of(comment.size(), comment.size());
         }
@@ -137,8 +137,8 @@ final class ConfigEntityComments {
 
     boolean updateTokenComments(ConfigDocument target) {
         boolean changed = false;
-        for (Field field : entity.settings.configEntryFields()) {
-            if (isTokenComment(field) && target.contains(entity.settings.keysIn(target, field))) {
+        for (Field field : entity.configSettings().configEntryFields()) {
+            if (isTokenComment(field) && target.contains(entity.configSettings().keysIn(target, field))) {
                 changed |= addEntryComment(target, field);
             }
         }
@@ -148,9 +148,9 @@ final class ConfigEntityComments {
     String panelComment(Field field) {
         // Reuse the storage boundary's sole sanitation policy, including every YAML line break.
         ConfigDocument presentation = ConfigDocument.empty();
-        presentation.set(entity.settings.keys(field), null);
-        presentation.setFrameworkComment(entity.settings.keys(field), Collections.singletonList(resolvedComment(field)));
-        return String.join("\n", presentation.blockComment(entity.settings.keys(field)));
+        presentation.set(entity.configSettings().keys(field), null);
+        presentation.setFrameworkComment(entity.configSettings().keys(field), Collections.singletonList(resolvedComment(field)));
+        return String.join("\n", presentation.blockComment(entity.configSettings().keys(field)));
     }
 
     /**
@@ -162,11 +162,11 @@ final class ConfigEntityComments {
      * @return whether a comment-only write would change a comment
      */
     boolean tokenCommentsDiffer(ConfigDocument target) {
-        for (Field field : entity.settings.configEntryFields()) {
-            if (!isTokenComment(field) || !target.contains(entity.settings.keysIn(target, field))) { continue; }
+        for (Field field : entity.configSettings().configEntryFields()) {
+            if (!isTokenComment(field) || !target.contains(entity.configSettings().keysIn(target, field))) { continue; }
             String resolved = resolvedComment(field);
             if (resolved.isEmpty()) { continue; }
-            List<String> current = target.blockCommentAsWritten(entity.settings.keysIn(target, field));
+            List<String> current = target.blockCommentAsWritten(entity.configSettings().keysIn(target, field));
             List<String> desired = renderedComment(resolved);
             for (var range : frameworkCommentRanges(target, field).entrySet()) {
                 if (!current.subList(range.getKey(), range.getValue()).equals(desired)) { return true; }
@@ -182,15 +182,15 @@ final class ConfigEntityComments {
      * @param read  the document as read, holding the bytes the write is checked against
      */
     void ownFrameworkComments(OwnedPaths.Builder owned, ConfigDocument read) {
-        for (Field field : entity.settings.configEntryFields()) {
-            if (!isTokenComment(field) || !read.contains(entity.settings.keysIn(read, field))) { continue; }
+        for (Field field : entity.configSettings().configEntryFields()) {
+            if (!isTokenComment(field) || !read.contains(entity.configSettings().keysIn(read, field))) { continue; }
             String resolved = resolvedComment(field);
             if (resolved.isEmpty()) { continue; }
             var ranges = frameworkCommentRanges(read, field);
             if (ranges.entrySet().stream().anyMatch(range -> range.getKey().equals(range.getValue()))) {
-                owned.frameworkComment(entity.settings.keysIn(read, field), 0);
+                owned.frameworkComment(entity.configSettings().keysIn(read, field), 0);
             } else if (!ranges.isEmpty()) {
-                owned.frameworkCommentRanges(entity.settings.keysIn(read, field), ranges, renderedComment(resolved).size());
+                owned.frameworkCommentRanges(entity.configSettings().keysIn(read, field), ranges, renderedComment(resolved).size());
             }
         }
     }
@@ -215,11 +215,11 @@ final class ConfigEntityComments {
             if (initialize) {
                 return ConfigManager.writeStartupConfig(entity.configOwner, path, owned.build(), ConfigEntityLoading.expectedBase(loaded),
                         this::updateTokenComments,
-                        () -> failure -> entity.loading.initializationNotPublished(loaded.document(), ConfigEntityLoading.expectedBase(loaded), failure));
+                        () -> failure -> entity.configLoading().initializationNotPublished(loaded.document(), ConfigEntityLoading.expectedBase(loaded), failure));
             }
             return OperatorFileWriter.write(path, owned.build(), ConfigEntityLoading.expectedBase(loaded), this::updateTokenComments);
         } catch (IOException | RuntimeException failure) {
-            if (failure instanceof IOException) { entity.writes.noteFailedWrite((IOException) failure); }
+            if (failure instanceof IOException) { entity.configWrites().noteFailedWrite((IOException) failure); }
             AbstractConfigEntity.LOGGER.warning("Cannot rewrite comments in " + entity.configFilePath + ": "
                     + failure.getClass().getSimpleName() + "; the file keeps its comments");
             return null;
