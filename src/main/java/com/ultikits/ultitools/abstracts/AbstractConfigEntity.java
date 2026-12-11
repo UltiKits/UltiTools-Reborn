@@ -2,6 +2,7 @@ package com.ultikits.ultitools.abstracts;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.ArrayList;
@@ -10,7 +11,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -23,9 +26,11 @@ import com.ultikits.ultitools.config.ConfigEntryPresenceException;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigWriteRefusedException;
 import com.ultikits.ultitools.config.EntryPresence;
+import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
+import com.ultikits.ultitools.config.document.OwnedPaths;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.NotEmpty;
@@ -54,7 +59,7 @@ import lombok.Getter;
 @Getter
 public abstract class AbstractConfigEntity {
 
-    static final Logger LOGGER = Logger.getLogger(AbstractConfigEntity.class.getName());
+    private static final Logger LOGGER = Logger.getLogger(AbstractConfigEntity.class.getName());
 
     final String configFilePath;
     private final List<ConfigChangeListener> changeListeners = new CopyOnWriteArrayList<>();
@@ -137,12 +142,36 @@ public abstract class AbstractConfigEntity {
     @Getter(AccessLevel.NONE)
     final Map<String, Map<String, Predicate<Long>>> bindingRanges = new ConcurrentHashMap<>();
 
-    final ConfigEntityWrites configWrites() { return new ConfigEntityWrites(this); }
-    final ConfigEntitySettings configSettings() { return new ConfigEntitySettings(this); }
-    final ConfigEntityLoading configLoading() { return new ConfigEntityLoading(this); }
-    final ConfigEntityComments configComments() { return new ConfigEntityComments(this); }
+    final ConfigEntityWrites configWrites() {
+        return new ConfigEntityWrites(this, ConfigManager::readStartupConfig, ConfigManager::writeStartupConfig,
+                ConfigManager::permitsConfigThreadForOwner, LOGGER, AbstractConfigEntity::writeRefusalLogger);
+    }
+
+    final ConfigEntitySettings configSettings() {
+        return new ConfigEntitySettings(this, ConverterRegistry::forOwner, LOGGER);
+    }
+
+    final ConfigEntityLoading configLoading() {
+        return new ConfigEntityLoading(this, ConfigManager::readStartupConfig, ConfigManager::writeStartupConfig, LOGGER);
+    }
+
+    final ConfigEntityComments configComments() {
+        return new ConfigEntityComments(this, ConfigManager::writeStartupConfig, ConfigManager::permitsConfigThreadForOwner, LOGGER);
+    }
+
     final ConfigEntityPanel configPanel() { return new ConfigEntityPanel(this); }
-    final ConfigEntityValidation configValidation() { return new ConfigEntityValidation(this); }
+    final ConfigEntityValidation configValidation() { return new ConfigEntityValidation(this, LOGGER); }
+
+    private static Logger writeRefusalLogger() {
+        UltiTools instance = UltiTools.getInstance();
+        return instance == null ? LOGGER : instance.getLogger();
+    }
+
+    @FunctionalInterface
+    interface StartupConfigWriter {
+        OperatorFileWriter.Result write(ConfigOwner owner, Path file, OwnedPaths owned, String expected,
+                Consumer<ConfigDocument> edit, Supplier<Consumer<IOException>> prepareFailureHandler) throws IOException;
+    }
 
     /** A detached raw entry acknowledgment; absent and explicit null are different states. */
     static final class RawEntry {
@@ -711,7 +740,7 @@ public abstract class AbstractConfigEntity {
                 List<Field> touched = new ArrayList<>();
                 Map<Field, List<List<String>>> leaves = configPanel().applyAndValidate(properties, touched, new ArrayList<>());
                 List<ConfigEntityWrites.ModuleChange> changes = configWrites().panelChanges(touched, leaves);
-                java.nio.file.Path target = configOwner.configFile(configFilePath).toPath();
+                Path target = configOwner.configFile(configFilePath).toPath();
                 OperatorFileWriter.Staged staged = changes.isEmpty() ? null : configWrites().stageOperatorChanges(changes);
                 Map<Field, Object> bound = new LinkedHashMap<>();
                 for (Field field : touched) { bound.put(field, ReflectionUtil.getFieldValue(this, field)); }
@@ -755,11 +784,11 @@ public abstract class AbstractConfigEntity {
     public final class PanelWrite {
         private final PanelCheckpoint before;
         private final List<ConfigEntityWrites.ModuleChange> changes;
-        private final java.nio.file.Path target;
+        private final Path target;
         private final OperatorFileWriter.Staged staged;
         private OperatorFileWriter.Result committed;
         private final Map<Field, Object> bound;
-        private PanelWrite(PanelCheckpoint before, List<ConfigEntityWrites.ModuleChange> changes, java.nio.file.Path target,
+        private PanelWrite(PanelCheckpoint before, List<ConfigEntityWrites.ModuleChange> changes, Path target,
                 OperatorFileWriter.Staged staged, Map<Field, Object> bound) {
             this.before = before; this.changes = changes; this.target = target;
             this.staged = staged; this.bound = bound;

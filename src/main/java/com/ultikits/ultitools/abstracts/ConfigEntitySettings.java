@@ -12,10 +12,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.logging.Logger;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.common.reflect.TypeToken;
+import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.PlainData;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
@@ -30,9 +33,13 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
 final class ConfigEntitySettings {
     private final AbstractConfigEntity entity;
+    private final Function<ConfigOwner, ConverterRegistry> registryLookup;
+    private final Logger logger;
 
-    ConfigEntitySettings(AbstractConfigEntity entity) {
+    ConfigEntitySettings(AbstractConfigEntity entity, Function<ConfigOwner, ConverterRegistry> registryLookup, Logger logger) {
         this.entity = entity;
+        this.registryLookup = registryLookup;
+        this.logger = logger;
     }
 
     /**
@@ -88,7 +95,7 @@ final class ConfigEntitySettings {
                 && !((Map<?, ?>) base).containsKey("==") && !((Map<?, ?>) current).containsKey("==");
     }
 
-    ConverterRegistry registry() { return ConverterRegistry.forOwner(entity.configOwner); }
+    ConverterRegistry registry() { return registryLookup.apply(entity.configOwner); }
 
     String fieldPath(Field field) {
         String path = field.getAnnotation(ConfigEntry.class).path();
@@ -273,7 +280,7 @@ final class ConfigEntitySettings {
                     for (String key : path) { secret |= entity.configValidation().isSecretShapedFieldName(key); }
                     locations.add(secret ? "<redacted>" : relative.toString());
                 }
-                AbstractConfigEntity.LOGGER.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_NULL_ELEMENTS_OMITTED,
+                logger.warning(ConfigEntityValidation.configDiagnostic(ErrorCode.CONFIG_NULL_ELEMENTS_OMITTED,
                         "File '" + entity.configFilePath + "', key '" + fieldPath(field)
                                 + "': omitted null collection/array elements at " + String.join(", ", locations)));
             }

@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.config.convert.builtin.ConversionTypes;
@@ -26,7 +27,6 @@ import com.ultikits.ultitools.annotations.config.Size;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
-import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 
@@ -42,9 +42,11 @@ final class ConfigEntityValidation {
             LinkedHashMap.class, Object[].class);
 
     private final AbstractConfigEntity entity;
+    private final Logger logger;
 
-    ConfigEntityValidation(AbstractConfigEntity entity) {
+    ConfigEntityValidation(AbstractConfigEntity entity, Logger logger) {
         this.entity = entity;
+        this.logger = logger;
     }
 
     /** The key a warning names for a change: the setting's path, then the map keys, any key below a secret-shaped one redacted. */
@@ -154,7 +156,7 @@ final class ConfigEntityValidation {
                     violations.add(violation);
                 }
             } catch (IllegalAccessException e) {
-                AbstractConfigEntity.LOGGER.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
+                logger.log(Level.WARNING, configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
                         "Could not validate field '" + field.getDeclaringClass().getName() + "#" + field.getName()
                                 + "' (key '" + entity.configSettings().fieldPath(field) + "') in file '" + entity.configFilePath + "': field was not accessible"), e);
             }
@@ -415,7 +417,7 @@ final class ConfigEntityValidation {
         }
         boolean secret = isSecretShapedFieldName(field.getName()) || containsSecret(raw) || containsSecret(declared);
         for (String key : entity.configSettings().keys(field)) { secret |= isSecretShapedFieldName(key); }
-        AbstractConfigEntity.LOGGER.warning(configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
+        logger.warning(configDiagnostic(ErrorCode.CONFIG_VALIDATION_FAILED,
                 "File '" + entity.configFilePath + "', key '" + entity.configSettings().fieldPath(field) + "': the " + kind + " is empty (found "
                         + oneLine(secret, raw) + ") but the setting is declared @NotEmpty; using the declared default "
                         + oneLine(secret, declared) + " in memory (the file is not changed)"));
