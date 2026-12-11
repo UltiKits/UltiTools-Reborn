@@ -55,29 +55,33 @@ final class ContainerBeanLookup {
 
         Supplier<Object> supplier = container.suppliers.get(name);
         if (supplier != null) {
-            if (container.beanScopes.getOrDefault(name, BeanScope.SINGLETON) != BeanScope.SINGLETON) {
-                return supplier.get();
-            }
-            return container.withCreationLock(name, generation, () -> {
-                try (BeanCreation creation = container.beginCreation(name, generation)) {
-                    Object published = container.singletonObjects.get(name);
-                    if (published != null) {
-                        return published;
-                    }
-                    Object supplied = Objects.requireNonNull(supplier.get());
-                    Object managed = container.claimInstance(creation, supplied);
-                    if (managed != null) {
-                        return container.commitCreation(creation, () -> container.addSingletonAlias(name, managed), null);
-                    }
-                    return container.commitCreation(creation, () -> container.bindOwnedSingleton(name, supplied), supplied);
-                }
-            });
+            return getSuppliedBean(name, supplier, generation);
         }
 
         if (container.parent != null) {
             return container.parent.getBean(name);
         }
         return null;
+    }
+
+    private Object getSuppliedBean(String name, Supplier<Object> supplier, long generation) {
+        if (container.beanScopes.getOrDefault(name, BeanScope.SINGLETON) != BeanScope.SINGLETON) {
+            return supplier.get();
+        }
+        return container.withCreationLock(name, generation, () -> {
+            try (BeanCreation creation = container.beginCreation(name, generation)) {
+                Object published = container.singletonObjects.get(name);
+                if (published != null) {
+                    return published;
+                }
+                Object supplied = Objects.requireNonNull(supplier.get());
+                Object managed = container.claimInstance(creation, supplied);
+                if (managed != null) {
+                    return container.commitCreation(creation, () -> container.addSingletonAlias(name, managed), null);
+                }
+                return container.commitCreation(creation, () -> container.bindOwnedSingleton(name, supplied), supplied);
+            }
+        });
     }
 
     private void throwIfUnresolvable(String name) {

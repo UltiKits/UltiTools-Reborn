@@ -580,14 +580,23 @@ final class ContainerBeanAssembly {
      * Check if wrapper is the wrapper class for primitive type.
      */
     private static boolean isPrimitiveWrapperOf(Class<?> primitive, Class<?> wrapper) {
-        if (primitive == int.class) return wrapper == Integer.class;
-        if (primitive == long.class) return wrapper == Long.class;
-        if (primitive == double.class) return wrapper == Double.class;
-        if (primitive == float.class) return wrapper == Float.class;
-        if (primitive == boolean.class) return wrapper == Boolean.class;
-        if (primitive == byte.class) return wrapper == Byte.class;
-        if (primitive == short.class) return wrapper == Short.class;
-        if (primitive == char.class) return wrapper == Character.class;
+        if (primitive == int.class) {
+            return wrapper == Integer.class;
+        } else if (primitive == long.class) {
+            return wrapper == Long.class;
+        } else if (primitive == double.class) {
+            return wrapper == Double.class;
+        } else if (primitive == float.class) {
+            return wrapper == Float.class;
+        } else if (primitive == boolean.class) {
+            return wrapper == Boolean.class;
+        } else if (primitive == byte.class) {
+            return wrapper == Byte.class;
+        } else if (primitive == short.class) {
+            return wrapper == Short.class;
+        } else if (primitive == char.class) {
+            return wrapper == Character.class;
+        }
         return false;
     }
 
