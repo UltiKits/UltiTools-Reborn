@@ -54,7 +54,7 @@ Before cleanup, back up the database and check the backup for a condition that m
 
 ⁴ Connected plugins discover top-level `@ConfigEntity` classes under their main class’s package in their own JAR or class directory.
 Components can inject those settings, and files live in the plugin’s data folder. See [configuration ownership](COMPATIBILITY.md#configuration-ownership).
-Invalid settings stop the module from loading or the plugin from connecting, with field-level reasons. UltiTools fills missing keys only when safe.
+If settings fail constraint validation, the module cannot load or the plugin cannot connect. UltiTools reports the reasons for each affected field. UltiTools fills missing keys only when safe.
 
 ⁵ At `connect`, duplicate paths or unknown completion providers stop the connection; module config and API levels are not checked. Root command label conflicts are logged and reject that command, but the connection still succeeds.
 
