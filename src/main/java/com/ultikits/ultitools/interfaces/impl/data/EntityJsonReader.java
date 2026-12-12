@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -34,8 +35,12 @@ public final class EntityJsonReader<T> {
     }
 
     public T read(Gson gson, JsonObject row) {
+        return read(row, data -> gson.fromJson(data, type));
+    }
+
+    public T read(JsonObject row, Function<JsonObject, T> bind) {
         if (treeFields.isEmpty()) {
-            return gson.fromJson(row, type);
+            return bind.apply(row);
         }
         // Gson reads JSON null as JsonNull, which cannot be assigned to JsonObject or JsonArray.
         // Omit those entries during binding, then clear only the explicitly null fields.
@@ -46,7 +51,7 @@ public final class EntityJsonReader<T> {
                 cleared.add(field);
             }
         });
-        T entity = gson.fromJson(row, type);
+        T entity = bind.apply(row);
         for (Field field : cleared) {
             ReflectionUtil.setFieldValue(entity, field, null);
         }
