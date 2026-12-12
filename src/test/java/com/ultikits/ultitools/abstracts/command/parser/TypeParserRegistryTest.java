@@ -66,6 +66,20 @@ class TypeParserRegistryTest {
         assertThat(registry.getAllParsers()).containsSubsequence(high, low);
     }
 
+    @Test void exactPrioritySurvivesLaterRegistrationsAndRemoval() throws TypeParseException {
+        List<Class<?>> types = List.of(Value.class, Alias.class);
+        TypeParser<Value> high = register(parser(Value.class, value -> new Value("high"), 10, types));
+        TypeParser<Value> first = register(parser(Value.class, Value::new, 0, types));
+        TypeParser<Value> last = register(parser(Value.class, Value::new, 0, types));
+        assertThat(registry.parse("low", Value.class)).isEqualTo(new Value("high"));
+        assertThat(registry.getParser(Alias.class)).isSameAs(high);
+        registry.unregister(high);
+        assertThat(registry.getParser(Value.class)).isSameAs(last);
+        assertThat(registry.getParser(Alias.class)).isSameAs(last);
+        registry.unregister(last);
+        assertThat(registry.getParser(Alias.class)).isSameAs(first);
+    }
+
     @Test void supportedAliasesAreAvailableOnlyDuringRegistration() {
         TypeParser<Value> parser = register(new TypeParser<Value>() {
             @Override public Class<Value> getPrimaryType() { return Value.class; }
@@ -94,9 +108,14 @@ class TypeParserRegistryTest {
     }
 
     private static <T> TypeParser<T> parser(Class<T> type, Function<String, T> parse, int priority) {
+        return parser(type, parse, priority, List.of(type));
+    }
+
+    private static <T> TypeParser<T> parser(Class<T> type, Function<String, T> parse, int priority,
+            List<Class<?>> supportedTypes) {
         return new TypeParser<T>() {
             @Override public Class<T> getPrimaryType() { return type; }
-            @Override public List<Class<?>> getSupportedTypes() { return List.of(type); }
+            @Override public List<Class<?>> getSupportedTypes() { return supportedTypes; }
             @Override public T parse(String value) { return parse.apply(value); }
             @Override public int getPriority() { return priority; }
         };
