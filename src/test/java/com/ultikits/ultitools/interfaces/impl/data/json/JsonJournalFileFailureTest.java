@@ -170,10 +170,11 @@ class JsonJournalFileFailureTest {
     private static MockedStatic<Files> failAttributes(Path target, BooleanSupplier enabled) {
         return mockStatic(Files.class, call -> {
             if (enabled.getAsBoolean() && call.getArguments().length > 0 && target.equals(call.getArgument(0))) {
-                switch (call.getMethod().getName()) {
-                    case "isRegularFile", "isDirectory" -> { return false; }
+                return switch (call.getMethod().getName()) {
+                    case "isRegularFile", "isDirectory" -> false;
                     case "readAttributes" -> throw new IOException("simulated metadata error");
-                }
+                    default -> call.callRealMethod();
+                };
             }
             return call.callRealMethod();
         });
