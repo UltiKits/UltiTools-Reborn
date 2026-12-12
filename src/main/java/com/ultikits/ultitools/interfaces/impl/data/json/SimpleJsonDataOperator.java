@@ -295,22 +295,13 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return entries;
     }
 
-    /** The values the calling thread sees, collected under the visibility read side. */
-    private List<T> visibleValues() {
-        List<Map.Entry<Object, T>> entries = readVisible(this::mergedEntries);
-        List<T> values = new ArrayList<>(entries.size());
-        for (Map.Entry<Object, T> entry : entries) {
-            values.add(entry.getValue());
-        }
-        return values;
-    }
-
     /**
      * Stores {@code detachedValue} under {@code key}: staged in the calling thread's transaction,
      * or, outside one, put into the committed entries in one step (see
      * {@link #publishPlainWrite(Supplier)}).
      */
     private void store(Object key, T detachedValue) {
+        requireMatchingId(key, detachedValue);
         JsonTransaction transaction = transactionManager().currentTransaction();
         if (transaction != null) {
             transaction.overlayForWrite(this).put(key, detachedValue);
@@ -517,10 +508,21 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
     }
 
-    private List<T> detachAll(List<T> entities) {
-        List<T> copies = new ArrayList<>(entities.size());
-        for (T entity : entities) {
-            copies.add(detach(entity));
+    private void requireMatchingId(Object key, T row) {
+        if (!key.equals(row.getId())) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Entity ID does not match its storage key in JSON table '" + tableName() + "'.");
+        }
+    }
+
+    private List<T> loadAll(List<Map.Entry<Object, T>> entries) {
+        List<T> copies = new ArrayList<>(entries.size());
+        for (Map.Entry<Object, T> entry : entries) {
+            T copy = detach(entry.getValue());
+            copy.onLoad();
+            // Query.delete addresses returned rows by getId(), including rows from older files.
+            requireMatchingId(entry.getKey(), copy);
+            copies.add(copy);
         }
         return copies;
     }
@@ -569,11 +571,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public List<T> getAll(WhereCondition... whereConditions) {
-        List<T> results = detachAll(getAllRaw(whereConditions));
-        for (T entity : results) {
-            entity.onLoad();
-        }
-        return results;
+        return loadAll(getAllRaw(whereConditions));
     }
 
     /**
@@ -585,7 +583,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         ConditionValues.requireComparable(condition, type.getName());
     }
 
-    private List<T> getAllRaw(WhereCondition... whereConditions) {
+    private List<Map.Entry<Object, T>> getAllRaw(WhereCondition... whereConditions) {
         // An empty condition means "apply no filter" -- strip it out up front so it can't cause
         // a mid-loop return of the full set if it shows up in a later position.
         List<WhereCondition> effective = new ArrayList<>();
@@ -598,13 +596,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // Conditions were passed but all are empty (including the single empty condition
             // getAll() itself passes): return the full set. Nothing passed at all: keep the
             // historical behavior of returning an empty set -- page() and exist() both rely on it.
-            return whereConditions.length > 0 ? visibleValues() : new ArrayList<>();
+            return whereConditions.length > 0 ? readVisible(this::mergedEntries) : new ArrayList<>();
         }
-        List<T> results = new ArrayList<>();
-        for (Map.Entry<Object, T> entry : matchingEntries(effective)) {
-            results.add(entry.getValue());
-        }
-        return results;
+        return matchingEntries(effective);
     }
 
     private List<Map.Entry<Object, T>> matchingEntries(List<WhereCondition> conditions) {
@@ -633,7 +627,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     @Override
     public List<T> getLike(String column, String value, LikeType likeType) {
-        List<T> res = new ArrayList<>();
+        List<Map.Entry<Object, T>> res = new ArrayList<>();
         for (Map.Entry<Object, T> entry : readVisible(this::mergedEntries)) {
             T each = entry.getValue();
             Map<String, Object> map = queryFields(entry.getKey(), each);
@@ -644,28 +638,24 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             switch (likeType) {
                 case END:
                     if (byPath.endsWith(value)) {
-                        res.add(each);
+                        res.add(entry);
                     }
                     break;
                 case START:
                     if (byPath.startsWith(value)) {
-                        res.add(each);
+                        res.add(entry);
                     }
                     break;
                 case CONTAINS:
                     if (byPath.contains(value)) {
-                        res.add(each);
+                        res.add(entry);
                     }
                     break;
                 default:
                     break;
             }
         }
-        List<T> copies = detachAll(res);
-        for (T entity : copies) {
-            entity.onLoad();
-        }
-        return copies;
+        return loadAll(res);
     }
 
     @Override
@@ -674,7 +664,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         // the slice actually returned below) would fire the hook for entities outside the
         // requested page -- mirrors AbstractRelationalDataOperator's LIMIT/OFFSET behavior,
         // which only ever materializes the page it returns.
-        List<T> all = new ArrayList<>(getAllRaw(whereConditions));
+        List<Map.Entry<Object, T>> all = getAllRaw(whereConditions);
         int start = (page - 1) * size;
         int end = page * size;
         if (start > all.size()) {
@@ -683,11 +673,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (end > all.size()) {
             end = all.size();
         }
-        List<T> slice = detachAll(all.subList(start, end));
-        for (T entity : slice) {
-            entity.onLoad();
-        }
-        return slice;
+        return loadAll(all.subList(start, end));
     }
 
     /**
@@ -941,7 +927,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 warnNoEntry(id);
                 return 0;
             }
-            replaceEntry(old, obj);
+            replaceEntry(id, old, obj);
             return 1;
         });
     }
@@ -967,11 +953,12 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * object reachable from the caller's entity is reachable from a committed or staged value
      * (C11). A change the caller makes to its entity afterwards changes nothing stored.
      */
-    private void replaceEntry(T stored, T source) {
+    private void replaceEntry(Object id, T stored, T source) {
+        requireMatchingId(id, stored);
         T merged = detach(stored);
         BeanCopyUtil.copyProperties(source, merged, "id");
         T updated = detach(merged);
-        store(updated.getId(), updated);
+        store(id, updated);
     }
 
     /**
@@ -1018,7 +1005,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 return false;
             }
         }
-        replaceEntry(stored, entity);
+        replaceEntry(id, stored, entity);
         return true;
     }
 

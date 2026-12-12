@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -203,6 +204,36 @@ class SimpleJsonDataOperatorTest {
                 .extracting(DerivedRow::getId).containsExactly("u");
         assertThat(rows.query().orderBy("id").list()).extracting(DerivedRow::getId).containsExactly("a", "u");
         assertThat(rows.query().orderByDesc("ID").list()).extracting(DerivedRow::getId).containsExactly("u", "a");
+    }
+
+    @Test
+    void review2SingleFieldUpdatesCannotChangeTheStorageIdentity() {
+        var rows = derivedRows("a", "b");
+        assertThatThrownBy(() -> rows.update("uuid", "b", "a")).isInstanceOf(DataAccessException.class);
+        assertThat(rows.getById("a").getId()).isEqualTo("a");
+        operator.insert(new TestData("a", "original", 1));
+        assertThatThrownBy(() -> operator.update("id", "b", "a")).isInstanceOf(DataAccessException.class);
+        assertThat(operator.getById("a").getId()).isEqualTo("a");
+    }
+
+    @Test
+    void review2LegacyDerivedIdMismatchCannotRedirectQueryDelete() throws Exception {
+        Files.writeString(storeDir.toPath().resolve("a.json"), "{\"uuid\":\"b\"}");
+        var rows = derivedRows("b");
+        Throwable failure = catchThrowable(() -> rows.query().where("id").eq("a").delete());
+        assertThat(rows.getById("b")).isNotNull();
+        assertThat(failure).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void review2LegacyIdMismatchCannotRedirectConditionalUpdate() throws Exception {
+        Files.writeString(storeDir.toPath().resolve("a.json"), "{\"id\":\"b\"}");
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
+        rows.insert(new TestData("b", "original", 1));
+        Throwable failure = catchThrowable(() ->
+                rows.updateIf(new TestData("a", "changed", 2), WhereCondition.eq("id", "a")));
+        assertThat(rows.getById("b").getName()).isEqualTo("original");
+        assertThat(failure).isInstanceOf(DataAccessException.class);
     }
 
     @Nested
