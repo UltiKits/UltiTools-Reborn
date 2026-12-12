@@ -1,5 +1,11 @@
 package com.ultikits.ultitools.interfaces.impl.data.mysql;
 
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
+
 import javax.sql.DataSource;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -19,6 +25,9 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  */
 public class MysqlDataOperator<T extends BaseDataEntity<String>> extends AbstractRelationalDataOperator<T> {
 
+    private static final Logger LOGGER = Logger.getLogger(MysqlDataOperator.class.getName());
+    private static final Set<String> WARNED_TABLES = ConcurrentHashMap.newKeySet();
+
     /**
      * Creates a new MySQL data operator.
      *
@@ -27,6 +36,32 @@ public class MysqlDataOperator<T extends BaseDataEntity<String>> extends Abstrac
      */
     public MysqlDataOperator(DataSource dataSource, Class<T> type) {
         super(dataSource, type);
+        checkTableCharset();
+    }
+
+    private void checkTableCharset() {
+        try (Connection connection = dataSource.getConnection()) {
+            String product = connection.getMetaData().getDatabaseProductName();
+            if (!"MySQL".equalsIgnoreCase(product) && !"MariaDB".equalsIgnoreCase(product)) {
+                return;
+            }
+            String sql = "SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES "
+                    + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?";
+            queryRunner.query(connection, sql, result -> {
+                if (result.next()) {
+                    String table = result.getString(1) + "." + result.getString(2);
+                    String collation = result.getString(3);
+                    if (collation != null && !collation.startsWith("utf8mb4_") && WARNED_TABLES.add(table)) {
+                        LOGGER.warning("MySQL table " + table + " uses " + collation
+                                + ". Four-byte Unicode may fail. Back up the table and check index limits "
+                                + "before manually converting to utf8mb4. See COMPATIBILITY.md (#1450).");
+                    }
+                }
+                return null;
+            }, tableName);
+        } catch (SQLException e) {
+            LOGGER.warning("Could not check MySQL table charset for " + tableName + ": " + e.getMessage());
+        }
     }
 
     @Override
@@ -36,7 +71,9 @@ public class MysqlDataOperator<T extends BaseDataEntity<String>> extends Abstrac
         StringBuilder stringBuilder = new StringBuilder();
         stringBuilder.append("CREATE TABLE IF NOT EXISTS `").append(tableName).append("`(");
         stringBuilder.append(buildColumnDefinitions(type));
-        stringBuilder.append("PRIMARY KEY (`id`))ENGINE=InnoDB DEFAULT CHARSET=utf8");
+        // The default VARCHAR(255) id needs up to 1020 bytes, beyond COMPACT's 767-byte limit.
+        stringBuilder.append("PRIMARY KEY (`id`))ENGINE=InnoDB ROW_FORMAT=DYNAMIC "
+                + "DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci");
         return stringBuilder.toString();
     }
 }

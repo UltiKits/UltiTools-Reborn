@@ -84,6 +84,21 @@ class MysqlDataOperatorTest {
         operator = new MysqlDataOperator<>(dataSource, TestEntity.class);
     }
 
+    @Test
+    void supplementaryCharacters() throws Exception {
+        assertThat(operator.createTableSqlFromClazz(TestEntity.class))
+                .contains("DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci");
+        TestEntity row = new TestEntity();
+        row.setId("key-🏠");
+        row.setName("home 🏠");
+        operator.insert(row);
+        assertThat(operator.getAll(WhereCondition.eq("name", "home 🏠")))
+                .extracting(TestEntity::getId).containsExactly("key-🏠");
+        row.setName("𠮷");
+        operator.update(row);
+        assertThat(operator.getById("key-🏠").getName()).isEqualTo("𠮷");
+    }
+
     @Nested
     @DisplayName("构造函数测试")
     class ConstructorTests {

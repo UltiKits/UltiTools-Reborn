@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.mock;
@@ -20,6 +21,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -596,6 +599,49 @@ class RelationalLiteralMatchTest {
     class RealMysql extends LiteralContract {
         private HikariDataSource pool;
         private MysqlDataOperator<LiteralRow> operator;
+
+        @Test
+        void supplementaryCharactersInValuesAndKeys() throws Exception {
+            LiteralRow home = new LiteralRow();
+            home.setId("🏠".repeat(255));
+            home.setLabel("home 🏠");
+            operator.insert(home);
+            LiteralRow other = new LiteralRow();
+            other.setId("🏡".repeat(255));
+            other.setLabel("home 🏡");
+            operator.insert(other);
+
+            assertThat(operator.getAll(WhereCondition.eq("label", "home 🏠")))
+                    .extracting(LiteralRow::getId).containsExactly(home.getId());
+            home.setLabel("𠮷");
+            operator.update(home);
+            assertThat(operator.getById(home.getId()).getLabel()).isEqualTo("𠮷");
+            assertThat(operator.getById(other.getId()).getLabel()).isEqualTo("home 🏡");
+        }
+
+        @Test
+        void warnsOnceWithoutConvertingLegacyTable() throws SQLException {
+            try (Connection connection = pool.getConnection();
+                 var statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE literal_match_row CONVERT TO CHARACTER SET utf8");
+                Logger logger = Logger.getLogger(MysqlDataOperator.class.getName());
+                Handler handler = mock(Handler.class);
+                logger.addHandler(handler);
+                try {
+                    new MysqlDataOperator<>(pool, LiteralRow.class);
+                    new MysqlDataOperator<>(pool, LiteralRow.class);
+                    var record = org.mockito.ArgumentCaptor.forClass(LogRecord.class);
+                    org.mockito.Mockito.verify(handler).publish(record.capture());
+                    assertThat(record.getValue().getMessage()).contains(TABLE, "utf8mb4");
+                } finally {
+                    logger.removeHandler(handler);
+                }
+                try (ResultSet result = statement.executeQuery("SHOW CREATE TABLE literal_match_row")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getString(2)).doesNotContain("utf8mb4");
+                }
+            }
+        }
 
         @BeforeEach
         void open() throws SQLException {
