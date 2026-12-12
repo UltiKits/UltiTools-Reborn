@@ -63,6 +63,22 @@ class TextEngineLocaleConfigurationTest {
     }
 
     @Test
+    void frameworkReferencesPreserveHardLinkedOperatorFile() throws Exception {
+        Path messages = temporary.resolve("messages");
+        Path reference = Files.createDirectories(messages.resolve("reference")).resolve("en.yml");
+        String custom = "greeting: Custom\n";
+        Path override = Files.writeString(messages.resolve("en.yml"), custom);
+        Files.createLink(reference, override);
+        Logger logger = logger(new ArrayList<>());
+        var resolver = new ConfiguredLocaleResolver(() -> "en", () -> "en", logger);
+
+        try (var engine = frameworkEngine(resolver, logger)) {
+            assertThat(Files.readString(override)).isEqualTo(custom);
+            assertThat(Files.isSameFile(reference, override)).isFalse();
+        }
+    }
+
+    @Test
     void frameworkReferencesFailureWarnsOnceWithoutStoppingStartup() throws Exception {
         Path reference = Files.createDirectories(temporary.resolve("messages")).resolve("reference");
         Files.createFile(reference);
