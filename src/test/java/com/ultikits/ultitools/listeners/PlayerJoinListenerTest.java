@@ -2,13 +2,20 @@ package com.ultikits.ultitools.listeners;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -31,6 +38,9 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import org.mockbukkit.mockbukkit.plugin.PluginManagerMock;
 import org.mockbukkit.mockbukkit.plugin.PluginMock;
 import me.clip.placeholderapi.PlaceholderAPI;
+import me.clip.placeholderapi.expansion.cloud.CloudExpansion;
+import me.clip.placeholderapi.expansion.manager.CloudExpansionManager;
+import com.ultikits.ultitools.listeners.PlayerJoinListener.PlaceholderApiBridge;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 import com.ultikits.ultitools.scheduling.internal.PaperBackend;
@@ -94,8 +104,19 @@ class PlayerJoinListenerTest {
         }
     }
 
-    private List<String> recordCommands() {
+    private final Map<String, CompletableFuture<File>> transfers = new HashMap<>();
+
+    private List<String> recordActions() {
         List<String> commands = new ArrayList<>();
+        listener = new PlayerJoinListener() {
+            @Override
+            CompletableFuture<File> downloadExpansion(String name) {
+                commands.add("download " + name);
+                var transfer = new CompletableFuture<File>();
+                transfers.put(name, transfer);
+                return transfer;
+            }
+        };
         server.getCommandMap().register("test", new Command("papi") {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {
@@ -108,19 +129,21 @@ class PlayerJoinListenerTest {
 
     @Test
     void failedDownloadDoesNotReload() {
-        var commands = recordCommands();
+        var commands = recordActions();
         try (var api = mockStatic(PlaceholderAPI.class)) {
             api.when(() -> PlaceholderAPI.isRegistered(anyString()))
                     .thenAnswer(call -> !"math".equals(call.getArgument(0)));
             listener.onPlayerJoin(new PlayerJoinEvent(server.addPlayer("First"), "joined"));
-            server.getScheduler().performTicks(200);
-            assertThat(commands).doesNotContain("reload");
+            server.getScheduler().performTicks(100);
+            transfers.get("math").completeExceptionally(new IOException("failed"));
+            server.getScheduler().performTicks(1400);
+            assertThat(commands).containsExactly("download math");
         }
     }
 
     @Test
     void retriesAreSpacedAndBounded() {
-        var commands = recordCommands();
+        var commands = recordActions();
         var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
         try (var api = mockStatic(PlaceholderAPI.class)) {
             api.when(() -> PlaceholderAPI.isRegistered(anyString()))
@@ -131,15 +154,16 @@ class PlayerJoinListenerTest {
                 listener.onPlayerJoin(event);
                 server.getScheduler().performTicks(200);
                 assertThat(commands).hasSize(Math.min(attempt + 1, 3));
+                transfers.get("math").completeExceptionally(new IOException("failed"));
                 server.getScheduler().performTicks(1000);
             }
-            assertThat(commands).containsOnly("ecloud download Math");
+            assertThat(commands).containsOnly("download math");
         }
     }
 
     @Test
     void reloadsOnceForCompletedDownloadsAndLeavesExistingFilesAlone() throws IOException {
-        var commands = recordCommands();
+        var commands = recordActions();
         var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
         Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
         writeExpansion(folder.resolve("Expansion-vault.jar"));
@@ -152,20 +176,20 @@ class PlayerJoinListenerTest {
             Files.writeString(math, "incomplete");
             server.getScheduler().performTicks(100);
             listener.onPlayerJoin(event);
-            assertThat(commands).containsExactly("ecloud download Math", "ecloud download Localtime");
+            assertThat(commands).containsExactly("download math", "download localtime");
 
             writeExpansion(math);
             writeExpansion(folder.resolve("Expansion-localtime.jar"));
             server.getScheduler().performTicks(100);
             listener.onPlayerJoin(event);
             server.getScheduler().performTicks(200);
-            assertThat(commands).containsExactly("ecloud download Math", "ecloud download Localtime", "reload");
+            assertThat(commands).containsExactly("download math", "download localtime", "reload");
         }
     }
 
     @Test
     void staggeredDownloadsReloadOnceAfterBothFinish() throws IOException {
-        var commands = recordCommands();
+        var commands = recordActions();
         var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
         Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
         try (var api = mockStatic(PlaceholderAPI.class)) {
@@ -178,15 +202,59 @@ class PlayerJoinListenerTest {
             assertThat(commands).doesNotContain("reload");
             writeExpansion(folder.resolve("Expansion-localtime.jar"));
             server.getScheduler().performTicks(1400);
-            assertThat(commands).containsExactly("ecloud download Math", "ecloud download Localtime", "reload");
+            assertThat(commands).containsExactly("download math", "download localtime", "reload");
         }
     }
 
-    private static void writeExpansion(Path file) throws IOException {
+    @Test
+    void clearedCloudRecordDoesNotAllowAnotherSlowDownload() throws IOException {
+        var commands = recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !List.of("math", "localtime").contains(call.getArgument(0)));
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            // Math is awaiting headers when Localtime finishes and eCloud loses its wait record.
+            transfers.get("math").cancel(true);
+            writeExpansion(folder.resolve("Expansion-localtime.jar"));
+            server.getScheduler().performTicks(1400);
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            assertThat(commands).containsExactly("download math", "download localtime", "reload");
+        }
+    }
+
+    @Test
+    void onlyVerifiedAllowedDownloadsReturnTheCloudTransfer() {
+        var cloud = mock(CloudExpansionManager.class);
+        var expansion = new CloudExpansion();
+        var version = new CloudExpansion.Version();
+        version.setVersion("1");
+        expansion.setLatestVersion("1");
+        expansion.setVersions(List.of(version));
+        var transfer = new CompletableFuture<File>();
+        when(cloud.findCloudExpansionByName("math")).thenReturn(Optional.of(expansion));
+        when(cloud.downloadExpansion(expansion, version)).thenReturn(transfer);
+
+        assertThat(PlaceholderApiBridge.download("math", cloud, null).resultNow()).isNull();
+        version.setVerified(true);
+        assertThat(PlaceholderApiBridge.download("math", cloud, "Vault,Math").resultNow()).isNull();
+        assertThat(PlaceholderApiBridge.download("math", cloud, null)).isSameAs(transfer);
+        when(cloud.isDownloading(expansion)).thenReturn(true);
+        assertThat(PlaceholderApiBridge.download("math", cloud, null).resultNow()).isNull();
+    }
+
+    private void writeExpansion(Path file) throws IOException {
         try (var jar = new JarOutputStream(Files.newOutputStream(file));
              var bytes = PlayerJoinListener.class.getResourceAsStream("PlayerJoinListener.class")) {
             jar.putNextEntry(new JarEntry("PlayerJoinListener.class"));
             bytes.transferTo(jar);
+        }
+        String name = file.getFileName().toString().replace("Expansion-", "").replace(".jar", "");
+        if (transfers.containsKey(name)) {
+            transfers.get(name).complete(file.toFile());
         }
     }
 

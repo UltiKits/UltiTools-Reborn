@@ -3,11 +3,13 @@ package com.ultikits.ultitools.listeners;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 import java.util.jar.JarFile;
 
 import org.bukkit.Bukkit;
@@ -37,14 +39,8 @@ public class PlayerJoinListener implements Listener {
             return Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
-    /**
-     * Execute a command to download a PlaceholderAPI expansion.
-     * This method is extracted from the scheduled task for testability.
-     *
-     * @param placeholder the placeholder expansion name to download
-     */
-    static void executeDownloadCommand(String placeholder) {
-        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "papi ecloud download " + toUpperCaseFirstOne(placeholder));
+    CompletableFuture<File> downloadExpansion(String name) {
+        return PlaceholderApiBridge.download(name);
     }
 
     /**
@@ -62,7 +58,7 @@ public class PlayerJoinListener implements Listener {
             return;
         }
         try {
-            Set<String> batch = new HashSet<>();
+            Map<String, CompletableFuture<File>> batch = new HashMap<>();
             long time = 30L;
             for (String name : placeholderList) {
                 if (PlaceholderApiBridge.isRegistered(name)
@@ -70,7 +66,7 @@ public class PlayerJoinListener implements Listener {
                         || expansionFile(placeholderApi, name).exists() || !pending.add(name)) {
                     continue;
                 }
-                batch.add(name);
+                batch.put(name, CompletableFuture.completedFuture(null));
                 FrameworkScheduling.scheduler().global().runLater(
                         Ticks.of(time), () -> download(placeholderApi, name, batch));
                 time += 30L;
@@ -89,28 +85,30 @@ public class PlayerJoinListener implements Listener {
         return new File(plugin.getDataFolder(), "expansions/Expansion-" + name + ".jar");
     }
 
-    private void download(Plugin plugin, String name, Set<String> batch) {
+    private void download(Plugin plugin, String name, Map<String, CompletableFuture<File>> batch) {
         if (!plugin.isEnabled() || PlaceholderApiBridge.isRegistered(name)
-                || expansionFile(plugin, name).exists() || PlaceholderApiBridge.isDownloading(plugin, name)) {
+                || expansionFile(plugin, name).exists()) {
             batch.remove(name);
             pending.remove(name);
             return;
         }
         attempts.merge(name, 1, Integer::sum);
-        executeDownloadCommand(name);
+        batch.put(name, downloadExpansion(name));
     }
 
-    private void checkDownloads(Plugin plugin, Set<String> batch, int remaining) {
+    private void checkDownloads(Plugin plugin, Map<String, CompletableFuture<File>> batch, int remaining) {
         if (!plugin.isEnabled()) {
-            pending.removeAll(batch);
+            release(batch);
             return;
         }
         boolean reload = false;
-        for (String name : batch) {
+        for (String name : batch.keySet()) {
             if (PlaceholderApiBridge.isRegistered(name)) {
                 continue;
             }
-            if (installed(expansionFile(plugin, name))) {
+            var transfer = batch.get(name);
+            if (transfer.state() == Future.State.SUCCESS
+                    && transfer.resultNow() != null && installed(transfer.resultNow())) {
                 reload = true;
             } else if (remaining > 1) {
                 // Wait for the whole batch so a slow sibling does not cause a second reload.
@@ -119,10 +117,20 @@ public class PlayerJoinListener implements Listener {
                 return;
             }
         }
-        pending.removeAll(batch);
+        release(batch);
         if (reload) {
             executeReloadCommand();
         }
+    }
+
+    private void release(Map<String, CompletableFuture<File>> batch) {
+        // A refresh can cancel the future without interrupting its writer. In that case
+        // keep the reservation until restart rather than risk overlapping downloads.
+        batch.forEach((name, transfer) -> transfer.whenComplete((file, failure) -> {
+            if (!transfer.isCancelled()) {
+                pending.remove(name);
+            }
+        }));
     }
 
     private static boolean installed(File file) {
@@ -137,13 +145,24 @@ public class PlayerJoinListener implements Listener {
         }
     }
 
-    private static final class PlaceholderApiBridge {
-        private static boolean isDownloading(Plugin plugin, String name) {
-            if (plugin instanceof me.clip.placeholderapi.PlaceholderAPIPlugin api) {
-                var cloud = api.getCloudExpansionManager();
-                return cloud != null && cloud.findCloudExpansionByName(name).filter(cloud::isDownloading).isPresent();
+    static final class PlaceholderApiBridge {
+        private static CompletableFuture<File> download(String name) {
+            return download(name, me.clip.placeholderapi.PlaceholderAPIPlugin.getInstance().getCloudExpansionManager(),
+                    System.getenv("PAPI_BLOCKED_EXPANSIONS"));
+        }
+
+        static CompletableFuture<File> download(String name,
+                me.clip.placeholderapi.expansion.manager.CloudExpansionManager cloud, String blocked) {
+            // Preserve the eCloud command's block list and verified-version policy.
+            if (blocked != null && Arrays.stream(blocked.split(",")).anyMatch(name::equalsIgnoreCase)) {
+                return CompletableFuture.completedFuture(null);
             }
-            return false;
+            var expansion = cloud == null ? null : cloud.findCloudExpansionByName(name).orElse(null);
+            var version = expansion == null ? null : expansion.getVersion();
+            if (version == null || !version.isVerified() || cloud.isDownloading(expansion)) {
+                return CompletableFuture.completedFuture(null);
+            }
+            return cloud.downloadExpansion(expansion, version);
         }
 
         private static boolean isRegistered(String placeholder) {
