@@ -236,6 +236,24 @@ class SimpleJsonDataOperatorTest {
         assertThat(failure).isInstanceOf(DataAccessException.class);
     }
 
+    @Test
+    void review3DerivedIdRangesUseTextOrder() {
+        var rows = derivedRows("2", "10");
+        rows.del(WhereCondition.lt("id", "10"));
+        assertThat(rows.getById("2")).isNotNull();
+        assertThat(rows.getAll(WhereCondition.gt("id", "10")))
+                .extracting(DerivedRow::getId).containsExactly("2");
+    }
+
+    @Test
+    void review3RangeComparisonDistinguishesTextAndNumbers() {
+        operator.insert(new TestData("a", "10", 10));
+        assertThat(operator.exist(WhereCondition.lt("name", "2"))).isTrue();
+        assertThat(operator.exist(WhereCondition.gt("name", "2"))).isFalse();
+        assertThat(operator.exist(WhereCondition.lt("value", 2))).isFalse();
+        assertThat(operator.exist(WhereCondition.gt("value", 2))).isTrue();
+    }
+
     @Nested
     class NullComparisonValues {
         private WhereCondition condition(Comparison comparison, Object value) {

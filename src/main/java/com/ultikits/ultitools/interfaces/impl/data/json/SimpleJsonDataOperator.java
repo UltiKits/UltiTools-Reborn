@@ -1296,21 +1296,18 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             case ENDSWITH:
                 return cleanData.endsWith(cleanValue);
             case LESS:
-                try {
-                    double dataDig = Double.parseDouble(cleanData);
-                    double valueDig = Double.parseDouble(cleanValue);
-                    return (dataDig < valueDig);
-                } catch (Exception e) {
-                    return (cleanData.compareTo(cleanValue) < 0);
-                }
             case GREATER:
-                try {
-                    double dataDig = Double.parseDouble(cleanData);
-                    double valueDig = Double.parseDouble(cleanValue);
-                    return (dataDig > valueDig);
-                } catch (Exception e) {
-                    return (cleanData.compareTo(cleanValue) > 0);
+                boolean less = condition.getComparison() == Comparison.LESS;
+                if (data instanceof Number number) {
+                    try {
+                        double bound = Double.parseDouble(cleanValue);
+                        return less ? number.doubleValue() < bound : number.doubleValue() > bound;
+                    } catch (NumberFormatException ignored) {
+                        // Preserve text comparison for a nonnumeric bound.
+                    }
                 }
+                int order = cleanData.compareTo(cleanValue);
+                return less ? order < 0 : order > 0;
             default:
                 return false;
         }
