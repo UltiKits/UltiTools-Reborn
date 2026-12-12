@@ -77,9 +77,11 @@ final class ContainerBeanLookup {
                 Object supplied = Objects.requireNonNull(supplier.get());
                 Object managed = container.claimInstance(creation, supplied);
                 if (managed != null) {
-                    return container.commitCreation(creation, () -> container.addSingletonAlias(name, managed), null);
+                    return container.commitCreation(creation, managed,
+                            () -> container.addSingletonAlias(name, managed), null);
                 }
-                return container.commitCreation(creation, () -> container.bindOwnedSingleton(name, supplied), supplied);
+                return container.commitCreation(creation, supplied,
+                        () -> container.bindOwnedSingleton(name, supplied), supplied);
             }
         });
     }
@@ -115,6 +117,10 @@ final class ContainerBeanLookup {
 
         Supplier<Object> supplier = container.typeSuppliers.get(type);
         if (supplier != null) {
+            Object pending = container.pendingReference(type);
+            if (pending != null) {
+                return type.cast(pending);
+            }
             return (T) container.withCreationLock(type, generation, () -> {
                 try (BeanCreation creation = container.beginCreation(type, generation)) {
                     Object published = container.typeMappings.get(type);
@@ -122,7 +128,8 @@ final class ContainerBeanLookup {
                         return published;
                     }
                     Object supplied = Objects.requireNonNull(supplier.get());
-                    return container.commitCreation(creation, () -> container.typeMappings.computeIfAbsent(type, key -> supplied), null);
+                    return container.commitCreation(creation, supplied,
+                            () -> container.typeMappings.computeIfAbsent(type, key -> supplied), null);
                 }
             });
         }

@@ -3,6 +3,7 @@ package com.ultikits.ultitools.context;
 import com.ultikits.ultitools.config.ConfigOwner;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -125,7 +126,16 @@ public class SimpleContainer implements BeanRegistry {
 
     record ActiveClose(Thread owner, CountDownLatch done) { }
 
+    // Only the thread holding creationLock walks the nested singleton creation stack.
+    private BeanCreation activeCreation;
+
     final class BeanCreation implements AutoCloseable {
+        private BeanCreation parentCreation;
+        private boolean deferPublication;
+        private Supplier<Object> publication;
+        private Object retireOnFailure;
+        private List<BeanCreation> completed = List.of();
+
         private final Object key;
         final long generation;
         private Object original;
@@ -143,6 +153,16 @@ public class SimpleContainer implements BeanRegistry {
                 earlyReference = earlyFactory.get();
                 earlyFactory = null;
             }
+            if (earlyReference != null) {
+                // A completed member still depends on the active creation holding its publication.
+                BeanCreation owner = this;
+                while (owner.publication != null) {
+                    owner = owner.parentCreation;
+                }
+                for (BeanCreation consumer = activeCreation; consumer != owner; consumer = consumer.parentCreation) {
+                    consumer.deferPublication = true;
+                }
+            }
             return earlyReference;
         }
 
@@ -157,12 +177,39 @@ public class SimpleContainer implements BeanRegistry {
             }
         }
 
+        private void defer(Object bean, Supplier<Object> publish, Object retire) {
+            earlyReference = bean;
+            publication = publish;
+            retireOnFailure = retire;
+            if (parentCreation.completed.isEmpty()) {
+                parentCreation.completed = new ArrayList<>();
+            }
+            parentCreation.completed.addAll(completed);
+            parentCreation.completed.add(this);
+            completed = List.of();
+        }
+
+        private void release() {
+            pendingCreations.remove(key, this);
+            if (original != null) {
+                pendingInstances.remove(original, this);
+            }
+        }
+
         @Override
         public void close() {
+            activeCreation = parentCreation;
+            if (publication != null) {
+                return; // The enclosing creation now owns publication or rollback.
+            }
             synchronized (singletonLock) {
-                pendingCreations.remove(key, this);
-                if (original != null) {
-                    pendingInstances.remove(original, this);
+                release();
+                completed.forEach(BeanCreation::release);
+            }
+            // Only a failed creation still holds completed members. Run callbacks outside the lock.
+            for (BeanCreation member : completed.reversed()) {
+                if (member.retireOnFailure != null) {
+                    ContainerBeanAssembly.invokePreDestroyMethods(member.retireOnFailure, LOGGER);
                 }
             }
         }
@@ -220,8 +267,7 @@ public class SimpleContainer implements BeanRegistry {
         if (published != null || !allowEarlyReference) {
             return published;
         }
-        BeanCreation creation = ownCreation(beanName);
-        return creation == null ? null : creation.earlyReference();
+        return pendingReference(beanName);
     }
     
     /**
@@ -239,13 +285,18 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
-    private @Nullable BeanCreation ownCreation(String beanName) {
+    private @Nullable BeanCreation ownCreation(Object key) {
         if (!creationLock.isHeldByCurrentThread()) {
             return null;
         }
         synchronized (singletonLock) {
-            return pendingCreations.get(beanName);
+            return pendingCreations.get(key);
         }
+    }
+
+    final @Nullable Object pendingReference(Object key) {
+        BeanCreation creation = ownCreation(key);
+        return creation == null ? null : creation.earlyReference();
     }
 
     final Object withCreationLock(Object key, long generation, Supplier<Object> create) {
@@ -287,6 +338,8 @@ public class SimpleContainer implements BeanRegistry {
                 throw ContainerException.circularDependency(key.toString());
             }
             BeanCreation creation = new BeanCreation(key, generation);
+            creation.parentCreation = activeCreation;
+            activeCreation = creation;
             pendingCreations.put(key, creation);
             return creation;
         }
@@ -323,12 +376,21 @@ public class SimpleContainer implements BeanRegistry {
     }
 
     /** Publication runs framework bookkeeping only; teardown of an unpublished bean runs outside the lock. */
-    final Object commitCreation(BeanCreation creation, Supplier<Object> publish, @Nullable Object retireOnClose) {
+    final Object commitCreation(BeanCreation creation, Object bean, Supplier<Object> publish,
+            @Nullable Object retireOnClose) {
         synchronized (singletonLock) {
             if (!closing && closeGeneration == creation.generation) {
-                Object published = publish.get();
-                creation.close();
-                return published;
+                if (creation.deferPublication) {
+                    creation.defer(bean, publish, retireOnClose);
+                    return bean;
+                }
+                // All callbacks in the cycle succeeded. Preserve completion order for teardown.
+                for (BeanCreation member : creation.completed) {
+                    member.publication.get();
+                    member.release();
+                }
+                creation.completed = List.of();
+                return publish.get();
             }
         }
         if (retireOnClose != null) {

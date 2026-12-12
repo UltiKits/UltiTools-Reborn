@@ -80,13 +80,15 @@ final class ContainerBeanAssembly {
             if (!standIn) {
                 Object managed = container.claimInstance(creation, instance);
                 if (managed != null) {
-                    return container.commitCreation(creation, () -> container.addSingletonAlias(name, managed), null);
+                    return container.commitCreation(creation, managed,
+                            () -> container.addSingletonAlias(name, managed), null);
                 }
                 refuseIfAopAnnotated(instance);
             }
 
             Object bean = standIn ? instance : assembleSingletonInstance(name, instance);
-            return container.commitCreation(creation, () -> bindRegisteredSingleton(name, instance, bean), standIn ? null : bean);
+            return container.commitCreation(creation, bean,
+                    () -> bindRegisteredSingleton(name, instance, bean), standIn ? null : bean);
         }
     }
 
@@ -244,7 +246,7 @@ final class ContainerBeanAssembly {
                 if (singleton) {
                     Class<?> declaredType = definition.getBeanClass();
                     Object alias = managed;
-                    container.commitCreation(creation, () -> {
+                    container.commitCreation(creation, alias, () -> {
                         container.addSingletonAlias(name, alias);
                         if (!container.typeSuppliers.containsKey(declaredType)) {
                             container.typeMappings.putIfAbsent(declaredType, alias);
@@ -294,7 +296,7 @@ final class ContainerBeanAssembly {
                 Object assembled = bean;
                 Object initial = original;
                 Class<?> declaredType = definition.getBeanClass();
-                container.commitCreation(creation, () -> {
+                container.commitCreation(creation, assembled, () -> {
                     container.bindOwnedSingleton(name, assembled);
                     container.rememberSingletonReplacement(initial, assembled);
                     container.typeMappings.put(declaredType, assembled);
