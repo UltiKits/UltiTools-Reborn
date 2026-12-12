@@ -33,6 +33,7 @@ import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -510,11 +511,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * whichever needs it. A column labelled {@link #BACKFILL_ROWID} is skipped.
      */
     private RowMapper<T> getRowMapper() {
-        // Build mappings from SQL column names to Java field names and boolean detection.
-        // Gson matches JSON keys to Java field names, so we must use field names (camelCase)
-        // as map keys, not SQL column names (snake_case).
-        Map<String, String> columnToFieldName = new LinkedHashMap<>();
-        Map<String, Boolean> booleanColumns = new LinkedHashMap<>();
+        Map<String, Field> columns = new LinkedHashMap<>();
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
@@ -522,31 +519,36 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 // if either the build-side or query-side mapping instead follows the system
                 // locale, column names stop matching.
                 String sqlName = col.value().toLowerCase(Locale.ROOT);
-                columnToFieldName.put(sqlName, f.getName());
-                if (f.getType() == boolean.class || f.getType() == Boolean.class) {
-                    booleanColumns.put(sqlName, true);
-                }
+                columns.put(sqlName, f);
             }
         }
 
         return rs -> {
             ResultSetMetaData meta = rs.getMetaData();
             int cols = meta.getColumnCount();
-            Map<String, Object> map = new LinkedHashMap<>();
+            JsonObject row = new JsonObject();
             for (int i = 1; i <= cols; i++) {
                 String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
                 if (BACKFILL_ROWID.equals(colName)) {
                     continue;
                 }
                 Object value = rs.getObject(i);
-                if (booleanColumns.containsKey(colName)) {
+                Field field = columns.get(colName);
+                String name = field == null ? colName : field.getName();
+                Class<?> fieldType = field == null ? null : field.getType();
+                if (fieldType == boolean.class || fieldType == Boolean.class) {
                     value = normaliseBoolean(value, colName);
                 }
-                // Use Java field name as key so Gson can match it during deserialization
-                String fieldName = columnToFieldName.getOrDefault(colName, colName);
-                map.put(fieldName, value);
+                // persistedValue stores arrays and objects as JSON but strips scalar quotes.
+                // Let Gson resolve generic element types in the context of the whole entity.
+                if (value instanceof String text && field != null && !ID_COLUMN.equals(colName)
+                        && !BasicTypeUtil.isBasicType(fieldType) && (text.startsWith("[") || text.startsWith("{"))) {
+                    row.add(name, JsonParser.parseString(text));
+                } else if (value != null) {
+                    row.add(name, GSON.toJsonTree(value));
+                }
             }
-            return GSON.fromJson(GSON.toJson(map), type);
+            return GSON.fromJson(row, type);
         };
     }
 
