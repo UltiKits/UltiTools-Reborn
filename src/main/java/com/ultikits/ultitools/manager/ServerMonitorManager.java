@@ -24,7 +24,7 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public class ServerMonitorManager {
 
-    // TPS calculation related
+    // Each entry holds the elapsed milliseconds for 20 ticks.
     private long lastTick = System.currentTimeMillis();
     private final long[] tpsHistory1m = new long[60];   // 1-minute TPS history
     private final long[] tpsHistory5m = new long[300];  // 5-minute TPS history
@@ -370,7 +370,7 @@ public class ServerMonitorManager {
     }
 
     /**
-     * Updates the TPS calculation + CPU sampling -- runs once per second (20 ticks).
+     * Updates the TPS calculation + CPU sampling -- runs every 20 ticks.
      */
     private void updateTpsAndCpu() {
         long currentTime = System.currentTimeMillis();
@@ -379,18 +379,7 @@ public class ServerMonitorManager {
         // CPU sampling (sampled on every call, so the JVM has enough data to return a non-(-1) value)
         sampleCpuUsage();
 
-        // Task runs every 20 ticks. At 20 TPS, timeDiff ≈ 1000ms.
-        // TPS = 20 ticks * (1000ms / actual_elapsed_ms)
-        double currentTPS = 20000.0 / Math.max(timeDiff, 50.0);
-        currentTPS = Math.min(currentTPS, 20.0); // Cap the max TPS at 20
-
-        // Store into the history arrays
-        long tpsAsLong = Math.round(currentTPS * 100); // Stored as an integer scaled by 100
-        tpsHistory1m[historyIndex % tpsHistory1m.length] = tpsAsLong;
-        tpsHistory5m[historyIndex % tpsHistory5m.length] = tpsAsLong;
-        tpsHistory15m[historyIndex % tpsHistory15m.length] = tpsAsLong;
-
-        historyIndex++;
+        double currentTPS = recordTpsInterval(timeDiff);
         lastTick = currentTime;
 
         var logger = frameworkLogger();
@@ -399,7 +388,16 @@ public class ServerMonitorManager {
                     Arg.number("tps", currentTPS), Arg.number("interval", timeDiff)));
         }
     }
-    
+
+    synchronized double recordTpsInterval(long timeDiff) {
+        long elapsed = Math.max(1, timeDiff);
+        tpsHistory1m[historyIndex % tpsHistory1m.length] = elapsed;
+        tpsHistory5m[historyIndex % tpsHistory5m.length] = elapsed;
+        tpsHistory15m[historyIndex % tpsHistory15m.length] = elapsed;
+        historyIndex++;
+        return calculateRealtimeTPS();
+    }
+
     private static Logger frameworkLogger() {
         UltiTools framework = UltiTools.getInstance();
         return framework == null ? Logger.getLogger("UltiTools") : framework.getLogger();
@@ -419,54 +417,32 @@ public class ServerMonitorManager {
     /**
      * Calculates TPS -- returns the [1-minute, 5-minute, 15-minute] averages.
      */
-    private double[] calculateTPS() {
-        double[] tps = new double[3];
-
-        // 1-minute TPS average
-        tps[0] = calculateAverageTPS(tpsHistory1m, Math.min(historyIndex, tpsHistory1m.length));
-
-        // 5-minute TPS average
-        tps[1] = calculateAverageTPS(tpsHistory5m, Math.min(historyIndex, tpsHistory5m.length));
-
-        // 15-minute TPS average
-        tps[2] = calculateAverageTPS(tpsHistory15m, Math.min(historyIndex, tpsHistory15m.length));
-
-        // If there isn't enough history yet, fall back to the realtime-computed TPS
-        if (historyIndex < 60) {
-            double realtimeTPS = calculateRealtimeTPS();
-            if (historyIndex < 1) tps[0] = realtimeTPS;  // Needs at least 1 second of data
-            if (historyIndex < 60) tps[1] = realtimeTPS; // Needs at least 60 seconds of data
-            if (historyIndex < 300) tps[2] = realtimeTPS; // Needs at least 300 seconds of data
-        }
-        
-        return tps;
+    private synchronized double[] calculateTPS() {
+        return new double[]{
+                calculateAverageTPS(tpsHistory1m, Math.min(historyIndex, tpsHistory1m.length)),
+                calculateAverageTPS(tpsHistory5m, Math.min(historyIndex, tpsHistory5m.length)),
+                calculateAverageTPS(tpsHistory15m, Math.min(historyIndex, tpsHistory15m.length))
+        };
     }
-    
-    /**
-     * Calculates the average of a history-of-TPS array.
-     */
+
     private double calculateAverageTPS(long[] history, int count) {
         if (count == 0) return 20.0;
 
-        long sum = 0;
-        for (int i = 0; i < count; i++) {
-            sum += history[i];
+        long window = history.length * 1000L;
+        long elapsed = 0;
+        double ticks = 0;
+        for (int i = 1; i <= count && elapsed < window; i++) {
+            long duration = history[Math.floorMod(historyIndex - i, history.length)];
+            long included = Math.min(duration, window - elapsed);
+            // Estimate the ticks inside the window when the oldest interval straddles its start.
+            ticks += 20.0 * included / duration;
+            elapsed += included;
         }
-
-        return (sum / (double) count) / 100.0; // Convert back to decimal form
+        return Math.min(20.0, ticks * 1000.0 / elapsed);
     }
 
-    /**
-     * Calculates the realtime TPS (based on the most recent history entry).
-     */
     private double calculateRealtimeTPS() {
-        // If history data exists, use the most recent TPS record
-        if (historyIndex > 0) {
-            int recentIndex = (historyIndex - 1) % tpsHistory1m.length;
-            return tpsHistory1m[recentIndex] / 100.0; // Convert back to decimal form
-        }
-
-        // If there is no history data, return the default value
-        return 20.0;
+        if (historyIndex == 0) return 20.0;
+        return Math.min(20.0, 20000.0 / tpsHistory1m[(historyIndex - 1) % tpsHistory1m.length]);
     }
 }

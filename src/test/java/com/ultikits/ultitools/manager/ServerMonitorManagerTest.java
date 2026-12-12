@@ -305,7 +305,7 @@ class ServerMonitorManagerTest {
             // Arrange
             Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class);
             method.setAccessible(true);
-            long[] history = new long[]{2000, 2000, 2000}; // 20.0 TPS * 100
+            long[] history = new long[]{1000, 1000, 1000}; // Milliseconds per 20 ticks
 
             // Act
             double result = (double) method.invoke(serverMonitorManager, history, 3);
@@ -353,13 +353,13 @@ class ServerMonitorManagerTest {
             Field historyField = ServerMonitorManager.class.getDeclaredField("tpsHistory1m");
             historyField.setAccessible(true);
             long[] history = (long[]) historyField.get(serverMonitorManager);
-            history[4] = 1900; // 19.0 TPS * 100
+            history[4] = 1250; // 20 ticks in 1.25 seconds
 
             // Act
             double result = (double) method.invoke(serverMonitorManager);
 
             // Assert
-            assertThat(result).isEqualTo(19.0);
+            assertThat(result).isEqualTo(16.0);
         }
     }
 
