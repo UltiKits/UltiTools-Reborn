@@ -246,6 +246,32 @@ class PlayerJoinListenerTest {
         assertThat(PlaceholderApiBridge.download("math", cloud, null).resultNow()).isNull();
     }
 
+    @Test
+    void interruptedDownloadCanRetryWithoutTouchingExistingFiles() throws IOException {
+        var actions = recordActions();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        Path existing = Files.writeString(folder.resolve("Expansion-vault.jar"), "existing");
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !List.of("math", "vault").contains(call.getArgument(0)));
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            Path math = Files.writeString(folder.resolve("Expansion-math.jar"), "incomplete");
+            transfers.get("math").completeExceptionally(new IOException("connection lost"));
+            server.getScheduler().performTicks(1400);
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            assertThat(actions).containsExactly("download math", "download math");
+            assertThat(existing).hasContent("existing");
+            assertThat(math).doesNotExist();
+            try (var files = Files.list(folder)) {
+                assertThat(files.filter(path -> !path.equals(existing)).toList())
+                        .singleElement().satisfies(path -> assertThat(path).hasContent("incomplete"));
+            }
+        }
+    }
+
     private void writeExpansion(Path file) throws IOException {
         try (var jar = new JarOutputStream(Files.newOutputStream(file));
              var bytes = PlayerJoinListener.class.getResourceAsStream("PlayerJoinListener.class")) {

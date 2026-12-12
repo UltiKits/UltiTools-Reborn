@@ -2,11 +2,14 @@ package com.ultikits.ultitools.listeners;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
@@ -86,14 +89,33 @@ public class PlayerJoinListener implements Listener {
     }
 
     private void download(Plugin plugin, String name, Map<String, CompletableFuture<File>> batch) {
-        if (!plugin.isEnabled() || PlaceholderApiBridge.isRegistered(name)
-                || expansionFile(plugin, name).exists()) {
+        File destination = expansionFile(plugin, name);
+        if (!plugin.isEnabled() || PlaceholderApiBridge.isRegistered(name) || destination.exists()) {
             batch.remove(name);
             pending.remove(name);
             return;
         }
         attempts.merge(name, 1, Integer::sum);
-        batch.put(name, downloadExpansion(name));
+        var transfer = downloadExpansion(name);
+        batch.put(name, transfer);
+        // Only inspect a destination absent at dispatch, once its writer has finished.
+        transfer.whenComplete((file, failure) -> {
+            if (!transfer.isCancelled() && (failure != null || file != null)) {
+                quarantineIncomplete(destination);
+            }
+        });
+    }
+
+    private static void quarantineIncomplete(File destination) {
+        var path = destination.toPath();
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || installed(destination)) {
+            return;
+        }
+        try {
+            Files.move(path, path.resolveSibling(path.getFileName() + ".partial-" + UUID.randomUUID()));
+        } catch (IOException error) {
+            Bukkit.getLogger().warning("Could not set aside incomplete expansion " + path + ": " + error.getMessage());
+        }
     }
 
     private void checkDownloads(Plugin plugin, Map<String, CompletableFuture<File>> batch, int remaining) {
