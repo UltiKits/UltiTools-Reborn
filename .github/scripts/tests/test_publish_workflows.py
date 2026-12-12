@@ -576,6 +576,10 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
         build = step_named(self.job, 'Verify published dependencies')['run']
         error = ('[ERROR] Could not transfer artifact org.apache.maven.plugins:maven-failsafe-plugin:pom:3.6.1 '
                  'from/to central (https://repo.maven.apache.org/maven2): status code: 429, reason phrase: Too Many Requests')
+        api = error.replace('org.apache.maven.plugins:maven-failsafe-plugin:pom:3.6.1',
+                            'com.ultikits:UltiTools-API:jar:7.7.1')
+        kit = api.replace('UltiTools-API', 'ultitools-testkit')
+        both = api + '\n' + kit
         probe = """
             mvn() {
                 echo "$pom" >> "$RUNNER_TEMP/events"
@@ -598,6 +602,11 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
                 (error, '2', [demo, external, 'pause', external, 'checked'], 0),
                 (error, '1 3', [demo, 'pause', demo, external], 57),
                 (error, '1 2', [demo, 'pause', demo], 57),
+                (both, '1', [demo], 57),
+                (api + '\n' + kit.replace('429, reason phrase: Too Many Requests', '503, reason phrase: Unavailable'),
+                 '1', [demo], 57),
+                (api + '\n[ERROR] Could not find artifact com.ultikits:ultitools-testkit:jar:7.7.1 in central',
+                 '1', [demo], 57),
                 (error.replace('429', '503'), '1', [demo], 57),
                 (error.replace('repo.maven.apache.org', 'other.example'), '1', [demo], 57),
                 ('[ERROR] Test failed: expected status code: 429', '1', [demo], 57)]:

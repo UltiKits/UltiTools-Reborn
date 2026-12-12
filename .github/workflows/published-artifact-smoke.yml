@@ -99,7 +99,15 @@ jobs:
             if [[ "$retried" == true ]]; then
               exit "$status"
             fi
-            if ! grep -Eq '^\[ERROR\] .*Could not transfer artifact .* from/to central \(https://repo\.maven\.apache\.org/maven2/?\): status code: 429(,| |$)' "$config/verify.log"; then
+            # Maven can report several unresolved dependencies in one failed invocation.
+            if ! awk '
+              /^\[ERROR\]/ {
+                if (/^\[ERROR\] +dependency:/) dependencies++
+                failures += gsub(/Could not (transfer|find) artifact /, "&")
+                if (/Could not transfer artifact .* from\/to central \(https:\/\/repo\.maven\.apache\.org\/maven2\/?\): status code: 429(,| |$)/) limited++
+              }
+              END { exit !(dependencies <= 1 && failures == 1 && limited == 1) }
+            ' "$config/verify.log"; then
               exit "$status"
             fi
             echo "Maven Central rate limited $pom. Retrying once in 30 seconds."
