@@ -87,11 +87,10 @@ import java.lang.annotation.Target;
  *   <li><b>External plugins (7.2.0).</b> Bind to a configuration entity registered by
  *       {@code UltiToolsAPI.connect(this)}. {@code UltiToolsAPI.reload(this)} refreshes the binding just
  *       like {@code /ul reload}. The module API level does not apply to external plugins.</li>
- *   <li><b>Declare {@code api-version: 630}</b> in the module's {@code plugin.yml}. An older
- *       framework does not know these elements and silently ignores them -- the method would then
- *       run once at load instead of on the configured interval -- so the floor is what makes it
- *       refuse the module instead. 6.3.0 itself refuses a module that uses a binding while
- *       declaring a lower {@code api-version}, so the mistake shows up where it is made.</li>
+ *   <li><b>Modules targeting UltiTools 7.x.</b> Declare at least {@code api-version: 700}
+ *       in the module's {@code plugin.yml}, up to the running framework's API level.
+ *       The binding minimum of {@code 630} dates to 6.3.0. Earlier releases silently
+ *       ignore the binding and run the method once at load.</li>
  * </ul>
  * A method with no binding behaves exactly as before 6.3.0.
  *
