@@ -109,32 +109,37 @@ public class JsonStore implements DataStore {
      * writing every entry of that plugin changed since its last checkpoint through one checkpoint
      * record, then {@code gc()} on each of the identity's operators. An identity whose checkpoint
      * fails keeps its changed entries pending and does not stop the others; the first failure is
-     * rethrown afterwards with the rest suppressed. Extracted from the scheduled task for
-     * testability.
+     * rethrown afterwards with the rest suppressed. The first VirtualMachineError takes precedence.
      */
     void flushAllCaches() {
         checkpointEveryIdentity();
     }
 
     private void checkpointEveryIdentity() {
-        RuntimeException failure = null;
+        Throwable failure = null;
         for (JsonTransactionManager manager : transactionManagers.values()) {
-            JsonIdentity identity = manager.journalIdentity();
             try {
+                JsonIdentity identity = manager.journalIdentity();
                 identity.checkpoint();
                 for (SimpleJsonDataOperator<?> operator : identity.operators()) {
                     operator.gc();
                 }
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 if (failure == null) {
                     failure = e;
-                } else {
+                } else if (e instanceof VirtualMachineError && !(failure instanceof VirtualMachineError)) {
+                    e.addSuppressed(failure);
+                    failure = e;
+                } else if (failure != e) {
                     failure.addSuppressed(e);
                 }
             }
         }
-        if (failure != null) {
-            throw failure;
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        if (failure instanceof RuntimeException exception) {
+            throw exception;
         }
     }
 
