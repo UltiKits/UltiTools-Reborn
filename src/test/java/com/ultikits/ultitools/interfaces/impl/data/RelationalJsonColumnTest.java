@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
 import java.sql.SQLException;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.google.gson.JsonSyntaxException;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -39,6 +41,34 @@ class RelationalJsonColumnTest {
     @Table("text_label")
     static class TextLabel extends Label<String> {
         @Column("description") StringBuilder description;
+    }
+
+    @Table("integer_row")
+    static class IntegerRow extends BaseDataEntity<String> {
+        @Column(value = "balance", type = "INTEGER") int balance;
+        @Column("quantity") int quantity;
+    }
+
+    @Test
+    void integerOverflow(@TempDir File folder) {
+        try (var pool = RelationalTestEngines.realSqlite(folder)) {
+            var rows = new SQLiteDataOperator<>(pool, IntegerRow.class);
+            IntegerRow row = new IntegerRow();
+            rows.insert(row);
+            rows.update("balance", 2147483648L, row.getId());
+            assertThatThrownBy(() -> rows.getById(row.getId())).isInstanceOf(JsonSyntaxException.class);
+        }
+    }
+
+    @Test
+    void integerDecimalText(@TempDir File folder) {
+        try (var pool = RelationalTestEngines.realSqlite(folder)) {
+            var rows = new SQLiteDataOperator<>(pool, IntegerRow.class);
+            IntegerRow row = new IntegerRow();
+            rows.insert(row);
+            rows.update("quantity", "42.0", row.getId());
+            assertThat(rows.getById(row.getId()).quantity).isEqualTo(42);
+        }
     }
 
     @Test

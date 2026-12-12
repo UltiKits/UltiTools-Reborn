@@ -583,7 +583,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     row.add(name, GSON.toJsonTree(value));
                 }
             }
-            return GSON.fromJson(row, type);
+            // The streaming reader checks integer bounds and accepts exact decimal text such as 42.0.
+            return GSON.fromJson(GSON.toJson(row), type);
         };
     }
 
