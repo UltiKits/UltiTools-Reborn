@@ -312,11 +312,10 @@ public class RenderNode {
         if (this == o) return true; // NOPMD - equals must accept the identical node before value comparison
         if (!(o instanceof RenderNode)) return false;
         RenderNode that = (RenderNode) o;
-        // Prefer comparing by key; fall back to slotIndex when there is no key.
-        if (key != null && that.key != null) {
+        if (key != null) {
             return key.equals(that.key);
         }
-        return slotIndex == that.slotIndex;
+        return that.key == null && slotIndex == that.slotIndex;
     }
 
     @Override
