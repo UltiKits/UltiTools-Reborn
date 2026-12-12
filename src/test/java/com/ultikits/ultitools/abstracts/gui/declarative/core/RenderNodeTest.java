@@ -59,6 +59,37 @@ public class RenderNodeTest {
         assertThat(parent.getChildren()).isEmpty();
         assertThat(child.getParent()).isNull();
     }
+    @Test void removeChildDetachesOnlyTheRequestedInstance() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode keyed = new RenderNode(SlotKey.of("a"), -1);
+        RenderNode first = new RenderNode(null, -1);
+        RenderNode second = new RenderNode(null, -1);
+        parent.addChild(keyed);
+        parent.addChild(first);
+        parent.addChild(second);
+
+        parent.removeChild(second);
+
+        assertThat(parent.getChildren()).hasSize(2);
+        assertThat(parent.getChildren().get(0)).isSameAs(keyed);
+        assertThat(parent.getChildren().get(1)).isSameAs(first);
+        assertThat(keyed.getParent()).isSameAs(parent);
+        assertThat(first.getParent()).isSameAs(parent);
+        assertThat(second.getParent()).isNull();
+    }
+    @Test void removeChildIgnoresAnEqualChildOfAnotherParent() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode other = new RenderNode(null, -1);
+        RenderNode child = new RenderNode(null, 1);
+        RenderNode foreign = new RenderNode(null, 1);
+        parent.addChild(child);
+        other.addChild(foreign);
+
+        parent.removeChild(foreign);
+
+        assertThat(foreign.getParent()).isSameAs(other);
+        assertThat(parent.getChildren()).singleElement().isSameAs(child);
+    }
     @Test void testClearChildren() {
         RenderNode parent = new RenderNode(null, -1);
         RenderNode a = new RenderNode(null, 1);
@@ -135,8 +166,9 @@ public class RenderNodeTest {
         RenderNode a = new RenderNode(key, 1);
         RenderNode b = new RenderNode(key, 2);
         RenderNode c = new RenderNode(null, 1);
-        assertThat(a).isEqualTo(b).isEqualTo(c).isEqualTo(a).isNotEqualTo(null).isNotEqualTo("node");
+        assertThat(a).isEqualTo(b).isNotEqualTo(c).isEqualTo(a).isNotEqualTo(null).isNotEqualTo("node");
         assertThat(a.hashCode()).isEqualTo(b.hashCode());
+        assertThat(c).isNotEqualTo(a).isEqualTo(new RenderNode(null, 1));
         assertThat(c.hashCode()).isEqualTo(1);
         assertThat(a).isNotEqualTo(new RenderNode(SlotKey.of("different"), 1));
         assertThat(c).isNotEqualTo(new RenderNode(null, 2));
