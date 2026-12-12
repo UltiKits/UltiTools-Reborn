@@ -566,16 +566,21 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 if (BACKFILL_ROWID.equals(colName)) {
                     continue;
                 }
+                // Resolve typed scalars exactly once, before any general column conversion
+                // can discard quotes that are part of a literal enum alias.
+                Class<?> scalarType = scalarColumns.get(colName);
+                if (scalarType != null) {
+                    Object scalar = rs.getObject(i);
+                    map.put(columnToFieldName.get(colName),
+                            scalar instanceof String text ? readScalar(scalarType, text) : scalar);
+                    continue;
+                }
                 Object value = rs.getObject(i);
                 if (booleanColumns.containsKey(colName)) {
                     value = normaliseBoolean(value, colName);
                 }
                 // Use Java field name as key so Gson can match it during deserialization
                 String fieldName = columnToFieldName.getOrDefault(colName, colName);
-                Class<?> scalarType = scalarColumns.get(colName);
-                if (scalarType != null && value instanceof String text) {
-                    value = readScalar(scalarType, text);
-                }
                 map.put(fieldName, value);
             }
             return GSON.fromJson(GSON.toJson(map), type);

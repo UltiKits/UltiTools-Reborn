@@ -30,6 +30,7 @@ class LegacyScalarTest {
 
     enum Shade {
         RED, BLUE,
+        @SerializedName("\"gold\"") GOLD,
         @SerializedName("red&blue") MIXED,
         @SerializedName("literal\\n") LITERAL
     }
@@ -182,5 +183,17 @@ class LegacyScalarTest {
         rows.del(condition);
         assertThat(rows.getById(first.getId())).isNull();
         assertThat(rows.getById(second.getId()).tint).isEqualTo(literal);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void quotedAliasRoundTrips(boolean sqlite) {
+        try (var pool = open(sqlite)) {
+            var rows = operator(sqlite, pool);
+            Row row = new Row();
+            row.shade = Shade.GOLD;
+            rows.insert(row);
+            assertThat(rows.getById(row.getId()).shade).isEqualTo(Shade.GOLD);
+        }
     }
 }
