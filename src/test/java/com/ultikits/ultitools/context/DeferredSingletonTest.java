@@ -4,11 +4,14 @@ import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.annotations.PreDestroy;
 import com.ultikits.ultitools.exceptions.ContainerException;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -139,5 +142,69 @@ class DeferredSingletonTest {
 
         registry.getBean(Owner.class);
         assertSame(later, registry.getBean(Service.class));
+    }
+
+    interface Role {}
+
+    static class Previous implements Role {}
+
+    static class Child implements Role {
+        @Autowired Owner owner;
+    }
+
+    static class Dependent {
+        @Autowired Child child;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void nestedRegistrationIsVisibleOnlyToCreator(boolean replace) {
+        Previous previous = replace ? new Previous() : null;
+        if (replace) {
+            registry.registerSingleton("child", previous);
+        }
+        Child child = new Child();
+        Dependent dependent = new Dependent();
+        registerCycle(owner -> {
+            registry.registerSingleton("child", child);
+            registry.registerSingleton("dependent", dependent);
+            assertSame(child, dependent.child);
+            assertNull(registry.getBean(Previous.class));
+            assertSame(Child.class, container.getType("child"));
+            assertSame(child, registry.getBean("child"));
+            assertSame(child, registry.getBean(Child.class));
+            assertSame(child, registry.getBean(Role.class));
+            assertSame(child, registry.getBeansOfType(Role.class).get("child"));
+            assertEquals(List.of(child), registry.getOrderedBeansOfType(Role.class));
+            assertEquals(List.of("child"), List.of(container.getBeanNamesForType(Role.class)));
+            assertSame(previous, CompletableFuture.supplyAsync(() -> registry.getBean("child")).join());
+            assertSame(previous, CompletableFuture.supplyAsync(() -> registry.getBean(Role.class)).join());
+        });
+
+        Owner owner = registry.getBean(Owner.class);
+        assertSame(owner, child.owner);
+        assertSame(child, registry.getBean("child"));
+        assertSame(dependent, registry.getBean(Dependent.class));
+    }
+
+    @Test
+    void pendingReplacementShadowsCachedCandidateWithoutPollutingOtherThreads() {
+        Role previous = new Role() {};
+        registry.registerSingleton("child", previous);
+        assertSame(previous, registry.getBean(Role.class));
+        Child child = new Child();
+        var observed = new AtomicReference<Role>();
+        registerCycle(owner -> {
+            registry.registerSingleton("child", child);
+            assertSame(child, registry.getBean("child"));
+            assertSame(child, registry.getBean(Role.class));
+            assertSame(previous, CompletableFuture.supplyAsync(() -> registry.getBean(Role.class)).join());
+            observed.set(registry.getBean(Role.class));
+            throw new IllegalStateException("Roll back replacement");
+        });
+
+        assertThrows(ContainerException.class, () -> registry.getBean(Owner.class));
+        assertSame(child, observed.get());
+        assertSame(previous, registry.getBean(Role.class));
     }
 }

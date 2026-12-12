@@ -63,6 +63,7 @@ final class ContainerBeanAssembly {
             }
             if (container.isTestStandIn(instance)) {
                 bindRegisteredSingleton(name, instance, instance);
+                container.typeMappings.put(instance.getClass(), instance);
                 return true;
             }
             Object managed = container.findManagedSingleton(instance);
@@ -88,7 +89,7 @@ final class ContainerBeanAssembly {
 
             Object bean = standIn ? instance : assembleSingletonInstance(name, instance);
             return container.commitCreation(creation, bean,
-                    () -> bindRegisteredSingleton(name, instance, bean), standIn ? null : bean);
+                    () -> bindRegisteredSingleton(name, instance, bean), standIn ? null : bean, bean.getClass());
         }
     }
 
@@ -96,7 +97,6 @@ final class ContainerBeanAssembly {
         container.unresolvableBeans.remove(name);
         container.bindOwnedSingleton(name, bean);
         container.rememberSingletonReplacement(original, bean);
-        container.typeMappings.put(bean.getClass(), bean);
         container.invalidateResolvedTypeCache();
         return bean;
     }
@@ -299,9 +299,8 @@ final class ContainerBeanAssembly {
                 container.commitCreation(creation, assembled, () -> {
                     container.bindOwnedSingleton(name, assembled);
                     container.rememberSingletonReplacement(initial, assembled);
-                    container.typeMappings.put(declaredType, assembled);
                     return assembled;
-                }, standIn ? null : assembled);
+                }, standIn ? null : assembled, declaredType);
             }
 
             logger.fine("Successfully created bean: " + name);

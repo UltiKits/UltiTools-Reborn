@@ -292,11 +292,8 @@ public class SimpleContainer implements BeanRegistry {
      * @return singleton instance or null if not found
      */
     protected Object getSingleton(String beanName, boolean allowEarlyReference) {
-        Object published = singletonObjects.get(beanName);
-        if (published != null || !allowEarlyReference) {
-            return published;
-        }
-        return pendingReference(beanName);
+        Object pending = allowEarlyReference ? pendingReference(beanName) : null;
+        return pending != null ? pending : singletonObjects.get(beanName);
     }
     
     /**
@@ -326,6 +323,33 @@ public class SimpleContainer implements BeanRegistry {
     final @Nullable Object pendingReference(Object key) {
         BeanCreation creation = ownCreation(key);
         return creation == null ? null : creation.earlyReference();
+    }
+
+    /** Only the creator can see completed registrations awaiting cycle publication. */
+    final Map<String, Object> visibleSingletons() {
+        if (!creationLock.isHeldByCurrentThread()) {
+            return singletonObjects;
+        }
+        synchronized (singletonLock) {
+            Map<String, Object> view = null;
+            for (BeanCreation creation : pendingCreations.values()) {
+                if (creation.publication != null && creation.key instanceof String name) {
+                    if (view == null) {
+                        view = new HashMap<>(singletonObjects);
+                    }
+                    view.put(name, creation.earlyReference);
+                }
+            }
+            return view == null ? singletonObjects : view;
+        }
+    }
+
+    /** Inspecting candidates does not make a bean dependent on them. Returning one does. */
+    final void recordLookup(String name) {
+        BeanCreation creation = ownCreation(name);
+        if (creation != null && creation.publication != null) {
+            creation.recordDependency();
+        }
     }
 
     final Object withCreationLock(Object key, long generation, Supplier<Object> create) {
@@ -412,8 +436,16 @@ public class SimpleContainer implements BeanRegistry {
     /** Publication runs framework bookkeeping only; teardown of an unpublished bean runs outside the lock. */
     final Object commitCreation(BeanCreation creation, Object bean, Supplier<Object> publish,
             @Nullable Object retireOnClose) {
+        return commitCreation(creation, bean, publish, retireOnClose, null);
+    }
+
+    final Object commitCreation(BeanCreation creation, Object bean, Supplier<Object> publish,
+            @Nullable Object retireOnClose, @Nullable Class<?> boundType) {
         synchronized (singletonLock) {
             if (!closing && closeGeneration == creation.generation) {
+                if (boundType != null) {
+                    pendingTypes.put(boundType, new PendingType(creation, bean));
+                }
                 if (creation.deferPublication) {
                     creation.defer(bean, publish, retireOnClose);
                     return bean;
@@ -642,6 +674,14 @@ public class SimpleContainer implements BeanRegistry {
                     binding.owner.recordDependency();
                     return binding.instance;
                 }
+                // Mirror last-name replacement without hiding a surviving alias or a type-only binding.
+                Object published = typeMappings.get(type);
+                if (published != null && singletonCreationOrder.containsKey(published)) {
+                    Map<String, Object> view = visibleSingletons();
+                    if (view != singletonObjects && view.values().stream().noneMatch(value -> value == published)) {
+                        return null;
+                    }
+                }
             }
         }
         return typeMappings.get(type);
@@ -801,7 +841,7 @@ public class SimpleContainer implements BeanRegistry {
      * @return true if contains
      */
     public boolean containsBean(String name) {
-        return singletons.containsKey(name) || suppliers.containsKey(name) ||
+        return visibleSingletons().containsKey(name) || suppliers.containsKey(name) ||
                 beanDefinitions.containsKey(name) ||
                 (parent != null && parent.containsBean(name));
     }
