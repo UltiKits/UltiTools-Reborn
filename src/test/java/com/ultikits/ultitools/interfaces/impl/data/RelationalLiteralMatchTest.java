@@ -428,7 +428,9 @@ class RelationalLiteralMatchTest {
 
         @Test
         void queryLikeTreatsOnlyPercentAndUnderscoreAsWildcards() {
-            insertRows(List.of("A.[x]+", "abx", "a.[x]+12", "a.[x]+1", "a\\E[", "A\nB", "\u00c4"));
+            insertRows(List.of("xA.[x]+", "A.[x]+", "abx", "a.[x]+12", "a.[x]+1", "a\\E[", "A\nB", "\u00c4"));
+            assertThat(labelsOf(operator().query().where("label").like("A.[x]+").list()))
+                    .containsExactly("A.[x]+");
             assertThat(labelsOf(operator().query().where("label").like("a.[x]+_%").list()))
                     .containsExactlyInAnyOrder("a.[x]+1", "a.[x]+12");
             assertThat(labelsOf(operator().query().where("label").like("%\\E[").list()))
