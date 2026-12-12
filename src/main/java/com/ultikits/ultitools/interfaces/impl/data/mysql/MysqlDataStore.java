@@ -56,6 +56,7 @@ public class MysqlDataStore implements DataStore {
     private final Map<OperatorKey, AtomicReference<DataOperator<?>>> dataOperatorMap = new ConcurrentHashMap<>();
     @Getter
     private HikariDataSource dataSource;
+    private javax.sql.DataSource guardedPool;
 
     /**
      * {@link JdbcTransactionManager} cache, keyed by requesting identity -- one manager per
@@ -73,11 +74,13 @@ public class MysqlDataStore implements DataStore {
     private final Map<String, JdbcTransactionManager> transactionManagerMap = new ConcurrentHashMap<>();
 
     public MysqlDataStore() {
-        MysqlConfig mysqlConfig = new MysqlConfig(UltiTools.getInstance().getConfig());
+        var settings = UltiTools.getInstance().getConfig();
+        MysqlConfig mysqlConfig = new MysqlConfig(settings);
 
         HikariConfig config = buildConfig(mysqlConfig);
         try {
             dataSource = new HikariDataSource(config);
+            guardedPool = new MysqlAcquisitionGuard(dataSource, settings.getLong("mysql.failFastMillis", 5000), System::nanoTime);
         } catch (Exception e) {
             UltiTools.getInstance().getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_MYSQL_CONNECTION_FAILED, Arg.string("error", String.valueOf(e.getMessage()))));
         }
@@ -93,6 +96,10 @@ public class MysqlDataStore implements DataStore {
         config.addDataSourceProperty("prepStmtCacheSize", String.valueOf(mysqlConfig.getPrepStmtCacheSize()));
         config.addDataSourceProperty("prepStmtCacheSqlLimit", String.valueOf(mysqlConfig.getPrepStmtCacheSqlLimit()));
         config.setConnectionTimeout(mysqlConfig.getConnectionTimeout());
+        // Hikari checks elapsed acquisition time only after validating a borrowed connection.
+        // Reserve half the wait for validation, respecting Hikari's 250 ms minimum.
+        config.setValidationTimeout(Math.min(config.getValidationTimeout(),
+                Math.max(250L, config.getConnectionTimeout() / 2)));
         config.setKeepaliveTime(mysqlConfig.getKeepaliveTime());
         config.setMaxLifetime(mysqlConfig.getMaxLifetime());
         config.setConnectionTestQuery(mysqlConfig.getConnectionTestQuery());
@@ -133,7 +140,7 @@ public class MysqlDataStore implements DataStore {
         }
         return (DataOperator<T>) getOrInitialize(new OperatorKey(identity, dataEntity),
                 key -> {
-                    MysqlDataOperator<T> operator = new MysqlDataOperator<>(dataSource, dataEntity);
+                    MysqlDataOperator<T> operator = new MysqlDataOperator<>(guardedPool, dataEntity);
                     operator.setTransactionManager(transactionManagerForIdentity(identity));
                     return operator;
                 });
@@ -185,7 +192,7 @@ public class MysqlDataStore implements DataStore {
 
     @Override
     public javax.sql.DataSource getDataSource(DataScope scope) {
-        return dataSource;
+        return guardedPool;
     }
 
     /**
@@ -223,7 +230,7 @@ public class MysqlDataStore implements DataStore {
      * Returns the manager for {@code identity}, building it on first touch.
      */
     private JdbcTransactionManager transactionManagerForIdentity(String identity) {
-        return transactionManagerMap.computeIfAbsent(identity, key -> new DataSourceTransactionManager(dataSource));
+        return transactionManagerMap.computeIfAbsent(identity, key -> new DataSourceTransactionManager(guardedPool));
     }
 
     private static String canonicalPath(File dataFolder) {
