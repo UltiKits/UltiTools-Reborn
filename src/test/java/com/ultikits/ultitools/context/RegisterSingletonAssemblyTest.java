@@ -488,7 +488,7 @@ class RegisterSingletonAssemblyTest {
                 writeClassEntry(output, OrderingFixtureModule.class);
 
                 output.putNextEntry(new JarEntry("plugin.yml"));
-                output.write("name: OrderingFixtureModule\nversion: 1.0.0\n"
+                output.write("name: OrderingFixtureModule\nversion: 1.0.0\napi-version: 700\n"
                         .getBytes(StandardCharsets.UTF_8));
                 output.closeEntry();
             }

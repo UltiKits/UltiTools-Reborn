@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -415,6 +416,29 @@ class RelationalLiteralMatchTest {
                     removeRows(rows);
                 }
             });
+        }
+
+        @Test
+        void queryLikeDeletesOnlyTheLiteralDot() {
+            insertRows(List.of("A.b", "axb", "a+b"));
+            int removed = operator().query().where("label").like("%a.b%").delete();
+
+            assertThat(removed).isOne();
+            assertThat(labelsOf(operator().getAll())).containsExactlyInAnyOrder("axb", "a+b");
+        }
+
+        @Test
+        void queryLikeTreatsOnlyPercentAndUnderscoreAsWildcards() {
+            insertRows(List.of("xA.[x]+", "A.[x]+", "abx", "a.[x]+12", "a.[x]+1", "a\\E[", "A\nB", "\u00c4"));
+            assertThat(labelsOf(operator().query().where("label").like("A.[x]+").list()))
+                    .containsExactly("A.[x]+");
+            assertThat(labelsOf(operator().query().where("label").like("a.[x]+_%").list()))
+                    .containsExactlyInAnyOrder("a.[x]+1", "a.[x]+12");
+            assertThat(labelsOf(operator().query().where("label").like("%\\E[").list()))
+                    .containsExactly("a\\E[");
+            assertThat(labelsOf(operator().query().where("label").like("a_b").list()))
+                    .containsExactly("A\nB");
+            assertThat(operator().query().where("label").like("\u00e4").list()).isEmpty();
         }
 
         @Test
