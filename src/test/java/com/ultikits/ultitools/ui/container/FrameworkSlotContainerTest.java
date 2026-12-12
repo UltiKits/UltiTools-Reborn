@@ -8,6 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.only;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.ui.CommitOutcome;
@@ -24,6 +26,7 @@ import com.ultikits.ultitools.ui.StoreAnswer;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.UndeliveredHandler;
 import com.ultikits.ultitools.ui.ViewerItems;
 import com.ultikits.ultitools.ui.runtime.ContainerHost;
 import com.ultikits.ultitools.ui.runtime.UiOwner;
@@ -45,11 +48,11 @@ class FrameworkSlotContainerTest extends FrameworkContainerTestSupport {
         UUID owner = UUID.randomUUID();
         ItemStack cobble = new ItemStack(Material.COBBLESTONE, 64);
         List<ItemStack> batch = List.of(cobble, cobble, new ItemStack(Material.DIAMOND, 3));
-        SlotContainer container = service.container(returning(3).initial(owner, batch).build());
+        UndeliveredHandler handler = mock(UndeliveredHandler.class);
+        SlotContainer container = service.container(returning(3).initial(owner, batch).undelivered(handler).build());
         assertThat(container.changes().putInBy().get(owner)).extracting(ItemStack::getAmount).containsExactly(128, 3);
         assertThat(completed(container.end())).isEqualTo(EndOutcome.RETURNED);
-        assertThat(undelivered).containsOnlyKeys(owner);
-        assertThat(undelivered.get(owner)).containsExactlyElementsOf(batch);
+        verify(handler, only()).undelivered(owner, batch);
     }
 
     @Test void offlineReturnsRespectPearlAndSwordLimits() {
