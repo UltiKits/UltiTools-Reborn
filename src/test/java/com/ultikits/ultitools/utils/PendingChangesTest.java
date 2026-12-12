@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -121,7 +122,7 @@ class PendingChangesTest {
         assertThat(first.getOutcome()).isEqualTo(StageResult.Outcome.FAILED);
 
         Files.writeString(legacy, original);
-        java.util.function.Supplier<StageResult> install = () -> transactions.stageChange(
+        Supplier<StageResult> install = () -> transactions.stageChange(
                 "demo", "2", "Catalogue", null, () -> loaded, ignored -> oldJar,
                 catalogue("demo", "2"), (link, name, folder) -> moduleJar(new File(folder, name), "Demo", "2", "demo"), null);
         var retry = install.get();
