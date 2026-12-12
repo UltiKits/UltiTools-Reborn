@@ -10,6 +10,7 @@ import static com.ultikits.ultitools.interfaces.impl.data.json.JsonJournalTest.t
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -43,6 +44,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
+import org.mockito.MockedStatic;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
@@ -103,6 +105,53 @@ class JsonJournalFileFailureTest {
         JsonJournal.resetMoveRetry();
         JsonJournal.resetDirectoryForcer();
         JsonJournal.resetStepHook();
+    }
+
+    @Test
+    void unreadableCommitPreventsCheckpointTruncation() throws Exception {
+        Path table = tableDirectory("metadata");
+        SimpleJsonDataOperator<JournalEntity> writer = operatorOver(table);
+        writer.transaction(() -> writer.insert(journalEntity("x", 10)));
+        writer.transaction(() -> writer.update(journalEntity("x", 20)));
+
+        Throwable failure;
+        try (var ignored = failAttributes(siblingJournal(table).resolve(commitName(1)))) {
+            failure = catchThrowable(writer::flush);
+        }
+        List<String> retained = committedRecords(table);
+        assertThat(operatorOver(table).getById("x").getValue()).isEqualTo(20);
+        assertPersistenceFailure(failure);
+        assertThat(retained).containsExactly(commitName(1), commitName(2), commitName(3));
+        assertThat(dirtyKeys(writer)).containsExactly("x");
+    }
+
+    @Test
+    void recoveryRequiresReadableDirectoryAndRecordAttributes() throws Exception {
+        Path root = tempDir.resolve("tables");
+        journalAt(root).writeRecord(1L, Kind.COMMIT, oneUser("x", 10));
+        journalAt(root).writeRecord(2L, Kind.COMMIT, oneUser("x", 20));
+
+        for (Path path : List.of(journalDir(root), journalDir(root).resolve(commitName(2)))) {
+            try (var ignored = failAttributes(path)) {
+                assertThat(catchThrowable(journalAt(root)::recover)).as(path.toString()).isInstanceOf(IOException.class);
+            }
+            assertThat(tableFiles(root)).isEmpty();
+            assertThat(recordNames(root)).containsExactly(commitName(1), commitName(2));
+        }
+        journalAt(root).recover();
+        assertThat(read(root.resolve(USERS).resolve("x.json"))).isEqualTo(entity("x", 20));
+    }
+
+    private static MockedStatic<Files> failAttributes(Path target) {
+        return mockStatic(Files.class, call -> {
+            if (call.getArguments().length > 0 && target.equals(call.getArgument(0))) {
+                switch (call.getMethod().getName()) {
+                    case "isRegularFile", "isDirectory" -> { return false; }
+                    case "readAttributes" -> throw new IOException("simulated metadata error");
+                }
+            }
+            return call.callRealMethod();
+        });
     }
 
     // ===== Move retry (question 10 A, P1) =====
