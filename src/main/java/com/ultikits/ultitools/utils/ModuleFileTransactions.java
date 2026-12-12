@@ -508,6 +508,8 @@ public final class ModuleFileTransactions {
                 PendingChanges.pendingChanged();
             } catch (SecurityException denied) {
                 return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
+            } catch (ModulePendingTransactions.UnreadableRecord invalid) {
+                return invalid.refusal(previousFailure);
             } catch (IOException failure) {
                 return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_UNREADABLE,
                         journal.recordFileOf(record).getAbsolutePath(), text(failure.getMessage()));
@@ -584,6 +586,8 @@ public final class ModuleFileTransactions {
                     e.getFrameworkLevel(), ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL, e.getFrameworkLevel());
         } catch (SecurityException denied) {
             return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
+        } catch (ModulePendingTransactions.UnreadableRecord invalid) {
+            return invalid.refusal(previousFailure);
         } catch (IOException failure) {
             return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_FAILED, describe(failure));
         } finally {

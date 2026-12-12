@@ -330,7 +330,7 @@ upm:
     other_copy_loads_first: "another copy of this module would load instead of the new JAR <file> at the next start, because these JARs in the modules folder declare the same main class and sort before it by file name: <files>; remove them first, then run /upm update again"
     previous_unrestored: "the previous JAR the last update kept could not be moved back into the modules folder: <error>"
     record_failed: "the update record could not be written: <error>"
-    record_unreadable: "the module's existing update record <file> could not be read: <error>"
+    record_unreadable: "the module's pending change record <file> could not be read: <error>"
     shared_jar: "its JAR <file> is also the JAR of the loaded module <modules>, which the update would replace too"
     staged_unreadable: "the downloaded <file> could not be read (<error>)"
     wrong_identity: "the downloaded <file> does not declare identify-string <module> and a version"
