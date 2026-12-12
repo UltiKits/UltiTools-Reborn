@@ -29,7 +29,9 @@ import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -63,6 +65,7 @@ public class ConfigManager {
         private final Class<? extends UltiToolsPlugin> moduleType;
         private final Map<Path, byte[]> projected = new LinkedHashMap<>();
         private final Map<Path, BundledConfig> resources = new LinkedHashMap<>();
+        private final Map<Path, BasicFileAttributes> extracted = new LinkedHashMap<>();
         private final Set<Path> readPaths = new LinkedHashSet<>();
         private final List<PreparedWrite> writes = new ArrayList<>();
         private Object owner;
@@ -80,7 +83,7 @@ public class ConfigManager {
             Map<File, Map<String, String>> hashes = new LinkedHashMap<>();
             resources.forEach((path, resource) -> {
                 try {
-                    resource.extract();
+                    if (!extracted.containsKey(path)) { resource.extract(); }
                     hashes.computeIfAbsent(resource.root(), unused -> new LinkedHashMap<>())
                             .put(resource.name(), ResourceHashSidecar.sha256(resource.bytes()));
                 } catch (IOException | RuntimeException failure) {
@@ -111,18 +114,42 @@ public class ConfigManager {
 
         @Override
         public void close() {
+            if (!committed) {
+                extracted.forEach((path, original) -> {
+                    try {
+                        resources.get(path).removeIfUnchanged(original);
+                    } catch (IOException | RuntimeException failure) {
+                        LOGGER.warning("Could not roll back bundled configuration " + path + ": " + failure);
+                    }
+                });
+            }
             if (previous == null) { HOST_INITIALIZATION.remove(); }
             else { HOST_INITIALIZATION.set(previous); }
         }
     }
 
     private record BundledConfig(File root, String name, Path path, byte[] bytes) {
-        private void extract() throws IOException {
+        private void checkDestination() throws IOException {
             Path base = root.getCanonicalFile().toPath();
             Path destination = path.toFile().getCanonicalFile().toPath();
             if (destination.equals(base) || !destination.startsWith(base)) {
                 throw new IOException("Bundled configuration destination escaped its resource folder");
             }
+        }
+
+        private void removeIfUnchanged(BasicFileAttributes original) throws IOException {
+            checkDestination();
+            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) { return; }
+            var current = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (Objects.equals(original.fileKey(), current.fileKey())
+                    && original.lastModifiedTime().equals(current.lastModifiedTime())
+                    && current.size() == bytes.length && Arrays.equals(bytes, Files.readAllBytes(path))) {
+                Files.delete(path);
+            }
+        }
+
+        private void extract() throws IOException {
+            checkDestination();
             Files.createDirectories(path.getParent());
             Files.copy(new ByteArrayInputStream(bytes), path);
         }
@@ -161,6 +188,27 @@ public class ConfigManager {
 
     static HostInitialization beginExternalInitialization(Object owner) {
         return new HostInitialization(owner, null);
+    }
+
+    // Entity registration is complete here. Use the actual bound paths, including directory entries.
+    static void extractUnboundConfigs(UltiToolsPlugin module, List<AbstractConfigEntity> entities) {
+        HostInitialization startup = startupFor(module);
+        if (startup == null || startup.resources.isEmpty()) { return; }
+        var owner = UltiToolsPlugin.configOwner(module);
+        Set<Path> bound = new HashSet<>();
+        for (var entity : entities) {
+            bound.add(startupPath(owner.configFile(entity.getConfigFilePath()).toPath()));
+        }
+        startup.resources.forEach((path, resource) -> {
+            if (bound.contains(path)) { return; }
+            try {
+                resource.extract();
+                startup.extracted.put(path, Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+                startup.projected.remove(path);
+            } catch (IOException | RuntimeException failure) {
+                LOGGER.warning("Could not extract bundled configuration " + path + ": " + failure);
+            }
+        });
     }
 
     static void commitHostInitialization(Object owner) {

@@ -45,6 +45,16 @@ public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
     }
 
     @Service
+    public static class ResourceReader {
+        public final String value;
+
+        public ResourceReader(UltiToolsPlugin plugin) throws IOException {
+            var module = (ModuleConfigAdmissionProbe) plugin;
+            value = java.nio.file.Files.readString(module.getConfigFile("config/unbound.yml").toPath());
+        }
+    }
+
+    @Service
     public static class Schedule {
         @Scheduled(config = Bundled.class, periodKey = "period")
         public void tick() {
