@@ -101,6 +101,8 @@ class RelationalJsonTreeTest {
                 operator.update("scalar", text, row.getId());
                 assertThat(operator.getById(row.getId()).scalar).isEqualTo(new JsonPrimitive(text));
             }
+            operator.update("`ScAlAr`", "false", row.getId());
+            assertThat(operator.getById(row.getId()).scalar).isEqualTo(new JsonPrimitive("false"));
         }
 
         @Test

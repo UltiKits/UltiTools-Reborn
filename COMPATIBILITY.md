@@ -886,6 +886,13 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### Declarative GUI render nodes (experimental)
+
+As of 7.7.2, keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
+A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` explicitly
+when matching positions. Pass the actual child instance to `removeChild`. An equal
+but distinct node leaves the tree unchanged.
+
 ### Storage returns and item delivery
 
 As of 7.7.2, each stack in an undelivered batch or a framework delivery result respects
@@ -3133,6 +3140,13 @@ This section governs the third kind.
 - The modules folder is computed in one place, `<plugin data folder>/plugins` (#517). The data folder follows Bukkit's own plugin
   directory.
 
+- Column updates cannot change the primary key (#1457). JSON, SQLite and MySQL throw
+  `DataAccessException` before writing if `update(column, value, id)` targets `id`. SQL callers
+  must use a mapped non-key column. To change an id, choose an unused id and insert the new row.
+  JSON silently ignores duplicate ids. Confirm that your insert succeeded before deleting the old
+  row. If you cannot verify that you created the new row, keep the old one.
+  If a JSON file has a non-null id different from its filename stem, opening the table fails.
+  Back up the files and reconcile the ids before reopening the table.
 - The JSON storage backend does not hand out the entities it caches (#522). Every JSON read returns a detached copy produced by the
   same Gson form the store writes to disk, and `insert` caches a copy: a change reaches the store
   only through `update(...)` (or `update(column, value, id)`), on every backend alike. `update(T)`
@@ -3141,6 +3155,12 @@ This section governs the third kind.
   show on the caller's instance on the JSON backend, and `exist(entity)` looks the entry
   up by the entity's id, as the relational backends do. The cost is one Gson round trip per entity returned, the same materialisation the
   relational backends already pay (see `ultitools.storage.detached-reads` in `FEATURES.md`).
+- `Query#delete()` now throws `DataAccessException` before deleting anything without a complete predicate (#1439).
+  Give each comparison its own `where(column)` or `and(column)`, a mapped column and a non-null operand.
+  Unfiltered reads still return all rows. To clear a table intentionally, fetch the rows once with `getAll()`.
+  Check every id first and stop without deleting anything if any id is null. Otherwise, call
+  `delById(row.getId())` for each row in that list. For atomicity on the shipped backends, wrap the
+  read, checks and deletes in one `DataOperator.transaction(...)` call.
 - `Query#delete()` returns the number of rows actually removed (#521). The count comes from the backend's own
   affected-row count (a row another writer removed between the read and the delete is not
   counted), and a matched row with a `null` id is refused with a `DataAccessException` naming the
