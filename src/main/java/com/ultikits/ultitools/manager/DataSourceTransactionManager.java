@@ -190,6 +190,7 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
         try {
             ctx.connection.commit();
             committed = true;
+            ctx.undo.clear();
             LOGGER.fine("Transaction committed");
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "Failed to commit transaction", e);
@@ -198,6 +199,12 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             // otherwise commit a transaction whose commit has just reported failure.
             cleanup(ctx, committed);
         }
+    }
+
+    /** Registers an undo action for provisional entity keys on the current JDBC transaction. */
+    @ApiStatus.Internal
+    public void onRollback(Runnable undo) {
+        contextHolder.get().undo.push(undo);
     }
 
     @Override
@@ -418,6 +425,9 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             ctx.active = false;
             ctx.depth = 0;
             contextHolder.remove();
+            while (!ctx.undo.isEmpty()) {
+                ctx.undo.pop().run();
+            }
         }
     }
 
@@ -490,6 +500,7 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
      * Internal class to hold transaction state.
      */
     static class TransactionContext {
+        final Deque<Runnable> undo = new ArrayDeque<>();
         Connection connection;
         boolean active;
         int depth;

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -28,7 +29,7 @@ import org.apache.commons.dbutils.ResultSetHandler;
 import org.apache.commons.dbutils.handlers.ScalarHandler;
 import org.jetbrains.annotations.ApiStatus;
 
-import com.google.common.reflect.TypeToken;
+import com.google.common.collect.MapMaker;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
@@ -67,7 +68,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         implements DataOperator<T>, RowCountingDelete {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractRelationalDataOperator.class.getName());
-    /** The primary-key column every generated table declares; its value is always {@code getId()}. */
+    // Weak identity keys survive mutable equals/hashCode without retaining entities. Share across
+    // operators so a second operator can update the same instance. Empty means a stored SQL NULL.
+    private static final Map<BaseDataEntity<?>, Optional<String>> STORED_IDS = new MapMaker().weakKeys().makeMap();
     private static final String ID_COLUMN = "id";
     /** Alias of the row-identifier column {@link #backfillNullIds} selects next to the entity's own. */
     private static final String BACKFILL_ROWID = "ultitools_backfill_rowid";
@@ -533,6 +536,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         };
     }
 
+    /** Only entities that have never been read from SQL rely on the caller's getter. */
+    static String rowId(BaseDataEntity<String> entity) {
+        Optional<String> stored = STORED_IDS.get(entity);
+        return stored == null ? entity.getId() : stored.orElse(null);
+    }
+
     /** Materialises the current row of a result set as an entity; see {@link #getRowMapper()}. */
     private interface RowMapper<E> {
         E map(ResultSet rs) throws SQLException;
@@ -544,7 +553,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * whichever needs it. A column labelled {@link #BACKFILL_ROWID} is skipped.
      */
     private RowMapper<T> getRowMapper() {
-        TypeToken<T> entityType = TypeToken.of(type);
+        var entityType = com.google.common.reflect.TypeToken.of(type);
         Map<String, String> names = new LinkedHashMap<>();
         Map<String, Class<?>> types = new LinkedHashMap<>();
         for (Field f : ReflectionUtil.getFields(type)) {
@@ -918,6 +927,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
+    private void rememberInsert(T entity, String id) {
+        Optional<String> key = Optional.ofNullable(id);
+        Optional<String> previous = STORED_IDS.put(entity, key);
+        if (transactionManager instanceof DataSourceTransactionManager manager && manager.hasActiveTransaction()) {
+            // Updates in this transaction already need the key. Restore any earlier binding
+            // if the outermost transaction fails, including a rollback-only nested batch.
+            manager.onRollback(() -> STORED_IDS.computeIfPresent(entity,
+                    (ignored, current) -> current == key ? previous : current));
+        }
+    }
+
     @Override
     public void insert(T obj) {
         // Auto-generate UUID for id if not set
@@ -931,6 +951,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         StringBuilder values = new StringBuilder(") VALUES (");
         List<Object> params = new ArrayList<>();
         Field[] fields = ReflectionUtil.getFields(obj.getClass());
+        String id = null;
         boolean first = true;
         for (Field field : fields) {
             if (field.isAnnotationPresent(Column.class)) {
@@ -943,7 +964,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 sql.append("`").append(column.value()).append("`");
                 values.append("?");
                 try {
-                    params.add(persistedValue(field, column.value(), obj));
+                    Object value = persistedValue(field, column.value(), obj);
+                    params.add(value);
+                    if (ID_COLUMN.equals(column.value())) {
+                        id = (String) value;
+                    }
                 } catch (IllegalAccessException e) {
                     throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                             "Failed to access entity fields", e);
@@ -953,7 +978,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         sql.append(values).append(")");
         try {
-            queryRunner.update(sql.toString(), params.toArray());
+            if (queryRunner.update(sql.toString(), params.toArray()) > 0) {
+                rememberInsert(obj, id);
+            }
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to insert entity", e);
@@ -1063,7 +1090,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * A non-null id that matches no row writes nothing and logs one WARNING (#558).
      */
     private int updateRow(T obj) throws IllegalAccessException {
-        requireId(obj.getId(), "update");
+        String id = rowId(obj);
+        requireId(id, "update");
         // Fires before the fields below are read for the SQL parameters, so whatever onUpdate()
         // writes (e.g. AuditableDataEntity's updatedAt/updatedBy) is what actually gets
         // persisted. onUpdate() does not touch createdAt/createdBy, so an entity carrying its
@@ -1071,11 +1099,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         obj.onUpdate();
         StringBuilder sql = new StringBuilder();
         List<Object> params = new ArrayList<>();
-        appendUpdateSet(sql, params, obj);
+        appendUpdateSet(sql, params, obj, id);
         sql.append(" WHERE id = ?");
-        params.add(obj.getId());
+        params.add(id);
         try {
-            return warnIfNoRow(queryRunner.update(sql.toString(), params.toArray()), obj.getId());
+            return warnIfNoRow(queryRunner.update(sql.toString(), params.toArray()), id);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to update entity", e);
@@ -1112,17 +1140,18 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     @Override
     public boolean updateIf(T entity, WhereCondition... expected) {
-        requireId(entity.getId(), "update");
+        String id = rowId(entity);
+        requireId(id, "update");
         entity.onUpdate();
         StringBuilder sql = new StringBuilder();
         List<Object> params = new ArrayList<>();
         try {
-            appendUpdateSet(sql, params, entity);
+            appendUpdateSet(sql, params, entity, id);
         } catch (IllegalAccessException e) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
         }
         List<WhereCondition> conditions = new ArrayList<>();
-        conditions.add(WhereCondition.builder().column("id").value(entity.getId()).build());
+        conditions.add(WhereCondition.builder().column("id").value(id).build());
         if (expected != null) {
             for (WhereCondition condition : expected) {
                 if (condition == null) {
@@ -1155,7 +1184,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * {@code obj}, and the values in the same order, serialised exactly as {@link #insert} does.
      * Shared by {@link #update(BaseDataEntity)} and {@link #updateIf}.
      */
-    private void appendUpdateSet(StringBuilder sql, List<Object> params, T obj) throws IllegalAccessException {
+    private void appendUpdateSet(StringBuilder sql, List<Object> params, T obj, String id) throws IllegalAccessException {
         sql.append("UPDATE ").append(tableName).append(" SET ");
         Field[] fields = ReflectionUtil.getFields(obj.getClass());
         boolean first = true;
@@ -1167,7 +1196,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     sql.append(", ");
                 }
                 sql.append("`").append(column.value()).append("` = ?");
-                params.add(persistedValue(field, column.value(), obj));
+                params.add(ID_COLUMN.equals(column.value()) ? id : persistedValue(field, column.value(), obj));
                 first = false;
             }
         }
@@ -1269,14 +1298,26 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 // D-10: this statement bypasses queryRunner entirely, so it needs the same
                 // per-statement timeout applied explicitly -- see applyStatementTimeout's javadoc.
                 applyStatementTimeout(pstmt);
+                record Insert<E>(E entity, String id) {}
+                List<Insert<T>> inserts = new ArrayList<>(entities.size());
                 for (T entity : entities) {
                     int idx = 1;
                     for (ColumnMapping col : columns) {
-                        pstmt.setObject(idx++, persistedValue(col.field, col.columnName, entity));
+                        Object value = persistedValue(col.field, col.columnName, entity);
+                        pstmt.setObject(idx++, value);
+                        if (ID_COLUMN.equals(col.columnName)) {
+                            inserts.add(new Insert<>(entity, (String) value));
+                        }
                     }
                     pstmt.addBatch();
                 }
-                pstmt.executeBatch();
+                int[] counts = pstmt.executeBatch();
+                for (int i = 0; i < counts.length; i++) {
+                    if (counts[i] > 0 || counts[i] == java.sql.Statement.SUCCESS_NO_INFO) {
+                        Insert<T> insert = inserts.get(i);
+                        rememberInsert(insert.entity(), insert.id());
+                    }
+                }
             } catch (SQLException | IllegalAccessException e) {
                 throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                         "Batch insert failed", e);
@@ -1290,8 +1331,13 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             return;
         }
         // Checked before the batch starts, so a refused batch writes nothing.
-        for (T entity : entities) {
-            requireId(entity.getId(), "update");
+        // Keep each key paired with its entity even if a hook reorders the caller's list.
+        List<T> batch = List.copyOf(entities);
+        List<String> ids = new ArrayList<>(batch.size());
+        for (T entity : batch) {
+            String id = rowId(entity);
+            requireId(id, "update");
+            ids.add(id);
         }
         try {
             transaction((Callable<Void>) () -> {
@@ -1312,7 +1358,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     // D-10: this statement bypasses queryRunner entirely -- same reasoning as
                     // insertAll's identical call above.
                     applyStatementTimeout(pstmt);
-                    for (T entity : entities) {
+                    for (int index = 0; index < batch.size(); index++) {
+                        T entity = batch.get(index);
+                        String id = ids.get(index);
                         // Fires once per entity, in list order, before this entity's fields are
                         // read below -- this loop builds its own statement rather than
                         // delegating to update(T), so a hook wired only into update(T) would
@@ -1320,15 +1368,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         entity.onUpdate();
                         int idx = 1;
                         for (ColumnMapping col : columns) {
-                            pstmt.setObject(idx++, persistedValue(col.field, col.columnName, entity));
+                            pstmt.setObject(idx++, ID_COLUMN.equals(col.columnName)
+                                    ? id : persistedValue(col.field, col.columnName, entity));
                         }
-                        pstmt.setObject(idx, entity.getId());
+                        pstmt.setObject(idx, id);
                         pstmt.addBatch();
                     }
                     int[] changed = pstmt.executeBatch();
                     for (int row = 0; row < changed.length; row++) {
                         // Statement.SUCCESS_NO_INFO (-2) says nothing about the row; only 0 means no match.
-                        warnIfNoRow(changed[row], entities.get(row).getId());
+                        warnIfNoRow(changed[row], ids.get(row));
                     }
                 } catch (SQLException | IllegalAccessException e) {
                     throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
