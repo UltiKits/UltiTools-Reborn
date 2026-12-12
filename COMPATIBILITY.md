@@ -881,8 +881,8 @@ publish a catalogue cannot replace an external catalogue either.
 
 ### Relational existence checks
 
-On SQLite and MySQL, a failed SQL query in `exist(conditions)`, `exist(entity)` or an
-equality-only `Query.exists()` now throws `DataAccessException` with the SQL cause (#1455).
+As of 7.7.2, a failed SQLite or MySQL query in `exist(conditions)`, `exist(entity)` or an
+equality-only `Query.exists()` throws `DataAccessException` with the SQL cause (#1455).
 A successful query with no match still returns `false`, as does `exist(entity)` with a
 null ID, which skips the query. Modules and external plugins that need to recover should
 catch `DataAccessException` and defer any dependent write or one-time action until a
