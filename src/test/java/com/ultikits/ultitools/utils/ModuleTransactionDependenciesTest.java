@@ -22,6 +22,7 @@ import java.util.logging.Logger;
 
 import com.google.gson.FieldNamingPolicy;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.internal.MessageRenderer;
@@ -84,6 +85,18 @@ class ModuleTransactionDependenciesTest {
         assertThat(transactions.pendingSnapshot().entries()).singleElement()
                 .extracting(PendingChanges.PendingChange::failure).isEqualTo("live failure");
         assertThat(calls).containsExactly("legacy", "live");
+
+        var heldRecord = JsonParser.parseString(Files.readString(record)).getAsJsonObject();
+        heldRecord.addProperty("state", "NEEDS_OPERATOR");
+        heldRecord.remove("held_files");
+        Files.writeString(record, heldRecord.toString());
+        transactions.applyBeforeLoad();
+
+        assertThat(transactions.pendingReports())
+                .filteredOn(report -> report.getKey().equals(UpmKeys.START_UPDATE_NEEDS_OPERATOR.translationKey()))
+                .singleElement().satisfies(report -> assertThat(report.getArgs())
+                        .contains(Arg.string("failure", "live failure")));
+        assertThat(calls).containsExactly("legacy", "live", "live");
     }
 
     @Test
