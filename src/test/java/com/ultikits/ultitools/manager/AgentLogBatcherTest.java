@@ -32,6 +32,30 @@ class AgentLogBatcherTest {
     private static final String SUFFIX = "…[truncated]";
 
     @Test
+    void mixedFramesStayWithinTheGatewayBucketAtSendTime() {
+        AtomicLong clock = new AtomicLong(START);
+        AgentLogBatcher batcher = new AgentLogBatcher(clock::get);
+        RecordingChannel channel = new RecordingChannel();
+        channel.setLimits(limits(20, 30, 8192, 100, 65536));
+        batcher.reset(channel.limits());
+        for (int i = 0; i < 50; i++) {
+            batcher.offerReplay(START + i, Level.INFO, "early " + i);
+        }
+        int available = channel.limits().logBurst();
+        clock.addAndGet(500);
+        batcher.offer(clock.get(), Level.WARNING, "live");
+        for (int second = 1; second <= 3; second++) {
+            clock.set(START + second * 1000L);
+            batcher.flush(channel);
+            int sent = onlyLines(channel.frames().get(second - 1)).size();
+            assertThat(sent).as("gateway budget at second %d", second).isLessThanOrEqualTo(available);
+            available = Math.min(channel.limits().logBurst(), available - sent + channel.limits().logRatePerSec());
+        }
+        assertThat(sizes(channel.frames())).containsExactly(30, 20, 1);
+        assertThat(batcher.droppedByRateLimit()).isZero();
+    }
+
+    @Test
     void refusedReplayRetainsItsQueueAndRateCapacity() {
         AtomicLong clock = new AtomicLong(START);
         AgentLogBatcher batcher = new AgentLogBatcher(clock::get);

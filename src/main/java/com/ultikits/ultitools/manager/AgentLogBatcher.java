@@ -85,7 +85,9 @@ final class AgentLogBatcher {
     private final ArrayDeque<Line> buffered = new ArrayDeque<>();
     private final ArrayDeque<Line> replay = new ArrayDeque<>();
     private CloudLimits limits = CloudLimits.defaults();
-    private double tokens = CloudLimits.defaults().logBurst();
+    private double tokens = limits.logBurst();
+    // The gateway sees frames at send time, after any tokens spent on admission may have refilled.
+    private double sendTokens = limits.logBurst();
     private long lastRefillAt = Long.MIN_VALUE;
     private long dropped;
     private long dropsSinceReport;
@@ -173,9 +175,8 @@ final class AgentLogBatcher {
             CloudLimits next = channel.limits();
             if (next != null) {
                 limits = next;
-                if (tokens > limits.logBurst()) {
-                    tokens = limits.logBurst();
-                }
+                tokens = Math.min(tokens, limits.logBurst());
+                sendTokens = Math.min(sendTokens, limits.logBurst());
             }
             if (!channel.isOpen() || (buffered.isEmpty() && replay.isEmpty())) {
                 reportDrops(now);
@@ -188,7 +189,7 @@ final class AgentLogBatcher {
             JsonArray lines = new JsonArray();
             long budget = (long) limits.maxFrameBytes() - FRAME_OVERHEAD_BYTES;
             long payloadBytes = 0;
-            int maxLines = limits.logBatchMaxLines();
+            int maxLines = Math.min(limits.logBatchMaxLines(), (int) sendTokens);
             int lineMaxBytes = limits.logLineMaxBytes();
             while (lines.size() < maxLines) {
                 boolean live = liveLines.hasNext();
@@ -228,6 +229,7 @@ final class AgentLogBatcher {
                 for (int i = 0; i < lines.size(); i++) {
                     (i < liveCount ? buffered : replay).removeFirst();
                 }
+                sendTokens -= lines.size();
                 tokens -= lines.size() - liveCount;
             }
             reportDrops(now);
@@ -251,6 +253,7 @@ final class AgentLogBatcher {
                 limits = negotiated;
             }
             tokens = limits.logBurst();
+            sendTokens = limits.logBurst();
             lastRefillAt = now;
             dropped = 0;
             dropsSinceReport = 0;
@@ -286,7 +289,8 @@ final class AgentLogBatcher {
         long elapsed = now - lastRefillAt;
         lastRefillAt = now;
         double earned = (elapsed * (double) limits.logRatePerSec()) / 1000.0;
-        tokens = Math.min((double) limits.logBurst(), tokens + earned);
+        tokens = Math.min(limits.logBurst(), tokens + earned);
+        sendTokens = Math.min(limits.logBurst(), sendTokens + earned);
     }
 
     /** Drops the oldest buffered lines until the buffer fits one burst. */
