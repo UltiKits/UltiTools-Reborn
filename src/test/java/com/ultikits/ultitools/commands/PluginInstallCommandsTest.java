@@ -239,6 +239,18 @@ class PluginInstallCommandsTest {
             Mockito.verify(sender, Mockito.never()).sendMessage(any(Component.class));
         }
         Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
+        var worker = ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        BukkitScheduler scheduler = Bukkit.getScheduler();
+        Mockito.doReturn(mock(BukkitTask.class)).when(scheduler)
+                .runTask(any(org.bukkit.plugin.Plugin.class), any(Runnable.class));
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+        worker.getValue().run();
+        var replies = ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(scheduler, Mockito.atLeastOnce()).runTask(any(org.bukkit.plugin.Plugin.class), replies.capture());
+
+        // The worker has finished, but the server has not delivered the result yet.
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
         if (source.equals("disconnected")) {
             when(((Player) sender).isOnline()).thenReturn(false);
             mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(null);
@@ -246,9 +258,7 @@ class PluginInstallCommandsTest {
             // The UUID is online again, but the command came from the previous session.
             mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
         }
-        var worker = ArgumentCaptor.forClass(Runnable.class);
-        Mockito.verify(async).run(worker.capture());
-        worker.getValue().run();
+        replies.getAllValues().forEach(Runnable::run);
 
         var result = switch (command) {
             case "list" -> UpmKeys.LIST_HEADER;
