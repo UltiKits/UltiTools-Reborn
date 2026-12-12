@@ -32,7 +32,7 @@ import com.ultikits.ultitools.utils.AgentConnection.State;
 /**
  * Unit tests of the reconnect state machine with a fake socket factory, a manual scheduler driven
  * by a fake clock, and a capturing log sink. With the random source at the top of its range every
- * delay equals its class's ceiling, so the tests can tell normal (1 s, 2 s, ...) from long (60 s,
+ * delay equals its class's ceiling, so the tests can tell normal (2 s, 2 s, 4 s, ...) from long (60 s,
  * 120 s, ...) delays exactly.
  */
 @DisplayName("AgentConnection state machine")
@@ -361,22 +361,25 @@ class AgentConnectionTest {
     @DisplayName("without markEstablished consecutive failures grow the delay; with it the next failure waits attempt 0")
     void markEstablishedResetsTheNormalCounter() {
         startAndOpen().close(1011);
-        assertThat(pendingDelay()).isEqualTo(1000);
+        assertThat(pendingDelay()).isEqualTo(2000);
         fireRetry().accept();
         sockets.last().close(1011);
         assertThat(pendingDelay()).isEqualTo(2000);
         fireRetry().accept();
+        sockets.last().close(1011);
+        assertThat(pendingDelay()).isEqualTo(4000);
+        fireRetry().accept();
         connection.markEstablished();
         sockets.last().close(1011);
-        assertThat(pendingDelay()).isEqualTo(1000);
+        assertThat(pendingDelay()).isEqualTo(2000);
     }
 
     @Test
-    @DisplayName("consecutive refusals grow the normal delay 1 s, 2 s, 4 s")
+    @DisplayName("consecutive refusals have normal delay ceilings of 2 s, 2 s, 4 s")
     void consecutiveRefusalsGrow() {
         connection.start();
         sockets.last().refuse(500);
-        assertThat(pendingDelay()).isEqualTo(1000);
+        assertThat(pendingDelay()).isEqualTo(2000);
         fireRetry().refuse(502);
         assertThat(pendingDelay()).isEqualTo(2000);
         fireRetry().refuse(503);
@@ -446,9 +449,9 @@ class AgentConnectionTest {
             "403, BACKOFF, 60000",
             "404, BACKOFF, 60000",
             "418, BACKOFF, 60000",
-            "500, BACKOFF, 1000",
-            "502, BACKOFF, 1000",
-            "503, BACKOFF, 1000"
+            "500, BACKOFF, 2000",
+            "502, BACKOFF, 2000",
+            "503, BACKOFF, 2000"
     })
     void refusalReachesItsState(int status, State expected, long delay) {
         connection.start();
@@ -463,17 +466,17 @@ class AgentConnectionTest {
     @CsvSource({
             "4401, CREDENTIAL_REJECTED, -1",
             "4426, UPGRADE_REQUIRED, -1",
-            "4402, PLAN_LIMITED, 1000",
+            "4402, PLAN_LIMITED, 2000",
             "4000, BACKOFF, 60000",
             "4400, BACKOFF, 60000",
             "4429, BACKOFF, 60000",
-            "4408, BACKOFF, 1000",
-            "1000, BACKOFF, 1000",
-            "1001, BACKOFF, 1000",
-            "1006, BACKOFF, 1000",
-            "1009, BACKOFF, 1000",
-            "1011, BACKOFF, 1000",
-            "4999, BACKOFF, 1000"
+            "4408, BACKOFF, 2000",
+            "1000, BACKOFF, 2000",
+            "1001, BACKOFF, 2000",
+            "1006, BACKOFF, 2000",
+            "1009, BACKOFF, 2000",
+            "1011, BACKOFF, 2000",
+            "4999, BACKOFF, 2000"
     })
     void closeReachesItsState(int code, State expected, long delay) {
         startAndOpen().close(code);
@@ -577,7 +580,7 @@ class AgentConnectionTest {
         assertThat(logs).filteredOn(line -> line.startsWith("INFO "))
                 .containsExactly("INFO UltiCloud: the plan limit no longer applies; this server is connected again.");
         sockets.last().close(1011);
-        assertThat(pendingDelay()).as("counters reset on recovery").isEqualTo(1000);
+        assertThat(pendingDelay()).as("counters reset on recovery").isEqualTo(2000);
         assertThat(recorder.count("credentialRejected")).isZero();
     }
 
@@ -597,7 +600,7 @@ class AgentConnectionTest {
         startAndOpen().close(4402);
         assertThat(connection.state()).isEqualTo(State.PLAN_LIMITED);
         assertThat(recorder.planNotices).isEmpty();
-        assertThat(pendingDelay()).isEqualTo(1000);
+        assertThat(pendingDelay()).isEqualTo(2000);
         fireRetry().refuse(rejection(402, null, BODY_402));
         assertThat(recorder.planNotices).hasSize(1);
         assertThat(connection.state()).isEqualTo(State.PLAN_LIMITED);
@@ -779,7 +782,7 @@ class AgentConnectionTest {
         connection.start();
         assertThat(logs).containsExactly("INFO UltiCloud: connecting to " + ENDPOINT + " (attempt 1).");
         sockets.last().refuse(500);
-        assertThat(pendingDelay()).as("counters reset by a fresh cycle").isEqualTo(1000);
+        assertThat(pendingDelay()).as("counters reset by a fresh cycle").isEqualTo(2000);
     }
 
     @Test
@@ -832,7 +835,7 @@ class AgentConnectionTest {
         sockets.last().close(1011);
         assertThat(logs).containsExactly(
                 "INFO UltiCloud: connecting to " + ENDPOINT + " (attempt 1).",
-                "INFO UltiCloud: connection attempt 1 failed (HTTP 500); retrying in 1 s.",
+                "INFO UltiCloud: connection attempt 1 failed (HTTP 500); retrying in 2 s.",
                 "INFO UltiCloud: connecting to " + ENDPOINT + " (attempt 2).",
                 "INFO UltiCloud: connection attempt 2 failed (HTTP 503 unavailable); retrying in 2 s.",
                 "INFO UltiCloud: connecting to " + ENDPOINT + " (attempt 3).",
@@ -858,12 +861,12 @@ class AgentConnectionTest {
         scheduler.advance(1);
         assertThat(connection.state()).isEqualTo(State.BACKOFF);
         assertThat(s.closedWith).isEqualTo(1000);
-        assertThat(pendingDelay()).isEqualTo(1000);
+        assertThat(pendingDelay()).isEqualTo(2000);
         assertThat(logs).contains("INFO UltiCloud: connection attempt 1 failed (no handshake response within 15 s); "
-                + "retrying in 1 s.");
+                + "retrying in 2 s.");
         s.close(1006);
         assertThat(connection.state()).as("the abandoned socket's close is stale").isEqualTo(State.BACKOFF);
-        assertThat(pendingDelay()).isEqualTo(1000);
+        assertThat(pendingDelay()).isEqualTo(2000);
     }
 
     @Test
@@ -876,9 +879,9 @@ class AgentConnectionTest {
         scheduler.advance(1);
         assertThat(connection.state()).isEqualTo(State.BACKOFF);
         assertThat(s.closedWith).isEqualTo(1000);
-        assertThat(pendingDelay()).isEqualTo(1000);
+        assertThat(pendingDelay()).isEqualTo(2000);
         assertThat(logs).contains("INFO UltiCloud: connection attempt 1 failed (no welcome within 15 s); "
-                + "retrying in 1 s.");
+                + "retrying in 2 s.");
     }
 
     @Test
@@ -930,9 +933,9 @@ class AgentConnectionTest {
         scheduler.advance(1);
         assertThat(connection.state()).isEqualTo(State.BACKOFF);
         assertThat(s.closedWith).isEqualTo(1000);
-        assertThat(pendingDelay()).isEqualTo(1000);
+        assertThat(pendingDelay()).isEqualTo(2000);
         assertThat(logs).contains("INFO UltiCloud: connection attempt 1 failed (no heartbeat reply within 90 s); "
-                + "retrying in 1 s.");
+                + "retrying in 2 s.");
     }
 
     @Test
