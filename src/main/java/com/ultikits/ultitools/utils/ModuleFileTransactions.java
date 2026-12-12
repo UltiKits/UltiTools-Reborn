@@ -517,6 +517,10 @@ public final class ModuleFileTransactions {
                 if (CANCELLED.contains(runningKey)) {
                     return cancelled(previousFailure);
                 }
+                // Reserve the filename under the same lock as publication, independently of module identity.
+                if (target != null && pending.targetReserved(target, key)) {
+                    return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
+                }
                 record.newVersion = version;
                 record.targetName = target;
                 StageResult noDownload = staging.decideTarget(record, previous, previousFailure, explicitInstall);

@@ -97,8 +97,7 @@ final class ModulePendingTransactions {
         return liveRecords(direct).stream().filter(stored -> identity.matches(stored.record)).findFirst();
     }
 
-    /** Resolve both sources together before a command mutates either one. */
-    Stored resolve(String name) throws IOException {
+    private List<Stored> downloadsAndRecords() throws IOException {
         var candidates = new ArrayList<Stored>();
         for (var download : staging.entrySet()) {
             if (transactions.transactionsFolder.equals(download.getKey().folder()) && !cancelled.contains(download.getKey())) {
@@ -106,10 +105,21 @@ final class ModulePendingTransactions {
             }
         }
         candidates.addAll(liveRecords(null));
+        return candidates;
+    }
+
+    boolean targetReserved(String target, String key) throws IOException {
+        return downloadsAndRecords().stream().anyMatch(entry ->
+                (entry.revision == null || Record.PENDING.equals(entry.record.state))
+                        && !key.equals(entry.record.key) && target.equals(entry.record.targetName));
+    }
+
+    /** Resolve both sources together before a command mutates either one. */
+    Stored resolve(String name) throws IOException {
         String key = normalize(name);
         var alias = new RemovedModule(name);
         var matches = new java.util.LinkedHashMap<String, Stored>();
-        for (Stored candidate : candidates) {
+        for (Stored candidate : downloadsAndRecords()) {
             Record record = candidate.record;
             if (key.equals(record.identifier())) {
                 return candidate;
