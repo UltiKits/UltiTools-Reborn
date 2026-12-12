@@ -83,7 +83,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
 
     @Override public CompletionStage<Delivery> deliver(Player player, List<ItemStack> items) {
         Objects.requireNonNull(player, "player");
-        List<ItemStack> copies = copyItems(items);
+        List<ItemStack> copies = ContainerHost.deliveryStacks(items);
         PendingDelivery delivery = new PendingDelivery(player, copies);
         boolean immediate;
         boolean reject;
@@ -114,7 +114,7 @@ final class RuntimeUiService implements UiService, ContainerHost {
         Objects.requireNonNull(contributor, "contributor");
         Player player = Bukkit.getPlayer(contributor);
         if (player == null || !player.isOnline()) {
-            return CompletableFuture.completedFuture(undelivered(copyItems(items))).minimalCompletionStage();
+            return CompletableFuture.completedFuture(undelivered(ContainerHost.deliveryStacks(items))).minimalCompletionStage();
         }
         return deliver(player, items);
     }
@@ -122,10 +122,6 @@ final class RuntimeUiService implements UiService, ContainerHost {
     @Override public void warn(LogRecord record) { runtime.log(Objects.requireNonNull(record, "record")); }
     @Override public Scheduler scheduler() { return runtime.scheduler; }
 
-    private static List<ItemStack> copyItems(List<ItemStack> items) {
-        Objects.requireNonNull(items, "items");
-        return items.stream().map(item -> Objects.requireNonNull(item, "item").clone()).toList();
-    }
     private static Delivery undelivered(List<ItemStack> items) { return new Delivery(List.of(), List.of(), items); }
     private static ItemStack amount(ItemStack item, int count) {
         if (count <= 0) { return ItemStack.empty(); }
