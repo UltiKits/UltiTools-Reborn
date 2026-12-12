@@ -352,6 +352,22 @@ class ExternalTypedConfigTest {
         return loader.loadClass(module.getName()).asSubclass(UltiToolsPlugin.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void directoryOverrideMustMatchScannedPath(boolean installed) throws Exception {
+        startScheduler();
+        var module = loadDirectoryProbe(Map.of(
+                "config/lang/en.yml", "greeting: hello\n",
+                "config/fr.yml", "greeting: bonjour\n"));
+        module.getField("overridePath").set(null, "config");
+        Path folder = temporary.resolve("pluginConfig/DirectoryConfigProbe/config");
+        if (installed) {
+            Files.createDirectories(folder);
+        }
+        assertThat(manager.register(module)).isFalse();
+        assertThat(folder.resolve("fr.yml")).doesNotExist();
+    }
+
     @Test
     void bundledDirectoryMatchesOverride() throws Exception {
         startScheduler();

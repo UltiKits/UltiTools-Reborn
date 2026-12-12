@@ -7,9 +7,11 @@ import java.util.List;
 
 @UltiToolsModule(scanBasePackages = "com.ultikits.testfixtures.externalconfig")
 public class DirectoryConfigProbe extends UltiToolsPlugin {
+    public static String overridePath = "config/lang";
+
     @Override public boolean registerSelf() { return true; }
 
     @Override public List<AbstractConfigEntity> getAllConfigs() {
-        return List.of(new ProbeLanguage("config/lang"));
+        return List.of(new ProbeLanguage(overridePath));
     }
 }

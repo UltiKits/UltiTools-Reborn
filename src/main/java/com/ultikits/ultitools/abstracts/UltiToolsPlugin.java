@@ -37,6 +37,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
@@ -409,8 +410,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * a {@code configFilePath} that names a directory on disk or in the staged configuration
      * under {@code getResourceFolderPath()} into one registration
      * per file inside it, and registers nothing for an empty directory, so the unexpanded path is
-     * never a registered key. Such an override entity counts as found when its class is among the
-     * config classes package-scan auto-registration selected - the same
+     * never a registered key. Such an override counts as found only when its annotation names
+     * the same directory and the scan selected its class. This uses the same
      * {@link ConverterRegistry#prepareSelectedConfigs} selection over the same scan packages in
      * this module's code source that {@link #initConfig()} uses. An entity class
      * the scan did not select is still refused. This method only reads registrations, the selected
@@ -437,7 +438,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             if (registeredPaths.contains(path)) {
                 continue;
             }
-            if (namesConfigDirectory(path)) {
+            if (namesConfigDirectory(path, entity.getClass())) {
                 if (selectedByScan == null) {
                     selectedByScan = ConverterRegistry.prepareSelectedConfigs(this,
                             DependencyUtils.getPluginPackages(this), getClass().getClassLoader());
@@ -466,15 +467,20 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
 
     /**
      * @param configFilePath a {@code configFilePath} from a {@link #getAllConfigs()} override
-     * @return whether the directory exists on disk or contains a staged bundled file
+     * @param type the override entity class
+     * @return whether the override and annotation name the same on-disk or staged directory
      */
-    private boolean namesConfigDirectory(String configFilePath) {
+    private boolean namesConfigDirectory(String configFilePath, Class<?> type) {
         String folder = getResourceFolderPath();
         if (configFilePath == null || folder == null) { return false; }
         File file = new File(folder, configFilePath);
+        Path directory = file.toPath().toAbsolutePath().normalize();
+        ConfigEntity annotation = type.getAnnotation(ConfigEntity.class);
+        if (annotation == null || !directory.equals(new File(folder, annotation.value()).toPath().toAbsolutePath().normalize())) {
+            return false;
+        }
         if (file.isDirectory()) { return true; }
         if (file.exists() || stagedConfigs == null) { return false; }
-        Path directory = file.toPath().toAbsolutePath().normalize();
         return stagedConfigs.stream().anyMatch(path -> !path.equals(directory) && path.startsWith(directory));
     }
 
