@@ -124,7 +124,9 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         pluginName = pluginConfig.getString("name");
         authors = pluginConfig.getStringList("authors");
         loadAfter = pluginConfig.getStringList("loadAfter");
-        minUltiToolsVersion = Objects.requireNonNullElse(ModuleApiLevels.parse(pluginConfig.getString("api-version")), 0);
+        Integer apiLevel = ModuleApiLevels.parse(pluginConfig.getString("api-version"));
+        // Direct registration skips JAR admission, so preserve its legacy numeric conversion.
+        minUltiToolsVersion = apiLevel != null ? apiLevel : pluginConfig.getInt("api-version", 0);
         mainClass = pluginConfig.getString("main", "unknown");
         identifyString = pluginConfig.getString("identify-string", null);
 
