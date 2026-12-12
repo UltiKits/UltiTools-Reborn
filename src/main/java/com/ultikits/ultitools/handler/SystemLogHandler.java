@@ -21,6 +21,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 
 /**
  * System log handler.
@@ -34,6 +35,7 @@ import java.util.logging.Logger;
  * @version 1.0.0
  */
 public class SystemLogHandler extends Handler {
+    private static final SimpleFormatter JUL_FORMATTER = new SimpleFormatter();
 
     /**
      * Reentrancy guard for {@link #publish(LogRecord)} (Gate-2 finding, round 9). Loop-prevention
@@ -319,7 +321,7 @@ public class SystemLogHandler extends Handler {
             if (enabledLevels.contains(level) && !PanelConnectionLog.isPanelConnectionRecord(record)) {
                 // Format the message and send the log
                 String source = determineLogSource(record);
-                String message = formatLogMessage(record);
+                String message = record.getMessage() == null ? "" : JUL_FORMATTER.formatMessage(record);
                 if (replayed) {
                     logTransmitter.replayLog(level, message, source, record.getThrown(), record.getMillis());
                 } else {
@@ -396,38 +398,6 @@ public class SystemLogHandler extends Handler {
         } else {
             return "debug";
         }
-    }
-    
-    /**
-     * Formats a log message.
-     */
-    private String formatLogMessage(LogRecord record) {
-        String message = record.getMessage();
-
-        if (message == null) {
-            message = "";
-        }
-
-        // If parameters are present, format the message with them
-        if (record.getParameters() != null && record.getParameters().length > 0) {
-            try {
-                message = String.format(message, record.getParameters());
-            } catch (Exception e) {
-                // Formatting failed - fall back to the raw message plus the parameter values
-                StringBuilder sb = new StringBuilder(message);
-                sb.append(FrameworkMessages.plain(HandlerKeys.PANEL_SYSLOG_PARAMETERS));
-                for (Object param : record.getParameters()) {
-                    sb.append(param).append(", ");
-                }
-                if (sb.length() > 2) {
-                    sb.setLength(sb.length() - 2); // Remove the trailing ", "
-                }
-                sb.append("]");
-                message = sb.toString();
-            }
-        }
-        
-        return message;
     }
     
     /**

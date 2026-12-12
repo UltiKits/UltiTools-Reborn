@@ -6,8 +6,6 @@ import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudLimits;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
@@ -26,8 +24,8 @@ import java.util.logging.Logger;
  *
  * <p><b>Limits.</b> Every limit comes from {@link CloudChannel#limits()} on each flush, because a
  * reconnect negotiates a fresh welcome. {@link #offer} has no channel, so it applies the limits of
- * the last flush and, before the first one, the contract's own defaults (which are the values an
- * unnegotiated connection uses too). Nothing about a local drop is ever reported to the gateway:
+ * the last flush or welcome, falling back to the contract defaults before negotiation.
+ * Nothing about a local drop is ever reported to the gateway:
  * the contract has no such message (S-56), so the gateway tells the browser about gaps itself. Only
  * a local FINE line summarises what was dropped, at most once a minute.</p>
  *
@@ -85,8 +83,12 @@ final class AgentLogBatcher {
 
     private final LongSupplier clock;
     private final ArrayDeque<Line> buffered = new ArrayDeque<>();
+    private final ArrayDeque<Line> replay = new ArrayDeque<>();
     private CloudLimits limits = CloudLimits.defaults();
-    private double tokens = CloudLimits.defaults().logBurst();
+    // Live admission stays independent so a replay flush cannot silence the next warning.
+    private double liveTokens = limits.logBurst();
+    // The gateway sees frames at send time, after any tokens spent on admission may have refilled.
+    private double sendTokens = limits.logBurst();
     private long lastRefillAt = Long.MIN_VALUE;
     private long dropped;
     private long dropsSinceReport;
@@ -130,15 +132,28 @@ final class AgentLogBatcher {
         long now = clock.getAsLong();
         synchronized (this) {
             refill(now);
-            if (tokens < 1.0) {
+            if (liveTokens < 1.0) {
                 countDrop();
             } else {
-                tokens -= 1.0;
+                liveTokens -= 1.0;
                 buffered.addLast(new Line(ts, effective, message));
                 trimToCapacity();
             }
             return buffered.size() >= limits.logBatchMaxLines();
         }
+    }
+
+    /**
+     * Keep the oldest startup lines until a flush has spare tokens after live traffic.
+     * Concurrent arrivals during handoff can exceed the original capture bound.
+     */
+    synchronized boolean offerReplay(long ts, Level level, String redactedMessage) {
+        if (replay.size() >= EarlyLogCapture.MAX_RECORDS) {
+            countDrop();
+            return false;
+        }
+        replay.addLast(new Line(ts, level, bounded(redactedMessage)));
+        return replay.size() == limits.logBatchMaxLines();
     }
 
     /**
@@ -150,10 +165,11 @@ final class AgentLogBatcher {
      * next attempt.</p>
      *
      * @param channel the connection to send on; {@code null} is ignored
+     * @return whether a successful send left another full batch with enough tokens to send now
      */
-    void flush(CloudChannel channel) {
+    boolean flush(CloudChannel channel) {
         if (channel == null) {
-            return;
+            return false;
         }
         long now = clock.getAsLong();
         synchronized (this) {
@@ -161,55 +177,66 @@ final class AgentLogBatcher {
             CloudLimits next = channel.limits();
             if (next != null) {
                 limits = next;
-                if (tokens > limits.logBurst()) {
-                    tokens = limits.logBurst();
-                }
+                liveTokens = Math.min(liveTokens, limits.logBurst());
+                sendTokens = Math.min(sendTokens, limits.logBurst());
             }
-            if (!channel.isOpen() || buffered.isEmpty()) {
+            if (!channel.isOpen() || (buffered.isEmpty() && replay.isEmpty())) {
                 reportDrops(now);
-                return;
+                return false;
             }
+            // Inspect both queues in place. Only a successful send consumes their prefixes.
+            var liveLines = buffered.iterator();
+            var startupLines = replay.iterator();
+            int liveCount = 0;
             JsonArray lines = new JsonArray();
-            List<Line> taken = new ArrayList<>();
             long budget = (long) limits.maxFrameBytes() - FRAME_OVERHEAD_BYTES;
             long payloadBytes = 0;
-            int maxLines = limits.logBatchMaxLines();
+            int maxLines = Math.min(limits.logBatchMaxLines(), (int) sendTokens);
             int lineMaxBytes = limits.logLineMaxBytes();
-            while (!buffered.isEmpty() && taken.size() < maxLines) {
-                Line line = buffered.peekFirst();
+            while (lines.size() < maxLines) {
+                boolean live = liveLines.hasNext();
+                if (!live && !startupLines.hasNext()) {
+                    break;
+                }
+                var source = live ? liveLines : startupLines;
+                Line line = source.next();
                 String levelName = levelName(line.level);
                 String message = truncate(line.timestamp, levelName, line.message, lineMaxBytes);
                 JsonObject object = lineObject(line.timestamp, levelName, message);
-                long candidate = payloadBytes + utf8Bytes(object.toString()) + (taken.isEmpty() ? 0L : 1L);
+                long candidate = payloadBytes + utf8Bytes(object.toString()) + (lines.isEmpty() ? 0L : 1L);
                 if (candidate > budget) {
-                    if (!taken.isEmpty()) {
+                    if (!lines.isEmpty()) {
                         // The frame is full; the rest belongs to the next flush.
                         break;
                     }
                     // A single line larger than a frame can ever be: drop it rather than send an
                     // oversized frame the gateway would reject.
-                    buffered.removeFirst();
+                    source.remove();
                     countDrop();
                     continue;
                 }
-                buffered.removeFirst();
-                taken.add(line);
+                if (live) {
+                    liveCount++;
+                }
                 lines.add(object);
                 payloadBytes = candidate;
             }
-            if (taken.isEmpty()) {
+            if (lines.isEmpty()) {
                 reportDrops(now);
-                return;
+                return false;
             }
             JsonObject payload = new JsonObject();
             payload.add("lines", lines);
-            if (!channel.send("log.lines", payload)) {
-                for (int index = taken.size() - 1; index >= 0; index--) {
-                    buffered.addFirst(taken.get(index));
+            boolean sent = channel.send("log.lines", payload);
+            if (sent) {
+                for (int i = 0; i < lines.size(); i++) {
+                    (i < liveCount ? buffered : replay).removeFirst();
                 }
-                trimToCapacity();
+                sendTokens -= lines.size();
             }
             reportDrops(now);
+            int batch = limits.logBatchMaxLines();
+            return sent && sendTokens >= batch && buffered.size() + replay.size() >= batch;
         }
     }
 
@@ -218,10 +245,19 @@ final class AgentLogBatcher {
      * Called when the session closes: the next session starts clean.
      */
     void reset() {
+        reset(null);
+    }
+
+    void reset(CloudLimits negotiated) {
         long now = clock.getAsLong();
         synchronized (this) {
             buffered.clear();
-            tokens = limits.logBurst();
+            replay.clear();
+            if (negotiated != null) {
+                limits = negotiated;
+            }
+            liveTokens = limits.logBurst();
+            sendTokens = limits.logBurst();
             lastRefillAt = now;
             dropped = 0;
             dropsSinceReport = 0;
@@ -257,7 +293,8 @@ final class AgentLogBatcher {
         long elapsed = now - lastRefillAt;
         lastRefillAt = now;
         double earned = (elapsed * (double) limits.logRatePerSec()) / 1000.0;
-        tokens = Math.min((double) limits.logBurst(), tokens + earned);
+        liveTokens = Math.min(limits.logBurst(), liveTokens + earned);
+        sendTokens = Math.min(limits.logBurst(), sendTokens + earned);
     }
 
     /** Drops the oldest buffered lines until the buffer fits one burst. */

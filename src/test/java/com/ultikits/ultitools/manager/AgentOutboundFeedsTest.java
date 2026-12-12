@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 
 import java.lang.reflect.Field;
+import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -17,11 +22,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.websocket.CloudChannel;
@@ -58,6 +66,48 @@ class AgentOutboundFeedsTest {
     }
 
     @Test
+    void queuedReplayContinuesWhileFullBatchesFitTheRateLimit() {
+        var now = new AtomicLong(10_000);
+        var tasks = new ArrayDeque<Runnable>();
+        var sent = new AtomicInteger();
+        var welcome = ContractFixtures
+                .object("fixtures/agent/welcome/valid/default-limits.json")
+                .getAsJsonObject("payload").getAsJsonObject("limits");
+        welcome.getAsJsonObject("log").addProperty("batchMaxLines", 1);
+        var negotiated = CloudLimits.fromWelcome(welcome);
+        var channel = new RecordingChannel() {
+            @Override public CloudLimits limits() { return negotiated; }
+            @Override public boolean send(String type, JsonObject payload) {
+                assertThat(payload.getAsJsonArray("lines").size()).isOne();
+                sent.incrementAndGet();
+                return true;
+            }
+        };
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> false,
+                () -> null, now::get, null, targets -> { });
+        try {
+            captureStartupLines(2000);
+            feeds.established(channel, tasks::add, true);
+            assertThat(tasks).hasSize(1);
+            for (int second = 0; second <= 36; second++) {
+                if (second > 0) {
+                    now.addAndGet(1000);
+                    feeds.agentSecond(channel);
+                }
+                int remaining = 200;
+                while (!tasks.isEmpty()) {
+                    assertThat(remaining--).isPositive();
+                    tasks.removeFirst().run();
+                }
+                assertThat(sent.get()).isEqualTo(200 + 50 * second);
+            }
+        } finally {
+            feeds.shutdown();
+            EarlyLogCapture.release();
+        }
+    }
+
+    @Test
     @DisplayName("construction rejects a null snapshot audit callback")
     void rejectsNullSnapshotReadAtConstruction() {
         assertThatThrownBy(() -> new AgentOutboundFeeds(() -> null, () -> true, () -> false, () -> false,
@@ -80,6 +130,53 @@ class AgentOutboundFeedsTest {
         Thread.sleep(2000L);
         feeds.mainThreadSecond();
         assertThat(monitor.getCurrentTPS()).as("a 2 s gap between runs").isLessThan(15.0);
+    }
+
+    private static void captureStartupLines(int count) {
+        EarlyLogCapture.start(List.of("AgentOutboundFeedsTest"));
+        var capture = Arrays.stream(Logger.getLogger("").getHandlers())
+                .filter(EarlyLogCapture.class::isInstance).findFirst().orElseThrow();
+        for (int i = 0; i < count; i++) {
+            var record = new LogRecord(Level.INFO, "startup line " + i);
+            record.setInstant(Instant.ofEpochMilli(1000L + i));
+            capture.publish(record);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {200, 201, 500, 2000})
+    void startupReplayRespectsBurstAndRefill(int count) {
+        var now = new AtomicLong(10_000);
+        var sent = new ArrayList<JsonObject>();
+        var channel = new RecordingChannel() {
+            @Override
+            public boolean send(String type, JsonObject payload) {
+                var lines = payload.getAsJsonArray("lines");
+                assertThat(lines.size()).isLessThanOrEqualTo(limits().logBatchMaxLines());
+                lines.forEach(line -> sent.add(line.getAsJsonObject()));
+                return true;
+            }
+        };
+        AgentOutboundFeeds feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> false,
+                () -> null, now::get, null, targets -> { });
+        try {
+            captureStartupLines(count);
+            feeds.established(channel, Runnable::run, true);
+            for (int second = 0; second <= 40; second++) {
+                feeds.agentSecond(channel);
+                assertThat(sent.size()).isLessThanOrEqualTo(200 + 50 * second);
+                now.addAndGet(1000);
+            }
+            assertThat(sent.size()).isEqualTo(count);
+            assertThat(feeds.logBatcher().droppedByRateLimit()).isZero();
+            for (int i = 0; i < count; i++) {
+                assertThat(sent.get(i).get("message").getAsString()).isEqualTo("startup line " + i);
+                assertThat(sent.get(i).get("ts").getAsLong()).isEqualTo(1000L + i);
+            }
+        } finally {
+            feeds.shutdown();
+            EarlyLogCapture.release();
+        }
     }
 
     @Test

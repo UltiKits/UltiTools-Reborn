@@ -114,6 +114,11 @@ public class UltiPanelLogTransmitter {
          */
         void offer(long timestamp, Level level, String message);
 
+        /** A startup line retains its original time and may need to wait for rate capacity. */
+        default void replay(long timestamp, Level level, String message) {
+            offer(timestamp, level, message);
+        }
+
         /**
          * Asked before a line is built: while it answers {@code false} the transmitter neither redacts nor hands over
          * anything, so a connection that does not take lines costs a logging thread nothing (22-22 fix).
@@ -134,7 +139,7 @@ public class UltiPanelLogTransmitter {
      * @param throwable the exception object (optional)
      */
     public void sendLog(String level, String message, String source, Throwable throwable) {
-        offerToAgent(level, message, source, throwable, System.currentTimeMillis());
+        offerToAgent(level, message, source, throwable, System.currentTimeMillis(), false);
     }
 
     /**
@@ -182,7 +187,8 @@ public class UltiPanelLogTransmitter {
      * appended to the message because {@code log.lines} has no stack-trace field. Never throws: a log line must not
      * break the logging call that produced it.
      */
-    private void offerToAgent(String level, String message, String source, Throwable throwable, long timestamp) {
+    private void offerToAgent(String level, String message, String source, Throwable throwable, long timestamp,
+                              boolean replay) {
         if (!logTransmissionEnabled.get() || !agentSink.accepting()) {
             return;
         }
@@ -193,7 +199,12 @@ public class UltiPanelLogTransmitter {
             if (stackTrace != null && !stackTrace.isJsonNull()) {
                 text = text + "\n" + stackTrace.getAsString();
             }
-            agentSink.offer(timestamp, julLevel(entry.get("level").getAsString()), text);
+            Level severity = julLevel(entry.get("level").getAsString());
+            if (replay) {
+                agentSink.replay(timestamp, severity, text);
+            } else {
+                agentSink.offer(timestamp, severity, text);
+            }
         } catch (RuntimeException failure) {
             PanelConnectionLog.log(Level.FINE, "[UltiPanel] A log line could not be handed to UltiCloud: "
                     + failure.getClass().getSimpleName());
@@ -227,17 +238,9 @@ public class UltiPanelLogTransmitter {
     }
 
     /**
-     * Queues one start-up record the early capture replays (#487) for delivery in batches.
-     * <p>
-     * Queuing is an in-memory hand-off and does not depend on the connection: the capture has
-     * already given the record up, so a socket that closes while the capture is still handing its
-     * records over (#677) must not lose the rest. Nothing is sent here; {@link #startReplay()}'s
-     * sender sends only while the client reports itself connected, and records still queued when
-     * the panel reconnects on a new client are handed to the next transmitter
-     * ({@link #takePending()}). The transmission switch still applies -- nothing is queued while
-     * transmission is off, or when there is no client -- and the queue holds at most what
-     * {@code EarlyLogCapture} kept: at most 2,000 records and about 512 KiB, and nothing once it has
-     * waited five minutes for the stream.
+     * Hands a redacted startup record to the active log stream. The batcher replays up to
+     * 2,000 pending lines in order using spare live rate capacity. A full replay queue drops
+     * new arrivals. Closing or replacing the connection discards unsent lines.
      *
      * @param level     the log level (info, warning, error, debug)
      * @param message   the log message
@@ -247,12 +250,12 @@ public class UltiPanelLogTransmitter {
      *                  among the live ones that may arrive while the replay is still being sent
      */
     public void replayLog(String level, String message, String source, Throwable throwable, long timestamp) {
-        offerToAgent(level, message, source, throwable, timestamp);
+        offerToAgent(level, message, source, throwable, timestamp, true);
     }
 
     /**
      * Does nothing as of 6.4.0: {@link #replayLog} hands every replayed record to the sink at once,
-     * so no replay is ever queued. The protocol v1 replay sender this started was removed with the
+     * so this transmitter has no queue to start. The protocol v1 replay sender this started was removed with the
      * v1 client.
      */
     public void startReplay() {
