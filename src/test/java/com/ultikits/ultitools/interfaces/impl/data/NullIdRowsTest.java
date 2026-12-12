@@ -276,9 +276,8 @@ class NullIdRowsTest {
     }
 
     /**
-     * An entity whose {@code getId()} is derived from another column, the shape UltiEssentials'
-     * {@code UuidKeyedDataEntity} and UltiKits' {@code KitClaimData} use: the inherited
-     * {@code id} field is never set, and every {@code WHERE id = ?} binds {@code getId()}.
+     * Inserts derive the key from the mapped uuid field. Once loaded, the instance keeps
+     * its stored SQL key even when the getter reports a different uuid.
      */
     @Table("derived_id_entity")
     public static class DerivedIdEntity extends BaseDataEntity<String> {

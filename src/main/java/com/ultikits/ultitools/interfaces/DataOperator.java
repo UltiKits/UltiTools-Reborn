@@ -12,6 +12,11 @@ import com.ultikits.ultitools.interfaces.impl.data.QueryImpl;
 
 /**
  * Data operation interface.
+ * <p>
+ * On SQLite and MySQL, the effective id for updates, existence checks and query deletes
+ * is the stored key for an instance loaded from SQL, even if its getter changes or returns
+ * {@code null}. A missing stored key prevents updates and query deletes. Instances never
+ * loaded from SQL use {@code getId()}. Methods with an explicit id use that argument.
  *
  * @param <T> Data type inherited from BaseDataEntity
  */
@@ -122,7 +127,8 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     List<T> page(int page, int size, WhereCondition... whereConditions);
 
     /**
-     * Insert data record.
+     * Insert data record. Use a new instance to insert a copy under a different key.
+     * SQLite and MySQL reject reuse of a loaded instance under a different key.
      *
      * @param obj Data record
      */
@@ -184,9 +190,9 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * reports {@code 1} although nothing was written: another writer deleting the row during that
      * one call.
      *
-     * @param entity the new state of the row, carrying the id of the row to write
+     * @param entity the new state of the row addressed by its effective id
      * @return the number of rows written: {@code 1}, or {@code 0} when no row has that id
-     * @throws DataAccessException if {@code entity}'s id is {@code null}, or the write fails
+     * @throws DataAccessException if the effective id is {@code null}, or the write fails
      * @since 6.3.0
      */
     default int updateCounted(T entity) {
@@ -246,11 +252,11 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * infinite or NaN {@code Double} or {@code Float} value, which {@code updateIf} refuses too. (6.3.0 snapshots published before this
      * change refused a {@code null} expected value; no release did.)
      *
-     * @param entity   the new state of the row, carrying the id of the row to write
+     * @param entity   the new state of the row addressed by its effective id
      * @param expected the conditions the stored row must still meet
      * @return {@code true} if the row matched and was written; {@code false} if no row with that
      *         id matched every condition, in which case nothing was written
-     * @throws com.ultikits.ultitools.exceptions.DataAccessException if {@code entity}'s id is
+     * @throws com.ultikits.ultitools.exceptions.DataAccessException if the effective id is
      *         {@code null}, a condition is {@code null}, a condition names a column the entity does
      *         not map with {@code @Column} (also when its value is {@code null}), or a condition's
      *         value is {@code null} under a comparison other than {@code EQUAL} (only {@code EQUAL}
@@ -336,7 +342,7 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * stored or, if one fails, none is. Uses JDBC batch for SQL backends; on JSON the batch is
      * one transaction. Inside an active transaction the batch joins it.
      *
-     * @param entities the entities to insert
+     * @param entities the entities to insert, subject to the same key rules as individual inserts
      */
     default void insertAll(List<T> entities) {
         transaction(() -> {
