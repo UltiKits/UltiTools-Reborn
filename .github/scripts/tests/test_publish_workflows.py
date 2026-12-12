@@ -572,6 +572,43 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
         for option in ('-Dmaven.javadoc.skip', '-Dmaven.source.skip'):
             self.assertNotIn(option, build)
 
+    def test_retry_only_central_rate_limits(self):
+        build = step_named(self.job, 'Verify published dependencies')['run']
+        error = ('[ERROR] Could not transfer artifact org.apache.maven.plugins:maven-failsafe-plugin:pom:3.6.1 '
+                 'from/to central (https://repo.maven.apache.org/maven2): status code: 429, reason phrase: Too Many Requests')
+        probe = """
+            mvn() {
+                echo "$pom" >> "$RUNNER_TEMP/events"
+                attempt=$(grep -c pom.xml "$RUNNER_TEMP/events")
+                if [[ "$FAILURES" == *"$attempt"* ]]; then
+                    echo "$ERROR" >&2
+                    return 57
+                fi
+            }
+            sleep() {
+                test "$1" -gt 0
+                echo pause >> "$RUNNER_TEMP/events"
+            }
+            python3() { echo checked >> "$RUNNER_TEMP/events"; }
+        """
+        demo, external = CONSUMER_POMS
+        # Number Maven invocations across both consumers, including retries.
+        for message, failures, expected, status in [
+                (error, '1', [demo, 'pause', demo, external, 'checked'], 0),
+                (error, '2', [demo, external, 'pause', external, 'checked'], 0),
+                (error, '1 3', [demo, 'pause', demo, external], 57),
+                (error, '1 2', [demo, 'pause', demo], 57),
+                (error.replace('429', '503'), '1', [demo], 57),
+                (error.replace('repo.maven.apache.org', 'other.example'), '1', [demo], 57),
+                ('[ERROR] Test failed: expected status code: 429', '1', [demo], 57)]:
+            with self.subTest(message=message, failures=failures), tempfile.TemporaryDirectory() as tmp:
+                run = subprocess.run(['bash', '-eo', 'pipefail', '-c', probe + build], capture_output=True, text=True,
+                                     env=dict(os.environ, RUNNER_TEMP=tmp, VERSION='7.1.0-SNAPSHOT',
+                                              FAILURES=failures, ERROR=message))
+                self.assertEqual((Path(tmp) / 'events').read_text().splitlines(), expected)
+                self.assertEqual(run.returncode, status, run.stderr)
+                self.assertIn(message, run.stdout + run.stderr)
+
     def test_papermc_filter_and_source_check(self):
         build = step_named(self.job, 'Verify published dependencies')['run']
         self.assertEqual(build.rstrip().splitlines()[-1].strip(),
