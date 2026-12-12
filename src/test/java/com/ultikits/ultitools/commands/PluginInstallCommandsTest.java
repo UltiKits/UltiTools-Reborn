@@ -41,6 +41,7 @@ import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -447,6 +448,29 @@ class PluginInstallCommandsTest {
         assertThat(result).isTrue();
         String message = player.nextMessage();
         assertThat(message).contains("失败");
+    }
+
+    @Test
+    void rconRevokeAcknowledgesBeforeDispatchReturnsAndReportsToConsole() {
+        RemoteConsoleCommandSender rcon = mock(RemoteConsoleCommandSender.class);
+        when(rcon.isOp()).thenReturn(true);
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        PendingChanges pending = mock(PendingChanges.class);
+        mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        when(pending.revokeByModule("demo")).thenReturn(new PendingChanges.RevokeResult(
+                PendingChanges.RevokeResult.Outcome.NOT_FOUND, null, null));
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        CommandTestSupport.dispatch(executor, rcon, mockCommand, "upm", new String[]{"revoke", "demo"});
+        Mockito.verify(rcon).sendMessage(CommandRuntime.messages().render(
+                UpmKeys.REVOKE_SUBMITTED, rcon, Arg.string("module", "demo")));
+        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        worker.getValue().run();
+        Mockito.verify(console).sendMessage(CommandRuntime.messages().render(
+                UpmKeys.REVOKE_NOT_FOUND, console, Arg.string("module", "demo")));
     }
 
     @Test
