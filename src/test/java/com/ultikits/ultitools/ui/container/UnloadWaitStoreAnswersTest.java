@@ -107,6 +107,22 @@ class UnloadWaitStoreAnswersTest extends FrameworkContainerTestSupport {
         assertThat(viewer.getInventory().getItem(0)).isNull();
         assertThat(undelivered).isEmpty();
     }
+    @Test void timeoutTaskHonorsTimelyAnswerBeforeItsQueuedCallback() throws InterruptedException {
+        CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
+        Duration timeout = Duration.ofMillis(500);
+        SlotContainer container = service.container(committed(1, snapshot -> answer)
+                .initial(viewer.getUniqueId(), List.of(stone(8))).commitTimeout(timeout).build());
+        CompletionStage<CommitOutcome> commit = container.commit();
+        fixture.advanceTicks(9);
+        CompletableFuture.runAsync(() -> answer.complete(StoreAnswer.written())).join();
+        assertThat(commit.toCompletableFuture()).isNotDone();
+
+        // Both tasks are due on tick ten, with the timeout queued first. Let the real deadline pass too.
+        Thread.sleep(timeout);
+        fixture.advanceTicks(1);
+        assertThat(completed(commit)).isEqualTo(CommitOutcome.WRITTEN);
+        assertThat(fixture.warnings()).isEmpty();
+    }
     @Test void ordinaryCommitRejectsLateAnswerBeforeTimeoutTaskRuns() {
         CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
         SlotContainer container = service.container(committed(1, snapshot -> answer)
