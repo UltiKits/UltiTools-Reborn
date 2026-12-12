@@ -35,6 +35,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
+import com.google.gson.annotations.JsonAdapter;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -798,6 +799,13 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Class<?> fieldType = columnTypes.get(condition.getColumn());
             if (comparison == Comparison.EQUAL && isTypedScalar(fieldType)
                     && (fieldType.isInstance(condition.getValue()) || condition.getValue() instanceof String)) {
+                // Raw text for a custom adapter is already in storage format. Its JSON
+                // token type cannot be inferred from a caller-supplied string.
+                if (condition.getValue() instanceof String && fieldType.isAnnotationPresent(JsonAdapter.class)) {
+                    sql.append(condition.getColumn()).append(" = ?");
+                    params.add(condition.getValue());
+                    continue;
+                }
                 // Older column updates stored the entire JSON string, including its quotes.
                 String json = GSON.toJson(condition.getValue());
                 // An enum adapter can write a number or another non-string JSON value.
@@ -808,13 +816,18 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
                 String plain = GSON.fromJson(json, String.class);
                 String escaped = json.substring(1, json.length() - 1);
-                boolean legacyEscape = fieldType.isEnum() && !plain.equals(escaped);
-                sql.append(condition.getColumn()).append(legacyEscape ? " IN (?, ?, ?)" : " IN (?, ?)");
+                sql.append(condition.getColumn()).append(" IN (?");
                 params.add(plain);
-                params.add(json);
-                if (legacyEscape) {
+                // A legacy spelling may now be another constant's literal alias.
+                if (plain.equals(readScalar(fieldType, json))) {
+                    sql.append(", ?");
+                    params.add(json);
+                }
+                if (!plain.equals(escaped) && plain.equals(readScalar(fieldType, escaped))) {
+                    sql.append(", ?");
                     params.add(escaped);
                 }
+                sql.append(')');
                 continue;
             }
             if (comparison == Comparison.GREATER || comparison == Comparison.LESS) {
