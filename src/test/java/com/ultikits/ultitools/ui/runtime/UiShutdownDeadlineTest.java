@@ -52,9 +52,11 @@ class UiShutdownDeadlineTest {
         FrameworkContainerRuntime containers = mock(FrameworkContainerRuntime.class, delegatesTo(actual));
         doAnswer(call -> {
             long deadline = call.getArgument(1);
-            offeredWaits.add(Math.max(0, deadline - nanoTime.get()));
-            // Keep the real container lifecycle, but expire its physical wait: the controlled wait below supplies time.
-            actual.prepareUnload(call.getArgument(0), System.nanoTime());
+            long remaining = Math.max(0, deadline - nanoTime.get());
+            offeredWaits.add(remaining);
+            // Expire only simulated timeouts. Timely answers need a live physical deadline.
+            long physicalWait = waits.getFirst().answerAfter < remaining ? remaining : 0;
+            actual.prepareUnload(call.getArgument(0), System.nanoTime() + physicalWait);
             return null;
         }).when(containers).prepareUnload(any(UiOwner.class), anyLong());
         doAnswer(call -> {

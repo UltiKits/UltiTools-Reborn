@@ -74,6 +74,47 @@ class UnloadWaitStoreAnswersTest extends FrameworkContainerTestSupport {
         assertThat(completed(second.end())).isEqualTo(EndOutcome.UNKNOWN_KEPT_BY_STORE);
         assertThat(fixture.warnings()).hasSize(2);
     }
+    @Test void refusalsBehindAnotherWriteUseArrivalTimeEvenWhenBothDeadlinesHavePassed() {
+        CompletableFuture<StoreAnswer> blocker = new CompletableFuture<>();
+        contributed(snapshot -> blocker);
+        StoreAnswer refusal = StoreAnswer.refused(List.of(ItemStack.empty()));
+        Duration timeout = Duration.ofMillis(300);
+        SlotContainer early = service.container(committed(1, snapshot -> delayed(refusal))
+                .initial(viewer.getUniqueId(), List.of(stone(8))).commitTimeout(timeout).build());
+        SlotContainer late = service.container(committed(1, snapshot -> {
+            CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
+            CompletableFuture.delayedExecutor(400, TimeUnit.MILLISECONDS).execute(() -> {
+                answer.complete(refusal);
+                blocker.complete(StoreAnswer.written());
+            });
+            return answer;
+        }).initial(viewer.getUniqueId(), List.of(stone(8))).commitTimeout(timeout).build());
+
+        fixture.unload(service);
+        assertThat(completed(early.end())).isEqualTo(EndOutcome.REFUSED_RETURNED);
+        assertThat(completed(late.end())).isEqualTo(EndOutcome.UNKNOWN_KEPT_BY_STORE);
+        assertThat(viewer.getInventory().getItem(0)).isEqualTo(stone(8));
+        fixture.advanceTicks(2);
+        assertThat(viewer.getInventory().getItem(0)).isEqualTo(stone(8));
+        assertThat(undelivered).isEmpty();
+    }
+    @Test void expiredUnloadBudgetRejectsEvenAnImmediateRefusal() {
+        containers.unloadWaitOverride(Duration.ofNanos(1));
+        SlotContainer container = contributed(snapshot ->
+                CompletableFuture.completedFuture(StoreAnswer.refused(List.of(ItemStack.empty()))));
+        fixture.unload(service);
+        assertThat(completed(container.end())).isEqualTo(EndOutcome.UNKNOWN_KEPT_BY_STORE);
+        assertThat(viewer.getInventory().getItem(0)).isNull();
+        assertThat(undelivered).isEmpty();
+    }
+    @Test void ordinaryCommitRejectsLateAnswerBeforeTimeoutTaskRuns() {
+        CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
+        SlotContainer container = service.container(committed(1, snapshot -> answer)
+                .initial(viewer.getUniqueId(), List.of(stone(8))).commitTimeout(Duration.ofNanos(1)).build());
+        CompletionStage<CommitOutcome> commit = container.commit();
+        answer.complete(StoreAnswer.written());
+        assertThat(completed(commit)).isEqualTo(CommitOutcome.UNKNOWN);
+    }
     @Test void shorterCommitTimeoutSettlesUnknownWithoutTickingTheScheduler() {
         containers.unloadWaitOverride(Duration.ofSeconds(1));
         SlotContainer container = service.container(committed(1, snapshot -> new CompletableFuture<>())
