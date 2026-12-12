@@ -1,0 +1,112 @@
+package com.ultikits.ultitools.interfaces.impl.data.mysql;
+
+import com.ultikits.ultitools.UltiTools;
+import com.zaxxer.hikari.HikariDataSource;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+
+import java.io.File;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
+
+class MysqlOutageTest {
+    private final YamlConfiguration settings = YamlConfiguration.loadConfiguration(
+            new File("src/main/resources/config.yml"));
+
+    @Test
+    void shorterDefaultRespectsExistingTimeouts() {
+        assertThat(timeout(settings)).isEqualTo(3000);
+        settings.set("mysql.connectionTimeout", null);
+        assertThat(timeout(settings)).isEqualTo(3000);
+        settings.set("mysql.connectionTimeout", 30000);
+        assertThat(timeout(settings)).isEqualTo(30000);
+    }
+
+    private long timeout(YamlConfiguration config) {
+        return MysqlDataStore.buildConfig(new MysqlConfig(config)).getConnectionTimeout();
+    }
+
+    @Test
+    void repeatedDisconnectsStopFurtherPoolWaits() throws SQLException {
+        UltiTools plugin = mock(UltiTools.class);
+        when(plugin.getConfig()).thenReturn(settings);
+        try (var singleton = mockStatic(UltiTools.class);
+             var pools = mockConstruction(HikariDataSource.class)) {
+            singleton.when(UltiTools::getInstance).thenReturn(plugin);
+            var store = new MysqlDataStore();
+            var pool = pools.constructed().getFirst();
+            var healthy = mock(Connection.class);
+            var offline = new SQLTransientConnectionException("offline", "08001");
+            when(pool.getConnection()).thenReturn(healthy).thenThrow(offline);
+            var source = store.getDataSource(null);
+            assertThat(source.getConnection()).isSameAs(healthy);
+            assertThatThrownBy(source::getConnection).isSameAs(offline);
+            assertThatThrownBy(source::getConnection).isSameAs(offline);
+            assertThatThrownBy(source::getConnection).isInstanceOf(SQLTransientConnectionException.class);
+            verify(pool, times(3)).getConnection();
+        }
+    }
+
+    @Test
+    void onlyOneCallerProbesAndFailedProbeRestartsCooldown() throws Exception {
+        var pool = mock(HikariDataSource.class);
+        var now = new AtomicLong();
+        var source = new MysqlAcquisitionGuard(pool, 100, now::get);
+        var offline = new SQLException("offline", "08S01");
+        var healthy = mock(Connection.class);
+        var probing = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        when(pool.getConnection()).thenThrow(offline).thenThrow(offline).thenAnswer(invocation -> {
+            probing.countDown();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            throw offline;
+        }).thenReturn(healthy);
+
+        assertThatThrownBy(source::getConnection).isSameAs(offline);
+        assertThatThrownBy(source::getConnection).isSameAs(offline);
+        now.set(TimeUnit.MILLISECONDS.toNanos(100));
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var probe = executor.submit(() -> assertThatThrownBy(source::getConnection).isSameAs(offline));
+            try {
+                assertThat(probing.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(source::getConnection).isInstanceOf(SQLTransientConnectionException.class);
+            } finally {
+                release.countDown();
+            }
+            probe.get(5, TimeUnit.SECONDS);
+        }
+        now.addAndGet(TimeUnit.MILLISECONDS.toNanos(99));
+        assertThatThrownBy(source::getConnection).isInstanceOf(SQLTransientConnectionException.class);
+        verify(pool, times(3)).getConnection();
+        now.addAndGet(TimeUnit.MILLISECONDS.toNanos(1));
+        assertThat(source.getConnection()).isSameAs(healthy);
+        assertThat(source.getConnection()).isSameAs(healthy);
+    }
+
+    @Test
+    void sqlErrorsAndSuccessfulAcquisitionsBreakTheFailureSequence() throws SQLException {
+        var pool = mock(HikariDataSource.class);
+        var source = new MysqlAcquisitionGuard(pool, 5000, System::nanoTime);
+        var offline = new SQLTransientConnectionException("offline");
+        var invalid = new SQLTransientConnectionException("validation SQL", "42000");
+        var healthy = mock(Connection.class);
+        when(pool.getConnection()).thenThrow(offline).thenThrow(invalid).thenThrow(invalid)
+                .thenThrow(offline).thenReturn(healthy).thenThrow(offline).thenReturn(healthy);
+        assertThatThrownBy(source::getConnection).isSameAs(offline);
+        assertThatThrownBy(source::getConnection).isSameAs(invalid);
+        assertThatThrownBy(source::getConnection).isSameAs(invalid);
+        assertThatThrownBy(source::getConnection).isSameAs(offline);
+        assertThat(source.getConnection()).isSameAs(healthy);
+        assertThatThrownBy(source::getConnection).isSameAs(offline);
+        assertThat(source.getConnection()).isSameAs(healthy);
+    }
+}

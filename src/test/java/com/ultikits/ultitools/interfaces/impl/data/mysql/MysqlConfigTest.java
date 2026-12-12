@@ -37,7 +37,7 @@ class MysqlConfigTest {
             when(mockConfig.getString("mysql.username")).thenReturn("root");
             when(mockConfig.getString("mysql.password")).thenReturn("password123");
             when(mockConfig.getString("mysql.database")).thenReturn("ultitools_db");
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(30000);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(30000);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(60000);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(1800000);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("SELECT 1");
@@ -76,7 +76,7 @@ class MysqlConfigTest {
             when(mockConfig.getString("mysql.username")).thenReturn("admin");
             when(mockConfig.getString("mysql.password")).thenReturn("secret");
             when(mockConfig.getString("mysql.database")).thenReturn("test_db");
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(5000);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(5000);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(30000);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(600000);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("SELECT 1 FROM DUAL");
@@ -115,7 +115,7 @@ class MysqlConfigTest {
             when(mockConfig.getString("mysql.username")).thenReturn("");
             when(mockConfig.getString("mysql.password")).thenReturn("");
             when(mockConfig.getString("mysql.database")).thenReturn("");
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(0);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(0);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(0);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(0);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("");
@@ -152,7 +152,7 @@ class MysqlConfigTest {
             when(mockConfig.getString("mysql.username")).thenReturn(null);
             when(mockConfig.getString("mysql.password")).thenReturn(null);
             when(mockConfig.getString("mysql.database")).thenReturn(null);
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(30000);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(30000);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(60000);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(1800000);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn(null);
@@ -182,7 +182,7 @@ class MysqlConfigTest {
             when(mockConfig.getString("mysql.username")).thenReturn("user@domain");
             when(mockConfig.getString("mysql.password")).thenReturn("p@ss!w0rd#123$%");
             when(mockConfig.getString("mysql.database")).thenReturn("ultitools-prod_2024");
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(10000);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(10000);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(45000);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(900000);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("/* ping */ SELECT 1");
@@ -212,7 +212,7 @@ class MysqlConfigTest {
             when(mockConfig.getString("mysql.username")).thenReturn("root");
             when(mockConfig.getString("mysql.password")).thenReturn("pass");
             when(mockConfig.getString("mysql.database")).thenReturn("db");
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(-1000);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(-1000);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(-500);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(-100);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("SELECT 1");
@@ -244,7 +244,7 @@ class MysqlConfigTest {
             when(mockConfig.getString("mysql.username")).thenReturn("root");
             when(mockConfig.getString("mysql.password")).thenReturn("pass");
             when(mockConfig.getString("mysql.database")).thenReturn("db");
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(Integer.MAX_VALUE);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(Integer.MAX_VALUE);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(Integer.MAX_VALUE);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(Integer.MAX_VALUE);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("SELECT 1");
@@ -281,7 +281,7 @@ class MysqlConfigTest {
             when(mockConfig.getString("mysql.username")).thenReturn("test-user");
             when(mockConfig.getString("mysql.password")).thenReturn("test-pass");
             when(mockConfig.getString("mysql.database")).thenReturn("test-db");
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(30000);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(30000);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(60000);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(1800000);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("SELECT 1");

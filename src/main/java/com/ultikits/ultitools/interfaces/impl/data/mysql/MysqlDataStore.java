@@ -48,6 +48,7 @@ public class MysqlDataStore implements DataStore {
     private final Map<OperatorKey, DataOperator<?>> dataOperatorMap = new ConcurrentHashMap<>();
     @Getter
     private HikariDataSource dataSource;
+    private javax.sql.DataSource guardedPool;
 
     /**
      * {@link JdbcTransactionManager} cache, keyed by requesting identity -- one manager per
@@ -65,11 +66,13 @@ public class MysqlDataStore implements DataStore {
     private final Map<String, JdbcTransactionManager> transactionManagerMap = new ConcurrentHashMap<>();
 
     public MysqlDataStore() {
-        MysqlConfig mysqlConfig = new MysqlConfig(UltiTools.getInstance().getConfig());
+        var settings = UltiTools.getInstance().getConfig();
+        MysqlConfig mysqlConfig = new MysqlConfig(settings);
 
         HikariConfig config = buildConfig(mysqlConfig);
         try {
             dataSource = new HikariDataSource(config);
+            guardedPool = new MysqlAcquisitionGuard(dataSource, settings.getLong("mysql.failFastMillis", 5000), System::nanoTime);
         } catch (Exception e) {
             UltiTools.getInstance().getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_MYSQL_CONNECTION_FAILED, Arg.string("error", String.valueOf(e.getMessage()))));
         }
@@ -125,7 +128,7 @@ public class MysqlDataStore implements DataStore {
         }
         return (DataOperator<T>) dataOperatorMap.computeIfAbsent(new OperatorKey(identity, dataEntity),
                 key -> {
-                    MysqlDataOperator<T> operator = new MysqlDataOperator<>(dataSource, dataEntity);
+                    MysqlDataOperator<T> operator = new MysqlDataOperator<>(guardedPool, dataEntity);
                     operator.setTransactionManager(transactionManagerForIdentity(identity));
                     return operator;
                 });
@@ -133,7 +136,7 @@ public class MysqlDataStore implements DataStore {
 
     @Override
     public javax.sql.DataSource getDataSource(DataScope scope) {
-        return dataSource;
+        return guardedPool;
     }
 
     /**
@@ -171,7 +174,7 @@ public class MysqlDataStore implements DataStore {
      * Returns the manager for {@code identity}, building it on first touch.
      */
     private JdbcTransactionManager transactionManagerForIdentity(String identity) {
-        return transactionManagerMap.computeIfAbsent(identity, key -> new DataSourceTransactionManager(dataSource));
+        return transactionManagerMap.computeIfAbsent(identity, key -> new DataSourceTransactionManager(guardedPool));
     }
 
     private static String canonicalPath(File dataFolder) {
