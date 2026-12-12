@@ -262,7 +262,7 @@ Earlier JARs, including 7.0.0, contain neither the framework reference nor the m
 3. Check the module JAR’s `plugin.yml`: UltiTools 7.7.1 accepts an integer `api-version` from 700 through 771. A 7.0 module declaring 700 does not need a new release just to meet this requirement.
    Stop the server, place the JAR under `plugins/UltiTools/plugins/`, remove any older copy, and start the server.
 
-Use a full restart after changing JARs. `/ul reload` reloads framework and module configuration and message overrides, not JARs.
+Use a full restart after changing JARs. `/ul reload` reloads configuration and message overrides for the framework, modules, and connected external plugins.
 
 Use [`/upm` module management](https://dev.ultikits.com/guide/advanced/module-versioning#updating-and-uninstalling-on-a-server) to queue installs, updates, or removals for the next restart; if an install or
 update fails to load, UltiTools rolls it back. For optional remote operations, see [panel integration and its capability settings](https://dev.ultikits.com/guide/advanced/panel-integration).

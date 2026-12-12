@@ -256,7 +256,7 @@ UltiTools-API 7.7.1 为模块作者和外部插件开发者提供以下工具。
 3. 查看模块 JAR 中的 `plugin.yml`：UltiTools 7.7.1 接受 700 至 771（含两端）的整数 `api-version`。面向 7.0 构建且声明为 700 的模块已经满足这项要求，无须专门发布新版。
    停止服务器，将 JAR 放入 `plugins/UltiTools/plugins/`，移除旧版文件，再启动服务器。
 
-更换 JAR 后请完整重启。`/ul reload` 只重载框架和模块的配置及消息覆盖，不会重载 JAR。
+更换 JAR 后请完整重启。`/ul reload` 会重载框架、模块和已接入外部插件的配置及消息覆盖。
 
 用 [`/upm` 管理模块](https://dev.ultikits.com/zh/guide/advanced/module-versioning#%E5%9C%A8%E6%9C%8D%E5%8A%A1%E5%99%A8%E4%B8%8A%E6%9B%B4%E6%96%B0%E5%92%8C%E5%8D%B8%E8%BD%BD)，将安装、更新或卸载排队到下次重启；安装或更新后的模块未能加载时，UltiTools 会回滚这次变更。
 若需要远程操作，请查阅[面板集成及其能力设置](https://dev.ultikits.com/zh/guide/advanced/panel-integration)。
