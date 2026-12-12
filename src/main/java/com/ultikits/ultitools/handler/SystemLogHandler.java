@@ -321,10 +321,7 @@ public class SystemLogHandler extends Handler {
             if (enabledLevels.contains(level) && !PanelConnectionLog.isPanelConnectionRecord(record)) {
                 // Format the message and send the log
                 String source = determineLogSource(record);
-                String message = JUL_FORMATTER.formatMessage(record);
-                if (message == null) {
-                    message = "";
-                }
+                String message = record.getMessage() == null ? "" : JUL_FORMATTER.formatMessage(record);
                 if (replayed) {
                     logTransmitter.replayLog(level, message, source, record.getThrown(), record.getMillis());
                 } else {

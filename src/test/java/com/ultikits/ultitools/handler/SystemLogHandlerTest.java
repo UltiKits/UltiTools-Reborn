@@ -54,6 +54,21 @@ class SystemLogHandlerTest {
     }
 
     @Test
+    void bundledExceptionWithoutAMessageKeepsItsThrowable() {
+        var failure = new IllegalStateException("operation failed");
+        var record = new LogRecord(Level.SEVERE, null);
+        record.setResourceBundle(new java.util.ListResourceBundle() {
+            @Override
+            protected Object[][] getContents() {
+                return new Object[0][0];
+            }
+        });
+        record.setThrown(failure);
+        handler.publish(record);
+        verify(mockTransmitter).sendLog(eq("error"), eq(""), anyString(), eq(failure));
+    }
+
+    @Test
     void testPublishInfo() {
         LogRecord record = new LogRecord(Level.INFO, "Test message");
         // Use a logger name that triggers plugin detection
