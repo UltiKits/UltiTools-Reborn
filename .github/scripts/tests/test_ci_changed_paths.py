@@ -3,11 +3,15 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import test_publish_workflows
 
 from test_publish_workflows import SCRIPTS, WORKFLOWS, WorkflowParser, condition_holds, fixture_git, fixture_git_env, load_workflow, step_named, workflow_files
 
@@ -464,6 +468,27 @@ class MainOnlyWorkflowTests(unittest.TestCase):
             self.assert_workflow_policy(path.read_text(), str(path))
         validate = load_workflow(WORKFLOWS / "publish-packages.yml")["jobs"]["validate"]
         self.assertEqual(validate["permissions"], {})
+
+    def test_all_policy_scans_reject_invalid_yaml_workflows(self):
+        release = test_publish_workflows.ReleaseValidationTests()
+        cases = (
+            (self.test_all_workflow_jobs_have_timeouts_and_all_actions_are_pinned,
+             "uses: actions/checkout@main", "actions/checkout@main"),
+            (release.test_maven_cache_identity_includes_the_maven_pin,
+             "uses: actions/setup-java@main\n      with:\n        cache: maven", "setup-pinned-maven"),
+            (release.test_staging_jobs_pin_maven_before_every_maven_run, "run: mvn test", "fixture.yaml"),
+            (release.test_checkout_never_persists_credentials, "uses: actions/checkout@main", "fixture.yaml"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = shutil.copytree(WORKFLOWS, Path(directory) / "workflows")
+            with patch(__name__ + ".WORKFLOWS", root), patch.object(test_publish_workflows, "WORKFLOWS", root):
+                for scan, step, failure in cases:
+                    with self.subTest(scan=scan.__name__):
+                        (root / "fixture.yaml").write_text(
+                            "name: Fixture\njobs:\n  fixture:\n    timeout-minutes: 1\n    steps:\n    - " + step + "\n",
+                            encoding="utf-8")
+                        with self.assertRaisesRegex(AssertionError, re.escape(failure)):
+                            scan()
 
     def test_workflow_policy_checks_both_yaml_extensions(self):
         with tempfile.TemporaryDirectory() as directory:
