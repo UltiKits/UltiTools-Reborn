@@ -43,6 +43,30 @@ class ColumnResolutionTest {
     }
 
     @Test
+    void jsonIgnoresColumnCase(@TempDir Path dir) throws Exception {
+        var rows = new SimpleJsonDataOperator<>(Files.createDirectory(dir.resolve("players")).toString(), Player.class);
+        rows.insert(new Player("1", "zulu", "alpha"));
+        rows.insert(new Player("2", "alpha", "zulu"));
+
+        assertSoftly(check -> {
+            check.assertThat(rows.query().where("Player_Name").eq("alpha").list())
+                    .extracting(Player::getId).containsExactly("2");
+            check.assertThat(rows.query().where("Player_Name").in(List.of("alpha")).list())
+                    .extracting(Player::getId).containsExactly("2");
+            check.assertThat(rows.query().where("Player_Name").gt("middle").list())
+                    .extracting(Player::getId).containsExactly("1");
+            check.assertThat(rows.query().orderBy("Player_Name").list())
+                    .extracting(Player::getId).containsExactly("2", "1");
+            check.assertThat(rows.query().orderByDesc("PLAYER_NAME").list())
+                    .extracting(Player::getId).containsExactly("1", "2");
+            check.assertThat(rows.query().where("current").in(List.of("alpha")).list()).hasSize(1);
+            check.assertThat(rows.query().where("Current").in(List.of("alpha")).list()).isEmpty();
+            check.assertThat(rows.query().where("Player_Name").in(List.of("alpha")).delete()).isOne();
+            check.assertThat(rows.getAll()).extracting(Player::getId).containsExactly("1");
+        });
+    }
+
+    @Test
     void sqliteUsesChildColumn(@TempDir Path dir) throws Exception {
         try (var pool = RelationalTestEngines.realSqlite(dir.toFile())) {
             checkChild(new SQLiteDataOperator<>(pool, Player.class));

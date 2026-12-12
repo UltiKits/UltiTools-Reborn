@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -16,6 +17,7 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 /**
@@ -318,6 +320,11 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     private Object getFieldValue(T entity, String columnName) {
         for (Field field : ReflectionUtil.getFields(entity.getClass())) {
             Column col = field.getAnnotation(Column.class);
+            // Restore the declared spelling only for JSON columns. Java field names stay exact.
+            if (operator instanceof SimpleJsonDataOperator<?> && col != null && columnName != null
+                    && col.value().toLowerCase(Locale.ROOT).equals(columnName.toLowerCase(Locale.ROOT))) {
+                columnName = col.value();
+            }
             if (col != null && col.value().equals(columnName)) {
                 field.setAccessible(true);
                 try {
