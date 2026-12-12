@@ -53,6 +53,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.ConditionValues;
+import com.ultikits.ultitools.interfaces.impl.data.EntityJsonReader;
 import com.ultikits.ultitools.interfaces.impl.data.RowCountingDelete;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
 import com.ultikits.ultitools.utils.BeanCopyUtil;
@@ -91,6 +92,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    private final EntityJsonReader<T> entityReader;
     private final String storeLocation;
     private final Class<T> type;
     private final Map<Object, T> cache = new ConcurrentHashMap<>();
@@ -166,6 +168,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             JsonLockTable lockTable) {
         this.storeLocation = storeLocation;
         this.type = type;
+        this.entityReader = new EntityJsonReader<>(type);
         this.columnToFieldName = buildColumnToFieldName(type);
         this.transactionManager = transactionManager;
         this.lockTable = lockTable;
@@ -176,7 +179,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (files != null) {
             Arrays.stream(files).parallel().forEach(dataFile -> {
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
-                    T entity = GSON.fromJson(reader, type);
+                    T entity = entityReader.read(GSON, GSON.fromJson(reader, JsonObject.class));
                     cache.put(FileUtils.mainName(dataFile), entity);
                 } catch (Exception e) {
                     Bukkit.getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", dataFile.getAbsolutePath())));
@@ -503,7 +506,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private T detach(T entity) {
         // Through a JSON tree rather than text: the same Gson form, without pretty-printing a
         // string only to parse it again.
-        return GSON.fromJson(GSON.toJsonTree(entity), type);
+        return entityReader.read(GSON, GSON.toJsonTree(entity).getAsJsonObject());
     }
 
     /**
@@ -927,7 +930,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // A Map<String, Object> round trip would round unrelated long values through Double.
             JsonObject row = GSON.toJsonTree(obj).getAsJsonObject();
             putColumn(row, path, value);
-            store(id, GSON.fromJson(row, type));
+            store(id, entityReader.read(GSON, row));
             return null;
         });
     }

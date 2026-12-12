@@ -92,6 +92,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    private final EntityJsonReader<T> entityReader;
     protected final Class<T> type;
     protected final DataSource dataSource;
     protected final String tableName;
@@ -118,6 +119,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type) {
         this.type = type;
+        this.entityReader = new EntityJsonReader<>(type);
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
         // of a fresh auto-commit one.
@@ -414,7 +416,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         JsonObject tree = GSON.toJsonTree(entity).getAsJsonObject();
         // BaseDataEntity's id field is named like its column.
         tree.addProperty(ID_COLUMN, candidate);
-        Object reported = GSON.fromJson(tree, type).getId();
+        Object reported = entityReader.read(GSON, tree).getId();
         return reported != null && candidate.equals(reported.toString());
     }
 
@@ -546,7 +548,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
                 map.put(fieldName, value);
             }
-            return GSON.fromJson(GSON.toJson(map), type);
+            return entityReader.read(GSON, GSON.toJsonTree(map).getAsJsonObject());
         };
     }
 

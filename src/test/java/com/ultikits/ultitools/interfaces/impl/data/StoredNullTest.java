@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -33,6 +35,60 @@ class StoredNullTest {
 
         @Column("attempts")
         private int attempts = 7;
+    }
+
+    @Table("tree_rows")
+    public static class TreeRow extends BaseDataEntity<String> {
+        @Column("info")
+        private JsonObject info = new JsonObject();
+
+        @Column("items")
+        private JsonArray items = new JsonArray();
+    }
+
+    @Test
+    void jsonTreeFieldsCanBeClearedAndReopened() throws IllegalAccessException {
+        String path = directory.resolve("trees").toString();
+        var operator = new SimpleJsonDataOperator<>(path, TreeRow.class);
+        String id = checkTreeRoundTrip(operator);
+        operator.update("info", null, id);
+        operator.flush();
+        assertTreesNull(new SimpleJsonDataOperator<>(path, TreeRow.class).getById(id));
+    }
+
+    @Test
+    void sqliteReadsNullTreeFields() throws IllegalAccessException {
+        try (var pool = RelationalTestEngines.realSqlite(directory.toFile())) {
+            checkTreeRoundTrip(new SQLiteDataOperator<>(pool, TreeRow.class));
+        }
+    }
+
+    @Test
+    void mysqlReadsNullTreeFields() throws IllegalAccessException {
+        try (var pool = RelationalTestEngines.h2MysqlMode("tree_rows")) {
+            checkTreeRoundTrip(new MysqlDataOperator<>(pool, TreeRow.class));
+        }
+    }
+
+    private String checkTreeRoundTrip(DataOperator<TreeRow> operator) throws IllegalAccessException {
+        TreeRow row = new TreeRow();
+        row.info = null;
+        row.items = null;
+        operator.insert(row);
+        assertTreesNull(operator.getById(row.getId()));
+
+        TreeRow existing = new TreeRow();
+        operator.insert(existing);
+        existing.info = null;
+        existing.items = null;
+        operator.update(existing);
+        assertTreesNull(operator.getById(existing.getId()));
+        return existing.getId();
+    }
+
+    private void assertTreesNull(TreeRow row) {
+        assertThat(row.info).isNull();
+        assertThat(row.items).isNull();
     }
 
     @Test
