@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -538,6 +539,18 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         E map(ResultSet rs) throws SQLException;
     }
 
+    // Reflection is subclass-first. Use the same field for schema, writes and row decoding.
+    private static Collection<Field> mappedFields(Class<?> type) {
+        Map<String, Field> fields = new LinkedHashMap<>();
+        for (Field field : ReflectionUtil.getFields(type)) {
+            Column column = field.getAnnotation(Column.class);
+            if (column != null) {
+                fields.putIfAbsent(column.value().toLowerCase(Locale.ROOT), field);
+            }
+        }
+        return fields.values();
+    }
+
     /**
      * Materialises one row as an entity without firing {@code onLoad()}: shared by
      * {@link #getRawListHandler()} and {@link #backfillNullIds}, so a row is read the same way
@@ -547,16 +560,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         TypeToken<T> entityType = TypeToken.of(type);
         Map<String, String> names = new LinkedHashMap<>();
         Map<String, Class<?>> types = new LinkedHashMap<>();
-        for (Field f : ReflectionUtil.getFields(type)) {
-            if (f.isAnnotationPresent(Column.class)) {
-                Column col = f.getAnnotation(Column.class);
-                // Locale.ROOT: under a Turkish/Azerbaijani locale, 'I' folds to dotless 'ı' --
-                // if either the build-side or query-side mapping instead follows the system
-                // locale, column names stop matching.
-                String sqlName = col.value().toLowerCase(Locale.ROOT);
-                names.put(sqlName, f.getName());
-                types.put(sqlName, entityType.resolveType(f.getGenericType()).getRawType());
-            }
+        for (Field f : mappedFields(type)) {
+            Column col = f.getAnnotation(Column.class);
+            // Locale.ROOT: under a Turkish/Azerbaijani locale, 'I' folds to dotless 'ı' --
+            // if either the build-side or query-side mapping instead follows the system
+            // locale, column names stop matching.
+            String sqlName = col.value().toLowerCase(Locale.ROOT);
+            names.put(sqlName, f.getName());
+            types.put(sqlName, entityType.resolveType(f.getGenericType()).getRawType());
         }
 
         return rs -> {
@@ -930,26 +941,23 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         StringBuilder sql = new StringBuilder("INSERT INTO ").append(tableName).append(" (");
         StringBuilder values = new StringBuilder(") VALUES (");
         List<Object> params = new ArrayList<>();
-        Field[] fields = ReflectionUtil.getFields(obj.getClass());
         boolean first = true;
-        for (Field field : fields) {
-            if (field.isAnnotationPresent(Column.class)) {
-                field.setAccessible(true);
-                Column column = field.getAnnotation(Column.class);
-                if (!first) {
-                    sql.append(", ");
-                    values.append(", ");
-                }
-                sql.append("`").append(column.value()).append("`");
-                values.append("?");
-                try {
-                    params.add(persistedValue(field, column.value(), obj));
-                } catch (IllegalAccessException e) {
-                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                            "Failed to access entity fields", e);
-                }
-                first = false;
+        for (Field field : mappedFields(obj.getClass())) {
+            field.setAccessible(true);
+            Column column = field.getAnnotation(Column.class);
+            if (!first) {
+                sql.append(", ");
+                values.append(", ");
             }
+            sql.append("`").append(column.value()).append("`");
+            values.append("?");
+            try {
+                params.add(persistedValue(field, column.value(), obj));
+            } catch (IllegalAccessException e) {
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Failed to access entity fields", e);
+            }
+            first = false;
         }
         sql.append(values).append(")");
         try {
@@ -1157,19 +1165,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private void appendUpdateSet(StringBuilder sql, List<Object> params, T obj) throws IllegalAccessException {
         sql.append("UPDATE ").append(tableName).append(" SET ");
-        Field[] fields = ReflectionUtil.getFields(obj.getClass());
         boolean first = true;
-        for (Field field : fields) {
-            if (field.isAnnotationPresent(Column.class)) {
-                field.setAccessible(true);
-                Column column = field.getAnnotation(Column.class);
-                if (!first) {
-                    sql.append(", ");
-                }
-                sql.append("`").append(column.value()).append("` = ?");
-                params.add(persistedValue(field, column.value(), obj));
-                first = false;
+        for (Field field : mappedFields(obj.getClass())) {
+            field.setAccessible(true);
+            Column column = field.getAnnotation(Column.class);
+            if (!first) {
+                sql.append(", ");
             }
+            sql.append("`").append(column.value()).append("` = ?");
+            params.add(persistedValue(field, column.value(), obj));
+            first = false;
         }
     }
 
@@ -1383,12 +1388,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     private List<ColumnMapping> getColumnMappings() {
         List<ColumnMapping> mappings = new ArrayList<>();
-        for (Field field : ReflectionUtil.getFields(type)) {
-            if (field.isAnnotationPresent(Column.class)) {
-                field.setAccessible(true);
-                Column col = field.getAnnotation(Column.class);
-                mappings.add(new ColumnMapping(col.value(), field));
-            }
+        for (Field field : mappedFields(type)) {
+            field.setAccessible(true);
+            Column col = field.getAnnotation(Column.class);
+            mappings.add(new ColumnMapping(col.value(), field));
         }
         return mappings;
     }
@@ -1463,18 +1466,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     protected String buildColumnDefinitions(Class<T> type) {
         StringBuilder stringBuilder = new StringBuilder();
-        Field[] fields = ReflectionUtil.getFields(type);
-        for (Field field : fields) {
-            if (field.isAnnotationPresent(Column.class)) {
-                field.setAccessible(true);
-                Column column = ReflectionUtil.getAnnotation(field, Column.class);
-                StringBuilder partSql = new StringBuilder();
-                partSql.append("`").append(column.value()).append("` ").append(column.type()).append(",");
-                String sql = partSql.toString();
-                if (stringBuilder.indexOf(sql) < 0) {
-                    stringBuilder.append(sql);
-                }
-            }
+        for (Field field : mappedFields(type)) {
+            Column column = field.getAnnotation(Column.class);
+            stringBuilder.append("`").append(column.value()).append("` ").append(column.type()).append(",");
         }
         return stringBuilder.toString();
     }

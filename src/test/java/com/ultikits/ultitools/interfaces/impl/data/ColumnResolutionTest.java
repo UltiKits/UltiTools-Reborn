@@ -1,0 +1,70 @@
+package com.ultikits.ultitools.interfaces.impl.data;
+
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+
+@ExtendWith(MockBukkitHelper.ServerStateExtension.class)
+class ColumnResolutionTest {
+    static class Parent extends BaseDataEntity<String> {
+        @Column("player_name")
+        String previous;
+    }
+
+    @Table("players")
+    static class Player extends Parent {
+        @Column("player_name")
+        String current;
+
+        Player(String id, String current, String previous) {
+            setId(id);
+            this.current = current;
+            this.previous = previous;
+        }
+    }
+
+    @Test
+    void jsonUsesChildColumn(@TempDir Path dir) throws Exception {
+        checkChild(new SimpleJsonDataOperator<>(Files.createDirectory(dir.resolve("players")).toString(), Player.class));
+    }
+
+    @Test
+    void sqliteUsesChildColumn(@TempDir Path dir) throws Exception {
+        try (var pool = RelationalTestEngines.realSqlite(dir.toFile())) {
+            checkChild(new SQLiteDataOperator<>(pool, Player.class));
+        }
+    }
+
+    private void checkChild(DataOperator<Player> rows) throws IllegalAccessException {
+        rows.insert(new Player("1", "zulu", "alpha"));
+        Player second = new Player("2", "beta", "zulu");
+        rows.insert(second);
+        second.current = "alpha";
+        rows.update(second);
+
+        assertSoftly(check -> {
+            check.assertThat(rows.query().where("player_name").eq("alpha").list())
+                    .extracting(Player::getId).containsExactly("2");
+            check.assertThat(rows.query().where("player_name").in(List.of("alpha")).list())
+                    .extracting(Player::getId).containsExactly("2");
+            check.assertThat(rows.query().orderBy("player_name").list())
+                    .extracting(p -> p.current).containsExactly("alpha", "zulu");
+            check.assertThat(rows.query().where("player_name").eq("alpha").delete()).isOne();
+            check.assertThat(rows.getAll()).extracting(Player::getId).containsExactly("1");
+        });
+    }
+}
