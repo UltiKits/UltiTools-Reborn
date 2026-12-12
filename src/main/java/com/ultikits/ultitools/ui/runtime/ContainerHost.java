@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.runtime;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.ui.Delivery;
 import com.ultikits.ultitools.ui.SlotContainer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
@@ -16,6 +17,24 @@ import org.jetbrains.annotations.ApiStatus;
  */
 @ApiStatus.Internal
 public interface ContainerHost {
+    /** Makes independent stacks for delivery without changing the ledger's aggregate amounts. */
+    static List<ItemStack> deliveryStacks(List<ItemStack> items) {
+        List<ItemStack> stacks = new ArrayList<>();
+        for (ItemStack item : items) {
+            if (item.isEmpty()) { continue; }
+            int limit = Math.max(1, item.getMaxStackSize());
+            int remaining = item.getAmount();
+            while (remaining > 0) {
+                ItemStack stack = item.clone();
+                int count = Math.min(remaining, limit);
+                stack.setAmount(count);
+                stacks.add(stack);
+                remaining -= count;
+            }
+        }
+        return List.copyOf(stacks);
+    }
+
     /** Returns items to a contributor through UiService#deliver semantics (offline: all undelivered). */
     CompletionStage<Delivery> returnTo(UUID contributor, List<ItemStack> items);
     /** Contents or state of {@code container} changed: redraw every session that shows it before the next tick ends. */
