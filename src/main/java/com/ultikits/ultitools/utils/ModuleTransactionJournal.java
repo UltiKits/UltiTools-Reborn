@@ -344,6 +344,17 @@ final class ModuleTransactionJournal {
         return new File(transactions.transactionsFolder, idOf(record) + RECORD_SUFFIX);
     }
 
+    Path rollbackMarker(Record record) {
+        return workFolder(record).toPath().resolve("rolled-back-" + record.requestedAt);
+    }
+
+    boolean rolledBack(Record record) {
+        return Record.UPDATE.equals(record.type) && Record.PENDING.equals(record.state)
+                && Files.isRegularFile(rollbackMarker(record), LinkOption.NOFOLLOW_LINKS)
+                && !mayHoldFiles(new File(workFolder(record), BACKUP_FOLDER))
+                && !mayHoldFiles(new File(workFolder(record), STAGED_FOLDER));
+    }
+
     File workFolder(Record record) {
         // Same name as recordFileOf() without the suffix: a hash, never text from the record.
         // nosemgrep: java_inject_rule-SpotbugsPathTraversalAbsolute

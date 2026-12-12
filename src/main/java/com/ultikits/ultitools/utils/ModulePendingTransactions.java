@@ -96,7 +96,9 @@ final class ModulePendingTransactions {
                 if (problem != null) {
                     throw new IOException(problem);
                 }
-                records.add(new Stored(record, sha256(bytes).substring(0, 16)));
+                if (!journal.rolledBack(record)) {
+                    records.add(new Stored(record, sha256(bytes).substring(0, 16)));
+                }
             } catch (IOException | RuntimeException invalid) {
                 if (direct != null && ModuleTransactionJournal.isRecordForKey(file, direct.key)) {
                     throw new UnreadableRecord(file, invalid);

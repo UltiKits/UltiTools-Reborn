@@ -231,6 +231,12 @@ final class ModuleTransactionStartup {
             throw new RecordRefused("unknown record type " + record.type);
         }
         journal.refuseLinkedFolders(record);
+        if (journal.rolledBack(record)) {
+            if (journal.deleteQuietly(journal.recordFileOf(record))) {
+                journal.deleteTree(journal.workFolder(record));
+            }
+            return;
+        }
         switch (record.state) {
             case Record.PENDING:
                 if (Record.INSTALL.equals(record.type)) {
@@ -917,6 +923,12 @@ final class ModuleTransactionStartup {
                         "the previous JAR's name is taken, so it cannot be put back");
             }
             transactions.ops.move(backup.toPath(), old.toPath());
+            if (journal.deleteQuietly(journal.recordFileOf(record)) || phase != RollbackPhase.NOT_RECORDED) {
+                journal.deleteTree(journal.workFolder(record));
+            } else {
+                // The parent can deny both replacement and deletion of the still-PENDING record.
+                Files.createFile(journal.rollbackMarker(record));
+            }
         } catch (IOException | RuntimeException e) {
             transactions.outcome(record, StartOutcome.Result.NOT_APPLIED);
             transactions.report(Level.SEVERE, phase == RollbackPhase.AFTER_LOAD ? UpmKeys.START_UPDATE_ROLLBACK_DEFERRED
@@ -927,8 +939,6 @@ final class ModuleTransactionStartup {
                     string("error", String.valueOf(describe(e))));
             return;
         }
-        journal.deleteTree(journal.workFolder(record));
-        journal.deleteQuietly(journal.recordFileOf(record));
         transactions.outcome(record, StartOutcome.Result.ROLLED_BACK);
         if (phase == RollbackPhase.AFTER_LOAD) {
             transactions.report(Level.WARNING, UpmKeys.START_UPDATE_ROLLED_BACK,
