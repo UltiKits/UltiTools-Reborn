@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -620,6 +621,18 @@ class RelationalLiteralMatchTest {
     class RealMysql extends LiteralContract {
         private HikariDataSource pool;
         private MysqlDataOperator<LiteralRow> operator;
+
+        @Test
+        void enumAlternatesRespectCase() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "alternate_row");
+            try {
+                var rows = new MysqlDataOperator<>(pool, EnumAlternateTest.Row.class);
+                EnumAlternateTest.assertExactMatches(rows);
+                assertEquals(2, rows.getAll().size());
+            } finally {
+                RelationalTestEngines.dropTableIfExists(pool, "alternate_row");
+            }
+        }
 
         @BeforeEach
         void open() throws SQLException {
