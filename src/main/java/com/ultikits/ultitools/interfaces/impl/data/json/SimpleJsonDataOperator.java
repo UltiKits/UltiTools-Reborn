@@ -17,7 +17,6 @@ import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,7 +25,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -92,6 +90,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private final String storeLocation;
     private final Class<T> type;
     private final Map<Object, T> cache = new ConcurrentHashMap<>();
+    /** Populated by the parallel load before any plain or transactional write can run. */
+    private final Set<File> unreadableFiles = ConcurrentHashMap.newKeySet();
     /**
      * SQL column name (lowercase) -&gt; Java field name.
      * <p>
@@ -177,7 +177,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     T entity = GSON.fromJson(reader, type);
                     cache.put(FileUtils.mainName(dataFile), entity);
                 } catch (Exception e) {
-                    Bukkit.getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", dataFile.getAbsolutePath())));
+                    unreadableFiles.add(dataFile);
+                    String path = dataFile.getAbsolutePath();
+                    String message = FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", path));
+                    // Without a message catalogue the fallback is just the key.
+                    Bukkit.getLogger().log(Level.SEVERE, message.contains(path) ? message : message + " " + path);
                 }
             });
         }
@@ -311,6 +315,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@link #publishPlainWrite(Supplier)}).
      */
     private void store(Object key, T detachedValue) {
+        requireWritableFile(key);
         JsonTransaction transaction = transactionManager().currentTransaction();
         if (transaction != null) {
             transaction.overlayForWrite(this).put(key, detachedValue);
@@ -408,6 +413,18 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     void clearDirty(Object key, long generation) {
         dirty.remove(key, generation);
+    }
+
+    /** Reject before staging a put, since crash recovery replays committed records before loading files. */
+    private void requireWritableFile(Object key) {
+        if (!unreadableFiles.isEmpty()) {
+            File target = new File(storeLocation, key + JsonFileNames.EXTENSION);
+            if (unreadableFiles.contains(target)) {
+                throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
+                        "Refusing to overwrite unreadable JSON file " + target.getAbsolutePath()
+                                + ". Repair or move the file while the server is stopped, then restart.");
+            }
+        }
     }
 
     /**
@@ -733,6 +750,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         T stored = detach(obj);
         Object key = obj.getId();
         requireStorableKey(key);
+        requireWritableFile(key);
         // Put-if-absent against what the caller sees (inside a transaction, a key it has staged a
         // delete for is free again, so a delete followed by an insert of the same id stages the
         // new entry). This table's write lock is held, so no other writer can create or remove
@@ -1129,38 +1147,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         transactionManager.journalIdentity().checkpoint();
     }
 
-    /**
-     * {@inheritDoc}
-     * <p>
-     * Deletes every {@code *.json} file of this table that has no committed entry, except the file
-     * of a key with a pending dirty mark: a deletion that has not been checkpointed yet reaches disk
-     * only through the next checkpoint's record, which is what keeps plain writes crash atomic per
-     * flush. Holds the identity's checkpoint mutex, so no checkpoint writes files meanwhile.
-     */
+    /** Only journaled deletes remove entity files. An absent cache entry can mean a failed read. */
     @Override
     public void gc() {
-        ReentrantLock checkpointMutex = transactionManager.journalIdentity().checkpointMutex();
-        checkpointMutex.lock();
-        try {
-            File[] files = new File(storeLocation).listFiles(file -> file.getName().endsWith(".json"));
-            if (files == null) {
-                return;
-            }
-            Set<String> live = new HashSet<>();
-            for (Object key : cache.keySet()) {
-                live.add(key.toString());
-            }
-            for (Object key : dirty.keySet()) {
-                live.add(key.toString());
-            }
-            for (File file : files) {
-                if (!live.contains(FileUtils.mainName(file))) {
-                    FileUtils.del(file);
-                }
-            }
-        } finally {
-            checkpointMutex.unlock();
-        }
+        // Retained for callers of Cached.gc().
     }
 
     // ===== Transaction support (staged writes) =====
