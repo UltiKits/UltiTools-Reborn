@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.google.gson.annotations.SerializedName;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -22,7 +23,11 @@ class LegacyScalarTest {
     @TempDir
     Path directory;
 
-    enum Shade { RED, BLUE }
+    enum Shade {
+        RED, BLUE,
+        @SerializedName("red&blue") MIXED,
+        @SerializedName("literal\\n") LITERAL
+    }
 
     @Table("scalar_row")
     static class Row extends BaseDataEntity<String> {
@@ -70,6 +75,33 @@ class LegacyScalarTest {
             statement.executeUpdate(legacy);
             rows.del(expected);
             assertThat(rows.getById(row.getId())).isNull();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void escapedAliases(boolean sqlite) throws Exception {
+        try (var pool = open(sqlite); var connection = pool.getConnection();
+                var statement = connection.createStatement()) {
+            var rows = operator(sqlite, pool);
+            Row row = new Row();
+            row.shade = Shade.MIXED;
+            rows.insert(row);
+            assertThat(rows.getById(row.getId()).shade).isEqualTo(Shade.MIXED);
+            try (var result = statement.executeQuery("SELECT shade FROM scalar_row")) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getString(1)).isEqualTo("red&blue");
+            }
+
+            try (var update = connection.prepareStatement("UPDATE scalar_row SET shade = ?")) {
+                update.setString(1, "red\\u0026blue");
+                update.executeUpdate();
+            }
+            assertThat(rows.getById(row.getId()).shade).isEqualTo(Shade.MIXED);
+            assertThat(rows.exist(WhereCondition.eq("shade", Shade.MIXED))).isTrue();
+            row.shade = Shade.LITERAL;
+            rows.update(row);
+            assertThat(rows.getById(row.getId()).shade).isEqualTo(Shade.LITERAL);
         }
     }
 }
