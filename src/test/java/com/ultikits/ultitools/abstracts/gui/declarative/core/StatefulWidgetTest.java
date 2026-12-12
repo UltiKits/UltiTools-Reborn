@@ -1,8 +1,10 @@
 package com.ultikits.ultitools.abstracts.gui.declarative.core;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * StatefulWidget 和 State 测试。
@@ -63,6 +65,41 @@ public class StatefulWidgetTest {
 
         assertTrue(element.markNeedsBuildCalled);
         assertEquals(42, state.counter);
+    }
+
+    @Test
+    void setStateRequestsAnotherFrameAfterFailedBuild() {
+        TestState state = new TestState() {
+            @Override
+            public Widget build(BuildContext context) {
+                if (counter == 1) {
+                    throw new IllegalStateException("Transient build failure");
+                }
+                return null;
+            }
+        };
+        StatefulElement root = new StatefulElement(new TestStatefulWidget() {
+            @Override
+            public State<StatefulWidget> createState() {
+                return state;
+            }
+        });
+        AtomicInteger requests = new AtomicInteger();
+        root.assignContext(mock(BuildContext.class));
+        root.setRootBuildScheduler(requests::incrementAndGet);
+        root.mount(null);
+
+        state.setState(() -> state.counter++);
+        assertEquals(1, requests.getAndSet(0));
+        assertThrows(IllegalStateException.class, root::performRebuild);
+        assertTrue(root.isDirty());
+        assertEquals(0, requests.get());
+
+        state.setState(() -> state.counter++);
+        assertEquals(1, requests.get());
+        root.performRebuild();
+        assertFalse(root.isDirty());
+        root.unmount();
     }
 
     @Test
