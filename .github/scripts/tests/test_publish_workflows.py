@@ -782,6 +782,9 @@ class WorkflowParser(object):
             if current > indent:
                 raise ValueError("unexpected indentation at line %d: %r" % (self.i + 1, line))
             key, sep, rest = content.partition(":")
+            key = key.rstrip()
+            if len(key) >= 2 and key[0] in ("'", '"') and key[-1] == key[0]:
+                key = key[1:-1]
             if not sep or not key:
                 raise ValueError("not a mapping entry at line %d: %r" % (self.i + 1, line))
             rest = rest.strip()

@@ -13,7 +13,8 @@ from test_publish_workflows import SCRIPTS, WORKFLOWS, WorkflowParser, condition
 
 
 FIRST_PARTY_WORKFLOWS = "UltiKits/ci-workflows/.github/workflows/"
-FIRST_PARTY_MAIN_USES = re.compile(rf"\s*uses:\s+{re.escape(FIRST_PARTY_WORKFLOWS)}[^/@\s]+@main\s*")
+USES_KEY = r'''(?:\buses|'uses'|"uses")\s*:'''
+FIRST_PARTY_MAIN_USES = re.compile(rf"\s*{USES_KEY}\s+{re.escape(FIRST_PARTY_WORKFLOWS)}[^/@\s]+@main\s*")
 
 
 class ChangedPathsTests(unittest.TestCase):
@@ -455,7 +456,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                 if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
                     self.assertEqual(step["with"]["retention-days"], "7")
         for line in text.splitlines():
-            if re.search(r"\buses:", line) and not FIRST_PARTY_MAIN_USES.fullmatch(line):
+            if re.search(USES_KEY, line) and not FIRST_PARTY_MAIN_USES.fullmatch(line):
                 self.assertRegex(line, r"@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
 
     def test_all_workflow_jobs_have_timeouts_and_all_actions_are_pinned(self):
@@ -469,6 +470,20 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                   "    permissions:\n      statuses: write\n"
                   "    uses: UltiKits/ci-workflows/.github/workflows/owner-approval-status.yml@main\n")
         self.assert_workflow_policy(caller, "fixture")
+
+    def test_workflow_policy_handles_alternate_uses_keys(self):
+        job = "name: Fixture\njobs:\n  checkout:\n    timeout-minutes: 1\n    steps:\n    - "
+        pinned = "actions/checkout@" + "a" * 40
+        for key in ('"uses":', "'uses':", "uses :", '"uses" :'):
+            step = key + " actions/checkout@main"
+            for invalid in (step, "{" + step + "}", key + " " + pinned):
+                with self.subTest(invalid=invalid):
+                    with self.assertRaisesRegex(AssertionError, "actions/checkout@"):
+                        self.assert_workflow_policy(job + invalid, "fixture")
+            self.assert_workflow_policy(job + key + " " + pinned + " # v4.0.0", "fixture")
+            caller = "name: Fixture\njobs:\n  caller:\n    " + key + " " + FIRST_PARTY_WORKFLOWS
+            with self.subTest(caller=caller):
+                self.assert_workflow_policy(caller + "pr-spec.yml@main", "fixture")
 
     def test_workflow_policy_rejects_other_unpinned_actions_and_workflows(self):
         reusable_job = "jobs:\n  caller:\n    uses: {}\n"
