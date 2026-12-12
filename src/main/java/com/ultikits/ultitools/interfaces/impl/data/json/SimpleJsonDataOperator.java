@@ -564,12 +564,18 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return new QueryImpl<>(this) {
             @Override
             public Query<T> where(String column) {
-                if (column != null && !columnToFieldName.containsKey(column.toLowerCase(Locale.ROOT))
-                        && !columnToFieldName.containsValue(column)) {
-                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                            "Unknown column '" + column + "' for entity " + type.getName());
+                if (column == null || columnToFieldName.containsValue(column)) {
+                    return super.where(column);
                 }
-                return super.where(column);
+                String key = column.toLowerCase(Locale.ROOT);
+                for (Field field : ReflectionUtil.getFields(type)) {
+                    Column mapping = field.getAnnotation(Column.class);
+                    if (mapping != null && mapping.value().toLowerCase(Locale.ROOT).equals(key)) {
+                        return super.where(mapping.value());
+                    }
+                }
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Unknown column '" + column + "' for entity " + type.getName());
             }
         };
     }

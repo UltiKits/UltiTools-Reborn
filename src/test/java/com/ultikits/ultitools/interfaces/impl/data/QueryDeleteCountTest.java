@@ -150,6 +150,16 @@ class QueryDeleteCountTest {
         assertThat(rows.getAll()).extracting(row -> row.expires).containsExactlyInAnyOrder(1000L, 4500L);
     }
 
+    @Test
+    void jsonColumnCaseIsIndependentOfCandidateRows() {
+        DataOperator<DeleteEntity> rows = json();
+        assertThat(rows.query().where("SCORE").lt(5).delete()).isZero();
+        seed(rows);
+        assertThat(rows.query().where("name").eq("absent").and("SCORE").lt(5).delete()).isZero();
+        assertThat(rows.query().where("SCORE").lt(5).delete()).isEqualTo(2);
+        assertThat(rows.getAll()).extracting(DeleteEntity::getName).containsExactly("high");
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void rejectsUnsafeDeletesBeforeRemovingAnyRow(boolean useJson) {
