@@ -12,9 +12,12 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -58,9 +61,9 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  * record, which recovery applies whole. Line 1 of a record is its JSON, line 2 the SHA-256 of
  * line 1; the file name is the zero-padded sequence number.
  * <p>
- * <b>Temporary files never enter a table directory.</b> An operator loads every file of its table
- * directory as an entity, so entity files are written in the journal's own {@code tmp/} directory,
- * forced, and moved into place with an atomic rename. Recovery empties that directory first.
+ * <b>Temporary files never enter a table directory.</b> Entity files are written in the journal's
+ * own {@code tmp/} directory, forced, and moved into place with an atomic rename. Recovery removes
+ * leftover temporary entity files from that directory first.
  * <p>
  * <b>Recovery</b> deletes temporary records and files, applies the committed records in ascending
  * order, forces the touched table directories, then deletes the applied records in ascending
@@ -160,6 +163,9 @@ final class JsonJournal {
     private static final Logger LOGGER = Logger.getLogger(JsonJournal.class.getName());
 
     private static final Pattern RECORD_NAME = Pattern.compile("(\\d{1,19})(\\.commit|\\.tmp)");
+
+    private static final Pattern ENTITY_TEMP_NAME = Pattern.compile(
+            "entity-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]part");
 
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
@@ -271,16 +277,17 @@ final class JsonJournal {
     void writeRecord(long sequence, Kind kind, List<Entry> entries) throws IOException {
         Objects.requireNonNull(kind, "kind");
         byte[] bytes = encode(sequence, kind, entries);
+        rejectLinkedDirectory(directory);
         createDirectories(directory);
         Path committed = directory.resolve(recordFileName(sequence, COMMITTED_SUFFIX));
-        if (Files.exists(committed)) {
+        if (Files.exists(committed, LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException(committed.toString(), null,
                     "a committed journal record with this number already exists");
         }
         Path temporary = directory.resolve(recordFileName(sequence, TEMPORARY_SUFFIX));
+        FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         try {
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            try (channel) {
                 writeFully(channel, bytes);
                 fire(kind.label + RECORD_WRITTEN);
                 channel.force(true);
@@ -289,7 +296,7 @@ final class JsonJournal {
             move(temporary, committed);
         } catch (IOException failure) {
             try {
-                Files.deleteIfExists(temporary);
+                deleteRegularFile(temporary);
             } catch (IOException cleanupFailure) {
                 failure.addSuppressed(cleanupFailure);
             }
@@ -328,8 +335,8 @@ final class JsonJournal {
     }
 
     /**
-     * Brings the identity's table files to the state of its committed records: empties the
-     * journal's {@code tmp/} directory and deletes temporary records, verifies <b>every</b>
+     * Brings the identity's table files to the state of its committed records: removes temporary
+     * entity files and temporary records, verifies <b>every</b>
      * committed record, applies them in ascending order through the entity-file writer, then
      * deletes the applied records in ascending order, forcing the journal directory after each one
      * it actually deleted, so the records left on disk after any power loss are always a suffix of
@@ -352,6 +359,7 @@ final class JsonJournal {
      *                             directory cannot be forced to disk
      */
     void recover() throws IOException {
+        rejectLinkedDirectory(directory);
         if (!Files.isDirectory(directory)) {
             return;
         }
@@ -367,7 +375,7 @@ final class JsonJournal {
         }
         fire(RECOVERY_RECORDS_APPLIED);
         for (int i = 0; i < records.size(); i++) {
-            if (Files.deleteIfExists(records.get(i).file())) {
+            if (deleteRegularFile(records.get(i).file())) {
                 requireDirectoryForced(directory, "An applied journal record is deleted but the deletion may not be"
                         + " on disk; recovery stops before deleting the next one, reports a failure and runs again at"
                         + " the next request.");
@@ -432,7 +440,7 @@ final class JsonJournal {
         }
         boolean deletedOlder = false;
         for (int i = 0; i < older.size(); i++) {
-            deletedOlder |= Files.deleteIfExists(older.get(i).path);
+            deletedOlder |= deleteRegularFile(older.get(i).path);
             if (i < older.size() - 1) {
                 fire(CHECKPOINT_BETWEEN_TRUNCATIONS);
             }
@@ -448,7 +456,7 @@ final class JsonJournal {
             if (!older.isEmpty()) {
                 fire(CHECKPOINT_BETWEEN_TRUNCATIONS);
             }
-            Files.deleteIfExists(own.path);
+            deleteRegularFile(own.path);
         }
         requireDirectoryForced(directory, "The checkpoint's records are deleted but the deletion may not be on disk;"
                 + " the flush reports a failure, the changed entries stay pending and the next flush writes them"
@@ -484,8 +492,9 @@ final class JsonJournal {
                         + " holds the entry of " + unnameable(entry, invalid) + ".", invalid);
             }
             Path tableDirectory = target.getParent();
+            rejectLinkedDirectory(tableDirectory);
             if (entry.isDelete()) {
-                Files.deleteIfExists(target);
+                deleteRegularFile(target);
             } else {
                 Path temporary = writeTemporaryEntityFile(entry.afterImage());
                 try {
@@ -494,7 +503,7 @@ final class JsonJournal {
                     moveReplacing(temporary, target);
                 } catch (IOException failure) {
                     try {
-                        Files.deleteIfExists(temporary);
+                        deleteRegularFile(temporary);
                     } catch (IOException cleanupFailure) {
                         failure.addSuppressed(cleanupFailure);
                     }
@@ -565,15 +574,16 @@ final class JsonJournal {
     private Path writeTemporaryEntityFile(String afterImage) throws IOException {
         // Not remembered for a parent force: a temporary file only ever moves into a table
         // directory, and the forced table directory is what keeps it (see the class javadoc).
+        rejectLinkedDirectory(tempDirectory);
         Files.createDirectories(tempDirectory);
         Path temporary = tempDirectory.resolve("entity-" + UUID.randomUUID() + ".part");
-        try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE_NEW,
-                StandardOpenOption.WRITE)) {
+        FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        try (channel) {
             writeFully(channel, afterImage.getBytes(StandardCharsets.UTF_8));
             channel.force(true);
         } catch (IOException failure) {
             try {
-                Files.deleteIfExists(temporary);
+                deleteRegularFile(temporary);
             } catch (IOException cleanupFailure) {
                 failure.addSuppressed(cleanupFailure);
             }
@@ -582,20 +592,39 @@ final class JsonJournal {
         return temporary;
     }
 
-    /** Deletes every file in the journal's {@code tmp/} directory and every temporary record. */
+    private static void rejectLinkedDirectory(Path path) throws IOException {
+        if (Files.isSymbolicLink(path)) {
+            throw new IOException("Cannot apply JSON journal changes through a linked directory: " + path);
+        }
+    }
+
+    // A matching name alone cannot distinguish a row or journal file from a directory or link.
+    private static boolean deleteRegularFile(Path path) throws IOException {
+        return isRegularFile(path) && Files.deleteIfExists(path);
+    }
+
+    private static boolean isRegularFile(Path path) throws IOException {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isRegularFile();
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
+    }
+
+    /** Removes only temporary files named by the journal writers. */
     private void deleteTemporaries() throws IOException {
-        if (Files.isDirectory(tempDirectory)) {
+        if (Files.isDirectory(tempDirectory, LinkOption.NOFOLLOW_LINKS)) {
             try (DirectoryStream<Path> stream = Files.newDirectoryStream(tempDirectory)) {
                 for (Path path : stream) {
-                    if (Files.isRegularFile(path)) {
-                        Files.deleteIfExists(path);
+                    if (ENTITY_TEMP_NAME.matcher(path.getFileName().toString()).matches()) {
+                        deleteRegularFile(path);
                     }
                 }
             }
         }
         for (RecordFile file : listRecordFiles()) {
             if (file.temporary) {
-                Files.deleteIfExists(file.path);
+                deleteRegularFile(file.path);
             }
         }
     }
@@ -606,13 +635,14 @@ final class JsonJournal {
      */
     List<RecordFile> listRecordFiles() throws IOException {
         List<RecordFile> files = new ArrayList<>();
+        rejectLinkedDirectory(directory);
         if (!Files.isDirectory(directory)) {
             return files;
         }
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory)) {
             for (Path path : stream) {
                 Matcher matcher = RECORD_NAME.matcher(path.getFileName().toString());
-                if (matcher.matches() && Files.isRegularFile(path)) {
+                if (matcher.matches() && isRegularFile(path)) {
                     files.add(new RecordFile(Long.parseLong(matcher.group(1)),
                             TEMPORARY_SUFFIX.equals(matcher.group(2)), path));
                 }
@@ -748,6 +778,9 @@ final class JsonJournal {
 
     /** Moves an entity file into place atomically, replacing the old one. */
     private void moveReplacing(Path source, Path target) throws IOException {
+        if (!Files.notExists(target, LinkOption.NOFOLLOW_LINKS) && !isRegularFile(target)) {
+            throw new IOException("Cannot replace a non-regular JSON table entry: " + target);
+        }
         try {
             moveWithRetry(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException unsupported) {

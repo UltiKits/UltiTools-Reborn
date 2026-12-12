@@ -33,6 +33,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -41,6 +43,8 @@ import com.google.gson.JsonParser;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.entities.Comparison;
+import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.DataScope;
@@ -92,6 +96,39 @@ class JsonCheckpointTest {
         JsonJournal.resetStepHook();
         JsonTransaction.resetStepHook();
         JsonIdentity.resetStepHook();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preservesNonRowEntries(boolean populated) throws Exception {
+        Site site = new Site("cleanup");
+        Path table = Files.createDirectories(site.root().resolve(ROWS));
+        for (String id : List.of("a", "b", "c")) {
+            Files.writeString(table.resolve(id + ".json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\"}");
+        }
+        Path backup = Files.copy(table.resolve("a.json"), table.resolve("a.json.bak"));
+        Path folder = Files.createDirectory(table.resolve("sub.json"));
+        if (populated) {
+            Files.writeString(folder.resolve("saved"), "keep");
+        }
+
+        site.open();
+        List<String> opened = names(table);
+        site.rows.del(WhereCondition.builder().column("name").comparison(Comparison.EQUAL).value("a").build());
+        List<String> deleted = names(table);
+        site.store.flushAllCaches();
+        List<String> flushed = names(table);
+        site.store.destroyAllOperators();
+        List<String> closed = names(table);
+
+        List<String> before = List.of("a.json", "a.json.bak", "b.json", "c.json", "sub.json");
+        List<String> after = List.of("a.json.bak", "b.json", "c.json", "sub.json");
+        assertThat(List.of(opened, deleted, flushed, closed)).as("open, delete, flush, close")
+                .containsExactly(before, before, after, after);
+        assertThat(backup).hasContent("{\"id\":\"a\",\"name\":\"a\"}");
+        if (populated) {
+            assertThat(folder.resolve("saved")).hasContent("keep");
+        }
     }
 
     // ===== No older value comes back =====
@@ -325,7 +362,7 @@ class JsonCheckpointTest {
     }
 
     @Test
-    @DisplayName("gc() leaves the file of a key with a pending dirty mark; the next flush deletes it; orphans are still collected")
+    @DisplayName("gc() leaves the file of a key with a pending dirty mark; the next flush deletes it; unknown files stay on disk")
     void gcKeepsTheFileOfADirtyKey() throws Exception {
         Site site = new Site("gc").open();
         site.rows.insert(new Row("a", "a"));
@@ -338,7 +375,7 @@ class JsonCheckpointTest {
         site.rows.gc();
 
         assertThat(a).as("a tracked deletion reaches disk only through a checkpoint").exists();
-        assertThat(orphan).as("a file with no entry and no mark is collected").doesNotExist();
+        assertThat(orphan).as("a file with no recorded deletion stays on disk").exists();
         site.rows.flush();
         assertThat(a).as("the checkpoint deleted it").doesNotExist();
     }

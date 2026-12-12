@@ -39,6 +39,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -372,6 +374,107 @@ class JsonJournalTest {
             assertThat(recordNames(root)).as(step).isEmpty();
             assertThat(journal.listCommitted()).as(step).isEmpty();
         }
+    }
+
+    @Test
+    void deletesOnlyRegularRows() throws Exception {
+        Path table = Files.createDirectories(tempDir.resolve(USERS));
+        Path empty = Files.createDirectory(table.resolve("empty.json"));
+        Path saved = Files.writeString(Files.createDirectory(table.resolve("full.json")).resolve("saved"), "keep");
+        JsonJournal journal = journalAt(tempDir);
+        journal.writeRecord(1L, Kind.COMMIT, List.of(Entry.delete(USERS, "empty")));
+        journal.recover();
+        assertThat(empty).isDirectory();
+        journal.checkpoint(2L, List.of(Entry.delete(USERS, "full")));
+        assertThat(saved).hasContent("keep");
+    }
+
+    @Test
+    void leavesUnownedTemporaries() throws Exception {
+        Path tmp = Files.createDirectories(journalDir(tempDir).resolve("tmp"));
+        Path other = Files.writeString(tmp.resolve("entity-backup.part"), "keep");
+        Path owned = Files.createFile(tmp.resolve("entity-" + java.util.UUID.randomUUID() + ".part"));
+        journalAt(tempDir).recover();
+        assertThat(other).hasContent("keep");
+        assertThat(owned).doesNotExist();
+    }
+
+    @Test
+    void failedRecordOpenKeepsDirectory() throws Exception {
+        Path folder = Files.createDirectories(journalDir(tempDir).resolve(JsonJournal.recordFileName(1L, ".tmp")));
+        assertThatThrownBy(() -> journalAt(tempDir).writeRecord(1L, Kind.COMMIT, twoTableEntries()))
+                .isInstanceOf(IOException.class);
+        assertThat(folder).isDirectory();
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void preservesLinks() throws Exception {
+        Path target = Files.writeString(tempDir.resolve("saved"), "keep");
+        Path row = Files.createSymbolicLink(Files.createDirectories(tempDir.resolve(USERS)).resolve("a.json"), target);
+        Path record = Files.createSymbolicLink(Files.createDirectories(journalDir(tempDir))
+                .resolve(JsonJournal.recordFileName(2L, ".tmp")), target);
+        JsonJournal journal = journalAt(tempDir);
+        journal.writeRecord(1L, Kind.COMMIT, List.of(Entry.delete(USERS, "a")));
+        journal.recover();
+        assertThat(row).isSymbolicLink();
+        assertThat(record).isSymbolicLink();
+        assertThat(target).hasContent("keep");
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void leavesLinkedTemporaryDirectoryAlone() throws Exception {
+        Path other = Files.createDirectory(tempDir.resolve("other"));
+        Path file = Files.writeString(other.resolve("entity-" + java.util.UUID.randomUUID() + ".part"), "keep");
+        Files.createSymbolicLink(Files.createDirectories(journalDir(tempDir)).resolve("tmp"), other);
+        journalAt(tempDir).recover();
+        assertThat(file).hasContent("keep");
+    }
+
+    @Test
+    void keepsExistingFileOnRecordOpenFailure() throws Exception {
+        Path path = Files.createDirectories(journalDir(tempDir)).resolve(JsonJournal.recordFileName(1L, ".tmp"));
+        Files.writeString(path, "keep");
+        assertThatThrownBy(() -> journalAt(tempDir).writeRecord(1L, Kind.COMMIT, twoTableEntries()))
+                .isInstanceOf(IOException.class);
+        assertThat(path).hasContent("keep");
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void refusesToReplaceLinkedRow() throws Exception {
+        Path target = Files.writeString(tempDir.resolve("saved"), "keep");
+        Path row = Files.createSymbolicLink(Files.createDirectories(tempDir.resolve(USERS)).resolve("u1.json"), target);
+        JsonJournal journal = journalAt(tempDir);
+        journal.writeRecord(1L, Kind.COMMIT, twoTableEntries());
+        assertThatThrownBy(journal::recover).isInstanceOf(IOException.class);
+        assertThat(row).isSymbolicLink();
+        assertThat(target).hasContent("keep");
+        assertThat(journal.listCommitted()).hasSize(1);
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void refusesLinkedTableDuringReplay() throws Exception {
+        Path other = Files.createDirectory(tempDir.resolve("other"));
+        Path file = Files.writeString(other.resolve("a.json"), "keep");
+        Files.createSymbolicLink(tempDir.resolve(USERS), other);
+        JsonJournal journal = journalAt(tempDir);
+        journal.writeRecord(1L, Kind.COMMIT, List.of(Entry.delete(USERS, "a")));
+        assertThatThrownBy(journal::recover).isInstanceOf(IOException.class);
+        assertThat(file).hasContent("keep");
+        assertThat(journal.listCommitted()).hasSize(1);
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void refusesLinkedJournalDuringRecovery() throws Exception {
+        Path other = Files.createDirectory(tempDir.resolve("other"));
+        Path file = Files.writeString(other.resolve(JsonJournal.recordFileName(1L, ".tmp")), "keep");
+        Files.createSymbolicLink(journalDir(tempDir), other);
+        assertThatThrownBy(journalAt(tempDir)::recover).isInstanceOf(IOException.class);
+        assertThat(file).hasContent("keep");
     }
 
     // ===== Entity-file writer and temporary files =====

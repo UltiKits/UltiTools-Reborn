@@ -20,7 +20,6 @@ import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -29,7 +28,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -198,7 +196,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             return false;
         }
         try {
-            return Files.readAttributes(entry.toPath(), BasicFileAttributes.class).isRegularFile();
+            return Files.readAttributes(entry.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isRegularFile();
         } catch (IOException e) {
             throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
                     "Cannot inspect JSON table entry " + entry.getAbsolutePath(), e);
@@ -1171,38 +1169,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         transactionManager.journalIdentity().checkpoint();
     }
 
-    /**
-     * {@inheritDoc}
-     * <p>
-     * Deletes every {@code *.json} file of this table that has no committed entry, except the file
-     * of a key with a pending dirty mark: a deletion that has not been checkpointed yet reaches disk
-     * only through the next checkpoint's record, which is what keeps plain writes crash atomic per
-     * flush. Holds the identity's checkpoint mutex, so no checkpoint writes files meanwhile.
-     */
+    /** Only journaled deletes remove entity files. An absent cache entry can mean a failed read. */
     @Override
     public void gc() {
-        ReentrantLock checkpointMutex = transactionManager.journalIdentity().checkpointMutex();
-        checkpointMutex.lock();
-        try {
-            File[] files = new File(storeLocation).listFiles(file -> file.getName().endsWith(".json"));
-            if (files == null) {
-                return;
-            }
-            Set<String> live = new HashSet<>();
-            for (Object key : cache.keySet()) {
-                live.add(key.toString());
-            }
-            for (Object key : dirty.keySet()) {
-                live.add(key.toString());
-            }
-            for (File file : files) {
-                if (!live.contains(FileUtils.mainName(file))) {
-                    FileUtils.del(file);
-                }
-            }
-        } finally {
-            checkpointMutex.unlock();
-        }
+        // Retained for callers of Cached.gc().
     }
 
     // ===== Transaction support (staged writes) =====
