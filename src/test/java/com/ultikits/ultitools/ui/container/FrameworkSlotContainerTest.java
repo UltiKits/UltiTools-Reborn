@@ -8,6 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.only;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.ui.CommitOutcome;
@@ -24,6 +26,7 @@ import com.ultikits.ultitools.ui.StoreAnswer;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.UiSession;
+import com.ultikits.ultitools.ui.UndeliveredHandler;
 import com.ultikits.ultitools.ui.ViewerItems;
 import com.ultikits.ultitools.ui.runtime.ContainerHost;
 import com.ultikits.ultitools.ui.runtime.UiOwner;
@@ -31,13 +34,54 @@ import com.ultikits.ultitools.text.Text;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 import java.util.Set;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 
 class FrameworkSlotContainerTest extends FrameworkContainerTestSupport {
+    @Test void offlineReturnsKeepMixedBatchAndAggregateCredit() {
+        UUID owner = UUID.randomUUID();
+        ItemStack cobble = new ItemStack(Material.COBBLESTONE, 64);
+        List<ItemStack> batch = List.of(cobble, cobble, new ItemStack(Material.DIAMOND, 3));
+        UndeliveredHandler handler = mock(UndeliveredHandler.class);
+        SlotContainer container = service.container(returning(3).initial(owner, batch).undelivered(handler).build());
+        assertThat(container.changes().putInBy().get(owner)).extracting(ItemStack::getAmount).containsExactly(128, 3);
+        assertThat(completed(container.end())).isEqualTo(EndOutcome.RETURNED);
+        verify(handler, only()).undelivered(owner, batch);
+    }
+
+    @Test void offlineReturnsRespectPearlAndSwordLimits() {
+        UUID owner = UUID.randomUUID();
+        List<ItemStack> batch = new ArrayList<>();
+        for (int i = 0; i < 7; i++) { batch.add(new ItemStack(Material.ENDER_PEARL, 16)); }
+        batch.add(new ItemStack(Material.DIAMOND_SWORD));
+        batch.add(new ItemStack(Material.DIAMOND_SWORD));
+        SlotContainer container = service.container(returning(9).initial(owner, batch).build());
+        completed(container.end());
+        assertThat(undelivered.get(owner)).containsExactlyElementsOf(batch);
+    }
+
+    @Test void offlineReturnsPreserveCustomStackLimitAndRemainder() {
+        UUID owner = UUID.randomUUID();
+        ItemStack original = stone(19);
+        original.editMeta(meta -> meta.setMaxStackSize(8));
+        SlotContainer container = service.container(returning(1).initial(owner, List.of(original)).build());
+        completed(container.end());
+        assertThat(undelivered.get(owner)).allMatch(original::isSimilar)
+                .extracting(ItemStack::getAmount).containsExactly(8, 8, 3);
+    }
+
+    @Test void offlineReturnsSplitUnattributedOversizedStack() {
+        SlotContainer container = service.container(returning(1).baseline(List.of(stone(130))).build());
+        completed(container.end());
+        assertThat(undelivered.get(new UUID(0, 0))).containsExactly(stone(64), stone(64), stone(2));
+    }
+
     @Test void sameNameReplacementDoesNotShareOwnerLifecycle() {
         UiService first = fixture.anotherService("same");
         UiService second = fixture.anotherService("same");

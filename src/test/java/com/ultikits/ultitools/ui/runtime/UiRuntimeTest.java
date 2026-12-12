@@ -407,6 +407,37 @@ class UiRuntimeTest {
         assertThat(delivery.undelivered()).containsExactly(new ItemStack(Material.STONE, 6));
         warning(failure);
     }
+    @Test void oversizedDeliverySplitsFullInventoryDrops() {
+        Player recipient = mock(Player.class);
+        when(recipient.getUniqueId()).thenReturn(viewer.getUniqueId());
+        when(recipient.isOnline()).thenReturn(true);
+        PlayerInventory inventory = mock(PlayerInventory.class);
+        when(recipient.getInventory()).thenReturn(inventory);
+        ItemStack full = new ItemStack(Material.COBBLESTONE, 64);
+        when(inventory.getStorageContents()).thenReturn(new ItemStack[] { full });
+        World world = mock(World.class);
+        when(recipient.getWorld()).thenReturn(world);
+        Item spawned = mock(Item.class);
+        when(spawned.isValid()).thenReturn(true);
+        when(world.dropItemNaturally(eq(null), any(ItemStack.class))).thenReturn(spawned);
+
+        CompletionStage<Delivery> pending = service.deliver(recipient, List.of(new ItemStack(Material.COBBLESTONE, 192)));
+        settle();
+        Delivery delivery = completed(pending);
+        assertThat(delivery.dropped()).containsExactly(full, full, full);
+        assertThat(delivery.given()).isEmpty();
+        assertThat(delivery.undelivered()).isEmpty();
+        verify(world, times(3)).dropItemNaturally(null, full);
+    }
+
+    @Test void oversizedDeliveryReportsLegalInventoryStacks() {
+        ItemStack input = new ItemStack(Material.COBBLESTONE, 130);
+        CompletionStage<Delivery> pending = service.deliver(viewer, List.of(input));
+        settle();
+        assertThat(completed(pending).given()).extracting(ItemStack::getAmount).containsExactly(64, 64, 2);
+        assertThat(input.getAmount()).isEqualTo(130);
+    }
+
     @Test void refusedOverflowDropIsUndeliveredButValidDropStillCounts() {
         Player recipient = mock(Player.class);
         when(recipient.getUniqueId()).thenReturn(viewer.getUniqueId());
