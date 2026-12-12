@@ -81,6 +81,44 @@ class PendingChangesTest {
         ModuleContentLedgers.install(ModuleContentLedger.NONE);
     }
 
+    @ParameterizedTest
+    @CsvSource({"alpha, beta", "beta, alpha"})
+    @ExtendWith(FrameworkMessagesExtension.class)
+    void ambiguousModuleNameLeavesBothInstallsIntact(String shared, String other) {
+        queueInstall(shared, "First");
+        queueInstall(other, shared);
+        var before = pending.list();
+
+        var result = pending.revokeByModule(shared);
+
+        assertThat(result.outcome()).isEqualTo(Outcome.FAILED);
+        assertThat(result.error()).contains("First", shared, other, "/upm revoke", ".jar");
+        assertThat(pending.list()).isEqualTo(before);
+        assertThat(pending.revokeByModule(other).outcome()).isEqualTo(Outcome.REVOKED);
+        assertThat(pending.revokeByModule(shared).before().module()).isEqualTo("First");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"alpha, beta", "beta, alpha"})
+    void ambiguousLookupDoesNotSelectAnIdentifier(String shared, String other) {
+        queueInstall(shared, "First");
+        queueInstall(other, shared);
+
+        assertThat(transactions.pendingIdentifyString(shared)).isNull();
+        assertThat(pending.findByModule(shared)).isNull();
+        assertThat(transactions.pendingIdentifyString("First")).isEqualTo(shared);
+        assertThat(transactions.pendingIdentifyString(other)).isEqualTo(other);
+        var change = pending.findByModule(other);
+        assertThat(pending.revoke(change.id(), change.revision(), true).outcome()).isEqualTo(Outcome.REVOKED);
+        assertThat(pending.list()).singleElement().extracting(PendingChanges.PendingChange::module).isEqualTo("First");
+    }
+
+    private void queueInstall(String key, String name) {
+        assertThat(transactions.stageChange(key, "1", name, new PendingChanges.Requester("console", null),
+                List::of, ignored -> null, catalogue(key, "1"), ModuleUpdateFixtures.downloading(name, "1", key),
+                null).getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+    }
+
     @Test
     void installsOnlyAtStartupAndCommitsWhenThatJarLoads() throws IOException {
         assertThat(stage("1.1", true).getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);

@@ -247,6 +247,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.revoke.action.uninstall");
     public static final MessageKey REVOKE_ACTION_UPDATE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.revoke.action.update");
+    static final MessageKey REVOKE_AMBIGUOUS =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.revoke.ambiguous");
     public static final MessageKey REVOKE_DONE_DOWNLOADING =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.revoke.done.downloading");
     public static final MessageKey REVOKE_DONE_INSTALL =

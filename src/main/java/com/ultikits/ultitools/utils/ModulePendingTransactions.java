@@ -201,35 +201,44 @@ final class ModulePendingTransactions {
             return null;
         }
         synchronized (lock) {
-            try {
-                RemovedModule identity = identityOf(name);
-                DownloadKey download = activeDownload(identity, false);
-                if (download != null) {
-                    return download.identifyString();
-                }
-                return findStored(identity, null).map(stored -> normalize(stored.record.key)).orElse(null);
-            } catch (IOException | SecurityException unreadable) {
-                dependencies.logger().log(Level.WARNING, "Could not read module transactions", unreadable);
-                return null;
-            }
+            var matches = pendingMatches(name);
+            return matches.size() == 1 ? normalize(matches.getFirst().record.key) : null;
         }
     }
 
     PendingChanges.PendingChange findPending(String name) {
         synchronized (lock) {
-            try {
-                var identity = identityOf(name);
-                DownloadKey download = activeDownload(identity, false);
-                if (download != null) {
-                    return pendingView(staging.get(download), null, true);
-                }
-                return findStored(identity, null).map(stored -> pendingView(stored.record, stored.revision, false))
-                        .orElse(null);
-            } catch (IOException | SecurityException failure) {
-                dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
+            var matches = pendingMatches(name);
+            if (matches.size() != 1) {
                 return null;
             }
+            var match = matches.getFirst();
+            return pendingView(match.record, match.revision, match.revision == null);
         }
+    }
+
+    // Use the same visible changes as the snapshot, before its display limit.
+    private List<Stored> pendingMatches(String name) {
+        var identity = identityOf(name);
+        var results = new ArrayList<Stored>();
+        try {
+            for (Stored stored : liveRecords(null)) {
+                if (matches(identity, stored.record) && activeDownload(identityOf(stored.record), false) == null) {
+                    results.add(stored);
+                }
+            }
+        } catch (IOException | SecurityException failure) {
+            dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
+            return List.of();
+        }
+        for (var download : staging.entrySet()) {
+            var slot = download.getKey();
+            if (transactions.transactionsFolder.equals(slot.folder()) && !cancelled.contains(slot)
+                    && matches(identity, download.getValue())) {
+                results.add(new Stored(download.getValue(), null));
+            }
+        }
+        return results;
     }
 
     PendingChanges.RevokeResult revokePending(String id, String expectedRevision, boolean checkRevision) {
@@ -269,8 +278,29 @@ final class ModulePendingTransactions {
 
     PendingChanges.RevokeResult revokeByModule(String name) {
         synchronized (lock) {
-            var current = findPending(name);
-            return current == null ? PendingChanges.RevokeResult.notFound() : revokePending(current.id(), null, false);
+            var matches = pendingMatches(name);
+            if (matches.isEmpty()) {
+                return PendingChanges.RevokeResult.notFound();
+            }
+            if (matches.size() > 1) {
+                var choices = new ArrayList<String>();
+                for (var match : matches) {
+                    Record record = match.record;
+                    var aliases = new java.util.LinkedHashSet<String>();
+                    aliases.add(displayName(record));
+                    aliases.add(record.key);
+                    aliases.add(record.oldName);
+                    aliases.add(record.targetName);
+                    record.removals.forEach(removal -> aliases.add(removal.name));
+                    aliases.remove(null);
+                    choices.add(String.join(" / ", aliases));
+                }
+                String options = String.join(", ", choices);
+                String error = dependencies.plain().apply(UpmKeys.REVOKE_AMBIGUOUS, new Arg[]{string("matches", options)});
+                return PendingChanges.RevokeResult.failed(error.equals(UpmKeys.REVOKE_AMBIGUOUS.toString())
+                        ? "Multiple matches (" + options + "). Use /upm revoke with a unique name" : error);
+            }
+            return revokePending(idOf(matches.getFirst().record), null, false);
         }
     }
 
