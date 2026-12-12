@@ -182,7 +182,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
         if (!unloading) {
             try {
                 work.timeout = host.scheduler().global().runLater(spec.commitTimeout(),
-                        () -> finishCommit(work, StoreAnswer.unknown(new TimeoutException("Commit timeout")), true));
+                        () -> finishAnswer(work));
             } catch (Exception | LinkageError failure) {
                 warn("Commit timeout submission failed before write", failure);
                 throw failure;
@@ -201,9 +201,22 @@ public final class FrameworkSlotContainer implements SlotContainer {
     }
     private void recordAnswer(PendingCommit work, @Nullable StoreAnswer answer, @Nullable Throwable failure) {
         StoreAnswer resolved = failure == null && answer != null ? answer : StoreAnswer.unknown(failure);
-        if (failure == null) { work.answer.complete(resolved); }
-        else { work.answer.completeExceptionally(failure); }
-        onThread(() -> finishCommit(work, resolved, false));
+        if (work.answer.complete(new TimedAnswer(resolved, System.nanoTime()))) {
+            onThread(() -> finishAnswer(work));
+        }
+    }
+    private long remainingNanos(PendingCommit work, long now) {
+        long remaining = work.deadline - now;
+        return unloading ? Math.min(remaining, unloadDeadline - now) : remaining;
+    }
+    private void finishAnswer(PendingCommit work) {
+        // A timeout task or another container's unload can run ahead of the queued answer callback.
+        TimedAnswer answer = work.answer.getNow(null);
+        if (answer == null || remainingNanos(work, answer.arrivedAt()) <= 0) {
+            finishCommit(work, StoreAnswer.unknown(new TimeoutException("Commit timeout")), answer == null);
+        } else {
+            finishCommit(work, answer.value(), false);
+        }
     }
     private void onThread(Runnable action) {
         if (onContainerThread.getAsBoolean()) { action.run(); }
@@ -351,18 +364,20 @@ public final class FrameworkSlotContainer implements SlotContainer {
         }
     }
     private void awaitAnswer(PendingCommit work) {
-        long remaining = Math.max(0, Math.min(work.deadline, unloadDeadline) - System.nanoTime());
+        long remaining = Math.max(0, remainingNanos(work, System.nanoTime()));
         try {
-            StoreAnswer answer = work.answer.get(remaining, TimeUnit.NANOSECONDS);
-            finishCommit(work, answer, false);
+            work.answer.get(remaining, TimeUnit.NANOSECONDS);
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
             finishCommit(work, StoreAnswer.unknown(failure), true);
+            return;
         } catch (ExecutionException failure) {
             finishCommit(work, StoreAnswer.unknown(failure.getCause()), false);
-        } catch (TimeoutException failure) {
-            finishCommit(work, StoreAnswer.unknown(failure), true);
+            return;
+        } catch (TimeoutException ignored) {
+            // Check for an answer published as the wait expired.
         }
+        finishAnswer(work);
     }
     private CompletionStage<Void> returnContributions(ContainerChanges changes) {
         List<CompletableFuture<Void>> deliveries = new ArrayList<>();
@@ -398,11 +413,13 @@ public final class FrameworkSlotContainer implements SlotContainer {
         host.warn(record);
     }
 
+    private record TimedAnswer(StoreAnswer value, long arrivedAt) { }
+
     private static final class PendingCommit {
         final ContainerSnapshot snapshot;
         final ContainerState previous;
         final long deadline;
-        final CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
+        final CompletableFuture<TimedAnswer> answer = new CompletableFuture<>();
         final CompletableFuture<CommitOutcome> result = new CompletableFuture<>();
         final CompletionStage<CommitOutcome> stage = result.minimalCompletionStage();
         @Nullable TaskHandle timeout;
