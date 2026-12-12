@@ -80,6 +80,7 @@ public class ErrorReportCollector {
     private volatile boolean enabled = true;
     private volatile int dedupWindowSeconds = 300;
     private volatile int maxErrorsPerBatch = 10;
+    private String startupBatchWarning;
     private volatile int sampleAfterCount = 10;
     private volatile double sampleRate = 0.1;
 
@@ -132,6 +133,7 @@ public class ErrorReportCollector {
     public synchronized void init() {
         shutdown();
         loadConfiguration();
+        startupBatchWarning = null;
         scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "ErrorReportCollector-DedupReset");
             t.setDaemon(true);
@@ -178,9 +180,15 @@ public class ErrorReportCollector {
             String batchKey = "ultipanel.logging.error-reporting.max-errors-per-batch";
             int batchLimit = instance.getConfig().getInt(batchKey, 10);
             if (batchLimit < 1) {
-                System.err.println("[UltiPanel] ErrorReportCollector: " + batchKey + "=" + batchLimit
-                        + " must be positive, using " + maxErrorsPerBatch);
+                String warning = "[UltiPanel] ErrorReportCollector: " + batchKey + "=" + batchLimit
+                        + " must be positive, using " + maxErrorsPerBatch;
+                // Early capture and init read the same settings before the scheduler starts.
+                if (!warning.equals(startupBatchWarning)) {
+                    System.err.println(warning);
+                }
+                startupBatchWarning = scheduler == null ? warning : null;
             } else {
+                startupBatchWarning = null;
                 maxErrorsPerBatch = batchLimit;
             }
             sampleAfterCount = instance.getConfig().getInt(

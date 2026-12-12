@@ -205,6 +205,29 @@ class ErrorReportCollectorTest {
     }
 
     @Test
+    @ResourceLock(Resources.SYSTEM_ERR)
+    void warnsOnceDuringStartupAndAgainOnReload() {
+        var config = new YamlConfiguration();
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        String key = "ultipanel.logging.error-reporting.max-errors-per-batch";
+        config.set(key, 0);
+
+        var captured = new ByteArrayOutputStream();
+        var previous = System.err;
+        try (var stderr = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
+            System.setErr(stderr);
+            collector.loadConfiguration();
+            collector.init();
+            assertThat(captured.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains(key))).hasSize(1);
+            captured.reset();
+            collector.loadConfiguration();
+            assertThat(captured.toString(StandardCharsets.UTF_8)).contains(key + "=0");
+        } finally {
+            System.setErr(previous);
+        }
+    }
+
+    @Test
     void invalidDedupWindowDoesNotPartiallyApplyReload() {
         var config = new YamlConfiguration();
         when(UltiTools.getInstance().getConfig()).thenReturn(config);
