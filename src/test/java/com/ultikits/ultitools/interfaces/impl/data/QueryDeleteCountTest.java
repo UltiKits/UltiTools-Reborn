@@ -18,6 +18,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import javax.sql.DataSource;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -39,6 +42,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.zaxxer.hikari.HikariConfig;
@@ -118,6 +122,42 @@ class QueryDeleteCountTest {
         operator.insert(new DeleteEntity("low-a", 1));
         operator.insert(new DeleteEntity("low-b", 2));
         operator.insert(new DeleteEntity("high", 9));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void rejectsUnsafeDeletesBeforeRemovingAnyRow(boolean useJson) {
+        DataOperator<DeleteEntity> operator = useJson ? json() : new SQLiteDataOperator<>(dataSource, DeleteEntity.class);
+        seed(operator);
+
+        assertRefused(operator, Query::delete);
+        assertRefused(operator, q -> q.orderBy("score").limit(1).delete());
+        assertRefused(operator, q -> q.where("scor").lt(5).delete());
+        assertRefused(operator, q -> q.where("score").gt(1).lt(5).delete());
+        assertRefused(operator, q -> q.where("score").gt(1).and("name").delete());
+        assertRefused(operator, q -> q.where("score").gt(null).delete());
+        assertRefused(operator, q -> q.where("score").gte(null).delete());
+        assertRefused(operator, q -> q.where("score").ne(null).delete());
+        assertRefused(operator, q -> q.where("name").like(null).delete());
+        assertRefused(operator, q -> q.where("name").in(null).delete());
+
+        assertThat(operator.query().where("score").gt(10).delete()).isZero();
+        assertThat(operator.query().where("score").gt(1).and("score").lt(5).delete()).isOne();
+        assertThat(operator.query().list()).extracting(DeleteEntity::getName).containsExactlyInAnyOrder("low-a", "high");
+    }
+
+    private void assertRefused(DataOperator<DeleteEntity> operator, Consumer<Query<DeleteEntity>> attempt) {
+        assertThatThrownBy(() -> attempt.accept(operator.query())).isInstanceOf(DataAccessException.class);
+        assertThat(operator.query().list()).hasSize(3);
+    }
+
+    @Test
+    void rejectsUnknownColumnsEvenWithoutCandidateRows() {
+        DataOperator<DeleteEntity> operator = json();
+        assertThatThrownBy(() -> operator.query().where("scor").lte(5).delete())
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("scor");
+        assertThatThrownBy(() -> operator.query().where("scor").eq(1).delete())
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("scor");
     }
 
     @Nested
@@ -203,7 +243,7 @@ class QueryDeleteCountTest {
             // delById is a no-op on this mock; the row is still there afterwards.
             when(operator.exist(any(WhereCondition[].class))).thenReturn(true);
 
-            assertThat(new QueryImpl<>(operator).delete()).isZero();
+            assertThat(new QueryImpl<>(operator).where("score").lt(5).delete()).isZero();
         }
     }
 
@@ -222,7 +262,7 @@ class QueryDeleteCountTest {
             // Gone already when delete() looks, and still gone afterwards: this delete removed nothing.
             when(operator.exist(any(WhereCondition[].class))).thenReturn(false);
 
-            assertThat(new QueryImpl<>(operator).delete()).isZero();
+            assertThat(new QueryImpl<>(operator).where("score").lt(5).delete()).isZero();
         }
 
         @Test
@@ -235,7 +275,7 @@ class QueryDeleteCountTest {
             when(operator.getAll()).thenReturn(new ArrayList<>(Collections.singletonList(row)));
             when(operator.exist(any(WhereCondition[].class))).thenReturn(true, false);
 
-            assertThat(new QueryImpl<>(operator).delete()).isEqualTo(1);
+            assertThat(new QueryImpl<>(operator).where("score").lt(5).delete()).isEqualTo(1);
         }
     }
 
@@ -276,7 +316,7 @@ class QueryDeleteCountTest {
             rows.add(withoutId);
             when(operator.getAll()).thenReturn(rows);
 
-            assertThatThrownBy(() -> new QueryImpl<>(operator).delete())
+            assertThatThrownBy(() -> new QueryImpl<>(operator).where("score").lt(5).delete())
                     .isInstanceOf(DataAccessException.class)
                     .hasMessageContaining(DeleteEntity.class.getName());
             verify(operator, never()).delById(any());

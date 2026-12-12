@@ -3115,6 +3115,10 @@ This section governs the third kind.
   show on the caller's instance on the JSON backend, and `exist(entity)` looks the entry
   up by the entity's id, as the relational backends do. The cost is one Gson round trip per entity returned, the same materialisation the
   relational backends already pay (see `ultitools.storage.detached-reads` in `FEATURES.md`).
+- `Query#delete()` now throws `DataAccessException` before deleting anything without a complete predicate (#1439).
+  Give each comparison its own `where(column)` or `and(column)`, a mapped column and a non-null operand.
+  Unfiltered reads still return all rows. To intentionally clear a table, iterate over `getAll()` and
+  call `delById(row.getId())` for each row.
 - `Query#delete()` returns the number of rows actually removed (#521). The count comes from the backend's own
   affected-row count (a row another writer removed between the read and the delete is not
   counted), and a matched row with a `null` id is refused with a `DataAccessException` naming the

@@ -173,7 +173,11 @@ public interface Query<T extends BaseDataEntity<String>> {
     long count();
 
     /**
-     * Delete all matching results and return the count of deleted rows.
+     * Delete matching results. At least one complete predicate is required.
+     * Ordering, limits and offsets alone do not qualify.
+     *
+     * @throws com.ultikits.ultitools.exceptions.DataAccessException if the filter is missing
+     *         or incomplete, or a matched row has a null id
      *
      * @return the count of deleted rows
      */
