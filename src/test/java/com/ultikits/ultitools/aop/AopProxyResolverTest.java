@@ -962,6 +962,47 @@ class AopProxyResolverTest {
         }
     }
 
+    public interface GenericStore<T> {
+        @Transactional void save(T value);
+    }
+
+    public interface StringStore {
+        @Transactional void save(String value);
+    }
+
+    public static class StoreBase {
+        public void save(String value) { }
+        @Transactional public void save(Integer value) { }
+    }
+
+    @Transactional
+    public static class ChildStore extends StoreBase implements GenericStore<String> {
+        public void other() { }
+    }
+
+    public static class BothStores implements GenericStore<String>, StringStore {
+        public void save(String value) { }
+    }
+
+    @Test
+    void interfaceOnlyBridgeUsesInheritedImplementationScope() throws Exception {
+        List<String> warnings = warningsWhile(() -> resolver.resolve(ChildStore.class));
+        ChildStore store = resolver.resolve(ChildStore.class).asSubclass(ChildStore.class).getConstructor().newInstance();
+        GenericStore<String> api = store;
+        api.save("x");
+        store.other();
+        assertEquals(List.of("other"), log);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("save(java.lang.String)"), warnings.toString());
+    }
+
+    @Test
+    void interfaceOnlyBridgeSharesWarningWithConcreteSignature() {
+        List<String> warnings = warningsWhile(() -> assertSame(BothStores.class, resolver.resolve(BothStores.class)));
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("save(java.lang.String)"), warnings.toString());
+    }
+
     /** Captures WARNING records from the resolver's own logger for the duration of one call. */
     private static List<String> warningsWhile(Runnable body) {
         Logger target = Logger.getLogger(AopProxyResolver.class.getName());

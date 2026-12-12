@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.aop;
 
+import com.google.common.reflect.TypeToken;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -283,8 +284,8 @@ public class AopProxyResolver {
             Method target = interfaceOnlyTarget(beanClass, method, type);
             if (target != null && warned.add(target)) {
                 LOGGER.warning("@" + type.getSimpleName() + " on interface " + contract.getName()
-                        + " is ignored for " + beanClass.getName() + "#" + method.getName()
-                        + "(" + String.join(", ", Arrays.stream(method.getParameterTypes())
+                        + " is ignored for " + beanClass.getName() + "#" + target.getName()
+                        + "(" + String.join(", ", Arrays.stream(target.getParameterTypes())
                                 .map(Class::getTypeName).toList()) + ")"
                         + ". Override the method if needed and place the annotation on the implementation method.");
             }
@@ -302,6 +303,14 @@ public class AopProxyResolver {
     private static Method interfaceOnlyTarget(Class<?> beanClass, Method method, Class<? extends Annotation> type) {
         try {
             Method target = beanClass.getMethod(method.getName(), method.getParameterTypes());
+            if (target.isBridge()) {
+                // Resolve the interface signature in the bridge owner to distinguish overloads.
+                TypeToken<?> owner = TypeToken.of(target.getDeclaringClass());
+                Class<?>[] parameters = Arrays.stream(method.getGenericParameterTypes())
+                        .map(parameter -> owner.resolveType(parameter).getRawType())
+                        .toArray(Class<?>[]::new);
+                target = beanClass.getMethod(method.getName(), parameters);
+            }
             // An inherited default is still an interface declaration.
             if (!target.getDeclaringClass().isInterface()
                     && (AopAdvisor.findMethodLevelAnnotation(target, type) != null
