@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.ultikits.testfixtures.resourcesource.ResourceSourceModule;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.config.convert.ConverterRegistry;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.PluginModuleException;
 import com.ultikits.ultitools.interfaces.DataStore;
@@ -21,6 +22,7 @@ import org.bukkit.Bukkit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -96,16 +98,7 @@ class PluginManagerResourceCodeSourceTest {
         List<LogRecord> logs = new ArrayList<>();
         Logger logger = capturingLogger(logs);
         SimpleContainer parent = new SimpleContainer();
-        DependenceManagers dependencies = mock(DependenceManagers.class);
-        when(dependencies.getContext()).thenReturn(parent);
-        UltiTools framework = mock(UltiTools.class);
-        when(framework.getDependenceManagers()).thenReturn(dependencies);
-        when(framework.getDataFolder()).thenReturn(dataFolder.toFile());
-        when(framework.getConfigManager()).thenReturn(new ConfigManager());
-        when(framework.getDataStore()).thenReturn(mock(DataStore.class, CALLS_REAL_METHODS));
-        when(framework.getCommandManager()).thenReturn(mock(CommandManager.class));
-        when(framework.getListenerManager()).thenReturn(mock(ListenerManager.class));
-        when(framework.getLogger()).thenReturn(logger);
+        UltiTools framework = framework(dataFolder, logger, parent);
 
         PluginManager manager = new PluginManager();
         try (var loader = new FixtureLoader(sources);
@@ -151,6 +144,46 @@ class PluginManagerResourceCodeSourceTest {
         }
     }
 
+    private static UltiTools framework(Path dataFolder, Logger logger, SimpleContainer parent) {
+        DependenceManagers dependencies = mock(DependenceManagers.class);
+        when(dependencies.getContext()).thenReturn(parent);
+        UltiTools framework = mock(UltiTools.class);
+        when(framework.getDependenceManagers()).thenReturn(dependencies);
+        when(framework.getDataFolder()).thenReturn(dataFolder.toFile());
+        when(framework.getConfigManager()).thenReturn(new ConfigManager());
+        when(framework.getDataStore()).thenReturn(mock(DataStore.class, CALLS_REAL_METHODS));
+        when(framework.getCommandManager()).thenReturn(mock(CommandManager.class));
+        when(framework.getListenerManager()).thenReturn(mock(ListenerManager.class));
+        when(framework.getLogger()).thenReturn(logger);
+        return framework;
+    }
+
+    @Test
+    void directRegistrationRetainsNumericUpperBound(@TempDir Path temp) throws Exception {
+        URL[] sources = fixtureSources(temp, Layout.JAR, "999.5");
+        List<LogRecord> logs = new ArrayList<>();
+        Logger logger = capturingLogger(logs);
+        SimpleContainer parent = new SimpleContainer();
+        UltiTools framework = framework(temp, logger, parent);
+        PluginManager manager = new PluginManager();
+        try (var loader = new FixtureLoader(sources);
+             var tools = mockStatic(UltiTools.class);
+             var bukkit = mockStatic(Bukkit.class)) {
+            tools.when(UltiTools::getInstance).thenReturn(framework);
+            tools.when(UltiTools::getPluginVersion).thenReturn(700);
+            bukkit.when(Bukkit::getLogger).thenReturn(logger);
+            try {
+                assertThat(manager.register(loader.loadFixture())).isFalse();
+                assertThat(logs).extracting(LogRecord::getMessage)
+                        .anyMatch(message -> message.contains("requires api-version 999"));
+            } finally {
+                manager.getPluginList().forEach(manager::unregister);
+            }
+        } finally {
+            parent.close();
+        }
+    }
+
     @ParameterizedTest(name = "multiple matching descriptors: {0}")
     @ValueSource(booleans = {false, true})
     void refusesGradleModulesWithoutAUniqueMatchingDescriptor(boolean multiple, @TempDir Path temp)
@@ -175,14 +208,44 @@ class PluginManagerResourceCodeSourceTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '`', value = {
+            "700, 700", "'700', 700", "\"700\", 700",
+            "999, 999", "'999', 999", "\"999\", 999",
+            "abc, 0", "700.5, 700"
+    })
+    void readsModuleApiLevel(String declaration, int expected, @TempDir Path temp) throws Exception {
+        URL[] sources = fixtureSources(temp, Layout.JAR, declaration);
+        UltiTools framework = mock(UltiTools.class);
+        when(framework.getDataFolder()).thenReturn(temp.toFile());
+        try (var loader = new FixtureLoader(sources); var tools = mockStatic(UltiTools.class)) {
+            tools.when(UltiTools::getInstance).thenReturn(framework);
+            var module = loader.loadFixture().getConstructor().newInstance();
+            try {
+                assertThat(module.getMinUltiToolsVersion()).isEqualTo(expected);
+                if (expected >= 700) {
+                    ConfigBindings.checkApiVersionFloor(module, "@Scheduled");
+                    assertThat(ModuleDiscovery.requiresNewerFramework(module.getMinUltiToolsVersion(), 700))
+                            .isEqualTo(expected > 700);
+                }
+            } finally {
+                ConverterRegistry.releaseForOwner(UltiToolsPlugin.configOwner(module));
+            }
+        }
+    }
+
     private static URL[] fixtureSources(Path temp, Layout layout) throws IOException {
+        return fixtureSources(temp, layout, "700");
+    }
+
+    private static URL[] fixtureSources(Path temp, Layout layout, String apiVersion) throws IOException {
         String className = ResourceSourceModule.class.getName();
         String classEntry = className.replace('.', '/') + ".class";
         byte[] classBytes;
         try (var input = ResourceSourceModule.class.getResourceAsStream("/" + classEntry)) {
             classBytes = input.readAllBytes();
         }
-        byte[] descriptor = ("name: " + NAME + "\nmain: " + className + "\nversion: 1.0.0\napi-version: 700\n")
+        byte[] descriptor = ("name: " + NAME + "\nmain: " + className + "\nversion: 1.0.0\napi-version: " + apiVersion + "\n")
                 .getBytes(StandardCharsets.UTF_8);
         var entries = Map.of(classEntry, classBytes, "plugin.yml", descriptor, DEFAULT_CONFIG, DEFAULT,
                 EDITED_CONFIG, DEFAULT, DEFAULT_RESOURCE, DATA, NO_EXTENSION, DATA, OTHER_RESOURCE, DEFAULT);
