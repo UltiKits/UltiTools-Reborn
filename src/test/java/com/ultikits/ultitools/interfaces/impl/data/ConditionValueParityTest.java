@@ -372,16 +372,30 @@ class ConditionValueParityTest {
         }
 
         @Test
-        void columnUpdatesRoundTrip() {
+        void columnUpdatesRoundTrip() throws SQLException {
             ValueRow row = insert("label", 1.0, null);
             UUID owner = UUID.randomUUID();
             LocalDateTime at = LocalDateTime.of(2027, 1, 1, 0, 0);
             operator().update("mode", Mode.CLOSED, row.getId());
+            assertStoredScalar("mode", Mode.CLOSED, "CLOSED");
             assertThat(operator().getById(row.getId()).mode).isEqualTo(Mode.CLOSED);
             operator().update("event_time", at, row.getId());
+            assertStoredScalar("event_time", at, at.toString());
             assertThat(operator().getById(row.getId()).at).isEqualTo(at);
             operator().update("owner_id", owner, row.getId());
+            assertStoredScalar("owner_id", owner, owner.toString());
             assertThat(operator().getById(row.getId()).owner).isEqualTo(owner);
+        }
+
+        private void assertStoredScalar(String column, Object value, String expected) throws SQLException {
+            // The compatibility reader also accepts quoted values, so inspect the stored text directly.
+            try (var connection = pool.getConnection();
+                 var statement = connection.createStatement();
+                 var rows = statement.executeQuery("SELECT * FROM " + TABLE)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(column)).isEqualTo(expected);
+            }
+            assertThat(operator().getAll(WhereCondition.eq(column, value))).hasSize(1);
         }
 
         @Test
