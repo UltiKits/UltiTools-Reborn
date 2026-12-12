@@ -575,11 +575,18 @@ class PluginManagerHostAssemblyTest {
         var available = new AtomicBoolean();
         try {
             context.registerSingleton("pending", bean);
-            doAnswer(call -> {
+            Runnable finalChange = () -> {
                 available.set(context.getSingletonValues().contains(bean));
                 counter[0]++;
-                return null;
-            }).when(tasks).cancelAll((Object) (module ? owner : adapter));
+            };
+            if (module) {
+                owner.deactivate = finalChange;
+            } else {
+                doAnswer(call -> {
+                    finalChange.run();
+                    return null;
+                }).when(tasks).cancelAll(adapter);
+            }
 
             // Select the legal shutdown order in which a container hook finishes before Paper cleanup.
             Field registeredHook = SimpleContainer.class.getDeclaredField("shutdownHook");
