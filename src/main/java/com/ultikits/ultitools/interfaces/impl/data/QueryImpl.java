@@ -38,6 +38,10 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     // In-memory filter predicates for non-equality operators
     private final List<Predicate<T>> filters = new ArrayList<>();
 
+    // Reads keep their numeric ordering. Only deletes require finite filter operands.
+    private boolean hasNonFiniteOperand;
+    private final List<Collection<?>> inConditions = new ArrayList<>();
+
     // Current column being set up (after where/and)
     private String currentColumn;
 
@@ -81,6 +85,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> ne(Object value) {
+        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
         final String col = currentColumn;
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);
@@ -92,6 +97,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> gt(Object value) {
+        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
         final String col = currentColumn;
         filters.add(entity -> compareField(entity, col, value) > 0);
         currentColumn = null;
@@ -100,6 +106,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> lt(Object value) {
+        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
         final String col = currentColumn;
         filters.add(entity -> compareField(entity, col, value) < 0);
         currentColumn = null;
@@ -108,6 +115,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> gte(Object value) {
+        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
         final String col = currentColumn;
         filters.add(entity -> compareField(entity, col, value) >= 0);
         currentColumn = null;
@@ -116,6 +124,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> lte(Object value) {
+        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
         final String col = currentColumn;
         filters.add(entity -> compareField(entity, col, value) <= 0);
         currentColumn = null;
@@ -139,6 +148,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> in(Collection<?> values) {
+        inConditions.add(values);
         final String col = currentColumn;
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);
@@ -283,6 +293,15 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
      */
     @Override
     public int delete() {
+        for (WhereCondition condition : eqConditions) {
+            ConditionValues.requireFinite(condition, "Query#delete()");
+        }
+        // Check live collections at deletion time, since callers may change them after in().
+        if (hasNonFiniteOperand || inConditions.stream().anyMatch(values ->
+                values.stream().anyMatch(ConditionValues::isNonFinite))) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Query#delete() requires finite comparison values.");
+        }
         List<T> toDelete = list();
         for (T entity : toDelete) {
             if (entity.getId() == null) {
