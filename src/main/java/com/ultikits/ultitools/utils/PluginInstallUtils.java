@@ -629,6 +629,9 @@ public class PluginInstallUtils {
                     result.add(UpmKeys.INSTALL_ALREADY_CURRENT, module, version);
                 } else {
                     result.add(UpmKeys.UPDATE_NOT_NEWER, module, from, to);
+                    if (staged.getPreviousVersion() != null) {
+                        result.add(UpmKeys.PENDING_UNCHANGED, module, string("version", staged.getPreviousVersion()));
+                    }
                 }
             }
             case ALREADY_STAGED -> result.add(UpmKeys.PENDING_UNCHANGED, module, version);

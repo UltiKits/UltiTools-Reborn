@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import static com.ultikits.ultitools.text.Arg.string;
 import static com.ultikits.ultitools.utils.UpmReportAssertions.namedArguments;
 
 import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.catalogue;
@@ -86,14 +87,36 @@ class ModuleUpdateTransactionTest {
         assertThat(changes.pendingIdentifyString("Demo")).isNull();
     }
 
+    private ModuleFileTransactions.StageResult stageDowngrade(ModuleFileTransactions changes) {
+        return changes.stageChange("demo", "0.9", "Demo", null, () -> List.of(loadedOld), sources,
+                catalogue("demo", "0.9"), downloading("Demo", "0.9", "demo"), null);
+    }
+
     @Test
     void explicitInstallAllowsDowngrade() {
         var changes = new ModuleFileTransactions(dataFolder);
-        var result = changes.stageChange("demo", "0.9", "Demo", null, () -> List.of(loadedOld), sources,
-                catalogue("demo", "0.9"), downloading("Demo", "0.9", "demo"), null);
+        var result = stageDowngrade(changes);
 
         assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
         assertThat(result.getNewVersion()).isEqualTo("0.9");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.9", "1.0"})
+    void skippedUpdateReportsPendingDowngrade(String latest) {
+        var changes = new ModuleFileTransactions(dataFolder);
+        var install = stageDowngrade(changes);
+        assertThat(install.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
+
+        var result = changes.stageUpdate("demo", List.of(loadedOld), sources, catalogue("demo", latest),
+                downloading("Demo", latest, "demo"));
+        var reply = PluginInstallUtils.updateResult("Demo", result);
+
+        assertThat(reply.queued()).isFalse();
+        assertThat(reply.replies()).extracting(PluginInstallUtils.PendingReply::key)
+                .containsExactly(UpmKeys.UPDATE_NOT_NEWER, UpmKeys.PENDING_UNCHANGED);
+        assertThat(reply.replies().getLast().args()).contains(string("version", "0.9"));
+        assertThat(changes.findPending("Demo").toVersion()).isEqualTo("0.9");
     }
 
     enum StageEntryPoint { LIST, LIST_WITH_MAIN_CLASS, SUPPLIER }
