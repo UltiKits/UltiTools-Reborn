@@ -299,6 +299,51 @@ class HiddenCommandRepliesTest {
     }
 
     @ParameterizedTest
+    @CsvSource({
+        "hidden shared lock bar, bar",
+        "short shared lock bar, bar",
+        "run hidden shared lock bar, bar",
+        "execute run hidden shared lock bar, bar",
+        "leaf lock bar, bar",
+        "run leaf lock bar, bar",
+        "execute run leaf lock bar, bar",
+        "leaf lock, ''",
+        "shortcut bar, bar",
+        "leaf deep nested lock bar, bar",
+        "deep lock bar, bar",
+        "deep lock, ''",
+        "deep say, ''",
+        "deep say two words, two words",
+        "execute run deep say two words, two words"
+    })
+    void permittedRedirectPreservesArguments(String input, String expected) throws Exception {
+        var console = mock(ConsoleCommandSender.class);
+        when(console.hasPermission(anyString())).thenReturn(true);
+        when(console.isOp()).thenReturn(true);
+        registerRedirects();
+        var root = eventDispatcher.getRoot();
+        var shared = root.getChild("hidden").getChild("shared");
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("leaf").redirect(shared));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("shortcut")
+                .redirect(shared.getChild("lock")));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("deep")
+                .redirect(shared.getChild("deep").getChild("nested")));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("execute")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("run").redirect(root)));
+
+        var parsed = eventDispatcher.parse(input, CommandTestSupport.source(console));
+        if (!expected.isEmpty()) {
+            var arguments = parsed.getContext().getLastChild().getArguments();
+            assertThat(arguments.get("value").getResult()).as(input).isEqualTo(expected);
+        }
+        eventDispatcher.execute(parsed);
+
+        assertThat(executor.received).as(input).containsExactly(expected);
+        verify(console, never()).sendMessage(anyString());
+        verify(console, never()).sendMessage(any(Component.class));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"run hidden secret", "run alternate secret", "short secret", "sub secret", "run sub secret"})
     void redirectedHiddenLiteralReportsTheMissingPermission(String input) throws Exception {
         registerRedirects();
@@ -430,6 +475,7 @@ class HiddenCommandRepliesTest {
     @CmdExecutor(alias = "hidden", permission = "fixture.use")
     static class Fixture extends BaseCommandExecutor {
         int hiddenCalls;
+        final List<String> received = new ArrayList<>();
         int leafCalls;
         int visibleCalls;
         Fixture() { super(ValidatorChain.builder().build()); }
@@ -441,6 +487,16 @@ class HiddenCommandRepliesTest {
         public void sharedSecret() { hiddenCalls++; }
         @CmdMapping(format = "shared leaf", permission = "fixture.secret")
         public void leaf() { leafCalls++; }
+        @CmdMapping(format = "shared lock", permission = "fixture.secret")
+        public void lock() { received.add(""); }
+        @CmdMapping(format = "shared lock <value>", permission = "fixture.secret")
+        public void lock(@CmdParam("value") String value) { received.add(value); }
+        @CmdMapping(format = "shared deep nested lock", permission = "fixture.secret")
+        public void deepLock() { received.add(""); }
+        @CmdMapping(format = "shared deep nested lock <value>", permission = "fixture.secret")
+        public void deepLock(@CmdParam("value") String value) { received.add(value); }
+        @CmdMapping(format = "shared deep nested say <value...>", permission = "fixture.secret")
+        public void say(@CmdParam("value") String value) { received.add(value); }
         @CmdMapping(format = "number <value>", permission = "fixture.secret")
         public void number(@CmdParam("value") int value) { hiddenCalls++; }
         @CmdTarget(CmdTarget.CmdTargetType.CONSOLE)
