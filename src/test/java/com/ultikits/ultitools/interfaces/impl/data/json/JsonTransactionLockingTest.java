@@ -50,6 +50,7 @@ import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
@@ -265,7 +266,88 @@ class JsonTransactionLockingTest {
         assertThat(rows.getById("x").getName()).as("the holder commits unaffected").isEqualTo("a");
     }
 
+    @Test
+    void invalidQueryBeforeLock() throws Exception {
+        assertInvalidBeforeLock(() -> rows.getAll(nameIs("new"), nameIs(null)));
+    }
+
+    @Test
+    void invalidDeleteBeforeLock() throws Exception {
+        assertInvalidBeforeLock(() -> rows.del(nameIs("new"), nameIs(null)));
+    }
+
+    @Test
+    void expiredQueryBeforeValidation() {
+        assertExpiredBeforeValidation(() -> rows.getAll(nameIs(null)));
+    }
+
+    @Test
+    void expiredDeleteBeforeValidation() {
+        assertExpiredBeforeValidation(() -> rows.del(nameIs(null)));
+    }
+
+    private void assertExpiredBeforeValidation(Runnable operation) {
+        manager.begin();
+        try {
+            others.insert(new LockOther("y", "pending"));
+            manager.currentTransaction().setDeadlineNanos(System.nanoTime() - 1L);
+            Throwable refusal = catchThrowable(operation::run);
+            Throwable commitFailure = catchThrowable(manager::commit);
+
+            assertThat(commitFailure).isInstanceOf(UnexpectedRollbackException.class);
+            assertThat(refusal).isInstanceOf(DataAccessException.class)
+                    .hasMessageStartingWith("JSON transaction timeout");
+            assertThat(others.getById("y")).isNull();
+        } finally {
+            rollbackIfStillActive();
+        }
+    }
+
+    private void assertInvalidBeforeLock(Runnable operation) throws Exception {
+        store.setLockWaitBoundMillis(200);
+        rows.insert(new LockRow("x", "new"));
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(1);
+        Worker holder = Worker.start("lock-holder", () -> inTransaction(Connection.TRANSACTION_REPEATABLE_READ, () -> {
+            rows.getById("x");
+            locked.countDown();
+            awaitHandshake(done, "caller never finished");
+        }));
+        try {
+            awaitHandshake(locked, "holder never read the table");
+            inTransaction(Connection.TRANSACTION_REPEATABLE_READ, () -> {
+                others.insert(new LockOther("y", "kept"));
+                assertThatThrownBy(operation::run)
+                        .isInstanceOf(DataAccessException.class)
+                        .extracting(e -> ((DataAccessException) e).getErrorCode())
+                        .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
+            });
+        } finally {
+            done.countDown();
+            holder.finish();
+        }
+        assertThat(others.getById("y").getLabel()).isEqualTo("kept");
+    }
+
     // ===== Read-modify-write =====
+
+    @Test
+    void updateIfRechecksAfterHook() {
+        rows.insert(new LockRow("x", "new"));
+        LockRow outer = new LockRow("x", "outer");
+        outer.onNextUpdate = () -> rows.update("name", "won", outer.getId());
+
+        assertThat(rows.updateIf(outer, nameIs("new"))).isFalse();
+        assertThat(rows.getById("x").getName()).isEqualTo("won");
+    }
+
+    @Test
+    void updateIfWithoutHookWrite() {
+        rows.insert(new LockRow("x", "new"));
+
+        assertThat(rows.updateIf(new LockRow("x", "outer"), nameIs("new"))).isTrue();
+        assertThat(rows.getById("x").getName()).isEqualTo("outer");
+    }
 
     @Test
     @DisplayName("updateIf checks its condition under the table lock, so two updateIf calls expecting the same value cannot both win")
@@ -1864,6 +1946,17 @@ class JsonTransactionLockingTest {
     public static class LockRow extends BaseDataEntity<String> {
         @Column("name")
         private String name;
+
+        private transient Runnable onNextUpdate;
+
+        @Override
+        public void onUpdate() {
+            if (onNextUpdate != null) {
+                Runnable action = onNextUpdate;
+                onNextUpdate = null;
+                action.run();
+            }
+        }
 
         public LockRow() {
         }
