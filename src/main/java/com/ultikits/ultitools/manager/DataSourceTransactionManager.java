@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.manager;
 
+import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
@@ -12,6 +13,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -61,6 +63,11 @@ import org.jetbrains.annotations.ApiStatus;
 public class DataSourceTransactionManager implements JdbcTransactionManager {
 
     private static final Logger LOGGER = Logger.getLogger(DataSourceTransactionManager.class.getName());
+
+    // A forwarding JdbcTransactionManager exposes the same transaction connection. Index
+    // by identity without keeping a discarded context or a pooled connection alive.
+    private static final Map<Connection, TransactionContext> TRANSACTIONS =
+            new MapMaker().weakKeys().weakValues().makeMap();
 
     private final DataSource dataSource;
 
@@ -131,6 +138,7 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             ctx.connection = conn;
             ctx.active = true;
             ctx.depth = 1;
+            TRANSACTIONS.put(conn, ctx);
             contextHolder.set(ctx);
             conn = null; // The thread-bound context now owns the connection.
         } catch (SQLException e) {
@@ -201,10 +209,17 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
         }
     }
 
-    /** Registers an undo action for provisional entity keys on the current JDBC transaction. */
+    /** Register against the transaction that owns the connection, even through a delegating manager. */
     @ApiStatus.Internal
-    public void onRollback(Runnable undo) {
-        contextHolder.get().undo.push(undo);
+    public static void onRollback(Connection connection, Runnable undo) {
+        TransactionContext ctx = TRANSACTIONS.get(connection);
+        if (ctx == null) {
+            // A third-party transaction with no completion signal cannot safely retain a tentative key.
+            undo.run();
+            LOGGER.warning("Cannot track the inserted key for an independently managed JDBC transaction");
+            return;
+        }
+        ctx.undo.push(undo);
     }
 
     @Override
@@ -399,6 +414,7 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             return;
         }
 
+        TRANSACTIONS.remove(ctx.connection, ctx);
         try {
             if (ctx.connection != null && !ctx.connection.isClosed()) {
                 if (completed) {

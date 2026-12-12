@@ -48,6 +48,7 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.BasicTypeUtil;
@@ -935,10 +936,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private void rememberInsert(T entity, String id) {
         Optional<String> key = Optional.ofNullable(id);
         Optional<String> previous = storedIds.put(entity, key);
-        if (transactionManager instanceof DataSourceTransactionManager manager && manager.hasActiveTransaction()) {
+        if (transactionManager instanceof JdbcTransactionManager manager && manager.hasActiveTransaction()) {
             // Updates in this transaction already need the key. Restore any earlier binding
             // if the outermost transaction fails, including a rollback-only nested batch.
-            manager.onRollback(() -> storedIds.computeIfPresent(entity,
+            DataSourceTransactionManager.onRollback(manager.getConnection(), () -> storedIds.computeIfPresent(entity,
                     (ignored, current) -> current == key ? previous : current));
         }
     }

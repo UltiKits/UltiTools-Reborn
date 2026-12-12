@@ -2,6 +2,7 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -11,12 +12,49 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.NullIdRowsTest.DerivedIdEntity;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 
 class InsertedKeyTest {
     @TempDir Path directory;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void forwardingManagerRollsBackToThePreviousBinding(boolean hasPrevious) throws Exception {
+        try (var pool = RelationalTestEngines.realSqlite(directory.toFile())) {
+            var rows = new SQLiteDataOperator<>(pool, DerivedIdEntity.class);
+            var manager = new DataSourceTransactionManager(pool);
+            var forwarding = (JdbcTransactionManager) Proxy.newProxyInstance(
+                    JdbcTransactionManager.class.getClassLoader(), new Class<?>[]{JdbcTransactionManager.class},
+                    (proxy, method, args) -> method.invoke(manager, args));
+            rows.setTransactionManager(forwarding);
+            var row = new DerivedIdEntity("a", "original");
+            if (hasPrevious) {
+                rows.insert(row);
+            } else {
+                rows.insert(new DerivedIdEntity("a", "original"));
+            }
+
+            row.setId("b");
+            forwarding.begin();
+            try {
+                rows.insert(row);
+            } finally {
+                forwarding.rollback();
+            }
+
+            rows.insert(new DerivedIdEntity("b", "replacement"));
+            if (!hasPrevious) {
+                row.setId("a");
+            }
+            row.setName("retry");
+            rows.update(row);
+            assertThat(rows.getById("b").getName()).isEqualTo("replacement");
+            assertThat(rows.getById("a").getName()).isEqualTo("retry");
+        }
+    }
 
     @Test
     void sameInstanceKeepsIndependentKeysInTwoDatabases() throws Exception {
