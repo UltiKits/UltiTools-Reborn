@@ -166,6 +166,28 @@ class ConditionValueParityTest {
         }
 
         @Test
+        void rangeFiltersIgnoreNullMappedValues() {
+            insert("zzz", 1.0, null);
+            insert("low", 1.0, "alpha");
+            insert("high", 1.0, "zulu");
+
+            assertSoftly(softly -> {
+                softly.assertThat(operator().getAll(condition("note", Comparison.LESS, "middle")))
+                        .extracting(ValueRow::getLabel).containsExactly("low");
+                softly.assertThat(operator().query().where("note").lte("alpha").list())
+                        .extracting(ValueRow::getLabel).containsExactly("low");
+                softly.assertThat(operator().query().where("note").gt("middle").list())
+                        .extracting(ValueRow::getLabel).containsExactly("high");
+                softly.assertThat(operator().query().where("note").gte("zulu").list())
+                        .extracting(ValueRow::getLabel).containsExactly("high");
+                softly.assertThat(operator().query().orderBy("note").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zzz", "low", "high");
+                softly.assertThat(operator().query().where("note").lt("middle").delete()).isOne();
+                softly.assertThat(labels()).containsExactly("high", "zzz");
+            });
+        }
+
+        @Test
         void mappedColumnWinsOverJavaName() {
             // The Java field note stores the label, while the column note stores the message.
             insert("alpha", 1.0, "zulu");

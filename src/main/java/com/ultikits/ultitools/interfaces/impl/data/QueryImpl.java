@@ -92,34 +92,22 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> gt(Object value) {
-        final String col = currentColumn;
-        filters.add(entity -> compareField(entity, col, value) > 0);
-        currentColumn = null;
-        return this;
+        return range(value, comparison -> comparison > 0);
     }
 
     @Override
     public Query<T> lt(Object value) {
-        final String col = currentColumn;
-        filters.add(entity -> compareField(entity, col, value) < 0);
-        currentColumn = null;
-        return this;
+        return range(value, comparison -> comparison < 0);
     }
 
     @Override
     public Query<T> gte(Object value) {
-        final String col = currentColumn;
-        filters.add(entity -> compareField(entity, col, value) >= 0);
-        currentColumn = null;
-        return this;
+        return range(value, comparison -> comparison >= 0);
     }
 
     @Override
     public Query<T> lte(Object value) {
-        final String col = currentColumn;
-        filters.add(entity -> compareField(entity, col, value) <= 0);
-        currentColumn = null;
-        return this;
+        return range(value, comparison -> comparison <= 0);
     }
 
     @Override
@@ -209,10 +197,6 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         if (orderByColumn != null) {
             final String sortCol = orderByColumn;
             results.sort((a, b) -> {
-                int cmp = compareField(a, sortCol, getFieldValue(b, sortCol));
-                // If a's value equals b's value, cmp = 0; if a > b, cmp > 0
-                // But compareField compares entity's field against a raw value
-                // We need direct comparison between two entities
                 Object va = getFieldValue(a, sortCol);
                 Object vb = getFieldValue(b, sortCol);
                 int result = compareValues(va, vb);
@@ -343,14 +327,15 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         return null;
     }
 
-    /**
-     * Compare an entity's field value against a reference value.
-     * Returns negative, zero, or positive.
-     */
-    @SuppressWarnings("unchecked")
-    private int compareField(T entity, String columnName, Object refValue) {
-        Object fieldValue = getFieldValue(entity, columnName);
-        return compareValues(fieldValue, refValue);
+    private Query<T> range(Object value, java.util.function.IntPredicate matches) {
+        final String col = currentColumn;
+        filters.add(entity -> {
+            Object fieldValue = getFieldValue(entity, col);
+            // Null has a sort position but does not satisfy a range condition.
+            return fieldValue != null && matches.test(compareValues(fieldValue, value));
+        });
+        currentColumn = null;
+        return this;
     }
 
     /**
