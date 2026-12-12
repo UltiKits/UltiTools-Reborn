@@ -59,6 +59,9 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private static final String LIST_SEPARATOR = "---------------------";
     private static final TextColor LIST_CYAN = TextColor.color(0x00ffff);
 
+    private final AtomicBoolean refreshingSuggestions = new AtomicBoolean();
+    private volatile List<String> suggestions = List.of();
+
     @CmdMapping(format = "list <page>")
     @RunAsync
     public void listPlugins(@CmdSender CommandSender sender, @CmdParam("page") String page) {
@@ -251,9 +254,6 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             default -> throw new IllegalStateException("Unhandled non-revocable state: " + item.state());
         }
     }
-
-    private final AtomicBoolean refreshingSuggestions = new AtomicBoolean();
-    private volatile List<String> suggestions = List.of();
 
     public List<String> revocableModules() {
         if (refreshingSuggestions.compareAndSet(false, true)) {

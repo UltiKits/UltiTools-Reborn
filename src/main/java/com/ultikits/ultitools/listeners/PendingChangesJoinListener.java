@@ -31,6 +31,7 @@ public final class PendingChangesJoinListener implements Listener {
 
     private final ModuleFileTransactions transactions;
     private final Map<UUID, Long> remindedAt = new ConcurrentHashMap<>();
+    private CompletableFuture<Notice> cachedNotice;
 
     public PendingChangesJoinListener(ModuleFileTransactions transactions) {
         this.transactions = transactions;
@@ -51,8 +52,6 @@ public final class PendingChangesJoinListener implements Listener {
     }
 
     private record Notice(PendingChanges.Snapshot pending, List<StartOutcome> outcomes) {}
-
-    private CompletableFuture<Notice> cachedNotice;
 
     private synchronized CompletableFuture<Notice> notice() {
         if (cachedNotice == null || cachedNotice.isDone()) {
