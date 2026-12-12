@@ -96,6 +96,52 @@ class RemoteConfigUpdateTest {
         }
     }
 
+    @ConfigEntity("features.yml")
+    public static final class Scalars extends AbstractConfigEntity {
+        @ConfigEntry(path = "chat.cooldown")
+        public int cooldown;
+        @ConfigEntry(path = "chat.enabled")
+        public boolean enabled;
+        @ConfigEntry(path = "chat.ratio")
+        public double ratio;
+        @ConfigEntry(path = "chat.label")
+        public String label = "";
+
+        public Scalars() {
+            super("features.yml");
+        }
+    }
+
+    @Test
+    void dottedScalarsUseBindingConversionsBeforeWireChecks() throws Exception {
+        file = folder.resolve("features.yml");
+        String original = "chat.cooldown: '7'\nchat.enabled: 'true'\nchat.ratio: '0.5'\nchat.label: 42\n";
+        Files.writeString(file, original);
+        Scalars settings = new Scalars();
+        configs.register(module, settings);
+        assertThat(settings.cooldown).isEqualTo(7);
+        assertThat(settings.enabled).isTrue();
+        dispatch("config.entries", "01JB2Z8Y3K4M5N6P7Q8R9S0TX4", "{\"path\":\"" + FEATURES + "\"}");
+        JsonArray entries = payload("config.entries.result").getAsJsonObject("data").getAsJsonArray("entries");
+        JsonObject values = new JsonObject();
+        entries.forEach(item -> values.add(item.getAsJsonObject().get("key").getAsString(),
+                item.getAsJsonObject().get("value")));
+        assertThat(values.get("chat.cooldown")).isEqualTo(new JsonPrimitive(7));
+        assertThat(values.get("chat.enabled")).isEqualTo(new JsonPrimitive(true));
+        assertThat(values.get("chat.ratio")).isEqualTo(new JsonPrimitive(0.5));
+        assertThat(values.get("chat.label")).isEqualTo(new JsonPrimitive("42"));
+        assertThat(read()).isEqualTo(original);
+
+        dispatchUpdateOn(FEATURES, version(), "[{\"key\":\"chat.cooldown\",\"value\":9},"
+                + "{\"key\":\"chat.enabled\",\"value\":false}]");
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(read()).isEqualTo(original.replace("'7'", "9").replace("'true'", "false"));
+        Scalars fresh = new Scalars();
+        new ConfigManager().register(module, fresh);
+        assertThat(fresh.cooldown).isEqualTo(9);
+        assertThat(fresh.enabled).isFalse();
+    }
+
     private Features registerFeatures() throws Exception {
         file = folder.resolve("features.yml");
         Files.writeString(file, "features.chat.cooldown: 7\n");

@@ -9,6 +9,7 @@ import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigEntityPaths;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.Range;
+import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 
 import java.lang.reflect.Field;
@@ -248,7 +249,15 @@ final class RemoteConfigEntries {
             if (path == null) {
                 continue;
             }
-            JsonElement value = valueOf(document.get(path), kind, options);
+            Object raw = document.get(path);
+            if (raw != null && kind != Kind.ENUM && kind != Kind.STRING_LIST) {
+                try {
+                    raw = ConfigEntityPaths.bindScalar(entity, field, raw);
+                } catch (ConversionException invalid) {
+                    continue;
+                }
+            }
+            JsonElement value = valueOf(raw, kind, options);
             if (value == null) {
                 continue;
             }

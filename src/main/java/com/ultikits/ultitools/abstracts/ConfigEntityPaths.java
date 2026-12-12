@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.abstracts;
 
+import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import java.lang.reflect.Field;
 import java.util.List;
@@ -19,6 +20,12 @@ public final class ConfigEntityPaths {
             return settings.insertKeysIn(document, field);
         }
         return readings.size() == 1 ? readings.get(0) : null;
+    }
+
+    /** Converts the file's scalar using the same owner and declared type as entity binding. */
+    public static Object bindScalar(AbstractConfigEntity entity, Field field, Object raw) throws ConversionException {
+        ConfigEntitySettings settings = entity.configSettings();
+        return settings.registry().fromPlain(raw, settings.declaredType(field), entity.configFilePath, settings.keys(field));
     }
 
     /** Check even settings that the panel cannot edit, since any duplicate prevents reloading. */
