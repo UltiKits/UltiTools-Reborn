@@ -71,12 +71,28 @@ class ModuleUpdateTransactionTest {
                 downloading("Demo", "1.1", "demo"));
     }
 
+    private ModuleFileTransactions.StageResult stageWithoutDownload(ModuleFileTransactions changes, String latest) {
+        var versions = new ModuleFileTransactions.Catalogue() {
+            @Override
+            public String latestVersion(String id) {
+                return latest;
+            }
+
+            @Override
+            public String downloadLink(String id, String version) {
+                throw new AssertionError("A skipped update must not request a download link");
+            }
+        };
+        return changes.stageUpdate("demo", List.of(loadedOld), sources, versions, (link, name, folder) -> {
+            throw new AssertionError("A skipped update must not download a JAR");
+        });
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"0.9", "1.0", "1.0.0"})
     void implicitUpdateSkipsNonUpgrade(String latest) {
         var changes = new ModuleFileTransactions(dataFolder);
-        var result = changes.stageUpdate("demo", List.of(loadedOld), sources, catalogue("demo", latest),
-                downloading("Demo", latest, "demo"));
+        var result = stageWithoutDownload(changes, latest);
 
         assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.ALREADY_CURRENT);
         assertThat(result.getOldVersion()).isEqualTo("1.0");
@@ -108,8 +124,7 @@ class ModuleUpdateTransactionTest {
         var install = stageDowngrade(changes);
         assertThat(install.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
 
-        var result = changes.stageUpdate("demo", List.of(loadedOld), sources, catalogue("demo", latest),
-                downloading("Demo", latest, "demo"));
+        var result = stageWithoutDownload(changes, latest);
         var reply = PluginInstallUtils.updateResult("Demo", result);
 
         assertThat(reply.queued()).isFalse();
