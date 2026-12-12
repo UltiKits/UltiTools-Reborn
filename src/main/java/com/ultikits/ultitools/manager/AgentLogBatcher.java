@@ -26,8 +26,8 @@ import java.util.logging.Logger;
  *
  * <p><b>Limits.</b> Every limit comes from {@link CloudChannel#limits()} on each flush, because a
  * reconnect negotiates a fresh welcome. {@link #offer} has no channel, so it applies the limits of
- * the last flush and, before the first one, the contract's own defaults (which are the values an
- * unnegotiated connection uses too). Nothing about a local drop is ever reported to the gateway:
+ * the last flush or welcome, falling back to the contract defaults before negotiation.
+ * Nothing about a local drop is ever reported to the gateway:
  * the contract has no such message (S-56), so the gateway tells the browser about gaps itself. Only
  * a local FINE line summarises what was dropped, at most once a minute.</p>
  *
@@ -85,6 +85,7 @@ final class AgentLogBatcher {
 
     private final LongSupplier clock;
     private final ArrayDeque<Line> buffered = new ArrayDeque<>();
+    private final ArrayDeque<Line> replay = new ArrayDeque<>();
     private CloudLimits limits = CloudLimits.defaults();
     private double tokens = CloudLimits.defaults().logBurst();
     private long lastRefillAt = Long.MIN_VALUE;
@@ -142,6 +143,19 @@ final class AgentLogBatcher {
     }
 
     /**
+     * Keep the oldest startup lines until a flush has spare tokens after live traffic.
+     * Concurrent arrivals during handoff can exceed the original capture bound.
+     */
+    synchronized boolean offerReplay(long ts, Level level, String redactedMessage) {
+        if (replay.size() >= EarlyLogCapture.MAX_RECORDS) {
+            countDrop();
+            return false;
+        }
+        replay.addLast(new Line(ts, level, bounded(redactedMessage)));
+        return replay.size() == limits.logBatchMaxLines();
+    }
+
+    /**
      * Sends the buffered lines as one {@code log.lines} frame, if the channel can take it.
      *
      * <p>Limits are read from {@code channel.limits()} on every flush, because a reconnect's new
@@ -165,9 +179,15 @@ final class AgentLogBatcher {
                     tokens = limits.logBurst();
                 }
             }
-            if (!channel.isOpen() || buffered.isEmpty()) {
+            if (!channel.isOpen() || (buffered.isEmpty() && replay.isEmpty())) {
                 reportDrops(now);
                 return;
+            }
+            // Admit only what fits this batch. Refused sends retry these lines without charging twice.
+            int capacity = Math.min(limits.logBatchMaxLines(), limits.logBurst());
+            while (!replay.isEmpty() && tokens >= 1.0 && buffered.size() < capacity) {
+                buffered.addLast(replay.removeFirst());
+                tokens -= 1.0;
             }
             JsonArray lines = new JsonArray();
             List<Line> taken = new ArrayList<>();
@@ -218,9 +238,17 @@ final class AgentLogBatcher {
      * Called when the session closes: the next session starts clean.
      */
     void reset() {
+        reset(null);
+    }
+
+    void reset(CloudLimits negotiated) {
         long now = clock.getAsLong();
         synchronized (this) {
             buffered.clear();
+            replay.clear();
+            if (negotiated != null) {
+                limits = negotiated;
+            }
             tokens = limits.logBurst();
             lastRefillAt = now;
             dropped = 0;

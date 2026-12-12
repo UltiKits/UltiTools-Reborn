@@ -265,6 +265,46 @@ class AgentLogBatcherTest {
     }
 
     @Test
+    void liveAndReplayShareNegotiatedTokens() {
+        AtomicLong clock = new AtomicLong(START);
+        AgentLogBatcher batcher = new AgentLogBatcher(clock::get);
+        RecordingChannel channel = new RecordingChannel();
+        channel.setLimits(limits(2, 3, 8192, 10, 1048576));
+        batcher.reset(channel.limits());
+        for (int i = 0; i < 5; i++) {
+            batcher.offerReplay(START + i, Level.INFO, "early " + i);
+        }
+        drain(batcher, channel);
+        assertThat(sizes(channel.frames())).containsExactly(3);
+
+        clock.addAndGet(1000);
+        batcher.offer(clock.get(), Level.WARNING, "live");
+        drain(batcher, channel);
+        assertThat(sizes(channel.frames())).containsExactly(3, 2);
+        JsonArray second = onlyLines(channel.frames().get(1));
+        assertThat(second.get(0).getAsJsonObject().get("message").getAsString()).isEqualTo("live");
+        assertThat(second.get(1).getAsJsonObject().get("message").getAsString()).isEqualTo("early 3");
+        assertThat(batcher.droppedByRateLimit()).isZero();
+    }
+
+    @Test
+    void replayKeepsTheOldestRecordsAndEndsWithTheSession() {
+        AgentLogBatcher batcher = new AgentLogBatcher(() -> START);
+        RecordingChannel channel = new RecordingChannel();
+        for (int i = 0; i <= EarlyLogCapture.MAX_RECORDS; i++) {
+            batcher.offerReplay(START + i, Level.INFO, "early " + i);
+        }
+        assertThat(batcher.droppedByRateLimit()).isOne();
+        batcher.flush(channel);
+        assertThat(onlyLines(channel.frames().getFirst()).get(0).getAsJsonObject()
+                .get("message").getAsString()).isEqualTo("early 0");
+        batcher.reset();
+        channel.clear();
+        batcher.flush(channel);
+        assertThat(channel.frames()).isEmpty();
+    }
+
+    @Test
     void resetClearsTheBufferAndRefillsTheBucket() {
         AgentLogBatcher batcher = new AgentLogBatcher(() -> START);
         RecordingChannel channel = new RecordingChannel();
