@@ -61,7 +61,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Query requires a non-blank column name.");
         }
         if (operator instanceof AbstractRelationalDataOperator<?> relational) {
-            mappedField(relational.type, column);
+            resolveField(relational.type, column, true);
         }
         this.currentColumn = column;
         return this;
@@ -225,12 +225,8 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         if (orderByColumn != null) {
             final String sortCol = orderByColumn;
             results.sort((a, b) -> {
-                int cmp = compareField(a, sortCol, getFieldValue(b, sortCol));
-                // If a's value equals b's value, cmp = 0; if a > b, cmp > 0
-                // But compareField compares entity's field against a raw value
-                // We need direct comparison between two entities
-                Object va = getFieldValue(a, sortCol);
-                Object vb = getFieldValue(b, sortCol);
+                Object va = ReflectionUtil.getFieldValue(a, resolveField(a.getClass(), sortCol, false));
+                Object vb = ReflectionUtil.getFieldValue(b, resolveField(b.getClass(), sortCol, false));
                 int result = compareValues(va, vb);
                 return orderDesc ? -result : result;
             });
@@ -335,11 +331,14 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     // === Internal Helpers ===
 
-    private static Field mappedField(Class<?> type, String column) {
+    private static Field resolveField(Class<?> type, String column, boolean requireMapping) {
         // Keep the first match in subclass-first order for both column and Java names.
         for (Field field : ReflectionUtil.getFields(type)) {
             Column mapping = field.getAnnotation(Column.class);
-            if (mapping != null && (mapping.value().equals(column) || field.getName().equals(column))) {
+            if (requireMapping && mapping == null) {
+                continue;
+            }
+            if (field.getName().equals(column) || (mapping != null && mapping.value().equals(column))) {
                 return field;
             }
         }
@@ -348,7 +347,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     }
 
     private Object getFieldValue(T entity, String columnName) {
-        return ReflectionUtil.getFieldValue(entity, mappedField(entity.getClass(), columnName));
+        return ReflectionUtil.getFieldValue(entity, resolveField(entity.getClass(), columnName, true));
     }
 
     /**

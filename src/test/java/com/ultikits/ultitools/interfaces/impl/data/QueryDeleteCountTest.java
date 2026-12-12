@@ -169,6 +169,24 @@ class QueryDeleteCountTest {
                 .hasMessageContaining("transaction");
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void sortsByUnmappedJavaFieldsWithoutAllowingThemAsFilters() {
+        class RankedRow extends DeleteEntity {
+            final int rank;
+
+            RankedRow(int rank) {
+                this.rank = rank;
+            }
+        }
+        DataOperator<RankedRow> rows = mock(DataOperator.class);
+        when(rows.getAll()).thenReturn(List.of(new RankedRow(2), new RankedRow(1)));
+        assertThat(new QueryImpl<>(rows).orderBy("rank").list()).extracting(row -> row.rank).containsExactly(1, 2);
+        assertThat(new QueryImpl<>(rows).orderByDesc("rank").list()).extracting(row -> row.rank).containsExactly(2, 1);
+        assertThatThrownBy(() -> new QueryImpl<>(rows).where("rank").lt(3).delete())
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("rank");
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void rejectsUnsafeDeletesBeforeRemovingAnyRow(boolean useJson) {
