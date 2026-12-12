@@ -110,7 +110,7 @@ final class ContainerBeanLookup {
     @SuppressWarnings("unchecked")
     <T> T getBean(Class<T> type) {
         long generation = container.closeGeneration;
-        Object bean = container.typeMappings.get(type);
+        Object bean = container.typeBinding(type);
         if (bean != null) {
             return (T) bean;
         }
