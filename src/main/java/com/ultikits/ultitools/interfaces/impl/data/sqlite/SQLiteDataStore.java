@@ -10,6 +10,7 @@ import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
+import com.google.common.base.Equivalence;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
@@ -229,12 +230,8 @@ public class SQLiteDataStore implements DataStore {
                 if (failure == null) {
                     failure = e;
                     firstPath = entry.getKey();
-                } else if ((e instanceof Error && failure instanceof RuntimeException)
-                        || (e instanceof VirtualMachineError && !(failure instanceof VirtualMachineError))) {
-                    e.addSuppressed(failure);
-                    failure = e;
-                } else if (failure != e) {
-                    failure.addSuppressed(e);
+                } else {
+                    failure = combineCloseFailures(failure, e);
                 }
             }
         }
@@ -247,6 +244,19 @@ public class SQLiteDataStore implements DataStore {
         if (failure != null) {
             LOGGER.log(Level.WARNING, "Failed to close SQLite connection pool for " + firstPath, failure);
         }
+    }
+
+    private static Throwable combineCloseFailures(Throwable first, Throwable next) {
+        if ((next instanceof Error && first instanceof RuntimeException)
+                || (next instanceof VirtualMachineError && !(first instanceof VirtualMachineError))) {
+            next.addSuppressed(first);
+            return next;
+        }
+        // Self-suppression depends on identity even when a throwable overrides equals.
+        if (!Equivalence.identity().equivalent(first, next)) {
+            first.addSuppressed(next);
+        }
+        return first;
     }
 
     /**
