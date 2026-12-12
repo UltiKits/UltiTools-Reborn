@@ -3138,10 +3138,11 @@ This section governs the third kind.
   column is written, all rows in one transaction, so the repair writes user data at startup — and one INFO line names the table, the count and how many rows
   took the entity's own id. A second start writes nothing and logs no INFO line; rows that were left without an id
   are counted again, in the same WARNING, at every start. The reported id comes
-  first because an entity may derive `getId()` from another column and every
-  lookup binds that value, so a random id would leave such a row exactly as unreachable as `NULL`
-  did. For the same reason every write path (`insert`, `insertAll`, `update(T)`, `updateAll`,
-  `updateIf`) stores `getId()` in the `id` column rather than the inherited field. MySQL never
+  first so callers can look up the repaired row by its computed id. SQL inserts still store
+  `getId()`. On SQLite and MySQL, query deletion and entity updates and existence checks use
+  the key read from SQL for that instance, even if a mapped field changes its computed id
+  (#1601). If the stored key is null, repair the row before updating or deleting it.
+  A computed id cannot substitute for the missing key. MySQL never
   accepted a `NULL` id and runs no backfill. Independently, `update(T)`, `update(column, value, id)`,
   `delById` and `updateAll` addressed by a `null` id throw `DataAccessException` on every
   backend; `updateAll` checks every entity before it writes any.  See `ultitools.storage.null-id-backfill` and

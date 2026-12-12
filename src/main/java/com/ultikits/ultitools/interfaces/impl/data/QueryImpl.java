@@ -284,16 +284,20 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     @Override
     public int delete() {
         List<T> toDelete = list();
+        List<String> ids = new ArrayList<>(toDelete.size());
         for (T entity : toDelete) {
-            if (entity.getId() == null) {
+            String id = operator instanceof AbstractRelationalDataOperator<?>
+                    ? AbstractRelationalDataOperator.rowId(entity) : entity.getId();
+            if (id == null) {
                 throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                         "Query#delete() matched a " + entity.getClass().getName() + " row with a null id, "
                                 + "which no delete can address; nothing was deleted.");
             }
+            ids.add(id);
         }
         int removed = 0;
-        for (T entity : toDelete) {
-            removed += deleteOne(entity.getId());
+        for (String id : ids) {
+            removed += deleteOne(id);
         }
         return removed;
     }

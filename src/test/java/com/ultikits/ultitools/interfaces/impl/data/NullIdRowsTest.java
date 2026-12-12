@@ -331,6 +331,61 @@ class NullIdRowsTest {
     }
 
     @Nested
+    class StoredKey {
+        @BeforeEach
+        void dropTable() throws Exception {
+            execute("DROP TABLE IF EXISTS derived_id_entity");
+        }
+
+        private void seed(DataOperator<DerivedIdEntity> rows) {
+            rows.insert(new DerivedIdEntity("a", "selected"));
+            rows.insert(new DerivedIdEntity("b", "other"));
+            rows.update("uuid", "b", "a");
+        }
+
+        @Test
+        void deleteUsesSelectedKey() {
+            try (var pool = RelationalTestEngines.realSqlite(tempDir.toFile())) {
+                var rows = new SQLiteDataOperator<>(pool, DerivedIdEntity.class);
+                seed(rows);
+                var selected = rows.getById("a");
+                assertThat(rows.query().where("name").eq("selected").delete()).isOne();
+                assertThat(rows.getById("a")).isNull();
+                assertThat(rows.getById("b").getName()).isEqualTo("other");
+                assertThat(rows.exist(selected)).isFalse();
+            }
+        }
+
+        @Test
+        void updatesKeepStoredKey() throws Exception {
+            var rows = new MysqlDataOperator<>(dataSource, DerivedIdEntity.class);
+            seed(rows);
+            var row = rows.getById("a");
+            assertThat(row.getId()).isEqualTo("b");
+            row.setName("changed");
+            assertThat(rows.updateCounted(row)).isOne();
+            assertThat(derivedRows()).containsExactly("a|b|changed", "b|b|other");
+            row.setName("conditional");
+            assertThat(rows.updateIf(row)).isTrue();
+            assertThat(derivedRows()).containsExactly("a|b|conditional", "b|b|other");
+            row.setName("batch");
+            new MysqlDataOperator<>(dataSource, DerivedIdEntity.class).updateAll(List.of(row));
+            assertThat(derivedRows()).containsExactly("a|b|batch", "b|b|other");
+        }
+
+        @Test
+        void missingStoredKeyRefusesWritesEvenWithNonNullGetter() throws Exception {
+            execute("CREATE TABLE derived_id_entity (`id` VARCHAR(255), `uuid` VARCHAR(255), `name` VARCHAR(255))");
+            execute("INSERT INTO derived_id_entity VALUES (NULL, 'b', 'selected'), ('b', 'b', 'other')");
+            var rows = new SQLiteDataOperator<>(dataSource, DerivedIdEntity.class);
+            var row = rows.query().where("name").eq("selected").first();
+            assertThatThrownBy(() -> rows.update(row)).isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> rows.query().delete()).isInstanceOf(DataAccessException.class);
+            assertThat(derivedRows()).containsExactly("null|b|selected", "b|b|other");
+        }
+    }
+
+    @Nested
     @DisplayName("entities whose getId() is derived from another column")
     class DerivedId {
 
