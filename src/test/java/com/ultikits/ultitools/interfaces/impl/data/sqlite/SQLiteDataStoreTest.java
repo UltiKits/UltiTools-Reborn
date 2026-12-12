@@ -2,7 +2,10 @@ package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -12,8 +15,13 @@ import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.logging.Handler;
+import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
@@ -39,6 +47,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.AbstractRelationalDataOperator;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.testutil.PoolStateAssertions;
 
@@ -122,6 +131,89 @@ class SQLiteDataStoreTest {
     void tearDown() {
         if (ultiToolsStaticMock != null) {
             ultiToolsStaticMock.close();
+        }
+    }
+
+    @Test
+    void firstLookupAfterReadJoinsTransaction() {
+        when(mockPlugin.getPluginName()).thenReturn("read-first");
+        var scope = pluginScope(mockPlugin);
+        SQLiteDataStore store = new SQLiteDataStore();
+        try {
+            var first = store.getOperator(scope, TestDataEntity.class);
+            first.transaction(() -> {
+                assertThat(first.getAll()).isEmpty();
+                store.getOperator(scope, ThirdDataEntity.class).insert(new ThirdDataEntity());
+            });
+            assertThat(store.getOperator(scope, ThirdDataEntity.class).getAll()).hasSize(1);
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
+    @Test
+    void firstLookupAfterWriteRollsBackAndCanBeRetried() {
+        when(mockPlugin.getPluginName()).thenReturn("write-first");
+        var scope = pluginScope(mockPlugin);
+        SQLiteDataStore store = new SQLiteDataStore();
+        try {
+            var first = store.getOperator(scope, TestDataEntity.class);
+            var manager = store.transactionManagerFor(scope);
+            DataOperator<ThirdDataEntity> second;
+            manager.begin();
+            try {
+                first.insert(new TestDataEntity());
+                second = store.getOperator(scope, ThirdDataEntity.class);
+                second.insert(new ThirdDataEntity());
+                assertThat(second.getAll()).hasSize(1);
+            } finally {
+                manager.rollback();
+            }
+            assertThat(first.getAll()).isEmpty();
+            manager.begin();
+            try {
+                assertThat(second.getAll()).isEmpty();
+                second.insert(new ThirdDataEntity());
+            } finally {
+                manager.rollback();
+            }
+            assertThat(second.getAll()).isEmpty();
+            var retry = store.getOperator(scope, ThirdDataEntity.class);
+            assertThat(retry.getAll()).isEmpty();
+            retry.insert(new ThirdDataEntity());
+            assertThat(retry.getAll()).hasSize(1);
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
+    @Test
+    void transactionalIdRepairLogsPendingCommit() throws Exception {
+        when(mockPlugin.getPluginName()).thenReturn("legacy-ids");
+        var scope = pluginScope(mockPlugin);
+        SQLiteDataStore store = new SQLiteDataStore();
+        Logger logger = Logger.getLogger(AbstractRelationalDataOperator.class.getName());
+        Handler capture = mock(Handler.class);
+        logger.addHandler(capture);
+        try {
+            try (var connection = store.getDataSource(scope).getConnection();
+                 var statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE third_data (id TEXT PRIMARY KEY, label TEXT)");
+                statement.execute("INSERT INTO third_data (label) VALUES ('legacy')");
+            }
+            var manager = store.transactionManagerFor(scope);
+            manager.begin();
+            try {
+                var rows = store.getOperator(scope, ThirdDataEntity.class);
+                assertThat(rows.getAll().getFirst().getId()).isNotNull();
+            } finally {
+                manager.rollback();
+            }
+            verify(capture).publish(argThat(record -> record.getMessage().contains("third_data")
+                    && record.getMessage().contains("pending transaction commit")));
+        } finally {
+            logger.removeHandler(capture);
+            store.destroyAllOperators();
         }
     }
 
@@ -505,6 +597,78 @@ class SQLiteDataStoreTest {
             }
         }
 
+    }
+
+    @Test
+    void shutdownReportsRuntimeFailuresWithoutInterruptingTheCaller() {
+        IllegalStateException first = new IllegalStateException("first");
+        IllegalStateException later = new IllegalStateException("later");
+
+        assertThat(shutdown(first, later)).isNull();
+        assertThat(first.getSuppressed()).containsExactly(later);
+    }
+
+    @Test
+    void shutdownDoesNotHideAnErrorBehindARuntimeFailure() {
+        IllegalStateException first = new IllegalStateException("first");
+        AssertionError error = new AssertionError("later");
+
+        assertThat(shutdown(first, error)).isSameAs(error);
+        assertThat(error.getSuppressed()).containsExactly(first);
+    }
+
+    @Test
+    void shutdownContinuesAfterRepeatedError() {
+        AssertionError first = new AssertionError("first");
+        IllegalStateException later = new IllegalStateException("later");
+
+        assertThat(shutdown(first, first, later)).isSameAs(first);
+        assertThat(first.getSuppressed()).containsExactly(later);
+    }
+
+    @Test
+    void shutdownPrefersFirstVmError() {
+        IllegalStateException first = new IllegalStateException("first");
+        InternalError fatal = new InternalError("fatal");
+        InternalError later = new InternalError("later");
+
+        assertThat(shutdown(first, fatal, later)).isSameAs(fatal);
+        assertThat(fatal.getSuppressed()).containsExactly(first, later);
+    }
+
+    private Throwable shutdown(Throwable... failures) {
+        SQLiteDataStore store = new SQLiteDataStore();
+        var scope = buildScope("a", Set.of(TestDataEntity.class));
+        try (var pools = mockConstruction(HikariDataSource.class);
+             var operators = mockConstruction(SQLiteDataOperator.class)) {
+            var operator = store.getOperator(scope, TestDataEntity.class);
+            var manager = store.transactionManagerFor(scope);
+            var source = store.getDataSource(scope);
+            for (String name : List.of("b", "c", "d")) {
+                store.getDataSource(buildScope(name, Set.of()));
+            }
+
+            // Assign failures by call order because pool iteration order is unspecified.
+            List<HikariDataSource> calls = new ArrayList<>();
+            for (var pool : pools.constructed()) {
+                doAnswer(invocation -> {
+                    calls.add(pool);
+                    if (calls.size() <= failures.length) {
+                        throw failures[calls.size() - 1];
+                    }
+                    return null;
+                }).when(pool).close();
+            }
+
+            Throwable thrown = catchThrowable(store::destroyAllOperators);
+            assertThat(calls).hasSize(4).containsExactlyInAnyOrderElementsOf(pools.constructed());
+            store.destroyAllOperators();
+            assertThat(calls).hasSize(4);
+            assertThat(store.getDataSource(scope)).isNotSameAs(source);
+            assertThat(store.getOperator(scope, TestDataEntity.class)).isNotSameAs(operator);
+            assertThat(store.transactionManagerFor(scope)).isNotSameAs(manager);
+            return thrown;
+        }
     }
 
     /** Build a real ownership scope without exposing a new production factory. */
