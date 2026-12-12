@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -14,6 +15,8 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.logging.Handler;
+import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
@@ -39,6 +42,7 @@ import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.AbstractRelationalDataOperator;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.testutil.PoolStateAssertions;
 
@@ -122,6 +126,89 @@ class SQLiteDataStoreTest {
     void tearDown() {
         if (ultiToolsStaticMock != null) {
             ultiToolsStaticMock.close();
+        }
+    }
+
+    @Test
+    void firstLookupAfterReadJoinsTransaction() {
+        when(mockPlugin.getPluginName()).thenReturn("read-first");
+        var scope = pluginScope(mockPlugin);
+        SQLiteDataStore store = new SQLiteDataStore();
+        try {
+            var first = store.getOperator(scope, TestDataEntity.class);
+            first.transaction(() -> {
+                assertThat(first.getAll()).isEmpty();
+                store.getOperator(scope, ThirdDataEntity.class).insert(new ThirdDataEntity());
+            });
+            assertThat(store.getOperator(scope, ThirdDataEntity.class).getAll()).hasSize(1);
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
+    @Test
+    void firstLookupAfterWriteRollsBackAndCanBeRetried() {
+        when(mockPlugin.getPluginName()).thenReturn("write-first");
+        var scope = pluginScope(mockPlugin);
+        SQLiteDataStore store = new SQLiteDataStore();
+        try {
+            var first = store.getOperator(scope, TestDataEntity.class);
+            var manager = store.transactionManagerFor(scope);
+            DataOperator<ThirdDataEntity> second;
+            manager.begin();
+            try {
+                first.insert(new TestDataEntity());
+                second = store.getOperator(scope, ThirdDataEntity.class);
+                second.insert(new ThirdDataEntity());
+                assertThat(second.getAll()).hasSize(1);
+            } finally {
+                manager.rollback();
+            }
+            assertThat(first.getAll()).isEmpty();
+            manager.begin();
+            try {
+                assertThat(second.getAll()).isEmpty();
+                second.insert(new ThirdDataEntity());
+            } finally {
+                manager.rollback();
+            }
+            assertThat(second.getAll()).isEmpty();
+            var retry = store.getOperator(scope, ThirdDataEntity.class);
+            assertThat(retry.getAll()).isEmpty();
+            retry.insert(new ThirdDataEntity());
+            assertThat(retry.getAll()).hasSize(1);
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
+    @Test
+    void transactionalIdRepairLogsPendingCommit() throws Exception {
+        when(mockPlugin.getPluginName()).thenReturn("legacy-ids");
+        var scope = pluginScope(mockPlugin);
+        SQLiteDataStore store = new SQLiteDataStore();
+        Logger logger = Logger.getLogger(AbstractRelationalDataOperator.class.getName());
+        Handler capture = mock(Handler.class);
+        logger.addHandler(capture);
+        try {
+            try (var connection = store.getDataSource(scope).getConnection();
+                 var statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE third_data (id TEXT PRIMARY KEY, label TEXT)");
+                statement.execute("INSERT INTO third_data (label) VALUES ('legacy')");
+            }
+            var manager = store.transactionManagerFor(scope);
+            manager.begin();
+            try {
+                var rows = store.getOperator(scope, ThirdDataEntity.class);
+                assertThat(rows.getAll().getFirst().getId()).isNotNull();
+            } finally {
+                manager.rollback();
+            }
+            verify(capture).publish(argThat(record -> record.getMessage().contains("third_data")
+                    && record.getMessage().contains("pending transaction commit")));
+        } finally {
+            logger.removeHandler(capture);
+            store.destroyAllOperators();
         }
     }
 
