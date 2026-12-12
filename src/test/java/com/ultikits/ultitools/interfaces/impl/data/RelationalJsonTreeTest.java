@@ -19,6 +19,7 @@ import com.google.gson.JsonPrimitive;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
@@ -111,6 +112,29 @@ class RelationalJsonTreeTest {
                 row = insertLegacy("scalar", escaped.substring(1, escaped.length() - 1));
                 assertThat(operator.getById(row.getId()).scalar).isEqualTo(new JsonPrimitive(text));
             }
+        }
+
+        @Test
+        void equalityIncludesLegacyAndNewStrings() throws Exception {
+            Row legacy = insertLegacy("scalar", "red");
+            Row quoted = insertLegacy("scalar", "\"red\"");
+            Row current = new Row();
+            current.scalar = new JsonPrimitive("red");
+            operator.insert(current);
+            assertThat(operator.getAll(WhereCondition.eq("scalar", "red")))
+                    .extracting(Row::getId).containsExactlyInAnyOrder(legacy.getId(), quoted.getId(), current.getId());
+
+            operator.update("scalar", "true", current.getId());
+            assertThat(operator.getAll(WhereCondition.eq("scalar", "true")))
+                    .extracting(Row::getId).containsExactly(current.getId());
+        }
+
+        @Test
+        void defaultColumnStillFitsLongStrings() {
+            Row row = new Row();
+            row.scalar = new JsonPrimitive("x".repeat(254));
+            operator.insert(row);
+            assertThat(operator.getById(row.getId()).scalar).isEqualTo(row.scalar);
         }
 
         @Test

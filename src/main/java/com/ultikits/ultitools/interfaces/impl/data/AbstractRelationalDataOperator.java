@@ -579,12 +579,27 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         };
     }
 
+    private static boolean isTreeScalar(Class<?> type) {
+        return type == JsonPrimitive.class || type == JsonElement.class;
+    }
+
+    /** Keep bare strings at their original width unless the reader would change their value or type. */
+    private static String treeText(JsonElement tree) {
+        if (tree instanceof JsonPrimitive primitive && primitive.isString()) {
+            String text = primitive.getAsString();
+            if (primitive.equals(readTree(text, JsonElement.class))) {
+                return text;
+            }
+        }
+        return tree.toString();
+    }
+
     private static JsonElement readTree(String text, Class<?> type) {
         if (text == null) {
             return null;
         }
         // Older entity writes stripped the enclosing quotes from string primitives.
-        if (type == JsonPrimitive.class || type == JsonElement.class) {
+        if (isTreeScalar(type)) {
             JsonElement tree = parseTree(text);
             if (type.isInstance(tree)) {
                 return tree;
@@ -835,8 +850,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             // (#815, #696): refused with the same typed exception JSON throws, before any SQL runs.
             ConditionValues.requireComparable(condition, tableName);
             Comparison comparison = condition.getComparison();
+            Class<?> fieldType = columnTypes.get(condition.getColumn());
+            if (comparison == Comparison.EQUAL && isTreeScalar(fieldType)
+                    && condition.getValue() instanceof String text) {
+                // Entity and single-column writes historically used bare and quoted strings.
+                sql.append(condition.getColumn()).append(" IN (?, ?)");
+                params.add(text);
+                params.add(new JsonPrimitive(text).toString());
+                continue;
+            }
             if (comparison == Comparison.GREATER || comparison == Comparison.LESS) {
-                Class<?> fieldType = columnTypes.get(condition.getColumn());
                 sql.append(orderedComparisonOperand(condition.getColumn(), fieldType));
                 sql.append(sqlOperatorFor(comparison,
                         orderedComparisonPlaceholder(fieldType, condition.getValue())));
@@ -1060,11 +1083,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
         Class<?> fieldType = columnTypes.get(column);
-        if (value instanceof String && (fieldType == JsonElement.class || fieldType == JsonPrimitive.class)) {
+        if (value instanceof String && isTreeScalar(fieldType)) {
             value = new JsonPrimitive((String) value);
         }
-        if (value instanceof JsonElement) {
-            value = value.toString();
+        if (value instanceof JsonElement tree) {
+            value = treeText(tree);
         } else if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
             value = GSON.toJson(value);
         }
@@ -1385,9 +1408,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * The value written for one {@code @Column} field of {@code obj}, serialised as every write
-     * path here always has: a non-basic value goes out as JSON, with a bare string's quotes
-     * removed.
+     * The value written for one {@code @Column} field of {@code obj}. Gson trees use
+     * {@link #treeText(JsonElement)}, which quotes ambiguous strings. Other non-basic
+     * values are serialized as JSON with the outer quotes of a string removed.
      * <p>
      * The {@code id} column is written from {@code getId()}, not from the inherited field, because
      * {@code getId()} is what every {@code WHERE id = ?} binds (#546). An entity that overrides
@@ -1397,8 +1420,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private Object persistedValue(Field field, String columnName, T obj) throws IllegalAccessException {
         Object value = ID_COLUMN.equals(columnName) ? obj.getId() : field.get(obj);
-        if (value instanceof JsonElement) {
-            return value.toString();
+        if (value instanceof JsonElement tree) {
+            return treeText(tree);
         }
         if (value != null && !BasicTypeUtil.isBasicType(field.getType())) {
             String json = GSON.toJson(value);
