@@ -172,9 +172,16 @@ class PendingChangesHandlerEndToEndTest {
     }
 
     @Test
-    void downloadingCanBeRevokedOnlyWithNullRevision() throws Exception {
+    void staleDownloadRevocationCannotCancelARetry() throws Exception {
         var entered = new CountDownLatch(1);
         var released = new CountDownLatch(1);
+        var previous = new AtomicReference<PendingChange>();
+        transactions.stageChange("demo", "1", "Demo", null, List::of, ignored -> null,
+                catalogue("demo", "1"), (url, name, folder) -> {
+                    previous.set(pending.list().getFirst());
+                    throw new IOException("Interrupted download");
+                }, null);
+        assertThat(pending.list()).isEmpty();
         var stagedJar = new AtomicReference<File>();
         try (var executor = Executors.newSingleThreadExecutor()) {
             var download = executor.submit(() -> transactions.stageChange("demo", "1", "Demo", null,
@@ -191,6 +198,13 @@ class PendingChangesHandlerEndToEndTest {
                 PendingChange inFlight = pending.list().getFirst();
                 assertThat(inFlight.state()).isEqualTo(PendingChanges.State.DOWNLOADING);
                 assertThat(inFlight.revision()).isNull();
+                JsonObject stale = revoke(previous.get().id(), previous.get().revision(), REVOKE + ".result");
+                assertThat(stale.getAsJsonObject("payload").get("status").getAsString()).isEqualTo("error");
+                assertError(stale, "pending_not_found");
+                JsonObject listed = okData(exchange(LIST, "all", null, LIST + ".result"))
+                        .getAsJsonArray("entries").get(0).getAsJsonObject();
+                assertThat(listed.get("id").getAsString()).isEqualTo(inFlight.id());
+                assertThat(listed.get("revision").isJsonNull()).isTrue();
                 assertError(revoke(inFlight.id(), "0123456789abcdef", REVOKE + ".result"), "pending_changed");
                 JsonObject before = okData(revoke(inFlight.id(), null, REVOKE + ".result")).getAsJsonObject("revoked");
                 assertThat(before.get("state").getAsString()).isEqualTo("downloading");

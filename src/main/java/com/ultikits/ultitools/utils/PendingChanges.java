@@ -3,6 +3,7 @@ package com.ultikits.ultitools.utils;
 import java.io.File;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
@@ -16,7 +17,14 @@ public final class PendingChanges {
     /** Maximum number of entries in the list exposed to callers. */
     public static final int MAX_ITEMS = 200;
 
+    // The join reminder generation excludes downloads and removals. A queued revoke must see both.
+    private static volatile long pendingVersion;
     private final ModuleFileTransactions transactions;
+
+    /** Called under the transaction lock whenever a pending entry appears, changes or disappears. */
+    static void pendingChanged() {
+        pendingVersion++;
+    }
 
     public PendingChanges(ModuleFileTransactions transactions) {
         this.transactions = Objects.requireNonNull(transactions, "transactions");
@@ -88,6 +96,13 @@ public final class PendingChanges {
     /** @return the entry matching the identify string, module name or JAR name, or null */
     public PendingChange findByModule(String name) {
         return name == null || name.isBlank() ? null : transactions.findPending(name);
+    }
+
+    /** @return a worker operation that refuses to revoke if the pending list changed since dispatch */
+    public Supplier<RevokeResult> prepareRevoke(String name) {
+        long expected = pendingVersion;
+        return () -> ModuleFileTransactions.underLock(() ->
+                expected == pendingVersion ? revokeByModule(name) : RevokeResult.changed());
     }
 
     /** @return the result of finding and revoking a module in one locked operation */

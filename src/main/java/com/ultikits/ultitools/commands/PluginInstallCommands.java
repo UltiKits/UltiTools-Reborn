@@ -13,6 +13,7 @@ import java.util.Locale;
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
 
 import com.ultikits.ultitools.UltiTools;
@@ -217,12 +218,26 @@ public class PluginInstallCommands extends BaseCommandExecutor {
 
     @CmdMapping(format = "revoke <module>")
     public void revoke(@CmdSender CommandSender sender, @CmdParam(value = "module", suggest = "revocableModules") String module) {
-        var result = PluginInstallUtils.pendingChanges().revokeByModule(module);
+        boolean remote = sender instanceof RemoteConsoleCommandSender;
+        CommandSender recipient = remote ? Bukkit.getConsoleSender() : sender;
+        var revoke = PluginInstallUtils.pendingChanges().prepareRevoke(module);
+        CommandRuntime.scheduler().async().run(() -> {
+            var result = revoke.get();
+            replyOnServerThread(() -> sendRevokeResult(recipient, module, result));
+        });
+        // RCON closes its reply when dispatch returns.
+        if (remote) {
+            send(sender, UpmKeys.REVOKE_SUBMITTED, string("module", module));
+        }
+    }
+
+    private static void sendRevokeResult(CommandSender sender, String module, PendingChanges.RevokeResult result) {
         switch (result.outcome()) {
             case REVOKED -> sendRevoked(sender, result.before());
             case NOT_REVOCABLE -> sendNotRevocable(sender, result.before());
             case NOT_FOUND -> send(sender, UpmKeys.REVOKE_NOT_FOUND, string("module", module));
-            case FAILED, CHANGED -> send(sender, UpmKeys.REVOKE_FAILED, string("module", module), arg("error", result.error()));
+            case CHANGED -> send(sender, UpmKeys.REVOKE_CHANGED, string("module", module));
+            case FAILED -> send(sender, UpmKeys.REVOKE_FAILED, string("module", module), arg("error", result.error()));
             default -> throw new IllegalStateException("Unhandled revoke outcome: " + result.outcome());
         }
     }
