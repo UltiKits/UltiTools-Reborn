@@ -3762,9 +3762,10 @@ For a transaction opened by `DataOperator#transaction(...)` or by `@Transactiona
   including its staged writes and table locks, and resume it afterwards. One difference: such a method runs on the
   same thread as the caller it suspended, and table locks belong to the thread, so it does not wait for the locks
   its caller holds. If it writes a key its caller already staged, the caller's later commit is the value that
-  stays. (On the JDBC backends the inner call would wait for its own caller's row lock until the lock-wait
-  timeout.) This thread-owned locking is retained (#694), not isolation between the suspended and inner
-  transactions. Avoid writing the same key in both scopes when the inner value must survive the outer commit.
+  stays. On MySQL the inner call can wait for the caller's row lock until the lock-wait timeout. On SQLite
+  an independent write blocked by the suspended caller fails immediately, even across tables. JSON retains
+  thread-owned locking (#694). Avoid writing the same key in both scopes when the inner value must survive
+  the outer commit.
 - **Joined methods.** On SQLite, MySQL and JSON alike, a `@Transactional` method that joins an active transaction
   (`REQUIRED`, or `SUPPORTS` or `MANDATORY` inside one) and throws an exception its `rollbackFor`/`noRollbackFor`
   rules accept marks the whole transaction rollback-only even when the caller catches it, and the outermost
@@ -4059,6 +4060,16 @@ retains its already-initialized running cooldown instead.
 ## SQLite lock waits under native profiling (planned for 6.3.2)
 
 The fix for [#645](https://github.com/UltiKits/UltiTools-Reborn/issues/645) measures SQLite busy waits with a monotonic elapsed-time budget. It preserves the 3000 ms default, DEFERRED transactions, and JDBC statement timeout selection; native profiler signals do not consume the budget merely by interrupting requested sleeps.
+
+For [#1448](https://github.com/UltiKits/UltiTools-Reborn/issues/1448), each SQLite pool requests write-ahead
+logging (WAL). With WAL, an independent writer can commit while the suspended caller holds a read snapshot.
+If that snapshot is now stale, the caller must end its transaction and start a new one before writing.
+If SQLite refuses WAL, the pool logs a warning and continues with the existing journal mode.
+
+On the same thread, a `REQUIRES_NEW` or `NOT_SUPPORTED` write fails immediately if its suspended caller
+holds a conflicting lock on the same database. A writer blocks other writers even across tables. Without
+WAL, a reader can also block an independent commit. Use `REQUIRED` when both operations should share
+one commit or rollback.
 
 Servers with long-held SQLite write locks should use MySQL; keep SQLite transactions short and do not share or externally modify a live SQLite file.
 
