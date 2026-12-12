@@ -61,7 +61,9 @@
 ⁷ 模块和已接入的外部插件都可以直接设置延时和周期，也可以通过 `delayKey` 和 `periodKey` 将它们绑定到自己的已注册配置。框架会校验这些绑定。
 执行完整的 `/ul reload` 时，有效的调度时间变更会重新调度绑定的任务，有效的冷却变更会应用到新的命令调用。参见[重载行为](COMPATIBILITY.md#external-plugin-reloads)。
 
-⁸ `language: auto` 时按玩家客户端语言显示；外部插件须随 JAR 提供消息目录，并调用 `UltiToolsAPI.reloadMessages(this)` 刷新覆盖内容；`/ul reload` 不会刷新。
+⁸ `language: auto` 时按玩家客户端语言显示。外部插件须随 JAR 提供消息目录。
+执行完整的 `/ul reload` 时，已接入的外部插件在配置成功重载后会刷新消息覆盖内容。如果配置校验失败，插件会保留当前生效的配置，并在本次重载中跳过消息刷新。
+如需只刷新消息，可调用 `UltiToolsAPI.reloadMessages(this)`。
 
 **[编写模块](#编写-ultitools-模块)** · **[在自己的插件中使用](#已有-paper-插件)**
 

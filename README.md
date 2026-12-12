@@ -63,7 +63,9 @@ Invalid settings stop the module from loading or the plugin from connecting, wit
 ⁷ Modules and connected plugins can set literal delays and periods or use `delayKey` and `periodKey` to bind them to their own registered settings. The framework validates those bindings.
 On a full `/ul reload`, valid timing changes reschedule bound tasks and valid cooldown changes apply to new command invocations. See [reload behavior](COMPATIBILITY.md#external-plugin-reloads).
 
-⁸ With `language: auto`, messages follow the player’s client locale; plugins need a bundled catalog and must call `UltiToolsAPI.reloadMessages(this)` to refresh overrides; `/ul reload` does not refresh them.
+⁸ With `language: auto`, messages follow the player’s client locale. External plugins need a bundled catalog.
+A full `/ul reload` refreshes a connected plugin’s overrides after its configuration reloads successfully. If validation fails, the plugin keeps its running settings and skips the message refresh for that run.
+Call `UltiToolsAPI.reloadMessages(this)` to refresh just the messages.
 
 **[Write a module](#write-an-ultitools-module)** · **[Use it from your own plugin](#already-have-a-paper-plugin)**
 
