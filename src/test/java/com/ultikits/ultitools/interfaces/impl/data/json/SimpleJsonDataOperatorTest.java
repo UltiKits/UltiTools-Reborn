@@ -171,6 +171,22 @@ class SimpleJsonDataOperatorTest {
 
     // ==================== Constructor Tests ====================
     
+    @Test
+    void backupsCannotDeleteAnUnreadableEntityAcrossRestarts() throws Exception {
+        Path live = storeDir.toPath().resolve("a.json");
+        Files.writeString(live, "{broken");
+        String copy = "{\"id\":\"a\",\"name\":\"backup\"}";
+        Files.writeString(live.resolveSibling("a.bak"), copy);
+        Files.writeString(live.resolveSibling("a.json.bak"), copy);
+
+        operator = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
+        operator.del(WhereCondition.builder().column("name").comparison(Comparison.EQUAL).value("backup").build());
+        operator.flush();
+
+        assertThat(live).hasContent("{broken");
+        assertThat(new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class).getAll()).isEmpty();
+    }
+
     @Nested
     @DisplayName("Constructor Tests")
     class ConstructorTests {

@@ -171,7 +171,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         this.journalTable = transactionManager.journalIdentity().tableName(storeLocation);
         transactionManager.journalIdentity().recoverOnce();
         File file = new File(storeLocation);
-        File[] files = file.listFiles();
+        File[] files = file.listFiles(entry -> entry.getName().endsWith(JsonFileNames.EXTENSION) && entry.isFile());
         if (files != null) {
             Arrays.stream(files).parallel().forEach(dataFile -> {
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
