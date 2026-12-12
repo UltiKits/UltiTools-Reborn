@@ -31,6 +31,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
@@ -810,6 +812,30 @@ class ModuleUpdateRecoveryTest {
     @Nested
     @DisplayName("a decision that cannot be recorded")
     class UnrecordableDecision {
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void failedAppliedWriteRestoresOldJar(boolean resume) throws IOException {
+            stage(transactions());
+            if (resume) {
+                assertThat(catchThrowable(() -> crashingAt(ModuleFileTransactions.CrashPoints.AFTER_NEW_MOVED)
+                        .applyBeforeLoad())).isInstanceOf(SimulatedCrash.class);
+            }
+            var start = new ModuleFileTransactions(modules, transactions, ModuleFileTransactions.FileOps.DEFAULT, point -> {
+                if (point.equals(ModuleFileTransactions.CrashPoints.BEFORE_RECORD_MOVED)) {
+                    throw new SecurityException("record replacement denied");
+                }
+            });
+
+            start.applyBeforeLoad();
+
+            assertThat(start.pendingReports()).extracting(ModuleFileTransactions.Report::getKey)
+                    .contains(UpmKeys.START_RECORD_WRITE_FAILED.translationKey());
+            assertOnlyTheOldVersionIsInstalled();
+            assertThat(start.appliedThisStart).isEmpty();
+            transactions().applyBeforeLoad();
+            assertOnlyTheOldVersionIsInstalled();
+        }
 
         @Test
         @DisplayName("a commit whose decision cannot be written keeps both versions, and the next start restores the old one")

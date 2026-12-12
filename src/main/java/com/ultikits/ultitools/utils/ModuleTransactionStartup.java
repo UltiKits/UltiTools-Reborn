@@ -81,8 +81,8 @@ final class ModuleTransactionStartup {
         AFTER_LOAD,
         /** Before loading, for a change the previous start applied but never decided. */
         UNCONFIRMED,
-        /** Before loading, after the journal could not record an install that just moved. */
-        INSTALL_NOT_RECORDED,
+        /** Before loading, after the journal could not record a JAR that just moved. */
+        NOT_RECORDED,
         /** Before loading, finishing a rollback an earlier start decided but could not complete. */
         RESUMED
     }
@@ -341,7 +341,7 @@ final class ModuleTransactionStartup {
         }
         record.state = Record.APPLIED;
         if (!journal.persist(record)) {
-            finishInstallRollback(record, RollbackPhase.INSTALL_NOT_RECORDED);
+            finishInstallRollback(record, RollbackPhase.NOT_RECORDED);
             return;
         }
         transactions.crashPoints.reached(CrashPoints.AFTER_INSTALL_APPLIED_RECORDED);
@@ -386,7 +386,7 @@ final class ModuleTransactionStartup {
         transactions.outcome(record, StartOutcome.Result.ROLLED_BACK);
         MessageKey message = switch (phase) {
             case UNCONFIRMED -> UpmKeys.START_INSTALL_UNCONFIRMED;
-            case INSTALL_NOT_RECORDED -> UpmKeys.START_INSTALL_NOT_RECORDED;
+            case NOT_RECORDED -> UpmKeys.START_INSTALL_NOT_RECORDED;
             case AFTER_LOAD, RESUMED -> UpmKeys.START_INSTALL_ROLLED_BACK;
         };
         reportInstall(Level.WARNING, message, record);
@@ -529,9 +529,12 @@ final class ModuleTransactionStartup {
         return transactions.ops.exists(file.toPath());
     }
 
-    private void markApplied(Record record) {
+    private void markApplied(Record record) throws RecordRefused {
         record.state = Record.APPLIED;
-        journal.persist(record);
+        if (!journal.persist(record)) {
+            finishRollback(record, RollbackPhase.NOT_RECORDED);
+            return;
+        }
         transactions.crashPoints.reached(CrashPoints.AFTER_APPLIED_RECORDED);
         transactions.appliedThisStart.add(record);
     }
