@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -325,6 +326,36 @@ class ConditionValueParityTest {
             assertThat(operator().getById(row.owner).label).isEqualTo("changed");
             operator().del(typed);
             assertThat(operator().getAll()).isEmpty();
+        }
+
+        @Test
+        void textIdArgumentsKeepDistinctKeys() {
+            StringBuilder id = new StringBuilder("a=b");
+            ValueRow literal = new ValueRow();
+            literal.setId(id.toString());
+            ValueRow escaped = new ValueRow();
+            escaped.setId("a\\u003db");
+            escaped.label = "untouched";
+            operator().insert(literal);
+            operator().insert(escaped);
+
+            assertThat(operator().getById(id).getId()).isEqualTo(literal.getId());
+            assertThat(operator().getAll(WhereCondition.eq("id", id)))
+                    .extracting(ValueRow::getId).containsExactly(literal.getId());
+            operator().update("label", "changed", id);
+            assertThat(operator().getById(literal.getId()).label).isEqualTo("changed");
+            operator().delById(id);
+            assertThat(operator().getById(literal.getId())).isNull();
+            assertThat(operator().getById(escaped.getId()).label).isEqualTo("untouched");
+        }
+
+        @Test
+        void dateIdMatchesLiteralText() {
+            LocalDate id = LocalDate.of(2026, 12, 12);
+            ValueRow row = new ValueRow();
+            row.setId(id.toString());
+            operator().insert(row);
+            assertThat(operator().getById(id).getId()).isEqualTo(row.getId());
         }
 
         @Test

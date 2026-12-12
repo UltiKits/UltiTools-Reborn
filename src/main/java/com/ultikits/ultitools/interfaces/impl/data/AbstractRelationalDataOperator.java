@@ -1329,6 +1329,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         if (value == null || value instanceof String) {
             return value;
         }
+        // IDs are text keys, even when the caller supplies a UUID or another object.
+        if (ID_COLUMN.equals(column)) {
+            return value.toString();
+        }
         return encodeValue(columnTypes.getOrDefault(column, value.getClass()), value);
     }
 
