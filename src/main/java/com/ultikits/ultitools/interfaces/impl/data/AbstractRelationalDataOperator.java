@@ -499,6 +499,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         };
     }
 
+    private static boolean isTypedScalar(Class<?> type) {
+        return type == UUID.class || type == LocalDateTime.class || (type != null && type.isEnum());
+    }
+
     /** Materialises the current row of a result set as an entity; see {@link #getRowMapper()}. */
     private interface RowMapper<E> {
         E map(ResultSet rs) throws SQLException;
@@ -510,6 +514,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * whichever needs it. A column labelled {@link #BACKFILL_ROWID} is skipped.
      */
     private RowMapper<T> getRowMapper() {
+        Map<String, Class<?>> scalarColumns = new HashMap<>();
         // Build mappings from SQL column names to Java field names and boolean detection.
         // Gson matches JSON keys to Java field names, so we must use field names (camelCase)
         // as map keys, not SQL column names (snake_case).
@@ -518,6 +523,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
+                if (isTypedScalar(f.getType())) {
+                    scalarColumns.put(col.value().toLowerCase(Locale.ROOT), f.getType());
+                }
                 // Locale.ROOT: under a Turkish/Azerbaijani locale, 'I' folds to dotless 'ı' --
                 // if either the build-side or query-side mapping instead follows the system
                 // locale, column names stop matching.
@@ -544,6 +552,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
                 // Use Java field name as key so Gson can match it during deserialization
                 String fieldName = columnToFieldName.getOrDefault(colName, colName);
+                if (scalarColumns.containsKey(colName) && value instanceof String text
+                        && text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
+                    value = GSON.fromJson(text, String.class);
+                }
                 map.put(fieldName, value);
             }
             return GSON.fromJson(GSON.toJson(map), type);
@@ -764,8 +776,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             // (#815, #696): refused with the same typed exception JSON throws, before any SQL runs.
             ConditionValues.requireComparable(condition, tableName);
             Comparison comparison = condition.getComparison();
+            Class<?> fieldType = columnTypes.get(condition.getColumn());
+            if (comparison == Comparison.EQUAL && isTypedScalar(fieldType)
+                    && (fieldType.isInstance(condition.getValue()) || condition.getValue() instanceof String)) {
+                // Older column updates stored the entire JSON string, including its quotes.
+                String json = GSON.toJson(condition.getValue());
+                sql.append(condition.getColumn()).append(" IN (?, ?)");
+                params.add(GSON.fromJson(json, String.class));
+                params.add(json);
+                continue;
+            }
             if (comparison == Comparison.GREATER || comparison == Comparison.LESS) {
-                Class<?> fieldType = columnTypes.get(condition.getColumn());
                 sql.append(orderedComparisonOperand(condition.getColumn(), fieldType));
                 sql.append(sqlOperatorFor(comparison,
                         orderedComparisonPlaceholder(fieldType, condition.getValue())));
