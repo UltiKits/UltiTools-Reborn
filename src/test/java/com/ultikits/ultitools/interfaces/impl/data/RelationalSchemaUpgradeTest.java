@@ -1,0 +1,130 @@
+package com.ultikits.ultitools.interfaces.impl.data;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.io.File;
+import java.sql.SQLException;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.logging.Logger;
+
+import org.apache.commons.dbutils.QueryRunner;
+import org.apache.commons.dbutils.handlers.ScalarHandler;
+import org.bukkit.Bukkit;
+import org.bukkit.Server;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.zaxxer.hikari.HikariDataSource;
+
+@ExtendWith(MockBukkitHelper.ServerStateExtension.class)
+class RelationalSchemaUpgradeTest {
+
+    @Table("upgrade_row")
+    public static class Row extends BaseDataEntity<String> {
+        @Column("name") String name;
+        @Column("world") String location;
+        @Column(value = "region", type = "VARCHAR(32) NOT NULL DEFAULT 'spawn'") String region;
+    }
+
+    @Table("upgrade_row")
+    public static class RequiredRow extends BaseDataEntity<String> {
+        @Column(value = "world", type = "TEXT NOT NULL") String world;
+    }
+
+    @BeforeAll
+    static void setupServer() {
+        if (Bukkit.getServer() == null) {
+            Server server = mock(Server.class);
+            when(server.getLogger()).thenReturn(mock(Logger.class));
+            when(server.getVersion()).thenReturn("MockBukkit (MC: 1.21.11)");
+            when(server.getBukkitVersion()).thenReturn("1.21.11-R0.1-SNAPSHOT");
+            Bukkit.setServer(server);
+        }
+    }
+
+    @Test
+    void sqliteUpgrade(@TempDir File directory) throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
+            checkUpgrade(pool, () -> new SQLiteDataOperator<>(pool, Row.class));
+        }
+    }
+
+    @Test
+    void mysqlUpgrade() throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
+            checkUpgrade(pool, () -> new MysqlDataOperator<>(pool, Row.class));
+        }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
+    void realMysqlUpgrade() throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realMysql()) {
+            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
+            checkUpgrade(pool, () -> new MysqlDataOperator<>(pool, Row.class));
+        }
+    }
+
+    private QueryRunner oldTable(HikariDataSource pool) throws SQLException {
+        QueryRunner sql = new QueryRunner(pool);
+        sql.update("CREATE TABLE upgrade_row (id VARCHAR(255) PRIMARY KEY, name TEXT, legacy TEXT)");
+        sql.update("INSERT INTO upgrade_row VALUES ('old', 'first', 'keep')");
+        return sql;
+    }
+
+    private void checkUpgrade(HikariDataSource pool, Supplier<AbstractRelationalDataOperator<Row>> open)
+            throws SQLException {
+        QueryRunner sql = oldTable(pool);
+        var operator = open.get();
+        Row added = new Row();
+        added.location = "nether";
+        added.region = "east";
+        operator.insert(added);
+        Row old = operator.getById("old");
+        assertThat(old.location).isNull();
+        assertThat(old.region).isEqualTo("spawn");
+        old.location = "overworld";
+        assertThat(operator.updateCounted(old)).isOne();
+
+        var reopened = open.get();
+        assertThat(reopened.getById("old").location).isEqualTo("overworld");
+        assertThat(reopened.getById(added.getId()).location).isEqualTo("nether");
+        assertThat(sql.query("SELECT legacy FROM upgrade_row WHERE id = 'old'", new ScalarHandler<String>()))
+                .isEqualTo("keep");
+    }
+
+    @Test
+    void requiredColumnNeedsDefault(@TempDir File directory) throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
+            QueryRunner sql = oldTable(pool);
+            assertThatThrownBy(() -> new SQLiteDataOperator<>(pool, RequiredRow.class))
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("upgrade_row")
+                    .hasMessageContaining("world").hasMessageContaining("DEFAULT");
+            assertThat(sql.query("SELECT name FROM upgrade_row", new ScalarHandler<String>())).isEqualTo("first");
+        }
+    }
+
+    @Test
+    void failedAlterNamesColumnAndPreservesCause(@TempDir File directory) throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
+            new QueryRunner(pool).update("CREATE VIEW upgrade_row AS SELECT 1 AS id, 'old' AS name, 'east' AS region");
+            assertThatThrownBy(() -> new SQLiteDataOperator<>(pool, Row.class))
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("upgrade_row")
+                    .hasMessageContaining("world").hasCauseInstanceOf(SQLException.class);
+        }
+    }
+}

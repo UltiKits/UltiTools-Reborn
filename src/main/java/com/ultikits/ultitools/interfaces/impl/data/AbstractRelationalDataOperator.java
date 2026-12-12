@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.logging.Level;
@@ -227,6 +228,46 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to create table: " + tableName, e);
+        }
+        reconcileColumns();
+    }
+
+    private void reconcileColumns() {
+        Set<String> existing;
+        try {
+            // Inspect exactly this table without reading rows or treating '_' as a metadata wildcard.
+            existing = queryRunner.query("SELECT * FROM `" + tableName + "` WHERE 1 = 0", rs -> {
+                ResultSetMetaData metadata = rs.getMetaData();
+                Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                for (int i = 1; i <= metadata.getColumnCount(); i++) {
+                    names.add(metadata.getColumnName(i));
+                }
+                return names;
+            });
+        } catch (SQLException e) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Failed to inspect table " + tableName + " for columns " + knownColumns, e);
+        }
+
+        for (ColumnMapping mapping : getColumnMappings()) {
+            String name = mapping.columnName;
+            if (!existing.add(name)) {
+                continue;
+            }
+            String definition = mapping.field.getAnnotation(Column.class).type();
+            String target = tableName + "." + name;
+            // MySQL can silently fill required columns with implicit values on populated tables.
+            if (ID_COLUMN.equalsIgnoreCase(name) || (definition.matches("(?is).*\\bNOT\\s+NULL\\b.*")
+                    && !definition.matches("(?is).*\\bDEFAULT\\b.*"))) {
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Cannot add " + target + " automatically: expected a nullable non-key column or a DEFAULT");
+            }
+            try {
+                queryRunner.update("ALTER TABLE `" + tableName + "` ADD COLUMN `" + name + "` " + definition);
+            } catch (SQLException e) {
+                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                        "Failed to add column " + target, e);
+            }
         }
     }
 
