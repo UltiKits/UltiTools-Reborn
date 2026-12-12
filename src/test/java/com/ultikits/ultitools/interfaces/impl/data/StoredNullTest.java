@@ -59,14 +59,16 @@ class StoredNullTest {
     @Test
     void sqliteReadsNullTreeFields() throws IllegalAccessException {
         try (var pool = RelationalTestEngines.realSqlite(directory.toFile())) {
-            checkTreeRoundTrip(new SQLiteDataOperator<>(pool, TreeRow.class));
+            String id = checkTreeRoundTrip(new SQLiteDataOperator<>(pool, TreeRow.class));
+            assertThat(id).isNotBlank();
         }
     }
 
     @Test
     void mysqlReadsNullTreeFields() throws IllegalAccessException {
         try (var pool = RelationalTestEngines.h2MysqlMode("tree_rows")) {
-            checkTreeRoundTrip(new MysqlDataOperator<>(pool, TreeRow.class));
+            String id = checkTreeRoundTrip(new MysqlDataOperator<>(pool, TreeRow.class));
+            assertThat(id).isNotBlank();
         }
     }
 
@@ -107,14 +109,16 @@ class StoredNullTest {
     @Test
     void sqlite() throws IllegalAccessException {
         try (var pool = RelationalTestEngines.realSqlite(directory.toFile())) {
-            checkRoundTrip(new SQLiteDataOperator<>(pool, Row.class));
+            String id = checkRoundTrip(new SQLiteDataOperator<>(pool, Row.class));
+            assertThat(id).isNotBlank();
         }
     }
 
     @Test
     void mysqlOperator() throws IllegalAccessException {
         try (var pool = RelationalTestEngines.h2MysqlMode("stored_nulls")) {
-            checkRoundTrip(new MysqlDataOperator<>(pool, Row.class));
+            String id = checkRoundTrip(new MysqlDataOperator<>(pool, Row.class));
+            assertThat(id).isNotBlank();
         }
     }
 
