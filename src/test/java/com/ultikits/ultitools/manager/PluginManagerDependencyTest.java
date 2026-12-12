@@ -115,7 +115,7 @@ class PluginManagerDependencyTest {
         var registration = new ModuleRegistration(() -> null, () -> null, () -> null, version,
                 () -> null, () -> null, () -> null);
 
-        assertThat(registration.isUltiToolsVersionCompatible(new PluginManager(), plugin)).isTrue();
+        assertThat(registration.isUltiToolsVersionCompatible(null, plugin)).isTrue();
         verify(version).getAsInt();
     }
 
