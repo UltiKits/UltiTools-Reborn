@@ -886,6 +886,13 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### Declarative GUI render nodes (experimental)
+
+As of 7.7.2, keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
+A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` explicitly
+when matching positions. Pass the actual child instance to `removeChild`. An equal
+but distinct node leaves the tree unchanged.
+
 ### Concurrent data operator lookups
 
 As of 7.7.2, if two callers request the same MySQL or SQLite operator for the same plugin
