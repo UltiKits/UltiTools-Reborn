@@ -325,6 +325,31 @@ class PluginManagerHostAssemblyTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void bulkUnloadSkipsModuleUnregisteredByEarlierHook(boolean supersede) {
+        var first = new AssemblyModule(folder);
+        var second = new AssemblyModule.SecondModule(folder);
+        var unloaded = new ArrayList<String>();
+        first.deactivate = () -> {
+            unloaded.add("first");
+            manager.unregister(second);
+            unloaded.add("returned");
+        };
+        second.deactivate = () -> unloaded.add("second");
+        assertThat(manager.register(first)).isTrue();
+        assertThat(manager.register(second)).isTrue();
+
+        if (supersede) {
+            manager.unregisterSupersededVersions(new AssemblyModule(folder, "2.0.0"));
+        } else {
+            manager.close();
+        }
+
+        assertThat(unloaded).containsExactly("first", "second", "returned");
+        assertThat(manager.getPluginList()).isEmpty();
+    }
+
     @Test
     void closeLogsModuleFailureByModuleName() {
         var module = new AssemblyModule(folder);

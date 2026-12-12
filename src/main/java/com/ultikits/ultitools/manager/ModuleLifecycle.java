@@ -239,6 +239,11 @@ final class ModuleLifecycle {
         }
     }
 
+    // An earlier unload hook can unregister another instance still in the iteration snapshot.
+    static boolean isStillListed(PluginManager manager, UltiToolsPlugin plugin) {
+        return manager.pluginList.stream().anyMatch(listed -> listed == plugin);
+    }
+
     void close(PluginManager manager) {
         if (manager.uiManager != null) {
             closeStep("framework UI", manager.uiManager::beginShutdown);
@@ -255,6 +260,9 @@ final class ModuleLifecycle {
         }
         logger.get().log(Level.INFO, "[UltiTools-API] Unregistering all plugins...");
         for (UltiToolsPlugin plugin : new ArrayList<>(manager.pluginList)) {
+            if (!isStillListed(manager, plugin)) {
+                continue;
+            }
             closeStep(plugin.getPluginName(),
                     () -> detachModule(manager, plugin, manager.isNameInUseByAnotherLoadedCopy(plugin), true, plugin.getPluginName()));
         }
