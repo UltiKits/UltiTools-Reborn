@@ -13,6 +13,24 @@ import com.ultikits.ultitools.annotations.Service;
 
 class BeanRegistryTest {
     @Test
+    void replacementShadowsDefinition() {
+        SimpleContainer context = new SimpleContainer();
+        try {
+            BeanRegistry registry = context;
+            registry.registerBean(Helper.class);
+            assertThat(registry.getBean(Helper.class)).isNotNull();
+            registry.registerSingleton("helper", new Object());
+
+            assertThat(registry.getBean(Helper.class)).isNull();
+            assertThat(registry.getBeansOfType(Helper.class)).isEmpty();
+            assertThat(registry.getOrderedBeansOfType(Helper.class)).isEmpty();
+            assertThat(context.getBeanNamesForType(Helper.class)).isEmpty();
+        } finally {
+            context.close();
+        }
+    }
+
+    @Test
     void replacingLastNameRemovesOldConcreteTypeBinding() {
         SimpleContainer context = new SimpleContainer();
         try {

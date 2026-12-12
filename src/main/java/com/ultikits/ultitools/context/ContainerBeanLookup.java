@@ -211,7 +211,10 @@ final class ContainerBeanLookup {
         // error) apply unchanged; a losing one is never touched.
         ByTypeCandidate winner = candidates.get(0);
         Object bean = winner.instance != null ? winner.instance : container.getBean(winner.name);
-        if (bean != null && container.singletonObjects.get(winner.name) == bean) {
+        if (!type.isInstance(bean)) {
+            return null;
+        }
+        if (container.singletonObjects.get(winner.name) == bean) {
             resolutionCache.put(type, bean);
         }
         return bean;
@@ -345,14 +348,14 @@ final class ContainerBeanLookup {
             if (container.unresolvableBeans.containsKey(entry.getKey())) {
                 continue;
             }
-            if (type.isAssignableFrom(entry.getValue().getBeanClass())) {
+            if (matchesLocalType(entry.getKey(), entry.getValue().getBeanClass(), type)) {
                 beanNames.add(entry.getKey());
             }
         }
 
         // Check suppliers using cached type information (avoiding instantiation)
         for (Map.Entry<String, Class<?>> entry : container.supplierTypes.entrySet()) {
-            if (type.isAssignableFrom(entry.getValue())) {
+            if (matchesLocalType(entry.getKey(), entry.getValue(), type)) {
                 beanNames.add(entry.getKey());
             }
         }
@@ -414,24 +417,30 @@ final class ContainerBeanLookup {
         return names.toArray(new String[0]);
     }
 
-    @SuppressWarnings("unchecked")
+    private boolean matchesLocalType(String name, Class<?> declaredType, Class<?> type) {
+        Object singleton = container.singletons.get(name);
+        return singleton == null ? type.isAssignableFrom(declaredType) : type.isInstance(singleton);
+    }
+
     <T> Map<String, T> getBeansOfType(Class<T> type) {
         Map<String, T> result = new HashMap<>();
 
-        // Check singletons
+        // A singleton shadows its definition even when it does not match the requested type.
+        Set<String> namesWithSingleton = new HashSet<>();
         for (Map.Entry<String, Object> entry : container.singletons.entrySet()) {
+            namesWithSingleton.add(entry.getKey());
             if (type.isInstance(entry.getValue())) {
-                result.put(entry.getKey(), (T) entry.getValue());
+                result.put(entry.getKey(), type.cast(entry.getValue()));
             }
         }
 
-        // Check bean definitions
         for (Map.Entry<String, BeanDefinition> entry : container.beanDefinitions.entrySet()) {
-            BeanDefinition definition = entry.getValue();
-            if (type.isAssignableFrom(definition.getBeanClass()) && !result.containsKey(entry.getKey())) {
-                T bean = (T) container.getBean(entry.getKey());
-                if (bean != null) {
-                    result.put(entry.getKey(), bean);
+            String name = entry.getKey();
+            if (!namesWithSingleton.contains(name) && type.isAssignableFrom(entry.getValue().getBeanClass())) {
+                // The binding may have changed since the singleton pass.
+                Object bean = container.getBean(name);
+                if (type.isInstance(bean)) {
+                    result.put(name, type.cast(bean));
                 }
             }
         }
