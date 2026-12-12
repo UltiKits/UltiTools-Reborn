@@ -167,26 +167,23 @@ final class ContainerBeanLookup {
             }
         }
 
-        // A prior assignability adjudication for this exact type, if one has already happened
-        // and no registration has invalidated it since (D-12).
+        return (T) resolveAssignableBean(type);
+    }
+
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private <T> Object resolveAssignableBean(Class<T> type) {
         Map<Class<?>, Object> resolutionCache = container.resolvedTypeCache;
         Map<String, Object> singletons = container.visibleSingletons();
         // A creator-local candidate set must neither read nor populate the shared cache.
-        if (singletons != container.singletonObjects) {
-            return (T) resolveAssignableBean(type, null, singletons);
-        }
-        bean = resolutionCache.get(type);
-        if (bean != null) {
-            return (T) bean;
+        if (singletons == container.singletonObjects) {
+            Object cached = resolutionCache.get(type);
+            if (cached != null) {
+                return cached;
+            }
+        } else {
+            resolutionCache = null;
         }
 
-        return (T) resolveAssignableBean(type, resolutionCache, singletons);
-    }
-
-    // Cache only the exact instance published under the winning name, not a value-equal bean.
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    private <T> Object resolveAssignableBean(Class<T> type, Map<Class<?>, Object> resolutionCache,
-            Map<String, Object> singletons) {
         // Decide the winner on descriptors first, and construct only the winner (C58, P-09).
         // Every assignable candidate in this container is described without being built: an
         // existing singleton instance by its own class, and a definition whose name has no
@@ -207,6 +204,13 @@ final class ContainerBeanLookup {
             return lookupParentOnMiss(type, host);
         }
 
+        return resolveWinner(type, candidates, resolutionCache);
+    }
+
+    // Cache only the exact instance published under the winning name.
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private <T> Object resolveWinner(Class<T> type, List<ByTypeCandidate> candidates,
+            Map<Class<?>, Object> resolutionCache) {
         if (candidates.size() > 1) {
             // Only the top two matter: a tie further down the list, among beans that already
             // lose to the top candidate, is not ambiguous. Nothing has been constructed yet.
