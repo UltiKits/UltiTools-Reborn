@@ -192,13 +192,14 @@ public class RenderNode {
     }
 
     /**
-     * Removes a child node.
+     * Removes the supplied child instance if it belongs to this node.
      *
      * @param child the child node
      */
     public void removeChild(@NotNull RenderNode child) {
-        children.remove(child);
-        child.setParent(null);
+        if (children.removeIf(node -> node == child)) { // NOPMD - child ownership is by identity
+            child.setParent(null);
+        }
     }
 
     /**

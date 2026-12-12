@@ -78,6 +78,35 @@ public class RenderNodeTest {
         assertThat(root.getAllLeaves()).singleElement().isSameAs(leaf);
         assertThat(root.calculateSlotCount()).isOne();
     }
+    @Test void allowsReattachmentAfterClearingEqualSiblings() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode first = new RenderNode(null, -1);
+        RenderNode second = new RenderNode(null, -1);
+        parent.addChild(first);
+        parent.addChild(second);
+
+        parent.removeChild(second);
+        parent.clearChildren();
+        first.addChild(parent);
+
+        assertThat(first.getParent()).isNull();
+        assertThat(parent.getParent()).isSameAs(first);
+        assertThat(first.getAllLeaves()).singleElement().isSameAs(parent);
+    }
+    @Test void keepsEqualSiblingAttachedWhenRemovingAnother() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode first = new RenderNode(null, -1);
+        RenderNode second = new RenderNode(null, -1);
+        parent.addChild(first);
+        parent.addChild(second);
+
+        parent.removeChild(second);
+
+        assertThat(parent.getChildren()).singleElement().isSameAs(first);
+        assertThat(first.getParent()).isSameAs(parent);
+        assertThat(second.getParent()).isNull();
+        assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> first.addChild(parent));
+    }
     @Test void testRemoveChild() {
         RenderNode parent = new RenderNode(null, -1);
         RenderNode child = new RenderNode(null, 1);
