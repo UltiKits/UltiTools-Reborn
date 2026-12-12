@@ -167,9 +167,13 @@ class DataSourceTransactionManagerTest {
             SQLException failure = new SQLException("Auto-commit required", sqlState);
             JdbcDataSource raw = new JdbcDataSource();
             raw.setURL("jdbc:h2:mem:begin-" + UUID.randomUUID());
+            AtomicReference<Connection> failed = new AtomicReference<>();
             when(mockDataSource.getConnection()).thenAnswer(call -> {
                 Connection connection = spy(raw.getConnection());
-                doThrow(failure).when(connection).setAutoCommit(false);
+                doAnswer(invocation -> {
+                    failed.set(connection);
+                    throw failure;
+                }).when(connection).setAutoCommit(false);
                 return connection;
             });
             HikariConfig config = new HikariConfig();
@@ -184,6 +188,9 @@ class DataSourceTransactionManagerTest {
                             .isInstanceOf(DataAccessException.class).hasCause(failure);
                     assertThat(manager.getCurrentContext()).isNull();
                     assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isZero();
+                    try (Connection next = pool.getConnection()) {
+                        assertThat(next.unwrap(JdbcConnection.class)).isNotSameAs(failed.get());
+                    }
                 }
             }
         }
