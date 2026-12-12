@@ -39,6 +39,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.google.gson.reflect.TypeToken;
@@ -914,15 +915,36 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 warnNoEntry(id);
                 return null;
             }
-            Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
-            Map<String, Object> map = GSON.fromJson(GSON.toJson(obj), mapType);
-            // Without resolving the column name first, putByPath would write into a brand-new key
-            // that Gson deserialization silently discards -- a silent lost write.
-            JsonPathUtil.putByPath(map, resolveColumn(column), value);
-            T newObj = GSON.fromJson(GSON.toJson(map), type);
-            store(id, newObj);
+            String path = resolveColumn(column);
+            if (value == null && path != null) {
+                Field field = ReflectionUtil.getField(type, path);
+                if ("id".equals(path) || (field != null && field.getType().isPrimitive())) {
+                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                            "Cannot set JSON column '" + column + "' to null");
+                }
+            }
+            // A Map<String, Object> round trip would round unrelated long values through Double.
+            JsonObject row = GSON.toJsonTree(obj).getAsJsonObject();
+            putColumn(row, path, value);
+            store(id, GSON.fromJson(row, type));
             return null;
         });
+    }
+
+    private static void putColumn(JsonObject row, String path, Object value) {
+        if (path == null || path.isEmpty()) {
+            return;
+        }
+        String[] keys = path.split("\\.");
+        JsonObject parent = row;
+        for (int i = 0; i < keys.length - 1; i++) {
+            String key = keys[i];
+            if (!parent.has(key) || !parent.get(key).isJsonObject()) {
+                parent.add(key, new JsonObject());
+            }
+            parent = parent.getAsJsonObject(key);
+        }
+        parent.add(keys[keys.length - 1], GSON.toJsonTree(value));
     }
 
     @Override
