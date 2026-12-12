@@ -501,6 +501,9 @@ public final class ModuleFileTransactions {
                     }
                     record.oldSha256 = reservation.oldSha256();
                 }
+                // Downloads have no journal revision, so their provisional ID identifies one attempt.
+                record.downloadId = record.type.toLowerCase(Locale.ROOT) + "-"
+                        + ModuleTransactionJournal.sha256(java.util.UUID.randomUUID().toString()).substring(0, 16);
                 STAGING.put(runningKey, record);
             } catch (SecurityException denied) {
                 return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
@@ -1149,6 +1152,7 @@ public final class ModuleFileTransactions {
         /** Held for the operator: a file the transaction cannot identify; later starts do nothing to it. */
         static final String NEEDS_OPERATOR = "NEEDS_OPERATOR";
 
+        transient String downloadId;
         String type;
         String key;
         String state;

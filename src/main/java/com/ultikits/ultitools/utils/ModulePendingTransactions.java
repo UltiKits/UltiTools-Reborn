@@ -141,7 +141,8 @@ final class ModulePendingTransactions {
                 ? record.removals.stream().map(removal -> removal.name).toList()
                 : record.targetName == null ? List.of() : List.of(record.targetName);
         String module = displayName(record);
-        return new PendingChanges.PendingChange(idOf(record), revision, kind, module, record.fromVersion,
+        String id = downloading ? record.downloadId : idOf(record);
+        return new PendingChanges.PendingChange(id, revision, kind, module, record.fromVersion,
                 record.newVersion, files, record.requestedAt, record.requestedBy,
                 downloading ? PendingChanges.State.DOWNLOADING : stateOf(record), failureText(record),
                 downloading ? null : journal.recordFileOf(record), kind == PendingChanges.Kind.UNINSTALL
@@ -220,7 +221,7 @@ final class ModulePendingTransactions {
             try {
                 for (var download : staging.entrySet()) {
                     if (transactions.transactionsFolder.equals(download.getKey().folder()) && !cancelled.contains(download.getKey())
-                            && idOf(download.getValue()).equals(id)) {
+                            && download.getValue().downloadId.equals(id)) {
                         if (checkRevision && expectedRevision != null) {
                             return PendingChanges.RevokeResult.changed();
                         }
