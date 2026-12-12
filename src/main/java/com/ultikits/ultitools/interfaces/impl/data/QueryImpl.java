@@ -335,21 +335,12 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     // === Internal Helpers ===
 
     private static Field mappedField(Class<?> type, String column) {
-        Field alias = null;
+        // Keep the first match in subclass-first order for both column and Java names.
         for (Field field : ReflectionUtil.getFields(type)) {
             Column mapping = field.getAnnotation(Column.class);
-            if (mapping == null) {
-                continue;
-            }
-            if (mapping.value().equals(column)) {
+            if (mapping != null && (mapping.value().equals(column) || field.getName().equals(column))) {
                 return field;
             }
-            if (field.getName().equals(column)) {
-                alias = field;
-            }
-        }
-        if (alias != null) {
-            return alias;
         }
         throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                 "Unknown column '" + column + "' for entity " + type.getName());

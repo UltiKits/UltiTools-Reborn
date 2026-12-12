@@ -124,6 +124,32 @@ class QueryDeleteCountTest {
         operator.insert(new DeleteEntity("high", 9));
     }
 
+    static class LegacyRow extends BaseDataEntity<String> {
+        @Column("expires")
+        private long legacy = 100L;
+    }
+
+    @Table("expiry")
+    static class ExpiryRow extends LegacyRow {
+        @Column("expires_at")
+        private long expires;
+
+        ExpiryRow(long expires) {
+            this.expires = expires;
+        }
+    }
+
+    @Test
+    void preservesSubclassFieldPrecedence() {
+        DataOperator<ExpiryRow> rows = new SimpleJsonDataOperator<>(tempDir.toString(), ExpiryRow.class);
+        rows.insert(new ExpiryRow(500L));
+        rows.insert(new ExpiryRow(1000L));
+        rows.insert(new ExpiryRow(4500L));
+
+        assertThat(rows.query().where("expires").lt(1000L).delete()).isOne();
+        assertThat(rows.getAll()).extracting(row -> row.expires).containsExactlyInAnyOrder(1000L, 4500L);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void rejectsUnsafeDeletesBeforeRemovingAnyRow(boolean useJson) {
