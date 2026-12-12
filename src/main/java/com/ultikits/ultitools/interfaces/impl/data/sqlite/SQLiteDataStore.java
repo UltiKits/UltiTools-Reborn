@@ -5,8 +5,6 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
@@ -38,8 +36,6 @@ import com.zaxxer.hikari.HikariDataSource;
  * @since 1.0.0
  */
 public class SQLiteDataStore implements DataStore {
-
-    private static final Logger LOGGER = Logger.getLogger(SQLiteDataStore.class.getName());
 
     /**
      * Operator cache, keyed by (backing .db file canonical path, entity class). Not static -- see
@@ -207,25 +203,37 @@ public class SQLiteDataStore implements DataStore {
     }
 
     /**
-     * Closes every pool this store holds and empties both caches. Idempotent -- calling it twice
-     * closes nothing the second time, since the first call already emptied {@link #dataSourceMap}.
-     * A failure closing one pool is logged and does not stop the rest from being closed.
+     * Attempts to close every pool and clears all three caches before rethrowing the first
+     * failure. The first VirtualMachineError takes precedence. A second call closes nothing.
      */
     @Override
     public void destroyAllOperators() {
-        for (Map.Entry<String, HikariDataSource> entry : dataSourceMap.entrySet()) {
-            HikariDataSource pool = entry.getValue();
+        Throwable failure = null;
+        for (HikariDataSource pool : dataSourceMap.values()) {
             try {
                 if (!pool.isClosed()) {
                     pool.close();
                 }
-            } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "Failed to close SQLite connection pool for " + entry.getKey(), e);
+            } catch (RuntimeException | Error e) {
+                if (failure == null) {
+                    failure = e;
+                } else if (e instanceof VirtualMachineError && !(failure instanceof VirtualMachineError)) {
+                    e.addSuppressed(failure);
+                    failure = e;
+                } else if (failure != e) {
+                    failure.addSuppressed(e);
+                }
             }
         }
         dataSourceMap.clear();
         dataOperatorMap.clear();
         transactionManagerMap.clear();
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        if (failure instanceof RuntimeException exception) {
+            throw exception;
+        }
     }
 
     /**
