@@ -879,6 +879,21 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### Adding mapped SQL columns (#1447)
+
+For both modules and external plugins, opening a SQLite or MySQL operator now checks the
+table and adds missing mapped columns. Existing columns are never renamed, changed or
+dropped. The database must allow schema changes when a column is missing. On MySQL, grant
+the account the necessary `ALTER` privileges or add the column before upgrading.
+
+Make new columns nullable or specify a SQL `DEFAULT` in `@Column(type = ...)` for existing
+rows. A Java field initializer does not supply a database default. Inserts bind mapped fields
+explicitly, so a Java `null` writes SQL `NULL` and can violate `NOT NULL` even with a default.
+
+If an addition fails, the operator refuses to open and names the table and column. Correct
+the definition or permissions and open it again. The check skips columns already added.
+SQLite additions made inside a transaction roll back with it.
+
 ### Bean registry lifetime and instantiation extensions
 
 - `UltiToolsAPI.getBeanRegistry(this)` rejects lookups as soon as external plugin disconnection
