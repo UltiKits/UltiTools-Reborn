@@ -48,28 +48,33 @@ final class FrameworkReplies {
     }
 
     LiteralCommandNode<CommandSourceStack> tree() {
-        return (LiteralCommandNode<CommandSourceStack>) decorate(original, true);
+        return (LiteralCommandNode<CommandSourceStack>) decorate(original, null);
     }
 
-    private CommandNode<CommandSourceStack> decorate(CommandNode<CommandSourceStack> node, boolean root) {
+    private CommandNode<CommandSourceStack> decorate(CommandNode<CommandSourceStack> node,
+            CommandNode<CommandSourceStack> parent) {
         Command<CommandSourceStack> body = node.getCommand();
-        boolean replyOnly = body == null || (root && !(body instanceof CommandTreeCompiler.MappingCommand));
+        boolean replyOnly = body == null || (parent == null && !(body instanceof CommandTreeCompiler.MappingCommand));
+        ArgumentBuilder<CommandSourceStack, ?> builder;
         if (node instanceof ArgumentCommandNode<CommandSourceStack, ?> argument) {
-            return decorateArgument(argument, body, replyOnly);
+            builder = argument.createBuilder().suggests(this::suggestFromTree);
+            // Case recovery can dispatch a matching literal even when an argument parsed first.
+            if (parent.getChildren().stream().anyMatch(child ->
+                    child instanceof LiteralCommandNode && containsRestricted(child))) {
+                builder.requires(new CommandTreeCompiler.Requirement(true, node.getRequirement()));
+            }
+        } else {
+            builder = node.createBuilder();
         }
-        var builder = node.createBuilder().executes(context -> execute(context, body, replyOnly));
-        node.getChildren().forEach(child -> builder.then(decorate(child, false)));
+        builder.executes(context -> execute(context, body, replyOnly));
+        node.getChildren().forEach(child -> builder.then(decorate(child, node)));
         addFallback(node, builder);
         return builder.build();
     }
 
-    private <T> CommandNode<CommandSourceStack> decorateArgument(ArgumentCommandNode<CommandSourceStack, T> node,
-            Command<CommandSourceStack> body, boolean replyOnly) {
-        var builder = node.createBuilder().executes(context -> execute(context, body, replyOnly))
-                .suggests(this::suggestFromTree);
-        node.getChildren().forEach(child -> builder.then(decorate(child, false)));
-        addFallback(node, builder);
-        return builder.build();
+    private static boolean containsRestricted(CommandNode<CommandSourceStack> node) {
+        return node.getRequirement() instanceof CommandTreeCompiler.Requirement requirement && requirement.restricted()
+                || node.getChildren().stream().anyMatch(FrameworkReplies::containsRestricted);
     }
 
     private void addFallback(CommandNode<CommandSourceStack> node,
@@ -78,8 +83,13 @@ final class FrameworkReplies {
         String name = "args";
         while (node.getChild(name) != null) name += "_";
         // No custom suggestions: a fallback must not create an ask-server completion node.
-        builder.then(RequiredArgumentBuilder.<CommandSourceStack, String>argument(name, StringArgumentType.greedyString())
-                .executes(this::reply));
+        var fallback = RequiredArgumentBuilder.<CommandSourceStack, String>argument(name, StringArgumentType.greedyString())
+                .executes(this::reply);
+        // The client can reparse a restricted argument through the greedy sibling at any ancestor.
+        if (node.getChildren().stream().anyMatch(FrameworkReplies::containsRestricted)) {
+            fallback.requires(new CommandTreeCompiler.Requirement(true, source -> true));
+        }
+        builder.then(fallback);
     }
 
     private int execute(CommandContext<CommandSourceStack> context, Command<CommandSourceStack> body, boolean replyOnly)

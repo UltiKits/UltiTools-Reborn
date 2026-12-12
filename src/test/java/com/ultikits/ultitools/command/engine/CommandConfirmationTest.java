@@ -2,7 +2,9 @@ package com.ultikits.ultitools.command.engine;
 
 import java.util.function.Predicate;
 import java.util.logging.Logger;
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.tree.CommandNode;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
@@ -74,6 +76,44 @@ class CommandConfirmationTest {
             assertThat(((Marked) edit.getRequirement()).restricted()).isTrue();
             assertThat(((Marked) edit.getChild("text").getRequirement()).restricted()).isTrue();
         }
+    }
+
+    @Test void restrictedParseCannotReachAnOperatorMappingThroughAnotherArgument() {
+        try (var paper = mockStatic(Commands.class)) {
+            paper.when(() -> Commands.unrestricted(any())).thenAnswer(call -> new Marked(false, call.getArgument(0)));
+            paper.when(() -> Commands.restricted(any())).thenAnswer(call -> new Marked(true, call.getArgument(0)));
+            var dispatcher = CommandTestSupport.dispatcher(new Alternatives(), "example");
+            var player = mock(Player.class);
+            when(player.isOp()).thenReturn(true);
+            var source = CommandDispatchTest.source(player);
+            var client = new CommandDispatcher<CommandSourceStack>();
+            client.getRoot().addChild(clientNode(dispatcher.getRoot().getChild("example")));
+            for (String input : new String[]{"example 5", "example Edit", "example sub Edit", "example Sub edit"}) {
+                assertThat(dispatcher.parse(input, source).getReader().canRead()).as(input).isFalse();
+                assertThat(client.parse(input, source).getReader().canRead()).as(input).isTrue();
+            }
+            assertThat(client.parse("example view", source).getReader().canRead()).isFalse();
+        }
+    }
+
+    // The client parses the same input again with restricted nodes disabled.
+    private static CommandNode<CommandSourceStack> clientNode(CommandNode<CommandSourceStack> node) {
+        var copy = node.createBuilder().requires(source ->
+                !(node.getRequirement() instanceof Marked marker && marker.restricted()) && node.canUse(source)).build();
+        node.getChildren().forEach(child -> copy.addChild(clientNode(child)));
+        return copy;
+    }
+
+    @CmdExecutor(alias = "example")
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    static class Alternatives extends BaseCommandExecutor {
+        @CmdMapping(format = "<count>", requireOp = true)
+        public void count(@CmdParam("count") int count) {}
+        @CmdMapping(format = "edit", requireOp = true) public void edit() {}
+        @CmdMapping(format = "sub edit", requireOp = true) public void subEdit() {}
+        @CmdMapping(format = "sub <word>") public void word(@CmdParam("word") String word) {}
+        @CmdMapping(format = "view") public void view() {}
+        @Override protected void handleHelp(CommandSender sender) {}
     }
 
     @CmdExecutor(alias = "example", permission = "example.use")
