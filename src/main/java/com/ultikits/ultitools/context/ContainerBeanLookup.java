@@ -77,9 +77,11 @@ final class ContainerBeanLookup {
                 Object supplied = Objects.requireNonNull(supplier.get());
                 Object managed = container.claimInstance(creation, supplied);
                 if (managed != null) {
-                    return container.commitCreation(creation, () -> container.addSingletonAlias(name, managed), null);
+                    return container.commitCreation(creation, managed,
+                            () -> container.addSingletonAlias(name, managed), null);
                 }
-                return container.commitCreation(creation, () -> container.bindOwnedSingleton(name, supplied), supplied);
+                return container.commitCreation(creation, supplied,
+                        () -> container.bindOwnedSingleton(name, supplied), supplied);
             }
         });
     }
@@ -108,13 +110,17 @@ final class ContainerBeanLookup {
     @SuppressWarnings("unchecked")
     <T> T getBean(Class<T> type) {
         long generation = container.closeGeneration;
-        Object bean = container.typeMappings.get(type);
+        Object bean = container.typeBinding(type);
         if (bean != null) {
             return (T) bean;
         }
 
         Supplier<Object> supplier = container.typeSuppliers.get(type);
         if (supplier != null) {
+            Object pending = container.pendingReference(type);
+            if (pending != null) {
+                return type.cast(pending);
+            }
             return (T) container.withCreationLock(type, generation, () -> {
                 try (BeanCreation creation = container.beginCreation(type, generation)) {
                     Object published = container.typeMappings.get(type);
@@ -122,7 +128,8 @@ final class ContainerBeanLookup {
                         return published;
                     }
                     Object supplied = Objects.requireNonNull(supplier.get());
-                    return container.commitCreation(creation, () -> container.typeMappings.computeIfAbsent(type, key -> supplied), null);
+                    return container.commitCreation(creation, supplied,
+                            () -> container.typeMappings.computeIfAbsent(type, key -> supplied), null);
                 }
             });
         }
@@ -160,20 +167,23 @@ final class ContainerBeanLookup {
             }
         }
 
-        // A prior assignability adjudication for this exact type, if one has already happened
-        // and no registration has invalidated it since (D-12).
-        Map<Class<?>, Object> resolutionCache = container.resolvedTypeCache;
-        bean = resolutionCache.get(type);
-        if (bean != null) {
-            return (T) bean;
-        }
-
-        return (T) resolveAssignableBean(type, resolutionCache);
+        return (T) resolveAssignableBean(type);
     }
 
-    // Cache only the exact instance published under the winning name, not a value-equal bean.
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    private <T> Object resolveAssignableBean(Class<T> type, Map<Class<?>, Object> resolutionCache) {
+    private <T> Object resolveAssignableBean(Class<T> type) {
+        Map<Class<?>, Object> resolutionCache = container.resolvedTypeCache;
+        Map<String, Object> singletons = container.visibleSingletons();
+        // A creator-local candidate set must neither read nor populate the shared cache.
+        if (singletons == container.singletonObjects) {
+            Object cached = resolutionCache.get(type);
+            if (cached != null) {
+                return cached;
+            }
+        } else {
+            resolutionCache = null;
+        }
+
         // Decide the winner on descriptors first, and construct only the winner (C58, P-09).
         // Every assignable candidate in this container is described without being built: an
         // existing singleton instance by its own class, and a definition whose name has no
@@ -185,7 +195,7 @@ final class ContainerBeanLookup {
         // type and instantiates only the one it selects.
         boolean commandCallback = type == CommandExecutor.class || type == TabCompleter.class || type == TabExecutor.class;
         Object host = commandCallback ? container.typeMappings.getOrDefault(UltiToolsPlugin.class, container.typeMappings.get(Plugin.class)) : null;
-        List<ByTypeCandidate> candidates = describeCandidates(type);
+        List<ByTypeCandidate> candidates = describeCandidates(type, singletons);
         if (host != null) {
             candidates.removeIf(candidate -> candidate.instance == host);
         }
@@ -194,6 +204,13 @@ final class ContainerBeanLookup {
             return lookupParentOnMiss(type, host);
         }
 
+        return resolveWinner(type, candidates, resolutionCache);
+    }
+
+    // Cache only the exact instance published under the winning name.
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private <T> Object resolveWinner(Class<T> type, List<ByTypeCandidate> candidates,
+            Map<Class<?>, Object> resolutionCache) {
         if (candidates.size() > 1) {
             // Only the top two matter: a tie further down the list, among beans that already
             // lose to the top candidate, is not ambiguous. Nothing has been constructed yet.
@@ -211,7 +228,12 @@ final class ContainerBeanLookup {
         // error) apply unchanged; a losing one is never touched.
         ByTypeCandidate winner = candidates.get(0);
         Object bean = winner.instance != null ? winner.instance : container.getBean(winner.name);
-        if (bean != null && container.singletonObjects.get(winner.name) == bean) {
+        if (!type.isInstance(bean)) {
+            return null;
+        }
+        if (resolutionCache == null) {
+            container.recordLookup(winner.name);
+        } else if (container.singletonObjects.get(winner.name) == bean) {
             resolutionCache.put(type, bean);
         }
         return bean;
@@ -259,13 +281,14 @@ final class ContainerBeanLookup {
      * The sort is stable, so candidates of equal priority keep the order above.
      *
      * @param type the requested type
+     * @param singletons registrations visible to this lookup
      * @return the ordered candidates; empty when this container has none
      */
-    private List<ByTypeCandidate> describeCandidates(Class<?> type) {
+    private List<ByTypeCandidate> describeCandidates(Class<?> type, Map<String, Object> singletons) {
         List<ByTypeCandidate> candidates = new ArrayList<>();
         Map<Object, Boolean> seenByIdentity = new IdentityHashMap<>();
         Set<String> namesWithSingleton = new HashSet<>();
-        for (Map.Entry<String, Object> entry : container.singletonObjects.entrySet()) {
+        for (Map.Entry<String, Object> entry : singletons.entrySet()) {
             Object instance = entry.getValue();
             namesWithSingleton.add(entry.getKey());
             if (type.isInstance(instance) && seenByIdentity.put(instance, Boolean.TRUE) == null) {
@@ -295,7 +318,7 @@ final class ContainerBeanLookup {
     }
 
     /**
-     * One by-type candidate as {@link #describeCandidates(Class)} sees it: a name, the existing
+     * One by-type candidate as {@link #describeCandidates(Class, Map)} sees it: a name, the existing
      * instance if there is one, and the class its priority is read from.
      */
     private static final class ByTypeCandidate {
@@ -328,9 +351,10 @@ final class ContainerBeanLookup {
 
     String[] getBeanNamesForType(Class<?> type) {
         Set<String> beanNames = new HashSet<>();
+        Map<String, Object> singletons = container.visibleSingletons();
 
         // Check singletons
-        for (Map.Entry<String, Object> entry : container.singletons.entrySet()) {
+        for (Map.Entry<String, Object> entry : singletons.entrySet()) {
             if (type.isInstance(entry.getValue())) {
                 beanNames.add(entry.getKey());
             }
@@ -345,14 +369,14 @@ final class ContainerBeanLookup {
             if (container.unresolvableBeans.containsKey(entry.getKey())) {
                 continue;
             }
-            if (type.isAssignableFrom(entry.getValue().getBeanClass())) {
+            if (matchesLocalType(singletons, entry.getKey(), entry.getValue().getBeanClass(), type)) {
                 beanNames.add(entry.getKey());
             }
         }
 
         // Check suppliers using cached type information (avoiding instantiation)
         for (Map.Entry<String, Class<?>> entry : container.supplierTypes.entrySet()) {
-            if (type.isAssignableFrom(entry.getValue())) {
+            if (matchesLocalType(singletons, entry.getKey(), entry.getValue(), type)) {
                 beanNames.add(entry.getKey());
             }
         }
@@ -408,30 +432,38 @@ final class ContainerBeanLookup {
 
     String[] getBeanDefinitionNames() {
         Set<String> names = new HashSet<>();
-        names.addAll(container.singletons.keySet());
+        names.addAll(container.visibleSingletons().keySet());
         names.addAll(container.suppliers.keySet());
         names.addAll(container.beanDefinitions.keySet());
         return names.toArray(new String[0]);
     }
 
-    @SuppressWarnings("unchecked")
+    private static boolean matchesLocalType(Map<String, Object> singletons, String name,
+            Class<?> declaredType, Class<?> type) {
+        Object singleton = singletons.get(name);
+        return singleton == null ? type.isAssignableFrom(declaredType) : type.isInstance(singleton);
+    }
+
     <T> Map<String, T> getBeansOfType(Class<T> type) {
         Map<String, T> result = new HashMap<>();
 
-        // Check singletons
-        for (Map.Entry<String, Object> entry : container.singletons.entrySet()) {
+        // A singleton shadows its definition even when it does not match the requested type.
+        Set<String> namesWithSingleton = new HashSet<>();
+        for (Map.Entry<String, Object> entry : container.visibleSingletons().entrySet()) {
+            namesWithSingleton.add(entry.getKey());
             if (type.isInstance(entry.getValue())) {
-                result.put(entry.getKey(), (T) entry.getValue());
+                container.recordLookup(entry.getKey());
+                result.put(entry.getKey(), type.cast(entry.getValue()));
             }
         }
 
-        // Check bean definitions
         for (Map.Entry<String, BeanDefinition> entry : container.beanDefinitions.entrySet()) {
-            BeanDefinition definition = entry.getValue();
-            if (type.isAssignableFrom(definition.getBeanClass()) && !result.containsKey(entry.getKey())) {
-                T bean = (T) container.getBean(entry.getKey());
-                if (bean != null) {
-                    result.put(entry.getKey(), bean);
+            String name = entry.getKey();
+            if (!namesWithSingleton.contains(name) && type.isAssignableFrom(entry.getValue().getBeanClass())) {
+                // The binding may have changed since the singleton pass.
+                Object bean = container.getBean(name);
+                if (type.isInstance(bean)) {
+                    result.put(name, type.cast(bean));
                 }
             }
         }
@@ -512,7 +544,7 @@ final class ContainerBeanLookup {
             return type;
         }
 
-        Object bean = container.singletons.get(name);
+        Object bean = container.visibleSingletons().get(name);
         if (bean != null) {
             return bean.getClass();
         }
