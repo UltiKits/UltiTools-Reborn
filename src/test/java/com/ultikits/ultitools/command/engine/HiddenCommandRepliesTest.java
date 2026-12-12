@@ -308,6 +308,23 @@ class HiddenCommandRepliesTest {
         assertThat(replies).isEmpty();
     }
 
+    @Test void unrelatedSyntaxErrorDoesNotRepeatPermissionChecks() throws Exception {
+        var checks = new AtomicInteger();
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("colors")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("red")
+                        .requires(stack -> checks.incrementAndGet() > 0)
+                        .then(LiteralArgumentBuilder.<CommandSourceStack>literal("ok"))));
+        String input = "colors red missing";
+        assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
+        assertThat(checks.get()).isOne();
+        var event = event(input);
+
+        listener.onUnknownCommand(event);
+
+        assertThat(checks.get()).isOne();
+        assertThat(event.message()).isEqualTo(VANILLA_ERROR);
+    }
+
     @Test void invalidArgumentBeforeAHiddenLiteralIsNotTakenOver() throws Exception {
         String input = "hidden typed not-a-number secret";
         assertThat(eventDispatcher.execute(input, source)).isEqualTo(1);

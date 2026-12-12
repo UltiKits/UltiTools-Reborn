@@ -116,6 +116,7 @@ final class CommandBindings {
                 var binding = find(registration.primary());
                 return binding == null || binding.replies() == null ? null : new ReplyTarget(binding.replies(), input);
             }
+            if (!hasRedirect(outer)) return null;
             var dispatcher = new CommandDispatcher<CommandSourceStack>();
             dispatcher.getRoot().addChild(outer);
             var context = dispatcher.parse(input, source).getContext();
@@ -132,6 +133,18 @@ final class CommandBindings {
                 input = label + " " + input.substring(start);
             }
         }
+    }
+
+    private static boolean hasRedirect(CommandNode<CommandSourceStack> node) {
+        if (node.getRedirect() != null) return true;
+        try {
+            for (var child : node.getChildren()) {
+                if (hasRedirect(child)) return true;
+            }
+        } catch (UnsupportedOperationException ignored) {
+            // Paper hides the children of vanilla commands from the API.
+        }
+        return false;
     }
 
     CommandNode<CommandSourceStack> node(String label, List<String> path) {
