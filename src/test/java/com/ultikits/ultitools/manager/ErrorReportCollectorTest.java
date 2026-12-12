@@ -348,6 +348,44 @@ class ErrorReportCollectorTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void queuedAcrossResetKeepsCountsWhenRetrySpansTwoWindows() throws Exception {
+        var reset = ErrorReportCollector.class.getDeclaredMethod("resetDedupWindow");
+        reset.setAccessible(true);
+        var failure = new IllegalStateException("retry");
+        var counts = new ArrayList<Integer>();
+        collector.reportError(failure, null, null);
+        collector.sendPendingReports(10, null, payload -> false);
+        reset.invoke(collector);
+        collector.reportError(failure, null, null);
+        reset.invoke(collector);
+
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        collector.reportError(failure, null, null);
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        reset.invoke(collector);
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts.stream().mapToInt(Integer::intValue).sum()).as("delivered counts %s", counts).isEqualTo(3);
+    }
+
+    @Test
+    void queuedAcrossResetKeepsCountsBeyondDirectDrainLimit() {
+        var failure = createExceptionAtLine("queued", 42);
+        collector.reportError(failure, null, null);
+        collector.reportError(failure, null, null);
+        collector.reportError(createExceptionAtLine("other", 43), null, null);
+        clearDedupMap(collector);
+        collector.reportError(failure, null, null);
+        clearDedupMap(collector);
+
+        // A one-report drain inspects only the first two entries.
+        assertThat(collector.drainErrors(1).get(0).getAsJsonObject().get("occurrenceCount").getAsInt()).isEqualTo(2);
+        collector.reportError(failure, null, null);
+        var remaining = collector.drainErrors(10);
+        assertThat(remaining.get(0).getAsJsonObject().get("occurrenceCount").getAsInt()).isEqualTo(2);
+    }
+
+    @Test
     void queuedAcrossResetIsKnownAfterDrain() {
         var failure = new IllegalStateException("queued");
         collector.reportError(failure, null, null);

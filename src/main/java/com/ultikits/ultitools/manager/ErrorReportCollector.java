@@ -20,6 +20,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
@@ -385,9 +386,17 @@ public class ErrorReportCollector {
         }
     }
 
-    // A reset may have cleared this group while it waited. Keep any newer queued counts.
     private void rememberDelivery(ErrorReport report) {
-        dedupMap.putIfAbsent(groupKeyOf(report.fingerprint, report.moduleId), report);
+        String key = groupKeyOf(report.fingerprint, report.moduleId);
+        dedupMap.computeIfAbsent(key, unused -> {
+            // Another reset can clear the index even for a newer report still waiting in the queue.
+            for (ErrorReport queued : errorQueue) {
+                if (queued.fingerprint.equals(report.fingerprint) && Objects.equals(queued.moduleId, report.moduleId)) {
+                    return queued;
+                }
+            }
+            return report;
+        });
     }
 
     private List<ErrorReport> prepareDelivery(int max, Object connectionScope) {
