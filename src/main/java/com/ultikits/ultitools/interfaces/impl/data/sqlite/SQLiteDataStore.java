@@ -19,7 +19,6 @@ import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.manager.DataScope;
-import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -138,7 +137,7 @@ public class SQLiteDataStore implements DataStore {
      * connection pool for that file.
      */
     private JdbcTransactionManager transactionManagerForPath(String dbPath) {
-        return transactionManagerMap.computeIfAbsent(dbPath, path -> new DataSourceTransactionManager(poolFor(path)));
+        return transactionManagerMap.computeIfAbsent(dbPath, path -> SQLiteBusyDataSource.managerFor(poolFor(path)));
     }
 
     /**

@@ -67,8 +67,13 @@ import java.lang.annotation.Target;
  *   <li>On the JSON backend ({@code datasource.type: json}), table locks belong to the thread: a
  *       {@link Propagation#REQUIRES_NEW} or {@link Propagation#NOT_SUPPORTED} method re-enters the
  *       table locks its suspended caller holds instead of waiting for them, and if both write the
- *       same key, the caller's later commit is the value that stays. (On the JDBC backends the
- *       inner call would wait for its own caller's row lock until the lock-wait timeout.)</li>
+ *       same key, the caller's later commit is the value that stays. On MySQL the inner call
+ *       can wait for the caller's row lock until the lock-wait timeout.</li>
+ *   <li>On SQLite, {@link Propagation#REQUIRES_NEW} and {@link Propagation#NOT_SUPPORTED}
+ *       cannot write to the same database while their suspended caller holds the write lock,
+ *       even on another table. Such writes fail immediately. Write-ahead logging (WAL) allows
+ *       independent writes alongside a suspended reader. If WAL is unavailable, a suspended
+ *       reader can also block the inner commit. Use REQUIRED to share the caller's transaction.</li>
  *   <li>Work whose failure the caller wants to survive goes in a {@link Propagation#REQUIRES_NEW}
  *       method, which commits or rolls back alone; a joined method's failure marks the caller's
  *       whole transaction rollback-only (see above).</li>
