@@ -115,4 +115,28 @@ class ColumnResolutionTest {
                     .hasMessageContainingAll("ConflictingId.externalId", "BaseDataEntity.id");
         }
     }
+
+    static class PreviousScore extends BaseDataEntity<String> {
+        @Column("score")
+        int previous;
+    }
+
+    @Table("scores")
+    static class Score extends PreviousScore {
+        @Column("Score")
+        int current;
+    }
+
+    @Test
+    void sqliteRejectsColumnsDifferingOnlyInCase(@TempDir Path dir) {
+        try (var pool = RelationalTestEngines.realSqlite(dir.toFile())) {
+            assertThatThrownBy(() -> new SQLiteDataOperator<>(pool, Score.class))
+                    .isInstanceOf(DataAccessException.class)
+                    .hasMessageContainingAll("Score.current", "PreviousScore.previous", "score", "Score");
+
+            var rows = new SQLiteDataOperator<>(pool, Player.class);
+            assertThatThrownBy(() -> rows.query().where("Player_Name").eq("alpha").list())
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("Unknown column");
+        }
+    }
 }

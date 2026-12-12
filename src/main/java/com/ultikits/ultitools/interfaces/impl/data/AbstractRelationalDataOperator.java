@@ -168,16 +168,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private static Map<String, Class<?>> buildColumnTypes(Class<?> entityType) {
         Map<String, Class<?>> columns = new LinkedHashMap<>();
-        for (Field field : ReflectionUtil.getFields(entityType)) {
-            if (field.isAnnotationPresent(Column.class)) {
-                String name = field.getAnnotation(Column.class).value();
-                if (ID_COLUMN.equals(name.toLowerCase(Locale.ROOT)) && field.getDeclaringClass() != BaseDataEntity.class) {
-                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                            field.getDeclaringClass().getName() + "." + field.getName()
-                                    + " conflicts with BaseDataEntity.id on reserved column 'id'");
-                }
-                columns.putIfAbsent(name, field.getType());
-            }
+        for (Field field : mappedFields(entityType)) {
+            columns.put(field.getAnnotation(Column.class).value(), field.getType());
         }
         return Collections.unmodifiableMap(columns);
     }
@@ -551,7 +543,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         for (Field field : ReflectionUtil.getFields(type)) {
             Column column = field.getAnnotation(Column.class);
             if (column != null) {
-                fields.putIfAbsent(column.value().toLowerCase(Locale.ROOT), field);
+                String key = column.value().toLowerCase(Locale.ROOT);
+                Field first = fields.putIfAbsent(key, field);
+                if (first != null) {
+                    String name = first.getAnnotation(Column.class).value();
+                    // SQL treats case variants as one column, but query validation requires exact names.
+                    if (ID_COLUMN.equals(key) || !name.equals(column.value())) {
+                        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                                first + " maps column '" + name + "' which conflicts with "
+                                        + field + " on column '" + column.value() + "'");
+                    }
+                }
             }
         }
         return fields.values();
