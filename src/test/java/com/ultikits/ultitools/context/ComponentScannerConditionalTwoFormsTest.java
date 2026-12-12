@@ -36,6 +36,7 @@ class ComponentScannerConditionalTwoFormsTest {
         container = new SimpleContainer();
         plugin = mock(UltiToolsPlugin.class);
         when(plugin.getResourceFolderPath()).thenReturn(tempDir.toString());
+        when(plugin.getContext()).thenReturn(container);
         container.registerType(UltiToolsPlugin.class, plugin);
     }
 
@@ -81,12 +82,28 @@ class ComponentScannerConditionalTwoFormsTest {
     @Test void inheritedComponentsReportDriftUnderTheirOwnNames() throws IOException {
         write("features.chat: true\n");
         container.scanComponents(PACKAGE);
+        container.refresh();
         assertThat(container.getBeanDefinitionNames()).contains("twoFormsConditionalService", "childService",
                 "grandchildService", "independentService");
 
         write("features.chat: false\n");
         assertThat(ConditionalRegistrationEvaluator.reportDrift(plugin)).hasSize(3)
+                .allMatch(message -> message.contains("a restart is required to remove"))
                 .anyMatch(message -> message.contains(TwoFormsConditionalService.ChildService.class.getName()))
                 .anyMatch(message -> message.contains(TwoFormsConditionalService.GrandchildService.class.getName()));
+    }
+
+    @Test void independentSubclassDoesNotHideMissingComponentsOnReload() throws IOException {
+        write("features.chat: false\n");
+        container.scanComponents(PACKAGE);
+        container.refresh();
+        assertThat(container.getSingleton("independentService", false))
+                .isInstanceOf(TwoFormsConditionalService.ChildService.class);
+        assertThat(container.getSingleton("childService", false)).isNull();
+
+        write("features.chat: true\n");
+        assertThat(ConditionalRegistrationEvaluator.reportDrift(plugin)).hasSize(3)
+                .anyMatch(message -> message.contains(TwoFormsConditionalService.ChildService.class.getName()))
+                .allMatch(message -> message.contains("a restart is required to create"));
     }
 }

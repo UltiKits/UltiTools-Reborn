@@ -243,7 +243,7 @@ public final class ConditionalRegistrationEvaluator {
         }
 
         // Read once per invocation (D-03) -- a null container (no context wired yet) is
-        // tolerated by isActuallyRegistered treating every class as not present.
+        // treated as having no registered components.
         SimpleContainer context = container.get();
 
         List<String> messages = new ArrayList<>();
@@ -264,7 +264,7 @@ public final class ConditionalRegistrationEvaluator {
                 // D-03: observe the container at the moment this claim is made, rather than
                 // deriving presence from the re-evaluated condition -- a condition re-evaluating
                 // to "register" says nothing about whether construction actually happened.
-                boolean actuallyPresent = isActuallyRegistered(context, clazz);
+                boolean actuallyPresent = context != null && context.hasConstructedComponent(clazz);
                 String message = driftMessage(clazz, condition, currentDecision, actuallyPresent);
                 LOGGER.log(Level.WARNING, message);
                 messages.add(message);
@@ -280,35 +280,6 @@ public final class ConditionalRegistrationEvaluator {
             }
         }
         return Collections.unmodifiableList(messages);
-    }
-
-    /**
-     * Whether {@code clazz} is actually present in {@code context} right now -- a real,
-     * constructed singleton, not merely a registered {@link BeanDefinition} (D-03).
-     * <p>
-     * Deliberately does <b>not</b> use the container's membership-predicate method: that method
-     * ORs a bean definition in with an actual singleton, and using it here would repeat the
-     * exact untrue claim this method exists to avoid. The composition used instead --
-     * {@link SimpleContainer#getBeanNamesForType(Class)} (does not instantiate) followed by
-     * {@link SimpleContainer#getSingleton(String, boolean)} (Level 1 cache read only, no early
-     * reference) -- distinguishes a registered definition from a constructed instance.
-     *
-     * @param context the plugin's container, or {@code null} if none is wired yet
-     * @param clazz   the class to check
-     * @return {@code true} if a constructed singleton assignable to {@code clazz} exists
-     */
-    private static boolean isActuallyRegistered(SimpleContainer context, Class<?> clazz) {
-        if (context == null) {
-            return false;
-        }
-        // One query, asked of the container, rather than a presence answer assembled out here
-        // from a name enumeration. Composing it externally is what produced two successive
-        // false answers of the same shape: first a bare null check that let a name-colliding
-        // object of an unrelated type count as the component, then a name-only search that
-        // could not see an instance bound through registerType at all. Both are #409's own
-        // defect in a new place -- reporting a state the container was never asked to confirm.
-        // SimpleContainer knows where its instances live; ask it.
-        return context.hasConstructedInstanceOfType(clazz);
     }
 
     private static String driftMessage(Class<?> clazz, ConditionalOnConfig condition,
