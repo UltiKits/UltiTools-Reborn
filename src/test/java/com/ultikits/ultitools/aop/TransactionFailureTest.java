@@ -10,6 +10,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -21,6 +23,7 @@ class TransactionFailureTest {
 
     @Transactional
     public void save() {
+        // The mock supplies the failure, so only the transaction annotation is needed.
     }
 
     @ParameterizedTest
@@ -55,7 +58,7 @@ class TransactionFailureTest {
                 return super.loadClass(name, resolve);
             }
 
-            Class<?> loadService() throws java.io.IOException {
+            Class<?> loadService() throws IOException {
                 try (var input = RuleService.class.getResourceAsStream("RuleService.class")) {
                     byte[] bytes = input.readAllBytes();
                     return defineClass(null, bytes, 0, bytes.length);
@@ -83,9 +86,11 @@ class OptionalFailure extends RuntimeException {
 class RuleService {
     @Transactional(rollbackFor = OptionalFailure.class)
     public void rollback() {
+        // The interceptor must resolve rollbackFor before this method can run.
     }
 
     @Transactional(noRollbackFor = OptionalFailure.class)
     public void noRollback() {
+        // The interceptor must resolve noRollbackFor before this method can run.
     }
 }
