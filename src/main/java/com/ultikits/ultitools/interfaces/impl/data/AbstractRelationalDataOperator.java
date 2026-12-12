@@ -1342,6 +1342,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
             value = json;
         }
+        // Only inserts reach this method for the key. Compare the actual bound value after
+        // onCreate and conversion, before either a single insert or a batch can write.
+        if (ID_COLUMN.equals(columnName)) {
+            Optional<String> stored = STORED_IDS.get(obj);
+            if (stored != null && (stored.isEmpty() || !stored.get().equals(value))) {
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Cannot insert a loaded entity under another key in table '" + tableName
+                                + "'. Use a new instance for the new row.");
+            }
+        }
         return value;
     }
 

@@ -374,6 +374,38 @@ class NullIdRowsTest {
         }
 
         @Test
+        void insertRefusesToReuseLoadedInstanceForAnotherKey() throws Exception {
+            var rows = new MysqlDataOperator<>(dataSource, DerivedIdEntity.class);
+            rows.insert(new DerivedIdEntity("a", "original"));
+            var copy = rows.getById("a");
+            copy.setId("b");
+            copy.setName("copy");
+
+            assertThatThrownBy(() -> rows.insert(copy)).isInstanceOf(DataAccessException.class)
+                    .hasMessageContaining("new instance");
+            assertThat(derivedRows()).containsExactly("a|a|original");
+            rows.insert(new DerivedIdEntity("b", "copy"));
+            assertThat(derivedRows()).containsExactly("a|a|original", "b|b|copy");
+        }
+
+        @Test
+        void insertAllRefusesReusedInstanceBeforeWritingAnyRow() {
+            try (var pool = RelationalTestEngines.realSqlite(tempDir.toFile())) {
+                var rows = new SQLiteDataOperator<>(pool, DerivedIdEntity.class);
+                rows.insert(new DerivedIdEntity("a", "original"));
+                var copy = rows.getById("a");
+                copy.setId("b");
+                copy.setName("copy");
+
+                var batch = List.of(new DerivedIdEntity("c", "first"), copy);
+                assertThatThrownBy(() -> rows.insertAll(batch)).isInstanceOf(DataAccessException.class)
+                        .hasMessageContaining("new instance");
+                assertThat(rows.getAll()).hasSize(1);
+                assertThat(rows.getById("a").getName()).isEqualTo("original");
+            }
+        }
+
+        @Test
         void missingStoredKeyRefusesWritesEvenWithNonNullGetter() throws Exception {
             execute("CREATE TABLE derived_id_entity (`id` VARCHAR(255), `uuid` VARCHAR(255), `name` VARCHAR(255))");
             execute("INSERT INTO derived_id_entity VALUES (NULL, 'b', 'selected'), ('b', 'b', 'other')");
