@@ -990,10 +990,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
-        value = columnValue(column, value);
+        Object storedValue = columnValue(column, value);
         String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
         try {
-            warnIfNoRow(queryRunner.update(sql, value, columnValue(ID_COLUMN, id)), id);
+            warnIfNoRow(queryRunner.update(sql, storedValue, columnValue(ID_COLUMN, id)), id);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to update column: " + column, e);
