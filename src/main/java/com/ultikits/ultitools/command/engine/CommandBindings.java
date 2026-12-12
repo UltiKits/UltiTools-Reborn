@@ -25,7 +25,7 @@ final class CommandBindings {
     private final Map<String, Binding> candidates = new LinkedHashMap<>();
     private final Map<String, Binding> active = new ConcurrentHashMap<>();
     private final Map<String, String> delivered = new LinkedHashMap<>();
-    private final Map<String, String> registeredLabels = new ConcurrentHashMap<>();
+    private final Map<String, Registration> registeredLabels = new ConcurrentHashMap<>();
     private final Logger logger;
     private final Runnable updatePlayers;
     private volatile RootCommandNode<CommandSourceStack> commandRoot;
@@ -91,6 +91,7 @@ final class CommandBindings {
 
     synchronized void clear() {
         commandRoot = null;
+        registeredLabels.clear();
         candidates.clear();
         active.clear();
         updatePlayers.run();
@@ -98,15 +99,23 @@ final class CommandBindings {
 
     Binding find(String label) { return active.get(label); }
 
+    private record Registration(String primary, CommandNode<CommandSourceStack> node) { }
+
     record ReplyTarget(FrameworkReplies replies, String input) { }
 
     ReplyTarget replyTarget(String input, CommandSourceStack source) {
         var root = commandRoot;
         String label = input.split("\\s+", 2)[0];
-        while (root != null && !registeredLabels.containsKey(label)) {
+        if (root == null) return null;
+        while (true) {
             // Paper exposes the live roots through getChild, not Brigadier's local literal map.
             var outer = root.getChild(label);
             if (!(outer instanceof LiteralCommandNode<?>)) return null;
+            var registration = registeredLabels.get(label);
+            if (registration != null && registration.node() == outer) {
+                var binding = find(registration.primary());
+                return binding == null || binding.replies() == null ? null : new ReplyTarget(binding.replies(), input);
+            }
             var dispatcher = new CommandDispatcher<CommandSourceStack>();
             dispatcher.getRoot().addChild(outer);
             var context = dispatcher.parse(input, source).getContext();
@@ -123,9 +132,6 @@ final class CommandBindings {
                 input = label + " " + input.substring(start);
             }
         }
-        String primary = registeredLabels.get(label);
-        Binding binding = primary == null ? null : find(primary);
-        return binding == null || binding.replies() == null ? null : new ReplyTarget(binding.replies(), input);
     }
 
     CommandNode<CommandSourceStack> node(String label, List<String> path) {
@@ -177,7 +183,10 @@ final class CommandBindings {
             active.put(command.label(), binding);
             var registered = commands.register(proxies.create(command.label(), command.tree()),
                     command.description(), command.aliases());
-            registered.forEach(label -> registeredLabels.put(label, command.label()));
+            if (commandRoot != null) {
+                registered.forEach(label -> registeredLabels.put(label,
+                        new Registration(command.label(), commandRoot.getChild(label))));
+            }
             List<String> labels = new ArrayList<>(command.aliases());
             labels.add(command.label());
             for (String label : labels) {

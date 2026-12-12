@@ -290,6 +290,24 @@ class HiddenCommandRepliesTest {
         assertThat(executor.hiddenCalls).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"alternate secret", "run alternate secret", "short secret"})
+    void replacedAliasDoesNotClaimAnotherCommandsError(String input) throws Exception {
+        var root = eventDispatcher.getRoot();
+        assertThat(root.getChildren().remove(root.getChild("alternate"))).isTrue();
+        var replacement = eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("alternate")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("secret").requires(stack -> false)));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("run").redirect(root));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short").redirect(replacement));
+        assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
+        var event = event(input);
+
+        listener.onUnknownCommand(event);
+
+        assertThat(event.message()).isEqualTo(VANILLA_ERROR);
+        assertThat(replies).isEmpty();
+    }
+
     @Test void invalidArgumentBeforeAHiddenLiteralIsNotTakenOver() throws Exception {
         String input = "hidden typed not-a-number secret";
         assertThat(eventDispatcher.execute(input, source)).isEqualTo(1);
