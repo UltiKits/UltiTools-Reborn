@@ -751,6 +751,7 @@ class WorkflowParser(object):
 
     def __init__(self, text):
         self.lines = text.splitlines()
+        self.mapping_lines = []
         self.i = 0
 
     @staticmethod
@@ -787,6 +788,7 @@ class WorkflowParser(object):
                 key = key[1:-1]
             if not sep or not key:
                 raise ValueError("not a mapping entry at line %d: %r" % (self.i + 1, line))
+            self.mapping_lines.append((key, content))
             rest = rest.strip()
             self.i += 1
             if rest == "|":

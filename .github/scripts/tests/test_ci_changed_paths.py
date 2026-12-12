@@ -447,7 +447,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
 
     def assert_workflow_policy(self, text, source):
         # The runner parser models job steps, not GPG's scalar trigger path list.
-        workflow = WorkflowParser("jobs:" + text.split("\njobs:", 1)[1]).parse()
+        parser = WorkflowParser("jobs:" + text.split("\njobs:", 1)[1])
+        workflow = parser.parse()
         for job in workflow["jobs"].values():
             # GitHub rejects steps: on reusable-workflow caller jobs.
             if job.get("uses", "").startswith(FIRST_PARTY_WORKFLOWS):
@@ -459,8 +460,10 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                     self.assertRegex(step["uses"], r"^[^@]+@[0-9a-f]{40}$")
                 if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
                     self.assertEqual(step["with"]["retention-days"], "7")
-        for line in text.splitlines():
-            if re.search(USES_KEY, line) and not FIRST_PARTY_MAIN_USES.fullmatch(line):
+        for key, line in parser.mapping_lines:
+            # Inline steps are outside the parser's block mapping subset.
+            inline_uses = line.startswith("{") and re.search(r"(?:^\{|,)\s*" + USES_KEY, line)
+            if (key == "uses" or inline_uses) and not FIRST_PARTY_MAIN_USES.fullmatch(line):
                 self.assertRegex(line, r"@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
 
     def test_all_workflow_jobs_have_timeouts_and_all_actions_are_pinned(self):
@@ -504,6 +507,17 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                   "    permissions:\n      statuses: write\n"
                   "    uses: UltiKits/ci-workflows/.github/workflows/owner-approval-status.yml@main\n")
         self.assert_workflow_policy(caller, "fixture")
+
+    def test_workflow_policy_ignores_uses_in_scripts_and_comments(self):
+        job = "name: Fixture\njobs:\n  script:\n    timeout-minutes: 1\n    steps:\n    - "
+        for step in ('run: |\n        echo \'{"uses": "demo"}\'',
+                     'run: |\n        cat <<EOF\n        "uses": demo\n        EOF',
+                     'run: echo ok\n    # "uses": example',
+                     '{run: echo ok} # "uses": example',
+                     'run: echo ok  # "uses": example',
+                     "name: 'Print \"uses\": example'\n      run: echo ok"):
+            with self.subTest(step=step):
+                self.assert_workflow_policy(job + step + "\n", "fixture")
 
     def test_workflow_policy_handles_alternate_uses_keys(self):
         job = "name: Fixture\njobs:\n  checkout:\n    timeout-minutes: 1\n    steps:\n    - "
