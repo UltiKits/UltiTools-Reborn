@@ -144,31 +144,19 @@ public final class OperatorFiles {
      * @param readAt the snapshot the change was decided on
      * @param values key path (a list of whole keys, at least one) to plain-data value
      * @return what happened; {@link WriteResult#UNCHANGED} when {@code values} is empty
-     * @throws IllegalArgumentException if a key path is empty or holds {@code null}, or a value is not plain data -
+     * @throws IllegalArgumentException for invalid paths, non-plain values or conflicting assignments -
      *                                  checked before the file is read again, so nothing is written
      * @throws IOException              if publishing fails; the file then holds its old bytes (a failed in-place
      *                                  fallback is put back from its framework backup first) - only when even that
      *                                  fails does it hold part of the new content, with one SEVERE naming the file and
      *                                  the framework backup kept beside it
      */
-    @SuppressWarnings("PMD.NPathComplexity") // Every argument is validated before any I/O, each with its own message.
     public static WriteResult write(Snapshot readAt, Map<List<String>, Object> values) throws IOException {
         if (readAt == null || values == null) {
             throw new IllegalArgumentException("A write needs the snapshot it was decided on and the values to write");
         }
-        Map<List<String>, Object> checked = new LinkedHashMap<>();
         OwnedPaths.Builder owned = OwnedPaths.builder();
-        for (Map.Entry<List<String>, Object> entry : values.entrySet()) {
-            List<String> path = entry.getKey();
-            if (path == null || path.isEmpty() || path.contains(null)) {
-                throw new IllegalArgumentException("A key path needs at least one key and no null key");
-            }
-            List<String> copy = Collections.unmodifiableList(new ArrayList<>(path));
-            Object value = PlainData.copy(entry.getValue());
-            PlainData.requirePlain(copy, value);
-            checked.put(copy, value);
-            owned.value(copy);
-        }
+        Map<List<String>, Object> checked = checkedValues(values, owned);
         if (checked.isEmpty()) {
             return WriteResult.UNCHANGED;
         }
@@ -188,6 +176,44 @@ public final class OperatorFiles {
                 return WriteResult.FILE_CHANGED;
             default:
                 return WriteResult.REFUSED;
+        }
+    }
+
+    static Map<List<String>, Object> checkedValues(Map<List<String>, Object> values, OwnedPaths.Builder owned) {
+        Map<List<String>, Object> checked = new LinkedHashMap<>();
+        for (Map.Entry<List<String>, Object> entry : values.entrySet()) {
+            List<String> path = entry.getKey();
+            if (path == null || path.isEmpty() || path.contains(null)) {
+                throw new IllegalArgumentException("A key path needs at least one key and no null key");
+            }
+            List<String> copy = Collections.unmodifiableList(new ArrayList<>(path));
+            Object value = PlainData.copy(entry.getValue());
+            PlainData.requirePlain(copy, value);
+            checked.put(copy, value);
+            owned.value(copy);
+        }
+        checked.forEach((path, value) -> {
+            for (int end = 1; end < path.size(); end++) {
+                List<String> parent = path.subList(0, end);
+                if (checked.containsKey(parent)) {
+                    requireMatchingChild(checked.get(parent), path.subList(end, path.size()), value);
+                    break; // The outermost complete assignment determines every descendant.
+                }
+            }
+        });
+        return checked;
+    }
+
+    private static void requireMatchingChild(Object parent, List<String> suffix, Object value) {
+        Object current = parent;
+        for (String key : suffix) {
+            if (!(current instanceof Map<?, ?> map) || !map.containsKey(key)) {
+                throw new IllegalArgumentException("Parent assignment does not contain the requested child");
+            }
+            current = map.get(key);
+        }
+        if (!PlainData.plainEquals(current, value)) {
+            throw new IllegalArgumentException("Parent and child assignments disagree");
         }
     }
 
