@@ -950,7 +950,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         StringBuilder values = new StringBuilder(") VALUES (");
         List<Object> params = new ArrayList<>();
         boolean first = true;
-        for (Field field : mappedFields(obj.getClass())) {
+        for (Field field : mappedFields(type)) {
             field.setAccessible(true);
             Column column = field.getAnnotation(Column.class);
             if (!first) {
@@ -1174,7 +1174,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private void appendUpdateSet(StringBuilder sql, List<Object> params, T obj) throws IllegalAccessException {
         sql.append("UPDATE ").append(tableName).append(" SET ");
         boolean first = true;
-        for (Field field : mappedFields(obj.getClass())) {
+        for (Field field : mappedFields(type)) {
             field.setAccessible(true);
             Column column = field.getAnnotation(Column.class);
             if (!first) {

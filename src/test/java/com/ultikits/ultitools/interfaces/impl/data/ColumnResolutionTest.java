@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,6 +23,7 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 
 @ExtendWith(MockBukkitHelper.ServerStateExtension.class)
 class ColumnResolutionTest {
+    @Table("parents")
     static class Parent extends BaseDataEntity<String> {
         @Column("player_name")
         String previous;
@@ -137,6 +139,27 @@ class ColumnResolutionTest {
             var rows = new SQLiteDataOperator<>(pool, Player.class);
             assertThatThrownBy(() -> rows.query().where("Player_Name").eq("alpha").list())
                     .isInstanceOf(DataAccessException.class).hasMessageContaining("Unknown column");
+        }
+    }
+
+    @Test
+    void sqliteWritesUseTheRegisteredParentMapping(@TempDir Path dir) throws IllegalAccessException {
+        try (var pool = RelationalTestEngines.realSqlite(dir.toFile())) {
+            var rows = new SQLiteDataOperator<>(pool, Parent.class);
+            Player child = new Player("1", "child", "parent");
+            SoftAssertions check = new SoftAssertions();
+            rows.insert(child);
+            check.assertThat(rows.getById("1").previous).isEqualTo("parent");
+            child.previous = "updated";
+            rows.update(child);
+            check.assertThat(rows.getById("1").previous).isEqualTo("updated");
+            child.previous = "conditional";
+            check.assertThat(rows.updateIf(child)).isTrue();
+            check.assertThat(rows.getById("1").previous).isEqualTo("conditional");
+            child.previous = "batch";
+            rows.updateAll(List.of(child));
+            check.assertThat(rows.getById("1").previous).isEqualTo("batch");
+            check.assertAll();
         }
     }
 }
