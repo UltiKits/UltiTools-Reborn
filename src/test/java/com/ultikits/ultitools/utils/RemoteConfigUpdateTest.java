@@ -332,7 +332,9 @@ class RemoteConfigUpdateTest {
         JsonObject result = payload(request + ".result");
         assertThat(result.get("status").getAsString()).isEqualTo("error");
         assertThat(result.get("code").getAsString()).isEqualTo("config_invalid");
-        assertThat(result.get("message").getAsString()).contains("chat.cooldown", "chat.label")
+        assertThat(result.has("data")).isFalse();
+        assertThat(result.get("message").getAsString())
+                .contains("'chat.cooldown:'", "'cooldown:' below 'chat:'", "'chat.label:'", "'label:' below 'chat:'")
                 .doesNotContain("731", "private-flat", "private-nested", "chat.enabled", "true", "false");
         assertThat(read()).isEqualTo(conflict);
         assertThat(settings.enabled).isTrue();

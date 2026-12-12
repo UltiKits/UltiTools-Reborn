@@ -148,9 +148,20 @@ class ConfigDottedSettingPathTest {
                 .isInstanceOf(ConfigurationException.class)
                 .hasMessageContaining(PATH).hasMessageContaining("'features.chat'").hasMessageContaining("'limits.max'")
                 .hasMessageContaining("two forms")
+                .hasMessageContaining("'features.chat:'").hasMessageContaining("'chat:' below 'features:'")
+                .hasMessageContaining("'limits.max:'").hasMessageContaining("'max:' below 'limits:'")
+                .hasMessageNotContaining("true").hasMessageNotContaining("false")
                 .satisfies(refusal -> assertThat(refusal.getMessage()).doesNotContain("77").doesNotContain("99")
                         .doesNotContain("fix the value"));
         assertThat(Files.readAllBytes(file())).isEqualTo(before);
+    }
+
+    @Test void mixedFormsNameOnlyTheKeySplitsPresentInTheFile() throws IOException {
+        write("a.b:\n  c: 731\na:\n  b.c: 953\n");
+        assertThatThrownBy(() -> new Features(PATH).init(plugin))
+                .isInstanceOf(ConfigurationException.class)
+                .hasMessageContaining("'c:' below 'a.b:'").hasMessageContaining("'b.c:' below 'a:'")
+                .hasMessageNotContaining("'a.b.c:'").hasMessageNotContaining("731").hasMessageNotContaining("953");
     }
 
     @Test void bothFormsWithEqualValuesAreRefusedToo() throws IOException {
@@ -175,7 +186,9 @@ class ConfigDottedSettingPathTest {
     @Test void conditionalRefusesASettingWrittenInTwoForms() throws IOException {
         write("features.chat: false\nfeatures:\n  chat: true\n");
         assertThatThrownBy(this::chatListenerRegistered).isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining(PATH).hasMessageContaining("'features.chat'").hasMessageContaining("two forms");
+                .hasMessageContaining(PATH).hasMessageContaining("'features.chat'").hasMessageContaining("two forms")
+                .hasMessageContaining("'features.chat:'").hasMessageContaining("'chat:' below 'features:'")
+                .hasMessageNotContaining("true").hasMessageNotContaining("false");
     }
 
     @Test void aModuleSaveOfAFlatHeldSettingWritesTheFlatLineOnly() throws IOException {
@@ -209,7 +222,8 @@ class ConfigDottedSettingPathTest {
         byte[] before = Files.readAllBytes(file());
         config.max = 12;
         assertThatThrownBy(() -> config.saveOperatorChange("limits.max"))
-                .isInstanceOf(ConfigWriteRefusedException.class).hasMessageContaining("'limits.max'");
+                .isInstanceOf(ConfigWriteRefusedException.class).hasMessageContaining("'limits.max'")
+                .hasMessageContaining("'limits.max:'").hasMessageContaining("'max:' below 'limits:'");
         assertThat(Files.readAllBytes(file())).isEqualTo(before);
     }
 

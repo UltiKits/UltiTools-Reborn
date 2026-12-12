@@ -2378,7 +2378,8 @@ the module binds, before and after a start-up insert; only a boolean value count
 path the same way (a flat dotted key counts as present). A setting written in two forms in one file, such as
 `features.chat: false` and `features:` / `chat: true`, is refused before module code runs: the module does not load
 (a reload is refused and keeps the running values), and the message says the setting is written in two forms and names
-the file and the setting path, never a value. The same holds for a path `@ConditionalOnConfig` reads that no config entity
+the file, the setting path and the actual YAML locations (`features.chat:` and `chat:` below `features:`), never a value.
+The same holds for a path `@ConditionalOnConfig` reads that no config entity
 declares: the module's component scan is refused.
 Two forms holding the same value are refused too; accepting equal copies would let a later write change one copy and
 refuse the module at the next start. Delete one of the two lines and restart. This applies to declared setting paths only:
@@ -4444,10 +4445,11 @@ take.
   shows the link and `/ulticloud login` answers that the server is already linked. Wait for the logout outcome
   line before logging in again.
 - **A duplicate setting blocks the entire settings editor for that file.** If a declared setting appears in
-  both dotted and nested form, even with equal values, `config.entries` and `config.update` return
-  `config_invalid`. The message names conflicting keys within the reply limit and never includes values.
-  Even edits to other settings leave the file unchanged. Remove one form of each duplicate in the file,
-  then reopen the editor.
+  both dotted and nested form, even with equal values, `config.entries` returns `config_invalid` without
+  entries or a version. The message identifies the YAML keys and their parent sections within the reply
+  limit, without values. Remove one form of each duplicate in the file, then reopen the editor.
+  A direct `config.update` that supplies the current file version for another setting in the same
+  writable file also returns `config_invalid`. A stale version returns `file_changed` first. Neither request writes the file.
 - **Configuration the panel cannot show.** A module setting whose value is outside the contract bounds (text over
   8192 characters, a list over 500 items or an item over 1024 characters, an integer outside the safe-integer
   range) is left out of `config.entries` instead of being truncated, and a module lists at most the contract's

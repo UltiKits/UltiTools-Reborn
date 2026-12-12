@@ -29,13 +29,23 @@ public final class ConfigEntityPaths {
         return settings.registry().fromPlain(raw, settings.declaredType(field), entity.configFilePath, settings.keys(field));
     }
 
+    /** Describes the actual YAML keys from the leaf up, without reading the values they hold. */
+    public static String describeForms(List<List<String>> readings) {
+        List<String> forms = new ArrayList<>();
+        for (List<String> path : readings) {
+            forms.add("'" + String.join(":' below '", path.reversed()) + ":'");
+        }
+        return String.join(" and ", forms);
+    }
+
     /** Names duplicated settings, including non-editable ones that would prevent the whole file from loading. */
     public static List<String> duplicateSettings(AbstractConfigEntity entity, ConfigDocument document) {
         ConfigEntitySettings settings = entity.configSettings();
         List<String> duplicates = new ArrayList<>();
         for (Field field : settings.configEntryFields()) {
-            if (settings.heldTwice(document, field)) {
-                duplicates.add(settings.fieldPath(field));
+            String duplicate = settings.duplicateSetting(document, field);
+            if (duplicate != null) {
+                duplicates.add(duplicate);
             }
         }
         return duplicates;

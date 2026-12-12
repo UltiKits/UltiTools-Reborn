@@ -46,8 +46,10 @@ import java.util.logging.Logger;
  * panel names - only while the file still holds the bytes the panel read.
  *
  * <p>If a declared setting appears in both dotted and nested form, the editor refuses the entire
- * file, including edits to other settings, until only one form remains. Both {@code config.entries}
- * and {@code config.update} report the conflicting keys without their values.</p>
+ * file until only one form remains. A refused {@code config.entries} returns no entries or version.
+ * A direct {@code config.update} with the current version of a writable file reports the same conflict,
+ * even for another setting. The message names the YAML keys and parent sections within the reply limit,
+ * without values.</p>
  *
  * <p><b>Why this cannot overwrite operator content.</b> Nothing here edits a file by rendering a new
  * whole document. A write names the paths it owns ({@link OwnedPaths}) and goes through

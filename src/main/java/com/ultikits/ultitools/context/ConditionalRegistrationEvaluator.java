@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import com.ultikits.ultitools.abstracts.ConfigEntityPaths;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.config.ConfigOwner;
@@ -181,8 +182,8 @@ public final class ConditionalRegistrationEvaluator {
         if (readings.size() > 1) {
             throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED, "Configuration file '"
                     + configFile.getPath() + "': setting '" + condition.path() + "' read by @ConditionalOnConfig is"
-                    + " written in two forms (as a flat dotted key and as nested keys, or in two splits of its dots);"
-                    + " delete one of them and restart. The file was not modified.");
+                    + " written in at least two forms (" + ConfigEntityPaths.describeForms(readings) + ")."
+                    + " Keep one form and restart. The file was not modified.");
         }
         return !readings.isEmpty() && Boolean.TRUE.equals(document.get(readings.get(0)));
     }
