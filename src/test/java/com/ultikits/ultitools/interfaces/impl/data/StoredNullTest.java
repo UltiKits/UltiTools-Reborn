@@ -127,7 +127,7 @@ class StoredNullTest {
         var operator = openJson();
         String id = checkRoundTrip(operator);
         operator.flush();
-        assertCleared(openJson().getById(id));
+        assertUpdated(openJson().getById(id));
     }
 
     @Test
@@ -150,7 +150,7 @@ class StoredNullTest {
         assertCleared(loaded);
         loaded.attempts++;
         operator.update(loaded);
-        assertCleared(operator.getById(id));
+        assertUpdated(operator.getById(id));
 
         Row existing = new Row();
         operator.insert(existing);
@@ -159,6 +159,11 @@ class StoredNullTest {
         operator.update(existing);
         assertCleared(operator.getById(existing.getId()));
         return id;
+    }
+
+    private void assertUpdated(Row row) {
+        assertCleared(row);
+        assertThat(row.attempts).isEqualTo(8);
     }
 
     private void assertCleared(Row row) {
