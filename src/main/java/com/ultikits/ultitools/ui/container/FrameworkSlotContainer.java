@@ -201,8 +201,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
     }
     private void recordAnswer(PendingCommit work, @Nullable StoreAnswer answer, @Nullable Throwable failure) {
         StoreAnswer resolved = failure == null && answer != null ? answer : StoreAnswer.unknown(failure);
-        if (failure == null) { work.answer.complete(resolved); }
-        else { work.answer.completeExceptionally(failure); }
+        work.answer.complete(resolved);
         onThread(() -> finishCommit(work, resolved, false));
     }
     private void onThread(Runnable action) {

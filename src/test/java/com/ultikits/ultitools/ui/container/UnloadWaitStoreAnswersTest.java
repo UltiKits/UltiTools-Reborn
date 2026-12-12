@@ -10,6 +10,7 @@ import com.ultikits.ultitools.ui.SlotContainer;
 import com.ultikits.ultitools.ui.StoreAnswer;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
@@ -92,6 +93,21 @@ class UnloadWaitStoreAnswersTest extends FrameworkContainerTestSupport {
         assertThat(completed(container.end())).isEqualTo(EndOutcome.UNKNOWN_KEPT_BY_STORE);
         fixture.advanceTicks(2);
         assertThat(fixture.warnings()).singleElement().satisfies(record -> assertThat(record.getThrown()).isSameAs(failure));
+        assertThat(viewer.getInventory().getItem(0)).isNull();
+        assertThat(undelivered).isEmpty();
+    }
+    @Test void cancelledStoreEndsBeforeUnloadReturnsWithoutAnotherTick() {
+        CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
+        SlotContainer container = contributed(snapshot -> answer);
+        CompletableFuture<Boolean> cancelled = CompletableFuture.supplyAsync(
+                () -> answer.cancel(false), CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS));
+        fixture.unload(service);
+        assertThat(cancelled.join()).isTrue();
+        assertThat(container.state()).isEqualTo(ContainerState.ENDED);
+        assertThat(completed(container.end())).isEqualTo(EndOutcome.UNKNOWN_KEPT_BY_STORE);
+        fixture.advanceTicks(2);
+        assertThat(fixture.warnings()).singleElement().satisfies(record ->
+                assertThat(record.getThrown()).isInstanceOf(CancellationException.class));
         assertThat(viewer.getInventory().getItem(0)).isNull();
         assertThat(undelivered).isEmpty();
     }
