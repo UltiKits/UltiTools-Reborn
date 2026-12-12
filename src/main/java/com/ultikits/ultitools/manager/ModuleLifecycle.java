@@ -254,7 +254,7 @@ final class ModuleLifecycle {
             });
         }
         logger.get().log(Level.INFO, "[UltiTools-API] Unregistering all plugins...");
-        for (UltiToolsPlugin plugin : new ArrayList<>(manager.pluginList)) {
+        for (UltiToolsPlugin plugin : new ArrayList<>(manager.pluginList).reversed()) {
             closeStep(plugin.getPluginName(),
                     () -> detachModule(manager, plugin, manager.isNameInUseByAnotherLoadedCopy(plugin), true, plugin.getPluginName()));
         }
