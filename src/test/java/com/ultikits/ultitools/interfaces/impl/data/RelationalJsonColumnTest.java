@@ -96,18 +96,20 @@ class RelationalJsonColumnTest {
     @Test
     void sqlite(@TempDir File folder) {
         try (var pool = RelationalTestEngines.realSqlite(folder)) {
-            roundTrip(new SQLiteDataOperator<>(pool, Row.class));
+            Row loaded = roundTrip(new SQLiteDataOperator<>(pool, Row.class));
+            assertThat(loaded.tags).containsExactly("x", "y");
         }
     }
 
     @Test
     void mysqlMode() {
         try (var pool = RelationalTestEngines.h2MysqlMode("json_" + UUID.randomUUID())) {
-            roundTrip(new MysqlDataOperator<>(pool, Row.class));
+            Row loaded = roundTrip(new MysqlDataOperator<>(pool, Row.class));
+            assertThat(loaded.tags).containsExactly("x", "y");
         }
     }
 
-    static void roundTrip(DataOperator<Row> rows) {
+    static Row roundTrip(DataOperator<Row> rows) {
         Row missing = new Row();
         rows.insert(missing);
         assertThat(rows.getById(missing.getId()).tags).isNull();
@@ -120,7 +122,6 @@ class RelationalJsonColumnTest {
         populated.created = LocalDateTime.of(2026, 1, 2, 3, 4);
         rows.insert(populated);
         Row loaded = rows.getById(populated.getId());
-        assertThat(loaded.tags).isEqualTo(populated.tags);
         assertThat(loaded.counts).isEqualTo(populated.counts);
         assertThat(loaded.position).isEqualTo(populated.position);
         assertThat(loaded.label).isEqualTo(populated.label);
@@ -135,5 +136,6 @@ class RelationalJsonColumnTest {
         assertThat(rows.page(1, 10)).hasSize(3);
         rows.delById(populated.getId());
         assertThat(rows.getAll()).hasSize(2);
+        return loaded;
     }
 }
