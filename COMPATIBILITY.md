@@ -879,6 +879,21 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### JSON conditions and row identity
+
+- For modules and external plugins, JSON string equality now preserves spelling (#1453).
+  If you relied on `"007"` matching `"7"`, use a numeric field for numeric comparisons or
+  normalize text before storing and querying it. String ranges use text order, so `"10"`
+  sorts before `"2"`. Literal text conditions compare decoded characters.
+- Each row must satisfy every condition independently of entity equality (#1458).
+- JSON `WhereCondition` filters and `getLike` use the storage key for `id` (#1459).
+  In-memory `Query` filters and ordering use `getId()`, including derived IDs.
+  Keep that value stable across serialization and lifecycle hooks. JSON rejects a field
+  update that changes the effective ID. If an older row reports a non-null ID different
+  from its key, `getAll`, `page` and `getLike` throw `DataAccessException` when returning it,
+  and entity updates refuse to replace it. Check the row by its original key with `getById`.
+  Legacy rows with null IDs remain readable. `Query.delete()` still refuses to delete them.
+
 ### Bean registry lifetime and instantiation extensions
 
 - `UltiToolsAPI.getBeanRegistry(this)` rejects lookups as soon as external plugin disconnection

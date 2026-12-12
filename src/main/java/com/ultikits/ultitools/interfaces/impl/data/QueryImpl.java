@@ -209,10 +209,6 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         if (orderByColumn != null) {
             final String sortCol = orderByColumn;
             results.sort((a, b) -> {
-                int cmp = compareField(a, sortCol, getFieldValue(b, sortCol));
-                // If a's value equals b's value, cmp = 0; if a > b, cmp > 0
-                // But compareField compares entity's field against a raw value
-                // We need direct comparison between two entities
                 Object va = getFieldValue(a, sortCol);
                 Object vb = getFieldValue(b, sortCol);
                 int result = compareValues(va, vb);
@@ -316,6 +312,10 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
      * Maps column name (snake_case) to Java field via @Column annotation.
      */
     private Object getFieldValue(T entity, String columnName) {
+        // A derived ID may leave the inherited field unset.
+        if ("id".equalsIgnoreCase(columnName)) {
+            return entity.getId();
+        }
         for (Field field : ReflectionUtil.getFields(entity.getClass())) {
             Column col = field.getAnnotation(Column.class);
             if (col != null && col.value().equals(columnName)) {
@@ -335,10 +335,6 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
                     return null;
                 }
             }
-        }
-        // Check for "id" field on parent
-        if ("id".equals(columnName)) {
-            return entity.getId();
         }
         return null;
     }
