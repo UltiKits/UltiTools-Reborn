@@ -29,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @ExtendWith(CommandTestExtension.class)
@@ -115,6 +116,16 @@ class PendingChangesMessagesTest {
                         List.of("Note: Demo added custom content of another kind (zz_future)."), 0),
                 Arguments.of(Locale.ENGLISH, ModuleContent.NONE, true, List.of(unknown), 0),
                 Arguments.of(Locale.ENGLISH, ModuleContent.NONE, false, List.of(), 0));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"en,pending change record", "zh,待生效变更记录"})
+    void unreadableRecordMessageCoversAnyPendingChange(String language, String label) {
+        try (var text = new CommandMessageTestSupport(language)) {
+            var message = text.messages().render(UpmKeys.REASON_RECORD_UNREADABLE, Locale.forLanguageTag(language),
+                    string("file", "remove-demo.json"), string("error", "denied"));
+            assertThat(CommandMessageTestSupport.plain(message)).contains(label, "remove-demo.json", "denied");
+        }
     }
 
     @ParameterizedTest

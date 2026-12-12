@@ -337,6 +337,54 @@ class PendingChangesTest {
         }
     }
 
+    @Test
+    void installRefusesAnUnreadableUninstallUntilItCanReplaceIt() throws IOException {
+        prepare("uninstall", true);
+        var record = pending.list().getFirst().recordFile().toPath();
+        byte[] original = Files.readAllBytes(record);
+        Files.writeString(record, "{");
+
+        var result = stage("2", true);
+
+        assertThat(result.getOutcome()).isEqualTo(StageResult.Outcome.FAILED);
+        assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_RECORD_UNREADABLE);
+        assertThat(PendingTestValues.values(List.of(result.getReasonArgs())).getFirst())
+                .isEqualTo(record.toAbsolutePath().toString());
+        assertThat(treeOf(records)).containsExactly(record.getFileName().toString());
+        assertThat(Files.readString(record)).isEqualTo("{");
+        Files.write(record, original);
+        assertThat(stage("2", true).getOutcome()).isEqualTo(StageResult.Outcome.CANCELLED_UNINSTALL);
+        new ModuleFileTransactions(data).applyBeforeLoad();
+        assertThat(ModuleUpdateFixtures.namesIn(modules)).containsExactly("demo-2.jar");
+    }
+
+    @Test
+    void uninstallNamesTheUnreadableUpdateRecord() throws IOException {
+        prepare("update", true);
+        var record = pending.list().getFirst().recordFile().toPath();
+        Files.writeString(record, "{");
+
+        var result = remove();
+
+        assertThat(result.queued()).isFalse();
+        var reply = result.replies().getFirst();
+        assertThat(reply.key()).isEqualTo(UpmKeys.UNINSTALL_NOT_RECORDED);
+        assertThat(String.valueOf(PendingTestValues.values(reply.args()).getLast()))
+                .contains(record.toAbsolutePath().toString());
+        assertThat(Files.readString(record)).isEqualTo("{");
+    }
+
+    @Test
+    void unrelatedUnreadableRecordDoesNotBlockStaging() throws IOException {
+        prepare("uninstall", true);
+        Files.writeString(pending.list().getFirst().recordFile().toPath(), "{");
+
+        assertThat(transactions.stageChange("other", "1.0", "Other", new PendingChanges.Requester("console", null),
+                List::of, ignored -> null, catalogue("other", "1.0"),
+                (link, name, folder) -> moduleJar(new File(folder, name), "Other", "1.0", "other"), null).getOutcome())
+                .isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+    }
+
     @ParameterizedTest
     @CsvSource({
         "none,false,not_found,false", "none,true,queued,true", "install,false,cancelled_install,false",

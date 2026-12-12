@@ -330,7 +330,7 @@ upm:
     other_copy_loads_first: "下次启动时会由该模块的另一份副本代替新 JAR <file> 加载：模块目录中的以下 JAR 声明了同一个主类，且文件名排在它之前：<files>；请先移走它们，再执行 /upm update"
     previous_unrestored: "上一次更新留下的旧版本 JAR 无法移回模块目录：<error>"
     record_failed: "更新记录无法写入：<error>"
-    record_unreadable: "该模块已有的更新记录 <file> 无法读取：<error>"
+    record_unreadable: "该模块的待生效变更记录 <file> 无法读取：<error>"
     shared_jar: "它的 JAR <file> 同时也是已加载模块 <modules> 的 JAR，更新会把该模块一起替换"
     staged_unreadable: "无法读取下载的 <file>（<error>）"
     wrong_identity: "下载的 <file> 没有声明 identify-string <module> 和版本号"
