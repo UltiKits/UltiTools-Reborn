@@ -214,6 +214,27 @@ class JsonStoreTest {
         }
 
         @Test
+        void failedDerivedIdPreservesFileThroughCleanup() throws Exception {
+            Path table = Files.createDirectories(tempDir.resolve("TestPlugin/derived"));
+            Path file = table.resolve("00000000-0000-0000-0000-000000000001.json");
+            String contents = """
+                    {"uuid":"invalid"}
+                    """;
+            Files.writeString(file, contents);
+            var scope = newDataScope("TestPlugin", tempDir.toFile(), java.util.Set.of(UuidRow.class));
+
+            Throwable failure = org.assertj.core.api.Assertions.catchThrowable(
+                    () -> store.getOperator(scope, UuidRow.class));
+            store.flushAllCaches();
+            store.destroyAllOperators();
+
+            assertThat(file).hasContent(contents);
+            assertThat(store.getDataOperatorCount()).isZero();
+            assertThat(failure).isInstanceOf(DataAccessException.class)
+                    .hasMessageContaining(file.toString()).hasCauseInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
         @DisplayName("Should return DataOperator for annotated entity")
         void testGetOperator() {
             DataOperator<AnnotatedTestData> operator = store.getOperator(pluginScope(mockPlugin), AnnotatedTestData.class);
@@ -545,6 +566,16 @@ class JsonStoreTest {
 
     // ==================== Test Data Entities ====================
     
+    @Table("derived")
+    public static class UuidRow extends BaseDataEntity<String> {
+        private String uuid;
+
+        @Override
+        public String getId() {
+            return java.util.UUID.fromString(uuid).toString();
+        }
+    }
+
     @Table("test_table")
     public static class AnnotatedTestData extends BaseDataEntity<String> {
         private String name;
