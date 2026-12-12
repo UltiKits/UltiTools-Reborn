@@ -612,6 +612,25 @@ class SimpleJsonDataOperatorTest {
         }
         
         @Test
+        @DisplayName("Clearing a nullable column should preserve other fields across reloads")
+        void testClearNullableColumn() {
+            operator.insert(new TestData("1", "original", 10));
+
+            operator.update("name", null, "1");
+
+            TestData updated = operator.getById("1");
+            assertThat(updated.getName()).isNull();
+            assertThat(updated.getValue()).isEqualTo(10);
+
+            operator.flush();
+            SimpleJsonDataOperator<TestData> reopened =
+                    new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
+            TestData reloaded = reopened.getById("1");
+            assertThat(reloaded.getName()).isNull();
+            assertThat(reloaded.getValue()).isEqualTo(10);
+        }
+
+        @Test
         @DisplayName("update(object) should update entity")
         void testUpdateObject() {
             operator.insert(new TestData("1", "original", 10));

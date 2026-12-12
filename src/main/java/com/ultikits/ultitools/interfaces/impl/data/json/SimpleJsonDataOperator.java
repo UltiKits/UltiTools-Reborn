@@ -902,7 +902,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
-        if (!Serializable.class.isAssignableFrom(value.getClass())) {
+        if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
             // two WhereCondition checks above, this validates the value being written by
             // update(column, value, id) -- a persistence failure, not a query-condition one.
