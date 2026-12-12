@@ -301,6 +301,7 @@ upm:
       failed: "<red>    上次重启时没能应用：<failure>。这一项不能撤销；下次对 <module> 发起变更请求时会报告。"
       in_progress: "<yellow>    上一次启动中途停止，下次启动会补完；现在不能撤销。"
       needs_operator: "<red>    需要手动处理：<failure>。记录：<file>。这一项不能在这里撤销。"
+    submitted: "<aqua>请在服务器控制台查看待生效的模块变更。"
     truncated: "<gray>……另有 <count:'0'> 项。"
     unchanged: "<yellow><module> <version> 已在等待下次重启生效，没有做任何改动。"
     unfinished: "<yellow>上一次启动没有处理完 <module> 的变更，请先重启服务器；没有做任何改动。"

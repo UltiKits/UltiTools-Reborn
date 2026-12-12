@@ -177,6 +177,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.state.in_progress");
     public static final MessageKey PENDING_STATE_NEEDS_OPERATOR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.state.needs_operator");
+    public static final MessageKey PENDING_SUBMITTED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.submitted");
     public static final MessageKey PENDING_TRUNCATED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.pending.truncated");
     public static final MessageKey PENDING_UNCHANGED =

@@ -301,6 +301,7 @@ upm:
       failed: "<red>    could not be applied at the last restart: <failure>. This entry cannot be undone; the next request for <module> will report it."
       in_progress: "<yellow>    the last start stopped halfway; the next start finishes it. It cannot be undone now."
       needs_operator: "<red>    needs manual attention: <failure>. Record: <file>. This entry cannot be undone here."
+    submitted: "<aqua>See the server console for the pending module changes."
     truncated: "<gray>… and <count:'0'> more."
     unchanged: "<yellow><module> <version> is already waiting for the next restart; nothing changed."
     unfinished: "<yellow>The previous start stopped before it finished the change of <module>. Restart the server first; nothing changed."

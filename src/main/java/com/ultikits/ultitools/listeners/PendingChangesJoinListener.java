@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.entity.Player;
@@ -33,22 +34,42 @@ public final class PendingChangesJoinListener implements Listener {
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        if (player.isOp()) {
-            CommandRuntime.scheduler().entity(player).runLater(Duration.ofMillis(50), () -> notifyOperator(player));
+        if (!player.isOp()) {
+            return;
         }
+        Long last = remindedAt.get(player.getUniqueId());
+        if (last != null && transactions.pendingGeneration() <= last) {
+            return;
+        }
+        var entity = CommandRuntime.scheduler().entity(player);
+        notice().thenAccept(copy -> entity.runLater(Duration.ofMillis(50), () -> notifyOperator(player, copy)));
     }
 
-    private void notifyOperator(Player player) {
+    private record Notice(PendingChanges.Snapshot pending, List<StartOutcome> outcomes) {}
+
+    private CompletableFuture<Notice> cachedNotice;
+
+    // Share one read across concurrent joins. Removals do not advance the reminder
+    // generation, so a later join needs a fresh copy even at the same generation.
+    private synchronized CompletableFuture<Notice> notice() {
+        if (cachedNotice == null || cachedNotice.isDone()) {
+            cachedNotice = CommandRuntime.scheduler().async().supply(() ->
+                    new Notice(new PendingChanges(transactions).snapshot(), transactions.startOutcomes()));
+        }
+        return cachedNotice;
+    }
+
+    private void notifyOperator(Player player, Notice copy) {
         if (!player.isOnline() || !player.isOp()) {
             return;
         }
         UUID id = player.getUniqueId();
         Long last = remindedAt.get(id);
-        if (last != null && transactions.pendingGeneration() <= last) {
+        var pending = copy.pending();
+        if (last != null && pending.generation() <= last) {
             return;
         }
-        var pending = new PendingChanges(transactions).snapshot();
-        List<StartOutcome> outcomes = last == null ? transactions.startOutcomes() : List.of();
+        List<StartOutcome> outcomes = last == null ? copy.outcomes() : List.of();
         if (pending.total() == 0 && outcomes.isEmpty()) {
             return;
         }

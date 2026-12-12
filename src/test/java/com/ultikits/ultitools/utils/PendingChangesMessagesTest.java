@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.commands.PluginInstallCommands;
 import com.ultikits.ultitools.text.Arg;
@@ -88,6 +89,10 @@ class PendingChangesMessagesTest {
                 assertThat(containsRed(delivered.get(index + 1))).isEqualTo(index < redWarnings);
             }
             delivered.clear();
+            when(CommandRuntime.scheduler().async().run(any(Runnable.class))).thenAnswer(call -> {
+                call.getArgument(0, Runnable.class).run();
+                return null;
+            });
             commands.pending(player);
             var plain = delivered.stream().map(CommandMessageTestSupport::plain).toList();
             // Header, item, requester, warning lines, footer. The footer replaces the standalone hint.

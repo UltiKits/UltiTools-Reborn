@@ -25,6 +25,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.utils.ModuleFileTransactions;
+import com.ultikits.ultitools.utils.PendingChanges;
 import com.ultikits.ultitools.utils.UpmKeys;
 
 import java.io.File;
@@ -41,6 +43,7 @@ import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -161,6 +164,69 @@ class PluginInstallCommandsTest {
             invocation.getArgument(0, Runnable.class).run();
             return mock(TaskHandle.class);
         }).when(async).run(any(Runnable.class));
+    }
+
+    @Test
+    void pendingReadsOnlyOnWorker() {
+        var transactions = mock(ModuleFileTransactions.class);
+        when(UltiTools.getInstance().getModuleFileTransactions()).thenReturn(transactions);
+        var pending = mock(PendingChanges.class);
+        mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        when(pending.snapshot()).thenReturn(new PendingChanges.Snapshot(List.of(), 0, 1));
+        var async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        executor.pending(player);
+        Mockito.verifyNoInteractions(transactions, pending);
+        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+        worker.getValue().run();
+        Mockito.verify(transactions).startOutcomes();
+        Mockito.verify(pending).snapshot();
+        assertThat(player.nextMessage()).isNull();
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        server.getScheduler().performOneTick();
+        assertThat(player.nextMessage()).isNotNull();
+    }
+
+    @Test
+    void pendingAcknowledgesRconAndSendsTheListToConsole() {
+        var remote = mock(RemoteConsoleCommandSender.class);
+        var console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        var pending = mock(PendingChanges.class);
+        mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        when(pending.snapshot()).thenReturn(new PendingChanges.Snapshot(List.of(), 0, 1));
+        var async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        executor.pending(remote);
+        Mockito.verify(remote).sendMessage(CommandRuntime.messages().render(UpmKeys.PENDING_SUBMITTED, remote));
+        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        worker.getValue().run();
+        Mockito.verify(console).sendMessage(CommandRuntime.messages().render(UpmKeys.PENDING_EMPTY, console));
+    }
+
+    @Test
+    void suggestionsUseLastCompletedRead() {
+        var pending = mock(PendingChanges.class);
+        mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        var entry = mock(PendingChanges.PendingChange.class);
+        when(entry.module()).thenReturn("Demo");
+        when(entry.revocable()).thenReturn(true);
+        when(pending.list()).thenReturn(List.of(entry, entry));
+        var async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        assertThat(executor.revocableModules()).isEmpty();
+        assertThat(executor.revocableModules()).isEmpty();
+        Mockito.verifyNoInteractions(pending);
+        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        worker.getValue().run();
+        assertThat(executor.revocableModules()).containsExactly("Demo");
     }
 
     @AfterEach
