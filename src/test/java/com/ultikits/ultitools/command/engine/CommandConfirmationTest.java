@@ -110,12 +110,12 @@ class CommandConfirmationTest {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     static class Alternatives extends BaseCommandExecutor {
         @CmdMapping(format = "<count>", requireOp = true)
-        public void count(@CmdParam("count") int count) {}
-        @CmdMapping(format = "edit", requireOp = true) public void edit() {}
-        @CmdMapping(format = "sub edit", requireOp = true) public void subEdit() {}
-        @CmdMapping(format = "sub <word>") public void word(@CmdParam("word") String word) {}
-        @CmdMapping(format = "view") public void view() {}
-        @Override protected void handleHelp(CommandSender sender) {}
+        public void count(@CmdParam("count") int count) { /* Only the numeric parse matters. */ }
+        @CmdMapping(format = "edit", requireOp = true) public void edit() { /* Only literal matching matters. */ }
+        @CmdMapping(format = "sub edit", requireOp = true) public void subEdit() { /* Only nested literal matching matters. */ }
+        @CmdMapping(format = "sub <word>") public void word(@CmdParam("word") String word) { /* Only the competing argument parse matters. */ }
+        @CmdMapping(format = "view") public void view() { /* Only the ordinary parse matters. */ }
+        @Override protected void handleHelp(CommandSender sender) { /* Parsing never invokes help. */ }
     }
 
     @Test void explicitValidatorOperatorRequirementAffectsConfirmationAndRebinding() {
@@ -141,18 +141,18 @@ class CommandConfirmationTest {
         Managed(boolean operator) {
             super(new ValidatorChain().addValidator(new PermissionValidator("", operator)));
         }
-        @CmdMapping(format = "manage") public void manage() {}
-        @Override protected void handleHelp(CommandSender sender) {}
+        @CmdMapping(format = "manage") public void manage() { /* The test inspects registration metadata only. */ }
+        @Override protected void handleHelp(CommandSender sender) { /* Registration never invokes help. */ }
     }
 
     @CmdExecutor(alias = "example", permission = "example.use")
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     static class Example extends BaseCommandExecutor {
-        @CmdMapping(format = "view") public void view() {}
-        @CmdMapping(format = "shared open") public void open() {}
-        @CmdMapping(format = "shared admin", requireOp = true) public void admin() {}
+        @CmdMapping(format = "view") public void view() { /* Only player access is checked. */ }
+        @CmdMapping(format = "shared open") public void open() { /* Only the ordinary branch is inspected. */ }
+        @CmdMapping(format = "shared admin", requireOp = true) public void admin() { /* Only the operator requirement is checked. */ }
         @CmdMapping(format = "edit <text...>", requireOp = true)
-        public void edit(@CmdParam("text") String text) {}
-        @Override protected void handleHelp(CommandSender sender) {}
+        public void edit(@CmdParam("text") String text) { /* Only the greedy argument tree is inspected. */ }
+        @Override protected void handleHelp(CommandSender sender) { /* Only the help node is inspected. */ }
     }
 }
