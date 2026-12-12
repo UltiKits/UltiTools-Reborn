@@ -190,7 +190,7 @@ class ComponentScannerTest {
     }
 
     // Test helper classes
-    @Component
+    @Component("scannerTestComponent")
     public static class TestComponent {
         public String getName() {
             return "TestComponent";
