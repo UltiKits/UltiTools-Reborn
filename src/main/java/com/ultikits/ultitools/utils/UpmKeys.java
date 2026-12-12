@@ -295,6 +295,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.record.unreadable");
     public static final MessageKey START_RECORD_WRITE_FAILED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.record.write_failed");
+    static final MessageKey START_REMOVAL_CLEANUP_DEFERRED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.cleanup_deferred");
     public static final MessageKey START_REMOVAL_FAILED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.failed");
     public static final MessageKey START_REMOVAL_REMOVED =

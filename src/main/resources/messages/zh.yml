@@ -364,6 +364,7 @@ upm:
       target_exists: "模块 <module> <version> 的安装没有应用：<folder> 里已有 <file>。模块目录没有任何改动。"
       unconfirmed: "模块 <module> <version> 的安装由一次没来得及确认加载的启动放入，已重新移除。请再用 /upm install 安装。"
     removal:
+      cleanup_deferred: "无法清除模块 <module> 的待卸载记录 <file>。下次启动时可能再次删除内容相同的 JAR。请先恢复事务目录的写入权限并清除待卸载记录，再放回 JAR。"
       failed: "卸载模块 <module> 时无法删除 <file>（<error>）；本次启动仍可能加载，下次启动会再试。"
       removed: "已卸载模块 <module>：已删除 <files>。"
       skipped: "卸载模块 <module> 时未删除 <file>：它与记录的文件不同。这次卸载已放弃删除该文件，模块仍会加载；若仍要卸载，请重新运行 /upm uninstall。"

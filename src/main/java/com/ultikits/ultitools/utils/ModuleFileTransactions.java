@@ -858,7 +858,11 @@ public final class ModuleFileTransactions {
         }
         outcome(record, remaining.isEmpty() && !skipped ? StartOutcome.Result.APPLIED : StartOutcome.Result.NOT_APPLIED);
         if (remaining.isEmpty()) {
-            journal.deleteQuietly(journal.recordFileOf(record));
+            File file = journal.recordFileOf(record);
+            if (!journal.deleteQuietly(file)) {
+                report(Level.WARNING, UpmKeys.START_REMOVAL_CLEANUP_DEFERRED, string("module", displayName(record)),
+                        string("file", file.getAbsolutePath()));
+            }
         } else {
             record.removals = remaining;
             journal.persist(record);
