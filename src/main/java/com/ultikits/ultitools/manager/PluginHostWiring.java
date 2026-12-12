@@ -119,8 +119,10 @@ final class PluginHostWiring {
      * one thing that still fails the load is a final class, which cannot be subclassed at all.
      * <p>
      * <b>Scope limit 3 - interface declarations.</b> Annotations on interface types and
-     * methods, including default methods, do not request interception. The resolver warns
-     * at startup when an annotation appears only on the interface.
+     * methods, including default methods, do not request interception. For beans the
+     * container constructs, the resolver warns about interface-only annotations on first
+     * resolution, normally at startup or on first use for lazy beans. Prebuilt instances
+     * passed to {@code registerSingleton}, including {@code @Bean} results, bypass this check.
      *
      * @param context the plugin container, before refresh
      * @param scope   the identity token minted for the caller, used to resolve that plugin's
