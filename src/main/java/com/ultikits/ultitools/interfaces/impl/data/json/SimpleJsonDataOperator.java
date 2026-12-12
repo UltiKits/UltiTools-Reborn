@@ -1026,8 +1026,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     /** {@link #updateIf}'s check and write, run holding this table's write lock. */
     private boolean updateIfLocked(T entity, Object id, List<WhereCondition> conditions) {
-        T stored = readVisible(current -> mergedFind(current, id));
+        // The hook can write this same row, invalidating the expected values.
         entity.onUpdate();
+        T stored = readVisible(current -> mergedFind(current, id));
         if (stored == null) {
             return false;
         }

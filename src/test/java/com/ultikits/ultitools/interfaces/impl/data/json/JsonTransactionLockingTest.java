@@ -268,6 +268,24 @@ class JsonTransactionLockingTest {
     // ===== Read-modify-write =====
 
     @Test
+    void updateIfRechecksAfterHook() {
+        rows.insert(new LockRow("x", "new"));
+        LockRow outer = new LockRow("x", "outer");
+        outer.onNextUpdate = () -> rows.update("name", "won", outer.getId());
+
+        assertThat(rows.updateIf(outer, nameIs("new"))).isFalse();
+        assertThat(rows.getById("x").getName()).isEqualTo("won");
+    }
+
+    @Test
+    void updateIfWithoutHookWrite() {
+        rows.insert(new LockRow("x", "new"));
+
+        assertThat(rows.updateIf(new LockRow("x", "outer"), nameIs("new"))).isTrue();
+        assertThat(rows.getById("x").getName()).isEqualTo("outer");
+    }
+
+    @Test
     @DisplayName("updateIf checks its condition under the table lock, so two updateIf calls expecting the same value cannot both win")
     void updateIfPreventsTheLostUpdate() throws Exception {
         rows.insert(new LockRow("x", "0"));
@@ -1864,6 +1882,17 @@ class JsonTransactionLockingTest {
     public static class LockRow extends BaseDataEntity<String> {
         @Column("name")
         private String name;
+
+        private transient Runnable onNextUpdate;
+
+        @Override
+        public void onUpdate() {
+            if (onNextUpdate != null) {
+                Runnable action = onNextUpdate;
+                onNextUpdate = null;
+                action.run();
+            }
+        }
 
         public LockRow() {
         }
