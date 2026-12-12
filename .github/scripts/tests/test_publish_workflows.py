@@ -849,7 +849,7 @@ class WorkflowParser(object):
 
 
 def workflow_files(directory):
-    return sorted(path for path in directory.iterdir() if path.suffix in (".yml", ".yaml") and path.is_file())
+    return sorted(path for path in directory.iterdir() if path.name.endswith((".yml", ".yaml")) and path.is_file())
 
 
 def load_workflow(path):

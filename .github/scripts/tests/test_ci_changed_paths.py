@@ -493,9 +493,11 @@ class MainOnlyWorkflowTests(unittest.TestCase):
     def test_workflow_policy_checks_both_yaml_extensions(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ("first.yml", "second.yaml", "notes.txt"):
+            names = (".yaml", ".yml", "first.yml", "second.yaml")
+            for name in (*names, "notes.txt"):
                 (root / name).touch()
-            self.assertEqual(workflow_files(root), [root / "first.yml", root / "second.yaml"])
+            (root / "directory.yml").mkdir()
+            self.assertEqual(workflow_files(root), [root / name for name in names])
 
     def test_workflow_policy_does_not_read_statuses_permission_as_uses(self):
         caller = ("name: Fixture\njobs:\n  owner-approval:\n"
