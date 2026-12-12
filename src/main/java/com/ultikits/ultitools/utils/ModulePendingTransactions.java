@@ -62,7 +62,7 @@ final class ModulePendingTransactions {
         for (var download : staging.entrySet()) {
             DownloadKey slot = download.getKey();
             if (transactions.transactionsFolder.equals(slot.folder()) && (includeCancelled || !cancelled.contains(slot))
-                    && matches(identity, download.getValue())) {
+                    && identity.matches(download.getValue())) {
                 return slot;
             }
         }
@@ -94,24 +94,14 @@ final class ModulePendingTransactions {
     }
 
     java.util.Optional<Stored> findStored(RemovedModule identity, Record direct) throws IOException {
-        return liveRecords(direct).stream().filter(stored -> matches(identity, stored.record)).findFirst();
+        return liveRecords(direct).stream().filter(stored -> identity.matches(stored.record)).findFirst();
     }
 
     static RemovedModule identityOf(Record record) {
         var files = new ArrayList<>(record.removals.stream().map(removal -> removal.name).toList());
         files.add(record.oldName);
         files.add(record.targetName);
-        return new RemovedModule(Collections.singletonList(record.key), Collections.singletonList(record.moduleName), files);
-    }
-
-    static RemovedModule identityOf(String name) {
-        return new RemovedModule(List.of(name), List.of(name), List.of(name));
-    }
-
-    private static boolean matches(RemovedModule identity, Record record) {
-        return identity.matches(record.key, record.moduleName, record.oldName)
-                || identity.matches(null, null, record.targetName)
-                || record.removals.stream().anyMatch(removal -> identity.matches(null, null, removal.name));
+        return new RemovedModule(Collections.singletonList(record.identifier()), Collections.singletonList(record.moduleName), files);
     }
 
     static String displayName(Record record) {
@@ -185,7 +175,7 @@ final class ModulePendingTransactions {
         }
         synchronized (lock) {
             try {
-                RemovedModule identity = identityOf(name);
+                RemovedModule identity = new RemovedModule(name);
                 DownloadKey download = activeDownload(identity, false);
                 if (download != null) {
                     return download.identifyString();
@@ -201,7 +191,7 @@ final class ModulePendingTransactions {
     PendingChanges.PendingChange findPending(String name) {
         synchronized (lock) {
             try {
-                var identity = identityOf(name);
+                var identity = new RemovedModule(name);
                 DownloadKey download = activeDownload(identity, false);
                 if (download != null) {
                     return pendingView(staging.get(download), null, true);
@@ -310,7 +300,7 @@ final class ModulePendingTransactions {
             for (File recordFile : recordFiles) {
                 Record record = updateRecordIn(recordFile);
                 if (record != null && Record.NEEDS_OPERATOR.equals(record.state)
-                        && removed.matches(record.key, record.moduleName, record.oldName)) {
+                        && removed.matches(record)) {
                     held.add(recordFile.getAbsolutePath());
                 }
             }
