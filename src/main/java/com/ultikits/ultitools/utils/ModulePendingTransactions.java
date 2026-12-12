@@ -59,14 +59,15 @@ final class ModulePendingTransactions {
     }
 
     DownloadKey activeDownload(RemovedModule identity, boolean includeCancelled) {
-        for (var download : staging.entrySet()) {
-            DownloadKey slot = download.getKey();
-            if (transactions.transactionsFolder.equals(slot.folder()) && (includeCancelled || !cancelled.contains(slot))
-                    && matches(identity, download.getValue())) {
-                return slot;
-            }
-        }
-        return null;
+        return matchingDownloads(identity, includeCancelled).findFirst().orElse(null);
+    }
+
+    private java.util.stream.Stream<DownloadKey> matchingDownloads(RemovedModule identity, boolean includeCancelled) {
+        return staging.entrySet().stream()
+                .filter(entry -> transactions.transactionsFolder.equals(entry.getKey().folder()))
+                .filter(entry -> includeCancelled || !cancelled.contains(entry.getKey()))
+                .filter(entry -> matches(identity, entry.getValue()))
+                .map(Map.Entry::getKey);
     }
 
     record Stored(Record record, String revision) { }
@@ -112,6 +113,26 @@ final class ModulePendingTransactions {
 
     java.util.Optional<Stored> findStored(RemovedModule identity, Record direct) throws IOException {
         return liveRecords(direct).stream().filter(stored -> matches(identity, stored.record)).findFirst();
+    }
+
+    List<Record> removalMatches(RemovedModule identity, Record direct) throws IOException {
+        return liveRecords(direct).stream().map(Stored::record).filter(record -> matches(identity, record)).toList();
+    }
+
+    String ambiguousRemoval(RemovedModule identity, List<Record> stored) {
+        // A replacement download and its stored predecessor belong to the same module.
+        var modules = new java.util.TreeMap<String, Record>();
+        stored.forEach(record -> modules.put(record.key, record));
+        matchingDownloads(identity, false).map(staging::get).forEach(record -> modules.put(record.key, record));
+        if (modules.size() < 2) {
+            return null;
+        }
+        var choices = new ArrayList<String>();
+        for (Record record : modules.values()) {
+            String name = displayName(record);
+            choices.add(name.equals(record.key) ? name : name + " / " + record.key);
+        }
+        return String.join(", ", choices);
     }
 
     static RemovedModule identityOf(Record record) {

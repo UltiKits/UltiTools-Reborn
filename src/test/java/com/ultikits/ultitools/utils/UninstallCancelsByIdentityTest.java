@@ -35,6 +35,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -91,6 +93,50 @@ class UninstallCancelsByIdentityTest {
         ref.set(pluginManager);
         demo = loaded("Demo", "demo");
         codeSources = new ModuleUpdateFixtures.CodeSources().with(demo, oldJar);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"alpha, beta", "beta, alpha"})
+    void ambiguousUninstallPreservesBothInstalls(String shared, String other) {
+        var journal = new ModuleFileTransactions(dataFolder);
+        queueInstall(journal, shared, "First");
+        queueInstall(journal, other, shared);
+        var pending = new PendingChanges(journal);
+        var before = pending.list();
+
+        var result = PluginInstallUtils.requestUninstall(shared, null, codeSources);
+
+        assertThat(pending.list()).isEqualTo(before);
+        assertThat(result.queued()).isFalse();
+        assertThat(result.replies()).singleElement().satisfies(reply -> {
+            assertThat(reply.key().path()).isEqualTo("upm.uninstall.refused.pending_ambiguous");
+            assertThat(PendingTestValues.values(reply.args()).toString()).contains("First", shared, other);
+        });
+        var retry = PluginInstallUtils.requestUninstall(other, null, codeSources);
+        assertThat(PendingTestValues.keys(retry)).containsExactly(UpmKeys.UNINSTALL_CANCELLED_INSTALL);
+        assertThat(pending.list()).singleElement().extracting(PendingChanges.PendingChange::module).isEqualTo("First");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"alpha, First, beta, alpha", "beta, alpha, alpha, First"})
+    void ambiguousUninstallPreservesDownload(String stored, String name, String active, String downloadingName) {
+        var journal = new ModuleFileTransactions(dataFolder);
+        queueInstall(journal, stored, name);
+        var result = journal.stageChange(active, "1", downloadingName, null, List::of, ignored -> null,
+                catalogue(active, "1"), (link, file, folder) -> {
+                    PluginInstallUtils.requestUninstall("alpha", null, codeSources);
+                    moduleJar(new File(folder, file), downloadingName, "1", active);
+                }, null);
+
+        assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(new PendingChanges(journal).list()).extracting(PendingChanges.PendingChange::module)
+                .containsExactlyInAnyOrder("First", "alpha");
+    }
+
+    private static void queueInstall(ModuleFileTransactions journal, String key, String name) {
+        assertThat(journal.stageChange(key, "1", name, null, List::of, ignored -> null, catalogue(key, "1"),
+                downloading(name, "1", key), null).getOutcome())
+                .isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
     }
 
     @AfterEach
