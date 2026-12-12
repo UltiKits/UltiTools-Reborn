@@ -60,7 +60,7 @@ import com.zaxxer.hikari.HikariDataSource;
  * finite value answers normally, and {@code updateIf}'s documented {@code null EQUAL} ({@code IS NULL},
  * #640) still works.
  */
-@DisplayName("Null and non-finite condition values are refused alike on every backend (#815, #696)")
+@DisplayName("Condition value validation and relational storage parity")
 @ExtendWith(MockBukkitHelper.ServerStateExtension.class)
 class ConditionValueParityTest {
 
@@ -71,7 +71,14 @@ class ConditionValueParityTest {
             Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
             Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY));
 
-    enum Mode { OPEN, CLOSED }
+    enum Mode {
+        OPEN, CLOSED;
+
+        @Override
+        public String toString() {
+            return "Mode " + name();
+        }
+    }
 
     @Table(TABLE)
     public static class ValueRow extends BaseDataEntity<String> {
@@ -293,6 +300,45 @@ class ConditionValueParityTest {
 
     abstract class RelationalContract extends Contract {
         HikariDataSource pool;
+
+        @Test
+        void typedConditionsMatchStoredValues() {
+            ValueRow row = new ValueRow();
+            row.owner = UUID.randomUUID();
+            row.setId(row.owner.toString());
+            row.mode = Mode.OPEN;
+            row.at = LocalDateTime.of(2026, 12, 12, 1, 2, 3);
+            operator().insert(row);
+
+            WhereCondition[] typed = {
+                    WhereCondition.eq("owner_id", row.owner),
+                    WhereCondition.eq("mode", row.mode),
+                    WhereCondition.eq("event_time", row.at)
+            };
+            assertThat(operator().getAll(WhereCondition.eq("owner_id", row.owner.toString()),
+                    WhereCondition.eq("mode", "OPEN"), WhereCondition.eq("event_time", row.at.toString())))
+                    .hasSize(1);
+            assertThat(operator().getAll(typed)).hasSize(1);
+            assertThat(operator().exist(typed)).isTrue();
+            row.label = "changed";
+            assertThat(operator().updateIf(row, typed)).isTrue();
+            assertThat(operator().getById(row.owner).label).isEqualTo("changed");
+            operator().del(typed);
+            assertThat(operator().getAll()).isEmpty();
+        }
+
+        @Test
+        void typedIdMatchesStringKey() {
+            UUID id = UUID.randomUUID();
+            ValueRow row = new ValueRow();
+            row.setId(id.toString());
+            operator().insert(row);
+            assertThat(operator().getById(id).getId()).isEqualTo(row.getId());
+            operator().update("label", "changed", id);
+            assertThat(operator().getById(row.getId()).label).isEqualTo("changed");
+            operator().delById(id);
+            assertThat(operator().getAll()).isEmpty();
+        }
 
         @Test
         void columnUpdatesRoundTrip() {
