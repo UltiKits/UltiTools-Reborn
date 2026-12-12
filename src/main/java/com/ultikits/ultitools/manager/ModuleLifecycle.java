@@ -115,6 +115,11 @@ final class ModuleLifecycle {
      */
     static @Nullable Throwable detachModule(PluginManager manager, UltiToolsPlugin plugin, boolean nameStillInUse, boolean reportUnsaved,
             String logName) {
+        // A nested unregister can target an earlier module or one whose hook is still running.
+        var unloading = manager.unloadingModules;
+        if (unloading.isBound() && !unloading.get().add(plugin)) {
+            return null;
+        }
         HostAssembly assembly = manager.attachedModules.remove(plugin);
         if (assembly == null) {
             assembly = new HostAssembly(new ModuleHost(manager, plugin, plugin.getClass(), manager.classLoader), plugin.getContext());
@@ -239,6 +244,11 @@ final class ModuleLifecycle {
         }
     }
 
+    // An earlier unload hook can unregister another instance still in the iteration snapshot.
+    static boolean isStillListed(PluginManager manager, UltiToolsPlugin plugin) {
+        return manager.pluginList.stream().anyMatch(listed -> listed == plugin);
+    }
+
     void close(PluginManager manager) {
         if (manager.uiManager != null) {
             closeStep("framework UI", manager.uiManager::beginShutdown);
@@ -255,6 +265,9 @@ final class ModuleLifecycle {
         }
         logger.get().log(Level.INFO, "[UltiTools-API] Unregistering all plugins...");
         for (UltiToolsPlugin plugin : new ArrayList<>(manager.pluginList)) {
+            if (!isStillListed(manager, plugin)) {
+                continue;
+            }
             closeStep(plugin.getPluginName(),
                     () -> detachModule(manager, plugin, manager.isNameInUseByAnotherLoadedCopy(plugin), true, plugin.getPluginName()));
         }

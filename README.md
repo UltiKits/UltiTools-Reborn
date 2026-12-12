@@ -32,31 +32,40 @@ Declare commands, data, and services instead of wiring them by hand.
 | Add a command | Build a Brigadier tree and wire checks | [`@CmdMapping`](https://dev.ultikits.com/guide/essentials/cmd-executor) methods become typed subcommands | ✓ | ✓¹ |
 | Store data | Write JDBC or file I/O | One [`@Table` model](https://dev.ultikits.com/guide/essentials/data-storage) and fluent query API for MySQL, SQLite, and JSON² | ✓ | ✓ |
 | Commit writes together | Manage commits and rollbacks | [`@Transactional`](https://dev.ultikits.com/guide/advanced/transactions) on all three backends³ | ✓ | ✓ |
-| Load typed settings | Read YAML keys and validate values | [`@ConfigEntry` fields](https://dev.ultikits.com/guide/advanced/config-validation) generate commented YAML and validate settings⁴ | ✓ | — |
+| Load typed settings | Read YAML keys and validate values | [`@ConfigEntry` fields](https://dev.ultikits.com/guide/advanced/config-validation) generate commented YAML and validate settings⁴ | ✓ | ✓ |
 | Catch declaration mistakes at startup | Write startup checks | Report [invalid command mappings](https://dev.ultikits.com/guide/essentials/cmd-executor#rejected-formats), settings, or module API levels at load time | ✓ | ◐⁵ |
 | Wire services and listeners | Pass services by hand; register commands and listeners | Scan commands and `@EventListener` beans, inject with [`@Autowired`][ioc], and clean up on unload or disconnect | ✓ | ◐⁶ |
-| Schedule work | Call the Paper scheduler | [`@Scheduled`](https://dev.ultikits.com/guide/advanced/scheduled-tasks) methods with optional config-bound timing | ✓ | ◐⁷ |
+| Schedule work | Call the Paper scheduler | [`@Scheduled`](https://dev.ultikits.com/guide/advanced/scheduled-tasks) methods with optional config-bound timing | ✓ | ✓⁷ |
 | Localize messages | Set up Adventure translations and fallback | [`Messages`](https://dev.ultikits.com/guide/essentials/messages) for MiniMessage catalogs, fallback, and operator overrides | ✓ | ✓⁸ |
 
 [ioc]: https://dev.ultikits.com/guide/advanced/ioc-container
 
 **Module**: a JAR loaded by UltiTools. **Plugin**: your own Paper plugin with `depend: [UltiTools]` that calls `UltiToolsAPI.connect(this)`. ✓ supported · ◐ partly supported (see note) · — not available.
 
-¹ Both support permissions, sender restrictions, cooldowns, and completion. Plugins cannot use config-bound `@CmdCD` or `manualRegister`; new roots or changed trees connected after startup need `/minecraft:reload` or a restart.
+¹ Both support permissions, sender restrictions, cooldowns, and completion. Connected plugins can [bind `@CmdCD`](COMPATIBILITY.md#configuration-ownership) to their own registered settings.
+`manualRegister` is unavailable to external plugins. New roots or changed trees connected after startup need `/minecraft:reload` or a restart.
 
 ² The operator selects the backend server-wide; switching does not migrate data, and authors must avoid MySQL table-name collisions.
 
+If SQLite startup reports a legacy row whose derived ID is already held by another row, updating the legacy entity or deleting it through the query builder can change or remove the row that holds that ID.
+Before cleanup, back up the database and check the backup for a condition that matches only the intended row. Use that condition directly with `del(WhereCondition...)` to remove the row.
+
 ³ Only operations joining the same module’s or plugin’s transaction on the same thread commit or roll back together; messages and other side effects are excluded, and concurrent read-modify-write still needs conditional updates or locks.
 
-⁴ UltiTools only fills missing keys when safe; a value that violates its constraints stops the module from loading, with field-level reasons, and the operator’s file is not rewritten.
+⁴ Connected plugins discover top-level `@ConfigEntity` classes under their main class’s package in their own JAR or class directory.
+Components can inject those settings, and files live in the plugin’s data folder. See [configuration ownership](COMPATIBILITY.md#configuration-ownership).
+If settings fail constraint validation, the module cannot load or the plugin cannot connect. UltiTools reports the reasons for each affected field. UltiTools fills missing keys only when safe.
 
 ⁵ At `connect`, duplicate paths or unknown completion providers stop the connection; module config and API levels are not checked. Root command label conflicts are logged and reject that command, but the connection still succeeds.
 
 ⁶ Plugins scan only the main class’s package and subpackages and keep the `JavaPlugin` lifecycle instead of module hooks.
 
-⁷ Plugins can use literal delays and periods, not config-bound timing; module timing and cooldowns can follow config changes after `/ul reload`.
+⁷ Modules and connected plugins can set literal delays and periods or use `delayKey` and `periodKey` to bind them to their own registered settings. The framework validates those bindings.
+On a full `/ul reload`, valid timing changes reschedule bound tasks that still have work to run, and valid cooldown changes apply to new command invocations. A one-shot task that has already run stays finished. See [reload behavior](COMPATIBILITY.md#external-plugin-reloads).
 
-⁸ With `language: auto`, messages follow the player’s client locale; plugins need a bundled catalog and must call `UltiToolsAPI.reloadMessages(this)` to refresh overrides; `/ul reload` does not refresh them.
+⁸ With `language: auto`, messages follow the player’s client locale. External plugins need a bundled catalog.
+A full `/ul reload` refreshes a connected plugin’s overrides after its configuration reloads successfully. If a configuration fails validation, it keeps its previous values and any configurations already reloaded keep their new values. The plugin skips its message refresh for that run.
+Call `UltiToolsAPI.reloadMessages(this)` to refresh just the messages.
 
 **[Write a module](#write-an-ultitools-module)** · **[Use it from your own plugin](#already-have-a-paper-plugin)**
 
@@ -253,7 +262,7 @@ Earlier JARs, including 7.0.0, contain neither the framework reference nor the m
 3. Check the module JAR’s `plugin.yml`: UltiTools 7.7.1 accepts an integer `api-version` from 700 through 771. A 7.0 module declaring 700 does not need a new release just to meet this requirement.
    Stop the server, place the JAR under `plugins/UltiTools/plugins/`, remove any older copy, and start the server.
 
-Use a full restart after changing JARs. `/ul reload` reloads framework and module configuration and message overrides, not JARs.
+Use a full restart after changing JARs. `/ul reload` reloads configuration and message overrides for the framework, modules, and connected external plugins.
 
 Use [`/upm` module management](https://dev.ultikits.com/guide/advanced/module-versioning#updating-and-uninstalling-on-a-server) to queue installs, updates, or removals for the next restart; if an install or
 update fails to load, UltiTools rolls it back. For optional remote operations, see [panel integration and its capability settings](https://dev.ultikits.com/guide/advanced/panel-integration).
