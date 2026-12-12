@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.aop;
 
 import java.lang.reflect.Method;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.ultikits.ultitools.annotations.Isolation;
@@ -195,17 +194,15 @@ public class TransactionInterceptor implements MethodInterceptor {
         // Settings run after begin(), because a JDBC setting needs the connection begin() opened,
         // and inside the cleanup scope of the transaction begin() started: a failing setting must
         // not strand it on this thread.
-        applySettings(tx, methodName);
+        applySettings(tx);
 
         Object result;
         try {
             result = invocation.proceed();
         } catch (Throwable e) {
             if (shouldRollback(e, tx)) {
-                LOGGER.log(Level.FINE, "Rolling back transaction for: " + methodName + " due to: " + e.getMessage());
                 transactionManager.rollback();
             } else {
-                LOGGER.fine("Committing transaction despite exception for: " + methodName);
                 try {
                     transactionManager.commit();
                 } catch (Throwable commitFailure) {
@@ -255,11 +252,8 @@ public class TransactionInterceptor implements MethodInterceptor {
         } catch (Throwable e) {
             try {
                 if (shouldRollback(e, tx)) {
-                    LOGGER.log(Level.FINE, "Marking the joined transaction rollback-only for: " + methodName
-                            + " due to: " + e.getMessage());
                     transactionManager.rollback();
                 } else {
-                    LOGGER.fine("Leaving the joined transaction committable despite exception for: " + methodName);
                     transactionManager.commit();
                 }
             } catch (Throwable completionFailure) {
@@ -288,7 +282,6 @@ public class TransactionInterceptor implements MethodInterceptor {
      * {@code try} and releases the connection before rethrowing.
      *
      * @param tx         the transaction attributes of the invoked method
-     * @param methodName the qualified method name, for logging
      */
     // PMD.AvoidCatchingThrowable: an Error raised by a setting must roll back the transaction
     // this invocation began too, and a rollback failure of any kind must not replace the settings
@@ -296,7 +289,7 @@ public class TransactionInterceptor implements MethodInterceptor {
     // PMD.CompareObjectsWithEquals: deliberate reference identity - addSuppressed rejects the very
     // same instance (self-suppression), and that rejection would replace the settings failure.
     @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.CompareObjectsWithEquals"})
-    private void applySettings(Transactional tx, String methodName) {
+    private void applySettings(Transactional tx) {
         try {
             Isolation isolation = tx.isolation();
             if (isolation != Isolation.DEFAULT) {
@@ -311,8 +304,6 @@ public class TransactionInterceptor implements MethodInterceptor {
                 transactionManager.setTimeout(tx.timeout());
             }
         } catch (Throwable settingsFailure) {
-            LOGGER.log(Level.FINE, "Rolling back transaction for: " + methodName
-                    + " because a transaction setting failed: " + settingsFailure.getMessage());
             try {
                 transactionManager.rollback();
             } catch (Throwable rollbackFailure) {

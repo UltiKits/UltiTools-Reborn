@@ -39,6 +39,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.google.gson.reflect.TypeToken;
@@ -577,21 +578,30 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return loadAll(getAllRaw(whereConditions));
     }
 
-    /**
-     * Refuses a null or non-finite condition value under every comparison, with the typed exception
-     * the relational backends throw for it (as of 6.4.0, #815, #696; before, a null EQUAL value threw
-     * a raw NullPointerException and a non-finite value Gson's IllegalArgumentException).
-     */
-    private void requireComparableValue(WhereCondition condition) {
+    // Validation can fail before the read or write reaches its usual deadline check.
+    private void checkTransactionDeadline() {
+        JsonTransaction transaction = transactionManager().currentTransaction();
+        if (transaction != null) {
+            transaction.checkDeadline(this);
+        }
+    }
+
+    /** Validate query and delete values before any table read or lock wait. */
+    private void validateQueryValue(WhereCondition condition) {
         ConditionValues.requireComparable(condition, type.getName());
+        if (!(condition.getValue() instanceof Serializable)) {
+            throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
+        }
     }
 
     private List<Map.Entry<Object, T>> getAllRaw(WhereCondition... whereConditions) {
+        checkTransactionDeadline();
         // An empty condition means "apply no filter" -- strip it out up front so it can't cause
         // a mid-loop return of the full set if it shows up in a later position.
         List<WhereCondition> effective = new ArrayList<>();
         for (WhereCondition condition : whereConditions) {
             if (!condition.isEmpty()) {
+                validateQueryValue(condition);
                 effective.add(condition);
             }
         }
@@ -607,10 +617,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private List<Map.Entry<Object, T>> matchingEntries(List<WhereCondition> conditions) {
         List<String> values = new ArrayList<>(conditions.size());
         for (WhereCondition condition : conditions) {
-            requireComparableValue(condition);
-            if (!(condition.getValue() instanceof Serializable)) {
-                throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
-            }
             values.add(comparisonText(condition.getValue()));
         }
 
@@ -763,6 +769,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public void del(WhereCondition... whereConditions) {
+        checkTransactionDeadline();
         // Deliberately does NOT mirror getAll's empty-condition handling: on the query side,
         // "empty conditions = no filter = return everything" is a reasonable convention; carried
         // over to the delete side it becomes "delete the entire table", which is precisely the
@@ -777,6 +784,15 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                             + "WhereCondition. Pass an explicit condition, or use a dedicated full-table "
                             + "operation if one genuinely exists.");
         }
+        for (WhereCondition condition : whereConditions) {
+            if (condition.isEmpty()) {
+                // As the relational backends do, an empty condition is not "delete everything".
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Refusing to delete from JSON store '" + type.getSimpleName() + "' with an empty "
+                                + "WhereCondition. Pass an explicit condition.");
+            }
+            validateQueryValue(condition);
+        }
         write(transaction -> {
             delLocked(transaction, whereConditions);
             return null;
@@ -785,14 +801,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     /** {@link #del(WhereCondition...)}'s body after the refusal, run holding this table's write lock. */
     private void delLocked(JsonTransaction transaction, WhereCondition... whereConditions) {
-        for (WhereCondition condition : whereConditions) {
-            if (condition.isEmpty()) {
-                // As the relational backends do, an empty condition is not "delete everything".
-                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                        "Refusing to delete from JSON store '" + type.getSimpleName() + "' with an empty "
-                                + "WhereCondition. Pass an explicit condition.");
-            }
-        }
         List<Map.Entry<Object, T>> results = matchingEntries(Arrays.asList(whereConditions));
         if (results.isEmpty()) {
             return;
@@ -866,7 +874,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
-        if (!Serializable.class.isAssignableFrom(value.getClass())) {
+        if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
             // two WhereCondition checks above, this validates the value being written by
             // update(column, value, id) -- a persistence failure, not a query-condition one.
@@ -878,15 +886,36 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 warnNoEntry(id);
                 return null;
             }
-            Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
-            Map<String, Object> map = GSON.fromJson(GSON.toJson(obj), mapType);
-            // Without resolving the column name first, putByPath would write into a brand-new key
-            // that Gson deserialization silently discards -- a silent lost write.
-            JsonPathUtil.putByPath(map, resolveColumn(column), value);
-            T newObj = GSON.fromJson(GSON.toJson(map), type);
-            store(id, newObj);
+            String path = resolveColumn(column);
+            if (value == null && path != null) {
+                Field field = ReflectionUtil.getField(type, path);
+                if ("id".equals(path) || (field != null && field.getType().isPrimitive())) {
+                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                            "Cannot set JSON column '" + column + "' to null");
+                }
+            }
+            // A Map<String, Object> round trip would round unrelated long values through Double.
+            JsonObject row = GSON.toJsonTree(obj).getAsJsonObject();
+            putColumn(row, path, value);
+            store(id, GSON.fromJson(row, type));
             return null;
         });
+    }
+
+    private static void putColumn(JsonObject row, String path, Object value) {
+        if (path == null || path.isEmpty()) {
+            return;
+        }
+        String[] keys = path.split("\\.");
+        JsonObject parent = row;
+        for (int i = 0; i < keys.length - 1; i++) {
+            String key = keys[i];
+            if (!parent.has(key) || !parent.get(key).isJsonObject()) {
+                parent.add(key, new JsonObject());
+            }
+            parent = parent.getAsJsonObject(key);
+        }
+        parent.add(keys[keys.length - 1], GSON.toJsonTree(value));
     }
 
     @Override
@@ -991,8 +1020,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     /** {@link #updateIf}'s check and write, run holding this table's write lock. */
     private boolean updateIfLocked(T entity, Object id, List<WhereCondition> conditions) {
-        T stored = readVisible(current -> mergedFind(current, id));
+        // The hook can write this same row, invalidating the expected values.
         entity.onUpdate();
+        T stored = readVisible(current -> mergedFind(current, id));
         if (stored == null) {
             return false;
         }
