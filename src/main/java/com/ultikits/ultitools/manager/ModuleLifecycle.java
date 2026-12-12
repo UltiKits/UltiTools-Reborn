@@ -115,6 +115,11 @@ final class ModuleLifecycle {
      */
     static @Nullable Throwable detachModule(PluginManager manager, UltiToolsPlugin plugin, boolean nameStillInUse, boolean reportUnsaved,
             String logName) {
+        // A nested unregister can target an earlier module or one whose hook is still running.
+        var unloading = manager.unloadingModules;
+        if (unloading.isBound() && !unloading.get().add(plugin)) {
+            return null;
+        }
         HostAssembly assembly = manager.attachedModules.remove(plugin);
         if (assembly == null) {
             assembly = new HostAssembly(new ModuleHost(manager, plugin, plugin.getClass(), manager.classLoader), plugin.getContext());

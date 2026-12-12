@@ -111,6 +111,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -326,19 +327,19 @@ class PluginManagerHostAssemblyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void bulkUnloadSkipsModuleUnregisteredByEarlierHook(boolean supersede) {
-        var first = new AssemblyModule(folder);
-        var second = new AssemblyModule.SecondModule(folder);
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void bulkUnloadCallsEachHookOnce(boolean supersede, boolean targetFirst) {
+        var caller = new AssemblyModule(folder);
+        var target = new AssemblyModule.SecondModule(folder);
         var unloaded = new ArrayList<String>();
-        first.deactivate = () -> {
-            unloaded.add("first");
-            manager.unregister(second);
+        caller.deactivate = () -> {
+            unloaded.add("caller");
+            manager.unregister(target);
             unloaded.add("returned");
         };
-        second.deactivate = () -> unloaded.add("second");
-        assertThat(manager.register(first)).isTrue();
-        assertThat(manager.register(second)).isTrue();
+        target.deactivate = () -> unloaded.add("target");
+        assertThat(manager.register(targetFirst ? target : caller)).isTrue();
+        assertThat(manager.register(targetFirst ? caller : target)).isTrue();
 
         if (supersede) {
             manager.unregisterSupersededVersions(new AssemblyModule(folder, "2.0.0"));
@@ -346,7 +347,8 @@ class PluginManagerHostAssemblyTest {
             manager.close();
         }
 
-        assertThat(unloaded).containsExactly("first", "second", "returned");
+        assertThat(unloaded).containsExactly(targetFirst ? "target" : "caller",
+                targetFirst ? "caller" : "target", "returned");
         assertThat(manager.getPluginList()).isEmpty();
     }
 
