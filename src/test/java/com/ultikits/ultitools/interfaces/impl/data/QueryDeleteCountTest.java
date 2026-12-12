@@ -124,6 +124,24 @@ class QueryDeleteCountTest {
         }
     }
 
+    @Test
+    void rechecksInValuesOnEveryDelete() {
+        var operator = json();
+        seed(operator);
+        List<Number> scores = new ArrayList<>(List.of(1, 2));
+        var query = operator.query().where("score").in(scores);
+
+        scores.add(Float.NaN);
+        assertThatThrownBy(query::delete)
+                .isInstanceOfSatisfying(DataAccessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.DATA_ENTITY_INVALID));
+        assertThat(operator.getAll()).hasSize(3);
+
+        scores.remove(Float.NaN);
+        assertThat(query.delete()).isEqualTo(2);
+        assertThat(operator.getAll()).extracting(DeleteEntity::getName).containsExactly("high");
+    }
+
     private SimpleJsonDataOperator<DeleteEntity> json() {
         return new SimpleJsonDataOperator<>(tempDir.resolve("rows").toFile().getAbsolutePath(), DeleteEntity.class);
     }
