@@ -316,24 +316,24 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
      * Maps column name (snake_case) to Java field via @Column annotation.
      */
     private Object getFieldValue(T entity, String columnName) {
+        // Fields are subclass-first. A Java name is only a fallback, even for inherited columns.
+        Field match = null;
         for (Field field : ReflectionUtil.getFields(entity.getClass())) {
             Column col = field.getAnnotation(Column.class);
             if (col != null && col.value().equals(columnName)) {
-                field.setAccessible(true);
-                try {
-                    return field.get(entity);
-                } catch (IllegalAccessException e) {
-                    return null;
-                }
+                match = field;
+                break;
             }
-            // Also match by field name
-            if (field.getName().equals(columnName)) {
-                field.setAccessible(true);
-                try {
-                    return field.get(entity);
-                } catch (IllegalAccessException e) {
-                    return null;
-                }
+            if (match == null && field.getName().equals(columnName)) {
+                match = field;
+            }
+        }
+        if (match != null) {
+            match.setAccessible(true);
+            try {
+                return match.get(entity);
+            } catch (IllegalAccessException e) {
+                return null;
             }
         }
         // Check for "id" field on parent

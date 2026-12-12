@@ -73,20 +73,20 @@ class ConditionValueParityTest {
     @Table(TABLE)
     public static class ValueRow extends BaseDataEntity<String> {
         @Column("label")
-        private String label;
+        private String note;
 
         @Column("score")
         private Double score;
 
         @Column("note")
-        private String note;
+        private String message;
 
         public String getLabel() {
-            return label;
+            return note;
         }
 
         public void setLabel(String label) {
-            this.label = label;
+            this.note = label;
         }
 
         public Double getScore() {
@@ -98,11 +98,11 @@ class ConditionValueParityTest {
         }
 
         public String getNote() {
-            return note;
+            return message;
         }
 
         public void setNote(String note) {
-            this.note = note;
+            this.message = note;
         }
     }
 
@@ -163,6 +163,24 @@ class ConditionValueParityTest {
                     .isInstanceOf(DataAccessException.class);
             assertThat(((DataAccessException) thrown).getErrorCode()).as(description)
                     .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
+        }
+
+        @Test
+        void mappedColumnWinsOverJavaName() {
+            // The Java field note stores the label, while the column note stores the message.
+            insert("alpha", 1.0, "zulu");
+            insert("zulu", 1.0, "alpha");
+
+            assertSoftly(softly -> {
+                softly.assertThat(operator().query().where("note").eq("alpha").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu");
+                softly.assertThat(operator().query().where("note").lt("middle").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu");
+                softly.assertThat(operator().query().orderBy("note").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu", "alpha");
+                softly.assertThat(operator().query().where("note").ne("zulu").delete()).isOne();
+                softly.assertThat(labels()).containsExactly("alpha");
+            });
         }
 
         @Test
