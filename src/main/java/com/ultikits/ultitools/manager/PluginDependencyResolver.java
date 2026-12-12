@@ -204,6 +204,13 @@ public class PluginDependencyResolver {
             List<Class<? extends UltiToolsPlugin>> pluginClasses)
             throws CircularDependencyException, MissingDependencyException {
 
+        return resolve(pluginClasses, new HashMap<>());
+    }
+
+    // Retain the same resolved hard edges for registration, including when only a sorted prefix survives.
+    List<Class<? extends UltiToolsPlugin>> resolve(List<Class<? extends UltiToolsPlugin>> pluginClasses,
+            Map<String, Set<String>> hardAdjacency)
+            throws CircularDependencyException, MissingDependencyException {
         if (pluginClasses == null || pluginClasses.isEmpty()) {
             return new ArrayList<>();
         }
@@ -241,8 +248,8 @@ public class PluginDependencyResolver {
         // holds (and a cycle among them is refused by the cycle rule, see below).
         Map<String, List<String>> missingDependenciesByNode =
             collectMissingHardDependencies(nodes, availablePlugins, aliasMap);
+        buildHardAdjacencyList(nodes, aliasMap, hardAdjacency);
         if (!missingDependenciesByNode.isEmpty()) {
-            Map<String, Set<String>> hardAdjacency = buildHardAdjacencyList(nodes, aliasMap);
             Set<String> refused = expandForward(missingDependenciesByNode.keySet(), hardAdjacency);
             Set<String> survivorNames = new LinkedHashSet<>(nodes.keySet());
             survivorNames.removeAll(refused);
@@ -660,9 +667,8 @@ public class PluginDependencyResolver {
      * present and never carry a missing-dependency refusal. (A cycle is refused by Kahn's
      * partition over the full adjacency instead, which does follow every edge kind.)
      */
-    private Map<String, Set<String>> buildHardAdjacencyList(
-            Map<String, PluginNode> nodes, Map<String, String> aliasMap) {
-        Map<String, Set<String>> hardAdjacency = new HashMap<>();
+    private void buildHardAdjacencyList(Map<String, PluginNode> nodes, Map<String, String> aliasMap,
+            Map<String, Set<String>> hardAdjacency) {
         for (String name : nodes.keySet()) {
             hardAdjacency.put(name, new HashSet<>());
         }
@@ -674,7 +680,6 @@ public class PluginDependencyResolver {
                 }
             }
         }
-        return hardAdjacency;
     }
 
     /**
