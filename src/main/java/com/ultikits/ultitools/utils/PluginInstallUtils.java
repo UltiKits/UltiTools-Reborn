@@ -42,12 +42,12 @@ import com.ultikits.ultitools.manager.PluginManager;
  * @since 6.0.0
  */
 public class PluginInstallUtils {
-    static final Logger LOGGER = Logger.getLogger(PluginInstallUtils.class.getName());
+    private static final Logger LOGGER = Logger.getLogger(PluginInstallUtils.class.getName());
     private static final String CATALOGUE_URL_PROPERTY = "ultitools.catalogue.url";
 
     /** How the uninstall asks a loaded module which JAR it came from; a test passes its own. */
     static final Function<UltiToolsPlugin, File> DEFAULT_MODULE_CODE_SOURCE =
-            module -> ModuleUninstall.codeSourceLocationOf(module.getClass());
+            module -> moduleUninstall().codeSourceLocationOf(module.getClass());
 
     /**
      * The UltiCloud catalogue, as the update transaction asks it. Versions exist but none this
@@ -477,7 +477,7 @@ public class PluginInstallUtils {
 
         @Override
         public void download(String url, String file, File folder) throws IOException {
-            refusal = ModuleDownload.downloadAndAdmit(url, metadata, file, folder, requested, metadata.version(), level);
+            refusal = moduleDownload().downloadAndAdmit(url, metadata, file, folder, requested, metadata.version(), level);
             if (refusal != null) {
                 throw new IOException("the downloaded module was not admitted");
             }
@@ -494,13 +494,22 @@ public class PluginInstallUtils {
         return new PendingChanges(transactions(framework));
     }
 
-    static ModuleFileTransactions transactions(UltiTools framework) {
+    private static ModuleFileTransactions transactions(UltiTools framework) {
         ModuleFileTransactions existing = framework.getModuleFileTransactions();
         return existing != null ? existing : new ModuleFileTransactions(framework.getDataFolder());
     }
 
+    static ModuleDownload moduleDownload() {
+        return new ModuleDownload(LOGGER, FrameworkMessages::plain);
+    }
+
+    static ModuleUninstall moduleUninstall() {
+        return new ModuleUninstall(LOGGER, UltiTools::getInstance, PluginInstallUtils::transactions,
+                () -> FrameworkMessages.plain(UpmKeys.FRAMEWORK_NOT_RUNNING));
+    }
+
     static String failureLine(String module, String version, VerifiedDownload.Kind kind) {
-        return ModuleDownload.failureLine(module, version, kind);
+        return moduleDownload().failureLine(module, version, kind);
     }
 
     private static boolean licenceRequired(CatalogueClient.Version metadata) {
@@ -758,7 +767,7 @@ public class PluginInstallUtils {
             if (metadata == null || link == null || !link.equals(resolvedLink)) {
                 throw new IOException("the version's catalogue entry could not be read");
             }
-            ModuleDownload.downloadVerified(link, metadata, fileName, folder);
+            moduleDownload().downloadVerified(link, metadata, fileName, folder);
         }
     }
 
@@ -822,7 +831,7 @@ public class PluginInstallUtils {
         }
         return ModuleFileTransactions.underLock(() -> {
             try {
-                return ModuleUninstall.requestUninstallLocked(name.trim(), requester, codeSource);
+                return moduleUninstall().requestUninstallLocked(name.trim(), requester, codeSource);
             } catch (UninstallRefusedException refusal) {
                 return PendingResult.reply(refusal.key, refusal.args);
             } catch (SecurityException denied) {

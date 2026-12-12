@@ -2,9 +2,7 @@ package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.text;
-import static com.ultikits.ultitools.utils.PluginInstallUtils.LOGGER;
 import static com.ultikits.ultitools.utils.PluginInstallUtils.normalizeIdentifyString;
-import static com.ultikits.ultitools.utils.PluginInstallUtils.transactions;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -18,7 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -27,12 +27,21 @@ import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.ModuleJarIndex;
 import com.ultikits.ultitools.manager.PluginManager;
-import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.utils.PluginInstallUtils.PendingResult;
 import com.ultikits.ultitools.utils.PluginInstallUtils.UninstallRefusedException;
 
 final class ModuleUninstall {
-    private ModuleUninstall() {
+    private final Logger logger;
+    private final Supplier<UltiTools> framework;
+    private final Function<UltiTools, ModuleFileTransactions> journals;
+    private final Supplier<String> frameworkNotRunning;
+
+    ModuleUninstall(Logger logger, Supplier<UltiTools> framework, Function<UltiTools, ModuleFileTransactions> journals,
+                    Supplier<String> frameworkNotRunning) {
+        this.logger = logger;
+        this.framework = framework;
+        this.journals = journals;
+        this.frameworkNotRunning = frameworkNotRunning;
     }
 
     /**
@@ -63,7 +72,7 @@ final class ModuleUninstall {
      * @param file the path to probe
      * @return what is there
      */
-    private static Presence probe(File file) {
+    private Presence probe(File file) {
         return probe(file, java.nio.file.LinkOption.NOFOLLOW_LINKS);
     }
 
@@ -79,7 +88,7 @@ final class ModuleUninstall {
      * @param file the path to probe
      * @return what is at the end of it
      */
-    private static Presence probeFollowingLinks(File file) {
+    private Presence probeFollowingLinks(File file) {
         return probe(file, new java.nio.file.LinkOption[0]);
     }
 
@@ -90,7 +99,7 @@ final class ModuleUninstall {
      * @param options how to treat a symbolic link
      * @return what is there
      */
-    private static Presence probe(File file, java.nio.file.LinkOption... options) {
+    private Presence probe(File file, java.nio.file.LinkOption... options) {
         try {
             java.nio.file.attribute.BasicFileAttributes attributes = Files.readAttributes(
                     file.toPath(), java.nio.file.attribute.BasicFileAttributes.class, options);
@@ -101,7 +110,7 @@ final class ModuleUninstall {
         } catch (java.nio.file.NoSuchFileException absent) {
             return Presence.ABSENT;
         } catch (IOException | SecurityException | java.nio.file.InvalidPathException e) {
-            LOGGER.log(Level.FINE, "Could not determine what is at " + file, e);
+            logger.log(Level.FINE, "Could not determine what is at " + file, e);
             return Presence.UNKNOWN;
         }
     }
@@ -122,7 +131,7 @@ final class ModuleUninstall {
      * @param moduleClass the loaded module's class
      * @return the JAR, or {@code null} when there is none to name
      */
-    static File codeSourceJarOf(Class<?> moduleClass) {
+    File codeSourceJarOf(Class<?> moduleClass) {
         try {
             java.security.CodeSource source = moduleClass.getProtectionDomain().getCodeSource();
             if (source == null || source.getLocation() == null) {
@@ -131,7 +140,7 @@ final class ModuleUninstall {
             File location = resolveCodeSourceFile(source.getLocation());
             return probeFollowingLinks(location) == Presence.DIRECTORY ? null : location;
         } catch (SecurityException | IllegalArgumentException e) {
-            LOGGER.log(Level.FINE, "Could not read the code source of " + moduleClass, e);
+            logger.log(Level.FINE, "Could not read the code source of " + moduleClass, e);
             return null;
         }
     }
@@ -148,7 +157,7 @@ final class ModuleUninstall {
      * @param moduleClass the loaded module's class
      * @return the code source's location, or {@code null} when it could not be determined
      */
-    static File codeSourceLocationOf(Class<?> moduleClass) {
+    File codeSourceLocationOf(Class<?> moduleClass) {
         try {
             java.security.CodeSource source = moduleClass.getProtectionDomain().getCodeSource();
             if (source == null || source.getLocation() == null) {
@@ -156,7 +165,7 @@ final class ModuleUninstall {
             }
             return resolveCodeSourceFile(source.getLocation());
         } catch (SecurityException | IllegalArgumentException e) {
-            LOGGER.log(Level.FINE, "Could not read the code source of " + moduleClass, e);
+            logger.log(Level.FINE, "Could not read the code source of " + moduleClass, e);
             return null;
         }
     }
@@ -209,7 +218,7 @@ final class ModuleUninstall {
      * @param file the entry
      * @return what it says about itself
      */
-    private static ArchiveIdentity readArchive(File file) {
+    private ArchiveIdentity readArchive(File file) {
         // The same `.jar` test the start-up scan applies to this folder (ModuleFileTransactions#moduleJars):
         // an entry it would never load can hold no module, whatever it contains. This is the one
         // decision taken from the file's own name, and it is taken to stay in step with the loader
@@ -242,7 +251,7 @@ final class ModuleUninstall {
             }
             return readDeclaredName(jarFile, entry, file);
         } catch (IOException | SecurityException e) {
-            LOGGER.log(Level.FINE, "Could not read " + file, e);
+            logger.log(Level.FINE, "Could not read " + file, e);
             return new ArchiveIdentity(EntryState.UNDETERMINED, null);
         }
     }
@@ -256,8 +265,8 @@ final class ModuleUninstall {
      * @return what it says about itself
      * @throws IOException when the entry cannot be read
      */
-    private static ArchiveIdentity readDeclaredName(java.util.jar.JarFile jarFile, java.util.jar.JarEntry entry,
-                                                    File file) throws IOException {
+    private ArchiveIdentity readDeclaredName(java.util.jar.JarFile jarFile, java.util.jar.JarEntry entry,
+                                             File file) throws IOException {
         try (InputStream is = jarFile.getInputStream(entry);
              BufferedReader reader = new BufferedReader(new InputStreamReader(is))) {
             YamlConfiguration config = new YamlConfiguration();
@@ -280,17 +289,17 @@ final class ModuleUninstall {
             }
             return new ArchiveIdentity(EntryState.NOT_THIS_MODULES, declared, declaredMain);
         } catch (org.bukkit.configuration.InvalidConfigurationException malformed) {
-            LOGGER.log(Level.FINE, "plugin.yml is not valid YAML in " + file, malformed);
+            logger.log(Level.FINE, "plugin.yml is not valid YAML in " + file, malformed);
             return new ArchiveIdentity(EntryState.UNDETERMINED, null);
         }
     }
 
     /** {@code file}'s canonical path, or its absolute path when it cannot be canonicalised. */
-    private static String canonicalPathOf(File file) {
+    private String canonicalPathOf(File file) {
         try {
             return file.getCanonicalPath();
         } catch (IOException | SecurityException e) {
-            LOGGER.log(Level.FINE, "Could not canonicalise " + file, e);
+            logger.log(Level.FINE, "Could not canonicalise " + file, e);
             return file.getAbsolutePath();
         }
     }
@@ -321,13 +330,13 @@ final class ModuleUninstall {
         UNDETERMINED
     }
 
-    static PendingResult requestUninstallLocked(String name, CommandSender sender,
-                                                Function<UltiToolsPlugin, File> codeSource) {
-        UltiTools frame = UltiTools.getInstance();
+    PendingResult requestUninstallLocked(String name, CommandSender sender,
+                                         Function<UltiToolsPlugin, File> codeSource) {
+        UltiTools frame = framework.get();
         PluginManager pluginManager = frame == null ? null : frame.getPluginManager();
         if (pluginManager == null) {
             return PendingResult.reply(UpmKeys.UNINSTALL_NOT_RECORDED, string("module", name),
-                    string("error", FrameworkMessages.plain(UpmKeys.FRAMEWORK_NOT_RUNNING)));
+                    string("error", frameworkNotRunning.get()));
         }
         File folder = ModuleFileTransactions.modulesFolder(frame.getDataFolder());
         ModuleIdentity identity = resolveIdentity(name, pluginManager, folder, codeSource);
@@ -345,12 +354,12 @@ final class ModuleUninstall {
         List<File> files = candidates.files();
         refuseToTouchAnotherModulesJar(identity, files);
         identity.noteCandidates(files);
-        return queueResolvedRemoval(transactions(frame), identity, candidates, name, sender);
+        return queueResolvedRemoval(journals.apply(frame), identity, candidates, name, sender);
     }
 
     private record RemovalCandidates(List<File> files, List<String> undetermined) { }
 
-    private static RemovalCandidates matchRemovalCandidates(File[] entries, ModuleIdentity identity) {
+    private RemovalCandidates matchRemovalCandidates(File[] entries, ModuleIdentity identity) {
         var files = new ArrayList<File>();
         var undetermined = new ArrayList<String>();
         if (entries != null) {
@@ -365,8 +374,8 @@ final class ModuleUninstall {
         return new RemovalCandidates(files, undetermined);
     }
 
-    private static PendingResult queueResolvedRemoval(ModuleFileTransactions journal, ModuleIdentity identity,
-                                                      RemovalCandidates candidates, String name, CommandSender sender) {
+    private PendingResult queueResolvedRemoval(ModuleFileTransactions journal, ModuleIdentity identity,
+                                               RemovalCandidates candidates, String name, CommandSender sender) {
         List<File> files = candidates.files();
         UltiToolsPlugin running = identity.loaded.isEmpty() ? null : identity.loaded.getFirst();
         RemovalTarget target = removalTarget(running, files);
@@ -382,7 +391,7 @@ final class ModuleUninstall {
 
     private record RemovalTarget(String module, String key) { }
 
-    private static RemovalTarget removalTarget(UltiToolsPlugin running, List<File> files) {
+    private RemovalTarget removalTarget(UltiToolsPlugin running, List<File> files) {
         if (running != null) {
             return new RemovalTarget(running.getPluginName(), running.getIdentifyString());
         }
@@ -393,7 +402,7 @@ final class ModuleUninstall {
         return new RemovalTarget(PluginYmlReader.readFromJarFile(file).getName(), readIdentifyString(file));
     }
 
-    private static String readIdentifyString(File file) {
+    private String readIdentifyString(File file) {
         try (var jar = new java.util.jar.JarFile(file)) {
             var descriptor = jar.getJarEntry("plugin.yml");
             if (descriptor != null) {
@@ -402,7 +411,7 @@ final class ModuleUninstall {
                 }
             }
         } catch (IOException | SecurityException unreadable) {
-            LOGGER.log(Level.FINE, "Could not read the module identifier from " + file.getName(), unreadable);
+            logger.log(Level.FINE, "Could not read the module identifier from " + file.getName(), unreadable);
         }
         return null;
     }
@@ -592,8 +601,8 @@ final class ModuleUninstall {
      * @param codeSource    how to ask a loaded module which JAR it came from
      * @return the resolved identity
      */
-    private static ModuleIdentity resolveIdentity(String requested, PluginManager pluginManager, File modulesFolder,
-                                                  Function<UltiToolsPlugin, File> codeSource) {
+    private ModuleIdentity resolveIdentity(String requested, PluginManager pluginManager, File modulesFolder,
+                                           Function<UltiToolsPlugin, File> codeSource) {
         List<UltiToolsPlugin> loaded = new ArrayList<>();
         List<UltiToolsPlugin> others = new ArrayList<>();
         Map<UltiToolsPlugin, File> jars = new java.util.LinkedHashMap<>();
@@ -646,8 +655,8 @@ final class ModuleUninstall {
      * @param modulesFolder the modules folder used for the same removal request
      * @return the record
      */
-    private static Recorded recordedOf(PluginManager pluginManager, List<UltiToolsPlugin> targets,
-                                       List<UltiToolsPlugin> others, Set<String> ownJars, File modulesFolder) {
+    private Recorded recordedOf(PluginManager pluginManager, List<UltiToolsPlugin> targets,
+                                List<UltiToolsPlugin> others, Set<String> ownJars, File modulesFolder) {
         Set<String> mainClasses = mainClassesOf(pluginManager, targets, others);
         Set<String> jarNames = new java.util.HashSet<>();
         String modulesFolderPath = canonicalPathOf(modulesFolder);
@@ -735,11 +744,11 @@ final class ModuleUninstall {
      * @param declared      collects what each instance's JAR declares
      * @param someUnknown   set when some instance's code source could not be determined at all
      */
-    private static void readLoadedModules(PluginManager pluginManager,
-                                          Function<UltiToolsPlugin, File> codeSource,
-                                          List<UltiToolsPlugin> others, Map<UltiToolsPlugin, File> jars,
-                                          Map<UltiToolsPlugin, String> declared,
-                                          java.util.concurrent.atomic.AtomicBoolean someUnknown) {
+    private void readLoadedModules(PluginManager pluginManager,
+                                   Function<UltiToolsPlugin, File> codeSource,
+                                   List<UltiToolsPlugin> others, Map<UltiToolsPlugin, File> jars,
+                                   Map<UltiToolsPlugin, String> declared,
+                                   java.util.concurrent.atomic.AtomicBoolean someUnknown) {
         for (UltiToolsPlugin plugin : pluginManager.getPluginList()) {
             File location = codeSource.apply(plugin);
             if (location == null) {
@@ -781,7 +790,7 @@ final class ModuleUninstall {
      * @param identity the resolved identity, carrying the other loaded modules' JARs
      * @param toDelete the entries about to be deleted
      */
-    private static void refuseToTouchAnotherModulesJar(ModuleIdentity identity, List<File> toDelete) {
+    private void refuseToTouchAnotherModulesJar(ModuleIdentity identity, List<File> toDelete) {
         for (File file : toDelete) {
             String path = canonicalPathOf(file);
             if (identity.bystanderJars.contains(path)) {
@@ -808,7 +817,7 @@ final class ModuleUninstall {
      * @param identity the resolved identity, whose keys and own JARs decide this
      * @return the state it is in
      */
-    private static EntryState classify(File file, ModuleIdentity identity) {
+    private EntryState classify(File file, ModuleIdentity identity) {
         try {
             if (identity.ownJars.contains(canonicalPathOf(file))) {
                 // The module itself said this is where it came from. Nothing a file declares, or
@@ -835,7 +844,7 @@ final class ModuleUninstall {
         } catch (SecurityException denied) {
             // Even a type probe can be refused by a policy. A refusal answers nothing about what
             // the entry is, which is state C.
-            LOGGER.log(Level.FINE, "Could not examine " + file + " while uninstalling "
+            logger.log(Level.FINE, "Could not examine " + file + " while uninstalling "
                     + identity.requested, denied);
             return EntryState.UNDETERMINED;
         }

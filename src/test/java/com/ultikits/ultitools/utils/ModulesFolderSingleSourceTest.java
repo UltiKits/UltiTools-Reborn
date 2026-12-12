@@ -46,9 +46,17 @@ class ModulesFolderSingleSourceTest {
 
     /** The body of the first method or constructor with this name, found by brace matching. */
     private static String body(String source, String methodName) {
-        Matcher matcher = Pattern.compile("\\b" + Pattern.quote(methodName) + "\\s*\\([^;{]*\\)\\s*(throws[^{]*)?\\{")
-                .matcher(source);
-        assertThat(matcher.find()).as("method %s exists", methodName).isTrue();
+        return body(source, methodName, "[^;{]*");
+    }
+
+    private static String body(String source, String methodName, String parameters) {
+        return block(source, "\\b" + Pattern.quote(methodName) + "\\s*\\(" + parameters + "\\)\\s*(throws[^{]*)?\\{",
+                methodName);
+    }
+
+    private static String block(String source, String header, String description) {
+        Matcher matcher = Pattern.compile(header).matcher(source);
+        assertThat(matcher.find()).as("%s block exists", description).isTrue();
         int depth = 0;
         for (int i = matcher.end() - 1; i < source.length(); i++) {
             char c = source.charAt(i);
@@ -58,7 +66,7 @@ class ModulesFolderSingleSourceTest {
                 return source.substring(matcher.end(), i);
             }
         }
-        throw new AssertionError("unbalanced body of " + methodName);
+        throw new AssertionError("unbalanced body of " + description);
     }
 
     @Test
@@ -112,7 +120,10 @@ class ModulesFolderSingleSourceTest {
         assertThat(body(install, "PendingResult installVersion"))
                 .contains("transactions(framework).stageChange(", "download, download");
         assertThat(body(install, "void download")).contains("downloadAndAdmit(url, metadata, file, folder,");
-        assertThat(install).contains("ModuleUninstall.requestUninstallLocked(name.trim(), requester, codeSource)");
+        String request = body(install, "PendingResult requestUninstall", "[^;{]*\\bcodeSource\\s*");
+        assertThat(block(request, "ModuleFileTransactions\\.underLock\\s*\\(\\s*\\(\\s*\\)\\s*->\\s*\\{", "underLock callback"))
+                .as("uninstall delegates inside the underLock callback")
+                .contains(".requestUninstallLocked(");
         assertThat(body(read("utils/ModuleUninstall.java"), "PendingResult requestUninstallLocked"))
                 .contains("ModuleFileTransactions.modulesFolder(frame.getDataFolder())");
         String transactions = read("utils/ModuleFileTransactions.java");
