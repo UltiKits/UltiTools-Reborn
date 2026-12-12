@@ -1,0 +1,69 @@
+package com.ultikits.ultitools.interfaces.impl.data;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.UUID;
+
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import com.google.gson.annotations.SerializedName;
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.entities.WhereCondition;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+
+class EnumAlternateTest {
+    @TempDir
+    Path directory;
+
+    enum Shade {
+        @SerializedName(value = "mixed", alternate = {"a&b", "c<d", "x&y"}) MIXED,
+        @SerializedName("x\\u0026y") LITERAL
+    }
+
+    @Table("alternate_row")
+    static class Row extends BaseDataEntity<String> {
+        @Column("shade")
+        Shade shade = Shade.MIXED;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void renamedAliases(boolean sqlite) throws Exception {
+        try (var pool = sqlite ? RelationalTestEngines.realSqlite(directory.toFile())
+                : RelationalTestEngines.h2MysqlMode("alternate_" + UUID.randomUUID())) {
+            AbstractRelationalDataOperator<Row> rows = sqlite
+                    ? new SQLiteDataOperator<>(pool, Row.class) : new MysqlDataOperator<>(pool, Row.class);
+            Row row = new Row();
+            rows.insert(row);
+            try (var connection = pool.getConnection();
+                    var seed = connection.prepareStatement("UPDATE alternate_row SET shade = ? WHERE id = ?")) {
+                seed.setString(2, row.getId());
+                var match = WhereCondition.eq("shade", Shade.MIXED);
+                for (String stored : new String[] {"a\\u0026b", "a&b", "c\\u003cd", "c<d", "x&y"}) {
+                    seed.setString(1, stored);
+                    seed.executeUpdate();
+                    assertThat(rows.getById(row.getId()).shade).as(stored).isEqualTo(Shade.MIXED);
+                    assertThat(rows.getAll(match)).hasSize(1);
+                    assertThat(rows.exist(WhereCondition.eq("shade", "mixed"))).isTrue();
+                    assertThat(rows.updateIf(row, match)).isTrue();
+                }
+                seed.setString(1, "x\\u0026y");
+                seed.executeUpdate();
+                assertThat(rows.getById(row.getId()).shade).isEqualTo(Shade.LITERAL);
+                assertThat(rows.updateIf(row, match)).isFalse();
+                rows.del(match);
+                assertThat(rows.getById(row.getId())).isNotNull();
+                seed.setString(1, "c\\u003cd");
+                seed.executeUpdate();
+                rows.del(match);
+                assertThat(rows.getById(row.getId())).isNull();
+            }
+        }
+    }
+}

@@ -108,6 +108,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * it to {@link #orderedComparisonOperand(String, Class)} for {@code GREATER} and {@code LESS}.
      */
     private final Map<String, Class<?>> columnTypes;
+    private final Map<String, Map<String, String>> enumAliases = new HashMap<>();
 
     /**
      * Creates a new data operator.
@@ -133,6 +134,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.tableName = tableAnnotation.value();
         this.columnTypes = buildColumnTypes(type);
         this.knownColumns = columnTypes.keySet();
+        columnTypes.forEach((column, fieldType) -> {
+            if (fieldType.isEnum()) {
+                Map<String, String> aliases = EnumAliases.spellings(fieldType, GSON);
+                if (!aliases.isEmpty()) {
+                    enumAliases.put(column.toLowerCase(Locale.ROOT), aliases);
+                }
+            }
+        });
         initializeTable();
     }
 
@@ -535,6 +544,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Map<String, Object> map = new LinkedHashMap<>();
             for (int i = 1; i <= cols; i++) {
                 String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
+                Map<String, String> aliases = enumAliases.get(colName);
+                if (aliases != null && rs.getObject(i) instanceof String text && aliases.containsKey(text)) {
+                    map.put(columnToFieldName.get(colName), aliases.get(text));
+                    continue;
+                }
                 if (BACKFILL_ROWID.equals(colName)) {
                     continue;
                 }
@@ -754,6 +768,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 first = false;
             } else {
                 sql.append(" AND ");
+            }
+            if (!enumAliases.isEmpty() && condition.getComparison() == Comparison.EQUAL) {
+                String column = condition.getColumn();
+                Map<String, String> aliases = enumAliases.get(column.toLowerCase(Locale.ROOT));
+                if (aliases != null && EnumAliases.appendMatch(sql, params, column, aliases,
+                        columnTypes.get(column), condition.getValue(), GSON)) {
+                    continue;
+                }
             }
             if (nullMeansIsNull && condition.getValue() == null
                     && condition.getComparison() == Comparison.EQUAL) {
