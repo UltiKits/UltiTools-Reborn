@@ -622,7 +622,7 @@ class RelationalLiteralMatchTest {
             home.setLabel("home 🏠");
             operator.insert(home);
             LiteralRow other = new LiteralRow();
-            other.setId("🏡".repeat(255));
+            other.setId("🏠".repeat(254) + "🏡");
             other.setLabel("home 🏡");
             operator.insert(other);
 

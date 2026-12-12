@@ -87,7 +87,8 @@ class MysqlDataOperatorTest {
     @Test
     void supplementaryCharacters() throws Exception {
         assertThat(operator.createTableSqlFromClazz(TestEntity.class))
-                .contains("DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci");
+                .contains("PRIMARY KEY (`id`)", "ROW_FORMAT=DYNAMIC",
+                        "DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci");
         TestEntity row = new TestEntity();
         row.setId("key-🏠");
         row.setName("home 🏠");
