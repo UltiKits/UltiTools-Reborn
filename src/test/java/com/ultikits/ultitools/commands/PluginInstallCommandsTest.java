@@ -48,6 +48,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import java.util.concurrent.TimeUnit;
 import org.mockito.MockedStatic;
 
@@ -62,6 +63,8 @@ import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.utils.LegacyTextBaseline;
+import com.ultikits.ultitools.utils.ModuleFileTransactions;
+import com.ultikits.ultitools.utils.ModuleUpdateFixtures;
 import com.ultikits.ultitools.utils.PendingChanges;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 import com.ultikits.ultitools.utils.VersionLookup;
@@ -458,6 +461,7 @@ class PluginInstallCommandsTest {
         mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
         PendingChanges pending = mock(PendingChanges.class);
         mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        when(pending.prepareRevoke("demo")).thenCallRealMethod();
         when(pending.revokeByModule("demo")).thenReturn(new PendingChanges.RevokeResult(
                 PendingChanges.RevokeResult.Outcome.NOT_FOUND, null, null));
         TaskContext async = CommandRuntime.scheduler().async();
@@ -474,9 +478,39 @@ class PluginInstallCommandsTest {
     }
 
     @Test
+    void queuedRevokeCannotCancelALaterRetry(@TempDir File root) throws IOException {
+        mockedUtils.close();
+        mockedUtils = null;
+        File data = ModuleUpdateFixtures.dataFolderIn(root);
+        var transactions = new ModuleFileTransactions(data);
+        when(UltiTools.getInstance().getModuleFileTransactions()).thenReturn(transactions);
+        var loaded = List.of(ModuleUpdateFixtures.loadedModule("Demo", "1.0", "demo"));
+        var oldJar = ModuleUpdateFixtures.moduleJar(new File(ModuleFileTransactions.modulesFolder(data),
+                "demo-1.0.jar"), "Demo", "1.0", "demo");
+        var catalogue = ModuleUpdateFixtures.catalogue("demo", "1.1");
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        var first = transactions.stageUpdate("demo", loaded, ignored -> oldJar, catalogue, (url, name, folder) -> {
+            CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"revoke", "Demo"});
+            throw new IOException("Interrupted download");
+        });
+        assertThat(first.getReasonKey()).isEqualTo(UpmKeys.REASON_DOWNLOAD_FAILED);
+        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        var retry = transactions.stageUpdate("demo", loaded, ignored -> oldJar, catalogue, (url, name, folder) -> {
+            worker.getValue().run();
+            ModuleUpdateFixtures.moduleJar(new File(folder, name), "Demo", "1.1", "demo");
+        });
+        assertThat(retry.getReasonKey()).isNotEqualTo(UpmKeys.REASON_CANCELLED_WHILE_DOWNLOADING);
+        assertThat(retry.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
+    }
+
+    @Test
     void revokeDefersTransactionWorkToTheAsyncScheduler() {
         PendingChanges pending = mock(PendingChanges.class);
         mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        when(pending.prepareRevoke("demo")).thenCallRealMethod();
         when(pending.revokeByModule("demo")).thenReturn(new PendingChanges.RevokeResult(
                 PendingChanges.RevokeResult.Outcome.NOT_FOUND, null, null));
         TaskContext async = CommandRuntime.scheduler().async();

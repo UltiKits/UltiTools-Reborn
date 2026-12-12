@@ -226,6 +226,7 @@ final class ModulePendingTransactions {
                             return PendingChanges.RevokeResult.changed();
                         }
                         cancelled.add(download.getKey());
+                        PendingChanges.pendingChanged();
                         return PendingChanges.RevokeResult.revoked(pendingView(download.getValue(), null, true));
                     }
                 }
@@ -268,6 +269,7 @@ final class ModulePendingTransactions {
             return null;
         }
         cancelled.add(download);
+        PendingChanges.pendingChanged();
         return staging.get(download);
     }
 

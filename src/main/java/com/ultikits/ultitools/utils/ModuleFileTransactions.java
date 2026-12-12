@@ -505,6 +505,7 @@ public final class ModuleFileTransactions {
                 record.downloadId = record.type.toLowerCase(Locale.ROOT) + "-"
                         + ModuleTransactionJournal.sha256(java.util.UUID.randomUUID().toString()).substring(0, 16);
                 STAGING.put(runningKey, record);
+                PendingChanges.pendingChanged();
             } catch (SecurityException denied) {
                 return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
             } catch (IOException failure) {
@@ -590,7 +591,9 @@ public final class ModuleFileTransactions {
                 journal.discardStaging(incoming);
             }
             synchronized (LOCK) {
-                STAGING.remove(runningKey, record);
+                if (STAGING.remove(runningKey, record)) {
+                    PendingChanges.pendingChanged();
+                }
                 // Only this reservation can be cancelled while it is still registered.
                 if (!STAGING.containsKey(runningKey)) {
                     CANCELLED.remove(runningKey);

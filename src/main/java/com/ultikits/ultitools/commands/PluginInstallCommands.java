@@ -220,8 +220,9 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     public void revoke(@CmdSender CommandSender sender, @CmdParam(value = "module", suggest = "revocableModules") String module) {
         boolean remote = sender instanceof RemoteConsoleCommandSender;
         CommandSender recipient = remote ? Bukkit.getConsoleSender() : sender;
+        var revoke = PluginInstallUtils.pendingChanges().prepareRevoke(module);
         CommandRuntime.scheduler().async().run(() -> {
-            var result = PluginInstallUtils.pendingChanges().revokeByModule(module);
+            var result = revoke.get();
             replyOnServerThread(() -> sendRevokeResult(recipient, module, result));
         });
         // RCON closes its reply when dispatch returns.
@@ -235,7 +236,8 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             case REVOKED -> sendRevoked(sender, result.before());
             case NOT_REVOCABLE -> sendNotRevocable(sender, result.before());
             case NOT_FOUND -> send(sender, UpmKeys.REVOKE_NOT_FOUND, string("module", module));
-            case FAILED, CHANGED -> send(sender, UpmKeys.REVOKE_FAILED, string("module", module), arg("error", result.error()));
+            case CHANGED -> send(sender, UpmKeys.REVOKE_CHANGED, string("module", module));
+            case FAILED -> send(sender, UpmKeys.REVOKE_FAILED, string("module", module), arg("error", result.error()));
             default -> throw new IllegalStateException("Unhandled revoke outcome: " + result.outcome());
         }
     }

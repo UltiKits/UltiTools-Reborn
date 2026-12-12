@@ -340,6 +340,7 @@ upm:
       install: "install"
       uninstall: "uninstall"
       update: "update"
+    changed: "<yellow>The pending list changed. Check /upm pending before trying to undo <module> again."
     done:
       downloading: "<green>Cancelled the download for <module>; it will not be added to the pending changes."
       install: "<green>Undone: <module> <to> will not be installed."

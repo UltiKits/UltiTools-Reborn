@@ -340,6 +340,7 @@ upm:
       install: "安装"
       uninstall: "卸载"
       update: "更新"
+    changed: "<yellow>待生效清单已更改。请先用 /upm pending 查看清单，再重试撤销 <module>。"
     done:
       downloading: "<green>已取消 <module> 正在进行的下载，它不会加入待生效清单。"
       install: "<green>已撤销：不会安装 <module> <to>。"
