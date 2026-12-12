@@ -99,6 +99,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     private String resourceFolderPath;
     private SimpleContainer context;
     private DataScope dataScope;
+    // Only needed between resource preparation and the constructor's override check.
+    private List<Path> stagedConfigs = new ArrayList<>();
 
     /**
      * Constructor for UltiToolsPlugin. For module development only.
@@ -149,6 +151,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             initConfig();
         } catch (IOException e) {
             getLogger().error(e);
+        } finally {
+            stagedConfigs = null;
         }
     }
 
@@ -225,6 +229,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             // GATE-05 group two (08-21): routed to the typed plugin-module hierarchy -- this
             // constructor failing to complete means the whole connector plugin failed to load.
             throw PluginModuleException.loadFailed(pluginName, e);
+        } finally {
+            stagedConfigs = null;
         }
     }
 
@@ -400,8 +406,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * cases apart, so this refuses the module and names every missing entity instead of guessing.
      * <p>
      * A directory-backed entity is the exception to the path comparison. Auto-registration expands
-     * a {@code configFilePath} that names a directory under {@code getResourceFolderPath()} (the
-     * same {@code isDirectory()} test {@code ConfigManager#register} applies) into one registration
+     * a {@code configFilePath} that names a directory on disk or in the staged configuration
+     * under {@code getResourceFolderPath()} into one registration
      * per file inside it, and registers nothing for an empty directory, so the unexpanded path is
      * never a registered key. Such an override entity counts as found when its class is among the
      * config classes package-scan auto-registration selected - the same
@@ -460,12 +466,16 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
 
     /**
      * @param configFilePath a {@code configFilePath} from a {@link #getAllConfigs()} override
-     * @return whether it names an existing directory under this module's resource folder, the
-     *         test {@code ConfigManager#register} uses to expand a directory-backed entity
+     * @return whether the directory exists on disk or contains a staged bundled file
      */
     private boolean namesConfigDirectory(String configFilePath) {
         String folder = getResourceFolderPath();
-        return configFilePath != null && folder != null && new File(folder, configFilePath).isDirectory();
+        if (configFilePath == null || folder == null) { return false; }
+        File file = new File(folder, configFilePath);
+        if (file.isDirectory()) { return true; }
+        if (file.exists() || stagedConfigs == null) { return false; }
+        Path directory = file.toPath().toAbsolutePath().normalize();
+        return stagedConfigs.stream().anyMatch(path -> !path.equals(directory) && path.startsWith(directory));
     }
 
     private InputStream getInputStream() throws IOException {
@@ -661,6 +671,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             }
             if (fileName.startsWith("config") && ConfigManager.prepareBundledConfig(this, fileName,
                     new File(resourceFolderPath), outFile.toPath(), inputStream)) {
+                stagedConfigs.add(outFile.toPath().toAbsolutePath().normalize());
                 return;
             }
             if (directory) {
