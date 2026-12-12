@@ -269,7 +269,10 @@ public final class AgentOutboundFeeds {
             return;
         }
         try {
-            logs.flush(connection.channel());
+            if (logs.flush(connection.channel())) {
+                // Yield to other agent work between frames, including when replay fills many batches.
+                requestFlush();
+            }
             if (sendErrors && connection.errorsAccepted()) {
                 sendErrorReports(connection);
             }

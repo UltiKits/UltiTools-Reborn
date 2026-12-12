@@ -165,10 +165,11 @@ final class AgentLogBatcher {
      * next attempt.</p>
      *
      * @param channel the connection to send on; {@code null} is ignored
+     * @return whether a successful send left another full batch with enough tokens to send now
      */
-    void flush(CloudChannel channel) {
+    boolean flush(CloudChannel channel) {
         if (channel == null) {
-            return;
+            return false;
         }
         long now = clock.getAsLong();
         synchronized (this) {
@@ -181,7 +182,7 @@ final class AgentLogBatcher {
             }
             if (!channel.isOpen() || (buffered.isEmpty() && replay.isEmpty())) {
                 reportDrops(now);
-                return;
+                return false;
             }
             // Inspect both queues in place. Only a successful send consumes their prefixes.
             var liveLines = buffered.iterator();
@@ -222,17 +223,20 @@ final class AgentLogBatcher {
             }
             if (lines.isEmpty()) {
                 reportDrops(now);
-                return;
+                return false;
             }
             JsonObject payload = new JsonObject();
             payload.add("lines", lines);
-            if (channel.send("log.lines", payload)) {
+            boolean sent = channel.send("log.lines", payload);
+            if (sent) {
                 for (int i = 0; i < lines.size(); i++) {
                     (i < liveCount ? buffered : replay).removeFirst();
                 }
                 sendTokens -= lines.size();
             }
             reportDrops(now);
+            int batch = limits.logBatchMaxLines();
+            return sent && sendTokens >= batch && buffered.size() + replay.size() >= batch;
         }
     }
 
