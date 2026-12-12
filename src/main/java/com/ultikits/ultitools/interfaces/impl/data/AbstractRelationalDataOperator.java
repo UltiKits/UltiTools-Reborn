@@ -812,13 +812,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             } else {
                 sql.append(" AND ");
             }
-            if (!enumAliases.isEmpty() && condition.getComparison() == Comparison.EQUAL) {
-                String column = condition.getColumn();
-                Map<String, Object> aliases = enumAliases.get(column);
-                if (aliases != null && EnumAliases.appendMatch(sql, params, column, aliases,
-                        condition.getValue(), enumBinaryType)) {
-                    continue;
-                }
+            if (appendEnumMatch(sql, params, condition)) {
+                continue;
             }
             if (nullMeansIsNull && condition.getValue() == null
                     && condition.getComparison() == Comparison.EQUAL) {
@@ -840,6 +835,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
             params.add(likeWrappedValue(condition));
         }
+    }
+
+    private boolean appendEnumMatch(StringBuilder sql, List<Object> params, WhereCondition condition) {
+        if (condition.getComparison() != Comparison.EQUAL) {
+            return false;
+        }
+        String column = condition.getColumn();
+        Map<String, Object> aliases = enumAliases.get(column);
+        return aliases != null && EnumAliases.appendMatch(sql, params, column, aliases,
+                condition.getValue(), enumBinaryType);
     }
 
     @Override

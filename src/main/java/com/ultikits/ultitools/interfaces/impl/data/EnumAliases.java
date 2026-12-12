@@ -15,6 +15,7 @@ import com.google.gson.annotations.SerializedName;
 /** SQL spellings of renamed enum constants, shared by row reads and equality conditions. */
 final class EnumAliases {
     private EnumAliases() {
+        // Only static helpers are needed.
     }
 
     static Map<String, Object> spellings(Class<?> type, Gson gson, GsonBuilder reader) {
@@ -22,29 +23,12 @@ final class EnumAliases {
         if (type.isAnnotationPresent(JsonAdapter.class)) {
             return aliases;
         }
-        Map<String, String[]> alternates = new LinkedHashMap<>();
-        for (Field field : type.getDeclaredFields()) {
-            SerializedName name = field.getAnnotation(SerializedName.class);
-            if (field.isEnumConstant() && name != null && name.alternate().length > 0) {
-                alternates.put(field.getName(), name.alternate());
-            }
-        }
+        Map<String, String[]> alternates = declaredAlternates(type);
         if (alternates.isEmpty()) {
             return aliases;
         }
 
-        // Reserve every current name before considering alternates, regardless of declaration order.
-        for (Object constant : type.getEnumConstants()) {
-            aliases.put(gson.toJsonTree(constant).getAsString(), constant);
-        }
-        for (Object constant : type.getEnumConstants()) {
-            String[] names = alternates.get(((Enum<?>) constant).name());
-            if (names != null) {
-                for (String plain : names) {
-                    aliases.putIfAbsent(plain, constant);
-                }
-            }
-        }
+        addLiteralNames(type.getEnumConstants(), gson, alternates, aliases);
         new LinkedHashMap<>(aliases).forEach((plain, constant) -> {
             String json = gson.toJson(plain);
             // Single-column updates stored the complete JSON string, including quotes.
@@ -59,6 +43,33 @@ final class EnumAliases {
             return constant != null ? constant : gson.fromJson(json, type);
         });
         return aliases;
+    }
+
+    private static Map<String, String[]> declaredAlternates(Class<?> type) {
+        Map<String, String[]> alternates = new LinkedHashMap<>();
+        for (Field field : type.getDeclaredFields()) {
+            SerializedName name = field.getAnnotation(SerializedName.class);
+            if (field.isEnumConstant() && name != null && name.alternate().length > 0) {
+                alternates.put(field.getName(), name.alternate());
+            }
+        }
+        return alternates;
+    }
+
+    private static void addLiteralNames(Object[] constants, Gson gson, Map<String, String[]> alternates,
+                                        Map<String, Object> aliases) {
+        // Reserve every current name before considering alternates, regardless of declaration order.
+        for (Object constant : constants) {
+            aliases.put(gson.toJsonTree(constant).getAsString(), constant);
+        }
+        for (Object constant : constants) {
+            String[] names = alternates.get(((Enum<?>) constant).name());
+            if (names != null) {
+                for (String plain : names) {
+                    aliases.putIfAbsent(plain, constant);
+                }
+            }
+        }
     }
 
     static boolean appendMatch(StringBuilder sql, List<Object> params, String column,
