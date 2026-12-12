@@ -38,6 +38,48 @@ public class RenderNodeTest {
         assertThat(node.getSlotIndex()).isEqualTo(5);
         assertThat(node.getItem()).isSameAs(icon);
     }
+    @Test void rejectsSecondParentUntilChildIsRemoved() {
+        RenderNode first = new RenderNode(null, -1);
+        RenderNode second = new RenderNode(null, -1);
+        RenderNode child = new RenderNode(null, 1);
+        first.addChild(child);
+
+        assertThatExceptionOfType(IllegalStateException.class).isThrownBy(() -> second.addChild(child));
+        assertThat(second.getChildren()).isEmpty();
+        assertThat(first.getChildren()).singleElement().isSameAs(child);
+        assertThat(child.getParent()).isSameAs(first);
+
+        first.removeChild(child);
+        assertThat(first.getChildren()).isEmpty();
+        assertThat(child.getParent()).isNull();
+        second.addChild(child);
+        assertThat(child.getParent()).isSameAs(second);
+    }
+    @Test void rejectsSecondParentUntilChildrenAreCleared() {
+        RenderNode first = new RenderNode(null, -1);
+        RenderNode second = new RenderNode(null, -1);
+        RenderNode child = new RenderNode(null, 1);
+        first.addChild(child);
+
+        assertThatExceptionOfType(IllegalStateException.class).isThrownBy(() -> second.addChild(child));
+        assertThat(child.getParent()).isSameAs(first);
+        first.clearChildren();
+        assertThat(second.getChildren()).isEmpty();
+        assertThat(child.getParent()).isNull();
+        second.addChild(child);
+        assertThat(second.getChildren()).singleElement().isSameAs(child);
+        assertThat(child.getParent()).isSameAs(second);
+    }
+    @Test void rejectsDuplicateAttachmentToTheSameParent() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode child = new RenderNode(null, 1);
+        parent.addChild(child);
+
+        assertThatExceptionOfType(IllegalStateException.class).isThrownBy(() -> parent.addChild(child));
+        parent.removeChild(child);
+        assertThat(parent.getChildren()).isEmpty();
+        assertThat(child.getParent()).isNull();
+    }
     @Test void testChildManagement() {
         RenderNode parent = new RenderNode(SlotKey.of("parent"), -1);
         RenderNode a = new RenderNode(SlotKey.of("a"), 1);

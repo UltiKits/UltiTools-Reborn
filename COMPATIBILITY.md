@@ -897,6 +897,12 @@ publish a catalogue cannot replace an external catalogue either.
   type bindings to that instance, including a definition's declared type when it differs
   from the instance's runtime class. A remaining name preserves the instance's bindings.
 
+### Render node ownership (experimental)
+
+As of 7.7.2, `RenderNode.addChild` throws `IllegalStateException` if the child already
+has a parent, even the same parent (#1537). To move a child, call `removeChild` on its
+current parent before adding it to the new one.
+
 ### Framework diagnostics
 
 - As of 7.7.1, a module that loads without `@UltiToolsModule` or `@EnableAutoRegister`
