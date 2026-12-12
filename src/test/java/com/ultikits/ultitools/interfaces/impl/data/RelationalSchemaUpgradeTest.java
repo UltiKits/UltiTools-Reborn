@@ -127,4 +127,40 @@ class RelationalSchemaUpgradeTest {
                     .hasMessageContaining("world").hasCauseInstanceOf(SQLException.class);
         }
     }
+
+    @Table("upgrade_row")
+    public static class PartialRow extends BaseDataEntity<String> {
+        @Column(value = "world", type = "VARCHAR(32) CHECK (world IS NULL OR name IS NOT NULL)") String world;
+        @Column(value = "region", type = "TEXT NOT NULL /* default later */") String region;
+    }
+
+    @Test
+    void retryKeepsFirstAdditionAfterSecondFails(@TempDir File directory) throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
+            QueryRunner sql = oldTable(pool);
+            assertThatThrownBy(() -> new SQLiteDataOperator<>(pool, PartialRow.class))
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("upgrade_row.region")
+                    .hasMessageContaining("DEFAULT");
+            sql.update("UPDATE upgrade_row SET world = 'kept'");
+            Row old = new SQLiteDataOperator<>(pool, Row.class).getById("old");
+            assertThat(old.name).isEqualTo("first");
+            assertThat(old.location).isEqualTo("kept");
+            assertThat(old.region).isEqualTo("spawn");
+        }
+    }
+
+    @Table("upgrade_row")
+    public static class EnumRow extends BaseDataEntity<String> {
+        @Column(value = "world", type = "ENUM('regular','default') NOT NULL") String world;
+    }
+
+    @Test
+    void enumLiteralIsNotADefaultClause() throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
+            oldTable(pool);
+            assertThatThrownBy(() -> new MysqlDataOperator<>(pool, EnumRow.class))
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("upgrade_row.world")
+                    .hasMessageContaining("DEFAULT");
+        }
+    }
 }

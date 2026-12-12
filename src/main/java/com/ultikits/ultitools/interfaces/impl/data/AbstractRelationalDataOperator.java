@@ -257,8 +257,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             String definition = mapping.field.getAnnotation(Column.class).type();
             String target = tableName + "." + name;
             // MySQL can silently fill required columns with implicit values on populated tables.
-            if (ID_COLUMN.equalsIgnoreCase(name) || (definition.matches("(?is).*\\bNOT\\s+NULL\\b.*")
-                    && !definition.matches("(?is).*\\bDEFAULT\\b.*"))) {
+            if (ID_COLUMN.equalsIgnoreCase(name) || !canAddColumn(definition)) {
                 throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                         "Cannot add " + target + " automatically: expected a nullable non-key column or a DEFAULT");
             }
@@ -269,6 +268,63 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         "Failed to add column " + target, e);
             }
         }
+    }
+
+    /** Only top-level keywords describe the new column's nullability and default. */
+    private static boolean canAddColumn(String definition) {
+        int depth = 0;
+        boolean afterNot = false;
+        boolean required = false;
+        boolean hasDefault = false;
+        for (int i = 0; i < definition.length();) {
+            char ch = definition.charAt(i++);
+            if (Character.isWhitespace(ch)) {
+                continue;
+            }
+            if (ch == '/' && definition.startsWith("*", i)) {
+                int end = definition.indexOf("*/", i + 1);
+                if (end < 0 || definition.startsWith("*!", i)) {
+                    return false;
+                }
+                i = end + 2;
+                continue;
+            }
+            if (ch == '#' || (ch == '-' && definition.startsWith("-", i))) {
+                while (i < definition.length() && "\r\n".indexOf(definition.charAt(i)) < 0) {
+                    i++;
+                }
+                continue;
+            }
+            if (ch == '\'' || ch == '"' || ch == '`' || ch == '[') {
+                char quote = ch == '[' ? ']' : ch;
+                while (i < definition.length() && definition.charAt(i) != quote) {
+                    if (definition.charAt(i++) == '\\') {
+                        i++;
+                    }
+                }
+                if (i++ >= definition.length()) {
+                    return false;
+                }
+            } else if (ch == '(') {
+                depth++;
+            } else if (ch == ')') {
+                if (--depth < 0) {
+                    return false;
+                }
+            } else if (depth == 0 && Character.isJavaIdentifierPart(ch)) {
+                int start = i - 1;
+                while (i < definition.length() && Character.isJavaIdentifierPart(definition.charAt(i))) {
+                    i++;
+                }
+                String word = definition.substring(start, i);
+                required |= afterNot && word.equalsIgnoreCase("NULL");
+                hasDefault |= word.equalsIgnoreCase("DEFAULT");
+                afterNot = word.equalsIgnoreCase("NOT");
+            } else if (depth == 0 && (ch == ',' || ch == ';')) {
+                return false;
+            }
+        }
+        return depth == 0 && (!required || hasDefault);
     }
 
     /**
