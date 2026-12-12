@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -868,7 +870,9 @@ class AopProxyResolverTest {
     interface Right extends OrderApi { }
 
     public static class OrderBase implements Left, Right {
-        public void submit(String id) { }
+        public void submit(String id) {
+            // Only the inherited signature matters for the diamond warning.
+        }
     }
 
     public static class OrderService extends OrderBase { }
@@ -876,8 +880,12 @@ class AopProxyResolverTest {
     @ExceptionCatch
     interface GuardedApi {
         void execute();
-        static void helper() { }
-        private void internal() { }
+        static void helper() {
+            // The resolver should ignore static interface helpers.
+        }
+        private void internal() {
+            // The resolver should ignore private interface helpers.
+        }
     }
 
     interface DefaultApi {
@@ -885,11 +893,15 @@ class AopProxyResolverTest {
     }
 
     public static class GuardedService implements GuardedApi, DefaultApi {
-        public void execute() { }
+        public void execute() {
+            // Only the interface annotation is under test.
+        }
     }
 
     public static class MixedService implements OrderApi, DefaultApi {
-        @Transactional public void submit(String id) { }
+        @Transactional public void submit(String id) {
+            // The annotation alone makes this method eligible for interception.
+        }
     }
 
     @Test
@@ -925,21 +937,27 @@ class AopProxyResolverTest {
     }
 
     public interface OptionalApi {
-        static void helper(OptionalType value) { }
+        static void helper(OptionalType value) {
+            // Only the signature needs to reference the missing type.
+        }
         @Transactional void run();
     }
 
     public static class OptionalType { }
 
     public static class OptionalService implements OptionalApi, OrderApi {
-        public void run() { }
-        public void submit(String id) { }
+        public void run() {
+            // Successful invocation proves the service is still usable.
+        }
+        public void submit(String id) {
+            // Only the warning for the second interface matters.
+        }
     }
 
     @Test
     void interfaceOnlyMissingSignatureDoesNotBlockOtherInterfaces() throws Exception {
-        java.net.URL root = getClass().getProtectionDomain().getCodeSource().getLocation();
-        try (var loader = new java.net.URLClassLoader(new java.net.URL[]{root}, getClass().getClassLoader()) {
+        URL root = getClass().getProtectionDomain().getCodeSource().getLocation();
+        try (var loader = new URLClassLoader(new URL[]{root}, getClass().getClassLoader()) {
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
                 if (name.equals(OptionalType.class.getName())) {
@@ -971,17 +989,25 @@ class AopProxyResolverTest {
     }
 
     public static class StoreBase {
-        public void save(String value) { }
-        @Transactional public void save(Integer value) { }
+        public void save(String value) {
+            // The interceptor records calls without needing a storage write.
+        }
+        @Transactional public void save(Integer value) {
+            // This overload only tests that the bridge selects the String method.
+        }
     }
 
     @Transactional
     public static class ChildStore extends StoreBase implements GenericStore<String> {
-        public void other() { }
+        public void other() {
+            // The interceptor records this call as a control.
+        }
     }
 
     public static class BothStores implements GenericStore<String>, StringStore {
-        public void save(String value) { }
+        public void save(String value) {
+            // Both interfaces need a single shared implementation signature.
+        }
     }
 
     @Test
