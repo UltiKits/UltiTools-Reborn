@@ -310,6 +310,34 @@ class RemoteConfigUpdateTest {
         assertThat(payload("config.update.result").get("code").getAsString()).isEqualTo("not_found");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"config.entries", "config.update"})
+    void duplicateSettingsBlockTheWholeFileAndNameOnlyTheConflicts(String request) throws Exception {
+        file = folder.resolve("features.yml");
+        Files.writeString(file, "chat.cooldown: 7\nchat.enabled: true\nchat.ratio: 0.5\nchat.label: original\n");
+        Scalars settings = new Scalars();
+        configs.register(module, settings);
+        String conflict = "chat.cooldown: 731\nchat.label: private-flat\nchat.enabled: true\n"
+                + "chat:\n  cooldown: 731\n  label: private-nested\n";
+        Files.writeString(file, conflict);
+
+        if ("config.entries".equals(request)) {
+            dispatch(request, "01JB2Z8Y3K4M5N6P7Q8R9S0TX4", "{\"path\":\"" + FEATURES + "\"}");
+            assertThat(audit).isEmpty();
+        } else {
+            dispatchUpdateOn(FEATURES, version(), "[{\"key\":\"chat.enabled\",\"value\":false}]");
+            assertDenied(0, FEATURES, "config_invalid");
+        }
+
+        JsonObject result = payload(request + ".result");
+        assertThat(result.get("status").getAsString()).isEqualTo("error");
+        assertThat(result.get("code").getAsString()).isEqualTo("config_invalid");
+        assertThat(result.get("message").getAsString()).contains("chat.cooldown", "chat.label")
+                .doesNotContain("731", "private-flat", "private-nested", "chat.enabled", "true", "false");
+        assertThat(read()).isEqualTo(conflict);
+        assertThat(settings.enabled).isTrue();
+    }
+
     @Test
     void aFileWithBrokenYamlIsConfigInvalidForBothRequests() throws Exception {
         Files.write(file, "prefix: [unclosed\n  - x\n".getBytes(StandardCharsets.UTF_8));

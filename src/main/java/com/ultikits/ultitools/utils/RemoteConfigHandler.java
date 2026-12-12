@@ -45,6 +45,10 @@ import java.util.logging.Logger;
  * files, read one file's typed entries with the version of its bytes, and write exactly the keys the
  * panel names - only while the file still holds the bytes the panel read.
  *
+ * <p>If a declared setting appears in both dotted and nested form, the editor refuses the entire
+ * file, including edits to other settings, until only one form remains. Both {@code config.entries}
+ * and {@code config.update} report the conflicting keys without their values.</p>
+ *
  * <p><b>Why this cannot overwrite operator content.</b> Nothing here edits a file by rendering a new
  * whole document. A write names the paths it owns ({@link OwnedPaths}) and goes through
  * {@link OperatorFileWriter}, which re-reads the file at write time, applies only those settings,
@@ -293,6 +297,11 @@ final class RemoteConfigHandler {
             default:
                 break;
         }
+        String conflict = duplicateMessage(registered.entity, loaded.document());
+        if (conflict != null) {
+            channel.replyError(replyTo, "config.entries.result", "config_invalid", conflict, null);
+            return;
+        }
         List<RemoteConfigEntries.Entry> entries = RemoteConfigEntries.describe(registered.entity, loaded.document());
         JsonArray wire = new JsonArray();
         for (RemoteConfigEntries.Entry entry : entries) {
@@ -348,9 +357,9 @@ final class RemoteConfigHandler {
 
     private void write(CloudChannel channel, String replyTo, Registered registered, ConfigLoadResult loaded,
             List<Change> changes, UpdateAudit audit) {
-        if (ConfigEntityPaths.hasDuplicates(registered.entity, loaded.document())) {
-            refuseUpdate(channel, replyTo, audit, "config_invalid",
-                    "A configuration setting is written in more than one form.");
+        String conflict = duplicateMessage(registered.entity, loaded.document());
+        if (conflict != null) {
+            refuseUpdate(channel, replyTo, audit, "config_invalid", conflict);
             return;
         }
         List<RemoteConfigEntries.Entry> entries = RemoteConfigEntries.describe(registered.entity, loaded.document());
@@ -380,7 +389,7 @@ final class RemoteConfigHandler {
                                 document.set(write.entry.path(),
                                         RemoteConfigEntries.plain(write.value, write.entry.kind()));
                             }
-                            if (ConfigEntityPaths.hasDuplicates(registered.entity, document)) {
+                            if (!ConfigEntityPaths.duplicateSettings(registered.entity, document).isEmpty()) {
                                 throw new IllegalArgumentException("A setting would be written in two forms");
                             }
                         });
@@ -609,6 +618,25 @@ final class RemoteConfigHandler {
         LOGGER.warning("UltiCloud: configuration request failed (" + type + "), exception="
                 + failure.getClass().getName());
         channel.replyError(replyTo, type, "internal_error", INTERNAL, null);
+    }
+
+    private static String duplicateMessage(AbstractConfigEntity entity, ConfigDocument document) {
+        List<String> duplicates = ConfigEntityPaths.duplicateSettings(entity, document);
+        if (duplicates.isEmpty()) {
+            return null;
+        }
+        StringBuilder message = new StringBuilder(
+                "This file contains duplicate settings. Before editing, keep only one form of ")
+                .append(duplicates.get(0));
+        for (int i = 1; i < duplicates.size(); i++) {
+            String key = duplicates.get(i);
+            // Reserve space for the separator and an ellipsis if more keys follow.
+            if (message.length() + key.length() + 5 > MESSAGE_MAX) {
+                return bounded(message.append("...").toString());
+            }
+            message.append(", ").append(key);
+        }
+        return bounded(message.append('.').toString());
     }
 
     private static String bounded(String message) {

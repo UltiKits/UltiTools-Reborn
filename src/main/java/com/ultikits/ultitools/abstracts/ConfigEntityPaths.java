@@ -3,6 +3,7 @@ package com.ultikits.ultitools.abstracts;
 import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -28,14 +29,15 @@ public final class ConfigEntityPaths {
         return settings.registry().fromPlain(raw, settings.declaredType(field), entity.configFilePath, settings.keys(field));
     }
 
-    /** Check even settings that the panel cannot edit, since any duplicate prevents reloading. */
-    public static boolean hasDuplicates(AbstractConfigEntity entity, ConfigDocument document) {
+    /** Names duplicated settings, including non-editable ones that would prevent the whole file from loading. */
+    public static List<String> duplicateSettings(AbstractConfigEntity entity, ConfigDocument document) {
         ConfigEntitySettings settings = entity.configSettings();
+        List<String> duplicates = new ArrayList<>();
         for (Field field : settings.configEntryFields()) {
             if (settings.heldTwice(document, field)) {
-                return true;
+                duplicates.add(settings.fieldPath(field));
             }
         }
-        return false;
+        return duplicates;
     }
 }

@@ -4443,6 +4443,11 @@ take.
   15-second read timeout after a 10-second connect timeout (25 seconds at most); during it `/ulticloud status`
   shows the link and `/ulticloud login` answers that the server is already linked. Wait for the logout outcome
   line before logging in again.
+- **A duplicate setting blocks the entire settings editor for that file.** If a declared setting appears in
+  both dotted and nested form, even with equal values, `config.entries` and `config.update` return
+  `config_invalid`. The message names conflicting keys within the reply limit and never includes values.
+  Even edits to other settings leave the file unchanged. Remove one form of each duplicate in the file,
+  then reopen the editor.
 - **Configuration the panel cannot show.** A module setting whose value is outside the contract bounds (text over
   8192 characters, a list over 500 items or an item over 1024 characters, an integer outside the safe-integer
   range) is left out of `config.entries` instead of being truncated, and a module lists at most the contract's
