@@ -882,8 +882,10 @@ publish a catalogue cannot replace an external catalogue either.
 ### Stored nulls in mapped entities (#1456)
 
 JSON, SQLite and MySQL now return an explicitly stored null as `null` for reference fields,
-even when the field has an initializer. A missing property in an older JSON document still
-keeps the initialized value. Primitive fields keep their constructed value when read from null.
+even when the field has an initializer. A missing property in an older JSON document or a
+null for a primitive field leaves the field as Gson constructed it. Give the entity a no-argument
+constructor if you rely on field initializers. Otherwise Gson may bypass initialization, leaving
+reference fields null and primitives at their Java defaults.
 
 For existing rows, SQL cannot distinguish a newly added nullable column containing `NULL`
 from an explicitly cleared value. If your module or plugin relies on an initializer for those
