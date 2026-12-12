@@ -256,7 +256,7 @@ class PluginManagerDependPrecheckTest {
         Mockito.verify(manager).register(Independent.class);
         assertThat(warningsAndAbove()).extracting(LogRecord::getMessage)
                 .anySatisfy(line -> assertDiagnostic(line, ErrorCode.PLUGIN_DEPENDENCY_ERROR,
-                        "Consumer", "PrecheckModule"))
+                        Consumer.class.getName(), MODULE_NAME, provider.getName()))
                 .anySatisfy(line -> assertDiagnostic(line, ErrorCode.PLUGIN_DEPENDENCY_ERROR,
                         "Transitive", "Consumer"));
         assertThat(distinctRecords()).extracting(LogRecord::getMessage)

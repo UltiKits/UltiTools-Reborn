@@ -26,6 +26,7 @@ import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.PluginDependencyResolver.CircularDependencyException;
 import com.ultikits.ultitools.manager.PluginDependencyResolver.MissingDependencyException;
+import com.ultikits.ultitools.manager.PluginDependencyResolver.RegistrationGraph;
 import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.PluginYmlReader;
 
@@ -83,15 +84,16 @@ final class ModuleDiscovery {
         logger.get().log(Level.INFO, String.format("[UltiTools-API] %d UltiTools plugin(s) found.", manager.pluginClassList.size()));
 
         // Sort plugins by dependencies using Kahn's algorithm
-        Map<String, Set<String>> hardDependents = new HashMap<>();
-        var sortedPlugins = sortPluginsByDependencies(manager, manager.pluginClassList, hardDependents);
+        RegistrationGraph graph = new RegistrationGraph();
+        var sortedPlugins = sortPluginsByDependencies(manager, manager.pluginClassList, graph);
         Map<String, String> blockedBy = new HashMap<>();
         for (Class<? extends UltiToolsPlugin> pluginClass : sortedPlugins) {
             String id = pluginClass.getName();
             String dependency = blockedBy.get(id);
             if (dependency != null) {
                 logger.get().log(Level.SEVERE, new Diagnostic(ErrorCode.PLUGIN_DEPENDENCY_ERROR,
-                        "Cannot load module '" + id + "' because required module '" + dependency
+                        "Cannot load module '" + graph.diagnosticName(id)
+                                + "' because required module '" + graph.diagnosticName(dependency)
                                 + "' failed to load." + bootstrapRefusalHint(manager,
                                         ModuleEntityDiscovery.resolveOwnJarFile(pluginClass), true)).render());
             } else if (manager.register(pluginClass)) {
@@ -99,7 +101,7 @@ final class ModuleDiscovery {
                 continue;
             }
             // Both failed registrations and skipped modules block their own hard dependents.
-            for (String dependent : hardDependents.getOrDefault(id, Set.of())) {
+            for (String dependent : graph.hardDependents.getOrDefault(id, Set.of())) {
                 blockedBy.putIfAbsent(dependent, id);
             }
         }
@@ -414,11 +416,11 @@ final class ModuleDiscovery {
     List<Class<? extends UltiToolsPlugin>> sortPluginsByDependencies(PluginManager manager,
             List<Class<? extends UltiToolsPlugin>> plugins) {
 
-        return sortPluginsByDependencies(manager, plugins, new HashMap<>());
+        return sortPluginsByDependencies(manager, plugins, new RegistrationGraph());
     }
 
     private List<Class<? extends UltiToolsPlugin>> sortPluginsByDependencies(PluginManager manager,
-            List<Class<? extends UltiToolsPlugin>> plugins, Map<String, Set<String>> hardDependents) {
+            List<Class<? extends UltiToolsPlugin>> plugins, RegistrationGraph graph) {
         if (readBooleanProperty.test(LEGACY_PLUGIN_LOADING_PROPERTY)) {
             logger.get().log(Level.SEVERE, new Diagnostic(ErrorCode.MODULE_LEGACY_LOAD_ORDER_ACTIVE,
                     "Legacy unsorted plugin load order is ACTIVE because -Dultitools.useLegacyPluginLoading=true "
@@ -430,7 +432,7 @@ final class ModuleDiscovery {
         PluginDependencyResolver resolver = new PluginDependencyResolver(logger.get());
 
         try {
-            List<Class<? extends UltiToolsPlugin>> sorted = resolver.resolve(plugins, hardDependents);
+            List<Class<? extends UltiToolsPlugin>> sorted = resolver.resolve(plugins, graph);
             logger.get().log(Level.INFO, "[UltiTools-API] Plugin load order resolved successfully.");
             return sorted;
         } catch (CircularDependencyException e) {

@@ -204,19 +204,29 @@ public class PluginDependencyResolver {
             List<Class<? extends UltiToolsPlugin>> pluginClasses)
             throws CircularDependencyException, MissingDependencyException {
 
-        return resolve(pluginClasses, new HashMap<>());
+        return resolve(pluginClasses, new RegistrationGraph());
     }
 
-    // Retain the same resolved hard edges for registration, including when only a sorted prefix survives.
+    // Keep the original descriptors and hard edges even when only a sorted prefix survives.
+    static final class RegistrationGraph {
+        private final Map<String, PluginNode> nodes = new LinkedHashMap<>();
+        final Map<String, Set<String>> hardDependents = new HashMap<>();
+
+        String diagnosticName(String id) {
+            String name = nodes.get(id).getPluginYmlName();
+            return name == null || name.isBlank() ? id : name + " (" + id + ")";
+        }
+    }
+
     List<Class<? extends UltiToolsPlugin>> resolve(List<Class<? extends UltiToolsPlugin>> pluginClasses,
-            Map<String, Set<String>> hardAdjacency)
+            RegistrationGraph graph)
             throws CircularDependencyException, MissingDependencyException {
         if (pluginClasses == null || pluginClasses.isEmpty()) {
             return new ArrayList<>();
         }
 
         // #752: aliases are not identities. Keep every distinct main class in the one graph.
-        Map<String, PluginNode> nodes = new LinkedHashMap<>();
+        Map<String, PluginNode> nodes = graph.nodes;
         for (Class<? extends UltiToolsPlugin> pluginClass : pluginClasses) {
             PluginNode node = new PluginNode(pluginClass);
             nodes.put(node.getId(), node);
@@ -248,9 +258,9 @@ public class PluginDependencyResolver {
         // holds (and a cycle among them is refused by the cycle rule, see below).
         Map<String, List<String>> missingDependenciesByNode =
             collectMissingHardDependencies(nodes, availablePlugins, aliasMap);
-        buildHardAdjacencyList(nodes, aliasMap, hardAdjacency);
+        buildHardAdjacencyList(nodes, aliasMap, graph.hardDependents);
         if (!missingDependenciesByNode.isEmpty()) {
-            Set<String> refused = expandForward(missingDependenciesByNode.keySet(), hardAdjacency);
+            Set<String> refused = expandForward(missingDependenciesByNode.keySet(), graph.hardDependents);
             Set<String> survivorNames = new LinkedHashSet<>(nodes.keySet());
             survivorNames.removeAll(refused);
 
