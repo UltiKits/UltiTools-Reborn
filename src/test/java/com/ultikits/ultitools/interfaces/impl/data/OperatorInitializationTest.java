@@ -143,8 +143,17 @@ class OperatorInitializationTest {
             // Hold the successful retry between table creation and transaction manager binding.
             var binding = new CountDownLatch(1);
             var resume = new CountDownLatch(1);
-            var manager = new DataSourceTransactionManager(pool);
             var retry = workers.submit(() -> {
+                if (store instanceof SQLiteDataStore) {
+                    // SQLite's manager factory reads the backing data source before binding.
+                    when(pool.getDataSource()).thenAnswer(call -> {
+                        binding.countDown();
+                        assertTrue(resume.await(10, SECONDS));
+                        return null;
+                    });
+                    return store.getOperator(scope, Entity.class);
+                }
+                var manager = new DataSourceTransactionManager(pool);
                 try (var managers = mockConstruction(DataSourceTransactionManager.class,
                         withSettings().defaultAnswer(delegatesTo(manager)), (mock, context) -> {
                             binding.countDown();
@@ -162,6 +171,9 @@ class OperatorInitializationTest {
                 resume.countDown();
             }
             var ready = retry.get(5, SECONDS);
+            var manager = store instanceof SQLiteDataStore sqlite
+                    ? sqlite.transactionManagerFor(scope)
+                    : ((MysqlDataStore) store).transactionManagerFor(scope);
             assertTrue(ready.transaction(manager::hasActiveTransaction));
             assertFalse(manager.hasActiveTransaction());
             assertSame(ready, store.getOperator(scope, Entity.class));
