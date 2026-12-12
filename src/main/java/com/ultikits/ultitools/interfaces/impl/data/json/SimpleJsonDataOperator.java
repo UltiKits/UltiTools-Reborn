@@ -207,6 +207,14 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return table != null ? table.value() : type.getSimpleName();
     }
 
+    /** Validation can fail before write() gets a chance to mark an expired transaction rollback-only. */
+    private void checkDeadlineBeforeValidation() {
+        JsonTransaction transaction = transactionManager().currentTransaction();
+        if (transaction != null) {
+            transaction.checkDeadline(this);
+        }
+    }
+
     /**
      * Runs one write while holding this table's write lock. Inside a transaction the transaction
      * first rejects the write if it is read-only or past its deadline, then takes the lock, before
@@ -902,6 +910,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public int deleteByIdCounted(Object id) {
+        checkDeadlineBeforeValidation();
         requireId(id, "delete");
         return write(transaction -> {
             T entity = readVisible(current -> mergedGet(current, id));
@@ -927,6 +936,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     @Override
     public void update(String column, Object value, Object id) {
+        checkDeadlineBeforeValidation();
         requireId(id, "update");
         if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
@@ -993,6 +1003,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@code NullPointerException} (#558).
      */
     private int updateEntry(T obj) {
+        checkDeadlineBeforeValidation();
         Object id = obj.getId();
         requireId(id, "update");
         // onUpdate() fires on the caller's obj before its fields are copied, exactly as
@@ -1065,6 +1076,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public boolean updateIf(T entity, WhereCondition... expected) {
+        checkDeadlineBeforeValidation();
         Object id = entity.getId();
         requireId(id, "update");
         List<WhereCondition> conditions = evaluableConditions(expected);
@@ -1322,6 +1334,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public void updateAll(List<T> entities) throws IllegalAccessException {
+        checkDeadlineBeforeValidation();
         // Checked before the batch starts, so a refused batch changes nothing.
         for (T entity : entities) {
             requireId(entity.getId(), "update");
