@@ -88,9 +88,11 @@ class TextEngineLocaleConfigurationTest {
         try (var engine = frameworkEngine(resolver, logger)) {
             assertThat(records).isEmpty();
             engine.reloadLocaleConfiguration();
+            assertThat(records).extracting(LogRecord::getLevel).containsExactly(Level.INFO, Level.WARNING);
+            assertThat(records.getLast().getMessage()).contains(reference.toString());
+
             engine.flushStartupDiagnostics();
-            assertThat(records).filteredOn(record -> record.getLevel() == Level.WARNING)
-                    .extracting(LogRecord::getMessage).singleElement().asString().contains(reference.toString());
+            assertThat(records).hasSize(2);
             assertThat(renderReloadMessage(engine)).isEqualTo(expectedReloadMessage(Locale.ENGLISH));
         }
     }
