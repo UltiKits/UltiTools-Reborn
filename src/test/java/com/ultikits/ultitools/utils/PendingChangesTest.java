@@ -359,6 +359,22 @@ class PendingChangesTest {
     }
 
     @Test
+    void uninstallNamesTheUnreadableUpdateRecord() throws IOException {
+        prepare("update", true);
+        var record = pending.list().getFirst().recordFile().toPath();
+        Files.writeString(record, "{");
+
+        var result = remove();
+
+        assertThat(result.queued()).isFalse();
+        var reply = result.replies().getFirst();
+        assertThat(reply.key()).isEqualTo(UpmKeys.UNINSTALL_NOT_RECORDED);
+        assertThat(String.valueOf(PendingTestValues.values(reply.args()).getLast()))
+                .contains(record.toAbsolutePath().toString());
+        assertThat(Files.readString(record)).isEqualTo("{");
+    }
+
+    @Test
     void unrelatedUnreadableRecordDoesNotBlockStaging() throws IOException {
         prepare("uninstall", true);
         Files.writeString(pending.list().getFirst().recordFile().toPath(), "{");

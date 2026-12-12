@@ -76,13 +76,13 @@ final class ModulePendingTransactions {
         private final File file;
 
         UnreadableRecord(File file, Exception cause) {
-            super(cause.getMessage(), cause);
+            super(file.getAbsolutePath() + ": " + cause.getMessage(), cause);
             this.file = file;
         }
 
         ModuleFileTransactions.StageResult refusal(String previousFailure) {
             return ModuleFileTransactions.StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_UNREADABLE,
-                    file.getAbsolutePath(), text(getMessage()));
+                    file.getAbsolutePath(), text(getCause().getMessage()));
         }
     }
 
