@@ -1027,6 +1027,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
+        // Accept only a mapped non-key column. SQL also recognizes quoted and
+        // case-insensitive identifiers, so a literal comparison with "id" is insufficient.
+        String target = column == null ? "" : column.strip();
+        if (knownColumns.stream().filter(name -> !ID_COLUMN.equalsIgnoreCase(name))
+                .noneMatch(name -> name.equalsIgnoreCase(target) || ("`" + name + "`").equalsIgnoreCase(target)
+                        || ("\"" + name + "\"").equalsIgnoreCase(target) || ("[" + name + "]").equalsIgnoreCase(target))) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Expected a mapped column other than the primary key 'id'."
+                            + " Choose an unused ID, insert the new row and confirm the insert succeeded."
+                            + " Only then delete the old one. JSON silently ignores duplicate IDs.");
+        }
         if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
             value = GSON.toJson(value);
         }
