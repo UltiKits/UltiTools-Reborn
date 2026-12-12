@@ -44,6 +44,10 @@ import java.util.logging.Level;
  */
 public class MysqlDataStore implements DataStore {
 
+    // Shutdown excludes cache updates, never table creation or backfill.
+    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private volatile boolean closed;
+
     /**
      * Operator cache, keyed by (requesting identity, entity class). Not static -- see class
      * javadoc. Deliberately not Lombok-{@code @Getter}'d -- it must stay encapsulated, unlike
@@ -134,10 +138,6 @@ public class MysqlDataStore implements DataStore {
                     return operator;
                 });
     }
-
-    // Shutdown excludes cache updates, never table creation or backfill.
-    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
-    private volatile boolean closed;
 
     private <T> T whileOpen(Supplier<T> action) {
         lifecycle.readLock().lock();

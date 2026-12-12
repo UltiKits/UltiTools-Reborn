@@ -45,6 +45,10 @@ public class SQLiteDataStore implements DataStore {
 
     private static final Logger LOGGER = Logger.getLogger(SQLiteDataStore.class.getName());
 
+    // Shutdown excludes cache updates, never table creation or backfill.
+    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private boolean closed;
+
     /**
      * Operator cache, keyed by (backing .db file canonical path, entity class). Not static -- see
      * class javadoc.
@@ -116,10 +120,6 @@ public class SQLiteDataStore implements DataStore {
                     return operator;
                 });
     }
-
-    // Shutdown excludes cache updates, never table creation or backfill.
-    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
-    private boolean closed;
 
     private <T> T whileOpen(Supplier<T> action) {
         lifecycle.readLock().lock();
