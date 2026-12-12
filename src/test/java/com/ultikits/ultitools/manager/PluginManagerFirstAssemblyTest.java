@@ -293,7 +293,7 @@ class PluginManagerFirstAssemblyTest {
                 if (!allowed) {
                     assertThat(loaded.manager.getPluginList()).isEmpty();
                     if (entry == EntryPoint.REGISTER_INSTANCE) {
-                        org.mockito.Mockito.verify(configManager).unregisterAll(loaded.plugin);
+                        verify(configManager).unregisterAll(loaded.plugin);
                     }
                 }
             } finally {
