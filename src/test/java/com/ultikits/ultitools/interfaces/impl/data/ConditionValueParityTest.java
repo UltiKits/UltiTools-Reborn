@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -70,8 +71,19 @@ class ConditionValueParityTest {
             Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
             Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY));
 
+    enum Mode { OPEN, CLOSED }
+
     @Table(TABLE)
     public static class ValueRow extends BaseDataEntity<String> {
+        @Column("owner_id")
+        private UUID owner;
+
+        @Column("event_time")
+        private LocalDateTime at;
+
+        @Column("mode")
+        private Mode mode;
+
         @Column("label")
         private String label;
 
@@ -281,6 +293,39 @@ class ConditionValueParityTest {
 
     abstract class RelationalContract extends Contract {
         HikariDataSource pool;
+
+        @Test
+        void columnUpdatesRoundTrip() {
+            ValueRow row = insert("label", 1.0, null);
+            UUID owner = UUID.randomUUID();
+            LocalDateTime at = LocalDateTime.of(2027, 1, 1, 0, 0);
+            operator().update("mode", Mode.CLOSED, row.getId());
+            assertThat(operator().getById(row.getId()).mode).isEqualTo(Mode.CLOSED);
+            operator().update("event_time", at, row.getId());
+            assertThat(operator().getById(row.getId()).at).isEqualTo(at);
+            operator().update("owner_id", owner, row.getId());
+            assertThat(operator().getById(row.getId()).owner).isEqualTo(owner);
+        }
+
+        @Test
+        void legacyQuotedColumnsRoundTrip() throws SQLException {
+            UUID owner = UUID.randomUUID();
+            try (var connection = pool.getConnection();
+                 var statement = connection.prepareStatement("INSERT INTO " + TABLE
+                         + " (id, owner_id, event_time, mode, label) VALUES (?, ?, ?, ?, ?)")) {
+                statement.setString(1, "legacy");
+                statement.setString(2, "\"" + owner + "\"");
+                statement.setString(3, "\"2027-01-01T00:00\"");
+                statement.setString(4, "\"OPEN\"");
+                statement.setString(5, "\"literal\"");
+                statement.executeUpdate();
+            }
+            ValueRow row = operator().getById("legacy");
+            assertThat(row.owner).isEqualTo(owner);
+            assertThat(row.at).isEqualTo(LocalDateTime.of(2027, 1, 1, 0, 0));
+            assertThat(row.mode).isEqualTo(Mode.OPEN);
+            assertThat(row.label).isEqualTo("\"literal\"");
+        }
 
         @Test
         void stringIdsStayLiteral() throws Exception {

@@ -514,7 +514,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         // Gson matches JSON keys to Java field names, so we must use field names (camelCase)
         // as map keys, not SQL column names (snake_case).
         Map<String, String> columnToFieldName = new LinkedHashMap<>();
-        Map<String, Boolean> booleanColumns = new LinkedHashMap<>();
+        Map<String, Class<?>> fieldTypes = new LinkedHashMap<>();
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
@@ -523,9 +523,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 // locale, column names stop matching.
                 String sqlName = col.value().toLowerCase(Locale.ROOT);
                 columnToFieldName.put(sqlName, f.getName());
-                if (f.getType() == boolean.class || f.getType() == Boolean.class) {
-                    booleanColumns.put(sqlName, true);
-                }
+                fieldTypes.put(sqlName, f.getType());
             }
         }
 
@@ -539,8 +537,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     continue;
                 }
                 Object value = rs.getObject(i);
-                if (booleanColumns.containsKey(colName)) {
+                Class<?> fieldType = fieldTypes.get(colName);
+                if (fieldType == boolean.class || fieldType == Boolean.class) {
                     value = normaliseBoolean(value, colName);
+                } else if (value instanceof String text && fieldType != null
+                        && (fieldType == UUID.class || fieldType == LocalDateTime.class || fieldType.isEnum())
+                        && text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
+                    // Older single-column updates kept the JSON quotes around these scalars.
+                    value = GSON.fromJson(text, String.class);
                 }
                 // Use Java field name as key so Gson can match it during deserialization
                 String fieldName = columnToFieldName.getOrDefault(colName, colName);
@@ -988,9 +992,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
-        if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
-            value = GSON.toJson(value);
-        }
+        value = columnValue(column, value);
         String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
         try {
             warnIfNoRow(queryRunner.update(sql, value, id), id);
@@ -1324,7 +1326,19 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         if (ID_COLUMN.equals(columnName) && value instanceof String) {
             return value;
         }
-        if (value != null && !BasicTypeUtil.isBasicType(field.getType())) {
+        return encodeValue(field.getType(), value);
+    }
+
+    private Object columnValue(String column, Object value) {
+        // Callers can also supply the stored text directly.
+        if (value == null || value instanceof String) {
+            return value;
+        }
+        return encodeValue(columnTypes.getOrDefault(column, value.getClass()), value);
+    }
+
+    private Object encodeValue(Class<?> fieldType, Object value) {
+        if (value != null && !BasicTypeUtil.isBasicType(fieldType)) {
             String json = GSON.toJson(value);
             if (json.startsWith("\"") && json.endsWith("\"")) {
                 json = json.substring(1, json.length() - 1);
