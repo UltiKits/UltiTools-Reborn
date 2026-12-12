@@ -372,7 +372,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
     private CompletableFuture<Void> returnBatch(UUID player, List<ItemStack> items) {
         CompletableFuture<Void> settled = new CompletableFuture<>();
         try {
-            host.returnTo(player, StackMath.copies(items)).whenComplete((delivery, failure) -> onThread(() -> {
+            host.returnTo(player, ContainerHost.deliveryStacks(items)).whenComplete((delivery, failure) -> onThread(() -> {
                 finishReturn(player, items, delivery, failure);
                 settled.complete(null);
             }));
@@ -388,7 +388,7 @@ public final class FrameworkSlotContainer implements SlotContainer {
     }
     private void undelivered(UUID player, List<ItemStack> items) {
         if (items.isEmpty()) { return; }
-        try { spec.undelivered().orElseThrow().undelivered(player, StackMath.copies(items)); }
+        try { spec.undelivered().orElseThrow().undelivered(player, ContainerHost.deliveryStacks(items)); }
         catch (Exception | LinkageError failure) { warn("Undelivered handler failed", failure); }
     }
     void warn(String message, @Nullable Throwable failure) {
