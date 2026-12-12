@@ -9,6 +9,8 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 
+import java.util.function.IntPredicate;
+
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
@@ -327,7 +329,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         return null;
     }
 
-    private Query<T> range(Object value, java.util.function.IntPredicate matches) {
+    private Query<T> range(Object value, IntPredicate matches) {
         final String col = currentColumn;
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);

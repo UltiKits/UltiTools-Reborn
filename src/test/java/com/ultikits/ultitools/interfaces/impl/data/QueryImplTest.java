@@ -76,6 +76,9 @@ class QueryImplTest {
         Child row = new Child();
         row.setPlayerName("parent");
         row.setId("inherited");
+        assertEquals("child", row.alias);
+        assertEquals("fallback", row.playerName);
+        assertEquals("unmapped", row.id);
         when(operator.getAll()).thenReturn(List.of(row));
 
         assertEquals(List.of(row), query.where("player_name").in(List.of("child")).list());
