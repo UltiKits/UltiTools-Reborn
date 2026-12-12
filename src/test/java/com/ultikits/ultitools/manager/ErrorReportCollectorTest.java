@@ -5,9 +5,12 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
@@ -151,37 +154,31 @@ class ErrorReportCollectorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, -1})
-    @ResourceLock(Resources.SYSTEM_ERR)
-    void invalidBatchLimitWarnsAndKeepsDeliveryWorking(int invalid) {
+    @ValueSource(strings = {"0", "-1", "-3", "-2147483649", "2147483648", "1.5", "'0'", "not-a-number"})
+    void invalidBatchLimitWarnsAndKeepsDeliveryWorking(String yaml) throws Exception {
         var config = new YamlConfiguration();
+        config.loadFromString("limit: " + yaml);
+        Object invalid = config.get("limit");
         when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        var logger = UltiTools.getInstance().getLogger();
         String key = "ultipanel.logging.error-reporting.max-errors-per-batch";
-        var captured = new ByteArrayOutputStream();
-        var previous = System.err;
-        try (var stderr = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
-            System.setErr(stderr);
-            config.set(key, invalid);
-            collector.init();
-            assertThat(captured.toString(StandardCharsets.UTF_8)).contains(key + "=" + invalid, "using 10");
-            for (int i = 0; i < 13; i++) {
-                collector.reportError(createExceptionAtLine("failure", i), null, null);
-            }
-            var sent = new ArrayList<JsonObject>();
-            collector.sendPendingReports(20, null, sent::add);
-            assertThat(sent).hasSize(10);
-
-            config.set(key, 2);
-            collector.loadConfiguration();
-            captured.reset();
-            config.set(key, invalid);
-            collector.loadConfiguration();
-            assertThat(captured.toString(StandardCharsets.UTF_8)).contains(key + "=" + invalid, "using 2");
-            collector.sendPendingReports(20, null, sent::add);
-            assertThat(sent).hasSize(12);
-        } finally {
-            System.setErr(previous);
+        config.set(key, invalid);
+        collector.init();
+        verify(logger).warning(contains(key + "=" + invalid + " must be a positive integer, using 10"));
+        for (int i = 0; i < 13; i++) {
+            collector.reportError(createExceptionAtLine("failure", i), null, null);
         }
+        var sent = new ArrayList<JsonObject>();
+        collector.sendPendingReports(20, null, sent::add);
+        assertThat(sent).hasSize(10);
+
+        config.set(key, 2);
+        collector.loadConfiguration();
+        config.set(key, invalid);
+        collector.loadConfiguration();
+        verify(logger).warning(contains(key + "=" + invalid + " must be a positive integer, using 2"));
+        collector.sendPendingReports(20, null, sent::add);
+        assertThat(sent).hasSize(12);
     }
 
     @ParameterizedTest
@@ -205,26 +202,46 @@ class ErrorReportCollectorTest {
     }
 
     @Test
-    @ResourceLock(Resources.SYSTEM_ERR)
     void warnsOnceDuringStartupAndAgainOnReload() {
         var config = new YamlConfiguration();
         when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        var logger = UltiTools.getInstance().getLogger();
         String key = "ultipanel.logging.error-reporting.max-errors-per-batch";
         config.set(key, 0);
 
-        var captured = new ByteArrayOutputStream();
-        var previous = System.err;
-        try (var stderr = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
-            System.setErr(stderr);
-            collector.loadConfiguration();
-            collector.init();
-            assertThat(captured.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains(key))).hasSize(1);
-            captured.reset();
-            collector.loadConfiguration();
-            assertThat(captured.toString(StandardCharsets.UTF_8)).contains(key + "=0");
-        } finally {
-            System.setErr(previous);
-        }
+        collector.loadConfiguration();
+        collector.init();
+        verify(logger).warning(contains(key + "=0"));
+        collector.loadConfiguration();
+        verify(logger, times(2)).warning(contains(key + "=0"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "1.5", "2147483648", "not-a-number"})
+    void invalidSamplingSettingsRetainThePreviousPolicy(String yaml) throws Exception {
+        var config = new YamlConfiguration();
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        String count = "ultipanel.logging.error-reporting.sample-after-count";
+        String rate = "ultipanel.logging.error-reporting.sample-rate";
+        config.set(count, 1);
+        config.set(rate, 0.0);
+        collector.init();
+
+        config.loadFromString("value: " + yaml);
+        Object invalid = config.get("value");
+        config.set(count, invalid);
+        config.set(rate, invalid);
+        collector.loadConfiguration();
+
+        var logger = UltiTools.getInstance().getLogger();
+        verify(logger).warning(contains(count + "=" + invalid + " must be a non-negative integer, using 1"));
+        verify(logger).warning(contains(rate + "=" + invalid + " must be between 0 and 1, using 0.0"));
+        var failure = new IllegalStateException("sampling");
+        collector.reportError(failure, null, null);
+        collector.reportError(failure, null, null);
+        var reports = collector.drainErrors(10);
+        assertThat(reports).hasSize(1);
+        assertThat(reports.get(0).getAsJsonObject().get("occurrenceCount").getAsInt()).isOne();
     }
 
     @Test

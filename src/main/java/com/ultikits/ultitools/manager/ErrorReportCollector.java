@@ -12,15 +12,18 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
@@ -47,8 +50,9 @@ import org.jetbrains.annotations.ApiStatus;
  * Unattributed reports with the same fingerprint share a group. Bean and executor classes can inform
  * module attribution but do not independently distinguish groups.
  * <p>
- * This class NEVER uses java.util.logging.Logger to prevent circular logging.
- * All internal error output uses System.err.
+ * Configuration warnings use the plugin logger without a throwable. The error handler
+ * only captures SEVERE records with a throwable. Capture and delivery diagnostics keep
+ * using System.err to avoid calling the logger directly from inside its own handler.
  * <p>
  * On Paper, System.err does not bypass the logger: {@code SysoutCatcher} re-logs a plugin's
  * System.err line through that plugin's logger, so it can reach {@code SystemLogHandler} (#584).
@@ -76,11 +80,13 @@ public class ErrorReportCollector {
     private static final long QUEUE_DROP_LOG_INTERVAL = TimeUnit.SECONDS.toNanos(1);
     private static final Object UNSCOPED = new Object();
 
+    private static final String CONFIG_PREFIX = "ultipanel.logging.error-reporting.";
+    private final Set<String> startupWarnings = new HashSet<>();
+
     // Config values (volatile for cross-thread visibility)
     private volatile boolean enabled = true;
     private volatile int dedupWindowSeconds = 300;
     private volatile int maxErrorsPerBatch = 10;
-    private String startupBatchWarning;
     private volatile int sampleAfterCount = 10;
     private volatile double sampleRate = 0.1;
 
@@ -133,7 +139,7 @@ public class ErrorReportCollector {
     public synchronized void init() {
         shutdown();
         loadConfiguration();
-        startupBatchWarning = null;
+        startupWarnings.clear();
         scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "ErrorReportCollector-DedupReset");
             t.setDaemon(true);
@@ -170,31 +176,27 @@ public class ErrorReportCollector {
             UltiTools instance = UltiTools.getInstance();
             if (instance == null) return;
 
-            int newDedupWindow = instance.getConfig().getInt(
-                    "ultipanel.logging.error-reporting.dedup-window-seconds", 300);
-            if (newDedupWindow < 1) {
-                throw new IllegalArgumentException("dedup-window-seconds must be positive");
+            Integer newDedupWindow = integerSetting(instance, "dedup-window-seconds", 300, dedupWindowSeconds, 1);
+            Integer batch = integerSetting(instance, "max-errors-per-batch", 10, maxErrorsPerBatch, 1);
+            Integer threshold = integerSetting(instance, "sample-after-count", 10, sampleAfterCount, 0);
+            String rateKey = CONFIG_PREFIX + "sample-rate";
+            Object rawRate = instance.getConfig().get(rateKey, 0.1);
+            double rate = rawRate instanceof Number number ? number.doubleValue() : Double.NaN;
+            if (!Double.isFinite(rate) || rate < 0 || rate > 1) {
+                warnInvalid(instance, rateKey, rawRate, "between 0 and 1", sampleRate);
+                rate = sampleRate;
             }
-            enabled = instance.getConfig().getBoolean(
-                    "ultipanel.logging.error-reporting.enabled", true);
-            String batchKey = "ultipanel.logging.error-reporting.max-errors-per-batch";
-            int batchLimit = instance.getConfig().getInt(batchKey, 10);
-            if (batchLimit < 1) {
-                String warning = "[UltiPanel] ErrorReportCollector: " + batchKey + "=" + batchLimit
-                        + " must be positive, using " + maxErrorsPerBatch;
-                // Early capture and init read the same settings before the scheduler starts.
-                if (!warning.equals(startupBatchWarning)) {
-                    System.err.println(warning);
-                }
-                startupBatchWarning = scheduler == null ? warning : null;
-            } else {
-                startupBatchWarning = null;
-                maxErrorsPerBatch = batchLimit;
+            if (newDedupWindow == null) {
+                return; // Reject the entire reload if the scheduler cannot use the requested window.
             }
-            sampleAfterCount = instance.getConfig().getInt(
-                    "ultipanel.logging.error-reporting.sample-after-count", 10);
-            sampleRate = instance.getConfig().getDouble(
-                    "ultipanel.logging.error-reporting.sample-rate", 0.1);
+            enabled = instance.getConfig().getBoolean(CONFIG_PREFIX + "enabled", true);
+            if (batch != null) {
+                maxErrorsPerBatch = batch;
+            }
+            if (threshold != null) {
+                sampleAfterCount = threshold;
+            }
+            sampleRate = rate;
             if (newDedupWindow != dedupWindowSeconds) {
                 dedupWindowSeconds = newDedupWindow;
                 if (scheduler != null) {
@@ -202,8 +204,31 @@ public class ErrorReportCollector {
                 }
             }
         } catch (Exception e) {
-            // NEVER use Logger here
             System.err.println("[UltiPanel] ErrorReportCollector: Failed to load config: " + e.getMessage());
+        }
+    }
+
+    private Integer integerSetting(UltiTools instance, String name, int defaultValue, int previous, int minimum) {
+        String key = CONFIG_PREFIX + name;
+        // Bukkit getInt silently substitutes the default for text and narrows large YAML integers.
+        Object raw = instance.getConfig().get(key, defaultValue);
+        if (raw instanceof Integer || raw instanceof Long || raw instanceof Short || raw instanceof Byte
+                || (raw instanceof BigInteger integer && integer.bitLength() <= 31)) {
+            long value = ((Number) raw).longValue();
+            if (value >= minimum && value <= Integer.MAX_VALUE) {
+                return (int) value;
+            }
+        }
+        warnInvalid(instance, key, raw, minimum == 0 ? "a non-negative integer" : "a positive integer", previous);
+        return null;
+    }
+
+    private void warnInvalid(UltiTools instance, String key, Object value, String requirement, Number previous) {
+        String warning = "[UltiPanel] ErrorReportCollector: " + key + "=" + value
+                + " must be " + requirement + ", using " + previous;
+        // Early capture and init read the same settings before the scheduler starts.
+        if (scheduler != null || startupWarnings.add(warning)) {
+            instance.getLogger().warning(warning);
         }
     }
 
