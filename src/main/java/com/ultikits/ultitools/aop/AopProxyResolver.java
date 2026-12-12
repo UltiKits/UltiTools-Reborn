@@ -26,6 +26,10 @@ import java.util.logging.Logger;
  * interface's callbacks take an already-constructed instance. The container asks this resolver
  * for a class, instantiates it through the normal constructor paths, and the resulting object is
  * the bean. There is no second instance.
+ * <p>
+ * Finish registering advisors and unavailable annotations before resolving classes concurrently.
+ * Changing this configuration during resolution can leave a stale result in the cache.
+ * Use a separate resolver if you need a different configuration while resolution is active.
  *
  * @author wisdomme
  * @since 6.3.0
@@ -55,10 +59,8 @@ public class AopProxyResolver {
     /**
      * Bumped by every change to the advisor set or the unavailable-annotation map.
      * <p>
-     * Clearing the memo after a mutation closes only one of the two interleavings. The other is a
-     * resolve() that read the old configuration, was overtaken by a mutation and its clear, and
-     * then stored its now-stale answer - which nothing would clear again. A resolution is kept
-     * only if the configuration it was computed against is still current.
+     * The generation lets a resolution skip caching if it detects a configuration change.
+     * A change can still clear the cache between the generation check and insertion.
      */
     private final AtomicLong configGeneration = new AtomicLong();
 
@@ -254,9 +256,8 @@ public class AopProxyResolver {
     }
 
     /**
-     * Stores a resolution, but only if the configuration it was computed against is still the
-     * current one. Returns the resolution either way - it is correct for this call, just not
-     * necessarily for the next one.
+     * Caches the result when the generation check passes. The check and insertion are separate
+     * operations. Returns the computed result even when it skips caching.
      */
     private Class<?> memoize(Class<?> beanClass, Class<?> resolved, long generation) {
         if (configGeneration.get() == generation) {
