@@ -46,8 +46,18 @@ public final class TypeParserRegistry {
      * @param <T> its result type
      */
     public <T> void unregister(TypeParser<T> parser) {
-        for (Class<?> type : parser.getSupportedTypes()) parsers.remove(type, parser);
-        orderedParsers.remove(parser);
+        Objects.requireNonNull(parser, "Parser cannot be null");
+        if (!removeByIdentity(parser)) return;
+        for (Class<?> type : parser.getSupportedTypes()) {
+            if (parsers.get(type) != parser) continue;
+            parsers.remove(type);
+            for (TypeParser<?> candidate : orderedParsers) {
+                if (candidate.getSupportedTypes().contains(type)) {
+                    parsers.put(type, candidate);
+                    break;
+                }
+            }
+        }
     }
 
     /**
@@ -102,4 +112,14 @@ public final class TypeParserRegistry {
 
     /** @return the explicitly registered parsers in priority order */
     public List<TypeParser<?>> getAllParsers() { return Collections.unmodifiableList(orderedParsers); }
+
+    private boolean removeByIdentity(TypeParser<?> parser) {
+        for (var iterator = orderedParsers.iterator(); iterator.hasNext();) {
+            if (iterator.next() == parser) {
+                iterator.remove();
+                return true;
+            }
+        }
+        return false;
+    }
 }

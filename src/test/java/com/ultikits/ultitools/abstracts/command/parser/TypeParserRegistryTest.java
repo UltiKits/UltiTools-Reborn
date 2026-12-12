@@ -37,6 +37,24 @@ class TypeParserRegistryTest {
         assertThat(registry.hasParser(Value.class)).isFalse();
     }
 
+    @Test void unregistersOnlyTheExactInstance() {
+        record EqualParser() implements TypeParser<Value> {
+            @Override public Class<Value> getPrimaryType() { return Value.class; }
+            @Override public List<Class<?>> getSupportedTypes() { return List.of(Value.class, Alias.class); }
+            @Override public Value parse(String value) { return new Value(value); }
+        }
+        TypeParser<Value> first = register(new EqualParser());
+        TypeParser<Value> second = register(new EqualParser());
+        register(parser(Object.class, value -> value, 10));
+
+        registry.unregister(second);
+
+        assertThat(registry.getParser(Value.class)).isSameAs(first);
+        assertThat(registry.getParser(Alias.class)).isSameAs(first);
+        assertThat(registry.getAllParsers()).filteredOn(EqualParser.class::isInstance)
+                .singleElement().isSameAs(first);
+    }
+
     @Test void explicitlyRegisteredParsersAlsoParseArrays() throws TypeParseException {
         register(parser(Value.class, Value::new, 0));
         assertThat(registry.parseArray(new String[]{"a", "b"}, Value.class))
