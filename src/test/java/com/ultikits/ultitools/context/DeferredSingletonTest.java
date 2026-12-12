@@ -207,4 +207,21 @@ class DeferredSingletonTest {
         assertSame(child, observed.get());
         assertSame(previous, registry.getBean(Role.class));
     }
+
+    @Test
+    void equalSingletonDoesNotKeepDisplacedBindingAlive() {
+        record Value(int number) {}
+        Value surviving = new Value(1);
+        Value displaced = new Value(1);
+        registry.registerSingleton("other", surviving);
+        registry.registerSingleton("child", displaced);
+        assertSame(displaced, registry.getBean(Value.class));
+        registerCycle(owner -> {
+            registry.registerSingleton("child", new Child());
+            assertSame(surviving, registry.getBean(Value.class));
+        });
+
+        registry.getBean(Owner.class);
+        assertSame(surviving, registry.getBean(Value.class));
+    }
 }

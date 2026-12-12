@@ -168,14 +168,14 @@ public class SimpleContainer implements BeanRegistry {
             while (owner.publication != null) {
                 owner = owner.parentCreation;
             }
-            for (BeanCreation consumer = activeCreation; consumer != owner; consumer = consumer.parentCreation) {
+            for (BeanCreation consumer = activeCreation; !sameReference(consumer, owner); consumer = consumer.parentCreation) {
                 consumer.deferPublication = true;
             }
         }
 
         private void publishTypes() {
             pendingTypes.forEach((type, binding) -> {
-                if (binding.owner == this) {
+                if (sameReference(binding.owner, this)) {
                     typeMappings.put(type, binding.instance);
                 }
             });
@@ -212,7 +212,7 @@ public class SimpleContainer implements BeanRegistry {
             if (!pendingCreations.remove(key, this)) {
                 return;
             }
-            pendingTypes.values().removeIf(binding -> binding.owner == this);
+            pendingTypes.values().removeIf(binding -> sameReference(binding.owner, this));
             if (original != null) {
                 pendingInstances.remove(original, this);
             }
@@ -529,9 +529,14 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
+    // An equal bean or lookup snapshot can belong to a different creation.
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private static boolean sameReference(Object left, Object right) {
+        return left == right;
+    }
+
     private static boolean isReplacedReference(Object original, Object replacement) {
-        return original != null && original != replacement;
+        return original != null && !sameReference(original, replacement);
     }
 
     final Object addSingletonAlias(String name, Object instance) {
@@ -678,7 +683,8 @@ public class SimpleContainer implements BeanRegistry {
                 Object published = typeMappings.get(type);
                 if (published != null && singletonCreationOrder.containsKey(published)) {
                     Map<String, Object> view = visibleSingletons();
-                    if (view != singletonObjects && view.values().stream().noneMatch(value -> value == published)) {
+                    if (!sameReference(view, singletonObjects)
+                            && view.values().stream().noneMatch(value -> sameReference(value, published))) {
                         return null;
                     }
                 }
