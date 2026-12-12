@@ -2,6 +2,7 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -601,7 +602,9 @@ class RelationalLiteralMatchTest {
         void enumAlternatesRespectCase() throws SQLException {
             RelationalTestEngines.dropTableIfExists(pool, "alternate_row");
             try {
-                EnumAlternateTest.assertExactMatches(new MysqlDataOperator<>(pool, EnumAlternateTest.Row.class));
+                var rows = new MysqlDataOperator<>(pool, EnumAlternateTest.Row.class);
+                EnumAlternateTest.assertExactMatches(rows);
+                assertEquals(2, rows.getAll().size());
             } finally {
                 RelationalTestEngines.dropTableIfExists(pool, "alternate_row");
             }

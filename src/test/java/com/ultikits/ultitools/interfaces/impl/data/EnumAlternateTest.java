@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
 import java.util.UUID;
@@ -40,7 +41,9 @@ class EnumAlternateTest {
     @Test
     void caseInsensitiveH2() {
         try (var pool = RelationalTestEngines.h2MysqlMode("case_" + UUID.randomUUID() + ";IGNORECASE=TRUE")) {
-            assertExactMatches(new MysqlDataOperator<>(pool, Row.class));
+            var rows = new MysqlDataOperator<>(pool, Row.class);
+            assertExactMatches(rows);
+            assertEquals(2, rows.getAll().size());
         }
     }
 
@@ -49,7 +52,9 @@ class EnumAlternateTest {
         try (var pool = RelationalTestEngines.realSqlite(directory.toFile());
                 var connection = pool.getConnection(); var statement = connection.createStatement()) {
             statement.execute("CREATE TABLE alternate_row (id TEXT PRIMARY KEY, shade TEXT COLLATE NOCASE)");
-            assertExactMatches(new SQLiteDataOperator<>(pool, Row.class));
+            var rows = new SQLiteDataOperator<>(pool, Row.class);
+            assertExactMatches(rows);
+            assertEquals(2, rows.getAll().size());
         }
     }
 
