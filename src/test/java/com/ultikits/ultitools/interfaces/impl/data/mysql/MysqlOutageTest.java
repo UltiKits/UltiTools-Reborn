@@ -177,4 +177,31 @@ class MysqlOutageTest {
         now.addAndGet(TimeUnit.MILLISECONDS.toNanos(100));
         assertThat(source.getConnection()).isSameAs(healthy);
     }
+
+    @Test
+    void busyPoolAcceptsRequestsAsSoonAsAConnectionReturns() throws SQLException {
+        settings.set("mysql.connectionTimeout", 250);
+        var config = MysqlDataStore.buildConfig(new MysqlConfig(settings));
+        var driver = mock(DataSource.class);
+        var connection = mock(Connection.class);
+        when(connection.createStatement()).thenReturn(mock(Statement.class));
+        when(driver.getConnection(anyString(), anyString())).thenReturn(connection);
+        config.setJdbcUrl(null);
+        config.setDataSource(driver);
+        config.setMaximumPoolSize(1);
+        try (var pool = new HikariDataSource(config)) {
+            var source = new MysqlAcquisitionGuard(pool, 5000, System::nanoTime);
+            try (var held = source.getConnection()) {
+                for (int i = 0; i < 2; i++) {
+                    assertThatThrownBy(source::getConnection)
+                            .isInstanceOf(SQLTransientConnectionException.class)
+                            .hasNoCause();
+                }
+            }
+            assertThat(pool.getHikariPoolMXBean().getIdleConnections()).isOne();
+            try (var available = source.getConnection()) {
+                assertThat(available.isClosed()).isFalse();
+            }
+        }
+    }
 }

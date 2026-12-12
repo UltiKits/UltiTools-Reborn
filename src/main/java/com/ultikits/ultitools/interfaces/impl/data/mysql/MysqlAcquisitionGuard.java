@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.interfaces.impl.data.mysql;
 
+import com.zaxxer.hikari.HikariDataSource;
 import lombok.experimental.Delegate;
 
 import javax.sql.DataSource;
@@ -41,7 +42,11 @@ final class MysqlAcquisitionGuard implements DataSource {
             Connection connection = pool.getConnection();
             acquired = true;
             return connection;
-        } catch (SQLTransientConnectionException | SQLNonTransientConnectionException e) {
+        } catch (SQLTransientConnectionException e) {
+            disconnected = e.getSQLState() != null ? e.getSQLState().startsWith("08")
+                    : e.getCause() != null || !hasPooledConnections();
+            throw e;
+        } catch (SQLNonTransientConnectionException e) {
             disconnected = e.getSQLState() == null || e.getSQLState().startsWith("08");
             throw e;
         } catch (SQLException e) {
@@ -50,6 +55,15 @@ final class MysqlAcquisitionGuard implements DataSource {
         } finally {
             finish(attempt, acquired, disconnected);
         }
+    }
+
+    // Hikari can time out without a driver failure when every connection is on loan.
+    private boolean hasPooledConnections() {
+        if (pool instanceof HikariDataSource hikari) {
+            var stats = hikari.getHikariPoolMXBean();
+            return stats != null && stats.getTotalConnections() > 0;
+        }
+        return false;
     }
 
     private synchronized long begin() throws SQLException {
