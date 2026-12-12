@@ -55,6 +55,7 @@ public abstract class State<T extends StatefulWidget> {
     private StatefulElement _element;
     private boolean _dirty = false;
     private boolean _mounted = false;
+    private boolean _updatingWidget;
 
     /**
      * Creates a new State.
@@ -112,9 +113,9 @@ public abstract class State<T extends StatefulWidget> {
         // Run the state mutation
         fn.call();
 
-        // Mark dirty and schedule a rebuild
+        // The current update already rebuilds this element after didUpdateWidget.
         _dirty = true;
-        if (_element != null) {
+        if (_element != null && !_updatingWidget) {
             _element.markNeedsBuild();
         }
     }
@@ -201,6 +202,11 @@ public abstract class State<T extends StatefulWidget> {
      */
     @SuppressWarnings("unchecked")
     void didUpdateWidgetInternal(@NotNull StatefulWidget oldWidget) {
-        didUpdateWidget((T) oldWidget);
+        _updatingWidget = true;
+        try {
+            didUpdateWidget((T) oldWidget);
+        } finally {
+            _updatingWidget = false;
+        }
     }
 }

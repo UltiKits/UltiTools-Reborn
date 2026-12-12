@@ -266,6 +266,32 @@ class JsonStoreTest {
         }
     }
 
+    @Test
+    void shutdownAttemptsEveryIdentityBeforeRethrowingVmError() {
+        JsonStore store = new JsonStore(tempDir.toString());
+        AssertionError first = new AssertionError("first");
+        InternalError fatal = new InternalError("fatal");
+        InternalError later = new InternalError("later");
+        java.util.List<String> calls = new java.util.ArrayList<>();
+        for (String name : java.util.List.of("one", "two", "three", "four")) {
+            var scope = newDataScope(name, tempDir.resolve(name).toFile(), java.util.Set.of());
+            SimpleJsonDataOperator<?> operator = mock(SimpleJsonDataOperator.class);
+            org.mockito.Mockito.doAnswer(invocation -> {
+                calls.add(name);
+                if (calls.size() < 3) {
+                    throw first;
+                }
+                throw calls.size() == 3 ? fatal : later;
+            }).when(operator).captureDirty(any());
+            store.transactionManagerFor(scope).journalIdentity().register(operator);
+        }
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(store::destroyAllOperators);
+        assertThat(calls).containsExactlyInAnyOrder("one", "two", "three", "four");
+        assertThat(thrown).isSameAs(fatal);
+        assertThat(fatal.getSuppressed()).containsExactly(first, later);
+    }
+
     // ==================== destroyAllOperators Tests ====================
     
     @Nested
