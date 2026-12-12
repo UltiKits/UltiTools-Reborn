@@ -273,12 +273,14 @@ class HiddenCommandRepliesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"run hidden secret", "run alternate secret", "short secret"})
+    @ValueSource(strings = {"run hidden secret", "run alternate secret", "short secret", "sub secret", "run sub secret"})
     void redirectedHiddenLiteralReportsTheMissingPermission(String input) throws Exception {
         eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("run")
                 .redirect(eventDispatcher.getRoot()));
         eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short")
                 .redirect(eventDispatcher.getRoot().getChild("hidden")));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("sub")
+                .redirect(eventDispatcher.getRoot().getChild("hidden").getChild("shared")));
         assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
         UnknownCommandEvent event = event(input);
 

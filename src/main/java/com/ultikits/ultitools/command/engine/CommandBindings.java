@@ -4,6 +4,7 @@ import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +26,7 @@ final class CommandBindings {
     private final Map<String, Binding> candidates = new LinkedHashMap<>();
     private final Map<String, Binding> active = new ConcurrentHashMap<>();
     private final Map<String, String> delivered = new LinkedHashMap<>();
-    private final Map<String, Registration> registeredLabels = new ConcurrentHashMap<>();
+    private volatile Map<CommandNode<CommandSourceStack>, Registration> registeredNodes = Map.of();
     private final Logger logger;
     private final Runnable updatePlayers;
     private volatile RootCommandNode<CommandSourceStack> commandRoot;
@@ -91,7 +92,7 @@ final class CommandBindings {
 
     synchronized void clear() {
         commandRoot = null;
-        registeredLabels.clear();
+        registeredNodes = Map.of();
         candidates.clear();
         active.clear();
         updatePlayers.run();
@@ -99,20 +100,30 @@ final class CommandBindings {
 
     Binding find(String label) { return active.get(label); }
 
-    private record Registration(String primary, CommandNode<CommandSourceStack> node) { }
+    private record Registration(String primary, CommandNode<CommandSourceStack> root, String path) { }
+
+    private static void indexLiterals(Map<CommandNode<CommandSourceStack>, Registration> nodes,
+            CommandNode<CommandSourceStack> node, Registration registration) {
+        if (!(node instanceof LiteralCommandNode<?>) || nodes.putIfAbsent(node, registration) != null) return;
+        // Only literal paths can be recovered without inventing argument values.
+        for (var child : node.getChildren()) {
+            indexLiterals(nodes, child, new Registration(registration.primary(), registration.root(),
+                    registration.path() + " " + child.getName()));
+        }
+    }
 
     record ReplyTarget(FrameworkReplies replies, String input) { }
 
     ReplyTarget replyTarget(String input, CommandSourceStack source) {
         var root = commandRoot;
-        String label = input.split("\\s+", 2)[0];
         if (root == null) return null;
+        var nodes = registeredNodes;
         while (true) {
             // Paper exposes the live roots through getChild, not Brigadier's local literal map.
-            var outer = root.getChild(label);
+            var outer = root.getChild(input.split("\\s+", 2)[0]);
             if (!(outer instanceof LiteralCommandNode<?>)) return null;
-            var registration = registeredLabels.get(label);
-            if (registration != null && registration.node() == outer) {
+            var registration = nodes.get(outer);
+            if (registration != null && registration.root() == outer) {
                 var binding = find(registration.primary());
                 return binding == null || binding.replies() == null ? null : new ReplyTarget(binding.replies(), input);
             }
@@ -125,12 +136,10 @@ final class CommandBindings {
             int start = target.getRange().getStart();
             if (target.getRootNode() == root) {
                 input = input.substring(start);
-                label = input.split("\\s+", 2)[0];
             } else {
-                var literal = target.getRootNode();
-                label = literal.getName();
-                if (root.getChild(label) != literal || !registeredLabels.containsKey(label)) return null;
-                input = label + " " + input.substring(start);
+                var destination = nodes.get(target.getRootNode());
+                if (destination == null || root.getChild(destination.root().getName()) != destination.root()) return null;
+                input = destination.path() + " " + input.substring(start);
             }
         }
     }
@@ -187,18 +196,21 @@ final class CommandBindings {
     synchronized void onCommands(Commands commands) {
         active.clear();
         delivered.clear();
-        registeredLabels.clear();
+        registeredNodes = Map.of();
         var dispatcher = commands.getDispatcher();
         commandRoot = dispatcher == null ? null : dispatcher.getRoot();
+        Map<CommandNode<CommandSourceStack>, Registration> nodes = new IdentityHashMap<>();
         ProxyTreeFactory proxies = new ProxyTreeFactory(this);
         for (Binding binding : new ArrayList<>(candidates.values())) {
             CompiledCommand command = binding.command();
             active.put(command.label(), binding);
             var registered = commands.register(proxies.create(command.label(), command.tree()),
                     command.description(), command.aliases());
-            if (commandRoot != null) {
-                registered.forEach(label -> registeredLabels.put(label,
-                        new Registration(command.label(), commandRoot.getChild(label))));
+            if (commandRoot != null && binding.replies() != null) {
+                for (String label : registered) {
+                    var node = commandRoot.getChild(label);
+                    indexLiterals(nodes, node, new Registration(command.label(), node, label));
+                }
             }
             List<String> labels = new ArrayList<>(command.aliases());
             labels.add(command.label());
@@ -211,6 +223,7 @@ final class CommandBindings {
             }
             delivered.put(command.label(), command.signature());
         }
+        registeredNodes = nodes;
         initialComplete = true;
     }
     record Binding(Object owner, String ownerName, Object instance, CompiledCommand command, FrameworkReplies replies) { }
