@@ -513,6 +513,24 @@ class SQLiteDataStoreTest {
     }
 
     @Test
+    void shutdownReportsRuntimeFailuresWithoutInterruptingTheCaller() {
+        IllegalStateException first = new IllegalStateException("first");
+        IllegalStateException later = new IllegalStateException("later");
+
+        assertThat(shutdown(first, later)).isNull();
+        assertThat(first.getSuppressed()).containsExactly(later);
+    }
+
+    @Test
+    void shutdownDoesNotHideAnErrorBehindARuntimeFailure() {
+        IllegalStateException first = new IllegalStateException("first");
+        AssertionError error = new AssertionError("later");
+
+        assertThat(shutdown(first, error)).isSameAs(error);
+        assertThat(error.getSuppressed()).containsExactly(first);
+    }
+
+    @Test
     void shutdownContinuesAfterRepeatedError() {
         AssertionError first = new AssertionError("first");
         IllegalStateException later = new IllegalStateException("later");

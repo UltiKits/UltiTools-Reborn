@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
@@ -36,6 +38,8 @@ import com.zaxxer.hikari.HikariDataSource;
  * @since 1.0.0
  */
 public class SQLiteDataStore implements DataStore {
+
+    private static final Logger LOGGER = Logger.getLogger(SQLiteDataStore.class.getName());
 
     /**
      * Operator cache, keyed by (backing .db file canonical path, entity class). Not static -- see
@@ -203,13 +207,16 @@ public class SQLiteDataStore implements DataStore {
     }
 
     /**
-     * Attempts to close every pool and clears all three caches before rethrowing the first
-     * failure. The first VirtualMachineError takes precedence. A second call closes nothing.
+     * Attempts to close every pool and clears all three caches. Runtime exceptions alone
+     * are logged so the caller can close other stores. The first Error is rethrown after
+     * cleanup, with the first VirtualMachineError taking precedence.
      */
     @Override
     public void destroyAllOperators() {
         Throwable failure = null;
-        for (HikariDataSource pool : dataSourceMap.values()) {
+        String firstPath = null;
+        for (Map.Entry<String, HikariDataSource> entry : dataSourceMap.entrySet()) {
+            HikariDataSource pool = entry.getValue();
             try {
                 if (!pool.isClosed()) {
                     pool.close();
@@ -217,7 +224,9 @@ public class SQLiteDataStore implements DataStore {
             } catch (RuntimeException | Error e) {
                 if (failure == null) {
                     failure = e;
-                } else if (e instanceof VirtualMachineError && !(failure instanceof VirtualMachineError)) {
+                    firstPath = entry.getKey();
+                } else if ((e instanceof Error && failure instanceof RuntimeException)
+                        || (e instanceof VirtualMachineError && !(failure instanceof VirtualMachineError))) {
                     e.addSuppressed(failure);
                     failure = e;
                 } else if (failure != e) {
@@ -231,8 +240,8 @@ public class SQLiteDataStore implements DataStore {
         if (failure instanceof Error error) {
             throw error;
         }
-        if (failure instanceof RuntimeException exception) {
-            throw exception;
+        if (failure != null) {
+            LOGGER.log(Level.WARNING, "Failed to close SQLite connection pool for " + firstPath, failure);
         }
     }
 

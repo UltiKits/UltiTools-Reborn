@@ -626,6 +626,26 @@ class DataStoreManagerTest {
         }
     }
 
+    @Test
+    void sqliteCloseFailureDoesNotInterruptOtherStores(@org.junit.jupiter.api.io.TempDir File folder) {
+        DataStore mysql = mock(DataStore.class);
+        when(mysql.getStoreType()).thenReturn("mysql");
+        SQLiteDataStore sqlite = new SQLiteDataStore();
+        try (var pools = org.mockito.Mockito.mockConstruction(HikariDataSource.class)) {
+            sqlite.getDataSource(DataScope.forExternal("example", folder, Set.of()));
+            org.mockito.Mockito.doThrow(new IllegalStateException("close failed"))
+                    .when(pools.constructed().getFirst()).close();
+            DataStoreManager.register(mysql);
+            DataStoreManager.register(sqlite);
+
+            DataStoreManager.close();
+
+            verify(mysql).destroyAllOperators();
+            assertThat(DataStoreManager.getDatastore("mysql")).isNull();
+            assertThat(DataStoreManager.getDatastore("sqlite")).isNull();
+        }
+    }
+
     @Nested
     @DisplayName("destroyAllOperators 测试")
     class DestroyAllOperatorsTests {
