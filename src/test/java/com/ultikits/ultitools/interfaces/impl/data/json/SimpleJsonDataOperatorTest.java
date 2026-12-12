@@ -956,8 +956,8 @@ class SimpleJsonDataOperatorTest {
     class GCTests {
         
         @Test
-        @DisplayName("gc should delete orphaned files")
-        void testGCDeletesOrphanedFiles() throws Exception {
+        @DisplayName("gc should preserve unrecognized files")
+        void testGCKeepsUnrecognizedFiles() throws Exception {
             // Insert and flush
             operator.insert(new TestData("keep", "data", 10));
             operator.flush();
@@ -976,8 +976,7 @@ class SimpleJsonDataOperatorTest {
             
             operator.gc();
             
-            // Orphaned file should be deleted (not in cache)
-            // But we need to create a truly orphaned file
+            assertThat(orphaned).exists();
         }
         
         @Test
@@ -994,12 +993,6 @@ class SimpleJsonDataOperatorTest {
         @Test
         @DisplayName("gc should handle empty directory")
         void testGCEmptyDirectory() {
-            // GATE-06 (issue #345): the previous body called gc() with no assertion at all, so a
-            // gc() that threw or one that started deleting files it should have left alone would
-            // both pass silently. gc() lists ".json" files in storeDir and deletes any whose id has
-            // no live cache entry (see SimpleJsonDataOperator#gc); an empty directory has nothing
-            // to delete, so the real check is that nothing throws AND nothing in the directory
-            // changes as a result.
             assertThatCode(() -> operator.gc())
                     .as("gc must not throw when the store directory has no .json files to scan")
                     .doesNotThrowAnyException();
