@@ -886,6 +886,12 @@ A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` expl
 when matching positions. Pass the actual child instance to `removeChild`. An equal
 but distinct node leaves the tree unchanged.
 
+### Storage returns and item delivery
+
+As of 7.7.2, each stack in an undelivered batch or a framework delivery result respects
+its own maximum stack size. Modules and external plugins that need totals must sum similar
+stacks within each contributor's batch. `ContainerChanges` still reports aggregate amounts.
+
 ### Bean registry lifetime and instantiation extensions
 
 - `UltiToolsAPI.getBeanRegistry(this)` rejects lookups as soon as external plugin disconnection
