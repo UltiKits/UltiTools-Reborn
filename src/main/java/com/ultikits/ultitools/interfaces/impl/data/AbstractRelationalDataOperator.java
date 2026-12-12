@@ -1123,18 +1123,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
-        Class<?> fieldType = columnTypes.get(column);
-        if (value instanceof String && isTreeScalar(fieldType)) {
-            value = new JsonPrimitive((String) value);
-        }
-        if (value instanceof JsonElement tree) {
-            value = treeText(tree);
+        Object sqlValue = value;
+        if (value instanceof String text && isTreeScalar(columnTypes.get(column))) {
+            sqlValue = treeText(new JsonPrimitive(text));
+        } else if (value instanceof JsonElement tree) {
+            sqlValue = treeText(tree);
         } else if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
-            value = GSON.toJson(value);
+            sqlValue = GSON.toJson(value);
         }
         String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
         try {
-            warnIfNoRow(queryRunner.update(sql, value, id), id);
+            warnIfNoRow(queryRunner.update(sql, sqlValue, id), id);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to update column: " + column, e);
