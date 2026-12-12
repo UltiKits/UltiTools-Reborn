@@ -77,7 +77,9 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     private static CommandSender onlineRecipient(CommandSender sender) {
-        return sender instanceof Player player && !player.isOnline() ? Bukkit.getConsoleSender() : sender;
+        // A new session with the same UUID can make the original player appear online.
+        return sender instanceof Player player && Bukkit.getPlayer(player.getUniqueId()) != player
+                ? Bukkit.getConsoleSender() : sender;
     }
 
     @CmdMapping(format = "list <page>")

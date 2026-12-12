@@ -278,6 +278,9 @@ class UpmCatalogueRepliesTest {
             sender = usePlayer ? mockPlayer(language) : mock(ConsoleCommandSender.class);
             doAnswer(call -> replies.add(call.getArgument(0))).when(sender).sendMessage(any(Component.class));
             bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            if (sender instanceof Player player) {
+                bukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
+            }
             ulti.when(UltiTools::getInstance).thenReturn(instance);
             runtime.when(CommandRuntime::messages).thenReturn(text.messages());
             when(instance.getUpdateManager()).thenReturn(updates);
@@ -288,7 +291,7 @@ class UpmCatalogueRepliesTest {
 
         private static Player mockPlayer(String language) {
             Player player = mock(Player.class);
-            when(player.isOnline()).thenReturn(true);
+            when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
             when(player.locale()).thenReturn(en(language) ? Locale.US : Locale.SIMPLIFIED_CHINESE);
             return player;
         }

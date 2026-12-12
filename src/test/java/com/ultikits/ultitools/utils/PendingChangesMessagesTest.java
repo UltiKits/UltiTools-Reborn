@@ -58,7 +58,7 @@ class PendingChangesMessagesTest {
             return content;
         });
         var player = mock(Player.class);
-        when(player.isOnline()).thenReturn(true);
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
         when(player.locale()).thenReturn(locale);
         var delivered = new ArrayList<Component>();
         doAnswer(call -> delivered.add(call.getArgument(0))).when(player).sendMessage(any(Component.class));
@@ -71,6 +71,7 @@ class PendingChangesMessagesTest {
         try (var tools = mockStatic(UltiTools.class); var installs = mockStatic(PluginInstallUtils.class);
              var bukkit = mockStatic(org.bukkit.Bukkit.class)) {
             bukkit.when(org.bukkit.Bukkit::isPrimaryThread).thenReturn(true);
+            bukkit.when(() -> org.bukkit.Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
             tools.when(UltiTools::getInstance).thenReturn(framework);
             installs.when(() -> PluginInstallUtils.requestUninstall("demo", player)).thenReturn(request);
             installs.when(PluginInstallUtils::pendingChanges).thenReturn(new PendingChanges(transactions));

@@ -196,7 +196,7 @@ class PluginInstallCommandsTest {
 
     static Stream<Arguments> delayedCommands() {
         return Stream.of("list", "install demo", "versions demo", "uninstall demo", "update demo")
-                .flatMap(command -> Stream.of("remote", "console", "online", "disconnected")
+                .flatMap(command -> Stream.of("remote", "console", "online", "disconnected", "reconnected")
                         .map(source -> Arguments.of(command, source)));
     }
 
@@ -216,6 +216,7 @@ class PluginInstallCommandsTest {
             when(user.getUniqueId()).thenReturn(player.getUniqueId());
             when(user.getName()).thenReturn(player.getName());
             when(user.isOnline()).thenReturn(true);
+            mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(user);
         }
         UpdateManager updates = mock(UpdateManager.class);
         when(updates.isCheckComplete()).thenReturn(true);
@@ -240,6 +241,10 @@ class PluginInstallCommandsTest {
         Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
         if (source.equals("disconnected")) {
             when(((Player) sender).isOnline()).thenReturn(false);
+            mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(null);
+        } else if (source.equals("reconnected")) {
+            // The UUID is online again, but the command came from the previous session.
+            mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
         }
         var worker = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(async).run(worker.capture());
