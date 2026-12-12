@@ -24,6 +24,7 @@ class EnumAlternateTest {
 
     enum Shade {
         PRIOR, @SerializedName("previous") PREVIOUS,
+        @SerializedName("\"first\"") QUOTED,
         @SerializedName("first") FIRST,
         @SerializedName(value = "mixed", alternate = {"a&b", "c<d", "x&y", "first", "old", "prior"}) MIXED,
         @SerializedName("old") OTHER,
@@ -65,6 +66,40 @@ class EnumAlternateTest {
             rows.del(match);
             assertThat(rows.getById(row.getId()).shade).isEqualTo(current);
             assertThat(rows.exist(WhereCondition.eq("shade", current))).isTrue();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void quotedAliasesAfterColumnUpdate(boolean sqlite) throws Exception {
+        try (var pool = sqlite ? RelationalTestEngines.realSqlite(directory.toFile())
+                : RelationalTestEngines.h2MysqlMode("quoted_" + UUID.randomUUID())) {
+            AbstractRelationalDataOperator<Row> rows = sqlite
+                    ? new SQLiteDataOperator<>(pool, Row.class) : new MysqlDataOperator<>(pool, Row.class);
+            Row row = new Row();
+            rows.insert(row);
+            rows.update("shade", Shade.MIXED, row.getId());
+            var match = WhereCondition.eq("shade", Shade.MIXED);
+            assertThat(rows.getById(row.getId()).shade).isEqualTo(Shade.MIXED);
+            assertThat(rows.exist(match)).isTrue();
+            try (var connection = pool.getConnection();
+                    var seed = connection.prepareStatement("UPDATE alternate_row SET shade = ?")) {
+                seed.setString(1, "\"a\\u0026b\"");
+                seed.executeUpdate();
+                assertThat(rows.exist(WhereCondition.eq("shade", "a&b"))).isTrue();
+                assertThat(rows.getById(row.getId()).shade).isEqualTo(Shade.MIXED);
+                assertThat(rows.updateIf(row, match)).isTrue();
+                seed.executeUpdate();
+                rows.del(match);
+                assertThat(rows.getById(row.getId())).isNull();
+
+                Row literal = new Row();
+                rows.insert(literal);
+                seed.setString(1, "\"first\"");
+                seed.executeUpdate();
+                rows.del(WhereCondition.eq("shade", Shade.FIRST));
+                assertThat(rows.getById(literal.getId()).shade).isEqualTo(Shade.QUOTED);
+            }
         }
     }
 

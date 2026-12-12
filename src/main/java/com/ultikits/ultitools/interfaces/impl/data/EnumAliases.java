@@ -47,6 +47,8 @@ final class EnumAliases {
         }
         new LinkedHashMap<>(aliases).forEach((plain, constant) -> {
             String json = gson.toJson(plain);
+            // Single-column updates stored the complete JSON string, including quotes.
+            aliases.putIfAbsent(json, constant);
             aliases.putIfAbsent(json.substring(1, json.length() - 1), constant);
         });
 
