@@ -924,6 +924,44 @@ class AopProxyResolverTest {
         assertTrue(warnings.getFirst().contains("fallback"), warnings.toString());
     }
 
+    public interface OptionalApi {
+        static void helper(OptionalType value) { }
+        @Transactional void run();
+    }
+
+    public static class OptionalType { }
+
+    public static class OptionalService implements OptionalApi, OrderApi {
+        public void run() { }
+        public void submit(String id) { }
+    }
+
+    @Test
+    void interfaceOnlyMissingSignatureDoesNotBlockOtherInterfaces() throws Exception {
+        java.net.URL root = getClass().getProtectionDomain().getCodeSource().getLocation();
+        try (var loader = new java.net.URLClassLoader(new java.net.URL[]{root}, getClass().getClassLoader()) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (name.equals(OptionalType.class.getName())) {
+                    throw new ClassNotFoundException(name);
+                }
+                if (name.equals(OptionalService.class.getName()) || name.equals(OptionalApi.class.getName())
+                        || name.equals(OrderApi.class.getName())) {
+                    return findClass(name);
+                }
+                return super.loadClass(name, resolve);
+            }
+        }) {
+            Class<?> service = loader.loadClass(OptionalService.class.getName());
+            List<String> warnings = warningsWhile(() -> assertSame(service, resolver.resolve(service)));
+            service.getMethod("run").invoke(service.getConstructor().newInstance());
+            assertEquals(2, warnings.size(), warnings.toString());
+            assertTrue(warnings.stream().anyMatch(w -> w.contains(OptionalApi.class.getName())
+                    && w.contains(service.getName())), warnings.toString());
+            assertTrue(warnings.stream().anyMatch(w -> w.contains("submit")), warnings.toString());
+        }
+    }
+
     /** Captures WARNING records from the resolver's own logger for the duration of one call. */
     private static List<String> warningsWhile(Runnable body) {
         Logger target = Logger.getLogger(AopProxyResolver.class.getName());

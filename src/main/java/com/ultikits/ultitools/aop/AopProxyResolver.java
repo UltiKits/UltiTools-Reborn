@@ -257,25 +257,36 @@ public class AopProxyResolver {
         for (Class<?> current = beanClass; current != null; current = current.getSuperclass()) {
             collectInterfaces(current, interfaces);
         }
-        for (Class<? extends Annotation> type : AopEligibility.getAopAnnotations()) {
-            Set<Method> warned = new LinkedHashSet<>();
-            for (Class<?> contract : interfaces) {
-                boolean onType = contract.isAnnotationPresent(type);
-                for (Method method : onType ? contract.getMethods() : contract.getDeclaredMethods()) {
-                    if (method.isSynthetic() || Modifier.isStatic(method.getModifiers())
-                            || Modifier.isPrivate(method.getModifiers())
-                            || (!onType && !method.isAnnotationPresent(type))) {
-                        continue;
-                    }
-                    Method target = interfaceOnlyTarget(beanClass, method, type);
-                    if (target != null && warned.add(target)) {
-                        LOGGER.warning("@" + type.getSimpleName() + " on interface " + contract.getName()
-                                + " is ignored for " + beanClass.getName() + "#" + method.getName()
-                                + "(" + String.join(", ", Arrays.stream(method.getParameterTypes())
-                                        .map(Class::getTypeName).toList()) + ")"
-                                + ". Override the method if needed and place the annotation on the implementation method.");
-                    }
+        Map<Class<? extends Annotation>, Set<Method>> warned = new LinkedHashMap<>();
+        for (Class<?> contract : interfaces) {
+            try {
+                for (Class<? extends Annotation> type : AopEligibility.getAopAnnotations()) {
+                    warnAboutInterface(beanClass, contract, type, warned.computeIfAbsent(type, key -> new LinkedHashSet<>()));
                 }
+            } catch (LinkageError | TypeNotPresentException e) {
+                // Enumerating methods can resolve an optional type even in a static helper.
+                LOGGER.warning("Cannot inspect interface " + contract.getName() + " for AOP annotations on "
+                        + beanClass.getName() + ": " + e);
+            }
+        }
+    }
+
+    private static void warnAboutInterface(Class<?> beanClass, Class<?> contract,
+                                           Class<? extends Annotation> type, Set<Method> warned) {
+        boolean onType = contract.isAnnotationPresent(type);
+        for (Method method : onType ? contract.getMethods() : contract.getDeclaredMethods()) {
+            if (method.isSynthetic() || Modifier.isStatic(method.getModifiers())
+                    || Modifier.isPrivate(method.getModifiers())
+                    || (!onType && !method.isAnnotationPresent(type))) {
+                continue;
+            }
+            Method target = interfaceOnlyTarget(beanClass, method, type);
+            if (target != null && warned.add(target)) {
+                LOGGER.warning("@" + type.getSimpleName() + " on interface " + contract.getName()
+                        + " is ignored for " + beanClass.getName() + "#" + method.getName()
+                        + "(" + String.join(", ", Arrays.stream(method.getParameterTypes())
+                                .map(Class::getTypeName).toList()) + ")"
+                        + ". Override the method if needed and place the annotation on the implementation method.");
             }
         }
     }
