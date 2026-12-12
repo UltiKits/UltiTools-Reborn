@@ -32,6 +32,39 @@ class RelationalJsonColumnTest {
         @Column("created") LocalDateTime created;
     }
 
+    static class Label<T> extends BaseDataEntity<String> {
+        @Column("label") T label;
+    }
+
+    @Table("text_label")
+    static class TextLabel extends Label<String> {
+        @Column("description") StringBuilder description;
+    }
+
+    @Test
+    void scalarBuilder(@TempDir File folder) {
+        try (var pool = RelationalTestEngines.realSqlite(folder)) {
+            var rows = new SQLiteDataOperator<>(pool, TextLabel.class);
+            TextLabel row = new TextLabel();
+            row.description = new StringBuilder("[1,2]");
+            rows.insert(row);
+            assertThat(rows.getById(row.getId()).description.toString()).isEqualTo("[1,2]");
+            rows.delById(row.getId());
+            assertThat(rows.getAll()).isEmpty();
+        }
+    }
+
+    @Test
+    void scalarGenericString(@TempDir File folder) {
+        try (var pool = RelationalTestEngines.realSqlite(folder)) {
+            var rows = new SQLiteDataOperator<>(pool, TextLabel.class);
+            TextLabel row = new TextLabel();
+            row.label = "[VIP] Bob";
+            rows.insert(row);
+            assertThat(rows.getById(row.getId()).label).isEqualTo("[VIP] Bob");
+        }
+    }
+
     @Test
     void sqlite(@TempDir File folder) {
         try (var pool = RelationalTestEngines.realSqlite(folder)) {

@@ -28,6 +28,7 @@ import org.apache.commons.dbutils.ResultSetHandler;
 import org.apache.commons.dbutils.handlers.ScalarHandler;
 import org.jetbrains.annotations.ApiStatus;
 
+import com.google.common.reflect.TypeToken;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
@@ -542,7 +543,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * whichever needs it. A column labelled {@link #BACKFILL_ROWID} is skipped.
      */
     private RowMapper<T> getRowMapper() {
-        Map<String, Field> columns = new LinkedHashMap<>();
+        TypeToken<T> entityType = TypeToken.of(type);
+        Map<String, String> names = new LinkedHashMap<>();
+        Map<String, Class<?>> types = new LinkedHashMap<>();
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
@@ -550,7 +553,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 // if either the build-side or query-side mapping instead follows the system
                 // locale, column names stop matching.
                 String sqlName = col.value().toLowerCase(Locale.ROOT);
-                columns.put(sqlName, f);
+                names.put(sqlName, f.getName());
+                types.put(sqlName, entityType.resolveType(f.getGenericType()).getRawType());
             }
         }
 
@@ -564,16 +568,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     continue;
                 }
                 Object value = rs.getObject(i);
-                Field field = columns.get(colName);
-                String name = field == null ? colName : field.getName();
-                Class<?> fieldType = field == null ? null : field.getType();
+                String name = names.getOrDefault(colName, colName);
+                Class<?> fieldType = types.get(colName);
                 if (fieldType == boolean.class || fieldType == Boolean.class) {
                     value = normaliseBoolean(value, colName);
                 }
                 // persistedValue stores arrays and objects as JSON but strips scalar quotes.
                 // Let Gson resolve generic element types in the context of the whole entity.
-                if (value instanceof String text && field != null && !ID_COLUMN.equals(colName)
-                        && !BasicTypeUtil.isBasicType(fieldType) && (text.startsWith("[") || text.startsWith("{"))) {
+                if (value instanceof String text && fieldType != null && !ID_COLUMN.equals(colName)
+                        && !BasicTypeUtil.isBasicType(fieldType) && !CharSequence.class.isAssignableFrom(fieldType)
+                        && !fieldType.isEnum() && (text.startsWith("[") || text.startsWith("{"))) {
                     row.add(name, JsonParser.parseString(text));
                 } else if (value != null) {
                     row.add(name, GSON.toJsonTree(value));
