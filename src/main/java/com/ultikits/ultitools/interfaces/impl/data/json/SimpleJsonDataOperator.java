@@ -52,7 +52,9 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.interfaces.impl.data.ConditionValues;
+import com.ultikits.ultitools.interfaces.impl.data.QueryImpl;
 import com.ultikits.ultitools.interfaces.impl.data.RowCountingDelete;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
 import com.ultikits.ultitools.utils.BeanCopyUtil;
@@ -554,6 +556,28 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         T entity = detach(visible);
         entity.onLoad();
         return entity;
+    }
+
+    @Override
+    public Query<T> query() {
+        // Validate against the mapping even when the store has no rows to inspect.
+        return new QueryImpl<>(this) {
+            @Override
+            public Query<T> where(String column) {
+                if (column == null || columnToFieldName.containsValue(column)) {
+                    return super.where(column);
+                }
+                String key = column.toLowerCase(Locale.ROOT);
+                for (Field field : ReflectionUtil.getFields(type)) {
+                    Column mapping = field.getAnnotation(Column.class);
+                    if (mapping != null && mapping.value().toLowerCase(Locale.ROOT).equals(key)) {
+                        return super.where(mapping.value());
+                    }
+                }
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Unknown column '" + column + "' for entity " + type.getName());
+            }
+        };
     }
 
     @Override
