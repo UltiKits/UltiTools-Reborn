@@ -995,7 +995,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 .noneMatch(name -> name.equalsIgnoreCase(target) || ("`" + name + "`").equalsIgnoreCase(target)
                         || ("\"" + name + "\"").equalsIgnoreCase(target) || ("[" + name + "]").equalsIgnoreCase(target))) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                    "Expected a mapped column other than the primary key 'id'. To change it, insert the new row and delete the old one.");
+                    "Expected a mapped column other than the primary key 'id'."
+                            + " Choose an unused ID, insert the new row and confirm the insert succeeded."
+                            + " Only then delete the old one. JSON silently ignores duplicate IDs.");
         }
         if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
             value = GSON.toJson(value);

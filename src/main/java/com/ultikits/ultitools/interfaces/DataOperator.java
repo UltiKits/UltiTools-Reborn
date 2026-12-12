@@ -148,8 +148,9 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     void delById(Object id);
 
     /**
-     * Update one non-key field of one record. To change the primary key, insert the new row
-     * and delete the old one.
+     * Update one non-key field of one record. To change the primary key, choose an unused ID,
+     * insert the new row and confirm the insert succeeded before deleting the old one.
+     * JSON silently ignores duplicate IDs, so a normal return alone does not confirm success.
      *
      * @param column Column name
      * @param value  New value

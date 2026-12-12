@@ -957,7 +957,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     private static DataAccessException primaryKeyUpdate() {
         return new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                "Cannot update the primary key 'id'. To change it, insert the new row and delete the old one.");
+                "Cannot update the primary key 'id'."
+                        + " Choose an unused ID, insert the new row and confirm the insert succeeded."
+                        + " Only then delete the old one. JSON silently ignores duplicate IDs.");
     }
 
     private static void putColumn(JsonObject row, String path, Object value) {

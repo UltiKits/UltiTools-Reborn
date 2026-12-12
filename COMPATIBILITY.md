@@ -3109,7 +3109,9 @@ This section governs the third kind.
 
 - Column updates cannot change the primary key (#1457). JSON, SQLite and MySQL throw
   `DataAccessException` before writing if `update(column, value, id)` targets `id`. SQL callers
-  must use a mapped non-key column. To change an id, insert the new row and delete the old one.
+  must use a mapped non-key column. To change an id, choose an unused id and insert the new row.
+  JSON silently ignores duplicate ids. Confirm that your insert succeeded before deleting the old
+  row. If you cannot verify that you created the new row, keep the old one.
   If a JSON file has a non-null id different from its filename stem, opening the table fails.
   Back up the files and reconcile the ids before reopening the table.
 - The JSON storage backend does not hand out the entities it caches (#522). Every JSON read returns a detached copy produced by the

@@ -124,7 +124,10 @@ class BackendIdContractTest {
                                                String target, String source) {
         assertThatThrownBy(() -> rows.update(column, target, source))
                 .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("unused ID")
                 .hasMessageContaining("insert the new row")
+                .hasMessageContaining("confirm the insert succeeded")
+                .hasMessageContaining("JSON silently ignores duplicate IDs")
                 .hasMessageContaining("delete the old one");
     }
 
