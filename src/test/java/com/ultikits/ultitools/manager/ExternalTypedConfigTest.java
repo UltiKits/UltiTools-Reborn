@@ -373,6 +373,26 @@ class ExternalTypedConfigTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"config", "res"})
+    void dottedJarDirectoryAllowsChildExtraction(String root) throws Exception {
+        startScheduler();
+        String directory = root + "/lang.d/";
+        var resources = new java.util.LinkedHashMap<String, String>();
+        resources.put("config/lang/en.yml", "greeting: default\n");
+        resources.put(directory, "");
+        resources.put(directory + "en.yml", "greeting: hello\n");
+        var module = loadDirectoryProbe(resources);
+        assertThat(manager.register(module)).isTrue();
+        try {
+            Path folder = temporary.resolve("pluginConfig/DirectoryConfigProbe").resolve(directory);
+            assertThat(folder).isDirectory();
+            assertThat(Files.readString(folder.resolve("en.yml"))).isEqualTo("greeting: hello\n");
+        } finally {
+            manager.unregister(manager.getPluginList().getFirst());
+        }
+    }
+
     private Path moduleConfigFolder() {
         return UltiTools.getInstance().getDataFolder().toPath().resolve("pluginConfig/ModuleConfigAdmissionProbe");
     }

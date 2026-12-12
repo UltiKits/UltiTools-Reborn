@@ -613,7 +613,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             while (entries.hasMoreElements()) {
                 JarEntry jarEntry = entries.nextElement();
                 String fileName = jarEntry.getName();
-                if (!isBundledResource(fileName)) {
+                if (jarEntry.isDirectory() || !isBundledResource(fileName)) {
                     continue;
                 }
                 try (InputStream inputStream = jarFile.getInputStream(jarEntry)) {
