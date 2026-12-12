@@ -216,6 +216,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     @CmdMapping(format = "revoke <module>")
+    @RunAsync
     public void revoke(@CmdSender CommandSender sender, @CmdParam(value = "module", suggest = "revocableModules") String module) {
         var result = PluginInstallUtils.pendingChanges().revokeByModule(module);
         switch (result.outcome()) {

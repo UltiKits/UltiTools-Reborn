@@ -61,6 +61,7 @@ import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.utils.LegacyTextBaseline;
+import com.ultikits.ultitools.utils.PendingChanges;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 import com.ultikits.ultitools.utils.VersionLookup;
 
@@ -446,6 +447,28 @@ class PluginInstallCommandsTest {
         assertThat(result).isTrue();
         String message = player.nextMessage();
         assertThat(message).contains("失败");
+    }
+
+    @Test
+    void revokeDefersTransactionWorkToTheAsyncScheduler() {
+        PendingChanges pending = mock(PendingChanges.class);
+        mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        when(pending.revokeByModule("demo")).thenReturn(new PendingChanges.RevokeResult(
+                PendingChanges.RevokeResult.Outcome.NOT_FOUND, null, null));
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"revoke", "demo"});
+        Mockito.verify(pending, Mockito.never()).revokeByModule("demo");
+        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+        worker.getValue().run();
+        Mockito.verify(pending).revokeByModule("demo");
+        assertThat(player.nextMessage()).isNull();
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        server.getScheduler().performOneTick();
+        assertThat(player.nextMessage()).contains("demo");
     }
 
     @Test
