@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -142,9 +143,33 @@ class JsonJournalFileFailureTest {
         assertThat(read(root.resolve(USERS).resolve("x.json"))).isEqualTo(entity("x", 20));
     }
 
+    @Test
+    void recoveryStopsWhenOnlyTheCommittedRecordScanFails() throws Exception {
+        Path root = tempDir.resolve("tables");
+        journalAt(root).writeRecord(1L, Kind.COMMIT, oneUser("x", 10));
+        journalAt(root).writeRecord(2L, Kind.COMMIT, oneUser("x", 20));
+        AtomicBoolean tempsDeleted = new AtomicBoolean();
+        JsonJournal.installStepHook(step -> {
+            if (JsonJournal.RECOVERY_TEMPS_DELETED.equals(step)) {
+                tempsDeleted.set(true);
+            }
+        });
+
+        try (var ignored = failAttributes(journalDir(root).resolve(commitName(2)), tempsDeleted::get)) {
+            assertThat(catchThrowable(journalAt(root)::recover)).isInstanceOf(IOException.class);
+        }
+        assertThat(tempsDeleted.get()).as("temporary cleanup completed before the fault").isTrue();
+        assertThat(tableFiles(root)).isEmpty();
+        assertThat(recordNames(root)).containsExactly(commitName(1), commitName(2));
+    }
+
     private static MockedStatic<Files> failAttributes(Path target) {
+        return failAttributes(target, () -> true);
+    }
+
+    private static MockedStatic<Files> failAttributes(Path target, BooleanSupplier enabled) {
         return mockStatic(Files.class, call -> {
-            if (call.getArguments().length > 0 && target.equals(call.getArgument(0))) {
+            if (enabled.getAsBoolean() && call.getArguments().length > 0 && target.equals(call.getArgument(0))) {
                 switch (call.getMethod().getName()) {
                     case "isRegularFile", "isDirectory" -> { return false; }
                     case "readAttributes" -> throw new IOException("simulated metadata error");
