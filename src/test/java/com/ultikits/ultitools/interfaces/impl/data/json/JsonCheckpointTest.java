@@ -396,6 +396,28 @@ class JsonCheckpointTest {
     }
 
     @Test
+    void unreadableUpdateTargetIsProtectedWhenStoredIdDiffersFromFileName() throws Exception {
+        Site site = new Site("update-target");
+        Path table = Files.createDirectories(site.root().resolve(ROWS));
+        Path target = table.resolve("bad.json");
+        byte[] original = "{".getBytes(StandardCharsets.UTF_8);
+        Files.write(target, original);
+        Files.writeString(table.resolve("good.json"), "{\"id\":\"bad\",\"name\":\"old\"}");
+        site.open();
+
+        assertThat(site.rows.getById("good").getId()).isEqualTo("bad");
+        assertThatThrownBy(() -> site.rows.update(new Row("good", "new")))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining(target.toString())
+                .extracting(t -> ((DataAccessException) t).getErrorCode())
+                .isEqualTo(ErrorCode.DATA_PERSISTENCE_FAILED);
+
+        site.store.flushAllCaches();
+        assertThat(target).hasBinaryContent(original);
+        assertThat(site.rows.getById("bad")).isNull();
+        assertThat(site.rows.getById("good").getName()).isEqualTo("old");
+    }
+
+    @Test
     void explicitDeleteSurvivesRestartAndCrashBeforeCheckpoint() throws Exception {
         Site site = new Site("delete").open();
         Path table = site.root().resolve(ROWS);
