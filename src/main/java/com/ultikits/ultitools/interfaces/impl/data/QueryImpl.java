@@ -289,7 +289,9 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
      * </ul>
      *
      * @return the number of rows removed
-     * @throws DataAccessException if a matched row has a {@code null} id; nothing is deleted then
+     * @throws DataAccessException with {@link ErrorCode#DATA_ENTITY_INVALID} before reading any rows
+     *         if a comparison value or a current element of {@link #in(Collection)} is a non-finite
+     *         {@link Float} or {@link Double}, or before deletion if a matched row has a {@code null} id
      */
     @Override
     public int delete() {

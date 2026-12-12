@@ -175,7 +175,13 @@ public interface Query<T extends BaseDataEntity<String>> {
     /**
      * Delete all matching results and return the count of deleted rows.
      *
+     * Each delete checks the current elements of {@link #in(Collection)} along with
+     * the other comparison values. In-memory reads and sorting keep their usual numeric order.
+     *
      * @return the count of deleted rows
+     * @throws com.ultikits.ultitools.exceptions.DataAccessException with {@code DATA_ENTITY_INVALID}
+     *         before reading any rows if a comparison value is a non-finite {@link Float} or
+     *         {@link Double} (NaN or either infinity), or before deletion if a matched row has a null id
      */
     int delete();
 }
