@@ -13,6 +13,8 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.bukkit.plugin.java.JavaPlugin;
+
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
@@ -55,6 +57,7 @@ final class ModuleRegistration {
                 () -> discovery.get().bootstrapRefusalHint(manager, ModuleEntityDiscovery.resolveOwnJarFile(pluginClass), true))) {
             return false;
         }
+        pluginYml = moduleDescriptor(pluginClass, pluginYml);
         Integer declared = ModuleApiLevels.parse(pluginYml.getApiVersion());
         if (refusesApiLevel(pluginYml, declared)) {
             return false;
@@ -95,9 +98,10 @@ final class ModuleRegistration {
         // #554: the caller constructed this instance; nothing more of it runs -- no gate, no
         // container, no scan -- when a plugin it requires is not installed.
         var pluginYml = PluginYmlReader.read(plugin.getClass());
-        Integer declared = ModuleApiLevels.parse(pluginYml.getApiVersion());
+        var descriptor = moduleDescriptor(plugin.getClass(), pluginYml);
+        Integer declared = ModuleApiLevels.parse(descriptor.getApiVersion());
         if (discovery.get().refusesForUninstalledRequiredPlugin(pluginYml, plugin.getPluginName())
-                || refusesApiLevel(pluginYml, declared)) {
+                || refusesApiLevel(descriptor, declared)) {
             // The constructor already registered this instance's configuration entities; like
             // every other refusal of a constructed instance, release them (framework cleanup only,
             // no module code runs).
@@ -105,6 +109,21 @@ final class ModuleRegistration {
             return false;
         }
         return manager.registerModule(plugin, plugin.getClass(), manager.classLoader, false, declared);
+    }
+
+    private static PluginYmlReader.PluginYmlInfo moduleDescriptor(Class<?> type, PluginYmlReader.PluginYmlInfo metadata) {
+        // A connector can share a JAR with a JavaPlugin whose api-version belongs to Paper.
+        String main = metadata.getMain();
+        if (main != null && !main.equals(type.getName())) {
+            try {
+                if (JavaPlugin.class.isAssignableFrom(type.getClassLoader().loadClass(main))) {
+                    return PluginYmlReader.PluginYmlInfo.EMPTY;
+                }
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                // An unresolved main is not evidence of a Paper plugin.
+            }
+        }
+        return metadata;
     }
 
     private boolean refusesApiLevel(PluginYmlReader.PluginYmlInfo metadata, Integer declared) {

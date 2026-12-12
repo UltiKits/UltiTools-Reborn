@@ -51,6 +51,8 @@ import org.mockito.MockedStatic;
 
 import com.ultikits.testfixtures.firstassembly.autowarning.AutoRegistrationFixtureBean;
 import com.ultikits.testfixtures.firstassembly.autowarning.AutoRegistrationFixtureModule;
+import com.ultikits.testfixtures.firstassembly.connector.Connector;
+import com.ultikits.testfixtures.firstassembly.connector.Connector.PaperPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -245,6 +247,26 @@ class PluginManagerFirstAssemblyTest {
         String scenarioPackage = moduleClassName.substring(0, moduleClassName.lastIndexOf('.') + 1);
         return new FixtureJarClassLoader(buildFixtureJar(pluginName, "api-version: 700\n", classes),
                 Thread.currentThread().getContextClassLoader(), scenarioPackage);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REGISTER_CLASS, 700, true", "REGISTER_INSTANCE, 700, true",
+            "REGISTER_CLASS, 699, false", "REGISTER_INSTANCE, 699, false"})
+    void usesConnectorMinimumInPaperJar(EntryPoint entry, int running, boolean allowed) throws Exception {
+        ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(running);
+        File jar = buildFixtureJar("PaperPlugin", "main: " + PaperPlugin.class.getName() + "\napi-version: '26.3'\n",
+                PaperPlugin.class, Connector.class);
+        try (var loader = new FixtureJarClassLoader(jar, getClass().getClassLoader(),
+                Connector.class.getPackageName() + ".")) {
+            Loaded loaded = load(entry, loader, Connector.class.getName());
+            try {
+                assertThat(loaded.registered).as("%s%s", entry, loggedWarnings()).isEqualTo(allowed);
+            } finally {
+                if (loaded.registered) {
+                    loaded.manager.unregister(loaded.plugin);
+                }
+            }
+        }
     }
 
     @ParameterizedTest
