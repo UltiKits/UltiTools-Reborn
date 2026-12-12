@@ -61,7 +61,7 @@ Invalid settings stop the module from loading or the plugin from connecting, wit
 ⁶ Plugins scan only the main class’s package and subpackages and keep the `JavaPlugin` lifecycle instead of module hooks.
 
 ⁷ Modules and connected plugins can set literal delays and periods or use `delayKey` and `periodKey` to bind them to their own registered settings. The framework validates those bindings.
-On a full `/ul reload`, valid timing changes reschedule bound tasks and valid cooldown changes apply to new command invocations. See [reload behavior](COMPATIBILITY.md#external-plugin-reloads).
+On a full `/ul reload`, valid timing changes reschedule bound tasks that still have work to run, and valid cooldown changes apply to new command invocations. A one-shot task that has already run stays finished. See [reload behavior](COMPATIBILITY.md#external-plugin-reloads).
 
 ⁸ With `language: auto`, messages follow the player’s client locale. External plugins need a bundled catalog.
 A full `/ul reload` refreshes a connected plugin’s overrides after its configuration reloads successfully. If a configuration fails validation, it keeps its previous values and any configurations already reloaded keep their new values. The plugin skips its message refresh for that run.
