@@ -22,6 +22,8 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  */
 public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends AbstractRelationalDataOperator<T> {
 
+    private JdbcTransactionManager openingTransaction;
+
     /**
      * Creates a new SQLite data operator.
      *
@@ -31,8 +33,6 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
     public SQLiteDataOperator(DataSource dataSource, Class<T> type) {
         this(dataSource, type, null);
     }
-
-    private JdbcTransactionManager openingTransaction;
 
     SQLiteDataOperator(DataSource dataSource, Class<T> type, JdbcTransactionManager manager) {
         // The superclass invokes createTableSqlFromClazz before it borrows its first connection.

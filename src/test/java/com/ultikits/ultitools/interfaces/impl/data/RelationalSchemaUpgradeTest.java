@@ -64,14 +64,16 @@ class RelationalSchemaUpgradeTest {
     @Test
     void sqliteUpgrade(@TempDir File directory) throws SQLException {
         try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
-            checkUpgrade(pool, () -> new SQLiteDataOperator<>(pool, Row.class));
+            assertThat(upgradeAndReadLegacyValue(pool, () -> new SQLiteDataOperator<>(pool, Row.class)))
+                    .isEqualTo("keep");
         }
     }
 
     @Test
     void mysqlUpgrade() throws SQLException {
         try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
-            checkUpgrade(pool, () -> new MysqlDataOperator<>(pool, Row.class));
+            assertThat(upgradeAndReadLegacyValue(pool, () -> new MysqlDataOperator<>(pool, Row.class)))
+                    .isEqualTo("keep");
         }
     }
 
@@ -82,7 +84,8 @@ class RelationalSchemaUpgradeTest {
         return sql;
     }
 
-    static void checkUpgrade(HikariDataSource pool, Supplier<AbstractRelationalDataOperator<Row>> open)
+    static String upgradeAndReadLegacyValue(HikariDataSource pool,
+                                            Supplier<AbstractRelationalDataOperator<Row>> open)
             throws SQLException {
         QueryRunner sql = oldTable(pool);
         var operator = open.get();
@@ -99,8 +102,7 @@ class RelationalSchemaUpgradeTest {
         var reopened = open.get();
         assertThat(reopened.getById("old").location).isEqualTo("overworld");
         assertThat(reopened.getById(added.getId()).location).isEqualTo("nether");
-        assertThat(sql.query("SELECT legacy FROM upgrade_row WHERE id = 'old'", new ScalarHandler<String>()))
-                .isEqualTo("keep");
+        return sql.query("SELECT legacy FROM upgrade_row WHERE id = 'old'", new ScalarHandler<>());
     }
 
     @Test
@@ -192,18 +194,17 @@ class RelationalSchemaUpgradeTest {
     @Test
     void invisibleColumnSurvivesReopen() throws SQLException {
         try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
-            checkInvisibleColumn(pool);
+            assertThat(reopenAndReadInvisibleWorld(pool)).isEqualTo("nether");
         }
     }
 
-    static void checkInvisibleColumn(HikariDataSource pool) throws SQLException {
+    static String reopenAndReadInvisibleWorld(HikariDataSource pool) throws SQLException {
         var operator = new MysqlDataOperator<>(pool, InvisibleRow.class);
         InvisibleRow row = new InvisibleRow();
         row.world = "nether";
         operator.insert(row);
         new MysqlDataOperator<>(pool, InvisibleRow.class);
-        assertThat(new QueryRunner(pool).query("SELECT world FROM upgrade_row", new ScalarHandler<String>()))
-                .isEqualTo("nether");
+        return new QueryRunner(pool).query("SELECT world FROM upgrade_row", new ScalarHandler<>());
     }
 
     @Table("anchor_row")

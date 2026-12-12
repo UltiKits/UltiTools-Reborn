@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -102,7 +103,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     protected final QueryRunner queryRunner;
     protected TransactionManager transactionManager;
     private final Object schemaLock = new Object();
-    private volatile Connection provisionalSchema;
+    private volatile WeakReference<Connection> provisionalSchema;
     /**
      * The entity's own {@code @Column} names, reflected once at construction. The allow-list
      * {@link #validateColumn(String)} checks every WHERE-clause column identifier against
@@ -142,7 +143,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.knownColumns = columnTypes.keySet();
         initializeTable();
         if (transactionManager instanceof JdbcTransactionManager manager && manager.hasActiveTransaction()) {
-            provisionalSchema = manager.getConnection();
+            provisionalSchema = new WeakReference<>(manager.getConnection());
         }
     }
 
@@ -154,10 +155,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             synchronized (schemaLock) {
                 Connection current = transactionManager instanceof JdbcTransactionManager manager
                         && manager.hasActiveTransaction() ? manager.getConnection() : null;
-                if (provisionalSchema != null && provisionalSchema != current) {
+                // Only the original connection can see its uncommitted schema.
+                if (provisionalSchema != null && (current == null || !provisionalSchema.refersTo(current))) {
                     initializeTable();
                     backfillNullIds("_rowid_");
-                    provisionalSchema = current;
+                    provisionalSchema = current == null ? null : new WeakReference<>(current);
                 }
             }
         }
@@ -329,34 +331,15 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         boolean hasDefault = false;
         for (int i = 0; i < definition.length();) {
             char ch = definition.charAt(i++);
-            if (Character.isWhitespace(ch)) {
+            int next = skipCommentOrLiteral(definition, ch, i);
+            if (next < 0) {
+                return false;
+            }
+            if (next != i) {
+                i = next;
                 continue;
             }
-            if (ch == '/' && definition.startsWith("*", i)) {
-                int end = definition.indexOf("*/", i + 1);
-                if (end < 0 || definition.startsWith("*!", i)) {
-                    return false;
-                }
-                i = end + 2;
-                continue;
-            }
-            if (ch == '#' || (ch == '-' && definition.startsWith("-", i))) {
-                while (i < definition.length() && "\r\n".indexOf(definition.charAt(i)) < 0) {
-                    i++;
-                }
-                continue;
-            }
-            if (ch == '\'' || ch == '"' || ch == '`' || ch == '[') {
-                char quote = ch == '[' ? ']' : ch;
-                while (i < definition.length() && definition.charAt(i) != quote) {
-                    if (definition.charAt(i++) == '\\') {
-                        i++;
-                    }
-                }
-                if (i++ >= definition.length()) {
-                    return false;
-                }
-            } else if (ch == '(') {
+            if (ch == '(') {
                 depth++;
             } else if (ch == ')') {
                 if (--depth < 0) {
@@ -376,6 +359,49 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
         }
         return depth == 0 && (!required || hasDefault);
+    }
+
+    /** Return the next position, leaving it unchanged for ordinary tokens. Reject unsafe input with -1. */
+    private static int skipCommentOrLiteral(String definition, char ch, int start) {
+        if (ch == '/' && definition.startsWith("*", start)) {
+            int end = definition.indexOf("*/", start + 1);
+            if (end < 0 || definition.startsWith("*!", start)) {
+                return -1;
+            }
+            return end + 2;
+        }
+        if (ch == '#' || (ch == '-' && definition.startsWith("-", start))) {
+            int end = start;
+            while (end < definition.length() && "\r\n".indexOf(definition.charAt(end)) < 0) {
+                end++;
+            }
+            return end;
+        }
+        return switch (ch) {
+            case '\'', '"', '`' -> skipQuotedText(definition, start, ch);
+            case '[' -> skipQuotedText(definition, start, ']');
+            default -> start;
+        };
+    }
+
+    private static int skipQuotedText(String definition, int start, char quote) {
+        int end = start;
+        while (end < definition.length() && definition.charAt(end) != quote) {
+            if (definition.charAt(end++) == '\\') {
+                end++;
+            }
+        }
+        return end < definition.length() ? end + 1 : -1;
+    }
+
+    private static Map<String, Integer> countCandidateIds(List<String> candidates) {
+        Map<String, Integer> occurrences = new HashMap<>();
+        for (String id : candidates) {
+            if (id != null) {
+                occurrences.merge(id, 1, Integer::sum);
+            }
+        }
+        return occurrences;
     }
 
     /**
@@ -441,12 +467,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 List<String> candidates = new ArrayList<>();
                 List<Boolean> fromEntity = new ArrayList<>();
                 readRowsWithoutId(conn, select, rowIds, candidates, fromEntity);
-                Map<String, Integer> occurrences = new HashMap<>();
-                for (String id : candidates) {
-                    if (id != null) {
-                        occurrences.merge(id, 1, Integer::sum);
-                    }
-                }
+                Map<String, Integer> occurrences = countCandidateIds(candidates);
                 for (int i = 0; i < rowIds.size(); i++) {
                     String id = candidates.get(i);
                     if (id == null) {

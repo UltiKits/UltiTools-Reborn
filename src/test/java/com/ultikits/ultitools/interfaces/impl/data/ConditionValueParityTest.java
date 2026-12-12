@@ -370,14 +370,15 @@ class ConditionValueParityTest {
         @Test
         void realMysqlUpgrade() throws SQLException {
             RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
-            RelationalSchemaUpgradeTest.checkUpgrade(pool,
-                    () -> new MysqlDataOperator<>(pool, RelationalSchemaUpgradeTest.Row.class));
+            assertThat(RelationalSchemaUpgradeTest.upgradeAndReadLegacyValue(pool,
+                    () -> new MysqlDataOperator<>(pool, RelationalSchemaUpgradeTest.Row.class)))
+                    .isEqualTo("keep");
         }
 
         @Test
         void invisibleColumnSurvivesReopen() throws SQLException {
             RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
-            RelationalSchemaUpgradeTest.checkInvisibleColumn(pool);
+            assertThat(RelationalSchemaUpgradeTest.reopenAndReadInvisibleWorld(pool)).isEqualTo("nether");
         }
 
         @AfterEach
