@@ -108,16 +108,13 @@ public class SQLiteDataStore implements DataStore {
         OperatorKey key = new OperatorKey(dbPath, dataEntity);
         JdbcTransactionManager manager = transactionManagerForPath(dbPath);
         if (manager.hasActiveTransaction()) {
-            // DDL on this connection may roll back. Never publish it to the shared cache.
+            // A rollback can undo CREATE TABLE. Never publish an uncommitted schema to other callers.
             DataOperator<?> cached = dataOperatorMap.get(key);
             return cached == null ? new SQLiteDataOperator<>(poolFor(dbPath), dataEntity, manager)
                     : (DataOperator<T>) cached;
         }
-        return (DataOperator<T>) dataOperatorMap.computeIfAbsent(key, ignored -> {
-            SQLiteDataOperator<T> operator = new SQLiteDataOperator<>(poolFor(dbPath), dataEntity);
-            operator.setTransactionManager(manager);
-            return operator;
-        });
+        return (DataOperator<T>) dataOperatorMap.computeIfAbsent(key,
+                ignored -> new SQLiteDataOperator<>(poolFor(dbPath), dataEntity, manager));
     }
 
     @Override

@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
+import java.lang.ref.WeakReference;
+import java.sql.Connection;
+
 import javax.sql.DataSource;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -22,8 +25,6 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  */
 public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends AbstractRelationalDataOperator<T> {
 
-    private JdbcTransactionManager openingTransaction;
-
     /**
      * Creates a new SQLite data operator.
      *
@@ -35,13 +36,35 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
     }
 
     SQLiteDataOperator(DataSource dataSource, Class<T> type, JdbcTransactionManager manager) {
-        // The superclass invokes createTableSqlFromClazz before it borrows its first connection.
-        this.openingTransaction = manager;
-        super(dataSource, type);
-        this.openingTransaction = null;
+        super(dataSource, type, manager, schemaCheck(dataSource, type, manager));
         // SQLite's DDL accepted a NULL id, and UltiTools-API 6.2.0 inserted rows without one
         // (#546): give them ids now. _rowid_ is SQLite's built-in row identifier.
         backfillNullIds("_rowid_");
+    }
+
+    // Transactional DDL and id repair can both roll back. Retained operators must repeat
+    // initialization once per new transaction until it succeeds outside a transaction.
+    private static <T extends BaseDataEntity<String>> Runnable schemaCheck(
+            DataSource pool, Class<T> type, JdbcTransactionManager manager) {
+        if (manager == null || !manager.hasActiveTransaction()) {
+            return null;
+        }
+        return new Runnable() {
+            private volatile WeakReference<Connection> initialized = new WeakReference<>(manager.getConnection());
+
+            @Override
+            public void run() {
+                WeakReference<Connection> previous = initialized;
+                if (previous == null) {
+                    return;
+                }
+                Connection current = manager.hasActiveTransaction() ? manager.getConnection() : null;
+                if (current == null || !previous.refersTo(current)) {
+                    new SQLiteDataOperator<>(pool, type, manager);
+                    initialized = current == null ? null : new WeakReference<>(current);
+                }
+            }
+        };
     }
 
     /**
@@ -150,9 +173,6 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
 
     @Override
     protected String createTableSqlFromClazz(Class<T> type) {
-        if (openingTransaction != null) {
-            setTransactionManager(openingTransaction);
-        }
         Table table = ReflectionUtil.getAnnotation(type, Table.class);
         String tableName = table.value();
         StringBuilder stringBuilder = new StringBuilder();
