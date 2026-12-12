@@ -13,6 +13,9 @@ import org.bukkit.plugin.Plugin;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.OperatingSystemMXBean;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
@@ -24,8 +27,13 @@ import org.jetbrains.annotations.ApiStatus;
 @ApiStatus.Internal
 public class ServerMonitorManager {
 
+    private final LongSupplier clock;
+    private final BooleanSupplier paused;
+    private long lastTick;
+    private boolean primed;
+    private boolean pauseObserved;
+
     // Each entry holds the elapsed milliseconds for 20 ticks.
-    private long lastTick = System.currentTimeMillis();
     private final long[] tpsHistory1m = new long[60];   // 1-minute TPS history
     private final long[] tpsHistory5m = new long[300];  // 5-minute TPS history
     private final long[] tpsHistory15m = new long[900]; // 15-minute TPS history
@@ -58,6 +66,13 @@ public class ServerMonitorManager {
     private volatile ServerStateSnapshot stateSnapshot = ServerStateSnapshot.EMPTY;
 
     public ServerMonitorManager() {
+        this(() -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()), () -> Bukkit.getServer().isPaused());
+    }
+
+    ServerMonitorManager(LongSupplier clock, BooleanSupplier paused) {
+        this.clock = clock;
+        this.paused = paused;
+        lastTick = clock.getAsLong();
     }
 
     /**
@@ -317,7 +332,11 @@ public class ServerMonitorManager {
             return false;
         }
         sampleCpuUsage();
-        lastTick = System.currentTimeMillis();
+        synchronized (this) {
+            lastTick = clock.getAsLong();
+            primed = true;
+            pauseObserved = paused.getAsBoolean();
+        }
         return true;
     }
 
@@ -373,14 +392,22 @@ public class ServerMonitorManager {
      * Updates the TPS calculation + CPU sampling -- runs every 20 ticks.
      */
     private void updateTpsAndCpu() {
-        long currentTime = System.currentTimeMillis();
-        long timeDiff = currentTime - lastTick;
-
-        // CPU sampling (sampled on every call, so the JVM has enough data to return a non-(-1) value)
         sampleCpuUsage();
-
-        double currentTPS = recordTpsInterval(timeDiff);
-        lastTick = currentTime;
+        long timeDiff;
+        double currentTPS;
+        synchronized (this) {
+            long currentTime = clock.getAsLong();
+            timeDiff = currentTime - lastTick;
+            lastTick = currentTime;
+            if (primed) {
+                boolean wasPaused = pauseObserved;
+                pauseObserved = paused.getAsBoolean();
+                if (wasPaused || pauseObserved) {
+                    return; // Restart the interval on wake, excluding the sleeping gap.
+                }
+            }
+            currentTPS = recordTpsInterval(timeDiff);
+        }
 
         var logger = frameworkLogger();
         if (logger.isLoggable(Level.FINEST)) {
@@ -404,7 +431,8 @@ public class ServerMonitorManager {
     }
 
     /**
-     * Get current 1-minute average TPS.
+     * Get current 1-minute average TPS. While the sampler is overdue, include the unfinished
+     * interval with at most 20 ticks. Only the main thread commits it to history.
      *
      * @return the 1-minute average TPS
      * @since 6.2.3
@@ -414,25 +442,40 @@ public class ServerMonitorManager {
         return Math.round(tps[0] * 100.0) / 100.0;
     }
 
+    // The agent checks Paper's pause flag even between status frames. Keep a pause latched
+    // until the server thread starts a fresh interval, including when it wakes before a read.
+    synchronized void observePause() {
+        if (primed && !pauseObserved) {
+            pauseObserved = paused.getAsBoolean();
+        }
+    }
+
     /**
      * Calculates TPS -- returns the [1-minute, 5-minute, 15-minute] averages.
      */
     private synchronized double[] calculateTPS() {
+        observePause();
+        long pending = primed && !pauseObserved ? clock.getAsLong() - lastTick : 0;
+        // Wait for a full missed sampling period so normal scheduling jitter does not lower TPS.
+        if (pending < 2_000) {
+            pending = 0;
+        }
         return new double[]{
-                calculateAverageTPS(tpsHistory1m, Math.min(historyIndex, tpsHistory1m.length)),
-                calculateAverageTPS(tpsHistory5m, Math.min(historyIndex, tpsHistory5m.length)),
-                calculateAverageTPS(tpsHistory15m, Math.min(historyIndex, tpsHistory15m.length))
+                calculateAverageTPS(tpsHistory1m, Math.min(historyIndex, tpsHistory1m.length), pending),
+                calculateAverageTPS(tpsHistory5m, Math.min(historyIndex, tpsHistory5m.length), pending),
+                calculateAverageTPS(tpsHistory15m, Math.min(historyIndex, tpsHistory15m.length), pending)
         };
     }
 
-    private double calculateAverageTPS(long[] history, int count) {
-        if (count == 0) return 20.0;
+    private double calculateAverageTPS(long[] history, int count, long pending) {
+        if (count == 0 && pending == 0) return 20.0;
 
         long window = history.length * 1000L;
         long elapsed = 0;
         double ticks = 0;
-        for (int i = 1; i <= count && elapsed < window; i++) {
-            long duration = history[Math.floorMod(historyIndex - i, history.length)];
+        int first = pending > 0 ? 0 : 1;
+        for (int i = first; i <= count && elapsed < window; i++) {
+            long duration = i == 0 ? pending : history[Math.floorMod(historyIndex - i, history.length)];
             long included = Math.min(duration, window - elapsed);
             // Estimate the ticks inside the window when the oldest interval straddles its start.
             ticks += 20.0 * included / duration;

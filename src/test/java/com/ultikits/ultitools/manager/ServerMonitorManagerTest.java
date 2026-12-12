@@ -137,7 +137,7 @@ class ServerMonitorManagerTest {
             org.mockito.Mockito.clearInvocations(support.messages());
             Field lastTick = ServerMonitorManager.class.getDeclaredField("lastTick");
             lastTick.setAccessible(true);
-            lastTick.setLong(serverMonitorManager, System.currentTimeMillis());
+            lastTick.setLong(serverMonitorManager, TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
             invokeMonitor("updateTpsAndCpu");
             assertThat(records).hasSize(1);
             assertThat(records.getFirst().getLevel()).isEqualTo(Level.FINEST);
@@ -288,12 +288,12 @@ class ServerMonitorManagerTest {
         @DisplayName("count 为 0 时应该返回 20.0")
         void shouldReturn20WhenCountIsZero() throws Exception {
             // Arrange
-            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class);
+            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class, long.class);
             method.setAccessible(true);
             long[] history = new long[60];
 
             // Act
-            double result = (double) method.invoke(serverMonitorManager, history, 0);
+            double result = (double) method.invoke(serverMonitorManager, history, 0, 0L);
 
             // Assert
             assertThat(result).isEqualTo(20.0);
@@ -303,12 +303,12 @@ class ServerMonitorManagerTest {
         @DisplayName("应该正确计算平均值")
         void shouldCalculateAverageCorrectly() throws Exception {
             // Arrange
-            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class);
+            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class, long.class);
             method.setAccessible(true);
             long[] history = new long[]{1000, 1000, 1000}; // Milliseconds per 20 ticks
 
             // Act
-            double result = (double) method.invoke(serverMonitorManager, history, 3);
+            double result = (double) method.invoke(serverMonitorManager, history, 3, 0L);
 
             // Assert
             assertThat(result).isEqualTo(20.0);
