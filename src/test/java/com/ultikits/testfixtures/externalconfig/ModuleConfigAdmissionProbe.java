@@ -25,6 +25,7 @@ public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
     public static class Settings extends AbstractConfigEntity {
         @ConfigEntry public int supplied = 1;
         @ConfigEntry public int defaulted = 7;
+        @ConfigEntry(path = "features.chat") public boolean chat = true;
 
         public Settings() { super("config/settings.yml"); }
     }

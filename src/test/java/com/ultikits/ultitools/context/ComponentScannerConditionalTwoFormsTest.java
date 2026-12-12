@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -55,9 +54,11 @@ class ComponentScannerConditionalTwoFormsTest {
         write("features.chat: false\nfeatures:\n  chat: true\n");
         assertThatThrownBy(() -> new ComponentScanner(container).scanPackage(PACKAGE))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("config" + File.separator + "twoforms.yml").hasMessageContaining("'features.chat'")
-                .hasMessageContaining("two forms")
-                .satisfies(refusal -> assertThat(refusal.getMessage()).doesNotContain("true").doesNotContain("false"));
+                .hasMessage("Configuration file '" + tempDir.resolve("config/twoforms.yml")
+                        + "': setting 'features.chat' read by @ConditionalOnConfig is written in two forms"
+                        + " (as a flat dotted key and as nested keys, or in two splits of its dots);"
+                        + " delete one of them and restart. The file was not modified.")
+                .satisfies(error -> assertThat(error.getMessage()).doesNotContain("true", "false"));
     }
 
     @Test void aFlatConditionalPathScansNormally() throws IOException {
