@@ -352,8 +352,17 @@ final class ModuleTransactionJournal {
 
     /** The name a record's files take: its type and a hash of its key, never text from the record. */
     static String idOf(Record record) {
-        return record.type.toLowerCase(Locale.ROOT) + "-"
-                + sha256(record.type + ":" + record.key).substring(0, 16);
+        return idOf(record.type, record.key);
+    }
+
+    private static String idOf(String type, String key) {
+        return type.toLowerCase(Locale.ROOT) + "-" + sha256(type + ":" + key).substring(0, 16);
+    }
+
+    static boolean isRecordForKey(File file, String key) {
+        String id = stripSuffix(file.getName());
+        return id.equals(idOf(Record.INSTALL, key)) || id.equals(idOf(Record.UPDATE, key))
+                || id.equals(idOf(Record.REMOVE, key));
     }
 
     static String stripSuffix(String name) {

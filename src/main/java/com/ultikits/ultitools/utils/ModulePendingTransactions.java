@@ -71,6 +71,21 @@ final class ModulePendingTransactions {
 
     record Stored(Record record, String revision) { }
 
+    static final class UnreadableRecord extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final File file;
+
+        UnreadableRecord(File file, Exception cause) {
+            super(cause.getMessage(), cause);
+            this.file = file;
+        }
+
+        ModuleFileTransactions.StageResult refusal(String previousFailure) {
+            return ModuleFileTransactions.StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_UNREADABLE,
+                    file.getAbsolutePath(), text(getMessage()));
+        }
+    }
+
     private List<Stored> liveRecords(Record direct) throws IOException {
         var records = new ArrayList<Stored>();
         for (File file : journal.recordFiles()) {
@@ -83,8 +98,8 @@ final class ModulePendingTransactions {
                 }
                 records.add(new Stored(record, sha256(bytes).substring(0, 16)));
             } catch (IOException | RuntimeException invalid) {
-                if (direct != null && file.equals(journal.recordFileOf(direct))) {
-                    throw new IOException(invalid.getMessage(), invalid);
+                if (direct != null && ModuleTransactionJournal.isRecordForKey(file, direct.key)) {
+                    throw new UnreadableRecord(file, invalid);
                 }
                 dependencies.logger().log(Level.FINE, "Could not list " + file, invalid);
             }
