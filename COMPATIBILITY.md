@@ -891,6 +891,12 @@ For existing rows, SQL cannot distinguish a newly added nullable column containi
 from an explicitly cleared value. If your module or plugin relies on an initializer for those
 rows, backfill the intended values when adding the column.
 
+### Storage returns and item delivery
+
+As of 7.7.2, each stack in an undelivered batch or a framework delivery result respects
+its own maximum stack size. Modules and external plugins that need totals must sum similar
+stacks within each contributor's batch. `ContainerChanges` still reports aggregate amounts.
+
 ### Bean registry lifetime and instantiation extensions
 
 - `UltiToolsAPI.getBeanRegistry(this)` rejects lookups as soon as external plugin disconnection

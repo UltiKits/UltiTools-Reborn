@@ -47,6 +47,69 @@ import static org.junit.jupiter.api.Assertions.fail;
 class SimpleContainerCreationTest {
     private static final long TIMEOUT_SECONDS = 5;
 
+    static class Left {
+        @Autowired Right right;
+        boolean ready;
+
+        @PostConstruct
+        void initialize() {
+            if (right.attempts.incrementAndGet() == 1) {
+                throw new IllegalStateException("First attempt failed");
+            }
+            ready = true;
+        }
+    }
+
+    static class Right {
+        @Autowired Left left;
+        @Autowired AtomicInteger attempts;
+        boolean destroyed;
+
+        @PreDestroy
+        void destroy() {
+            destroyed = true;
+        }
+    }
+
+    @Test
+    void retryRebuildsCycle() {
+        var container = new SimpleContainer();
+        try {
+            BeanRegistry registry = container;
+            var attempts = new AtomicInteger();
+            registry.registerSingleton("attempts", attempts);
+            List<Right> processed = new ArrayList<>();
+            container.addBeanPostProcessor(new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String name) {
+                    if (bean instanceof Right right) {
+                        processed.add(right);
+                    } else if (bean instanceof Left left) {
+                        assertNull(container.getSingleton("right", false));
+                        assertSame(left.right, registry.getBean(Right.class));
+                    }
+                    return bean;
+                }
+            });
+            registry.registerBean(Left.class);
+            registry.registerBean(Right.class);
+            assertThrows(ContainerException.class, () -> registry.getBean(Left.class));
+
+            Left left = registry.getBean(Left.class);
+            assertSame(left, left.right.left);
+            assertEquals(2, processed.size());
+            assertTrue(processed.getFirst().destroyed);
+            assertSame(processed.getLast(), left.right);
+            assertFalse(left.right.destroyed);
+            assertTrue(left.ready);
+            assertSame(left.right, registry.getBean(Right.class));
+            assertSame(attempts, left.right.attempts);
+            assertEquals(2, attempts.get());
+        } finally {
+            container.close();
+        }
+    }
+
     @Test
     void warnsOnceOnlyForExtensionInstanceMissingItsAopProxy() throws Exception {
         var container = new SimpleContainer();
