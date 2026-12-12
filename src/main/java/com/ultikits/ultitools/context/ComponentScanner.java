@@ -367,15 +367,9 @@ public class ComponentScanner {
     /**
      * Process a class for component annotations.
      * <p>
-     * Propagation rule (D-25), stated once here rather than duplicated at each per-class call
-     * site in {@code scanJar}/{@code scanDirectory}: {@link ContainerException} is the single
-     * type that propagates unconditionally out of this method and aborts the module's scan --
-     * every other exception thrown while registering an individual class is logged and that one
-     * class is skipped, and the rest of the package still registers. One type name is the whole
-     * rule, so no allowlist has to be kept in sync. The two deliberate {@code ContainerException}
-     * throws today are the {@code @Final} contract violation below and a malformed
-     * {@code @AliasFor} declaration surfaced by {@link MergedAnnotationResolver} during the same
-     * scan; neither may ever be caught by a blanket handler.
+     * A final contract violation, malformed alias, conflicting component name or ambiguous
+     * configuration path must abort the host scan. Ordinary registration failures are logged
+     * and isolated to the affected class.
      * <p>
      * A {@code @Configuration} class is only collected here; {@link #scanPackages} creates it and
      * its {@code @Bean} products after every requested package has been discovered (P-07). A
@@ -499,12 +493,14 @@ public class ComponentScanner {
                 }
             }
             String beanName = getBeanName(clazz);
-            BeanDefinition definition = new BeanDefinition(clazz, beanName);
+            BeanDefinition definition = new SimpleContainer.ScannedDefinition(clazz, beanName);
             container.registerBeanDefinition(beanName, definition);
             if (testReplacements != null) {
                 testReplacements.recordComponent(clazz, beanName);
             }
             warnIgnoredAnnotations(clazz, beanName);
+        } catch (SimpleContainer.ComponentNameConflict conflict) {
+            throw conflict;
         } catch (Exception e) {
             // A registration failure, not a skip - reported to the panel (D-24).
             Diagnostic.fromCause(ErrorCode.BEAN_CREATION_FAILED, "Failed to register component: " + clazz.getName(), e)

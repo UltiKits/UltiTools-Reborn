@@ -2,6 +2,7 @@ package com.ultikits.ultitools.context;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.io.InputStream;
@@ -17,9 +18,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.ultikits.testfixtures.collision.Collision;
 import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule.FactoryConfiguration;
 import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule.FactoryProduct;
 import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule.FactoryService;
+import com.ultikits.ultitools.exceptions.ContainerException;
 
 /**
  * C51 (decision P-07): every component definition in the requested packages is registered before
@@ -132,5 +135,39 @@ class ComponentScannerDiscoveryOrderTest {
         container.scanComponents(FACTORY_PACKAGE, PARENT_PACKAGE);
 
         assertProductHoldsService(container);
+    }
+
+    @Test
+    void rejectsDefaultNameCollision() throws Exception {
+        assertCollision("playerListener", Collision.Chat.PlayerListener.class, Collision.Shop.PlayerListener.class);
+    }
+
+    @Test
+    void rejectsExplicitNameCollision() throws Exception {
+        assertCollision("shared", Collision.First.class, Collision.Second.class);
+    }
+
+    private void assertCollision(String name, Class<?> first, Class<?> second) throws Exception {
+        String pkg = first.getPackageName();
+        SimpleContainer container = containerWith(new PackageJarLoader(getClass().getClassLoader())
+                .map(pkg, jarOf("collision.jar", first, second)));
+
+        ContainerException failure = assertThrows(ContainerException.class, () -> container.scanComponents(pkg));
+        assertThat(failure.getMessage()).contains(name, first.getName(), second.getName());
+        assertThat(container.beanDefinitions.get(name).getBeanClass()).isEqualTo(first);
+    }
+
+    @Test
+    void repeatedDiscoveryAllowsExplicitReplacementAndIndependentHosts() throws Exception {
+        String pkg = Collision.class.getPackageName();
+        PackageJarLoader loader = new PackageJarLoader(getClass().getClassLoader())
+                .map(pkg, jarOf("first.jar", Collision.First.class));
+        SimpleContainer container = containerWith(loader);
+        container.scanComponents(pkg, pkg);
+        loader.map(pkg, jarOf("second.jar", Collision.Second.class));
+        containerWith(loader).scanComponents(pkg);
+        assertThrows(ContainerException.class, () -> container.scanComponents(pkg));
+        container.registerBeanDefinition("shared", new BeanDefinition(Collision.Second.class, "shared"));
+        assertThat(container.getBean("shared")).isInstanceOf(Collision.Second.class);
     }
 }

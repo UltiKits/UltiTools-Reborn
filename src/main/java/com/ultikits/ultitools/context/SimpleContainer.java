@@ -819,6 +819,19 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
+    static final class ScannedDefinition extends BeanDefinition {
+        ScannedDefinition(Class<?> type, String name) {
+            super(type, name);
+        }
+    }
+
+    static final class ComponentNameConflict extends ContainerException {
+        ComponentNameConflict(String name, Class<?> first, Class<?> second) {
+            super("Scanned components " + first.getName() + " and " + second.getName()
+                    + " both use bean name '" + name + "'. Give them distinct names.");
+        }
+    }
+
     /**
      * Register bean definition.
      *
@@ -834,6 +847,13 @@ public class SimpleContainer implements BeanRegistry {
         Class<?> beanType = definition.getBeanClass();
         synchronized (singletonLock) {
             requireOpen(name, closeGeneration);
+            if (definition instanceof ScannedDefinition
+                    && beanDefinitions.get(name) instanceof ScannedDefinition previous) {
+                if (previous.getBeanClass() == beanType) {
+                    return;
+                }
+                throw new ComponentNameConflict(name, previous.getBeanClass(), beanType);
+            }
             unresolvableBeans.remove(name);
             beanDefinitions.put(name, definition);
             beanTypes.put(name, beanType);

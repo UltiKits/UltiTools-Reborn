@@ -879,6 +879,13 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### Scanned component names
+
+- A module or connected external plugin now fails to start if two different scanned components
+  resolve to the same bean name. Give them distinct names with `@Service` or `@Component` and
+  update named injections accordingly. Repeated scans of one class and explicit programmatic
+  replacement remain supported.
+
 ### Bean registry lifetime and instantiation extensions
 
 - `UltiToolsAPI.getBeanRegistry(this)` rejects lookups as soon as external plugin disconnection
