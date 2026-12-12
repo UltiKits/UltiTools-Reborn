@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -44,6 +45,7 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
@@ -99,6 +101,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     protected final String tableName;
     protected final QueryRunner queryRunner;
     protected TransactionManager transactionManager;
+    private final Object schemaLock = new Object();
+    private volatile Connection provisionalSchema;
     /**
      * The entity's own {@code @Column} names, reflected once at construction. The allow-list
      * {@link #validateColumn(String)} checks every WHERE-clause column identifier against
@@ -123,7 +127,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
         // of a fresh auto-commit one.
-        this.dataSource = new TransactionAwareDataSource(dataSource, () -> this.transactionManager);
+        this.dataSource = new TransactionAwareDataSource(dataSource, this::managerForAccess);
         // D-10: TimeoutAwareQueryRunner reads the active transaction's remaining-time budget
         // fresh on every statement via currentTimeoutDeadlineNanos() -- this operator outlives
         // any single transaction, and transactionManager itself can be swapped out.
@@ -137,6 +141,27 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.columnTypes = buildColumnTypes(type);
         this.knownColumns = columnTypes.keySet();
         initializeTable();
+        if (transactionManager instanceof JdbcTransactionManager manager && manager.hasActiveTransaction()) {
+            provisionalSchema = manager.getConnection();
+        }
+    }
+
+    // A caller can retain an uncached operator beyond the transaction that first opened it.
+    // Recheck on a different connection, until one initialization finishes in auto-commit mode.
+    private TransactionManager managerForAccess() {
+        // Initialization itself borrows through this supplier.
+        if (provisionalSchema != null && !Thread.holdsLock(schemaLock)) {
+            synchronized (schemaLock) {
+                Connection current = transactionManager instanceof JdbcTransactionManager manager
+                        && manager.hasActiveTransaction() ? manager.getConnection() : null;
+                if (provisionalSchema != null && provisionalSchema != current) {
+                    initializeTable();
+                    backfillNullIds("_rowid_");
+                    provisionalSchema = current;
+                }
+            }
+        }
+        return transactionManager;
     }
 
     /**
@@ -403,7 +428,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             conn = dataSource.getConnection();
             boolean autoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
+            Savepoint savepoint = conn instanceof NonClosingConnectionProxy ? conn.setSavepoint() : null;
+            if (savepoint == null) {
+                conn.setAutoCommit(false);
+            }
             // #634: auto-commit is restored only after a commit or a rollback that succeeded --
             // switching it on over an open transaction commits it -- otherwise the connection is
             // discarded, so a partial assignment is never stored.
@@ -436,22 +464,34 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         generated++;
                     }
                 }
+                if (savepoint != null) {
+                    // The outer transaction owns commit and can still undo these assignments.
+                    conn.releaseSavepoint(savepoint);
+                    return reported + generated;
+                }
                 conn.commit();
                 ended = true;
             } catch (Throwable failure) {
                 try {
-                    conn.rollback();
+                    if (savepoint != null) {
+                        conn.rollback(savepoint);
+                        conn.releaseSavepoint(savepoint);
+                    } else {
+                        conn.rollback();
+                    }
                     ended = true;
                 } catch (Throwable rollbackFailure) {
                     failure.addSuppressed(rollbackFailure);
                 }
                 throw failure;
             } finally {
-                if (ended) {
-                    conn.setAutoCommit(autoCommit);
-                } else {
-                    discarded = true;
-                    DataSourceTransactionManager.discardConnection(dataSource, conn);
+                if (savepoint == null) {
+                    if (ended) {
+                        conn.setAutoCommit(autoCommit);
+                    } else {
+                        discarded = true;
+                        DataSourceTransactionManager.discardConnection(dataSource, conn);
+                    }
                 }
             }
         } catch (SQLException e) {

@@ -8,8 +8,11 @@ import static org.mockito.Mockito.when;
 import java.io.File;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
+
+import javax.sql.DataSource;
 
 import org.apache.commons.dbutils.QueryRunner;
 import org.apache.commons.dbutils.handlers.ScalarHandler;
@@ -24,8 +27,11 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
+import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -69,7 +75,7 @@ class RelationalSchemaUpgradeTest {
         }
     }
 
-    private static QueryRunner oldTable(HikariDataSource pool) throws SQLException {
+    private static QueryRunner oldTable(DataSource pool) throws SQLException {
         QueryRunner sql = new QueryRunner(pool);
         sql.update("CREATE TABLE upgrade_row (id VARCHAR(255) PRIMARY KEY, name TEXT, legacy TEXT)");
         sql.update("INSERT INTO upgrade_row VALUES ('old', 'first', 'keep')");
@@ -198,5 +204,42 @@ class RelationalSchemaUpgradeTest {
         new MysqlDataOperator<>(pool, InvisibleRow.class);
         assertThat(new QueryRunner(pool).query("SELECT world FROM upgrade_row", new ScalarHandler<String>()))
                 .isEqualTo("nether");
+    }
+
+    @Table("anchor_row")
+    public static class Anchor extends BaseDataEntity<String> {
+        @Column("name") String name;
+    }
+
+    @Test
+    void firstUpgradeJoinsSqliteTransactionAndRetriesAfterRollback(@TempDir File directory) throws Exception {
+        SQLiteDataStore store = new SQLiteDataStore();
+        DataScope scope = mock(DataScope.class);
+        when(scope.getDataFolder()).thenReturn(directory);
+        when(scope.owns(Anchor.class)).thenReturn(true);
+        when(scope.owns(Row.class)).thenReturn(true);
+        try {
+            var anchor = store.getOperator(scope, Anchor.class);
+            QueryRunner sql = oldTable(store.getDataSource(scope));
+            var retained = new AtomicReference<DataOperator<Row>>();
+            IllegalStateException rollback = new IllegalStateException("rollback");
+            assertThatThrownBy(() -> anchor.transaction(() -> {
+                anchor.getAll();
+                anchor.insert(new Anchor());
+                var rows = store.getOperator(scope, Row.class);
+                retained.set(rows);
+                rows.update("world", "temporary", "old");
+                throw rollback;
+            })).isSameAs(rollback);
+            assertThat(anchor.getAll()).isEmpty();
+            assertThatThrownBy(() -> sql.query("SELECT world FROM upgrade_row", new ScalarHandler<String>()))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("no such column");
+            assertThat(retained.get().getById("old").region).isEqualTo("spawn");
+            var reopened = store.getOperator(scope, Row.class);
+            assertThat(reopened).isNotSameAs(retained.get());
+            assertThat(reopened.getById("old").location).isNull();
+        } finally {
+            store.destroyAllOperators();
+        }
     }
 }

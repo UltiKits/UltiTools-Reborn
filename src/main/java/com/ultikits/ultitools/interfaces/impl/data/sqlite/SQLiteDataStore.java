@@ -105,12 +105,19 @@ public class SQLiteDataStore implements DataStore {
             // itself is misconfigured, not a runtime data-operation failure.
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "No Table annotation is presented!");
         }
-        return (DataOperator<T>) dataOperatorMap.computeIfAbsent(new OperatorKey(dbPath, dataEntity),
-                key -> {
-                    SQLiteDataOperator<T> operator = new SQLiteDataOperator<>(poolFor(dbPath), dataEntity);
-                    operator.setTransactionManager(transactionManagerForPath(dbPath));
-                    return operator;
-                });
+        OperatorKey key = new OperatorKey(dbPath, dataEntity);
+        JdbcTransactionManager manager = transactionManagerForPath(dbPath);
+        if (manager.hasActiveTransaction()) {
+            // DDL on this connection may roll back. Never publish it to the shared cache.
+            DataOperator<?> cached = dataOperatorMap.get(key);
+            return cached == null ? new SQLiteDataOperator<>(poolFor(dbPath), dataEntity, manager)
+                    : (DataOperator<T>) cached;
+        }
+        return (DataOperator<T>) dataOperatorMap.computeIfAbsent(key, ignored -> {
+            SQLiteDataOperator<T> operator = new SQLiteDataOperator<>(poolFor(dbPath), dataEntity);
+            operator.setTransactionManager(manager);
+            return operator;
+        });
     }
 
     @Override
