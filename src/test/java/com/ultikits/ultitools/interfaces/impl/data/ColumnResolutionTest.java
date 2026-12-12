@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
@@ -90,5 +92,27 @@ class ColumnResolutionTest {
             check.assertThat(rows.query().where("player_name").eq("alpha").delete()).isOne();
             check.assertThat(rows.getAll()).extracting(Player::getId).containsExactly("1");
         });
+    }
+
+    @Table("conflicting_ids")
+    static class ConflictingId extends BaseDataEntity<String> {
+        @Column("id")
+        String externalId;
+    }
+
+    @Test
+    void jsonRejectsConflictingIdBeforeReadsOrDeletes(@TempDir Path dir) {
+        assertThatThrownBy(() -> new SimpleJsonDataOperator<>(dir.toString(), ConflictingId.class))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContainingAll("ConflictingId.externalId", "BaseDataEntity.id");
+    }
+
+    @Test
+    void sqliteRejectsConflictingIdBeforeReadsOrDeletes(@TempDir Path dir) {
+        try (var pool = RelationalTestEngines.realSqlite(dir.toFile())) {
+            assertThatThrownBy(() -> new SQLiteDataOperator<>(pool, ConflictingId.class))
+                    .isInstanceOf(DataAccessException.class)
+                    .hasMessageContainingAll("ConflictingId.externalId", "BaseDataEntity.id");
+        }
     }
 }

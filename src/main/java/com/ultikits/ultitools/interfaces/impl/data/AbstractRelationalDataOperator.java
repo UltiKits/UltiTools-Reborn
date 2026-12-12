@@ -170,7 +170,13 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         Map<String, Class<?>> columns = new LinkedHashMap<>();
         for (Field field : ReflectionUtil.getFields(entityType)) {
             if (field.isAnnotationPresent(Column.class)) {
-                columns.putIfAbsent(field.getAnnotation(Column.class).value(), field.getType());
+                String name = field.getAnnotation(Column.class).value();
+                if (ID_COLUMN.equals(name.toLowerCase(Locale.ROOT)) && field.getDeclaringClass() != BaseDataEntity.class) {
+                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                            field.getDeclaringClass().getName() + "." + field.getName()
+                                    + " conflicts with BaseDataEntity.id on reserved column 'id'");
+                }
+                columns.putIfAbsent(name, field.getType());
             }
         }
         return Collections.unmodifiableMap(columns);

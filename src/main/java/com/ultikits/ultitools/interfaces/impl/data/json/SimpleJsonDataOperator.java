@@ -463,7 +463,13 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 // Must use Locale.ROOT: under a Turkish/Azerbaijani default locale, 'I' folds to
                 // dotless 'ı' -- if either the table-build side or the query side instead follows
                 // the system locale, column names stop matching.
-                mapping.putIfAbsent(field.getAnnotation(Column.class).value().toLowerCase(Locale.ROOT), field.getName());
+                String name = field.getAnnotation(Column.class).value().toLowerCase(Locale.ROOT);
+                if ("id".equals(name) && field.getDeclaringClass() != BaseDataEntity.class) {
+                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                            field.getDeclaringClass().getName() + "." + field.getName()
+                                    + " conflicts with BaseDataEntity.id on reserved column 'id'");
+                }
+                mapping.putIfAbsent(name, field.getName());
             }
         }
         return Collections.unmodifiableMap(mapping);
