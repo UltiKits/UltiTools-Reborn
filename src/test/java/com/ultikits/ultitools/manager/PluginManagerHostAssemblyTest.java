@@ -740,7 +740,11 @@ class PluginManagerHostAssemblyTest {
         var completions = TabCompletionManager.getInstance();
         var received = new AtomicBoolean();
         String type = "host-assembly.nested";
-        caller.deactivate = () -> manager.unregister(old);
+        var nestedUnload = new AtomicBoolean();
+        caller.deactivate = () -> {
+            manager.unregister(old);
+            nestedUnload.set(manager.getPluginList().stream().noneMatch(listed -> listed == old));
+        };
         incoming.activate = () -> {
             completions.register(COMPLETER, context -> List.of("new"));
             events.subscribe(CheckpointEvent.class, EventPriority.NORMAL, false,
@@ -752,6 +756,7 @@ class PluginManagerHostAssemblyTest {
         assertThat(manager.register(old)).isTrue();
         assertThat(manager.register(incoming)).isTrue();
         try {
+            assertThat(nestedUnload).as("old copy removed during the caller's unload hook").isTrue();
             assertThat(manager.getPluginList()).containsExactly(incoming);
             events.publish(new CheckpointEvent());
             assertThat(List.of(responders.hasResponder(type), received.get(), completions.getCompleter(COMPLETER) != null))
