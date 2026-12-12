@@ -3202,6 +3202,11 @@ This section governs the third kind.
 
 - New MySQL tables use `utf8mb4_unicode_520_ci` for four-byte Unicode (#1450). Existing tables
   stay unchanged. The framework warns once per table per startup for a non-`utf8mb4` default.
+  Before creating or converting a table, check custom column widths and total row size.
+  MySQL budgets four bytes per character for `utf8mb4`. A custom `VARCHAR(20000)` exceeds
+  the 65,535-byte row limit even with DYNAMIC rows. Choose a smaller width or a suitable
+  text type such as `MEDIUMTEXT` for 20,000 four-byte characters. The framework preserves
+  explicit column types.
   Before migrating, back up the table and check for unique keys that would compare equal under
   the new collation. Check index sizes too. A default `VARCHAR(255)` id needs up to 1,020 bytes,
   within the usual 3,072-byte InnoDB limit for DYNAMIC rows on 16 KiB pages. A 767-byte limit
