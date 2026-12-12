@@ -41,10 +41,11 @@ final class MysqlAcquisitionGuard implements DataSource {
             Connection connection = pool.getConnection();
             acquired = true;
             return connection;
+        } catch (SQLTransientConnectionException | SQLNonTransientConnectionException e) {
+            disconnected = e.getSQLState() == null || e.getSQLState().startsWith("08");
+            throw e;
         } catch (SQLException e) {
-            String state = e.getSQLState();
-            disconnected = state != null ? state.startsWith("08")
-                    : e instanceof SQLTransientConnectionException || e instanceof SQLNonTransientConnectionException;
+            disconnected = e.getSQLState() != null && e.getSQLState().startsWith("08");
             throw e;
         } finally {
             finish(attempt, acquired, disconnected);
