@@ -94,7 +94,7 @@ class PluginManagerFailedContainerCloseTest {
         doAnswer(inv -> { context = inv.getArgument(0); return inv.callRealMethod(); }).when(plugin).setContext(any());
         when(plugin.getContext()).thenCallRealMethod();
         doAnswer(inv -> {
-            // Both real assembly paths have installed their hook by this point.
+            context.registerShutdownHook();
             hook = RegisteredContainerHook.capture(context);
             context.registerSingleton("saved", bean);
             throw failure;
@@ -159,6 +159,7 @@ class PluginManagerFailedContainerCloseTest {
         when(plugin.getPluginName()).thenReturn("Fixture");
         ModuleRegistrationFixture.configureContainer(plugin, child -> context = child);
         when(plugin.registerSelf()).thenAnswer(call -> {
+            context.registerShutdownHook();
             hook = RegisteredContainerHook.capture(context);
             context.registerSingleton("saved", bean);
             throw failure;

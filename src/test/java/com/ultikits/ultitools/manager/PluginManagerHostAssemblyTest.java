@@ -558,6 +558,48 @@ class PluginManagerHostAssemblyTest {
         return catchThrowable(() -> UltiToolsAPI.disconnect(plugin));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hostCleanupSavesLastChangeBeforeDestruction(boolean module) throws Exception {
+        var owner = module ? new AssemblyModule(folder) : null;
+        var adapter = module ? null : new ExternalPluginAdapter(MockBukkit.loadSimple(AssemblyPlugin.class));
+        if (module) {
+            assertThat(manager.register(owner)).isTrue();
+        } else {
+            manager.registerExternal(adapter);
+        }
+        var context = module ? owner.getContext() : adapter.getContext();
+        var saved = new ArrayList<Integer>();
+        int[] counter = {1};
+        var bean = new DestructionHook(() -> saved.add(counter[0]));
+        var available = new AtomicBoolean();
+        try {
+            context.registerSingleton("pending", bean);
+            doAnswer(call -> {
+                available.set(context.getSingletonValues().contains(bean));
+                counter[0]++;
+                return null;
+            }).when(tasks).cancelAll((Object) (module ? owner : adapter));
+
+            // Select the legal shutdown order in which a container hook finishes before Paper cleanup.
+            Field registeredHook = SimpleContainer.class.getDeclaredField("shutdownHook");
+            registeredHook.setAccessible(true);
+            var hook = (Thread) registeredHook.get(context);
+            if (hook != null) {
+                hook.run();
+            }
+        } finally {
+            if (module) {
+                manager.unregister(owner);
+            } else {
+                manager.unregisterExternal(adapter);
+            }
+        }
+        assertThat(saved).as("final value saved once, bean available during cleanup: %s", available.get())
+                .containsExactly(2);
+        assertThat(available.get()).isTrue();
+    }
+
     @Test
     void eachExternalConnectionRemovesItsJvmHookEvenWhenCleanupFails() throws Exception {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
@@ -569,6 +611,7 @@ class PluginManagerHostAssemblyTest {
             var adapter = new ExternalPluginAdapter(plugin);
             manager.registerExternal(adapter);
             var context = adapter.getContext();
+            context.registerShutdownHook();
             var hook = (Thread) registeredHook.get(context);
             assertThat(hook).isNotNull();
             try {
