@@ -536,15 +536,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Map<String, Object> map = new LinkedHashMap<>();
             for (int i = 1; i <= cols; i++) {
                 String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
-                if (BACKFILL_ROWID.equals(colName)) {
+                String fieldName = columnToFieldName.get(colName);
+                if (fieldName == null || BACKFILL_ROWID.equals(colName)) {
                     continue;
                 }
                 Object value = rs.getObject(i);
                 if (booleanColumns.containsKey(colName)) {
                     value = normaliseBoolean(value, colName);
                 }
-                // Use Java field name as key so Gson can match it during deserialization
-                String fieldName = columnToFieldName.getOrDefault(colName, colName);
                 map.put(fieldName, value);
             }
             return GSON.fromJson(GSON.toJson(map), type);

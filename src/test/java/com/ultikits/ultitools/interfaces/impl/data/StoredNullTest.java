@@ -29,8 +29,23 @@ class StoredNullTest {
         @Column("rank_value")
         private Integer rankValue = 1;
 
+        private String legacy = "local";
+
         @Column("attempts")
         private int attempts = 7;
+    }
+
+    @Test
+    void oldColumnsCannotOverwriteUnmappedFields() throws Exception {
+        try (var pool = RelationalTestEngines.realSqlite(directory.toFile());
+             var connection = pool.getConnection();
+             var statement = connection.createStatement()) {
+            var operator = new SQLiteDataOperator<>(pool, Row.class);
+            Row row = new Row();
+            operator.insert(row);
+            statement.execute("ALTER TABLE stored_nulls ADD COLUMN legacy VARCHAR(32)");
+            assertThat(operator.getById(row.getId()).legacy).isEqualTo("local");
+        }
     }
 
     @Test
