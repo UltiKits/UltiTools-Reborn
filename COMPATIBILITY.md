@@ -888,6 +888,8 @@ publish a catalogue cannot replace an external catalogue either.
 - A subclass that inherits component status also inherits the declaring component's
   `@ConditionalOnConfig` unless it defines its own condition. Declare a separate component
   stereotype on the subclass if it should register independently.
+  To resolve a default name collision while keeping the inherited condition, rename the subclass
+  or repeat the same `@ConditionalOnConfig` when adding a named `@Service` or `@Component`.
 
 ### Bean registry lifetime and instantiation extensions
 
