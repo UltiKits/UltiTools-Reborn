@@ -145,6 +145,24 @@ class PendingChangesTest {
                 .doesNotContain("multiple changes match", "Run /upm revoke");
     }
 
+    @Test
+    void ambiguousRevokeLeavesBothStoredAndDownloadingInstallsIntact() {
+        queueInstall("alpha", "First");
+        var result = transactions.stageChange("beta", "1", "alpha", null,
+                List::of, ignored -> null, catalogue("beta", "1"), (link, name, folder) -> {
+                    assertThat(pending.list()).extracting(PendingChanges.PendingChange::state)
+                            .containsExactlyInAnyOrder(State.PENDING, State.DOWNLOADING);
+                    assertThat(pending.revokeByModule("alpha").outcome()).isEqualTo(Outcome.FAILED);
+                    assertThat(pending.findByModule("alpha")).isNull();
+                    assertThat(transactions.pendingIdentifyString("alpha")).isNull();
+                    moduleJar(new File(folder, name), "alpha", "1", "beta");
+                }, null);
+
+        assertThat(result.getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(pending.list()).extracting(PendingChanges.PendingChange::module)
+                .containsExactlyInAnyOrder("First", "alpha");
+    }
+
     private void queueInstall(String key, String name) {
         assertThat(transactions.stageChange(key, "1", name, new PendingChanges.Requester("console", null),
                 List::of, ignored -> null, catalogue(key, "1"), ModuleUpdateFixtures.downloading(name, "1", key),
