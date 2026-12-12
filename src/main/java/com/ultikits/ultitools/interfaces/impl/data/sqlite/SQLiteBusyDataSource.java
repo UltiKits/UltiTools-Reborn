@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Properties;
@@ -102,6 +103,7 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
     }
 
     private final class BusyConnection extends JDBC4Connection {
+        private boolean read;
         private boolean wrote;
         private long initialChanges;
 
@@ -125,14 +127,34 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             if (!autoCommit && getAutoCommit()) {
                 wrote = false;
                 initialChanges = getDatabase().total_changes();
-                setFirstStatementExecuted(false);
+                read = false;
             }
             super.setAutoCommit(autoCommit);
         }
 
         private boolean blocksWrite() throws SQLException {
             // Also cover writes through generic execute() and statements returning rows.
-            return wrote || getDatabase().total_changes() != initialChanges || (!wal && isFirstStatementExecuted());
+            return wrote || getDatabase().total_changes() != initialChanges || read;
+        }
+
+        // sqlite-jdbc does not expose sqlite3_txn_state. SQLite's Transaction opcode identifies
+        // access to main (P1 = 0). A constant query has no such opcode. EXPLAIN never runs the
+        // query, and the unwrapped statement avoids recursively inspecting the plan itself.
+        private void recordRead(String sql) throws SQLException {
+            if (wal || read || wrote || getAutoCommit()) {
+                return;
+            }
+            try (var statement = new JDBC4Statement(this);
+                 var plan = statement.executeQuery("EXPLAIN " + sql)) {
+                while (plan.next()) {
+                    if ("Transaction".equals(plan.getString("opcode")) && plan.getInt("p1") == 0) {
+                        read = true;
+                        return;
+                    }
+                }
+            } catch (SQLException failure) {
+                LOGGER.log(Level.FINE, "Cannot inspect SQLite query plan", failure);
+            }
         }
 
         // SQLite can skip the busy callback on a read-to-write upgrade. Check before execution
@@ -144,6 +166,13 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             checkOpen();
             checkCursor(type, concurrency, holdability);
             return new JDBC4PreparedStatement(this, sql) {
+                @Override
+                public ResultSet executeQuery() throws SQLException {
+                    ResultSet result = super.executeQuery();
+                    recordRead(sql);
+                    return result;
+                }
+
                 @Override
                 public long executeLargeUpdate() throws SQLException {
                     checkWrite();
@@ -167,6 +196,13 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             checkOpen();
             checkCursor(type, concurrency, holdability);
             return new JDBC4Statement(this) {
+                @Override
+                public ResultSet executeQuery(String sql) throws SQLException {
+                    ResultSet result = super.executeQuery(sql);
+                    recordRead(sql);
+                    return result;
+                }
+
                 @Override
                 public long executeLargeUpdate(String sql) throws SQLException {
                     checkWrite();

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
@@ -48,6 +49,63 @@ class SQLiteSuspensionTest {
         try (Connection connection = source.getConnection(); var statement = connection.createStatement()) {
             statement.executeUpdate("CREATE TABLE first_table (id INTEGER)");
             statement.executeUpdate("CREATE TABLE second_table (id INTEGER)");
+        }
+    }
+
+    // A second connection holding a read lock prevents the pool from switching to WAL.
+    private void useRollbackJournal() throws SQLException {
+        DataScope scope = mock(DataScope.class);
+        when(scope.getDataFolder()).thenReturn(directory.resolve("rollback").toFile());
+        Path path = scope.getDataFolder().toPath().resolve("data.db");
+        assertThat(scope.getDataFolder().mkdir()).isTrue();
+        try (Connection reader = DriverManager.getConnection("jdbc:sqlite:" + path);
+             var statement = reader.createStatement()) {
+            statement.executeUpdate("CREATE TABLE first_table (id INTEGER)");
+            statement.executeUpdate("CREATE TABLE second_table (id INTEGER)");
+            reader.setAutoCommit(false);
+            statement.executeQuery("SELECT * FROM first_table").close();
+            source = store.getDataSource(scope);
+            manager = store.transactionManagerFor(scope);
+            reader.rollback();
+        }
+        try (Connection connection = source.getConnection(); var statement = connection.createStatement();
+             var rows = statement.executeQuery("PRAGMA journal_mode")) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString(1)).isEqualToIgnoringCase("delete");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"requiresNew", "notSupported"})
+    void rollbackJournalPreparedReaderBlocksWrite(String mode) throws SQLException {
+        useRollbackJournal();
+        manager.begin();
+        try {
+            try (var query = manager.getConnection().prepareStatement("SELECT * FROM first_table WHERE id = ?")) {
+                query.setInt(1, 42);
+                assertThat(query.executeQuery().next()).isFalse();
+            }
+            SQLException failure = assertTimeout(Duration.ofSeconds(1),
+                    () -> assertThrows(SQLException.class, () -> independentWrite(mode)));
+            assertThat(failure.getMessage()).contains("SQLite", "suspended");
+        } finally {
+            manager.rollback();
+        }
+    }
+
+    @Test
+    void rollbackJournalConstantQueryAllowsWrite() throws Throwable {
+        useRollbackJournal();
+        manager.begin();
+        try {
+            try (var statement = manager.getConnection().createStatement();
+                 var rows = statement.executeQuery("SELECT 1")) {
+                assertThat(rows.next()).isTrue();
+            }
+            independentWrite("requiresNew");
+            assertThat(count(manager.getConnection())).isOne();
+        } finally {
+            manager.rollback();
         }
     }
 
