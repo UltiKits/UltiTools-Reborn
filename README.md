@@ -35,7 +35,7 @@ Declare commands, data, and services instead of wiring them by hand.
 | Load typed settings | Read YAML keys and validate values | [`@ConfigEntry` fields](https://dev.ultikits.com/guide/advanced/config-validation) generate commented YAML and validate settings⁴ | ✓ | ✓ |
 | Catch declaration mistakes at startup | Write startup checks | Report [invalid command mappings](https://dev.ultikits.com/guide/essentials/cmd-executor#rejected-formats), settings, or module API levels at load time | ✓ | ◐⁵ |
 | Wire services and listeners | Pass services by hand; register commands and listeners | Scan commands and `@EventListener` beans, inject with [`@Autowired`][ioc], and clean up on unload or disconnect | ✓ | ◐⁶ |
-| Schedule work | Call the Paper scheduler | [`@Scheduled`](https://dev.ultikits.com/guide/advanced/scheduled-tasks) methods with optional config-bound timing | ✓ | ◐⁷ |
+| Schedule work | Call the Paper scheduler | [`@Scheduled`](https://dev.ultikits.com/guide/advanced/scheduled-tasks) methods with optional config-bound timing | ✓ | ✓⁷ |
 | Localize messages | Set up Adventure translations and fallback | [`Messages`](https://dev.ultikits.com/guide/essentials/messages) for MiniMessage catalogs, fallback, and operator overrides | ✓ | ✓⁸ |
 
 [ioc]: https://dev.ultikits.com/guide/advanced/ioc-container
@@ -60,7 +60,8 @@ Invalid settings stop the module from loading or the plugin from connecting, wit
 
 ⁶ Plugins scan only the main class’s package and subpackages and keep the `JavaPlugin` lifecycle instead of module hooks.
 
-⁷ Plugins can use literal delays and periods, not config-bound timing; module timing and cooldowns can follow config changes after `/ul reload`.
+⁷ Modules and connected plugins can set literal delays and periods or use `delayKey` and `periodKey` to bind them to their own registered settings. The framework validates those bindings.
+On a full `/ul reload`, valid timing changes reschedule bound tasks and valid cooldown changes apply to new command invocations. See [reload behavior](COMPATIBILITY.md#external-plugin-reloads).
 
 ⁸ With `language: auto`, messages follow the player’s client locale; plugins need a bundled catalog and must call `UltiToolsAPI.reloadMessages(this)` to refresh overrides; `/ul reload` does not refresh them.
 

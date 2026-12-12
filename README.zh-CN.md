@@ -35,7 +35,7 @@
 | 加载类型化配置 | 读取 YAML 键并校验值 | 用 [`@ConfigEntry` 字段](https://dev.ultikits.com/zh/guide/advanced/config-validation)生成带注释的 YAML 并校验配置⁴ | ✓ | ✓ |
 | 启动时发现声明错误 | 自己编写启动检查 | 加载时报告[命令映射](https://dev.ultikits.com/zh/guide/essentials/cmd-executor#被拒绝的格式)、配置或模块 API 级别错误 | ✓ | ◐⁵ |
 | 装配服务和监听器 | 手动创建并传递服务，再逐个注册命令和监听器 | 扫描命令和 `@EventListener` 组件，用 [`@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container) 注入服务，卸载或断开时清理 | ✓ | ◐⁶ |
-| 调度任务 | 调用 Paper 调度器 | 用 [`@Scheduled`](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks) 标注方法，可将调度时间绑定到配置 | ✓ | ◐⁷ |
+| 调度任务 | 调用 Paper 调度器 | 用 [`@Scheduled`](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks) 标注方法，可将调度时间绑定到配置 | ✓ | ✓⁷ |
 | 本地化消息 | 设置 Adventure 翻译和回退规则 | [`Messages`](https://dev.ultikits.com/zh/guide/essentials/messages) 提供 MiniMessage 消息目录、回退和服主覆盖 | ✓ | ✓⁸ |
 
 **模块**：由 UltiTools 加载的 JAR。**外部插件**：声明 `depend: [UltiTools]` 并调用 `UltiToolsAPI.connect(this)` 的自有 Paper 插件。✓ 支持 · ◐ 部分支持（见注释） · — 不可用。
@@ -58,7 +58,8 @@
 
 ⁶ 外部插件只扫描主类所在包及其子包，沿用 `JavaPlugin` 生命周期，不使用模块钩子。
 
-⁷ 外部插件只能使用写在注解中的延时和周期，不能将它们绑定到配置；模块的调度时间和冷却可在 `/ul reload` 后随配置更新。
+⁷ 模块和已接入的外部插件都可以直接设置延时和周期，也可以通过 `delayKey` 和 `periodKey` 将它们绑定到自己的已注册配置。框架会校验这些绑定。
+执行完整的 `/ul reload` 时，有效的调度时间变更会重新调度绑定的任务，有效的冷却变更会应用到新的命令调用。参见[重载行为](COMPATIBILITY.md#external-plugin-reloads)。
 
 ⁸ `language: auto` 时按玩家客户端语言显示；外部插件须随 JAR 提供消息目录，并调用 `UltiToolsAPI.reloadMessages(this)` 刷新覆盖内容；`/ul reload` 不会刷新。
 
