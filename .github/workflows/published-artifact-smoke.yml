@@ -64,7 +64,7 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      # Share the Maven pin with staging; only the Maven distribution download is retried.
+      # Use the same pinned Maven version as staging.
       - name: Set up consumer Maven
         if: steps.version.outputs.test == 'true'
         run: bash .github/scripts/setup-pinned-maven.sh
