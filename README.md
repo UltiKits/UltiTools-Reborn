@@ -46,6 +46,9 @@ Declare commands, data, and services instead of wiring them by hand.
 
 ² The operator selects the backend server-wide; switching does not migrate data, and authors must avoid MySQL table-name collisions.
 
+If SQLite startup reports a legacy row whose derived ID is already held by another row, updating the legacy entity or deleting it through the query builder can change or remove the row that holds that ID.
+Before cleanup, back up the database and check the backup for a condition that matches only the intended row. Use that condition directly with `del(WhereCondition...)` to remove the row.
+
 ³ Only operations joining the same module’s or plugin’s transaction on the same thread commit or roll back together; messages and other side effects are excluded, and concurrent read-modify-write still needs conditional updates or locks.
 
 ⁴ UltiTools only fills missing keys when safe; a value that violates its constraints stops the module from loading, with field-level reasons, and the operator’s file is not rewritten.
