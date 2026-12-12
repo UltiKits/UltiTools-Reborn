@@ -146,8 +146,9 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
         }
 
         // sqlite-jdbc does not expose sqlite3_txn_state. SQLite's Transaction opcode identifies
-        // access to main (P1 = 0). A constant query has no such opcode. EXPLAIN never runs the
-        // query, and the unwrapped statement avoids recursively inspecting the plan itself.
+        // access to main (P1 = 0) and distinguishes a read (P2 = 0) from a write. This matters
+        // even for executeUpdate: CREATE TABLE IF NOT EXISTS only reads an existing table.
+        // EXPLAIN does not run the statement. Use the driver directly to avoid recursion.
         private Access access(String sql) throws SQLException {
             if (getAutoCommit() ? blocker.get() == null : wrote) {
                 return Access.NONE;
@@ -204,12 +205,12 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
 
                 @Override
                 public long executeLargeUpdate() throws SQLException {
-                    return track(Access.WRITE, super::executeLargeUpdate);
+                    return track(access(sql), super::executeLargeUpdate);
                 }
 
                 @Override
                 public long[] executeLargeBatch() throws SQLException {
-                    return track(batchQueryCount == 0 ? Access.NONE : Access.WRITE, super::executeLargeBatch);
+                    return track(batchQueryCount == 0 ? Access.NONE : access(sql), super::executeLargeBatch);
                 }
             };
         }
@@ -231,12 +232,19 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
 
                 @Override
                 public long executeLargeUpdate(String sql) throws SQLException {
-                    return track(Access.WRITE, () -> super.executeLargeUpdate(sql));
+                    return track(access(sql), () -> super.executeLargeUpdate(sql));
                 }
 
                 @Override
                 public long[] executeLargeBatch() throws SQLException {
-                    return track(batchPos == 0 ? Access.NONE : Access.WRITE, super::executeLargeBatch);
+                    Access required = Access.NONE;
+                    for (int i = 0; i < batchPos && required != Access.WRITE; i++) {
+                        Access next = access((String) batch[i]);
+                        if (next != Access.NONE) {
+                            required = next;
+                        }
+                    }
+                    return track(required, super::executeLargeBatch);
                 }
             };
         }

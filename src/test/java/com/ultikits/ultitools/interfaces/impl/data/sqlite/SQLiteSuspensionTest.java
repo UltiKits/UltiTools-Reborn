@@ -22,7 +22,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Propagation;
+import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.aop.ReflectiveMethodInvocation;
 import com.ultikits.ultitools.aop.TransactionInterceptor;
@@ -32,6 +34,7 @@ import com.ultikits.ultitools.manager.DataScope;
 class SQLiteSuspensionTest {
     @TempDir Path directory;
     private final SQLiteDataStore store = new SQLiteDataStore();
+    private DataScope scope;
     private DataSource source;
     private JdbcTransactionManager manager;
 
@@ -42,7 +45,7 @@ class SQLiteSuspensionTest {
 
     @BeforeEach
     void prepare() throws SQLException {
-        DataScope scope = mock(DataScope.class);
+        scope = mock(DataScope.class);
         when(scope.getDataFolder()).thenReturn(directory.toFile());
         source = store.getDataSource(scope);
         manager = store.transactionManagerFor(scope);
@@ -54,7 +57,7 @@ class SQLiteSuspensionTest {
 
     // A second connection holding a read lock prevents the pool from switching to WAL.
     private void useRollbackJournal() throws SQLException {
-        DataScope scope = mock(DataScope.class);
+        scope = mock(DataScope.class);
         when(scope.getDataFolder()).thenReturn(directory.resolve("rollback").toFile());
         Path path = scope.getDataFolder().toPath().resolve("data.db");
         assertThat(scope.getDataFolder().mkdir()).isTrue();
@@ -215,6 +218,46 @@ class SQLiteSuspensionTest {
         try {
             independentWrite("requiresNew");
             assertThat(count(manager.getConnection())).isOne();
+        } finally {
+            manager.rollback();
+        }
+    }
+
+    @Table("second_table")
+    static class SecondRow extends BaseDataEntity<String> {}
+
+    @Test
+    void firstLookupOfExistingTableCanReadUnderSuspendedWriter() throws Throwable {
+        when(scope.owns(SecondRow.class)).thenReturn(true);
+        manager.begin();
+        try {
+            try (var statement = manager.getConnection().createStatement()) {
+                statement.executeUpdate("INSERT INTO first_table VALUES (1)");
+            }
+            new ReflectiveMethodInvocation(this, Service.class.getMethod("requiresNew"), null,
+                    List.of(new TransactionInterceptor(manager)), () -> {
+                        assertThat(store.getOperator(scope, SecondRow.class).getById("42")).isNull();
+                        try (var statement = manager.getConnection().createStatement()) {
+                            SQLException failure = assertThrows(SQLException.class,
+                                    () -> statement.executeUpdate("CREATE TABLE IF NOT EXISTS missing (id INTEGER)"));
+                            assertThat(failure.getMessage()).contains("suspended");
+                        }
+                        return null;
+                    }).proceed();
+        } finally {
+            manager.rollback();
+        }
+    }
+
+    @Test
+    void existingTableCheckDoesNotMakeTheCallerAWriter() throws Throwable {
+        manager.begin();
+        try {
+            try (var check = manager.getConnection().prepareStatement(
+                    "CREATE TABLE IF NOT EXISTS first_table (id INTEGER)")) {
+                check.executeUpdate();
+            }
+            independentWrite("notSupported");
         } finally {
             manager.rollback();
         }
