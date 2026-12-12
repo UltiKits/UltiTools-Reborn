@@ -2,6 +2,7 @@ package com.ultikits.ultitools.command.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import com.mojang.brigadier.suggestion.Suggestion;
 import java.util.List;
 import java.util.logging.Logger;
 import org.bukkit.command.CommandSender;
@@ -25,6 +26,28 @@ class SuggestionBridgeTest {
     @Test void executorHookIsUsedOnlyWhenTheParameterHasNoExplicitProvider() throws Exception {
         assertThat(complete(new Fixture(), "test fallback c")).containsExactly("custom");
     }
+    @Test void greedyArrayCompletesOnlyTheCurrentElement() throws Exception {
+        TabCompletionManager.getInstance().register("@cmd1-test", context ->
+                List.of("alice", "bob").stream().filter(name -> name.startsWith(context.getPartialArg())).toList());
+        assertThat(applied("test many a")).containsExactly("test many alice");
+        assertThat(applied("test many alice ")).containsExactly("test many alice alice", "test many alice bob");
+        assertThat(applied("test many alice b")).containsExactly("test many alice bob");
+        assertThat(applied("test many alice bob  a")).containsExactly("test many alice bob  alice");
+    }
+
+    @Test void greedyArrayKeepsFullReplacementsAndScalarCompletion() throws Exception {
+        TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("alice bob", "bill"));
+        assertThat(applied("test many alice b")).containsExactlyInAnyOrder("test many alice bob", "test many alice bill");
+        assertThat(applied("test text alice b")).containsExactly("test text alice bob");
+    }
+
+    @Test void greedyArrayUsesElementSyntaxAndSupportsExecutorSuggestions() throws Exception {
+        TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("\"New York\"", "York"));
+        assertThat(applied("test worlds \"New Y")).containsExactly("test worlds \"New York\"");
+        assertThat(applied("test worlds \"New York\" Y")).containsExactly("test worlds \"New York\" York");
+        assertThat(applied("test more alice c")).containsExactly("test more alice custom");
+    }
+
     @Test void unbindingDoesNotCallTheOldProvider() throws Exception {
         var executor = new Fixture();
         var command = new CommandTreeCompiler(new StringNativeArgumentTypes()).compile(executor, "test", (c,m,v) -> 1, c -> 1);
@@ -39,15 +62,29 @@ class SuggestionBridgeTest {
         assertThat(executor.providerCalls).isZero();
     }
     private static List<String> complete(Fixture executor, String input) throws Exception {
+        return suggestions(executor, input).stream().map(Suggestion::getText).toList();
+    }
+    private static List<String> applied(String input) throws Exception {
+        return suggestions(new Fixture(), input).stream().map(s -> s.apply(input)).toList();
+    }
+    private static List<Suggestion> suggestions(Fixture executor, String input) throws Exception {
         var command = new CommandTreeCompiler(new StringNativeArgumentTypes()).compile(executor, "test", (c,m,v) -> 1, c -> 1);
         var commands = new RecordingCommands();
         commands.register(command.tree());
         var dispatcher = commands.getDispatcher();
         return dispatcher.getCompletionSuggestions(dispatcher.parse(input, CommandDispatchTest.source(mock(CommandSender.class))))
-                .get().getList().stream().map(s -> s.getText()).toList();
+                .get().getList();
     }
     @CmdExecutor(alias = "test") static class Fixture extends BaseCommandExecutor {
         int providerCalls;
+        @CmdMapping(format = "many <names...>")
+        public void many(@CmdParam(value = "names", suggest = "@cmd1-test") String[] names) { /* Fixture. */ }
+        @CmdMapping(format = "text <text...>")
+        public void text(@CmdParam(value = "text", suggest = "@cmd1-test") String text) { /* Fixture. */ }
+        @CmdMapping(format = "worlds <worlds...>")
+        public void worlds(@CmdParam(value = "worlds", suggest = "@cmd1-test") org.bukkit.World[] worlds) { /* Fixture. */ }
+        @CmdMapping(format = "more <names...>")
+        public void more(@CmdParam("names") String[] names) { /* Fixture. */ }
         @CmdMapping(format = "named <name>") public void named(@CmdParam(value = "name", suggest = "@cmd1-test") String name) { /* Fixture. */ }
         @CmdMapping(format = "method <name>") public void method(@CmdParam(value = "name", suggest = "names") String name) { /* Fixture. */ }
         @CmdMapping(format = "fallback <name>") public void fallback(@CmdParam("name") String name) { /* Fixture. */ }
