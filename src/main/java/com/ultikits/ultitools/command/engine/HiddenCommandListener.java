@@ -6,7 +6,11 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.command.UnknownCommandEvent;
 
-/** Recovers only unavailable literals rejected before a framework fallback can run. */
+/**
+ * Recovers unavailable literals rejected before a framework fallback can run.
+ * Vanilla {@code /execute run} keeps its syntax error because Paper's API hides the child nodes
+ * needed to diagnose the missing permission.
+ */
 final class HiddenCommandListener implements Listener {
     private final CommandBindings bindings;
 

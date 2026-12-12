@@ -118,30 +118,35 @@ final class CommandBindings {
         var root = commandRoot;
         if (root == null) return null;
         var nodes = registeredNodes;
-        while (true) {
+        String currentInput = input;
+        do {
             // Paper exposes the live roots through getChild, not Brigadier's local literal map.
-            var outer = root.getChild(input.split("\\s+", 2)[0]);
+            var outer = root.getChild(currentInput.split("\\s+", 2)[0]);
             if (!(outer instanceof LiteralCommandNode<?>)) return null;
             var registration = nodes.get(outer);
             if (registration != null && registration.root() == outer) {
                 var binding = find(registration.primary());
-                return binding == null || binding.replies() == null ? null : new ReplyTarget(binding.replies(), input);
+                return binding == null || binding.replies() == null ? null : new ReplyTarget(binding.replies(), currentInput);
             }
-            if (!hasRedirect(outer)) return null;
-            var dispatcher = new CommandDispatcher<CommandSourceStack>();
-            dispatcher.getRoot().addChild(outer);
-            var context = dispatcher.parse(input, source).getContext();
-            var target = context.getLastChild();
-            if (target == context) return null;
-            int start = target.getRange().getStart();
-            if (target.getRootNode() == root) {
-                input = input.substring(start);
-            } else {
-                var destination = nodes.get(target.getRootNode());
-                if (destination == null || root.getChild(destination.root().getName()) != destination.root()) return null;
-                input = destination.path() + " " + input.substring(start);
-            }
-        }
+            currentInput = redirectedInput(root, nodes, outer, currentInput, source);
+        } while (currentInput != null);
+        return null;
+    }
+
+    private static String redirectedInput(RootCommandNode<CommandSourceStack> root,
+            Map<CommandNode<CommandSourceStack>, Registration> nodes, CommandNode<CommandSourceStack> outer,
+            String input, CommandSourceStack source) {
+        if (!hasRedirect(outer)) return null;
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
+        dispatcher.getRoot().addChild(outer);
+        var context = dispatcher.parse(input, source).getContext();
+        var target = context.getLastChild();
+        if (target == context) return null;
+        int start = target.getRange().getStart();
+        if (target.getRootNode() == root) return input.substring(start);
+        var destination = nodes.get(target.getRootNode());
+        if (destination == null || root.getChild(destination.root().getName()) != destination.root()) return null;
+        return destination.path() + " " + input.substring(start);
     }
 
     private static boolean hasRedirect(CommandNode<CommandSourceStack> node) {
