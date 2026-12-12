@@ -2712,6 +2712,11 @@ the file is touched. It never creates, deletes or renames a file and is not for 
 their own save rules. Its publication, live-link handling and backed in-place fallback are unchanged by the separate
 opt-in API below.
 
+When a batch assigns both a parent and a child path, the complete parent value must contain the child
+with the requested value (#1470). A missing child differs from an explicit `null`. Both module authors and
+external plugins can keep submitting consistent assignments in either order. Remove conflicting assignments
+before calling `OperatorFiles.write`, which now throws `IllegalArgumentException` before I/O for such batches.
+
 ### Strict single-file module YAML publication (6.4.0, opt-in)
 
 `com.ultikits.ultitools.config.CrashSafeYamlFiles` is a YAML-only helper for a module's **explicit operator
@@ -2734,6 +2739,9 @@ OperatorFiles.WriteResult created = CrashSafeYamlFiles.create(newKitFile,
   exact unowned-byte protection (comments, unknown keys, BOM and line endings included). A later operator save is
   `FILE_CHANGED`; malformed, anchored or unpreservable YAML is `REFUSED`, never repaired. A missing target is
   `FILE_CHANGED`, not recreated. An empty edit and a semantic no-op are `UNCHANGED` without staging or metadata changes.
+  As with `OperatorFiles.write`, consistent parent and child assignments are valid in either order (#1470).
+  If the requested child is missing from the assigned parent or has a different value, `CrashSafeYamlFiles.write`
+  throws `IllegalArgumentException` before I/O. An explicit `null` requires a present child with a null value.
 - `create(File, Map<String, Object>) throws IOException` validates and copies the complete plain-data root map.
   Keys containing dots are literal keys, null values are valid, and an empty map is a valid creation. Any existing
   entry, including a directory or dangling symlink, is `FILE_CHANGED` even with identical bytes. It never claims an

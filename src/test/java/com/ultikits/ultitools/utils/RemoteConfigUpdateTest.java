@@ -5,6 +5,7 @@ import static org.mockito.Mockito.lenient;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -30,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 /**
@@ -40,6 +43,8 @@ import org.mockito.Mockito;
 class RemoteConfigUpdateTest {
 
     private static final String PATH = "plugins/UltiTools/pluginConfig/Patch/config.yml";
+    private static final String FEATURES = PATH.replace("config.yml", "features.yml");
+    private static final String EDIT = "[{\"key\":\"features.chat.cooldown\",\"value\":9}]";
     private static final String CONFIG = "# Operator note\n"
             + "prefix: \"[Chat]\"\n"
             + "cooldown: 3\n"
@@ -81,6 +86,111 @@ class RemoteConfigUpdateTest {
         router = new AgentMessageRouter(capability -> true, capability -> "denied");
         handler.register(router);
         channel = new RecordingChannel();
+    }
+
+    @ConfigEntity("features.yml")
+    public static final class Features extends AbstractConfigEntity {
+        @ConfigEntry(path = "features.chat.cooldown")
+        public int cooldown = 3;
+
+        public Features() {
+            super("features.yml");
+        }
+    }
+
+    @ConfigEntity("features.yml")
+    public static final class Scalars extends AbstractConfigEntity {
+        @ConfigEntry(path = "chat.cooldown")
+        public int cooldown;
+        @ConfigEntry(path = "chat.enabled")
+        public boolean enabled;
+        @ConfigEntry(path = "chat.ratio")
+        public double ratio;
+        @ConfigEntry(path = "chat.label")
+        public String label = "";
+
+        public Scalars() {
+            super("features.yml");
+        }
+    }
+
+    @Test
+    void dottedScalarsUseBindingConversionsBeforeWireChecks() throws Exception {
+        file = folder.resolve("features.yml");
+        String original = "chat.cooldown: '7'\nchat.enabled: 'true'\nchat.ratio: '0.5'\nchat.label: 42\n";
+        Files.writeString(file, original);
+        Scalars settings = new Scalars();
+        configs.register(module, settings);
+        assertThat(settings.cooldown).isEqualTo(7);
+        assertThat(settings.enabled).isTrue();
+        dispatch("config.entries", "01JB2Z8Y3K4M5N6P7Q8R9S0TX4", "{\"path\":\"" + FEATURES + "\"}");
+        JsonArray entries = payload("config.entries.result").getAsJsonObject("data").getAsJsonArray("entries");
+        JsonObject values = new JsonObject();
+        entries.forEach(item -> values.add(item.getAsJsonObject().get("key").getAsString(),
+                item.getAsJsonObject().get("value")));
+        assertThat(values.get("chat.cooldown")).isEqualTo(new JsonPrimitive(7));
+        assertThat(values.get("chat.enabled")).isEqualTo(new JsonPrimitive(true));
+        assertThat(values.get("chat.ratio")).isEqualTo(new JsonPrimitive(0.5));
+        assertThat(values.get("chat.label")).isEqualTo(new JsonPrimitive("42"));
+        assertThat(read()).isEqualTo(original);
+
+        dispatchUpdateOn(FEATURES, version(), "[{\"key\":\"chat.cooldown\",\"value\":9},"
+                + "{\"key\":\"chat.enabled\",\"value\":false}]");
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(read()).isEqualTo(original.replace("'7'", "9").replace("'true'", "false"));
+        Scalars fresh = new Scalars();
+        new ConfigManager().register(module, fresh);
+        assertThat(fresh.cooldown).isEqualTo(9);
+        assertThat(fresh.enabled).isFalse();
+    }
+
+    private Features registerFeatures() throws Exception {
+        file = folder.resolve("features.yml");
+        Files.writeString(file, "features.chat.cooldown: 7\n");
+        Features features = new Features();
+        configs.register(module, features);
+        assertThat(features.cooldown).isEqualTo(7);
+        return features;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"features.chat.cooldown: 7", "features.chat:\n  cooldown: 7",
+            "features:\n  chat.cooldown: 7", "features:\n  chat:\n    cooldown: 7"})
+    void dottedSettingKeepsItsLayoutAcrossReload(String layout) throws Exception {
+        Features features = registerFeatures();
+        String original = "# Keep this\nother: true\n" + layout + "\n";
+        Files.writeString(file, original);
+        dispatch("config.entries", "01JB2Z8Y3K4M5N6P7Q8R9S0TX4", "{\"path\":\"" + FEATURES + "\"}");
+        JsonObject entry = payload("config.entries.result").getAsJsonObject("data")
+                .getAsJsonArray("entries").get(0).getAsJsonObject();
+        assertThat(entry.get("value")).isEqualTo(new JsonPrimitive(7));
+        dispatchUpdateOn(FEATURES, version(), EDIT);
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(read()).isEqualTo(original.replace("7", "9"));
+        assertThat(features.cooldown).isEqualTo(9);
+        Features fresh = new Features();
+        new ConfigManager().register(module, fresh);
+        assertThat(fresh.cooldown).isEqualTo(9);
+    }
+
+    @Test
+    void dottedSectionReceivesMissingChild() throws Exception {
+        Features features = registerFeatures();
+        Files.writeString(file, "features.chat:\n  other: true\n");
+        dispatchUpdateOn(FEATURES, version(), EDIT);
+        assertThat(read()).isEqualTo("features.chat:\n  other: true\n  cooldown: 9\n");
+        assertThat(features.cooldown).isEqualTo(9);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"features.chat.cooldown: 7\nfeatures:\n  chat:\n    cooldown: 8\n",
+            "features.chat:\n  x: 1\nfeatures:\n  chat:\n    y: 2\n"})
+    void dottedAmbiguityNeverPublishes(String original) throws Exception {
+        registerFeatures();
+        Files.writeString(file, original);
+        dispatchUpdateOn(FEATURES, version(), EDIT);
+        assertThat(payload("config.update.result").get("status").getAsString()).isNotEqualTo("ok");
+        assertThat(read()).isEqualTo(original);
     }
 
     @Test

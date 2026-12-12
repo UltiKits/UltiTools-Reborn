@@ -2,9 +2,7 @@ package com.ultikits.ultitools.config;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -66,7 +64,7 @@ public final class CrashSafeYamlFiles {
      * @param readAt snapshot from {@link OperatorFiles#read(File)} on which the edit was decided
      * @param values complete key paths to plain-data values; dots within a key are literal, null values are valid
      * @return WRITTEN, UNCHANGED, FILE_CHANGED (including a missing target), or REFUSED with a value-free warning
-     * @throws IllegalArgumentException for null arguments, null/empty key paths, null keys or non-plain values, before I/O
+     * @throws IllegalArgumentException for null arguments, invalid paths, non-plain values or conflicting assignments before I/O
      * @throws IOException if staging, promised metadata or publication fails before commit; no new bytes are published
      */
     public static OperatorFiles.WriteResult write(OperatorFiles.Snapshot readAt, Map<List<String>, Object> values)
@@ -74,19 +72,8 @@ public final class CrashSafeYamlFiles {
         if (readAt == null || values == null) {
             throw new IllegalArgumentException("A write needs its snapshot and values");
         }
-        Map<List<String>, Object> checked = new LinkedHashMap<>();
         OwnedPaths.Builder owned = OwnedPaths.builder();
-        for (Map.Entry<List<String>, Object> entry : values.entrySet()) {
-            List<String> path = entry.getKey();
-            if (path == null || path.isEmpty() || path.contains(null)) {
-                throw new IllegalArgumentException("A key path needs at least one key and no null key");
-            }
-            List<String> copy = Collections.unmodifiableList(new ArrayList<>(path));
-            Object value = PlainData.copy(entry.getValue());
-            PlainData.requirePlain(copy, value);
-            checked.put(copy, value);
-            owned.value(copy);
-        }
+        Map<List<String>, Object> checked = OperatorFiles.checkedValues(values, owned);
         if (checked.isEmpty()) {
             return OperatorFiles.WriteResult.UNCHANGED;
         }
