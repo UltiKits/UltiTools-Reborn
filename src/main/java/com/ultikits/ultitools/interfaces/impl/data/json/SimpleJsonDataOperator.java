@@ -171,8 +171,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         this.lockTable = lockTable;
         this.journalTable = transactionManager.journalIdentity().tableName(storeLocation);
         transactionManager.journalIdentity().recoverOnce();
-        File file = new File(storeLocation);
-        File[] files = file.listFiles();
+        File[] files = entityFiles();
         if (files != null) {
             Arrays.stream(files).parallel().forEach(dataFile -> {
                 T entity;
@@ -199,6 +198,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             });
         }
         transactionManager.journalIdentity().register(this);
+    }
+
+    private File[] entityFiles() {
+        return new File(storeLocation).listFiles(file -> file.getName().endsWith(".json"));
     }
 
     /**
@@ -1195,7 +1198,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         ReentrantLock checkpointMutex = transactionManager.journalIdentity().checkpointMutex();
         checkpointMutex.lock();
         try {
-            File[] files = new File(storeLocation).listFiles(file -> file.getName().endsWith(".json"));
+            File[] files = entityFiles();
             if (files == null) {
                 return;
             }

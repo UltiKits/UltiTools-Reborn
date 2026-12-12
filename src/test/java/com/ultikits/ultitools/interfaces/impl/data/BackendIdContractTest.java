@@ -197,6 +197,24 @@ class BackendIdContractTest {
     }
 
     @Test
+    void backupFileDoesNotPreventReopeningJsonTable() throws Exception {
+        json.insert(row("7", "current"));
+        json.flush();
+        Path rows = tempDir.resolve("rows");
+        Path backup = rows.resolve("7.json.bak");
+        String contents = """
+                {"id":"7","name":"backup"}
+                """;
+        Files.writeString(backup, contents);
+
+        var reopened = new SimpleJsonDataOperator<>(rows.toString(), ContractEntity.class);
+        assertThat(reopened.getAll()).hasSize(1);
+        assertThat(reopened.getById("7").getName()).isEqualTo("current");
+        reopened.gc();
+        assertThat(Files.readString(backup)).isEqualTo(contents);
+    }
+
+    @Test
     void mismatchedPrimaryKeyOnDiskCannotRedirectDeletion() throws Exception {
         json.insert(row("7", "other"));
         json.flush();
