@@ -118,18 +118,24 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * @param type the entity class
      */
     protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type) {
-        this(dataSource, type, null);
+        this(dataSource, type, null, null);
     }
 
     /** Allows SQLite schema initialization to join the store's current transaction. */
     @ApiStatus.Internal
-    protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type, TransactionManager manager) {
+    protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type, TransactionManager manager,
+                                             Runnable ensureSchema) {
         this.transactionManager = manager;
         this.type = type;
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
         // of a fresh auto-commit one.
-        this.dataSource = new TransactionAwareDataSource(dataSource, () -> this.transactionManager);
+        this.dataSource = new TransactionAwareDataSource(dataSource, () -> {
+            if (ensureSchema != null) {
+                ensureSchema.run();
+            }
+            return this.transactionManager;
+        });
         // D-10: TimeoutAwareQueryRunner reads the active transaction's remaining-time budget
         // fresh on every statement via currentTimeoutDeadlineNanos() -- this operator outlives
         // any single transaction, and transactionManager itself can be swapped out.

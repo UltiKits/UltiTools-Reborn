@@ -150,16 +150,25 @@ class SQLiteDataStoreTest {
         try {
             var first = store.getOperator(scope, TestDataEntity.class);
             var manager = store.transactionManagerFor(scope);
+            DataOperator<ThirdDataEntity> second;
             manager.begin();
             try {
                 first.insert(new TestDataEntity());
-                var second = store.getOperator(scope, ThirdDataEntity.class);
+                second = store.getOperator(scope, ThirdDataEntity.class);
                 second.insert(new ThirdDataEntity());
                 assertThat(second.getAll()).hasSize(1);
             } finally {
                 manager.rollback();
             }
             assertThat(first.getAll()).isEmpty();
+            manager.begin();
+            try {
+                assertThat(second.getAll()).isEmpty();
+                second.insert(new ThirdDataEntity());
+            } finally {
+                manager.rollback();
+            }
+            assertThat(second.getAll()).isEmpty();
             var retry = store.getOperator(scope, ThirdDataEntity.class);
             assertThat(retry.getAll()).isEmpty();
             retry.insert(new ThirdDataEntity());
