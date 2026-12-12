@@ -6,8 +6,6 @@ import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudLimits;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
@@ -183,51 +181,54 @@ final class AgentLogBatcher {
                 reportDrops(now);
                 return;
             }
-            // Admit only what fits this batch. Refused sends retry these lines without charging twice.
-            int capacity = Math.min(limits.logBatchMaxLines(), limits.logBurst());
-            while (!replay.isEmpty() && tokens >= 1.0 && buffered.size() < capacity) {
-                buffered.addLast(replay.removeFirst());
-                tokens -= 1.0;
-            }
+            // Inspect both queues in place. Only a successful send consumes their prefixes.
+            var liveLines = buffered.iterator();
+            var startupLines = replay.iterator();
+            int liveCount = 0;
             JsonArray lines = new JsonArray();
-            List<Line> taken = new ArrayList<>();
             long budget = (long) limits.maxFrameBytes() - FRAME_OVERHEAD_BYTES;
             long payloadBytes = 0;
             int maxLines = limits.logBatchMaxLines();
             int lineMaxBytes = limits.logLineMaxBytes();
-            while (!buffered.isEmpty() && taken.size() < maxLines) {
-                Line line = buffered.peekFirst();
+            while (lines.size() < maxLines) {
+                boolean live = liveLines.hasNext();
+                if (!live && (!startupLines.hasNext() || lines.size() - liveCount >= (int) tokens)) {
+                    break;
+                }
+                var source = live ? liveLines : startupLines;
+                Line line = source.next();
                 String levelName = levelName(line.level);
                 String message = truncate(line.timestamp, levelName, line.message, lineMaxBytes);
                 JsonObject object = lineObject(line.timestamp, levelName, message);
-                long candidate = payloadBytes + utf8Bytes(object.toString()) + (taken.isEmpty() ? 0L : 1L);
+                long candidate = payloadBytes + utf8Bytes(object.toString()) + (lines.isEmpty() ? 0L : 1L);
                 if (candidate > budget) {
-                    if (!taken.isEmpty()) {
+                    if (!lines.isEmpty()) {
                         // The frame is full; the rest belongs to the next flush.
                         break;
                     }
                     // A single line larger than a frame can ever be: drop it rather than send an
                     // oversized frame the gateway would reject.
-                    buffered.removeFirst();
+                    source.remove();
                     countDrop();
                     continue;
                 }
-                buffered.removeFirst();
-                taken.add(line);
+                if (live) {
+                    liveCount++;
+                }
                 lines.add(object);
                 payloadBytes = candidate;
             }
-            if (taken.isEmpty()) {
+            if (lines.isEmpty()) {
                 reportDrops(now);
                 return;
             }
             JsonObject payload = new JsonObject();
             payload.add("lines", lines);
-            if (!channel.send("log.lines", payload)) {
-                for (int index = taken.size() - 1; index >= 0; index--) {
-                    buffered.addFirst(taken.get(index));
+            if (channel.send("log.lines", payload)) {
+                for (int i = 0; i < lines.size(); i++) {
+                    (i < liveCount ? buffered : replay).removeFirst();
                 }
-                trimToCapacity();
+                tokens -= lines.size() - liveCount;
             }
             reportDrops(now);
         }

@@ -1,11 +1,14 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.RecordingChannel;
+import com.ultikits.ultitools.websocket.CloudChannel;
 import com.ultikits.ultitools.websocket.CloudLimits;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -27,6 +30,54 @@ class AgentLogBatcherTest {
 
     private static final long START = 1761274800000L;
     private static final String SUFFIX = "…[truncated]";
+
+    @Test
+    void refusedReplayRetainsItsQueueAndRateCapacity() {
+        AtomicLong clock = new AtomicLong(START);
+        AgentLogBatcher batcher = new AgentLogBatcher(clock::get);
+        RecordingChannel channel = new RecordingChannel();
+        channel.setLimits(limits(1, 1, 8192, 1, 65536));
+        batcher.reset(channel.limits());
+        var refused = mock(CloudChannel.class);
+        when(refused.isOpen()).thenReturn(true);
+        when(refused.limits()).thenReturn(channel.limits());
+
+        batcher.offerReplay(START, Level.INFO, "startup");
+        batcher.flush(refused);
+        batcher.offer(START, Level.WARNING, "live");
+        batcher.flush(channel);
+        clock.addAndGet(1000);
+        batcher.flush(channel);
+        assertThat(sizes(channel.frames())).containsExactly(1, 1);
+        assertThat(onlyLines(channel.frames().getFirst()).get(0).getAsJsonObject().get("message").getAsString())
+                .isEqualTo("live");
+    }
+
+    @Test
+    void frameSplitKeepsUnsentReplayOutOfTheLiveQueue() {
+        AtomicLong clock = new AtomicLong(START);
+        AgentLogBatcher batcher = new AgentLogBatcher(clock::get);
+        RecordingChannel channel = new RecordingChannel();
+        channel.setLimits(limits(10, 10, 8192, 10, 65536));
+        batcher.reset(channel.limits());
+        for (int i = 0; i < 10; i++) {
+            batcher.offerReplay(START + i, Level.INFO, "a".repeat(8000));
+        }
+        batcher.flush(channel);
+        assertThat(sizes(channel.frames())).containsExactly(8);
+        clock.addAndGet(900);
+        offerMany(batcher, 9, START + 100);
+        batcher.flush(channel);
+        clock.addAndGet(1000);
+        drain(batcher, channel);
+
+        assertThat(batcher.droppedByRateLimit()).isZero();
+        assertThat(sizes(channel.frames())).containsExactly(8, 10, 1);
+        assertThat(onlyLines(channel.frames().get(1)).get(9).getAsJsonObject().get("ts").getAsLong())
+                .isEqualTo(START + 8);
+        assertThat(onlyLines(channel.frames().get(2)).get(0).getAsJsonObject().get("ts").getAsLong())
+                .isEqualTo(START + 9);
+    }
 
     @Test
     void overlongMessagesAreCutToTheLineLimitAndMarked() {
