@@ -52,7 +52,9 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.interfaces.impl.data.ConditionValues;
+import com.ultikits.ultitools.interfaces.impl.data.QueryImpl;
 import com.ultikits.ultitools.interfaces.impl.data.RowCountingDelete;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
 import com.ultikits.ultitools.utils.BeanCopyUtil;
@@ -203,6 +205,14 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     String tableName() {
         Table table = type.getAnnotation(Table.class);
         return table != null ? table.value() : type.getSimpleName();
+    }
+
+    /** Validation can fail before write() gets a chance to mark an expired transaction rollback-only. */
+    private void checkDeadlineBeforeValidation() {
+        JsonTransaction transaction = transactionManager().currentTransaction();
+        if (transaction != null) {
+            transaction.checkDeadline(this);
+        }
     }
 
     /**
@@ -563,6 +573,28 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     }
 
     @Override
+    public Query<T> query() {
+        // Validate against the mapping even when the store has no rows to inspect.
+        return new QueryImpl<>(this) {
+            @Override
+            public Query<T> where(String column) {
+                if (column == null || columnToFieldName.containsValue(column)) {
+                    return super.where(column);
+                }
+                String key = column.toLowerCase(Locale.ROOT);
+                for (Field field : ReflectionUtil.getFields(type)) {
+                    Column mapping = field.getAnnotation(Column.class);
+                    if (mapping != null && mapping.value().toLowerCase(Locale.ROOT).equals(key)) {
+                        return super.where(mapping.value());
+                    }
+                }
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Unknown column '" + column + "' for entity " + type.getName());
+            }
+        };
+    }
+
+    @Override
     public List<T> getAll() {
         return getAll(WhereCondition.empty());
     }
@@ -884,6 +916,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public int deleteByIdCounted(Object id) {
+        checkDeadlineBeforeValidation();
         requireId(id, "delete");
         return write(transaction -> {
             T entity = readVisible(current -> mergedGet(current, id));
@@ -909,6 +942,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     @Override
     public void update(String column, Object value, Object id) {
+        checkDeadlineBeforeValidation();
         requireId(id, "update");
         if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
@@ -975,6 +1009,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@code NullPointerException} (#558).
      */
     private int updateEntry(T obj) {
+        checkDeadlineBeforeValidation();
         Object id = obj.getId();
         requireId(id, "update");
         // onUpdate() fires on the caller's obj before its fields are copied, exactly as
@@ -1047,6 +1082,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public boolean updateIf(T entity, WhereCondition... expected) {
+        checkDeadlineBeforeValidation();
         Object id = entity.getId();
         requireId(id, "update");
         List<WhereCondition> conditions = evaluableConditions(expected);
@@ -1304,6 +1340,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public void updateAll(List<T> entities) throws IllegalAccessException {
+        checkDeadlineBeforeValidation();
         // Checked before the batch starts, so a refused batch changes nothing.
         for (T entity : entities) {
             requireId(entity.getId(), "update");

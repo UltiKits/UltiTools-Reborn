@@ -68,7 +68,8 @@ class ColumnResolutionTest {
             check.assertThat(rows.query().orderByDesc("PLAYER_NAME").list())
                     .extracting(Player::getId).containsExactly("1", "2");
             check.assertThat(rows.query().where("current").in(List.of("alpha")).list()).hasSize(1);
-            check.assertThat(rows.query().where("Current").in(List.of("alpha")).list()).isEmpty();
+            check.assertThatThrownBy(() -> rows.query().where("Current").in(List.of("alpha")).list())
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("Unknown column 'Current'");
             check.assertThat(rows.query().where("Player_Name").in(List.of("alpha")).delete()).isOne();
             check.assertThat(rows.getAll()).extracting(Player::getId).containsExactly("1");
         });

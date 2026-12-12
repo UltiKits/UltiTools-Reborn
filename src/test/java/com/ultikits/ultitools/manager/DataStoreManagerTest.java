@@ -84,6 +84,47 @@ class DataStoreManagerTest {
         clearDataMap();
     }
 
+    @Test
+    void shutdownContinuesAfterRepeatedError() {
+        AssertionError first = new AssertionError("first");
+        IllegalStateException last = new IllegalStateException("last");
+        assertThat(closeWithFailures(first, first, last)).isSameAs(first);
+        assertThat(first.getSuppressed()).containsExactly(last);
+    }
+
+    @Test
+    void shutdownPrefersFirstVmError() {
+        RuntimeException first = new IllegalStateException("first");
+        InternalError fatal = new InternalError("fatal");
+        InternalError later = new InternalError("later");
+        assertThat(closeWithFailures(first, fatal, later)).isSameAs(fatal);
+        assertThat(fatal.getSuppressed()).containsExactly(first, later);
+    }
+
+    private Throwable closeWithFailures(Throwable... failures) {
+        List<String> calls = new ArrayList<>();
+        List<String> types = List.of("one", "two", "three");
+        for (String type : types) {
+            DataStore store = mock(DataStore.class);
+            when(store.getStoreType()).thenReturn(type);
+            org.mockito.Mockito.doAnswer(invocation -> {
+                calls.add(type);
+                if (calls.size() <= failures.length) {
+                    throw failures[calls.size() - 1];
+                }
+                return null;
+            }).when(store).destroyAllOperators();
+            DataStoreManager.register(store);
+        }
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(DataStoreManager::close);
+        assertThat(calls).containsExactlyInAnyOrderElementsOf(types);
+        for (String type : types) {
+            assertThat(DataStoreManager.getDatastore(type)).isNull();
+        }
+        return thrown;
+    }
+
     @AfterEach
     void tearDown() {
         clearDataMap();
