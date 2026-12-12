@@ -2,28 +2,38 @@ package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.zip.ZipException;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 
@@ -66,25 +76,75 @@ class ModuleUninstallTest {
     @Test
     void uninstallObtainsTheSuppliedFrameworkAndJournalAtUseTime() {
         AtomicReference<UltiTools> current = new AtomicReference<>();
-        UltiTools framework = mock(UltiTools.class);
-        PluginManager manager = mock(PluginManager.class);
+        AtomicInteger frameworkReads = new AtomicInteger();
+        UltiTools framework = frameworkWith(mock(PluginManager.class));
         ModuleFileTransactions journal = mock(ModuleFileTransactions.class);
-        when(framework.getPluginManager()).thenReturn(manager);
-        when(framework.getDataFolder()).thenReturn(dataFolder);
         var reply = PluginInstallUtils.PendingResult.reply(UpmKeys.UNINSTALL_NOT_FOUND);
         when(journal.queueRemoval(eq("demo"), isNull(), isNull(), any(), eq(List.of()), eq(List.of()), isNull(), eq(false)))
                 .thenReturn(reply);
 
-        ModuleUninstall uninstall = new ModuleUninstall(mock(Logger.class), current::get, supplied -> {
+        ModuleUninstall uninstall = new ModuleUninstall(mock(Logger.class), () -> {
+            frameworkReads.incrementAndGet();
+            return current.get();
+        }, supplied -> {
             assertThat(supplied).isSameAs(framework);
             return journal;
         }, () -> "injected unavailable message");
         assertThat(uninstall.requestUninstallLocked("demo", null, module -> null).replies())
                 .containsExactly(new PluginInstallUtils.PendingReply(UpmKeys.UNINSTALL_NOT_RECORDED,
                         List.of(string("module", "demo"), string("error", "injected unavailable message"))));
+        assertThat(frameworkReads).hasValue(1);
 
         current.set(framework);
         assertThat(uninstall.requestUninstallLocked("demo", null, module -> null)).isSameAs(reply);
+        assertThat(frameworkReads).as("one framework lookup per request").hasValue(2);
+    }
+
+    @Test
+    void uninstallDoesNotLookUpTheJournalWhenAnotherModuleSharesTheJar() throws IOException {
+        UltiToolsPlugin target = mock(UltiToolsPlugin.class);
+        when(target.getPluginName()).thenReturn("demo");
+        UltiToolsPlugin bystander = mock(UltiToolsPlugin.class);
+        when(bystander.getPluginName()).thenReturn("bystander");
+        PluginManager manager = mock(PluginManager.class);
+        when(manager.getPluginList()).thenReturn(List.of(target, bystander));
+        UltiTools framework = frameworkWith(manager);
+        File sharedJar = new File(dataFolder, "shared.jar");
+        try (JarOutputStream archive = new JarOutputStream(Files.newOutputStream(sharedJar.toPath()))) {
+            archive.finish();
+        }
+        Function<UltiTools, ModuleFileTransactions> journals = mock();
+        ModuleUninstall uninstall = new ModuleUninstall(mock(Logger.class), () -> framework, journals, () -> "unused");
+
+        assertThatThrownBy(() -> uninstall.requestUninstallLocked("demo", null, module -> sharedJar))
+                .isInstanceOf(PluginInstallUtils.UninstallRefusedException.class)
+                .hasMessageContaining("is also the JAR module bystander is loaded from");
+        verifyNoInteractions(journals);
+    }
+
+    @Test
+    void uninstallReportsAnUnreadableArchiveToTheInjectedLogger() throws IOException {
+        File folder = ModuleFileTransactions.modulesFolder(dataFolder);
+        Files.createDirectories(folder.toPath());
+        File archive = new File(folder, "broken.jar");
+        Files.writeString(archive.toPath(), "not a ZIP archive");
+        UltiTools framework = frameworkWith(mock(PluginManager.class));
+        ModuleFileTransactions journal = mock(ModuleFileTransactions.class);
+        var reply = PluginInstallUtils.PendingResult.reply(UpmKeys.UNINSTALL_NOT_FOUND);
+        when(journal.queueRemoval(eq("demo"), isNull(), isNull(), any(), eq(List.of()),
+                eq(List.of(archive.getAbsolutePath())), isNull(), eq(false))).thenReturn(reply);
+        Logger logger = mock(Logger.class);
+        ModuleUninstall uninstall = new ModuleUninstall(logger, () -> framework, supplied -> journal, () -> "unused");
+
+        assertThat(uninstall.requestUninstallLocked("demo", null, module -> null)).isSameAs(reply);
+        verify(logger).log(eq(Level.FINE), eq("Could not read " + archive), isA(ZipException.class));
+    }
+
+    private UltiTools frameworkWith(PluginManager manager) {
+        UltiTools framework = mock(UltiTools.class);
+        when(framework.getPluginManager()).thenReturn(manager);
+        when(framework.getDataFolder()).thenReturn(dataFolder);
+        return framework;
     }
 
     @Test
