@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_publish_workflows import SCRIPTS, WORKFLOWS, WorkflowParser, condition_holds, fixture_git, fixture_git_env, load_workflow, step_named
+from test_publish_workflows import SCRIPTS, WORKFLOWS, WorkflowParser, condition_holds, fixture_git, fixture_git_env, load_workflow, step_named, workflow_files
 
 
 FIRST_PARTY_WORKFLOWS = "UltiKits/ci-workflows/.github/workflows/"
@@ -460,10 +460,17 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                 self.assertRegex(line, r"@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
 
     def test_all_workflow_jobs_have_timeouts_and_all_actions_are_pinned(self):
-        for path in WORKFLOWS.glob("*.yml"):
+        for path in workflow_files(WORKFLOWS):
             self.assert_workflow_policy(path.read_text(), str(path))
         validate = load_workflow(WORKFLOWS / "publish-packages.yml")["jobs"]["validate"]
         self.assertEqual(validate["permissions"], {})
+
+    def test_workflow_policy_checks_both_yaml_extensions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("first.yml", "second.yaml", "notes.txt"):
+                (root / name).touch()
+            self.assertEqual(workflow_files(root), [root / "first.yml", root / "second.yaml"])
 
     def test_workflow_policy_does_not_read_statuses_permission_as_uses(self):
         caller = ("name: Fixture\njobs:\n  owner-approval:\n"
