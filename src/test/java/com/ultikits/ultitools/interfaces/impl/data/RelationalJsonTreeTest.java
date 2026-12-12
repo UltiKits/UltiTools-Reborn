@@ -93,6 +93,27 @@ class RelationalJsonTreeTest {
         }
 
         @Test
+        void singleColumnStrings() throws Exception {
+            Row row = new Row();
+            operator.insert(row);
+            for (String text : new String[]{"he said \"hi\"", "C:\\Users\\Bob", "C:\\temp", "true"}) {
+                operator.update("scalar", text, row.getId());
+                assertThat(operator.getById(row.getId()).scalar).isEqualTo(new JsonPrimitive(text));
+            }
+        }
+
+        @Test
+        void legacyRawAndEscapedStrings() throws Exception {
+            for (String text : new String[]{"C:\\Users\\Bob", "he said \"hi\""}) {
+                Row row = insertLegacy("scalar", text);
+                assertThat(operator.getById(row.getId()).scalar).isEqualTo(new JsonPrimitive(text));
+                String escaped = new JsonPrimitive(text).toString();
+                row = insertLegacy("scalar", escaped.substring(1, escaped.length() - 1));
+                assertThat(operator.getById(row.getId()).scalar).isEqualTo(new JsonPrimitive(text));
+            }
+        }
+
+        @Test
         void checkTrees() throws IllegalAccessException {
             Row row = new Row();
             row.items = new JsonArray();

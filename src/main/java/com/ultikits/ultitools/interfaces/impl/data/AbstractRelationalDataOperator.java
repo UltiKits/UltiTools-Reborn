@@ -589,7 +589,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             if (type.isInstance(tree)) {
                 return tree;
             }
-            return new JsonPrimitive(GSON.fromJson("\"" + text + "\"", String.class));
+            // Entity writes escaped the string before stripping its quotes. Column updates
+            // could store raw text instead. Decode only escapes the old writer could produce.
+            if (text.indexOf('\\') >= 0) {
+                String quoted = "\"" + text + "\"";
+                JsonElement decoded = parseTree(quoted);
+                if (decoded != null && quoted.equals(GSON.toJson(decoded))) {
+                    return decoded;
+                }
+            }
+            return new JsonPrimitive(text);
         }
         return GSON.fromJson(text, type.asSubclass(JsonElement.class));
     }
@@ -1050,6 +1059,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
+        Class<?> fieldType = columnTypes.get(column);
+        if (value instanceof String && (fieldType == JsonElement.class || fieldType == JsonPrimitive.class)) {
+            value = new JsonPrimitive((String) value);
+        }
         if (value instanceof JsonElement) {
             value = value.toString();
         } else if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
