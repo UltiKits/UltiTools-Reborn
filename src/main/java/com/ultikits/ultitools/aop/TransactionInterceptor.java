@@ -168,6 +168,14 @@ public class TransactionInterceptor implements MethodInterceptor {
         }
     }
 
+    private void begin(Transactional tx) {
+        // Annotation access can throw TypeNotPresentException for an optional exception type.
+        // Resolve both rules before opening a transaction or increasing its nesting depth.
+        tx.rollbackFor();
+        tx.noRollbackFor();
+        transactionManager.begin();
+    }
+
     /**
      * Executes the invocation in a new transaction.
      * <p>
@@ -190,7 +198,7 @@ public class TransactionInterceptor implements MethodInterceptor {
 
         LOGGER.fine("Starting transaction for: " + methodName);
 
-        transactionManager.begin();
+        begin(tx);
 
         // Settings run after begin(), because a JDBC setting needs the connection begin() opened,
         // and inside the cleanup scope of the transaction begin() started: a failing setting must
@@ -247,7 +255,7 @@ public class TransactionInterceptor implements MethodInterceptor {
 
         LOGGER.fine("Joining the active transaction for: " + methodName);
 
-        transactionManager.begin();
+        begin(tx);
 
         Object result;
         try {
