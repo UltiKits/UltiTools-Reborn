@@ -157,9 +157,7 @@ public abstract class Element {
         if (!_mounted) {
             return;
         }
-        if (_dirty) {
-            return;
-        }
+        // A failed frame can leave this element dirty. GuiScheduler coalesces pending requests.
         _dirty = true;
 
         // Notify the parent Element or the renderer.
