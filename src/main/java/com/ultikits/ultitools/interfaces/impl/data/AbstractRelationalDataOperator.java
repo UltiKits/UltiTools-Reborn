@@ -800,6 +800,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     && (fieldType.isInstance(condition.getValue()) || condition.getValue() instanceof String)) {
                 // Older column updates stored the entire JSON string, including its quotes.
                 String json = GSON.toJson(condition.getValue());
+                // An enum adapter can write a number or another non-string JSON value.
+                if (!json.startsWith("\"")) {
+                    sql.append(condition.getColumn()).append(" = ?");
+                    params.add(json);
+                    continue;
+                }
                 String plain = GSON.fromJson(json, String.class);
                 String escaped = json.substring(1, json.length() - 1);
                 boolean legacyEscape = fieldType.isEnum() && !plain.equals(escaped);

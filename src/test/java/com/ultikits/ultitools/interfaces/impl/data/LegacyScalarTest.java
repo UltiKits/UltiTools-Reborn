@@ -2,6 +2,7 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -10,7 +11,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.google.gson.TypeAdapter;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -29,6 +34,21 @@ class LegacyScalarTest {
         @SerializedName("literal\\n") LITERAL
     }
 
+    @JsonAdapter(CodeAdapter.class)
+    enum Code { SMALL, LARGE }
+
+    static class CodeAdapter extends TypeAdapter<Code> {
+        @Override
+        public void write(JsonWriter out, Code value) throws IOException {
+            out.value(value == Code.SMALL ? 2 : 123);
+        }
+
+        @Override
+        public Code read(JsonReader in) throws IOException {
+            return in.nextInt() == 2 ? Code.SMALL : Code.LARGE;
+        }
+    }
+
     @Table("scalar_row")
     static class Row extends BaseDataEntity<String> {
         @Column("owner_id")
@@ -37,6 +57,8 @@ class LegacyScalarTest {
         LocalDateTime created = LocalDateTime.parse("2025-03-01T12:34:56.123");
         @Column("shade")
         Shade shade = Shade.RED;
+        @Column("code")
+        Code code = Code.SMALL;
         @Column("label")
         String label = "\"RED\"";
     }
@@ -102,6 +124,24 @@ class LegacyScalarTest {
             row.shade = Shade.LITERAL;
             rows.update(row);
             assertThat(rows.getById(row.getId()).shade).isEqualTo(Shade.LITERAL);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void numericEnumAdapter(boolean sqlite) {
+        try (var pool = open(sqlite)) {
+            var rows = operator(sqlite, pool);
+            Row small = new Row();
+            Row large = new Row();
+            large.code = Code.LARGE;
+            rows.insert(small);
+            rows.insert(large);
+            var condition = WhereCondition.eq("code", Code.LARGE);
+            assertThat(rows.getAll(condition)).extracting(row -> row.code).containsExactly(Code.LARGE);
+            rows.del(condition);
+            assertThat(rows.getAll(WhereCondition.eq("code", Code.SMALL)))
+                    .extracting(row -> row.code).containsExactly(Code.SMALL);
         }
     }
 }
