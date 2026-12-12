@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -176,7 +177,17 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             Arrays.stream(files).parallel().forEach(dataFile -> {
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
                     T entity = GSON.fromJson(reader, type);
-                    cache.put(FileUtils.mainName(dataFile), entity);
+                    String key = FileUtils.mainName(dataFile);
+                    // A legacy row without an id is handled by Query.delete(). A different id
+                    // could redirect deletion to another row, so refuse to open the table.
+                    String id = entity.getId();
+                    if (id != null && !key.equals(id)) {
+                        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                                "JSON id '" + id + "' does not match " + dataFile.getAbsolutePath());
+                    }
+                    cache.put(key, entity);
+                } catch (DataAccessException mismatch) {
+                    throw mismatch;
                 } catch (Exception e) {
                     Bukkit.getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", dataFile.getAbsolutePath())));
                 }
@@ -903,6 +914,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
+        String path = resolveColumn(column);
+        if ("id".equalsIgnoreCase(path) || (path != null && path.startsWith("id."))) {
+            throw primaryKeyUpdate();
+        }
         if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
             // two WhereCondition checks above, this validates the value being written by
@@ -915,10 +930,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 warnNoEntry(id);
                 return null;
             }
-            String path = resolveColumn(column);
             if (value == null && path != null) {
                 Field field = ReflectionUtil.getField(type, path);
-                if ("id".equals(path) || (field != null && field.getType().isPrimitive())) {
+                if (field != null && field.getType().isPrimitive()) {
                     throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                             "Cannot set JSON column '" + column + "' to null");
                 }
@@ -926,9 +940,19 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // A Map<String, Object> round trip would round unrelated long values through Double.
             JsonObject row = GSON.toJsonTree(obj).getAsJsonObject();
             putColumn(row, path, value);
-            store(id, GSON.fromJson(row, type));
+            T updated = GSON.fromJson(row, type);
+            // A custom getId() can derive the key from another mapped field.
+            if (!Objects.equals(obj.getId(), updated.getId())) {
+                throw primaryKeyUpdate();
+            }
+            store(id, updated);
             return null;
         });
+    }
+
+    private static DataAccessException primaryKeyUpdate() {
+        return new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                "Cannot update the primary key 'id'. To change it, insert the new row and delete the old one.");
     }
 
     private static void putColumn(JsonObject row, String path, Object value) {

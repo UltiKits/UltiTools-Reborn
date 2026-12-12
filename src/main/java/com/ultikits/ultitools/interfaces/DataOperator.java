@@ -148,11 +148,13 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     void delById(Object id);
 
     /**
-     * Update one field of one record.
+     * Update one non-key field of one record. To change the primary key, insert the new row
+     * and delete the old one.
      *
      * @param column Column name
      * @param value  New value
      * @param id     Record ID
+     * @throws DataAccessException if the column targets the primary key
      */
     void update(String column, Object value, Object id);
 

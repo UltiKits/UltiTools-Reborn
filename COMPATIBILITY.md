@@ -3107,6 +3107,11 @@ This section governs the third kind.
 - The modules folder is computed in one place, `<plugin data folder>/plugins` (#517). The data folder follows Bukkit's own plugin
   directory.
 
+- Column updates cannot change the primary key (#1457). JSON, SQLite and MySQL throw
+  `DataAccessException` before writing if `update(column, value, id)` targets `id`. SQL callers
+  must use a mapped non-key column. To change an id, insert the new row and delete the old one.
+  If a JSON file has a non-null id different from its filename stem, opening the table fails.
+  Back up the files and reconcile the ids before reopening the table.
 - The JSON storage backend does not hand out the entities it caches (#522). Every JSON read returns a detached copy produced by the
   same Gson form the store writes to disk, and `insert` caches a copy: a change reaches the store
   only through `update(...)` (or `update(column, value, id)`), on every backend alike. `update(T)`
