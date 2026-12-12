@@ -263,6 +263,31 @@ class PluginManagerDependPrecheckTest {
                 .contains("[UltiTools-API] Succeeded loaded 2, Failed 3.");
     }
 
+    @PluginDependency(depends = "CycleB")
+    static class CycleA extends UltiToolsPlugin {}
+
+    @PluginDependency(depends = "CycleA")
+    static class CycleB extends UltiToolsPlugin {}
+
+    @Test
+    void cycleDoesNotHideRegistrationFailureInSortedPrefix() throws Exception {
+        var provider = moduleClassRequiringAbsentPlugin();
+        PluginManager manager = Mockito.spy(new PluginManager());
+        manager.pluginClassList.addAll(List.of(CycleA.class, CycleB.class, Consumer.class, provider, Independent.class));
+        Mockito.doReturn(true).when(manager).register(Consumer.class);
+        Mockito.doReturn(true).when(manager).register(Independent.class);
+
+        manager.loadDiscoveredModules();
+
+        Mockito.verify(manager).register(provider);
+        Mockito.verify(manager).register(Independent.class);
+        Mockito.verify(manager, Mockito.never()).register(Consumer.class);
+        Mockito.verify(manager, Mockito.never()).register(CycleA.class);
+        Mockito.verify(manager, Mockito.never()).register(CycleB.class);
+        assertThat(distinctRecords()).extracting(LogRecord::getMessage)
+                .contains("[UltiTools-API] Succeeded loaded 1, Failed 4.");
+    }
+
     @UltiToolsModule(scanBasePackages = "example.empty")
     static class RefusingProvider extends UltiToolsPlugin {}
 
