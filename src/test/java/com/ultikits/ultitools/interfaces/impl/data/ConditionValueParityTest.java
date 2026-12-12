@@ -367,6 +367,18 @@ class ConditionValueParityTest {
             operator = new MysqlDataOperator<>(pool, ValueRow.class);
         }
 
+        @Test
+        void jsonColumnRoundTrip() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "json_column_row");
+            try {
+                var loaded = RelationalJsonColumnTest.roundTrip(
+                        new MysqlDataOperator<>(pool, RelationalJsonColumnTest.Row.class));
+                assertThat(loaded.tags).containsExactly("x", "y");
+            } finally {
+                RelationalTestEngines.dropTableIfExists(pool, "json_column_row");
+            }
+        }
+
         @AfterEach
         void close() throws SQLException {
             RelationalTestEngines.dropTableIfExists(pool, TABLE);
