@@ -18,6 +18,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -31,9 +32,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.sqlite.SQLiteDataSource;
 
 import com.ultikits.ultitools.annotations.Isolation;
 import com.ultikits.ultitools.annotations.Propagation;
@@ -61,6 +66,67 @@ class TransactionInterceptorTest {
     private MethodInvocation mockInvocation;
 
     private TransactionInterceptor interceptor;
+
+    private static class UnprintableFailure extends RuntimeException {
+        @Override
+        public String getMessage() {
+            return "shop: " + getCause().getMessage();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unprintableFailureRollsBack(boolean joined, @TempDir Path directory) throws Throwable {
+        SQLiteDataSource source = new SQLiteDataSource();
+        source.setUrl("jdbc:sqlite:" + directory.resolve("rollback.db"));
+        DataSourceTransactionManager manager = new DataSourceTransactionManager(source);
+        TransactionInterceptor advice = new TransactionInterceptor(manager);
+        try (Connection observer = source.getConnection(); Statement query = observer.createStatement()) {
+            query.execute("CREATE TABLE writes (id INTEGER)");
+            UnprintableFailure failure = new UnprintableFailure();
+            Method required = PropagationService.class.getMethod("required");
+            when(mockInvocation.getMethod()).thenReturn(required);
+            when(mockInvocation.proceed()).thenAnswer(call -> {
+                try (Statement write = manager.getConnection().createStatement()) {
+                    write.executeUpdate("INSERT INTO writes VALUES (1)");
+                }
+                throw failure;
+            });
+
+            if (joined) {
+                MethodInvocation outer = mock(MethodInvocation.class);
+                when(outer.getMethod()).thenReturn(required);
+                when(outer.proceed()).thenAnswer(call -> {
+                    assertSame(failure, assertThrows(Throwable.class, () -> advice.invoke(mockInvocation)));
+                    return null;
+                });
+                assertThrows(UnexpectedRollbackException.class, () -> advice.invoke(outer));
+            } else {
+                assertSame(failure, assertThrows(Throwable.class, () -> advice.invoke(mockInvocation)));
+            }
+
+            assertThat(manager.hasActiveTransaction()).isFalse();
+            try (Connection next = manager.getConnection(); Statement write = next.createStatement()) {
+                write.executeUpdate("INSERT INTO writes VALUES (2)");
+            }
+            try (ResultSet rows = query.executeQuery("SELECT id FROM writes")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isEqualTo(2);
+                assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
+    @Test
+    void unprintableFailureDuringSettingsStillRollsBack() throws Throwable {
+        UnprintableFailure failure = new UnprintableFailure();
+        when(mockInvocation.getMethod()).thenReturn(TransactionSettingsService.class.getMethod("withTimeout"));
+        doThrow(failure).when(transactionManager).setTimeout(30);
+
+        assertSame(failure, assertThrows(Throwable.class, () -> interceptor.invoke(mockInvocation)));
+        verify(transactionManager).rollback();
+        verify(mockInvocation, never()).proceed();
+    }
 
     // Test classes with various @Transactional configurations
     public static class NonTransactionalService {
