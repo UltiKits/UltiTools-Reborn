@@ -122,8 +122,9 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             return;
         }
 
+        Connection conn = null;
         try {
-            Connection conn = dataSource.getConnection();
+            conn = dataSource.getConnection();
             conn.setAutoCommit(false);
 
             TransactionContext ctx = new TransactionContext();
@@ -131,11 +132,13 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
             ctx.active = true;
             ctx.depth = 1;
             contextHolder.set(ctx);
-
-            LOGGER.fine("Transaction started");
+            conn = null; // The thread-bound context now owns the connection.
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.TRANSACTION_FAILED, "Failed to begin transaction", e);
+        } finally {
+            discardConnection(dataSource, conn);
         }
+        LOGGER.fine("Transaction started");
     }
 
     /**
