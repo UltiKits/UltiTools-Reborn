@@ -1,18 +1,12 @@
 package com.ultikits.ultitools.utils;
 
 import static com.ultikits.ultitools.text.Arg.string;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.CANCELLED;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.GSON;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.LOCK;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.LOGGER;
-import static com.ultikits.ultitools.utils.ModuleFileTransactions.STAGING;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.normalize;
 import static com.ultikits.ultitools.utils.ModuleFileTransactions.text;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.describe;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.idOf;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.isDirectChild;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.isJarName;
-import static com.ultikits.ultitools.utils.ModuleTransactionJournal.readRecord;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.readSha256;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.sha256;
 import static com.ultikits.ultitools.utils.ModuleTransactionJournal.supersededIds;
@@ -25,9 +19,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.logging.Level;
 
-import com.ultikits.ultitools.text.internal.FrameworkMessages;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.utils.ModuleFileTransactions.Dependencies;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.DownloadKey;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.FailureMessage;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.Record;
@@ -42,17 +41,27 @@ final class ModulePendingTransactions {
 
     private final ModuleTransactionJournal journal;
     private final ModuleTransactionStartup startup;
+    private final Object lock;
+    private final Map<DownloadKey, Record> staging;
+    private final Set<DownloadKey> cancelled;
+    private final Dependencies dependencies;
 
-    ModulePendingTransactions(ModuleFileTransactions transactions) {
+    ModulePendingTransactions(ModuleFileTransactions transactions, ModuleTransactionJournal journal,
+                              ModuleTransactionStartup startup, Object lock, Map<DownloadKey, Record> staging,
+                              Set<DownloadKey> cancelled, Dependencies dependencies) {
         this.transactions = transactions;
-        journal = new ModuleTransactionJournal(transactions);
-        startup = new ModuleTransactionStartup(transactions);
+        this.journal = journal;
+        this.startup = startup;
+        this.lock = lock;
+        this.staging = staging;
+        this.cancelled = cancelled;
+        this.dependencies = dependencies;
     }
 
     DownloadKey activeDownload(RemovedModule identity, boolean includeCancelled) {
-        for (var download : STAGING.entrySet()) {
+        for (var download : staging.entrySet()) {
             DownloadKey slot = download.getKey();
-            if (transactions.transactionsFolder.equals(slot.folder()) && (includeCancelled || !CANCELLED.contains(slot))
+            if (transactions.transactionsFolder.equals(slot.folder()) && (includeCancelled || !cancelled.contains(slot))
                     && matches(identity, download.getValue())) {
                 return slot;
             }
@@ -67,7 +76,7 @@ final class ModulePendingTransactions {
         for (File file : journal.recordFiles()) {
             try {
                 byte[] bytes = Files.readAllBytes(file.toPath());
-                Record record = GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), Record.class);
+                Record record = journal.decodeRecord(new String(bytes, StandardCharsets.UTF_8));
                 String problem = record == null ? "empty record" : transactions.problemWith(record, file);
                 if (problem != null) {
                     throw new IOException(problem);
@@ -77,7 +86,7 @@ final class ModulePendingTransactions {
                 if (direct != null && file.equals(journal.recordFileOf(direct))) {
                     throw new IOException(invalid.getMessage(), invalid);
                 }
-                LOGGER.log(Level.FINE, "Could not list " + file, invalid);
+                dependencies.logger().log(Level.FINE, "Could not list " + file, invalid);
             }
         }
         var superseded = supersededIds(records.stream().map(Stored::record).toList());
@@ -140,7 +149,7 @@ final class ModulePendingTransactions {
     }
 
     PendingChanges.Snapshot pendingSnapshot() {
-        synchronized (LOCK) {
+        synchronized (lock) {
             var entries = new ArrayList<PendingChanges.PendingChange>();
             try {
                 for (Stored stored : liveRecords(null)) {
@@ -149,10 +158,10 @@ final class ModulePendingTransactions {
                     }
                 }
             } catch (IOException | SecurityException unreadable) {
-                LOGGER.log(Level.WARNING, "Could not list module transactions", unreadable);
+                dependencies.logger().log(Level.WARNING, "Could not list module transactions", unreadable);
             }
-            for (var download : STAGING.entrySet()) {
-                if (transactions.transactionsFolder.equals(download.getKey().folder()) && !CANCELLED.contains(download.getKey())) {
+            for (var download : staging.entrySet()) {
+                if (transactions.transactionsFolder.equals(download.getKey().folder()) && !cancelled.contains(download.getKey())) {
                     entries.add(pendingView(download.getValue(), null, true));
                 }
             }
@@ -160,7 +169,7 @@ final class ModulePendingTransactions {
                     Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(PendingChanges.PendingChange::id));
             int size = entries.size();
             return new PendingChanges.Snapshot(entries.subList(0, Math.min(size, PendingChanges.MAX_ITEMS)),
-                    Math.max(0, size - PendingChanges.MAX_ITEMS), transactions.pendingGeneration());
+                    Math.max(0, size - PendingChanges.MAX_ITEMS), journal.generation());
         }
     }
 
@@ -174,7 +183,7 @@ final class ModulePendingTransactions {
         if (name == null || name.isBlank()) {
             return null;
         }
-        synchronized (LOCK) {
+        synchronized (lock) {
             try {
                 RemovedModule identity = identityOf(name);
                 DownloadKey download = activeDownload(identity, false);
@@ -183,39 +192,39 @@ final class ModulePendingTransactions {
                 }
                 return findStored(identity, null).map(stored -> normalize(stored.record.key)).orElse(null);
             } catch (IOException | SecurityException unreadable) {
-                LOGGER.log(Level.WARNING, "Could not read module transactions", unreadable);
+                dependencies.logger().log(Level.WARNING, "Could not read module transactions", unreadable);
                 return null;
             }
         }
     }
 
     PendingChanges.PendingChange findPending(String name) {
-        synchronized (LOCK) {
+        synchronized (lock) {
             try {
                 var identity = identityOf(name);
                 DownloadKey download = activeDownload(identity, false);
                 if (download != null) {
-                    return pendingView(STAGING.get(download), null, true);
+                    return pendingView(staging.get(download), null, true);
                 }
                 return findStored(identity, null).map(stored -> pendingView(stored.record, stored.revision, false))
                         .orElse(null);
             } catch (IOException | SecurityException failure) {
-                LOGGER.log(Level.WARNING, "Could not read module transactions", failure);
+                dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
                 return null;
             }
         }
     }
 
     PendingChanges.RevokeResult revokePending(String id, String expectedRevision, boolean checkRevision) {
-        synchronized (LOCK) {
+        synchronized (lock) {
             try {
-                for (var download : STAGING.entrySet()) {
-                    if (transactions.transactionsFolder.equals(download.getKey().folder()) && !CANCELLED.contains(download.getKey())
+                for (var download : staging.entrySet()) {
+                    if (transactions.transactionsFolder.equals(download.getKey().folder()) && !cancelled.contains(download.getKey())
                             && idOf(download.getValue()).equals(id)) {
                         if (checkRevision && expectedRevision != null) {
                             return PendingChanges.RevokeResult.changed();
                         }
-                        CANCELLED.add(download.getKey());
+                        cancelled.add(download.getKey());
                         return PendingChanges.RevokeResult.revoked(pendingView(download.getValue(), null, true));
                     }
                 }
@@ -242,14 +251,14 @@ final class ModulePendingTransactions {
     }
 
     PendingChanges.RevokeResult revokeByModule(String name) {
-        synchronized (LOCK) {
+        synchronized (lock) {
             var current = findPending(name);
             return current == null ? PendingChanges.RevokeResult.notFound() : revokePending(current.id(), null, false);
         }
     }
 
-    static ModuleContent removalContent(Record record) {
-        return ModuleContentLedgers.contentOf(record.removalIdentifyString, displayName(record));
+    ModuleContent removalContent(Record record) {
+        return dependencies.content().apply(record.removalIdentifyString, displayName(record));
     }
 
     Record cancelDownload(RemovedModule identity) {
@@ -257,8 +266,8 @@ final class ModulePendingTransactions {
         if (download == null) {
             return null;
         }
-        CANCELLED.add(download);
-        return STAGING.get(download);
+        cancelled.add(download);
+        return staging.get(download);
     }
 
     Removal captureRemoval(File file) throws IOException {
@@ -291,7 +300,7 @@ final class ModulePendingTransactions {
      */
     List<String> heldForOperator(RemovedModule removed) {
         List<String> held = new ArrayList<>();
-        synchronized (LOCK) {
+        synchronized (lock) {
             List<File> recordFiles;
             try {
                 recordFiles = journal.recordFiles();
@@ -312,7 +321,7 @@ final class ModulePendingTransactions {
     /** The update record in {@code recordFile}, or {@code null} when it cannot be read or is not one. */
     private Record updateRecordIn(File recordFile) {
         try {
-            Record record = readRecord(recordFile);
+            Record record = journal.readRecord(recordFile);
             return record != null && Record.UPDATE.equals(record.type)
                     && recordFile.getName().equals(journal.recordFileOf(record).getName()) ? record : null;
         } catch (IOException e) {
@@ -320,13 +329,17 @@ final class ModulePendingTransactions {
         }
     }
 
-    static @Nullable String failureText(Record record) {
+    @Nullable String failureText(Record record) {
+        return failureText(record, dependencies.plain());
+    }
+
+    static @Nullable String failureText(Record record, BiFunction<MessageKey, Arg[], String> plain) {
         FailureMessage message = record.failureMessage;
         if (message == null || message.key() == null) {
             return record.failure;
         }
         String files = text(message.files());
-        String rendered = FrameworkMessages.plain(message.key(), string("files", files));
+        String rendered = plain.apply(message.key(), new Arg[]{string("files", files)});
         return rendered.equals(message.key().toString()) ? rendered + ": " + files : rendered;
     }
 }
