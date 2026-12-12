@@ -42,7 +42,8 @@ Declare commands, data, and services instead of wiring them by hand.
 
 **Module**: a JAR loaded by UltiTools. **Plugin**: your own Paper plugin with `depend: [UltiTools]` that calls `UltiToolsAPI.connect(this)`. ✓ supported · ◐ partly supported (see note) · — not available.
 
-¹ Both support permissions, sender restrictions, cooldowns, and completion. Plugins cannot use config-bound `@CmdCD` or `manualRegister`; new roots or changed trees connected after startup need `/minecraft:reload` or a restart.
+¹ Both support permissions, sender restrictions, cooldowns, and completion. Connected plugins can [bind `@CmdCD`](COMPATIBILITY.md#configuration-ownership) to their own registered settings.
+`manualRegister` is unavailable to external plugins. New roots or changed trees connected after startup need `/minecraft:reload` or a restart.
 
 ² The operator selects the backend server-wide; switching does not migrate data, and authors must avoid MySQL table-name collisions.
 

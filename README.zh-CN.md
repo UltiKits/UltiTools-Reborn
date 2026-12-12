@@ -40,7 +40,8 @@
 
 **模块**：由 UltiTools 加载的 JAR。**外部插件**：声明 `depend: [UltiTools]` 并调用 `UltiToolsAPI.connect(this)` 的自有 Paper 插件。✓ 支持 · ◐ 部分支持（见注释） · — 不可用。
 
-¹ 两者都能声明权限、发送者限制、冷却和补全；外部插件不能将 `@CmdCD` 绑定到配置，也不能使用 `manualRegister` 执行器；启动后接入的新根命令或有变更的命令树需要执行 `/minecraft:reload` 或重启服务器。
+¹ 两者都能声明权限、发送者限制、冷却和补全。已接入的外部插件可以[将 `@CmdCD` 绑定到自己的已注册配置](COMPATIBILITY.md#configuration-ownership)。
+外部插件无法使用 `manualRegister` 执行器。启动后接入的新根命令或有变更的命令树需要执行 `/minecraft:reload` 或重启服务器。
 
 ² 存储后端由服主统一选择；切换后端不会迁移数据，使用 MySQL 时作者须避免表名冲突。
 
