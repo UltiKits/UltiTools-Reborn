@@ -175,22 +175,27 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         File[] files = file.listFiles();
         if (files != null) {
             Arrays.stream(files).parallel().forEach(dataFile -> {
+                T entity;
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
-                    T entity = GSON.fromJson(reader, type);
-                    String key = FileUtils.mainName(dataFile);
-                    // A legacy row without an id is handled by Query.delete(). A different id
-                    // could redirect deletion to another row, so refuse to open the table.
-                    String id = entity.getId();
-                    if (id != null && !key.equals(id)) {
-                        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                                "JSON id '" + id + "' does not match " + dataFile.getAbsolutePath());
-                    }
-                    cache.put(key, entity);
-                } catch (DataAccessException mismatch) {
-                    throw mismatch;
+                    entity = Objects.requireNonNull(GSON.fromJson(reader, type));
                 } catch (Exception e) {
                     Bukkit.getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", dataFile.getAbsolutePath())));
+                    return;
                 }
+                // Skipping a row whose derived id cannot be read would let gc() delete its file.
+                String id;
+                try {
+                    id = entity.getId();
+                } catch (RuntimeException e) {
+                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                            "Cannot read the entity id from " + dataFile.getAbsolutePath(), e);
+                }
+                String key = FileUtils.mainName(dataFile);
+                if (id != null && !key.equals(id)) {
+                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                            "JSON id '" + id + "' does not match " + dataFile.getAbsolutePath());
+                }
+                cache.put(key, entity);
             });
         }
         transactionManager.journalIdentity().register(this);
