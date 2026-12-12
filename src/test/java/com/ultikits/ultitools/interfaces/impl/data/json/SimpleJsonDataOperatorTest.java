@@ -254,6 +254,23 @@ class SimpleJsonDataOperatorTest {
         assertThat(operator.exist(WhereCondition.gt("value", 2))).isTrue();
     }
 
+    @Test
+    void review4ContainsCannotDeleteByAnEscapeSequenceFragment() {
+        var rows = derivedRows("R&D");
+        rows.del(WhereCondition.contains("id", "u"));
+        assertThat(rows.getById("R&D")).isNotNull();
+        assertThat(rows.exist(WhereCondition.contains("id", "&"))).isTrue();
+    }
+
+    @Test
+    void review4PrefixAndSuffixUseDecodedText() {
+        operator.insert(new TestData("a", "&value&", 1));
+        assertThat(operator.exist(WhereCondition.endsWith("name", "0026"))).isFalse();
+        assertThat(operator.exist(WhereCondition.startsWith("name", "\\"))).isFalse();
+        assertThat(operator.exist(WhereCondition.startsWith("name", "&v"))).isTrue();
+        assertThat(operator.exist(WhereCondition.endsWith("name", "e&"))).isTrue();
+    }
+
     @Nested
     class NullComparisonValues {
         private WhereCondition condition(Comparison comparison, Object value) {

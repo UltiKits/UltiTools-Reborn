@@ -608,7 +608,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             if (!(condition.getValue() instanceof Serializable)) {
                 throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
             }
-            values.add(GSON.toJson(condition.getValue()));
+            values.add(comparisonText(condition.getValue()));
         }
 
         // Entity equality need not include the storage key. Test the entire conjunction on each row.
@@ -1001,7 +1001,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 if (JsonPathUtil.getByPath(map, resolveColumn(condition.getColumn())) != null) {
                     return false;
                 }
-            } else if (!matches(map, condition, GSON.toJson(condition.getValue()))) {
+            } else if (!matches(map, condition, comparisonText(condition.getValue()))) {
                 return false;
             }
         }
@@ -1067,16 +1067,16 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     /**
      * Whether one serialised entry satisfies one condition -- the single matching rule shared by
      * {@link #getAll(WhereCondition...)}, {@link #del(WhereCondition...)} and {@link #updateIf}.
-     * An entry that lacks the condition's column never matches. {@code valueJson} is the
-     * condition's value already serialised, once per condition rather than once per entry; each
+     * An entry that lacks the condition's column never matches. {@code valueText} is the
+     * condition's value converted to text, once per condition rather than once per entry; each
      * caller has already checked that the value is serialisable.
      */
-    private boolean matches(Map<String, Object> map, WhereCondition condition, String valueJson) {
+    private boolean matches(Map<String, Object> map, WhereCondition condition, String valueText) {
         Object byPath = JsonPathUtil.getByPath(map, resolveColumn(condition.getColumn()));
         if (byPath == null) {
             return false;
         }
-        return conditionCal(byPath, valueJson, condition);
+        return conditionCal(byPath, valueText, condition);
     }
 
     /**
@@ -1268,14 +1268,12 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     }
 
     private boolean conditionCal(Object data, String value, WhereCondition condition) {
-        // Remove JSON quotes from strings for proper string comparison
-        String cleanData = stripJsonQuotes(GSON.toJson(data));
-        String cleanValue = stripJsonQuotes(value);
+        String stored = comparisonText(data);
         
         switch (condition.getComparison()) {
             case EQUAL:
                 // First try string equality
-                if (cleanData.equals(cleanValue)) {
+                if (stored.equals(value)) {
                     return true;
                 }
                 // Gson preserves strings and decodes JSON numbers as Number, even for nested paths.
@@ -1283,45 +1281,42 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     return false;
                 }
                 try {
-                    double dataNum = Double.parseDouble(cleanData);
-                    double valueNum = Double.parseDouble(cleanValue);
+                    double dataNum = Double.parseDouble(stored);
+                    double valueNum = Double.parseDouble(value);
                     return dataNum == valueNum;
                 } catch (NumberFormatException e) {
                     return false;
                 }
             case INCLUDE:
-                return cleanData.contains(cleanValue);
+                return stored.contains(value);
             case STARTSWITH:
-                return cleanData.startsWith(cleanValue);
+                return stored.startsWith(value);
             case ENDSWITH:
-                return cleanData.endsWith(cleanValue);
+                return stored.endsWith(value);
             case LESS:
             case GREATER:
                 boolean less = condition.getComparison() == Comparison.LESS;
                 if (data instanceof Number number) {
                     try {
-                        double bound = Double.parseDouble(cleanValue);
+                        double bound = Double.parseDouble(value);
                         return less ? number.doubleValue() < bound : number.doubleValue() > bound;
                     } catch (NumberFormatException ignored) {
                         // Preserve text comparison for a nonnumeric bound.
                     }
                 }
-                int order = cleanData.compareTo(cleanValue);
+                int order = stored.compareTo(value);
                 return less ? order < 0 : order > 0;
             default:
                 return false;
         }
     }
     
-    /**
-     * Remove JSON quotes from a serialized string value.
-     * e.g., "\"hello\"" becomes "hello"
-     */
-    private String stripJsonQuotes(String jsonValue) {
-        if (jsonValue != null && jsonValue.length() >= 2 
-            && jsonValue.startsWith("\"") && jsonValue.endsWith("\"")) {
-            return jsonValue.substring(1, jsonValue.length() - 1);
+    private String comparisonText(Object value) {
+        // Match literal characters, including characters Gson would escape in JSON.
+        if (value instanceof String text) {
+            return text;
         }
-        return jsonValue;
+        var json = GSON.toJsonTree(value);
+        return json.isJsonPrimitive() ? json.getAsString() : GSON.toJson(json);
     }
 }
