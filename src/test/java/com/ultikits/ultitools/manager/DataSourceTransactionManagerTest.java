@@ -151,6 +151,44 @@ class DataSourceTransactionManagerTest {
     class BeginTests {
 
         @Test
+        void failedBeginClosesBorrowedConnectionOnce() throws SQLException {
+            SQLException failure = new SQLException("Auto-commit required", "HY000");
+            doThrow(failure).when(mockConnection).setAutoCommit(false);
+
+            assertThatThrownBy(transactionManager::begin)
+                    .isInstanceOf(DataAccessException.class).hasCause(failure);
+            assertThat(transactionManager.getCurrentContext()).isNull();
+            verify(mockConnection).close();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"HY000", "08S01"})
+        void failedBeginReleasesPoolSlot(String sqlState) throws SQLException {
+            SQLException failure = new SQLException("Auto-commit required", sqlState);
+            JdbcDataSource raw = new JdbcDataSource();
+            raw.setURL("jdbc:h2:mem:begin-" + UUID.randomUUID());
+            when(mockDataSource.getConnection()).thenAnswer(call -> {
+                Connection connection = spy(raw.getConnection());
+                doThrow(failure).when(connection).setAutoCommit(false);
+                return connection;
+            });
+            HikariConfig config = new HikariConfig();
+            config.setDataSource(mockDataSource);
+            config.setMaximumPoolSize(1);
+            config.setMinimumIdle(0);
+            config.setConnectionTimeout(2000);
+            try (HikariDataSource pool = new HikariDataSource(config)) {
+                DataSourceTransactionManager manager = new DataSourceTransactionManager(pool);
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    assertThatThrownBy(manager::begin)
+                            .isInstanceOf(DataAccessException.class).hasCause(failure);
+                    assertThat(manager.getCurrentContext()).isNull();
+                    assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isZero();
+                }
+            }
+        }
+
+        @Test
         @DisplayName("应该开始新事务")
         void shouldBeginNewTransaction() throws Exception {
             transactionManager.begin();
