@@ -733,6 +733,35 @@ class PluginManagerHostAssemblyTest {
     }
 
     @Test
+    void nestedUnloadPreservesIncomingRegistrations() {
+        var caller = new AssemblyModule.SecondModule(folder);
+        var old = new AssemblyModule(folder);
+        var incoming = new AssemblyModule(folder, "2.0.0");
+        var completions = TabCompletionManager.getInstance();
+        var received = new AtomicBoolean();
+        String type = "host-assembly.nested";
+        caller.deactivate = () -> manager.unregister(old);
+        incoming.activate = () -> {
+            completions.register(COMPLETER, context -> List.of("new"));
+            events.subscribe(CheckpointEvent.class, EventPriority.NORMAL, false,
+                    incoming.getPluginName(), event -> received.set(true));
+            responders.registerResponder(type, CompletableFuture::completedFuture, incoming.getPluginName());
+        };
+
+        assertThat(manager.register(caller)).isTrue();
+        assertThat(manager.register(old)).isTrue();
+        assertThat(manager.register(incoming)).isTrue();
+        try {
+            assertThat(manager.getPluginList()).containsExactly(incoming);
+            events.publish(new CheckpointEvent());
+            assertThat(List.of(responders.hasResponder(type), received.get(), completions.getCompleter(COMPLETER) != null))
+                    .as("panel responder, event handler, tab completer").containsExactly(true, true, true);
+        } finally {
+            manager.unregister(incoming);
+        }
+    }
+
+    @Test
     void failedModuleActivationRestoresPreviousCopyAfterPartialAuthorRegistrations() {
         var completions = TabCompletionManager.getInstance();
         com.ultikits.ultitools.commands.tabcomplete.TabCompleter oldCompleter = completion -> List.of("old");

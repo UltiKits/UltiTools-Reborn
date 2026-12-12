@@ -6,7 +6,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -286,6 +285,12 @@ final class ModuleRegistration {
      * PluginManager#findRegistrationOwner(String)}).
      */
     void unregisterSupersededVersions(PluginManager manager, UltiToolsPlugin plugin) {
+        var incoming = new ArrayList<>(manager.incomingModules.orElse(List.of()));
+        incoming.add(plugin);
+        ScopedValue.where(manager.incomingModules, incoming).run(() -> unloadOlderCopies(manager, plugin));
+    }
+
+    private void unloadOlderCopies(PluginManager manager, UltiToolsPlugin plugin) {
         for (UltiToolsPlugin existing : manager.pluginList) {
             if (!existing.getMainClass().equals(plugin.getMainClass())) {
                 continue;
@@ -299,11 +304,7 @@ final class ModuleRegistration {
                                     + " configuration changes dropped (incoming copy already read its files): "
                                     + String.join(", ", dropped)).render());
                 }
-                // #506: the incoming copy shares the old name only if its plugin.yml says so; a
-                // renamed successor cannot own registrations filed under the old name (Codex review
-                // of #564, round 6). The incoming copy is not listed yet, so it is compared here.
-                boolean nameStillInUse = Objects.equals(existing.getPluginName(), plugin.getPluginName())
-                        || manager.isNameInUseByAnotherLoadedCopy(existing);
+                boolean nameStillInUse = manager.isNameInUseByAnotherLoadedCopy(existing);
                 String incomingVersion = plugin.getVersion();
                 String logName = String.format("%s version %s, superseded by version %s",
                         existing.getPluginName(), existing.getVersion(), incomingVersion);

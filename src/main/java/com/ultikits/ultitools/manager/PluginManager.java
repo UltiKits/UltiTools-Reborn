@@ -32,6 +32,7 @@ import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.stream.Stream;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
@@ -89,6 +90,9 @@ public class PluginManager {
      * iterates cannot fail (#507).
      */
     final List<UltiToolsPlugin> pluginList = new CopyOnWriteArrayList<>();
+
+    // Unload hooks can unregister another copy before the incoming module is listed.
+    final ScopedValue<List<UltiToolsPlugin>> incomingModules = ScopedValue.newInstance();
 
     /** Weak class keys and string-only values for the current loaded-module set, including misses. */
     final Map<Class<?>, ErrorReportOrigin> errorReportOrigins = new WeakHashMap<>();
@@ -494,19 +498,15 @@ public class PluginManager {
     }
 
     /**
-     * Whether a loaded module other than {@code plugin} itself carries {@code plugin}'s name.
+     * Whether a listed or incoming module other than {@code plugin} itself carries {@code plugin}'s name.
      *
      * @param plugin the module about to be unloaded
      * @return {@code true} if releasing by name would also release another loaded copy's registrations
      */
     final boolean isNameInUseByAnotherLoadedCopy(UltiToolsPlugin plugin) {
         String name = plugin.getPluginName();
-        for (UltiToolsPlugin listed : pluginList) {
-            if (listed != plugin && name != null && name.equals(listed.getPluginName())) {
-                return true;
-            }
-        }
-        return false;
+        return name != null && Stream.concat(pluginList.stream(), incomingModules.orElse(List.of()).stream())
+                .anyMatch(copy -> copy != plugin && name.equals(copy.getPluginName()));
     }
 
     void recordModuleRegistryCleanup(UltiToolsPlugin plugin, BooleanSupplier nameStillInUse, RegistrationLedger ledger) {
