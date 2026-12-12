@@ -106,23 +106,20 @@ public class PlayerJoinListener implements Listener {
             return;
         }
         boolean reload = false;
-        for (var iterator = batch.iterator(); iterator.hasNext();) {
-            String name = iterator.next();
-            boolean registered = PlaceholderApiBridge.isRegistered(name);
-            if (!registered && !installed(expansionFile(plugin, name))) {
+        for (String name : batch) {
+            if (PlaceholderApiBridge.isRegistered(name)) {
                 continue;
             }
-            reload |= !registered;
-            iterator.remove();
-            pending.remove(name);
+            if (installed(expansionFile(plugin, name))) {
+                reload = true;
+            } else if (remaining > 1) {
+                // Wait for the whole batch so a slow sibling does not cause a second reload.
+                FrameworkScheduling.scheduler().global().runLater(
+                        Ticks.of(60L), () -> checkDownloads(plugin, batch, remaining - 1));
+                return;
+            }
         }
-        // Keep failed attempts reserved for about a minute before a join can retry.
-        if (remaining > 1 && !batch.isEmpty()) {
-            FrameworkScheduling.scheduler().global().runLater(
-                    Ticks.of(60L), () -> checkDownloads(plugin, batch, remaining - 1));
-        } else {
-            pending.removeAll(batch);
-        }
+        pending.removeAll(batch);
         if (reload) {
             executeReloadCommand();
         }

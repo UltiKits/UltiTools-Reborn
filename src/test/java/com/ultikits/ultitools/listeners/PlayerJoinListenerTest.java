@@ -163,6 +163,25 @@ class PlayerJoinListenerTest {
         }
     }
 
+    @Test
+    void staggeredDownloadsReloadOnceAfterBothFinish() throws IOException {
+        var commands = recordCommands();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !List.of("math", "localtime").contains(call.getArgument(0)));
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(100);
+            writeExpansion(folder.resolve("Expansion-math.jar"));
+            server.getScheduler().performTicks(60);
+            assertThat(commands).doesNotContain("reload");
+            writeExpansion(folder.resolve("Expansion-localtime.jar"));
+            server.getScheduler().performTicks(1400);
+            assertThat(commands).containsExactly("ecloud download Math", "ecloud download Localtime", "reload");
+        }
+    }
+
     private static void writeExpansion(Path file) throws IOException {
         try (var jar = new JarOutputStream(Files.newOutputStream(file));
              var bytes = PlayerJoinListener.class.getResourceAsStream("PlayerJoinListener.class")) {
