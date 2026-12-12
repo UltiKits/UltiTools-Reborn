@@ -380,7 +380,13 @@ class NullIdRowsTest {
             var rows = new SQLiteDataOperator<>(dataSource, DerivedIdEntity.class);
             var row = rows.query().where("name").eq("selected").first();
             assertThatThrownBy(() -> rows.update(row)).isInstanceOf(DataAccessException.class);
-            assertThatThrownBy(() -> rows.query().delete()).isInstanceOf(DataAccessException.class);
+            var valid = rows.getById("b");
+            valid.setName("changed");
+            assertThatThrownBy(() -> rows.updateAll(List.of(valid, row))).isInstanceOf(DataAccessException.class);
+            assertThat(derivedRows()).containsExactly("null|b|selected", "b|b|other");
+
+            // "other" sorts before "selected", so a row-at-a-time delete would remove the valid row.
+            assertThatThrownBy(() -> rows.query().orderBy("name").delete()).isInstanceOf(DataAccessException.class);
             assertThat(derivedRows()).containsExactly("null|b|selected", "b|b|other");
         }
     }
