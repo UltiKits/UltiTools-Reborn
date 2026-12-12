@@ -98,18 +98,54 @@ class ErrorReportCollectorTest {
 
         config.set(key, 1);
         collector.loadConfiguration();
-        var afterReload = new IllegalStateException("new window control");
-        collector.reportError(afterReload, "Probe", trigger);
-        assertThat(collector.drainErrors(10)).hasSize(1);
         long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         JsonArray reports;
         do {
             Thread.sleep(50);
-            collector.reportError(afterReload, "Probe", trigger);
             reports = collector.drainErrors(10);
         } while (reports.isEmpty() && System.nanoTime() < limit);
 
         assertThat(reports).hasSize(1);
+    }
+
+    @Test
+    void repeatsDuringAndAfterDeliveryReachTheNextWindow() throws Exception {
+        var failure = new IllegalStateException("repeat");
+        var counts = new ArrayList<Integer>();
+        collector.reportError(failure, "Probe", null);
+        collector.sendPendingReports(10, null, payload -> {
+            counts.add(payload.get("occurrences").getAsInt());
+            collector.reportError(failure, "Probe", null);
+            return true;
+        });
+        collector.reportError(failure, "Probe", null);
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts).containsExactly(1);
+
+        resetWindow();
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts).containsExactly(1, 2);
+    }
+
+    @Test
+    void repeatAfterLegacyDrainSurvivesWindowReset() throws Exception {
+        var failure = new IllegalStateException("repeat");
+        collector.reportError(failure, null, null);
+        assertThat(collector.drainErrors(10)).hasSize(1);
+        collector.reportError(failure, null, null);
+        assertThat(collector.drainErrors(10)).isEmpty();
+
+        resetWindow();
+        var reports = collector.drainErrors(10);
+        assertThat(reports).hasSize(1);
+        assertThat(reports.get(0).getAsJsonObject().get("occurrenceCount").getAsInt()).isOne();
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private void resetWindow() throws Exception {
+        var reset = ErrorReportCollector.class.getDeclaredMethod("resetDedupWindow");
+        reset.setAccessible(true);
+        reset.invoke(collector);
     }
 
     @Test
@@ -754,15 +790,12 @@ class ErrorReportCollectorTest {
 
         @Test
         @ResourceLock(Resources.SYSTEM_ERR)
-        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
         void dedupWindowResetLogsTrailingDropsEvenWithoutNewReportsOrDrains() throws Exception {
             var elapsed = new AtomicLong();
             collector = new ErrorReportCollector(elapsed::get);
             for (int index = 0; index < 200; index++) {
                 collector.reportError(createExceptionAtLine("initial", index), null, null);
             }
-            var reset = ErrorReportCollector.class.getDeclaredMethod("resetDedupWindow");
-            reset.setAccessible(true);
 
             var captured = new ByteArrayOutputStream();
             var previous = System.err;
@@ -773,8 +806,8 @@ class ErrorReportCollectorTest {
                 collector.reportError(createExceptionAtLine("trailing", 202), null, null);
                 assertThat(captured.toString(StandardCharsets.UTF_8).lines()).hasSize(1);
                 elapsed.set(TimeUnit.SECONDS.toNanos(300));
-                reset.invoke(collector);
-                reset.invoke(collector);
+                resetWindow();
+                resetWindow();
             } finally {
                 System.setErr(previous);
             }

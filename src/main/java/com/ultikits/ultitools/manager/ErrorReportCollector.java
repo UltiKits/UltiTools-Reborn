@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -84,6 +85,9 @@ public class ErrorReportCollector {
 
     // Dedup map: fingerprint + module identifier -> ErrorReport (reset every dedup window)
     private final ConcurrentHashMap<String, ErrorReport> dedupMap = new ConcurrentHashMap<>();
+
+    // Repeats of drained groups wait for the next window and share the queue bound.
+    private final Map<String, ErrorReport> deferred = new LinkedHashMap<>();
 
     // Queue of unique errors ready to be drained
     private final ConcurrentLinkedQueue<ErrorReport> errorQueue = new ConcurrentLinkedQueue<>();
@@ -263,12 +267,12 @@ public class ErrorReportCollector {
 
         // Layer 1: Fingerprint and module dedup within window
         ErrorReport existing = dedupMap.get(key);
-        if (existing != null) {
+        if (existing != null && !existing.drained) {
             existing.incrementCount();
             return;
         }
 
-        if (errorQueue.size() + pendingDelivery.size() >= MAX_QUEUE_SIZE) {
+        if (errorQueue.size() + pendingDelivery.size() + deferred.size() >= MAX_QUEUE_SIZE) {
             queueDrops.incrementAndGet();
             logQueueDrops();
             return;
@@ -276,15 +280,20 @@ public class ErrorReportCollector {
 
         ErrorReport report = createReport(throwable, fingerprint, moduleName, moduleId, ctx);
         dedupMap.put(key, report);
-        errorQueue.offer(report);
+        if (existing == null) {
+            errorQueue.offer(report);
+        } else {
+            deferred.put(key, report);
+        }
     }
 
     private Object refreshScope() {
         Object scope = cloudScope.get();
         if (!sameScope(scope, pendingScope)) {
-            int discarded = errorQueue.size() + pendingDelivery.size();
+            int discarded = errorQueue.size() + pendingDelivery.size() + deferred.size();
             errorQueue.clear();
             pendingDelivery.clear();
+            deferred.clear();
             dedupMap.clear();
             lifetimeCounters.clear();
             queueDrops.set(0);
@@ -326,8 +335,7 @@ public class ErrorReportCollector {
      * {@link ErrorReport#view()}, so the message, stack trace and trigger detail are redacted exactly as the v1 report
      * is. Attributed reports hash the fingerprint and module identifier together; unattributed fingerprints keep
      * their legacy value, padded to eight hex digits. A report the encoder cannot make valid is dropped.
-     * A repeat of a report already drained inside the dedupe window is counted on it and not
-     * sent again, as before.
+     * Repeats after a drain accumulate separately for delivery in the next deduplication window.
      *
      * @param max the most payloads to return
      * @return the payloads, most frequent first; empty while error reporting is off
@@ -418,6 +426,7 @@ public class ErrorReportCollector {
             ErrorReport existing = merged.get(key);
             if (existing != null) {
                 existing.mergeFrom(r);
+                dedupMap.replace(key, r, existing);
             } else {
                 merged.put(key, r);
             }
@@ -429,6 +438,11 @@ public class ErrorReportCollector {
 
         // Take at most limit
         List<ErrorReport> result = new ArrayList<>(sorted.subList(0, Math.min(limit, sorted.size())));
+
+        // Freeze counts under reportsLock before encoding or handing off outside the lock.
+        for (ErrorReport selected : result) {
+            selected.drained = true;
+        }
 
         // Put remaining back into queue
         for (int i = limit; i < sorted.size(); i++) {
@@ -467,6 +481,9 @@ public class ErrorReportCollector {
         synchronized (reportsLock) {
             refreshScope();
             dedupMap.clear();
+            errorQueue.addAll(deferred.values());
+            dedupMap.putAll(deferred);
+            deferred.clear();
             logQueueDrops();
         }
     }
@@ -766,6 +783,7 @@ public class ErrorReportCollector {
         int playerCount;
         long timestamp;
         AtomicInteger count;
+        private boolean drained;
         boolean isFramework;
         /** The exception's binary class name, for the v2 report. */
         String exceptionType;
