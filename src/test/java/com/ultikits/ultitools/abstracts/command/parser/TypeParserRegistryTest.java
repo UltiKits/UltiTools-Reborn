@@ -55,6 +55,24 @@ class TypeParserRegistryTest {
                 .singleElement().isSameAs(first);
     }
 
+    @Test void restoresLatestEqualPriorityExactMatch() {
+        record NamedParser(String name) implements TypeParser<Value> {
+            @Override public Class<Value> getPrimaryType() { return Value.class; }
+            @Override public List<Class<?>> getSupportedTypes() { return List.of(Value.class, Alias.class); }
+            @Override public Value parse(String value) { return new Value(name); }
+        }
+        register(new NamedParser("A"));
+        TypeParser<Value> latest = register(new NamedParser("B"));
+        assertThat(registry.getParser(Value.class)).isSameAs(latest);
+        assertThat(registry.getParser(Alias.class)).isSameAs(latest);
+
+        TypeParser<Value> temporary = register(new NamedParser("A"));
+        registry.unregister(temporary);
+
+        assertThat(registry.getParser(Value.class)).isSameAs(latest);
+        assertThat(registry.getParser(Alias.class)).isSameAs(latest);
+    }
+
     @Test void explicitlyRegisteredParsersAlsoParseArrays() throws TypeParseException {
         register(parser(Value.class, Value::new, 0));
         assertThat(registry.parseArray(new String[]{"a", "b"}, Value.class))

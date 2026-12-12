@@ -50,13 +50,14 @@ public final class TypeParserRegistry {
         if (!removeByIdentity(parser)) return;
         for (Class<?> type : parser.getSupportedTypes()) {
             if (parsers.get(type) != parser) continue;
-            parsers.remove(type);
+            // Stable priority order puts the most recent registration last among ties.
+            TypeParser<?> winner = null;
             for (TypeParser<?> candidate : orderedParsers) {
-                if (candidate.getSupportedTypes().contains(type)) {
-                    parsers.put(type, candidate);
-                    break;
-                }
+                if (winner != null && candidate.getPriority() < winner.getPriority()) break;
+                if (candidate.getSupportedTypes().contains(type)) winner = candidate;
             }
+            if (winner == null) parsers.remove(type);
+            else parsers.put(type, winner);
         }
     }
 
