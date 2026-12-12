@@ -5,6 +5,7 @@ import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.Reader;
 import java.io.Serializable;
 import java.lang.reflect.Field;
@@ -13,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Paths;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDateTime;
 import java.util.AbstractMap;
 import java.util.ArrayList;
@@ -141,7 +143,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      *
      * @param storeLocation the table directory, one {@code <key>.json} file per entity
      * @param type          the entity type
-     * @throws DataAccessException if the table directory cannot be listed
+     * @throws DataAccessException if the table directory cannot be listed or an entity file cannot be identified
      * @throws DataAccessException naming the file if a committed journal record is damaged; nothing
      *         is changed, and constructing the operator again succeeds once the file has been moved
      *         out of the journal directory
@@ -173,7 +175,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         this.journalTable = transactionManager.journalIdentity().tableName(storeLocation);
         transactionManager.journalIdentity().recoverOnce();
         File file = new File(storeLocation);
-        File[] files = file.listFiles(entry -> entry.getName().endsWith(JsonFileNames.EXTENSION) && entry.isFile());
+        File[] files = file.listFiles(SimpleJsonDataOperator::isEntityFile);
         if (files == null && !Files.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
                     "Cannot list JSON table directory " + file.getAbsolutePath());
@@ -189,6 +191,18 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             });
         }
         transactionManager.journalIdentity().register(this);
+    }
+
+    private static boolean isEntityFile(File entry) {
+        if (!entry.getName().endsWith(JsonFileNames.EXTENSION)) {
+            return false;
+        }
+        try {
+            return Files.readAttributes(entry.toPath(), BasicFileAttributes.class).isRegularFile();
+        } catch (IOException e) {
+            throw new DataAccessException(ErrorCode.DATA_PERSISTENCE_FAILED,
+                    "Cannot inspect JSON table entry " + entry.getAbsolutePath(), e);
+        }
     }
 
     /**

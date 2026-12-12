@@ -208,6 +208,26 @@ class SimpleJsonDataOperatorTest {
     }
 
     @Test
+    void refusesUnsearchableTable() throws Exception {
+        Path table = storeDir.toPath();
+        assumeTrue(table.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        Path entity = Files.writeString(table.resolve("a.json"), "{\"id\":\"a\"}");
+        var original = Files.getPosixFilePermissions(table);
+        try {
+            Files.setPosixFilePermissions(table, PosixFilePermissions.fromString("rw-------"));
+            assumeTrue(!Files.isExecutable(table));
+            assertThat(storeDir.list()).contains("a.json");
+            assertThatThrownBy(() -> new SimpleJsonDataOperator<>(table.toString(), TestData.class))
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining(entity.toString())
+                    .hasCauseInstanceOf(java.io.IOException.class)
+                    .extracting(t -> ((DataAccessException) t).getErrorCode())
+                    .isEqualTo(ErrorCode.DATA_PERSISTENCE_FAILED);
+        } finally {
+            Files.setPosixFilePermissions(table, original);
+        }
+    }
+
+    @Test
     void refusesNonDirectoryTable() throws Exception {
         assertOpenFails(Files.createFile(tempDir.resolve("blocked")));
     }
