@@ -33,6 +33,70 @@ class OperatorInitializationTest {
     static class Entity extends BaseDataEntity<String> {}
 
     @ParameterizedTest
+    @ValueSource(strings = {"sqlite", "mysql"})
+    void closeDuringBackfillOrTableCreationRejectsLateOperator(String backend, @TempDir File folder)
+            throws Exception {
+        var scope = mock(DataScope.class);
+        when(scope.getDataFolder()).thenReturn(folder);
+        when(scope.owns(Entity.class)).thenReturn(true);
+        var core = mock(UltiTools.class);
+        var config = mock(FileConfiguration.class);
+        when(core.getConfig()).thenReturn(config);
+        when(config.getInt("mysql.maximumPoolSize")).thenReturn(2);
+        var connection = mock(Connection.class);
+        var statement = mock(Statement.class);
+        when(connection.createStatement()).thenReturn(statement);
+        var started = new CountDownLatch(1);
+        var closed = new CountDownLatch(1);
+        try (var framework = mockStatic(UltiTools.class);
+             var pools = mockConstruction(HikariDataSource.class);
+             var worker = Executors.newSingleThreadExecutor()) {
+            framework.when(UltiTools::getInstance).thenReturn(core);
+            DataStore store;
+            if (backend.equals("sqlite")) {
+                var sqlite = new SQLiteDataStore();
+                sqlite.transactionManagerFor(scope);
+                store = sqlite;
+                when(statement.executeQuery(anyString())).thenAnswer(call -> {
+                    started.countDown();
+                    assertTrue(closed.await(5, SECONDS));
+                    return mock(ResultSet.class);
+                });
+            } else {
+                var mysql = new MysqlDataStore();
+                mysql.transactionManagerFor(scope);
+                store = mysql;
+                when(statement.executeUpdate(anyString())).thenAnswer(call -> {
+                    started.countDown();
+                    assertTrue(closed.await(5, SECONDS));
+                    return 0;
+                });
+            }
+            when(pools.constructed().getFirst().getConnection()).thenReturn(connection);
+            var shutdown = worker.submit(() -> {
+                assertTrue(started.await(5, SECONDS));
+                store.destroyAllOperators();
+                closed.countDown();
+                return null;
+            });
+
+            try {
+                var failure = assertThrows(DataAccessException.class, () -> store.getOperator(scope, Entity.class));
+                assertTrue(failure.getMessage().contains("closed"));
+                assertThrows(DataAccessException.class, () -> store.getOperator(scope, Entity.class));
+                if (store instanceof SQLiteDataStore sqlite) {
+                    assertThrows(DataAccessException.class, () -> sqlite.getDataSource(scope));
+                    assertThrows(DataAccessException.class, () -> sqlite.transactionManagerFor(scope));
+                }
+            } finally {
+                shutdown.get(6, SECONDS);
+                assertEquals(1, pools.constructed().size(), "A pool was recreated after shutdown");
+                verify(pools.constructed().getFirst()).close();
+            }
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"mysql", "sqlite"})
     void concurrentLookupFailsPromptlyAndFailedCreationCanRetry(String backend, @TempDir File folder)
             throws Exception {

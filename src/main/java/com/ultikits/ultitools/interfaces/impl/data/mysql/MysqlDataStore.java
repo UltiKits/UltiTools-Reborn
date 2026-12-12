@@ -24,7 +24,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /**
@@ -133,20 +135,42 @@ public class MysqlDataStore implements DataStore {
                 });
     }
 
+    // Shutdown excludes cache updates, never table creation or backfill.
+    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private volatile boolean closed;
+
+    private <T> T whileOpen(Supplier<T> action) {
+        lifecycle.readLock().lock();
+        try {
+            if (closed) {
+                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "MySQL store is closed.");
+            }
+            return action.get();
+        } finally {
+            lifecycle.readLock().unlock();
+        }
+    }
+
     private DataOperator<?> getOrInitialize(OperatorKey key, Function<OperatorKey, DataOperator<?>> factory) {
-        var slot = dataOperatorMap.get(key);
+        var slot = whileOpen(() -> dataOperatorMap.get(key));
         if (slot == null) {
             var pending = new AtomicReference<DataOperator<?>>();
-            slot = dataOperatorMap.putIfAbsent(key, pending);
+            slot = whileOpen(() -> dataOperatorMap.putIfAbsent(key, pending));
             if (slot == null) {
                 // Only the reservation owner runs DDL. Publish after transaction wiring.
                 try {
                     DataOperator<?> operator = factory.apply(key);
-                    pending.set(operator);
-                    return operator;
+                    return whileOpen(() -> {
+                        pending.set(operator);
+                        return operator;
+                    });
                 } finally {
                     if (pending.get() == null) {
                         dataOperatorMap.remove(key, pending);
+                        // A late factory can have bound a manager to the already closed pool.
+                        if (closed) {
+                            transactionManagerMap.remove(key.identity);
+                        }
                     }
                 }
             }
@@ -176,7 +200,7 @@ public class MysqlDataStore implements DataStore {
      * @return the shared manager for that scope's identity
      */
     public JdbcTransactionManager transactionManagerFor(DataScope scope) {
-        return transactionManagerForIdentity(identityFor(scope));
+        return whileOpen(() -> transactionManagerForIdentity(identityFor(scope)));
     }
 
     /**
@@ -212,9 +236,18 @@ public class MysqlDataStore implements DataStore {
 
     @Override
     public void destroyAllOperators() {
+        lifecycle.writeLock().lock();
+        try {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            dataOperatorMap.clear();
+            transactionManagerMap.clear();
+        } finally {
+            lifecycle.writeLock().unlock();
+        }
         dataSource.close();
-        dataOperatorMap.clear();
-        transactionManagerMap.clear();
     }
 
     /**
