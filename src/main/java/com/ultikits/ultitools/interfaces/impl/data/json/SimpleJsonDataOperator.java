@@ -576,13 +576,12 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return results;
     }
 
-    /**
-     * Refuses a null or non-finite condition value under every comparison, with the typed exception
-     * the relational backends throw for it (as of 6.4.0, #815, #696; before, a null EQUAL value threw
-     * a raw NullPointerException and a non-finite value Gson's IllegalArgumentException).
-     */
-    private void requireComparableValue(WhereCondition condition) {
+    /** Validate query and delete values before any table read or lock wait. */
+    private void validateQueryValue(WhereCondition condition) {
         ConditionValues.requireComparable(condition, type.getName());
+        if (!(condition.getValue() instanceof Serializable)) {
+            throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
+        }
     }
 
     private List<T> getAllRaw(WhereCondition... whereConditions) {
@@ -591,6 +590,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         List<WhereCondition> effective = new ArrayList<>();
         for (WhereCondition condition : whereConditions) {
             if (!condition.isEmpty()) {
+                validateQueryValue(condition);
                 effective.add(condition);
             }
         }
@@ -605,12 +605,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
         boolean firstCondition = true;
         for (WhereCondition condition : effective) {
-            requireComparableValue(condition);
-            if (!Serializable.class.isAssignableFrom(condition.getValue().getClass())) {
-                // GATE-05 group two (08-21): routed to the typed data-access hierarchy -- this
-                // is a query-condition validation failure.
-                throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
-            }
             List<T> collection = new ArrayList<>();
             String valueJson = GSON.toJson(condition.getValue());
             for (T each : candidates) {
@@ -789,6 +783,15 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                             + "WhereCondition. Pass an explicit condition, or use a dedicated full-table "
                             + "operation if one genuinely exists.");
         }
+        for (WhereCondition condition : whereConditions) {
+            if (condition.isEmpty()) {
+                // As the relational backends do, an empty condition is not "delete everything".
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Refusing to delete from JSON store '" + type.getSimpleName() + "' with an empty "
+                                + "WhereCondition. Pass an explicit condition.");
+            }
+            validateQueryValue(condition);
+        }
         write(transaction -> {
             delLocked(transaction, whereConditions);
             return null;
@@ -802,18 +805,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
         boolean firstCondition = true;
         for (WhereCondition condition : whereConditions) {
-            if (condition.isEmpty()) {
-                // As the relational backends do, an empty condition is not "delete everything".
-                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                        "Refusing to delete from JSON store '" + type.getSimpleName() + "' with an empty "
-                                + "WhereCondition. Pass an explicit condition.");
-            }
-            requireComparableValue(condition);
-            if (!Serializable.class.isAssignableFrom(condition.getValue().getClass())) {
-                // GATE-05 group two (08-21): routed to the typed data-access hierarchy -- this
-                // is a query-condition validation failure, same as getAll's identical check.
-                throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
-            }
             List<Map.Entry<Object, T>> collection = new ArrayList<>();
             String valueJson = GSON.toJson(condition.getValue());
             for (Map.Entry<Object, T> next : visible) {

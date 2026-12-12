@@ -50,6 +50,7 @@ import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UnexpectedRollbackException;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
@@ -263,6 +264,42 @@ class JsonTransactionLockingTest {
         assertThat(bContextLeft.get()).as("the waiter's transaction is rolled back and gone").isFalse();
         assertThat(others.getById("y")).as("the waiter's earlier write is rolled back").isNull();
         assertThat(rows.getById("x").getName()).as("the holder commits unaffected").isEqualTo("a");
+    }
+
+    @Test
+    void invalidQueryBeforeLock() throws Exception {
+        assertInvalidBeforeLock(() -> rows.getAll(nameIs("new"), nameIs(null)));
+    }
+
+    @Test
+    void invalidDeleteBeforeLock() throws Exception {
+        assertInvalidBeforeLock(() -> rows.del(nameIs("new"), nameIs(null)));
+    }
+
+    private void assertInvalidBeforeLock(Runnable operation) throws Exception {
+        store.setLockWaitBoundMillis(200);
+        rows.insert(new LockRow("x", "new"));
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(1);
+        Worker holder = Worker.start("lock-holder", () -> inTransaction(Connection.TRANSACTION_REPEATABLE_READ, () -> {
+            rows.getById("x");
+            locked.countDown();
+            awaitHandshake(done, "caller never finished");
+        }));
+        try {
+            awaitHandshake(locked, "holder never read the table");
+            inTransaction(Connection.TRANSACTION_REPEATABLE_READ, () -> {
+                others.insert(new LockOther("y", "kept"));
+                assertThatThrownBy(operation::run)
+                        .isInstanceOf(DataAccessException.class)
+                        .extracting(e -> ((DataAccessException) e).getErrorCode())
+                        .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
+            });
+        } finally {
+            done.countDown();
+            holder.finish();
+        }
+        assertThat(others.getById("y").getLabel()).isEqualTo("kept");
     }
 
     // ===== Read-modify-write =====
