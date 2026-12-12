@@ -846,8 +846,8 @@ public class SimpleContainer implements BeanRegistry {
 
     static final class ComponentNameConflict extends ContainerException {
         ComponentNameConflict(String name, Class<?> first, Class<?> second) {
-            super("Scanned components " + first.getName() + " and " + second.getName()
-                    + " both use bean name '" + name + "'. Give them distinct names.");
+            super(ErrorCode.DUPLICATE_BEAN, "Scanned components " + first.getName() + " and " + second.getName()
+                    + " both use bean name '" + name + "'.");
         }
     }
 

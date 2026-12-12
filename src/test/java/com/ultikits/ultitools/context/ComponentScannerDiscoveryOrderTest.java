@@ -23,6 +23,7 @@ import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule
 import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule.FactoryProduct;
 import com.ultikits.testfixtures.firstassembly.factory.FactoryOrderFixtureModule.FactoryService;
 import com.ultikits.ultitools.exceptions.ContainerException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 
 /**
  * C51 (decision P-07): every component definition in the requested packages is registered before
@@ -153,6 +154,7 @@ class ComponentScannerDiscoveryOrderTest {
                 .map(pkg, jarOf("collision.jar", first, second)));
 
         ContainerException failure = assertThrows(ContainerException.class, () -> container.scanComponents(pkg));
+        assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BEAN);
         assertThat(failure.getMessage()).contains(name, first.getName(), second.getName());
         assertThat(container.beanDefinitions.get(name).getBeanClass()).isEqualTo(first);
     }
