@@ -72,6 +72,10 @@ final class ModulePendingTransactions {
     record Stored(Record record, String revision) { }
 
     private List<Stored> liveRecords(Record direct) throws IOException {
+        return liveRecords(direct, null);
+    }
+
+    private List<Stored> liveRecords(Record direct, String runtimeName) throws IOException {
         var records = new ArrayList<Stored>();
         for (File file : journal.recordFiles()) {
             try {
@@ -86,6 +90,9 @@ final class ModulePendingTransactions {
                 if (direct != null && file.equals(journal.recordFileOf(direct))) {
                     throw new IOException(invalid.getMessage(), invalid);
                 }
+                if (runtimeName != null && file.equals(legacyRemovalFile(runtimeName))) {
+                    throw new UnreadableRemoval(file, invalid);
+                }
                 dependencies.logger().log(Level.FINE, "Could not list " + file, invalid);
             }
         }
@@ -93,8 +100,31 @@ final class ModulePendingTransactions {
         return records.stream().filter(stored -> !superseded.contains(idOf(stored.record))).toList();
     }
 
-    java.util.Optional<Stored> findStored(RemovedModule identity, Record direct) throws IOException {
-        return liveRecords(direct).stream().filter(stored -> matches(identity, stored.record)).findFirst();
+    private File legacyRemovalFile(String runtimeName) {
+        // Older uninstalls used the exact runtime name instead of the normalized identifier.
+        Record removal = new Record();
+        removal.type = Record.REMOVE;
+        removal.key = runtimeName;
+        return journal.recordFileOf(removal);
+    }
+
+    static final class UnreadableRemoval extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final File file;
+
+        UnreadableRemoval(File file, Exception cause) {
+            super(file.getAbsolutePath() + ": " + cause.getMessage(), cause);
+            this.file = file;
+        }
+
+        ModuleFileTransactions.StageResult refusal(String previousFailure) {
+            return ModuleFileTransactions.StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_UNREADABLE,
+                    file.getAbsolutePath(), text(getCause().getMessage()));
+        }
+    }
+
+    java.util.Optional<Stored> findStored(RemovedModule identity, Record direct, String runtimeName) throws IOException {
+        return liveRecords(direct, runtimeName).stream().filter(stored -> matches(identity, stored.record)).findFirst();
     }
 
     static RemovedModule identityOf(Record record) {
@@ -190,7 +220,7 @@ final class ModulePendingTransactions {
                 if (download != null) {
                     return download.identifyString();
                 }
-                return findStored(identity, null).map(stored -> normalize(stored.record.key)).orElse(null);
+                return findStored(identity, null, null).map(stored -> normalize(stored.record.key)).orElse(null);
             } catch (IOException | SecurityException unreadable) {
                 dependencies.logger().log(Level.WARNING, "Could not read module transactions", unreadable);
                 return null;
@@ -206,7 +236,7 @@ final class ModulePendingTransactions {
                 if (download != null) {
                     return pendingView(staging.get(download), null, true);
                 }
-                return findStored(identity, null).map(stored -> pendingView(stored.record, stored.revision, false))
+                return findStored(identity, null, null).map(stored -> pendingView(stored.record, stored.revision, false))
                         .orElse(null);
             } catch (IOException | SecurityException failure) {
                 dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);

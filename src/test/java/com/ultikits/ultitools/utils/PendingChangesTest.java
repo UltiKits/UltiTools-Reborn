@@ -667,6 +667,34 @@ class PendingChangesTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "true,Demo,DemoPlus,FAILED", "false,Demo,DemoPlus,FAILED",
+        "true,DemoPlus,Demo,STAGED", "false,DemoPlus,Demo,QUEUED_INSTALL"
+    })
+    void unreadableLegacyUninstallMatchesOnlyTheRuntimeName(boolean running, String runtimeName,
+                                                            String displayName, StageResult.Outcome expected) throws IOException {
+        String hash = ModuleTransactionJournal.sha256("REMOVE:Demo").substring(0, 16);
+        Files.createDirectories(records.toPath());
+        var legacy = Files.writeString(records.toPath().resolve("remove-" + hash + ".json"), "{");
+        if (running) {
+            loaded = List.of(loadedModule(runtimeName, "1", "demo"));
+            oldJar = moduleJar(new File(modules, "demo-1.jar"), runtimeName, "1", "demo");
+        }
+
+        var result = transactions.stageChange("demo", "2", displayName, null, () -> loaded,
+                ignored -> oldJar, catalogue("demo", "2"),
+                (link, name, folder) -> moduleJar(new File(folder, name), runtimeName, "2", "demo"), null);
+
+        assertThat(result.getOutcome()).isEqualTo(expected);
+        assertThat(Files.readString(legacy)).isEqualTo("{");
+        if (expected == StageResult.Outcome.FAILED) {
+            assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_RECORD_UNREADABLE);
+            assertThat(PendingTestValues.values(List.of(result.getReasonArgs())).getFirst())
+                    .isEqualTo(legacy.toAbsolutePath().toString());
+        }
+    }
+
     @Test
     void crashPointPropertyOnlyArmsKnownNames() {
         final String property = "ultitools.upm.testCrashAt";
