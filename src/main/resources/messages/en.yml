@@ -240,7 +240,7 @@ upm:
     not_staged: "<red>Could not add the install request for <module> to the pending changes: <reason>."
     already_current: "<yellow><module> <version> is already installed and running; nothing changed."
     as_update: "<green><module> is already installed (version <from>), so this counts as an update: <from> → <version> at the next restart. Undo with /upm revoke <revoke_module>."
-    cancelled_uninstall: "<green>Replaced: <module> was waiting to be uninstalled; it will now stay and be updated from <from> to <version> at the next restart. Undo with /upm revoke <revoke_module>."
+    cancelled_uninstall: "<green>The pending uninstall of <module> was replaced by an update from <from> to <version> at the next restart. Undo with /upm revoke <revoke_module>."
     cancelled_uninstall_same: "<green>Cancelled the pending uninstall of <module>; it stays installed at <version>."
     cancelled_update_same: "<green>Cancelled the pending update of <module> to <old_version>; it stays at <version>."
     failed: "<red>Install Failed!"
@@ -256,6 +256,8 @@ upm:
       no_compatible_version: "<red>Cannot install <module>: UltiCloud has no version of it that this server can install. This UltiTools-API is at API level <level:'0'> and installs only modules declaring api-version <floor:'0'> to <max:'0'>. Nothing was written to the modules folder."
       version_incompatible: "<red>Cannot install <module> <version>: that version cannot be installed on this server. This UltiTools-API is at API level <level:'0'> and installs only modules declaring api-version <floor:'0'> to <max:'0'>. Nothing was written to the modules folder."
     replaced_install: "<green>Replaced: <module> was waiting to be installed at <old_version>; it will now be installed at <version> at the next restart. Undo with /upm revoke <revoke_module>."
+    replaced_uninstall: "<green>The pending uninstall of <module> was replaced by an install of <version> at the next restart. Undo with /upm revoke <revoke_module>."
+    update_pending: "<yellow>The update of <module> from <from> to <version> is already queued for the next restart. Nothing changed."
   pending:
     busy: "<yellow>A change of <module> is downloading right now. Try again in a moment; nothing changed."
     empty: "<gray>No module changes are waiting for a restart."

@@ -83,6 +83,10 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.version_incompatible");
     public static final MessageKey INSTALL_REPLACED_INSTALL =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.replaced_install");
+    static final MessageKey INSTALL_REPLACED_UNINSTALL =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.replaced_uninstall");
+    static final MessageKey INSTALL_UPDATE_PENDING =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.update_pending");
     public static final MessageKey LIST_ENTRY_INSTALL_BUTTON =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.list.entry.install_button");
     public static final MessageKey LIST_ENTRY_INSTALL_COMMAND =
