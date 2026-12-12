@@ -32,7 +32,7 @@ Declare commands, data, and services instead of wiring them by hand.
 | Add a command | Build a Brigadier tree and wire checks | [`@CmdMapping`](https://dev.ultikits.com/guide/essentials/cmd-executor) methods become typed subcommands | ✓ | ✓¹ |
 | Store data | Write JDBC or file I/O | One [`@Table` model](https://dev.ultikits.com/guide/essentials/data-storage) and fluent query API for MySQL, SQLite, and JSON² | ✓ | ✓ |
 | Commit writes together | Manage commits and rollbacks | [`@Transactional`](https://dev.ultikits.com/guide/advanced/transactions) on all three backends³ | ✓ | ✓ |
-| Load typed settings | Read YAML keys and validate values | [`@ConfigEntry` fields](https://dev.ultikits.com/guide/advanced/config-validation) generate commented YAML and validate settings⁴ | ✓ | — |
+| Load typed settings | Read YAML keys and validate values | [`@ConfigEntry` fields](https://dev.ultikits.com/guide/advanced/config-validation) generate commented YAML and validate settings⁴ | ✓ | ✓ |
 | Catch declaration mistakes at startup | Write startup checks | Report [invalid command mappings](https://dev.ultikits.com/guide/essentials/cmd-executor#rejected-formats), settings, or module API levels at load time | ✓ | ◐⁵ |
 | Wire services and listeners | Pass services by hand; register commands and listeners | Scan commands and `@EventListener` beans, inject with [`@Autowired`][ioc], and clean up on unload or disconnect | ✓ | ◐⁶ |
 | Schedule work | Call the Paper scheduler | [`@Scheduled`](https://dev.ultikits.com/guide/advanced/scheduled-tasks) methods with optional config-bound timing | ✓ | ◐⁷ |
@@ -51,7 +51,9 @@ Before cleanup, back up the database and check the backup for a condition that m
 
 ³ Only operations joining the same module’s or plugin’s transaction on the same thread commit or roll back together; messages and other side effects are excluded, and concurrent read-modify-write still needs conditional updates or locks.
 
-⁴ UltiTools only fills missing keys when safe; a value that violates its constraints stops the module from loading, with field-level reasons, and the operator’s file is not rewritten.
+⁴ Connected plugins discover top-level `@ConfigEntity` classes under their main class’s package in their own JAR or class directory.
+Components can inject those settings, and files live in the plugin’s data folder. See [configuration ownership](COMPATIBILITY.md#configuration-ownership).
+Invalid settings stop the module from loading or the plugin from connecting, with field-level reasons. UltiTools fills missing keys only when safe.
 
 ⁵ At `connect`, duplicate paths or unknown completion providers stop the connection; module config and API levels are not checked. Root command label conflicts are logged and reject that command, but the connection still succeeds.
 

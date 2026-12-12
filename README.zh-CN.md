@@ -32,7 +32,7 @@
 | 添加命令 | 手写 Brigadier 命令树并接入校验 | 用 [`@CmdMapping`](https://dev.ultikits.com/zh/guide/essentials/cmd-executor) 方法声明带类型参数的子命令 | ✓ | ✓¹ |
 | 存储数据 | 编写 JDBC 或文件读写代码 | MySQL、SQLite 和 JSON 共用一套 [`@Table` 实体](https://dev.ultikits.com/zh/guide/essentials/data-storage)与链式查询 API² | ✓ | ✓ |
 | 将多次写入一起提交 | 手动提交和回滚 | 三种后端都支持 [`@Transactional`](https://dev.ultikits.com/zh/guide/advanced/transactions)³ | ✓ | ✓ |
-| 加载类型化配置 | 读取 YAML 键并校验值 | 用 [`@ConfigEntry` 字段](https://dev.ultikits.com/zh/guide/advanced/config-validation)生成带注释的 YAML 并校验配置⁴ | ✓ | — |
+| 加载类型化配置 | 读取 YAML 键并校验值 | 用 [`@ConfigEntry` 字段](https://dev.ultikits.com/zh/guide/advanced/config-validation)生成带注释的 YAML 并校验配置⁴ | ✓ | ✓ |
 | 启动时发现声明错误 | 自己编写启动检查 | 加载时报告[命令映射](https://dev.ultikits.com/zh/guide/essentials/cmd-executor#被拒绝的格式)、配置或模块 API 级别错误 | ✓ | ◐⁵ |
 | 装配服务和监听器 | 手动创建并传递服务，再逐个注册命令和监听器 | 扫描命令和 `@EventListener` 组件，用 [`@Autowired`](https://dev.ultikits.com/zh/guide/advanced/ioc-container) 注入服务，卸载或断开时清理 | ✓ | ◐⁶ |
 | 调度任务 | 调用 Paper 调度器 | 用 [`@Scheduled`](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks) 标注方法，可将调度时间绑定到配置 | ✓ | ◐⁷ |
@@ -49,7 +49,9 @@
 
 ³ 只有同一线程上加入同一模块或插件事务的操作才会一起提交或回滚；发送消息等副作用不在事务内，并发读改写仍需条件更新或加锁。
 
-⁴ UltiTools 只在安全时补齐缺失的键；配置值违反约束时会拒绝加载该模块并给出逐字段原因，不改写服主的文件。
+⁴ 外部插件接入时，只会在自己的 JAR 或类目录中查找主类所在包及其子包下的顶层 `@ConfigEntity` 类。
+组件可以注入这些配置，文件保存在插件的数据目录中。参见[配置归属](COMPATIBILITY.md#configuration-ownership)。
+配置值无效时，模块无法加载或插件无法接入，并会给出逐字段原因。UltiTools 只在安全时补齐缺失的键。
 
 ⁵ 调用 `connect` 时，重复命令路径或补全提供者不存在会导致接入失败，但不检查模块配置和 API 级别。根命令标签冲突时，该命令被拒绝并记日志，接入本身仍成功。
 
