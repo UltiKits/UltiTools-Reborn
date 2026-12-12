@@ -51,6 +51,7 @@ public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
         public ResourceReader(UltiToolsPlugin plugin) throws IOException {
             var module = (ModuleConfigAdmissionProbe) plugin;
             value = java.nio.file.Files.readString(module.getConfigFile("config/unbound.yml").toPath());
+            if (!value.contains("unused:")) { throw new IOException("Missing required setting"); }
         }
     }
 

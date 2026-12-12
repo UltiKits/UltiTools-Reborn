@@ -292,6 +292,35 @@ class ExternalTypedConfigTest {
     }
 
     @Test
+    void partialBundledWriteDoesNotBlockRetry() throws Exception {
+        startScheduler();
+        var module = loadModuleProbe(false, 2, false, true);
+        Path directory = moduleConfigFolder().resolve("config");
+        Path file = directory.resolve("unbound.yml");
+        try (var files = mockStatic(Files.class, call -> {
+            if (call.getMethod().getName().equals("newOutputStream")
+                    && directory.equals(call.<Path>getArgument(0).getParent())) {
+                try (java.io.OutputStream output = (java.io.OutputStream) call.callRealMethod()) {
+                    output.write('u');
+                }
+                throw new IOException("No space left on device");
+            }
+            return call.callRealMethod();
+        })) {
+            assertThat(manager.register(module)).isFalse();
+        }
+        assertThat(file).doesNotExist();
+        assertThat(directory).isEmptyDirectory();
+
+        assertThat(manager.register(module)).isTrue();
+        try {
+            assertThat(Files.readString(file)).isEqualTo("unused: true\n");
+        } finally {
+            manager.unregister(manager.getPluginList().getFirst());
+        }
+    }
+
+    @Test
     void externalConstructorReadsSavedResource() throws Exception {
         var reader = ExternalConfigProbe.ResourceReader.class;
         loadProbe(List.of(reader));

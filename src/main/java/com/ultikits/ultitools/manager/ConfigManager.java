@@ -22,7 +22,6 @@ import com.ultikits.ultitools.utils.ModuleScanDiagnostics;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -148,10 +147,19 @@ public class ConfigManager {
             }
         }
 
-        private void extract() throws IOException {
+        private BasicFileAttributes extract() throws IOException {
             checkDestination();
             Files.createDirectories(path.getParent());
-            Files.copy(new ByteArrayInputStream(bytes), path);
+            // Finish the write before publishing. A partial destination would block the next startup.
+            Path temporary = Files.createFile(path.resolveSibling(".ultitools-" + UUID.randomUUID() + ".tmp"));
+            try {
+                Files.write(temporary, bytes);
+                var attributes = Files.readAttributes(temporary, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                Files.move(temporary, path);
+                return attributes;
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
         }
     }
 
@@ -202,8 +210,7 @@ public class ConfigManager {
         startup.resources.forEach((path, resource) -> {
             if (bound.contains(path)) { return; }
             try {
-                resource.extract();
-                startup.extracted.put(path, Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+                startup.extracted.put(path, resource.extract());
                 startup.projected.remove(path);
             } catch (IOException | RuntimeException failure) {
                 LOGGER.warning("Could not extract bundled configuration " + path + ": " + failure);
