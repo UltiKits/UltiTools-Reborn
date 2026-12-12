@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -117,6 +118,13 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * @param type the entity class
      */
     protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type) {
+        this(dataSource, type, null);
+    }
+
+    /** Allows SQLite schema initialization to join the store's current transaction. */
+    @ApiStatus.Internal
+    protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type, TransactionManager manager) {
+        this.transactionManager = manager;
         this.type = type;
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
@@ -281,7 +289,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             conn = dataSource.getConnection();
             boolean autoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
+            // On a borrowed transaction, isolate the repair without ending the caller's work.
+            Savepoint repair = conn instanceof NonClosingConnectionProxy ? conn.setSavepoint() : null;
+            if (repair == null) {
+                conn.setAutoCommit(false);
+            }
             // #634: auto-commit is restored only after a commit or a rollback that succeeded --
             // switching it on over an open transaction commits it -- otherwise the connection is
             // discarded, so a partial assignment is never stored.
@@ -314,20 +326,33 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         generated++;
                     }
                 }
-                conn.commit();
+                if (repair == null) {
+                    conn.commit();
+                } else {
+                    conn.releaseSavepoint(repair);
+                }
                 ended = true;
             } catch (Throwable failure) {
                 try {
-                    conn.rollback();
+                    if (repair == null) {
+                        conn.rollback();
+                    } else {
+                        conn.rollback(repair);
+                        conn.releaseSavepoint(repair);
+                    }
                     ended = true;
                 } catch (Throwable rollbackFailure) {
                     failure.addSuppressed(rollbackFailure);
+                    if (repair != null) {
+                        throw new DataAccessException(ErrorCode.TRANSACTION_FAILED,
+                                "Could not roll back id repair for " + tableName, failure);
+                    }
                 }
                 throw failure;
             } finally {
-                if (ended) {
+                if (repair == null && ended) {
                     conn.setAutoCommit(autoCommit);
-                } else {
+                } else if (repair == null) {
                     discarded = true;
                     DataSourceTransactionManager.discardConnection(dataSource, conn);
                 }

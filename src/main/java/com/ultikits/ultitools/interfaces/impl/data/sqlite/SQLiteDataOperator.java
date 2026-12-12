@@ -6,6 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.AbstractRelationalDataOperator;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
@@ -28,7 +29,11 @@ public class SQLiteDataOperator<T extends BaseDataEntity<String>> extends Abstra
      * @param type the entity class
      */
     public SQLiteDataOperator(DataSource dataSource, Class<T> type) {
-        super(dataSource, type);
+        this(dataSource, type, null);
+    }
+
+    SQLiteDataOperator(DataSource dataSource, Class<T> type, JdbcTransactionManager manager) {
+        super(dataSource, type, manager);
         // SQLite's DDL accepted a NULL id, and UltiTools-API 6.2.0 inserted rows without one
         // (#546): give them ids now. _rowid_ is SQLite's built-in row identifier.
         backfillNullIds("_rowid_");

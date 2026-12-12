@@ -125,6 +125,50 @@ class SQLiteDataStoreTest {
         }
     }
 
+    @Test
+    void firstLookupAfterReadJoinsTransaction() {
+        when(mockPlugin.getPluginName()).thenReturn("read-first");
+        var scope = pluginScope(mockPlugin);
+        SQLiteDataStore store = new SQLiteDataStore();
+        try {
+            var first = store.getOperator(scope, TestDataEntity.class);
+            first.transaction(() -> {
+                assertThat(first.getAll()).isEmpty();
+                store.getOperator(scope, ThirdDataEntity.class).insert(new ThirdDataEntity());
+            });
+            assertThat(store.getOperator(scope, ThirdDataEntity.class).getAll()).hasSize(1);
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
+    @Test
+    void firstLookupAfterWriteRollsBackAndCanBeRetried() {
+        when(mockPlugin.getPluginName()).thenReturn("write-first");
+        var scope = pluginScope(mockPlugin);
+        SQLiteDataStore store = new SQLiteDataStore();
+        try {
+            var first = store.getOperator(scope, TestDataEntity.class);
+            var manager = store.transactionManagerFor(scope);
+            manager.begin();
+            try {
+                first.insert(new TestDataEntity());
+                var second = store.getOperator(scope, ThirdDataEntity.class);
+                second.insert(new ThirdDataEntity());
+                assertThat(second.getAll()).hasSize(1);
+            } finally {
+                manager.rollback();
+            }
+            assertThat(first.getAll()).isEmpty();
+            var retry = store.getOperator(scope, ThirdDataEntity.class);
+            assertThat(retry.getAll()).isEmpty();
+            retry.insert(new ThirdDataEntity());
+            assertThat(retry.getAll()).hasSize(1);
+        } finally {
+            store.destroyAllOperators();
+        }
+    }
+
     private DataSource createH2DataSource() {
         HikariConfig config = new HikariConfig();
         // Use H2 in MySQL compatibility mode for backtick support
