@@ -68,19 +68,6 @@ final class AgentLogBatcher {
      */
     private static final int FRAME_OVERHEAD_BYTES = frameOverheadBytes();
 
-    /** A buffered line, kept unformatted so limits are applied when the flush reads them. */
-    private static final class Line {
-        private final long timestamp;
-        private final Level level;
-        private final String message;
-
-        private Line(long timestamp, Level level, String message) {
-            this.timestamp = timestamp;
-            this.level = level;
-            this.message = message;
-        }
-    }
-
     private final LongSupplier clock;
     private final ArrayDeque<Line> buffered = new ArrayDeque<>();
     private final ArrayDeque<Line> replay = new ArrayDeque<>();
@@ -93,6 +80,19 @@ final class AgentLogBatcher {
     private long dropped;
     private long dropsSinceReport;
     private long lastDropReportAt = -1L;
+
+    /** A buffered line, kept unformatted so limits are applied when the flush reads them. */
+    private static final class Line {
+        private final long timestamp;
+        private final Level level;
+        private final String message;
+
+        private Line(long timestamp, Level level, String message) {
+            this.timestamp = timestamp;
+            this.level = level;
+            this.message = message;
+        }
+    }
 
     /**
      * Creates a batcher.
@@ -174,70 +174,79 @@ final class AgentLogBatcher {
         long now = clock.getAsLong();
         synchronized (this) {
             refill(now);
-            CloudLimits next = channel.limits();
-            if (next != null) {
-                limits = next;
-                liveTokens = Math.min(liveTokens, limits.logBurst());
-                sendTokens = Math.min(sendTokens, limits.logBurst());
-            }
+            applyLimits(channel.limits());
             if (!channel.isOpen() || (buffered.isEmpty() && replay.isEmpty())) {
                 reportDrops(now);
                 return false;
             }
-            // Inspect both queues in place. Only a successful send consumes their prefixes.
-            var liveLines = buffered.iterator();
-            var startupLines = replay.iterator();
-            int liveCount = 0;
-            JsonArray lines = new JsonArray();
-            long budget = (long) limits.maxFrameBytes() - FRAME_OVERHEAD_BYTES;
-            long payloadBytes = 0;
-            int maxLines = Math.min(limits.logBatchMaxLines(), (int) sendTokens);
-            int lineMaxBytes = limits.logLineMaxBytes();
-            while (lines.size() < maxLines) {
-                boolean live = liveLines.hasNext();
-                if (!live && !startupLines.hasNext()) {
-                    break;
-                }
-                var source = live ? liveLines : startupLines;
-                Line line = source.next();
-                String levelName = levelName(line.level);
-                String message = truncate(line.timestamp, levelName, line.message, lineMaxBytes);
-                JsonObject object = lineObject(line.timestamp, levelName, message);
-                long candidate = payloadBytes + utf8Bytes(object.toString()) + (lines.isEmpty() ? 0L : 1L);
-                if (candidate > budget) {
-                    if (!lines.isEmpty()) {
-                        // The frame is full; the rest belongs to the next flush.
-                        break;
-                    }
-                    // A single line larger than a frame can ever be: drop it rather than send an
-                    // oversized frame the gateway would reject.
-                    source.remove();
-                    countDrop();
-                    continue;
-                }
-                if (live) {
-                    liveCount++;
-                }
-                lines.add(object);
-                payloadBytes = candidate;
-            }
-            if (lines.isEmpty()) {
-                reportDrops(now);
-                return false;
-            }
-            JsonObject payload = new JsonObject();
-            payload.add("lines", lines);
-            boolean sent = channel.send("log.lines", payload);
-            if (sent) {
-                for (int i = 0; i < lines.size(); i++) {
-                    (i < liveCount ? buffered : replay).removeFirst();
-                }
-                sendTokens -= lines.size();
-            }
+            boolean sent = sendFrame(channel, buildFrameLines());
             reportDrops(now);
             int batch = limits.logBatchMaxLines();
             return sent && sendTokens >= batch && buffered.size() + replay.size() >= batch;
         }
+    }
+
+    private void applyLimits(CloudLimits next) {
+        if (next != null) {
+            limits = next;
+            liveTokens = Math.min(liveTokens, limits.logBurst());
+            sendTokens = Math.min(sendTokens, limits.logBurst());
+        }
+    }
+
+    private JsonArray buildFrameLines() {
+        // Inspect both queues in place. Only a successful send consumes their prefixes.
+        var liveLines = buffered.iterator();
+        var startupLines = replay.iterator();
+        JsonArray lines = new JsonArray();
+        long budget = (long) limits.maxFrameBytes() - FRAME_OVERHEAD_BYTES;
+        long payloadBytes = 0;
+        int maxLines = Math.min(limits.logBatchMaxLines(), (int) sendTokens);
+        int lineMaxBytes = limits.logLineMaxBytes();
+        while (lines.size() < maxLines) {
+            boolean live = liveLines.hasNext();
+            if (!live && !startupLines.hasNext()) {
+                break;
+            }
+            var source = live ? liveLines : startupLines;
+            Line line = source.next();
+            String levelName = levelName(line.level);
+            String message = truncate(line.timestamp, levelName, line.message, lineMaxBytes);
+            JsonObject object = lineObject(line.timestamp, levelName, message);
+            long candidate = payloadBytes + utf8Bytes(object.toString()) + (lines.isEmpty() ? 0L : 1L);
+            if (candidate > budget) {
+                if (!lines.isEmpty()) {
+                    // The frame is full; the rest belongs to the next flush.
+                    break;
+                }
+                // A single line larger than a frame can ever be: drop it rather than send an
+                // oversized frame the gateway would reject.
+                source.remove();
+                countDrop();
+                continue;
+            }
+            lines.add(object);
+            payloadBytes = candidate;
+        }
+        return lines;
+    }
+
+    private boolean sendFrame(CloudChannel channel, JsonArray lines) {
+        if (lines.isEmpty()) {
+            return false;
+        }
+        // Live lines always precede replay lines in the frame.
+        int liveCount = Math.min(buffered.size(), lines.size());
+        JsonObject payload = new JsonObject();
+        payload.add("lines", lines);
+        if (!channel.send("log.lines", payload)) {
+            return false;
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            (i < liveCount ? buffered : replay).removeFirst();
+        }
+        sendTokens -= lines.size();
+        return true;
     }
 
     /**
