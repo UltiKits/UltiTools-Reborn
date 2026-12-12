@@ -120,6 +120,10 @@ class PendingChangesMessagesTest {
     @ParameterizedTest
     @MethodSource("localizedReplies")
     void repliesRenderExactlyInBothLocales(MessageKey key, Arg[] args, String en, String zh) {
+        // The command supplies this extra placeholder when it sends a pending reply.
+        if (key.equals(UpmKeys.INSTALL_QUEUED)) {
+            args = Stream.concat(Stream.of(args), Stream.of(string("revoke_module", "Demo"))).toArray(Arg[]::new);
+        }
         try (var text = new CommandMessageTestSupport("en")) {
             assertThat(CommandMessageTestSupport.plain(text.messages().render(key, Locale.ENGLISH, args))).isEqualTo(en);
             assertThat(CommandMessageTestSupport.plain(text.messages().render(key, Locale.CHINESE, args))).isEqualTo(zh);
