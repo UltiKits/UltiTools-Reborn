@@ -88,6 +88,10 @@ public class MysqlDataStore implements DataStore {
         config.addDataSourceProperty("prepStmtCacheSize", String.valueOf(mysqlConfig.getPrepStmtCacheSize()));
         config.addDataSourceProperty("prepStmtCacheSqlLimit", String.valueOf(mysqlConfig.getPrepStmtCacheSqlLimit()));
         config.setConnectionTimeout(mysqlConfig.getConnectionTimeout());
+        // Hikari checks elapsed acquisition time only after validating a borrowed connection.
+        // Reserve half the wait for validation, respecting Hikari's 250 ms minimum.
+        config.setValidationTimeout(Math.min(config.getValidationTimeout(),
+                Math.max(250L, config.getConnectionTimeout() / 2)));
         config.setKeepaliveTime(mysqlConfig.getKeepaliveTime());
         config.setMaxLifetime(mysqlConfig.getMaxLifetime());
         config.setConnectionTestQuery(mysqlConfig.getConnectionTestQuery());

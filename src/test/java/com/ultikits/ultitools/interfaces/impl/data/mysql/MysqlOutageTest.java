@@ -5,9 +5,11 @@ import com.zaxxer.hikari.HikariDataSource;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
+import javax.sql.DataSource;
 import java.io.File;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.SQLTransientConnectionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -108,5 +110,36 @@ class MysqlOutageTest {
         assertThat(source.getConnection()).isSameAs(healthy);
         assertThatThrownBy(source::getConnection).isSameAs(offline);
         assertThat(source.getConnection()).isSameAs(healthy);
+    }
+
+    @Test
+    void staleConnectionValidationUsesTheAcquisitionBudget() throws Exception {
+        settings.set("mysql.connectionTimeout", 1000);
+        var config = MysqlDataStore.buildConfig(new MysqlConfig(settings));
+        var driver = mock(DataSource.class);
+        var stale = mock(Connection.class);
+        var statement = mock(Statement.class);
+        when(driver.getConnection(anyString(), anyString())).thenReturn(stale).thenThrow(new SQLException("offline", "08001"));
+        when(stale.createStatement()).thenReturn(statement);
+        var networkTimeout = new AtomicLong();
+        doAnswer(call -> {
+            networkTimeout.set(call.getArgument(1, Integer.class));
+            return null;
+        }).when(stale).setNetworkTimeout(any(), anyInt());
+        config.setJdbcUrl(null);
+        config.setDataSource(driver);
+        config.setMaximumPoolSize(1);
+        try (var pool = new HikariDataSource(config)) {
+            var observed = new AtomicLong();
+            when(statement.execute(anyString())).thenAnswer(call -> {
+                observed.set(networkTimeout.get());
+                Thread.sleep(observed.get());
+                throw new SQLException("validation timed out", "08S01");
+            });
+            // Hikari skips validation for connections used within the last 500 ms.
+            Thread.sleep(600);
+            assertThatThrownBy(pool::getConnection).isInstanceOf(SQLException.class);
+            assertThat(observed.get()).isBetween(250L, config.getConnectionTimeout());
+        }
     }
 }
