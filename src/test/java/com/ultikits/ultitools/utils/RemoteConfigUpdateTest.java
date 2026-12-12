@@ -179,6 +179,22 @@ class RemoteConfigUpdateTest {
     }
 
     @Test
+    void invalidChildDoesNotBlockValidParent() throws Exception {
+        file = folder.resolve("nested.yml");
+        Files.writeString(file, "chat: old\n");
+        configs.register(module, new NestedConfig());
+        dispatchUpdateOn(PATH.replace("config.yml", "nested.yml"), version(),
+                "[{\"key\":\"chat\",\"value\":\"new\"},{\"key\":\"chat.style.color\",\"value\":123}]");
+
+        JsonObject result = payload("config.update.result");
+        assertThat(result.get("status").getAsString()).isEqualTo("partial");
+        JsonArray keys = result.getAsJsonObject("data").getAsJsonArray("keys");
+        assertThat(keys.get(0).getAsJsonObject().get("ok").getAsBoolean()).isTrue();
+        assertThat(keys.get(1).getAsJsonObject().get("ok").getAsBoolean()).isFalse();
+        assertThat(read()).isEqualTo("chat: new\n");
+    }
+
+    @Test
     void repeatedKeyKeepsTheLastValue() throws Exception {
         dispatchUpdateOn(PATH, version(),
                 "[{\"key\":\"cooldown\",\"value\":4},{\"key\":\"cooldown\",\"value\":5}]");
