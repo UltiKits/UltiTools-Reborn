@@ -154,6 +154,31 @@ class UninstallCancelsByIdentityTest {
                 .containsExactlyInAnyOrder("First", "alpha");
     }
 
+    @Test
+    void ambiguousUninstallPreservesTwoActiveDownloads() {
+        var journal = new ModuleFileTransactions(dataFolder);
+        var first = journal.stageChange("alpha", "1", "First", null, List::of, ignored -> null,
+                catalogue("alpha", "1"), (link, file, folder) -> {
+                    // Keep both reservations active until the uninstall has replied.
+                    var second = journal.stageChange("beta", "1", "alpha", null, List::of, ignored -> null,
+                            catalogue("beta", "1"), (url, jar, dir) -> {
+                                var result = PluginInstallUtils.requestUninstall("alpha", null, codeSources);
+                                assertThat(result.replies()).singleElement().satisfies(reply -> {
+                                    assertThat(reply.key()).isEqualTo(UpmKeys.UNINSTALL_REFUSED_PENDING_AMBIGUOUS);
+                                    assertThat(PendingTestValues.values(reply.args()).getLast().toString())
+                                            .contains("First / alpha", "alpha / beta");
+                                });
+                                moduleJar(new File(dir, jar), "alpha", "1", "beta");
+                            }, null);
+                    assertThat(second.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+                    moduleJar(new File(folder, file), "First", "1", "alpha");
+                }, null);
+
+        assertThat(first.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(new PendingChanges(journal).list()).extracting(PendingChanges.PendingChange::module)
+                .containsExactlyInAnyOrder("First", "alpha");
+    }
+
     private static void queueInstall(ModuleFileTransactions journal, String key, String name) {
         assertThat(journal.stageChange(key, "1", name, null, List::of, ignored -> null, catalogue(key, "1"),
                 downloading(name, "1", key), null).getOutcome())
