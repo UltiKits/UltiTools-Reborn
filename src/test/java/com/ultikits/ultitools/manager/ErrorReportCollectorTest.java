@@ -34,6 +34,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -146,6 +148,40 @@ class ErrorReportCollectorTest {
         var reset = ErrorReportCollector.class.getDeclaredMethod("resetDedupWindow");
         reset.setAccessible(true);
         reset.invoke(collector);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1})
+    @ResourceLock(Resources.SYSTEM_ERR)
+    void invalidBatchLimitWarnsAndKeepsDeliveryWorking(int invalid) {
+        var config = new YamlConfiguration();
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        String key = "ultipanel.logging.error-reporting.max-errors-per-batch";
+        var captured = new ByteArrayOutputStream();
+        var previous = System.err;
+        try (var stderr = new PrintStream(captured, true, StandardCharsets.UTF_8)) {
+            System.setErr(stderr);
+            config.set(key, invalid);
+            collector.init();
+            assertThat(captured.toString(StandardCharsets.UTF_8)).contains(key + "=" + invalid, "using 10");
+            for (int i = 0; i < 13; i++) {
+                collector.reportError(createExceptionAtLine("failure", i), null, null);
+            }
+            var sent = new ArrayList<JsonObject>();
+            collector.sendPendingReports(20, null, sent::add);
+            assertThat(sent).hasSize(10);
+
+            config.set(key, 2);
+            collector.loadConfiguration();
+            captured.reset();
+            config.set(key, invalid);
+            collector.loadConfiguration();
+            assertThat(captured.toString(StandardCharsets.UTF_8)).contains(key + "=" + invalid, "using 2");
+            collector.sendPendingReports(20, null, sent::add);
+            assertThat(sent).hasSize(12);
+        } finally {
+            System.setErr(previous);
+        }
     }
 
     @Test

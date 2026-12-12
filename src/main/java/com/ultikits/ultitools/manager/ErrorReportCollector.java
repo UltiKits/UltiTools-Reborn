@@ -175,8 +175,14 @@ public class ErrorReportCollector {
             }
             enabled = instance.getConfig().getBoolean(
                     "ultipanel.logging.error-reporting.enabled", true);
-            maxErrorsPerBatch = instance.getConfig().getInt(
-                    "ultipanel.logging.error-reporting.max-errors-per-batch", 10);
+            String batchKey = "ultipanel.logging.error-reporting.max-errors-per-batch";
+            int batchLimit = instance.getConfig().getInt(batchKey, 10);
+            if (batchLimit < 1) {
+                System.err.println("[UltiPanel] ErrorReportCollector: " + batchKey + "=" + batchLimit
+                        + " must be positive, using " + maxErrorsPerBatch);
+            } else {
+                maxErrorsPerBatch = batchLimit;
+            }
             sampleAfterCount = instance.getConfig().getInt(
                     "ultipanel.logging.error-reporting.sample-after-count", 10);
             sampleRate = instance.getConfig().getDouble(
