@@ -126,7 +126,7 @@ class MysqlDataStoreTest {
         when(mockConfig.getString("mysql.username")).thenReturn("root");
         when(mockConfig.getString("mysql.password")).thenReturn("password");
         when(mockConfig.getString("mysql.database")).thenReturn("ultitools");
-        when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(30000);
+        when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(30000);
         when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(60000);
         when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(1800000);
         when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("SELECT 1");
@@ -683,7 +683,7 @@ class MysqlDataStoreTest {
             when(mockConfig.getString("mysql.username")).thenReturn("root");
             when(mockConfig.getString("mysql.password")).thenReturn("password");
             when(mockConfig.getString("mysql.database")).thenReturn(null);
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(30000);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(30000);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(60000);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(1800000);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("SELECT 1");
@@ -713,7 +713,7 @@ class MysqlDataStoreTest {
             when(mockConfig.getString("mysql.username")).thenReturn("root");
             when(mockConfig.getString("mysql.password")).thenReturn("password");
             when(mockConfig.getString("mysql.database")).thenReturn("test");
-            when(mockConfig.getInt("mysql.connectionTimeout")).thenReturn(30000);
+            when(mockConfig.getInt("mysql.connectionTimeout", 3000)).thenReturn(30000);
             when(mockConfig.getInt("mysql.keepaliveTime")).thenReturn(60000);
             when(mockConfig.getInt("mysql.maxLifetime")).thenReturn(1800000);
             when(mockConfig.getString("mysql.connectionTestQuery")).thenReturn("SELECT 1");

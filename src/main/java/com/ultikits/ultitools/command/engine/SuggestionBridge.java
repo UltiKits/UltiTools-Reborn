@@ -40,10 +40,10 @@ final class SuggestionBridge {
 
     private CompletableFuture<Suggestions> explicit(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
             Method method, String parameter, String suggest) {
-        String[] args = CommandInvocation.rawArgs(builder.getInput());
-        String label = context.getInput().split("\\s+", 2)[0];
+        var input = CommandInput.from(context);
+        String[] args = input.rawArgs();
         TabCompletionContext completion = TabCompletionContext.builder().sender(context.getSource().getSender())
-                .commandName(label).args(args).currentArgIndex(Math.max(0, args.length - 1))
+                .commandName(input.label()).args(args).currentArgIndex(Math.max(0, args.length - 1))
                 .partialArg(builder.getRemaining()).matchedMethod(method).parameterName(parameter)
                 .executorInstance(executor).build();
         return complete(TabCompletionManager.getInstance().suggest(completion, suggest), builder);
@@ -51,8 +51,8 @@ final class SuggestionBridge {
 
     private CompletableFuture<Suggestions> fallback(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
             ArgumentType<?> nativeType) {
-        String label = context.getInput().split("\\s+", 2)[0];
-        List<String> custom = executor.suggestions(context.getSource().getSender(), label, CommandInvocation.rawArgs(builder.getInput()));
+        var input = CommandInput.from(context);
+        List<String> custom = executor.suggestions(context.getSource().getSender(), input.label(), input.rawArgs());
         return custom == null ? nativeType.listSuggestions(context, builder) : complete(custom, builder);
     }
 
