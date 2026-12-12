@@ -745,6 +745,23 @@ class PendingChangesTest {
         assertThat(pending.list()).hasSize(2);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unrelatedRemovalCannotReplaceAnOccupiedJournalFile(boolean legacyFirst) throws IOException {
+        File legacy = moduleJar(new File(modules, "legacy.jar"), "beta", "1", null);
+        File identified = moduleJar(new File(modules, "identified.jar"), "BetaRuntime", "1", "beta");
+        File first = legacyFirst ? legacy : identified;
+        File second = legacyFirst ? identified : legacy;
+        assertThat(PendingTestValues.queueRemoval(transactions, legacyFirst ? "beta" : "BetaRuntime",
+                legacyFirst ? null : "beta", first).queued()).isTrue();
+        var result = PendingTestValues.queueRemoval(transactions, legacyFirst ? "BetaRuntime" : "beta",
+                legacyFirst ? "beta" : null, second);
+        assertThat(PendingTestValues.keys(result)).containsExactly(UpmKeys.UNINSTALL_NOT_RECORDED);
+        transactions.applyBeforeLoad();
+        assertThat(first).doesNotExist();
+        assertThat(second).exists();
+    }
+
     private StageResult stage(String version, boolean install) {
         return transactions.stageChange("demo", install ? version : null, install ? "Demo" : null,
                 new PendingChanges.Requester("player", "Operator"), () -> loaded, ignored -> oldJar,
