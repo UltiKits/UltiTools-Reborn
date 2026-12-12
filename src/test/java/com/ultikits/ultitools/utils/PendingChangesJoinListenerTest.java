@@ -68,11 +68,7 @@ class PendingChangesJoinListenerTest {
         listener = new PendingChangesJoinListener(journal);
         var op = player(true);
         stage("1.0");
-        var workers = new ArrayDeque<Runnable>();
-        var async = CommandRuntime.scheduler().async();
-        doAnswer(call -> CompletableFuture.supplyAsync(
-                call.getArgument(0, Supplier.class), workers::add)).when(async).supply(any());
-
+        var workers = queueReads();
         var other = player(true);
         join(op);
         join(other);
@@ -86,6 +82,40 @@ class PendingChangesJoinListenerTest {
         server.getScheduler().performOneTick();
         assertThat(other.nextMessage()).isNull();
         assertThat(op.nextMessage()).contains("1 module change(s) are waiting for a restart");
+    }
+
+    @Test
+    void joinAfterRevocationCannotReuseAnEarlierSnapshot() {
+        var journal = spy(transactions);
+        listener = new PendingChangesJoinListener(journal);
+        var first = player(true);
+        var later = player(true);
+        stage("1.0");
+        var workers = queueReads();
+        doAnswer(call -> {
+            var snapshot = call.callRealMethod();
+            new PendingChanges(transactions).revokeByModule("Demo");
+            listener.onPlayerJoin(new PlayerJoinEvent(later, "joined"));
+            return snapshot;
+        }).doCallRealMethod().when(journal).pendingSnapshot();
+
+        join(first);
+        workers.remove().run();
+        assertThat(new PendingChanges(transactions).list()).isEmpty();
+        if (!workers.isEmpty()) {
+            workers.remove().run();
+        }
+        server.getScheduler().performOneTick();
+        assertThat(later.nextMessage()).isNull();
+        verify(journal, org.mockito.Mockito.times(2)).pendingSnapshot();
+    }
+
+    private ArrayDeque<Runnable> queueReads() {
+        var workers = new ArrayDeque<Runnable>();
+        var async = CommandRuntime.scheduler().async();
+        doAnswer(call -> CompletableFuture.supplyAsync(
+                call.getArgument(0, Supplier.class), workers::add)).when(async).supply(any());
+        return workers;
     }
 
     @Test

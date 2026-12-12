@@ -49,14 +49,20 @@ public final class PendingChangesJoinListener implements Listener {
 
     private CompletableFuture<Notice> cachedNotice;
 
-    // Share one read across concurrent joins. Removals do not advance the reminder
-    // generation, so a later join needs a fresh copy even at the same generation.
     private synchronized CompletableFuture<Notice> notice() {
         if (cachedNotice == null || cachedNotice.isDone()) {
-            cachedNotice = CommandRuntime.scheduler().async().supply(() ->
-                    new Notice(new PendingChanges(transactions).snapshot(), transactions.startOutcomes()));
+            cachedNotice = CommandRuntime.scheduler().async().supply(this::readNotice);
         }
         return cachedNotice;
+    }
+
+    private Notice readNotice() {
+        var outcomes = transactions.startOutcomes();
+        // Close the batch before reading. Revocations do not advance the reminder generation.
+        synchronized (this) {
+            cachedNotice = null;
+        }
+        return new Notice(new PendingChanges(transactions).snapshot(), outcomes);
     }
 
     private void notifyOperator(Player player, Notice copy) {
