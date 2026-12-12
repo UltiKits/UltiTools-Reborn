@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.Mockito.mock;
@@ -203,6 +205,7 @@ class SQLiteSuspensionTest {
                         assertThat(assertThrows(SQLException.class, insert::executeUpdate).getErrorCode()).isEqualTo(19);
                     }
                 }
+                default -> throw new AssertionError("Unexpected operation: " + operation);
             }
             SQLException failure = assertTimeout(Duration.ofSeconds(1),
                     () -> assertThrows(SQLException.class, () -> independentWrite("notSupported")));
@@ -231,7 +234,8 @@ class SQLiteSuspensionTest {
         when(scope.owns(SecondRow.class)).thenReturn(true);
         manager.begin();
         try {
-            try (var statement = manager.getConnection().createStatement()) {
+            Connection outer = manager.getConnection();
+            try (var statement = outer.createStatement()) {
                 statement.executeUpdate("INSERT INTO first_table VALUES (1)");
             }
             new ReflectiveMethodInvocation(this, Service.class.getMethod("requiresNew"), null,
@@ -244,6 +248,7 @@ class SQLiteSuspensionTest {
                         }
                         return null;
                     }).proceed();
+            assertSame(outer, manager.getConnection(), "The outer writer must resume on its original connection");
         } finally {
             manager.rollback();
         }
@@ -260,6 +265,9 @@ class SQLiteSuspensionTest {
             independentWrite("notSupported");
         } finally {
             manager.rollback();
+        }
+        try (Connection connection = source.getConnection()) {
+            assertEquals(1, count(connection), "The independent insert must survive the outer rollback");
         }
     }
 

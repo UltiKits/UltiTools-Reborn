@@ -70,12 +70,13 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
         return new DataSourceTransactionManager(pool) {
             @Override
             public Object suspend() {
-                if (!hasActiveTransaction()) {
-                    return null;
+                if (!hasActiveTransaction() || source.blocker.get() != null) {
+                    return super.suspend();
                 }
                 boolean blocks;
                 try {
-                    blocks = source.blocker.get() == null && getConnection().unwrap(BusyConnection.class).blocksWrite();
+                    BusyConnection connection = getConnection().unwrap(BusyConnection.class);
+                    blocks = connection.blocksWrite();
                 } catch (SQLException failure) {
                     throw new IllegalStateException("Cannot inspect SQLite transaction before suspension", failure);
                 }
@@ -89,7 +90,7 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             @Override
             public void resume(Object handle) {
                 super.resume(handle);
-                if (handle != null && source.blocker.get() == handle) {
+                if (handle != null && handle.equals(source.blocker.get())) {
                     source.blocker.remove();
                 }
             }
