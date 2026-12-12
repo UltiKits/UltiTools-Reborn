@@ -6,7 +6,9 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -181,6 +183,7 @@ public class AopProxyResolver {
         // must fail even when no advisor is registered at all, which is exactly the configuration
         // that would otherwise return it unproxied.
         rejectUnavailableAnnotations(scan);
+        warnAboutInterfaceAnnotations(beanClass);
 
         if (advisors.isEmpty()) {
             return memoize(beanClass, beanClass, generation);
@@ -245,6 +248,59 @@ public class AopProxyResolver {
         }
         Class<?> proxyClass = new ProxyFactory(interceptors).createProxyClass(beanClass, intercepted);
         return memoize(beanClass, proxyClass, generation);
+    }
+
+    // Keep interface declarations out of MethodScan: they must never request a proxy or
+    // trigger rejection when a transaction manager is unavailable.
+    private static void warnAboutInterfaceAnnotations(Class<?> beanClass) {
+        Set<Class<?>> interfaces = new LinkedHashSet<>();
+        for (Class<?> current = beanClass; current != null; current = current.getSuperclass()) {
+            collectInterfaces(current, interfaces);
+        }
+        for (Class<? extends Annotation> type : AopEligibility.getAopAnnotations()) {
+            Set<Method> warned = new LinkedHashSet<>();
+            for (Class<?> contract : interfaces) {
+                boolean onType = contract.isAnnotationPresent(type);
+                for (Method method : onType ? contract.getMethods() : contract.getDeclaredMethods()) {
+                    if (method.isSynthetic() || Modifier.isStatic(method.getModifiers())
+                            || Modifier.isPrivate(method.getModifiers())
+                            || (!onType && !method.isAnnotationPresent(type))) {
+                        continue;
+                    }
+                    Method target = interfaceOnlyTarget(beanClass, method, type);
+                    if (target != null && warned.add(target)) {
+                        LOGGER.warning("@" + type.getSimpleName() + " on interface " + contract.getName()
+                                + " is ignored for " + beanClass.getName() + "#" + method.getName()
+                                + "(" + String.join(", ", Arrays.stream(method.getParameterTypes())
+                                        .map(Class::getTypeName).toList()) + ")"
+                                + ". Override the method if needed and place the annotation on the implementation method.");
+                    }
+                }
+            }
+        }
+    }
+
+    private static void collectInterfaces(Class<?> owner, Set<Class<?>> interfaces) {
+        for (Class<?> contract : owner.getInterfaces()) {
+            if (interfaces.add(contract)) {
+                collectInterfaces(contract, interfaces);
+            }
+        }
+    }
+
+    private static Method interfaceOnlyTarget(Class<?> beanClass, Method method, Class<? extends Annotation> type) {
+        try {
+            Method target = beanClass.getMethod(method.getName(), method.getParameterTypes());
+            // An inherited default is still an interface declaration.
+            if (!target.getDeclaringClass().isInterface()
+                    && (AopAdvisor.findMethodLevelAnnotation(target, type) != null
+                    || AopAdvisor.findClassLevelAnnotationOwner(target, type) != null)) {
+                return null;
+            }
+            return target;
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
     }
 
     /** Marks every memoized resolution as computed against a configuration that no longer holds. */

@@ -860,6 +860,70 @@ class AopProxyResolverTest {
         public void touch() { helper(); }
     }
 
+    interface OrderApi {
+        @Transactional void submit(String id);
+    }
+
+    interface Left extends OrderApi { }
+    interface Right extends OrderApi { }
+
+    public static class OrderBase implements Left, Right {
+        public void submit(String id) { }
+    }
+
+    public static class OrderService extends OrderBase { }
+
+    @ExceptionCatch
+    interface GuardedApi {
+        void execute();
+        static void helper() { }
+        private void internal() { }
+    }
+
+    interface DefaultApi {
+        @ExceptionCatch default void fallback() { throw new IllegalStateException(); }
+    }
+
+    public static class GuardedService implements GuardedApi, DefaultApi {
+        public void execute() { }
+    }
+
+    public static class MixedService implements OrderApi, DefaultApi {
+        @Transactional public void submit(String id) { }
+    }
+
+    @Test
+    void interfaceOnlyTransactionWarnsOnceAcrossInheritedDiamond() {
+        List<String> warnings = warningsWhile(() -> {
+            assertSame(OrderService.class, resolver.resolve(OrderService.class));
+            resolver.resolve(OrderService.class);
+        });
+        assertEquals(1, warnings.size(), warnings.toString());
+        String message = warnings.getFirst();
+        assertTrue(message.contains(OrderService.class.getName()) && message.contains("submit")
+                && message.contains("@Transactional") && message.contains("implementation method"), message);
+    }
+
+    @Test
+    void interfaceOnlyExceptionTypeAndDefaultWarnWithoutInterception() {
+        List<String> warnings = warningsWhile(() ->
+                assertSame(GuardedService.class, exceptionCatchResolver().resolve(GuardedService.class)));
+        assertEquals(2, warnings.size(), warnings.toString());
+        for (String method : List.of("execute", "fallback")) {
+            assertTrue(warnings.stream().anyMatch(message -> message.contains(GuardedService.class.getName())
+                    && message.contains(method) && message.contains("@ExceptionCatch")
+                    && message.contains("implementation method")), warnings.toString());
+        }
+    }
+
+    @Test
+    void interfaceOnlyDefaultWarnsEvenWhenAnotherMethodIsAdvised() {
+        resolver.addAdvisor(AopAdvisor.forAnnotation(ExceptionCatch.class, MethodInvocation::proceed, 200));
+        List<String> warnings = warningsWhile(() -> assertNotSame(MixedService.class, resolver.resolve(MixedService.class)));
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("fallback"), warnings.toString());
+    }
+
     /** Captures WARNING records from the resolver's own logger for the duration of one call. */
     private static List<String> warningsWhile(Runnable body) {
         Logger target = Logger.getLogger(AopProxyResolver.class.getName());

@@ -118,10 +118,9 @@ final class PluginHostWiring {
      * startup warning, the way Spring ignores an annotation on a method it cannot advise. The
      * one thing that still fails the load is a final class, which cannot be subclassed at all.
      * <p>
-     * <b>Scope limit 3 - one kind of annotation is never seen.</b> An annotation on an
-     * <b>interface default method</b>. The scan walks {@code getSuperclass()} only, so
-     * {@code @ExceptionCatch} silently does nothing there and {@code @Transactional} is not
-     * even refused. Unchanged from 6.2.x, and not fixed here.
+     * <b>Scope limit 3 - interface declarations.</b> Annotations on interface types and
+     * methods, including default methods, do not request interception. The resolver warns
+     * at startup when an annotation appears only on the interface.
      *
      * @param context the plugin container, before refresh
      * @param scope   the identity token minted for the caller, used to resolve that plugin's
