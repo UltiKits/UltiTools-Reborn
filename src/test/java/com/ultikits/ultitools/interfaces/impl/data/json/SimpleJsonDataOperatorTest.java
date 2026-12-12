@@ -179,6 +179,32 @@ class SimpleJsonDataOperatorTest {
         assertThat(rows.updateIf(row, WhereCondition.eq("id", "u"))).isTrue();
     }
 
+    private SimpleJsonDataOperator<DerivedRow> derivedRows(String... ids) {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), DerivedRow.class);
+        for (String id : ids) {
+            DerivedRow row = new DerivedRow();
+            row.setId(id);
+            rows.insert(row);
+        }
+        return rows;
+    }
+
+    @Test
+    void review1MixedFiltersCannotDeleteANonmatchingDerivedId() {
+        var rows = derivedRows("u");
+        assertThat(rows.query().where("id").eq("u").and("id").lt("a").delete()).isZero();
+        assertThat(rows.getById("u")).isNotNull();
+    }
+
+    @Test
+    void review1MembershipAndOrderingUseDerivedIds() {
+        var rows = derivedRows("u", "a");
+        assertThat(rows.query().where("id").in(List.of("u")).list())
+                .extracting(DerivedRow::getId).containsExactly("u");
+        assertThat(rows.query().orderBy("id").list()).extracting(DerivedRow::getId).containsExactly("a", "u");
+        assertThat(rows.query().orderByDesc("ID").list()).extracting(DerivedRow::getId).containsExactly("u", "a");
+    }
+
     @Nested
     class NullComparisonValues {
         private WhereCondition condition(Comparison comparison, Object value) {
