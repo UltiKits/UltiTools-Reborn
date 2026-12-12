@@ -279,13 +279,38 @@ class ConditionValueParityTest {
         }
     }
 
+    abstract class RelationalContract extends Contract {
+        HikariDataSource pool;
+
+        @Test
+        void stringIdsStayLiteral() throws Exception {
+            String id = "bob's=a&b<>\"\\u0027";
+            ValueRow row = new ValueRow();
+            row.setId(id);
+            operator().insert(row);
+            try (var connection = pool.getConnection();
+                 var statement = connection.createStatement();
+                 var rows = statement.executeQuery("SELECT id FROM " + TABLE)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isEqualTo(id);
+            }
+            assertThat(operator().exist(row)).isTrue();
+            operator().update(operator().getById(id));
+            operator().updateAll(operator().getAll());
+            assertThat(operator().getById(id).getId()).isEqualTo(id);
+            operator().delById(id);
+            assertThat(operator().getAll()).isEmpty();
+            operator().insertAll(Collections.singletonList(row));
+            assertThat(operator().getById(id).getId()).isEqualTo(id);
+        }
+    }
+
     @Nested
     @DisplayName("Real SQLite (the driver Paper bundles)")
-    class RealSqlite extends Contract {
+    class RealSqlite extends RelationalContract {
         @TempDir
         Path tempDir;
 
-        private HikariDataSource pool;
         private SQLiteDataOperator<ValueRow> operator;
 
         @BeforeEach
@@ -307,8 +332,7 @@ class ConditionValueParityTest {
 
     @Nested
     @DisplayName("SQLiteDataOperator over H2 in MySQL mode")
-    class H2SqliteOperator extends Contract {
-        private HikariDataSource pool;
+    class H2SqliteOperator extends RelationalContract {
         private SQLiteDataOperator<ValueRow> operator;
 
         @BeforeEach
@@ -331,8 +355,7 @@ class ConditionValueParityTest {
 
     @Nested
     @DisplayName("MysqlDataOperator over H2 in MySQL mode")
-    class H2MysqlOperator extends Contract {
-        private HikariDataSource pool;
+    class H2MysqlOperator extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
 
         @BeforeEach
@@ -356,8 +379,7 @@ class ConditionValueParityTest {
     @Nested
     @DisplayName("Real MySQL (throwaway local database)")
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
-    class RealMysql extends Contract {
-        private HikariDataSource pool;
+    class RealMysql extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
 
         @BeforeEach

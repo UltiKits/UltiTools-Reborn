@@ -1320,6 +1320,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private Object persistedValue(Field field, String columnName, T obj) throws IllegalAccessException {
         Object value = ID_COLUMN.equals(columnName) ? obj.getId() : field.get(obj);
+        // The inherited id field erases to Serializable. Keep string keys identical to lookups.
+        if (ID_COLUMN.equals(columnName) && value instanceof String) {
+            return value;
+        }
         if (value != null && !BasicTypeUtil.isBasicType(field.getType())) {
             String json = GSON.toJson(value);
             if (json.startsWith("\"") && json.endsWith("\"")) {
