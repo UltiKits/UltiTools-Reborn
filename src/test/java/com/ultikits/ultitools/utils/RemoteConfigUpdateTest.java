@@ -5,6 +5,7 @@ import static org.mockito.Mockito.lenient;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.ConfigFileStubs;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -30,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 /**
@@ -81,6 +84,68 @@ class RemoteConfigUpdateTest {
         router = new AgentMessageRouter(capability -> true, capability -> "denied");
         handler.register(router);
         channel = new RecordingChannel();
+    }
+
+    @ConfigEntity("features.yml")
+    public static final class Features extends AbstractConfigEntity {
+        @ConfigEntry(path = "features.chat.cooldown")
+        public int cooldown = 3;
+
+        public Features() {
+            super("features.yml");
+        }
+    }
+
+    private Features registerFeatures() throws Exception {
+        file = folder.resolve("features.yml");
+        Files.writeString(file, "features.chat.cooldown: 7\n");
+        Features features = new Features();
+        configs.register(module, features);
+        assertThat(features.cooldown).isEqualTo(7);
+        return features;
+    }
+
+    private static final String FEATURES = PATH.replace("config.yml", "features.yml");
+    private static final String EDIT = "[{\"key\":\"features.chat.cooldown\",\"value\":9}]";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"features.chat.cooldown: 7", "features.chat:\n  cooldown: 7",
+            "features:\n  chat.cooldown: 7", "features:\n  chat:\n    cooldown: 7"})
+    void dottedSettingKeepsItsLayoutAcrossReload(String layout) throws Exception {
+        Features features = registerFeatures();
+        String original = "# Keep this\nother: true\n" + layout + "\n";
+        Files.writeString(file, original);
+        dispatch("config.entries", "01JB2Z8Y3K4M5N6P7Q8R9S0TX4", "{\"path\":\"" + FEATURES + "\"}");
+        JsonObject entry = payload("config.entries.result").getAsJsonObject("data")
+                .getAsJsonArray("entries").get(0).getAsJsonObject();
+        assertThat(entry.get("value")).isEqualTo(new JsonPrimitive(7));
+        dispatchUpdateOn(FEATURES, version(), EDIT);
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("ok");
+        assertThat(read()).isEqualTo(original.replace("7", "9"));
+        assertThat(features.cooldown).isEqualTo(9);
+        Features fresh = new Features();
+        new ConfigManager().register(module, fresh);
+        assertThat(fresh.cooldown).isEqualTo(9);
+    }
+
+    @Test
+    void dottedSectionReceivesMissingChild() throws Exception {
+        Features features = registerFeatures();
+        Files.writeString(file, "features.chat:\n  other: true\n");
+        dispatchUpdateOn(FEATURES, version(), EDIT);
+        assertThat(read()).isEqualTo("features.chat:\n  other: true\n  cooldown: 9\n");
+        assertThat(features.cooldown).isEqualTo(9);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"features.chat.cooldown: 7\nfeatures:\n  chat:\n    cooldown: 8\n",
+            "features.chat: {}\nfeatures:\n  chat: {}\n"})
+    void dottedAmbiguityNeverPublishes(String original) throws Exception {
+        registerFeatures();
+        Files.writeString(file, original);
+        dispatchUpdateOn(FEATURES, version(), EDIT);
+        assertThat(payload("config.update.result").get("status").getAsString()).isNotEqualTo("ok");
+        assertThat(read()).isEqualTo(original);
     }
 
     @Test

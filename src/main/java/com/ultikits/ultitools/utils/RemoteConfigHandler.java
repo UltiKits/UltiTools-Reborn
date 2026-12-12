@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
+import com.ultikits.ultitools.abstracts.ConfigEntityPaths;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
@@ -347,6 +348,11 @@ final class RemoteConfigHandler {
 
     private void write(CloudChannel channel, String replyTo, Registered registered, ConfigLoadResult loaded,
             List<Change> changes, UpdateAudit audit) {
+        if (ConfigEntityPaths.hasDuplicates(registered.entity, loaded.document())) {
+            refuseUpdate(channel, replyTo, audit, "config_invalid",
+                    "A configuration setting is written in more than one form.");
+            return;
+        }
         List<RemoteConfigEntries.Entry> entries = RemoteConfigEntries.describe(registered.entity, loaded.document());
         List<KeyResult> results = new ArrayList<>();
         List<Accepted> accepted = new ArrayList<>();
@@ -373,6 +379,9 @@ final class RemoteConfigHandler {
                             for (Accepted write : accepted) {
                                 document.set(write.entry.path(),
                                         RemoteConfigEntries.plain(write.value, write.entry.kind()));
+                            }
+                            if (ConfigEntityPaths.hasDuplicates(registered.entity, document)) {
+                                throw new IllegalArgumentException("A setting would be written in two forms");
                             }
                         });
             } catch (IOException failure) {

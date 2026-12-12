@@ -6,6 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
+import com.ultikits.ultitools.abstracts.ConfigEntityPaths;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.Range;
 import com.ultikits.ultitools.config.document.ConfigDocument;
@@ -16,7 +17,6 @@ import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -94,6 +94,7 @@ final class RemoteConfigEntries {
     /** One editable setting: its dotted key, label, type, comment line, value and constraints. */
     static final class Entry {
         private final String key;
+        private final List<String> path;
         private final String label;
         private final Kind kind;
         private final String comment;
@@ -101,9 +102,10 @@ final class RemoteConfigEntries {
         private final JsonObject constraints;
         private final List<String> options;
 
-        private Entry(String key, String label, Kind kind, String comment, JsonElement value,
+        private Entry(String key, List<String> path, String label, Kind kind, String comment, JsonElement value,
                 JsonObject constraints, List<String> options) {
             this.key = key;
+            this.path = path;
             this.label = label;
             this.kind = kind;
             this.comment = comment;
@@ -122,7 +124,7 @@ final class RemoteConfigEntries {
 
         /** @return the key as the YAML path it addresses */
         List<String> path() {
-            return Arrays.asList(key.split("\\.", -1));
+            return path;
         }
 
         /** @return the {@code config.entries.result} entry object; callers add it to the array */
@@ -184,7 +186,7 @@ final class RemoteConfigEntries {
     }
 
     /**
-     * The dotted key of one {@code @ConfigEntry} field: its {@code path()} split at every dot, or the
+     * The dotted key of one {@code @ConfigEntry} field: its declared {@code path()}, or the
      * field name when no path is declared - the same rule the entity applies when it binds the field.
      *
      * @param field the annotated field
@@ -242,13 +244,18 @@ final class RemoteConfigEntries {
             if (kind == Kind.ENUM && options.isEmpty()) {
                 continue;
             }
-            JsonElement value = valueOf(document.get(Arrays.asList(key.split("\\.", -1))), kind, options);
+            List<String> path = ConfigEntityPaths.resolve(entity, document, field);
+            if (path == null) {
+                continue;
+            }
+            JsonElement value = valueOf(document.get(path), kind, options);
             if (value == null) {
                 continue;
             }
             String comment = commentOf(comments, key);
             String label = label(key);
-            entries.add(new Entry(key, label, kind, comment, value, constraints(field, kind, options), options));
+            entries.add(new Entry(key, path, label, kind, comment, value,
+                    constraints(field, kind, options), options));
             if (entries.size() >= ENTRIES_MAX) {
                 break;
             }
