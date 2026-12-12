@@ -35,6 +35,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.abstracts.data.AuditableDataEntity;
@@ -596,6 +599,76 @@ class SimpleJsonDataOperatorTest {
 
     // ==================== Update Tests ====================
     
+    @Table("column_rows")
+    static class ColumnRow extends BaseDataEntity<String> {
+        @Column("stamp")
+        Long stamp;
+        @Column("note")
+        String note;
+        @Column("item_count")
+        int count;
+        @Column("details")
+        Map<String, String> details;
+    }
+
+    @Nested
+    class ColumnUpdateTests {
+        private SimpleJsonDataOperator<ColumnRow> rows;
+
+        @BeforeEach
+        void insertRow() {
+            rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), ColumnRow.class);
+            ColumnRow row = new ColumnRow();
+            row.setId("1");
+            row.stamp = 9007199254740993L;
+            row.note = "original";
+            row.count = 7;
+            rows.insert(row);
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = "changed")
+        void preservesLargeIntegerWhenUpdatingNote(String note) {
+            rows.update("note", note, "1");
+            assertBeforeAndAfterReload(note);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"id", "item_count"})
+        void refusesNullForIdAndPrimitiveColumns(String column) {
+            assertThatThrownBy(() -> rows.update(column, null, "1"))
+                    .isInstanceOf(DataAccessException.class)
+                    .extracting(e -> ((DataAccessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
+            assertBeforeAndAfterReload("original");
+        }
+
+        @Test
+        void preservesDottedPaths() {
+            rows.update("details.note", "nested", "1");
+            assertThat(rows.getById("1").details).containsEntry("note", "nested");
+            rows.flush();
+            ColumnRow reloaded = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), ColumnRow.class)
+                    .getById("1");
+            assertThat(reloaded.details).containsEntry("note", "nested");
+            assertThat(reloaded.stamp).isEqualTo(9007199254740993L);
+        }
+
+        private void assertBeforeAndAfterReload(String note) {
+            ColumnRow updated = rows.getById("1");
+            rows.flush();
+            ColumnRow reloaded = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), ColumnRow.class)
+                    .getById("1");
+            assertThat(Arrays.asList(updated, reloaded)).allSatisfy(row -> {
+                assertThat(row.getId()).isEqualTo("1");
+                assertThat(row.note).isEqualTo(note);
+                assertThat(row.count).isEqualTo(7);
+                assertThat(row.stamp).isEqualTo(9007199254740993L);
+            });
+        }
+    }
+
     @Nested
     @DisplayName("Update Tests")
     class UpdateTests {
@@ -611,6 +684,25 @@ class SimpleJsonDataOperatorTest {
             assertThat(retrieved.getName()).isEqualTo("updated");
         }
         
+        @Test
+        @DisplayName("Clearing a nullable column should preserve other fields across reloads")
+        void testClearNullableColumn() {
+            operator.insert(new TestData("1", "original", 10));
+
+            operator.update("name", null, "1");
+
+            TestData updated = operator.getById("1");
+            assertThat(updated.getName()).isNull();
+            assertThat(updated.getValue()).isEqualTo(10);
+
+            operator.flush();
+            SimpleJsonDataOperator<TestData> reopened =
+                    new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
+            TestData reloaded = reopened.getById("1");
+            assertThat(reloaded.getName()).isNull();
+            assertThat(reloaded.getValue()).isEqualTo(10);
+        }
+
         @Test
         @DisplayName("update(object) should update entity")
         void testUpdateObject() {
