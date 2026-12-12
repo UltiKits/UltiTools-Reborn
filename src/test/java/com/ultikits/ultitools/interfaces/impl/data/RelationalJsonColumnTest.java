@@ -4,14 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
-import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.google.gson.JsonSyntaxException;
@@ -109,16 +107,7 @@ class RelationalJsonColumnTest {
         }
     }
 
-    @Test
-    @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
-    void mysql() throws SQLException {
-        try (var pool = RelationalTestEngines.realMysql()) {
-            RelationalTestEngines.dropTableIfExists(pool, "json_column_row");
-            roundTrip(new MysqlDataOperator<>(pool, Row.class));
-        }
-    }
-
-    private void roundTrip(DataOperator<Row> rows) {
+    static void roundTrip(DataOperator<Row> rows) {
         Row missing = new Row();
         rows.insert(missing);
         assertThat(rows.getById(missing.getId()).tags).isNull();
