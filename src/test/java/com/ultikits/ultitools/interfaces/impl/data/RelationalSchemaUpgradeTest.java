@@ -17,7 +17,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -70,23 +69,14 @@ class RelationalSchemaUpgradeTest {
         }
     }
 
-    @Test
-    @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
-    void realMysqlUpgrade() throws SQLException {
-        try (HikariDataSource pool = RelationalTestEngines.realMysql()) {
-            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
-            checkUpgrade(pool, () -> new MysqlDataOperator<>(pool, Row.class));
-        }
-    }
-
-    private QueryRunner oldTable(HikariDataSource pool) throws SQLException {
+    private static QueryRunner oldTable(HikariDataSource pool) throws SQLException {
         QueryRunner sql = new QueryRunner(pool);
         sql.update("CREATE TABLE upgrade_row (id VARCHAR(255) PRIMARY KEY, name TEXT, legacy TEXT)");
         sql.update("INSERT INTO upgrade_row VALUES ('old', 'first', 'keep')");
         return sql;
     }
 
-    private void checkUpgrade(HikariDataSource pool, Supplier<AbstractRelationalDataOperator<Row>> open)
+    static void checkUpgrade(HikariDataSource pool, Supplier<AbstractRelationalDataOperator<Row>> open)
             throws SQLException {
         QueryRunner sql = oldTable(pool);
         var operator = open.get();
@@ -186,5 +176,27 @@ class RelationalSchemaUpgradeTest {
             assertThat(operator.getById("old").previous).isEqualTo("old");
             assertThat(operator.getById("old").current).isNull();
         }
+    }
+
+    @Table("upgrade_row")
+    public static class InvisibleRow extends BaseDataEntity<String> {
+        @Column(value = "world", type = "VARCHAR(32) INVISIBLE") String world;
+    }
+
+    @Test
+    void invisibleColumnSurvivesReopen() throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.h2MysqlMode(UUID.randomUUID().toString())) {
+            checkInvisibleColumn(pool);
+        }
+    }
+
+    static void checkInvisibleColumn(HikariDataSource pool) throws SQLException {
+        var operator = new MysqlDataOperator<>(pool, InvisibleRow.class);
+        InvisibleRow row = new InvisibleRow();
+        row.world = "nether";
+        operator.insert(row);
+        new MysqlDataOperator<>(pool, InvisibleRow.class);
+        assertThat(new QueryRunner(pool).query("SELECT world FROM upgrade_row", new ScalarHandler<String>()))
+                .isEqualTo("nether");
     }
 }

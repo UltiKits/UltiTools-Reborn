@@ -45,6 +45,7 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.TransactionManager;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.BasicTypeUtil;
@@ -251,12 +252,21 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private void reconcileColumns() {
         Set<String> existing;
         try {
-            // Inspect exactly this table without reading rows or treating '_' as a metadata wildcard.
-            existing = queryRunner.query("SELECT * FROM `" + tableName + "` WHERE 1 = 0", rs -> {
-                ResultSetMetaData metadata = rs.getMetaData();
+            // MySQL omits invisible columns from SELECT *, but still rejects adding them twice.
+            boolean mysql = this instanceof MysqlDataOperator<?>;
+            String sql = mysql ? "SHOW COLUMNS FROM `" + tableName + "`"
+                    : "SELECT * FROM `" + tableName + "` WHERE 1 = 0";
+            existing = queryRunner.query(sql, rs -> {
                 Set<String> names = new HashSet<>();
-                for (int i = 1; i <= metadata.getColumnCount(); i++) {
-                    names.add(columnKey(metadata.getColumnName(i)));
+                if (mysql) {
+                    while (rs.next()) {
+                        names.add(columnKey(rs.getString(1)));
+                    }
+                } else {
+                    ResultSetMetaData metadata = rs.getMetaData();
+                    for (int i = 1; i <= metadata.getColumnCount(); i++) {
+                        names.add(columnKey(metadata.getColumnName(i)));
+                    }
                 }
                 return names;
             });

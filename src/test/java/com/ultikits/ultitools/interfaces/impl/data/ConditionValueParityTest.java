@@ -367,6 +367,19 @@ class ConditionValueParityTest {
             operator = new MysqlDataOperator<>(pool, ValueRow.class);
         }
 
+        @Test
+        void realMysqlUpgrade() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
+            RelationalSchemaUpgradeTest.checkUpgrade(pool,
+                    () -> new MysqlDataOperator<>(pool, RelationalSchemaUpgradeTest.Row.class));
+        }
+
+        @Test
+        void invisibleColumnSurvivesReopen() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
+            RelationalSchemaUpgradeTest.checkInvisibleColumn(pool);
+        }
+
         @AfterEach
         void close() throws SQLException {
             RelationalTestEngines.dropTableIfExists(pool, TABLE);
