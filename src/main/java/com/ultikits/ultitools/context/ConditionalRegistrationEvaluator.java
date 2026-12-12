@@ -12,6 +12,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Component;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.document.ConfigDocument;
@@ -106,8 +107,18 @@ public final class ConditionalRegistrationEvaluator {
         return shouldRegisterForOwner(clazz, container::conditionalConfigOwner);
     }
 
+    private static ConditionalOnConfig conditionFor(Class<?> clazz) {
+        ConditionalOnConfig local = clazz.getDeclaredAnnotation(ConditionalOnConfig.class);
+        if (local != null || clazz.getSuperclass() == null || clazz.getSuperclass() == Object.class) {
+            return local;
+        }
+        // Only inherit a condition from the declaration that makes this class a component.
+        Class<?> source = MergedAnnotationResolver.declaringClass(clazz, Component.class);
+        return source == null ? null : source.getDeclaredAnnotation(ConditionalOnConfig.class);
+    }
+
     static boolean shouldRegisterForOwner(Class<?> clazz, Supplier<ConfigOwner> resolveOwner) {
-        ConditionalOnConfig condition = clazz.getAnnotation(ConditionalOnConfig.class);
+        ConditionalOnConfig condition = conditionFor(clazz);
         if (condition == null) {
             return true;
         }
@@ -240,7 +251,7 @@ public final class ConditionalRegistrationEvaluator {
             Class<?> clazz = entry.getKey();
             boolean recordedDecision = entry.getValue();
             try {
-                ConditionalOnConfig condition = clazz.getAnnotation(ConditionalOnConfig.class);
+                ConditionalOnConfig condition = conditionFor(clazz);
                 if (condition == null) {
                     // Annotation removed since scan time (should not happen in practice, but the
                     // record must not crash a reload over it) — nothing to compare against.

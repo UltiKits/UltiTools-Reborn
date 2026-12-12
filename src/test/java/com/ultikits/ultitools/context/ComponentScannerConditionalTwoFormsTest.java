@@ -65,4 +65,28 @@ class ComponentScannerConditionalTwoFormsTest {
         assertThat(container.getBeanNamesForType(TwoFormsConditionalService.class)).isNotEmpty();
         assertThat(container.getBeanNamesForType(PlainSiblingService.class)).isNotEmpty();
     }
+
+    @Test void inheritedComponentsRespectDisabledSetting() throws IOException {
+        write("features.chat: false\n");
+        container.scanComponents(PACKAGE);
+        assertThat(container.getBeanDefinitionNames()).contains("independentService")
+                .doesNotContain("twoFormsConditionalService", "childService", "grandchildService");
+    }
+
+    @Test void inheritedComponentsRespectMissingSetting() {
+        container.scanComponents(PACKAGE);
+        assertThat(container.getBeanDefinitionNames()).doesNotContain("childService", "grandchildService");
+    }
+
+    @Test void inheritedComponentsReportDriftUnderTheirOwnNames() throws IOException {
+        write("features.chat: true\n");
+        container.scanComponents(PACKAGE);
+        assertThat(container.getBeanDefinitionNames()).contains("twoFormsConditionalService", "childService",
+                "grandchildService", "independentService");
+
+        write("features.chat: false\n");
+        assertThat(ConditionalRegistrationEvaluator.reportDrift(plugin)).hasSize(3)
+                .anyMatch(message -> message.contains(TwoFormsConditionalService.ChildService.class.getName()))
+                .anyMatch(message -> message.contains(TwoFormsConditionalService.GrandchildService.class.getName()));
+    }
 }

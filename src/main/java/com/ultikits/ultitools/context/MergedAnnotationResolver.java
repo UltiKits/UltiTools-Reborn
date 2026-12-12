@@ -216,9 +216,20 @@ public final class MergedAnnotationResolver {
     private static <A extends Annotation> A findOnClassHierarchy(Class<?> clazz, Class<A> annotationType,
             Set<Class<? extends Annotation>> visited) {
         for (Class<?> current = clazz; current != null; current = current.getSuperclass()) {
-            Occurrence occurrence = findNearest(current, annotationType, visited);
+            Occurrence occurrence = findNearest(current.getAnnotations(), annotationType, visited);
             if (occurrence != null) {
                 return merge(occurrence.annotation, annotationType, occurrence.ancestors());
+            }
+        }
+        return null;
+    }
+
+    /** Locate the declaration even when an inherited stereotype appears in getAnnotations(). */
+    static Class<?> declaringClass(Class<?> clazz, Class<? extends Annotation> annotationType) {
+        Set<Class<? extends Annotation>> visited = new HashSet<>();
+        for (Class<?> current = clazz; current != null; current = current.getSuperclass()) {
+            if (findNearest(current.getDeclaredAnnotations(), annotationType, visited) != null) {
+                return current;
             }
         }
         return null;
@@ -241,10 +252,10 @@ public final class MergedAnnotationResolver {
      * @return the nearest occurrence with its parent chain, or {@code null} if this class's own
      *         annotation graph holds none
      */
-    private static Occurrence findNearest(Class<?> clazz, Class<? extends Annotation> annotationType,
+    private static Occurrence findNearest(Annotation[] annotations, Class<? extends Annotation> annotationType,
             Set<Class<? extends Annotation>> visited) {
         Deque<Occurrence> queue = new ArrayDeque<>();
-        for (Annotation direct : clazz.getAnnotations()) {
+        for (Annotation direct : annotations) {
             enqueue(queue, direct, null, visited);
         }
         while (!queue.isEmpty()) {

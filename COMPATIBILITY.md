@@ -879,12 +879,15 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
-### Scanned component names
+### Scanned components
 
 - A module or connected external plugin now fails to start if two different scanned components
   resolve to the same bean name. Give them distinct names with `@Service` or `@Component` and
   update named injections accordingly. Repeated scans of one class and explicit programmatic
   replacement remain supported.
+- A subclass that inherits component status also inherits the declaring component's
+  `@ConditionalOnConfig` unless it defines its own condition. Declare a separate component
+  stereotype on the subclass if it should register independently.
 
 ### Bean registry lifetime and instantiation extensions
 
