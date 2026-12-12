@@ -140,8 +140,16 @@ class UnloadWaitStoreAnswersTest extends FrameworkContainerTestSupport {
     @Test void cancelledStoreEndsBeforeUnloadReturnsWithoutAnotherTick() {
         CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
         SlotContainer container = contributed(snapshot -> answer);
-        CompletableFuture<Boolean> cancelled = CompletableFuture.supplyAsync(
-                () -> answer.cancel(false), CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS));
+        container.commit(); // Register the store callback before starting the worker.
+        Thread unloading = Thread.currentThread();
+        CompletableFuture<Boolean> cancelled = CompletableFuture.supplyAsync(() -> {
+            long start = System.nanoTime();
+            while (unloading.getState() != Thread.State.TIMED_WAITING) {
+                if (System.nanoTime() - start > TimeUnit.SECONDS.toNanos(2)) { return false; }
+                Thread.yield();
+            }
+            return answer.cancel(false);
+        });
         fixture.unload(service);
         assertThat(cancelled.join()).isTrue();
         assertThat(container.state()).isEqualTo(ContainerState.ENDED);
