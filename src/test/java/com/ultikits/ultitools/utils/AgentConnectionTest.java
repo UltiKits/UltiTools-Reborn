@@ -703,6 +703,48 @@ class AgentConnectionTest {
         assertThat(recorder.count("credentialRejected")).isZero();
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "1001, 599999, SUPERSEDED",
+            "1001, 600000, BACKOFF",
+            "1001, 660000, BACKOFF",
+            "heartbeat, 570000, SUPERSEDED",
+            "heartbeat, 600000, BACKOFF",
+            "4000, 599999, SUPERSEDED",
+            "4000, 600000, BACKOFF"
+    })
+    void replacementStreakDependsOnOpenTime(String ending, int duration, State expected) {
+        startAndOpen().close(4000);
+        fireRetry().accept();
+        sockets.last().close(4000);
+        FakeSocket third = fireRetry();
+        third.accept();
+        connection.markEstablished();
+
+        boolean timeout = ending.equals("heartbeat");
+        int healthy = timeout ? duration - 90_000 : duration;
+        for (int i = 0; i < healthy / 30_000; i++) {
+            scheduler.advance(30_000);
+            third.text("pong");
+        }
+        scheduler.advance(healthy % 30_000);
+        assertThat(connection.state()).isEqualTo(State.OPEN);
+        if (timeout) {
+            scheduler.advance(90_000);
+            assertThat(third.closedWith).isEqualTo(1000);
+        } else {
+            third.close(Integer.parseInt(ending));
+        }
+        if (!ending.equals("4000")) {
+            assertThat(pendingDelay()).isEqualTo(1_000);
+            fireRetry().accept();
+            sockets.last().close(4000);
+        }
+
+        assertThat(connection.state()).isEqualTo(expected);
+        assertThat(pendingDelay()).isEqualTo(expected == State.BACKOFF ? 60_000 : -1);
+    }
+
     @Test
     @DisplayName("a connection that stayed open for 10 minutes resets the 4000 count to one")
     void longLivedConnectionResetsSupersession() {
