@@ -1107,7 +1107,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (byPath == null) {
             return false;
         }
-        return conditionCal(GSON.toJson(byPath), valueJson, condition);
+        return conditionCal(byPath, valueJson, condition);
     }
 
     /**
@@ -1298,9 +1298,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
     }
 
-    private boolean conditionCal(String data, String value, WhereCondition condition) {
+    private boolean conditionCal(Object data, String value, WhereCondition condition) {
         // Remove JSON quotes from strings for proper string comparison
-        String cleanData = stripJsonQuotes(data);
+        String cleanData = stripJsonQuotes(GSON.toJson(data));
         String cleanValue = stripJsonQuotes(value);
         
         switch (condition.getComparison()) {
@@ -1309,7 +1309,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 if (cleanData.equals(cleanValue)) {
                     return true;
                 }
-                // Then try numeric equality for cases like "20.0" vs "20"
+                // Gson preserves strings and decodes JSON numbers as Number, even for nested paths.
+                if (!(data instanceof Number)) {
+                    return false;
+                }
                 try {
                     double dataNum = Double.parseDouble(cleanData);
                     double valueNum = Double.parseDouble(cleanValue);

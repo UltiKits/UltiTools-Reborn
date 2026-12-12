@@ -76,6 +76,32 @@ class SimpleJsonDataOperatorTest {
         operator = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
     }
 
+    @Test
+    void issue1453TextEqualityPreservesSpelling() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), MutableRow.class);
+        for (String name : List.of("007", "7", "100", "1e2", "0123", "123", "123d")) {
+            rows.insert(new MutableRow("row-" + name, name, "tag", "attr"));
+        }
+        for (String name : List.of("7", "100", "123")) {
+            assertThat(rows.getAll(WhereCondition.eq("name", name)))
+                    .extracting(MutableRow::getId).containsExactly("row-" + name);
+        }
+        rows.del(WhereCondition.eq("name", "7"));
+        assertThat(rows.exist(WhereCondition.eq("name", "7"))).isFalse();
+        assertThat(rows.getById("row-007")).isNotNull();
+
+        operator.insert(new TestData("numeric", "test", 7));
+        assertThat(operator.exist(WhereCondition.eq("value", 7))).isTrue();
+    }
+
+    @Test
+    void issue1453ConditionalUpdateRequiresExactText() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), MutableRow.class);
+        rows.insert(new MutableRow("row", "1e2", "tag", "attr"));
+        assertThat(rows.updateIf(new MutableRow("row", "changed", "tag", "attr"),
+                WhereCondition.eq("name", "100"))).isFalse();
+    }
+
     @Nested
     class NullComparisonValues {
         private WhereCondition condition(Comparison comparison, Object value) {
