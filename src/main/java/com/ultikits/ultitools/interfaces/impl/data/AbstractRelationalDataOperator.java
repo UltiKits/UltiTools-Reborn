@@ -109,6 +109,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private final Map<String, Class<?>> columnTypes;
     private final Gson rowReader;
+    private final String enumBinaryType;
     private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
     /**
@@ -145,7 +146,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
         });
         this.rowReader = enumAliases.isEmpty() ? GSON : reader.create();
-        initializeTable();
+        this.enumBinaryType = initializeTable();
     }
 
     /**
@@ -230,12 +231,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * Initializes the database table.
+     * Initializes the table and selects the binary comparison type for enum aliases.
      */
-    private void initializeTable() {
-        try {
+    private String initializeTable() {
+        try (Connection connection = dataSource.getConnection()) {
             String createTableSql = createTableSqlFromClazz(type);
-            queryRunner.update(createTableSql);
+            queryRunner.update(connection, createTableSql);
+            return enumAliases.isEmpty() ? null : switch (connection.getMetaData().getDatabaseProductName()) {
+                case "SQLite" -> "BLOB";
+                case "H2" -> "VARBINARY";
+                default -> "BINARY";
+            };
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to create table: " + tableName, e);
@@ -771,7 +777,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 String column = condition.getColumn();
                 Map<String, Object> aliases = enumAliases.get(column);
                 if (aliases != null && EnumAliases.appendMatch(sql, params, column, aliases,
-                        condition.getValue())) {
+                        condition.getValue(), enumBinaryType)) {
                     continue;
                 }
             }

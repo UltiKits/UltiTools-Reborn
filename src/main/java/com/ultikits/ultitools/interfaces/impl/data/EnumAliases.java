@@ -60,15 +60,17 @@ final class EnumAliases {
     }
 
     static boolean appendMatch(StringBuilder sql, List<Object> params, String column,
-                               Map<String, Object> aliases, Object value) {
+                               Map<String, Object> aliases, Object value, String binaryType) {
         Object canonical = value instanceof String ? aliases.get(value) : value;
         if (canonical == null || !aliases.containsValue(canonical)) {
             return false;
         }
         List<String> matches = aliases.entrySet().stream()
                 .filter(entry -> canonical == entry.getValue()).map(Map.Entry::getKey).toList();
-        sql.append(column).append(" IN (").append(String.join(", ", Collections.nCopies(matches.size(), "?")))
-                .append(')');
+        // Compare the full bytes on both sides so the column collation cannot fold distinct names.
+        String parameter = "CAST(? AS " + binaryType + ")";
+        sql.append("CAST(").append(column).append(" AS ").append(binaryType).append(") IN (")
+                .append(String.join(", ", Collections.nCopies(matches.size(), parameter))).append(')');
         params.addAll(matches);
         return true;
     }

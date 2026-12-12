@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.UUID;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -22,8 +23,9 @@ class EnumAlternateTest {
     Path directory;
 
     enum Shade {
+        PRIOR, @SerializedName("previous") PREVIOUS,
         @SerializedName("first") FIRST,
-        @SerializedName(value = "mixed", alternate = {"a&b", "c<d", "x&y", "first", "old"}) MIXED,
+        @SerializedName(value = "mixed", alternate = {"a&b", "c<d", "x&y", "first", "old", "prior"}) MIXED,
         @SerializedName("old") OTHER,
         @SerializedName("x\\u0026y") LITERAL
     }
@@ -32,6 +34,38 @@ class EnumAlternateTest {
     static class Row extends BaseDataEntity<String> {
         @Column("shade")
         Shade shade = Shade.MIXED;
+    }
+
+    @Test
+    void caseInsensitiveH2() {
+        try (var pool = RelationalTestEngines.h2MysqlMode("case_" + UUID.randomUUID() + ";IGNORECASE=TRUE")) {
+            assertExactMatches(new MysqlDataOperator<>(pool, Row.class));
+        }
+    }
+
+    @Test
+    void caseInsensitiveSqlite() throws Exception {
+        try (var pool = RelationalTestEngines.realSqlite(directory.toFile());
+                var connection = pool.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE alternate_row (id TEXT PRIMARY KEY, shade TEXT COLLATE NOCASE)");
+            assertExactMatches(new SQLiteDataOperator<>(pool, Row.class));
+        }
+    }
+
+    static void assertExactMatches(AbstractRelationalDataOperator<Row> rows) {
+        for (Shade current : new Shade[] {Shade.PRIOR, Shade.PREVIOUS}) {
+            Row row = new Row();
+            row.shade = current;
+            rows.insert(row);
+            var match = WhereCondition.eq("shade", "mixed");
+            assertThat(rows.getById(row.getId()).shade).isEqualTo(current);
+            assertThat(rows.exist(match)).isFalse();
+            row.shade = Shade.MIXED;
+            assertThat(rows.updateIf(row, match)).isFalse();
+            rows.del(match);
+            assertThat(rows.getById(row.getId()).shade).isEqualTo(current);
+            assertThat(rows.exist(WhereCondition.eq("shade", current))).isTrue();
+        }
     }
 
     @ParameterizedTest

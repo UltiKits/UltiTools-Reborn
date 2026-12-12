@@ -597,6 +597,16 @@ class RelationalLiteralMatchTest {
         private HikariDataSource pool;
         private MysqlDataOperator<LiteralRow> operator;
 
+        @Test
+        void enumAlternatesRespectCase() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "alternate_row");
+            try {
+                EnumAlternateTest.assertExactMatches(new MysqlDataOperator<>(pool, EnumAlternateTest.Row.class));
+            } finally {
+                RelationalTestEngines.dropTableIfExists(pool, "alternate_row");
+            }
+        }
+
         @BeforeEach
         void open() throws SQLException {
             pool = RelationalTestEngines.realMysql();
