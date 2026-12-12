@@ -119,6 +119,9 @@ class HiddenCommandRepliesTest {
         manager.registerInternalListeners();
         verify(plugins).registerEvents(any(HiddenCommandListener.class), eq(plugin));
         eventDispatcher = lifecycle.fire("ultitools").getDispatcher();
+        var unrelated = LiteralArgumentBuilder.<CommandSourceStack>literal("hidden")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("secret").requires(stack -> false)).build();
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("other").redirect(unrelated));
         eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("foreign")
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("secret").requires(stack -> false)));
     }
@@ -258,7 +261,7 @@ class HiddenCommandRepliesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"foreign secret", "foreign:hidden secret", "locked secret", "ultitools:locked secret"})
+    @ValueSource(strings = {"foreign secret", "other secret", "foreign:hidden secret", "locked secret", "ultitools:locked secret"})
     void foreignOrUnavailableRootsKeepTheirOriginalEventMessage(String input) throws Exception {
         assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
         UnknownCommandEvent event = event(input);
@@ -267,6 +270,24 @@ class HiddenCommandRepliesTest {
 
         assertThat(event.message()).isEqualTo(VANILLA_ERROR);
         assertThat(replies).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"run hidden secret", "run alternate secret", "short secret"})
+    void redirectedHiddenLiteralReportsTheMissingPermission(String input) throws Exception {
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("run")
+                .redirect(eventDispatcher.getRoot()));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short")
+                .redirect(eventDispatcher.getRoot().getChild("hidden")));
+        assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
+        UnknownCommandEvent event = event(input);
+
+        listener.onUnknownCommand(event);
+
+        assertThat(event.message()).isNull();
+        assertThat(replies).extracting(CommandMessageTestSupport::plain)
+                .containsExactly("Executing this command requires fixture.secret permission");
+        assertThat(executor.hiddenCalls).isZero();
     }
 
     @Test void invalidArgumentBeforeAHiddenLiteralIsNotTakenOver() throws Exception {

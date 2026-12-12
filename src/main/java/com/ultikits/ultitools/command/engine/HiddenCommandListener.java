@@ -16,11 +16,10 @@ final class HiddenCommandListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onUnknownCommand(UnknownCommandEvent event) throws CommandSyntaxException {
-        String input = event.getCommandLine();
-        String label = input.split("\\s+", 2)[0];
-        FrameworkReplies replies = bindings.replies(label);
-        if (replies == null || !replies.unavailableLiteral(input, event.getCommandSource())) return;
+        var source = event.getCommandSource();
+        var target = bindings.replyTarget(event.getCommandLine(), source);
+        if (target == null || !target.replies().unavailableLiteral(target.input(), source)) return;
         event.message(null);
-        replies.reply(input, event.getCommandSource());
+        target.replies().reply(target.input(), source);
     }
 }

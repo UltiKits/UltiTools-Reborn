@@ -15,6 +15,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import com.mojang.brigadier.tree.RootCommandNode;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 
@@ -26,6 +28,7 @@ final class CommandBindings {
     private final Map<String, String> registeredLabels = new ConcurrentHashMap<>();
     private final Logger logger;
     private final Runnable updatePlayers;
+    private volatile RootCommandNode<CommandSourceStack> commandRoot;
     private boolean initialComplete;
 
     CommandBindings(Logger logger, Runnable updatePlayers) {
@@ -87,6 +90,7 @@ final class CommandBindings {
     }
 
     synchronized void clear() {
+        commandRoot = null;
         candidates.clear();
         active.clear();
         updatePlayers.run();
@@ -94,10 +98,34 @@ final class CommandBindings {
 
     Binding find(String label) { return active.get(label); }
 
-    FrameworkReplies replies(String registeredLabel) {
-        String label = registeredLabels.get(registeredLabel);
-        Binding binding = label == null ? null : find(label);
-        return binding == null ? null : binding.replies();
+    record ReplyTarget(FrameworkReplies replies, String input) { }
+
+    ReplyTarget replyTarget(String input, CommandSourceStack source) {
+        var root = commandRoot;
+        String label = input.split("\\s+", 2)[0];
+        while (root != null && !registeredLabels.containsKey(label)) {
+            // Paper exposes the live roots through getChild, not Brigadier's local literal map.
+            var outer = root.getChild(label);
+            if (!(outer instanceof LiteralCommandNode<?>)) return null;
+            var dispatcher = new CommandDispatcher<CommandSourceStack>();
+            dispatcher.getRoot().addChild(outer);
+            var context = dispatcher.parse(input, source).getContext();
+            var target = context.getLastChild();
+            if (target == context) return null;
+            int start = target.getRange().getStart();
+            if (target.getRootNode() == root) {
+                input = input.substring(start);
+                label = input.split("\\s+", 2)[0];
+            } else {
+                var literal = target.getRootNode();
+                label = literal.getName();
+                if (root.getChild(label) != literal || !registeredLabels.containsKey(label)) return null;
+                input = label + " " + input.substring(start);
+            }
+        }
+        String primary = registeredLabels.get(label);
+        Binding binding = primary == null ? null : find(primary);
+        return binding == null || binding.replies() == null ? null : new ReplyTarget(binding.replies(), input);
     }
 
     CommandNode<CommandSourceStack> node(String label, List<String> path) {
@@ -141,6 +169,8 @@ final class CommandBindings {
         active.clear();
         delivered.clear();
         registeredLabels.clear();
+        var dispatcher = commands.getDispatcher();
+        commandRoot = dispatcher == null ? null : dispatcher.getRoot();
         ProxyTreeFactory proxies = new ProxyTreeFactory(this);
         for (Binding binding : new ArrayList<>(candidates.values())) {
             CompiledCommand command = binding.command();
