@@ -13,6 +13,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
 import java.util.ArrayList;
+import java.lang.reflect.Method;
+import com.ultikits.ultitools.abstracts.command.CommandContext;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
@@ -66,6 +68,56 @@ class LiteralAlternativeCaseTest {
     @AfterEach void tearDown() {
         ulti.close();
         bukkit.close();
+    }
+
+    private void registerRedirects() {
+        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("execute")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("run").redirect(dispatcher.getRoot())));
+        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short")
+                .redirect(dispatcher.getRoot().getChild("test")));
+    }
+
+    @Test void redirectedLiteralRunsOnceWithLocalArguments() throws Exception {
+        registerRedirects();
+        assertThat(dispatcher.execute("execute run test info all", source)).isEqualTo(1);
+        assertThat(executor.route).isEqualTo("all");
+        assertThat(executor.bodies).isOne();
+        assertThat(executor.context.getAlias()).isEqualTo("test");
+        assertThat(executor.context.getRawArgs()).containsExactly("info", "all");
+    }
+
+    @Test void redirectedAliasKeepsRootGreedyArgumentAndLiteralPriority() throws Exception {
+        registerRedirects();
+        dispatcher.execute("execute run short MiXeD words", source);
+        assertThat(executor.route).isEqualTo("words:MiXeD words");
+        assertThat(executor.context.getAlias()).isEqualTo("short");
+        assertThat(executor.context.getRawArgs()).containsExactly("MiXeD", "words");
+        dispatcher.execute("execute run short INFO all", source);
+        assertThat(executor.route).isEqualTo("all");
+        assertThat(executor.bodies).isEqualTo(2);
+        dispatcher.execute("execute run short SECRET", source);
+        assertPermissionReply();
+        assertThat(executor.bodies).isEqualTo(2);
+    }
+
+    @Test void redirectedForkRunsOncePerSource() throws Exception {
+        registerRedirects();
+        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("both")
+                .fork(dispatcher.getRoot(), c -> List.of(source, CommandTestSupport.source(mock(CommandSender.class)))));
+        assertThat(dispatcher.execute("both execute run test info all", source)).isEqualTo(2);
+        assertThat(executor.bodies).isEqualTo(2);
+    }
+
+    @Test void redirectedSuggestionsReplaceOnlyThePartialArgument() {
+        registerRedirects();
+        for (String label : List.of("test", "short")) {
+            String input = "execute run " + label + " info ch";
+            var suggestions = dispatcher.getCompletionSuggestions(dispatcher.parse(input, source)).join();
+            assertThat(suggestions.getList()).extracting(s -> s.apply(input))
+                    .containsExactly("execute run " + label + " info choice");
+            assertThat(executor.completionLabel).isEqualTo(label);
+            assertThat(executor.completionArgs).containsExactly("info", "ch");
+        }
     }
 
     @Test void uppercaseLiteralWinsOverAnOtherwiseValidStringArgument() throws Exception {
@@ -198,6 +250,18 @@ class LiteralAlternativeCaseTest {
         int bodies;
         int secretBodies;
         int greedyBodies;
+        CommandContext context;
+        String completionLabel;
+        String[] completionArgs;
+        @Override protected Object[] buildMethodParams(CommandContext context, Method method) {
+            this.context = context;
+            return super.buildMethodParams(context, method);
+        }
+        @Override protected List<String> suggest(CommandSender sender, String label, String[] args) {
+            completionLabel = label;
+            completionArgs = args;
+            return List.of("choice");
+        }
         Fixture() { super(ValidatorChain.builder().build()); }
         @CmdMapping(format = "info all") public void all() { route = "all";
             bodies++; }
