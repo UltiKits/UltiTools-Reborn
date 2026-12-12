@@ -301,7 +301,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@link #publishPlainWrite(Supplier)}).
      */
     private void store(Object key, T detachedValue) {
-        requireMatchingId(key, detachedValue);
+        requireMatchingId(key, detachedValue.getId());
         JsonTransaction transaction = transactionManager().currentTransaction();
         if (transaction != null) {
             transaction.overlayForWrite(this).put(key, detachedValue);
@@ -508,8 +508,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
     }
 
-    private void requireMatchingId(Object key, T row) {
-        if (!key.equals(row.getId())) {
+    private void requireMatchingId(Object key, String id) {
+        if (!key.equals(id)) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                     "Entity ID does not match its storage key in JSON table '" + tableName() + "'.");
         }
@@ -520,8 +520,11 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         for (Map.Entry<Object, T> entry : entries) {
             T copy = detach(entry.getValue());
             copy.onLoad();
-            // Query.delete addresses returned rows by getId(), including rows from older files.
-            requireMatchingId(entry.getKey(), copy);
+            // Legacy null IDs remain readable. Query.delete rejects them before deleting any row.
+            String id = copy.getId();
+            if (id != null) {
+                requireMatchingId(entry.getKey(), id);
+            }
             copies.add(copy);
         }
         return copies;
@@ -954,7 +957,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * (C11). A change the caller makes to its entity afterwards changes nothing stored.
      */
     private void replaceEntry(Object id, T stored, T source) {
-        requireMatchingId(id, stored);
+        requireMatchingId(id, stored.getId());
         T merged = detach(stored);
         BeanCopyUtil.copyProperties(source, merged, "id");
         T updated = detach(merged);

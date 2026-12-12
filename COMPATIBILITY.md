@@ -889,9 +889,10 @@ publish a catalogue cannot replace an external catalogue either.
 - JSON `WhereCondition` filters and `getLike` use the storage key for `id` (#1459).
   In-memory `Query` filters and ordering use `getId()`, including derived IDs.
   Keep that value stable across serialization and lifecycle hooks. JSON rejects a field
-  update that changes the effective ID. If an older row reports a different ID from its
-  key, `getAll`, `page` and `getLike` throw `DataAccessException` when returning it, and
-  entity updates refuse to replace it. Check the row by its original key with `getById`.
+  update that changes the effective ID. If an older row reports a non-null ID different
+  from its key, `getAll`, `page` and `getLike` throw `DataAccessException` when returning it,
+  and entity updates refuse to replace it. Check the row by its original key with `getById`.
+  Legacy rows with null IDs remain readable. `Query.delete()` still refuses to delete them.
 
 ### Bean registry lifetime and instantiation extensions
 
