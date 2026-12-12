@@ -35,6 +35,16 @@ class SuggestionBridgeTest {
         assertThat(applied("test many alice bob  a")).containsExactly("test many alice bob  alice");
     }
 
+    @Test void greedyArrayDoesNotAppendAnotherFullReplacement() throws Exception {
+        TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("alice bob", "carol dave"));
+        assertThat(applied("test many alice c")).isEmpty();
+        assertThat(applied("test many alice ")).containsExactly("test many alice bob");
+        assertThat(applied("test worlds Paris c")).isEmpty();
+
+        TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("\"New York\""));
+        assertThat(applied("test worlds Paris \"New Y")).containsExactly("test worlds Paris \"New York\"");
+    }
+
     @Test void greedyArrayKeepsFullReplacementsAndScalarCompletion() throws Exception {
         TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("alice bob", "bill"));
         assertThat(applied("test many alice b")).containsExactlyInAnyOrder("test many alice bob", "test many alice bill");

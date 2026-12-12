@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
@@ -27,38 +28,41 @@ final class SuggestionBridge {
                     CommandAccess.suggestible(executor.getClass(), method, context.getSource())).toList();
             if (allowed.isEmpty()) return builder.buildFuture();
             int start = builder.getStart() + mapping.completionOffset(builder.getRemaining(), context.getSource());
+            Predicate<String> singleElement = value -> mapping.completionOffset(value, context.getSource()) == 0;
             List<CompletableFuture<Suggestions>> results = new ArrayList<>();
             for (Method method : allowed) {
                 String suggest = TabCompletionManager.resolveSuggestValue(method, parameter);
                 if (suggest != null && !suggest.isEmpty()) {
-                    results.add(explicit(context, builder.createOffset(builder.getStart()), start, method, parameter, suggest));
+                    results.add(explicit(context, builder.createOffset(builder.getStart()), start,
+                            singleElement, method, parameter, suggest));
                 }
             }
-            if (results.isEmpty()) return fallback(context, builder, start, nativeType);
+            if (results.isEmpty()) return fallback(context, builder, start, singleElement, nativeType);
             return CompletableFuture.allOf(results.toArray(CompletableFuture[]::new)).thenApply(ignored ->
                     Suggestions.merge(builder.getInput(), results.stream().map(CompletableFuture::join).toList()));
         };
     }
 
     private CompletableFuture<Suggestions> explicit(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
-            int start, Method method, String parameter, String suggest) {
+            int start, Predicate<String> singleElement, Method method, String parameter, String suggest) {
         String[] args = CommandInvocation.rawArgs(builder.getInput());
         String label = context.getInput().split("\\s+", 2)[0];
         TabCompletionContext completion = TabCompletionContext.builder().sender(context.getSource().getSender())
                 .commandName(label).args(args).currentArgIndex(Math.max(0, args.length - 1))
                 .partialArg(builder.getInput().substring(start)).matchedMethod(method).parameterName(parameter)
                 .executorInstance(executor).build();
-        return complete(TabCompletionManager.getInstance().suggest(completion, suggest), builder, start);
+        return complete(TabCompletionManager.getInstance().suggest(completion, suggest), builder, start, singleElement);
     }
 
     private CompletableFuture<Suggestions> fallback(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
-            int start, ArgumentType<?> nativeType) {
+            int start, Predicate<String> singleElement, ArgumentType<?> nativeType) {
         String label = context.getInput().split("\\s+", 2)[0];
         List<String> custom = executor.suggestions(context.getSource().getSender(), label, CommandInvocation.rawArgs(builder.getInput()));
-        return custom == null ? nativeType.listSuggestions(context, builder) : complete(custom, builder, start);
+        return custom == null ? nativeType.listSuggestions(context, builder) : complete(custom, builder, start, singleElement);
     }
 
-    private static CompletableFuture<Suggestions> complete(List<String> suggestions, SuggestionsBuilder builder, int start) {
+    private static CompletableFuture<Suggestions> complete(List<String> suggestions, SuggestionsBuilder builder,
+            int start, Predicate<String> singleElement) {
         if (suggestions == null) return builder.buildFuture();
         SuggestionsBuilder current = start == builder.getStart() ? builder : builder.createOffset(start);
         for (String suggestion : suggestions) {
@@ -66,7 +70,9 @@ final class SuggestionBridge {
             String lower = suggestion.toLowerCase(Locale.ROOT);
             // Prefer a deliberate full replacement when both prefixes match.
             if (lower.startsWith(builder.getRemainingLowerCase())) builder.suggest(suggestion);
-            else if (lower.startsWith(current.getRemainingLowerCase())) current.suggest(suggestion);
+            else if (lower.startsWith(current.getRemainingLowerCase()) && singleElement.test(suggestion)) {
+                current.suggest(suggestion);
+            }
         }
         if (current == builder) return builder.buildFuture();
         return CompletableFuture.completedFuture(Suggestions.merge(builder.getInput(), List.of(builder.build(), current.build())));
