@@ -576,6 +576,14 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         return results;
     }
 
+    // Validation can fail before the read or write reaches its usual deadline check.
+    private void checkTransactionDeadline() {
+        JsonTransaction transaction = transactionManager().currentTransaction();
+        if (transaction != null) {
+            transaction.checkDeadline(this);
+        }
+    }
+
     /** Validate query and delete values before any table read or lock wait. */
     private void validateQueryValue(WhereCondition condition) {
         ConditionValues.requireComparable(condition, type.getName());
@@ -585,6 +593,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     }
 
     private List<T> getAllRaw(WhereCondition... whereConditions) {
+        checkTransactionDeadline();
         // An empty condition means "apply no filter" -- strip it out up front so it can't cause
         // a mid-loop return of the full set if it shows up in a later position.
         List<WhereCondition> effective = new ArrayList<>();
@@ -769,6 +778,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public void del(WhereCondition... whereConditions) {
+        checkTransactionDeadline();
         // Deliberately does NOT mirror getAll's empty-condition handling: on the query side,
         // "empty conditions = no filter = return everything" is a reasonable convention; carried
         // over to the delete side it becomes "delete the entire table", which is precisely the

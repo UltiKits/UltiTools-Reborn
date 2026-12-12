@@ -276,6 +276,33 @@ class JsonTransactionLockingTest {
         assertInvalidBeforeLock(() -> rows.del(nameIs("new"), nameIs(null)));
     }
 
+    @Test
+    void expiredQueryBeforeValidation() {
+        assertExpiredBeforeValidation(() -> rows.getAll(nameIs(null)));
+    }
+
+    @Test
+    void expiredDeleteBeforeValidation() {
+        assertExpiredBeforeValidation(() -> rows.del(nameIs(null)));
+    }
+
+    private void assertExpiredBeforeValidation(Runnable operation) {
+        manager.begin();
+        try {
+            others.insert(new LockOther("y", "pending"));
+            manager.currentTransaction().setDeadlineNanos(System.nanoTime() - 1L);
+            Throwable refusal = catchThrowable(operation::run);
+            Throwable commitFailure = catchThrowable(manager::commit);
+
+            assertThat(commitFailure).isInstanceOf(UnexpectedRollbackException.class);
+            assertThat(refusal).isInstanceOf(DataAccessException.class)
+                    .hasMessageStartingWith("JSON transaction timeout");
+            assertThat(others.getById("y")).isNull();
+        } finally {
+            rollbackIfStillActive();
+        }
+    }
+
     private void assertInvalidBeforeLock(Runnable operation) throws Exception {
         store.setLockWaitBoundMillis(200);
         rows.insert(new LockRow("x", "new"));
