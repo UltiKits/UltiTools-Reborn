@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -11,6 +12,7 @@ import java.io.FileWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -185,6 +187,36 @@ class SimpleJsonDataOperatorTest {
 
         assertThat(live).hasContent("{broken");
         assertThat(new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class).getAll()).isEmpty();
+    }
+
+    @Test
+    void refusesUnlistableTable() throws Exception {
+        Path table = storeDir.toPath();
+        operator.insert(new TestData("a", "original", 1));
+        operator.flush();
+        assumeTrue(table.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        var original = Files.getPosixFilePermissions(table);
+        try {
+            Files.setPosixFilePermissions(table, PosixFilePermissions.fromString("-wx------"));
+            assumeTrue(storeDir.listFiles() == null);
+            assertOpenFails(table);
+        } finally {
+            Files.setPosixFilePermissions(table, original);
+        }
+        assertThat(new SimpleJsonDataOperator<>(table.toString(), TestData.class).getById("a").getName())
+                .isEqualTo("original");
+    }
+
+    @Test
+    void refusesNonDirectoryTable() throws Exception {
+        assertOpenFails(Files.createFile(tempDir.resolve("blocked")));
+    }
+
+    private void assertOpenFails(Path table) {
+        assertThatThrownBy(() -> new SimpleJsonDataOperator<>(table.toString(), TestData.class))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining(table.toString())
+                .extracting(t -> ((DataAccessException) t).getErrorCode())
+                .isEqualTo(ErrorCode.DATA_PERSISTENCE_FAILED);
     }
 
     @Nested
@@ -932,11 +964,11 @@ class SimpleJsonDataOperatorTest {
             // still throws a genuine IOException regardless of process permissions (unlike
             // File.setWritable(false), which is a no-op when tests run as root).
             File blocker = new File(storeDir, "blocker-file");
-            assertThat(blocker.createNewFile()).isTrue();
             String badStoreLocation = blocker.getAbsolutePath() + File.separator + "subdir";
             SimpleJsonDataOperator<TestData> badOperator =
                     new SimpleJsonDataOperator<>(badStoreLocation, TestData.class);
             badOperator.insert(new TestData("1", "test", 10));
+            assertThat(blocker.createNewFile()).isTrue();
 
             // When / Then
             assertThatThrownBy(badOperator::flush)
@@ -949,11 +981,11 @@ class SimpleJsonDataOperatorTest {
         @DisplayName("a flush that cannot write leaves the entry dirty, so the next flush writes it once the location is writable")
         void failedFlushLeavesTheEntryDirty() throws Exception {
             File blocker = new File(storeDir, "blocker-file");
-            assertThat(blocker.createNewFile()).isTrue();
             String badStoreLocation = blocker.getAbsolutePath() + File.separator + "subdir";
             SimpleJsonDataOperator<TestData> badOperator =
                     new SimpleJsonDataOperator<>(badStoreLocation, TestData.class);
             badOperator.insert(new TestData("1", "test", 10));
+            assertThat(blocker.createNewFile()).isTrue();
             assertThatThrownBy(badOperator::flush).isInstanceOf(DataAccessException.class);
 
             assertThat(blocker.delete()).isTrue();
