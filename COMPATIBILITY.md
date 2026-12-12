@@ -879,6 +879,15 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### SQLite and MySQL string IDs (#1441)
+
+String IDs are now written literally. Existing IDs are left unchanged because an escape
+sequence can also be a literal key. Before resuming writes, stop all writers and back up
+the database. Compare stored IDs with the original keys from a trusted source. Check for
+collisions with existing keys and among proposed replacements under the database collation.
+Resolve conflicts before renaming confirmed keys and their references in a transaction.
+Verify lookups by the original IDs before committing. Roll back on any mismatch.
+
 ### Bean registry lifetime and instantiation extensions
 
 - `UltiToolsAPI.getBeanRegistry(this)` rejects lookups as soon as external plugin disconnection
