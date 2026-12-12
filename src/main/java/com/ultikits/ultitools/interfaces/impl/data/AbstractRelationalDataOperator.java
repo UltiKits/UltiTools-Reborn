@@ -9,6 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,6 +31,7 @@ import org.apache.commons.dbutils.ResultSetHandler;
 import org.apache.commons.dbutils.handlers.ScalarHandler;
 import org.jetbrains.annotations.ApiStatus;
 
+import com.google.common.reflect.TypeToken;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
@@ -37,6 +39,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.google.gson.stream.JsonReader;
@@ -122,11 +125,24 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * @param type the entity class
      */
     protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type) {
+        this(dataSource, type, null, null);
+    }
+
+    /** Allows SQLite schema initialization to join the store's current transaction. */
+    @ApiStatus.Internal
+    protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type, TransactionManager manager,
+                                             Runnable ensureSchema) {
+        this.transactionManager = manager;
         this.type = type;
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
         // of a fresh auto-commit one.
-        this.dataSource = new TransactionAwareDataSource(dataSource, () -> this.transactionManager);
+        this.dataSource = new TransactionAwareDataSource(dataSource, () -> {
+            if (ensureSchema != null) {
+                ensureSchema.run();
+            }
+            return this.transactionManager;
+        });
         // D-10: TimeoutAwareQueryRunner reads the active transaction's remaining-time budget
         // fresh on every statement via currentTimeoutDeadlineNanos() -- this operator outlives
         // any single transaction, and transactionManager itself can be swapped out.
@@ -286,7 +302,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             conn = dataSource.getConnection();
             boolean autoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
+            // On a borrowed transaction, isolate the repair without ending the caller's work.
+            Savepoint repair = conn instanceof NonClosingConnectionProxy ? conn.setSavepoint() : null;
+            if (repair == null) {
+                conn.setAutoCommit(false);
+            }
             // #634: auto-commit is restored only after a commit or a rollback that succeeded --
             // switching it on over an open transaction commits it -- otherwise the connection is
             // discarded, so a partial assignment is never stored.
@@ -319,20 +339,33 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         generated++;
                     }
                 }
-                conn.commit();
+                if (repair == null) {
+                    conn.commit();
+                } else {
+                    conn.releaseSavepoint(repair);
+                }
                 ended = true;
             } catch (Throwable failure) {
                 try {
-                    conn.rollback();
+                    if (repair == null) {
+                        conn.rollback();
+                    } else {
+                        conn.rollback(repair);
+                        conn.releaseSavepoint(repair);
+                    }
                     ended = true;
                 } catch (Throwable rollbackFailure) {
                     failure.addSuppressed(rollbackFailure);
+                    if (repair != null) {
+                        throw new DataAccessException(ErrorCode.TRANSACTION_FAILED,
+                                "Could not roll back id repair for " + tableName, failure);
+                    }
                 }
                 throw failure;
             } finally {
-                if (ended) {
+                if (repair == null && ended) {
                     conn.setAutoCommit(autoCommit);
-                } else {
+                } else if (repair == null) {
                     discarded = true;
                     DataSourceTransactionManager.discardConnection(dataSource, conn);
                 }
@@ -355,7 +388,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         int repaired = reported + generated;
         if (repaired > 0) {
-            LOGGER.info("Assigned an id to " + repaired + " row(s) of table '" + tableName
+            String status = conn instanceof NonClosingConnectionProxy ? "ID repair pending transaction commit. " : "";
+            LOGGER.info(status + "Assigned an id to " + repaired + " row(s) of table '" + tableName
                     + "' that had none (rows written without an id by UltiTools-API 6.2.0): " + reported
                     + " took the id the entity itself reports, " + generated + " were given a new UUID; "
                     + "only the id column was written.");
@@ -516,12 +550,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * whichever needs it. A column labelled {@link #BACKFILL_ROWID} is skipped.
      */
     private RowMapper<T> getRowMapper() {
-        // Build mappings from SQL column names to Java field names and boolean detection.
-        // Gson matches JSON keys to Java field names, so we must use field names (camelCase)
-        // as map keys, not SQL column names (snake_case).
-        Map<String, String> columnToFieldName = new LinkedHashMap<>();
+        TypeToken<T> entityType = TypeToken.of(type);
+        Map<String, String> names = new LinkedHashMap<>();
+        Map<String, Class<?>> types = new LinkedHashMap<>();
         Map<String, Field> treeColumns = new LinkedHashMap<>();
-        Map<String, Boolean> booleanColumns = new LinkedHashMap<>();
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
@@ -529,13 +561,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 // if either the build-side or query-side mapping instead follows the system
                 // locale, column names stop matching.
                 String sqlName = col.value().toLowerCase(Locale.ROOT);
-                if (JsonElement.class.isAssignableFrom(f.getType())
+                names.put(sqlName, f.getName());
+                Class<?> fieldType = entityType.resolveType(f.getGenericType()).getRawType();
+                types.put(sqlName, fieldType);
+                if (JsonElement.class.isAssignableFrom(fieldType)
                         && (f.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0) {
                     treeColumns.put(sqlName, f);
-                }
-                columnToFieldName.put(sqlName, f.getName());
-                if (f.getType() == boolean.class || f.getType() == Boolean.class) {
-                    booleanColumns.put(sqlName, true);
                 }
             }
         }
@@ -543,7 +574,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         RowMapper<T> fields = rs -> {
             ResultSetMetaData meta = rs.getMetaData();
             int cols = meta.getColumnCount();
-            Map<String, Object> map = new LinkedHashMap<>();
+            JsonObject row = new JsonObject();
             for (int i = 1; i <= cols; i++) {
                 String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
                 if (BACKFILL_ROWID.equals(colName)) {
@@ -553,14 +584,23 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     continue;
                 }
                 Object value = rs.getObject(i);
-                if (booleanColumns.containsKey(colName)) {
+                String name = names.getOrDefault(colName, colName);
+                Class<?> fieldType = types.get(colName);
+                if (fieldType == boolean.class || fieldType == Boolean.class) {
                     value = normaliseBoolean(value, colName);
                 }
-                // Use Java field name as key so Gson can match it during deserialization
-                String fieldName = columnToFieldName.getOrDefault(colName, colName);
-                map.put(fieldName, value);
+                // persistedValue stores arrays and objects as JSON but strips scalar quotes.
+                // Let Gson resolve generic element types in the context of the whole entity.
+                if (value instanceof String text && fieldType != null && !ID_COLUMN.equals(colName)
+                        && !BasicTypeUtil.isBasicType(fieldType) && !CharSequence.class.isAssignableFrom(fieldType)
+                        && !fieldType.isEnum() && (text.startsWith("[") || text.startsWith("{"))) {
+                    row.add(name, JsonParser.parseString(text));
+                } else if (value != null) {
+                    row.add(name, GSON.toJsonTree(value));
+                }
             }
-            return GSON.fromJson(GSON.toJson(map), type);
+            // The streaming reader checks integer bounds and accepts exact decimal text such as 42.0.
+            return GSON.fromJson(GSON.toJson(row), type);
         };
         if (treeColumns.isEmpty()) {
             return fields;
@@ -570,9 +610,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             T entity = fields.map(rs);
             ResultSetMetaData meta = rs.getMetaData();
             for (int i = 1; i <= meta.getColumnCount(); i++) {
-                Field field = treeColumns.get(meta.getColumnLabel(i).toLowerCase(Locale.ROOT));
+                String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
+                Field field = treeColumns.get(colName);
                 if (field != null) {
-                    ReflectionUtil.setFieldValue(entity, field, readTree(rs.getString(i), field.getType()));
+                    ReflectionUtil.setFieldValue(entity, field, readTree(rs.getString(i), types.get(colName)));
                 }
             }
             return entity;

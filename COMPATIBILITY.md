@@ -382,7 +382,14 @@ Additional 6.x migration differences:
   a module hides its proxies and rejects execution. A genuinely registered replacement with the
   same signature rebinds the existing shape. A different owner claiming the same root is refused
   and logged with both owners/classes; the owner's other commands may continue registering.
-- **`/ul reload` only reloads configuration.** It does not recreate containers or executors,
+- When a module or external plugin reconnects, a handwritten command can rebind immediately
+  if its signature still matches and all arguments use Brigadier's `BoolArgumentType`,
+  `IntegerArgumentType`, `LongArgumentType`, `FloatArgumentType`, `DoubleArgumentType` or
+  `StringArgumentType`. Numeric bounds and string parsing modes must match. Any other parser
+  requires the next Paper commands event (`/minecraft:reload`) or a restart, even if the
+  replacement reuses the same parser instance. Rescanning the same active bean to add another
+  command keeps the original custom parser and handler active.
+- **`/ul reload` does not register command trees again.** It does not recreate containers or executors,
   rebind commands, or add/remove conditional commands. A changed conditional-registration key
   still reports that a restart is required. Installing/updating module JARs still needs a restart:
   Paper retains the registered argument-type instances, including a module's custom `TypeParser`.
