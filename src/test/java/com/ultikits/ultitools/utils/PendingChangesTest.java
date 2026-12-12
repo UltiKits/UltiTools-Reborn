@@ -715,6 +715,36 @@ class PendingChangesTest {
         }
     }
 
+    private StageResult install(String id, String version, String name) {
+        return transactions.stageChange(id, version, name, null, List::of, ignored -> null, catalogue(id, version),
+                ModuleUpdateFixtures.downloading(name, version, id), null);
+    }
+
+    private PluginInstallUtils.PendingResult uninstallPending(String name) {
+        return ModuleFileTransactions.underLock(() -> transactions.queueRemoval(name, null, null,
+                new ModuleFileTransactions.RemovedModule(name), List.of(), List.of(), null, false));
+    }
+
+    @Test
+    void uninstallSelectsStoredIdentifierBeforeDownloadAlias() {
+        assertThat(install("beta", "1.0", "beta").getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        var result = transactions.stageChange("alpha", "1.0", "beta", null, List::of, ignored -> null,
+                catalogue("alpha", "1.0"), (link, name, folder) -> {
+                    uninstallPending("beta");
+                    moduleJar(new File(folder, name), "Alpha", "1.0", "alpha");
+                }, null);
+        assertThat(result.getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(pending.list()).singleElement().satisfies(entry -> assertThat(entry.module()).isEqualTo("Alpha"));
+    }
+
+    @Test
+    void ambiguousUninstallKeepsBothInstalls() {
+        assertThat(install("alpha", "1", "Shared").getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(install("beta", "1", "Shared").getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        uninstallPending("Shared");
+        assertThat(pending.list()).hasSize(2);
+    }
+
     private StageResult stage(String version, boolean install) {
         return transactions.stageChange("demo", install ? version : null, install ? "Demo" : null,
                 new PendingChanges.Requester("player", "Operator"), () -> loaded, ignored -> oldJar,

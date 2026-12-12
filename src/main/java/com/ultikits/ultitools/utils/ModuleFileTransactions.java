@@ -634,11 +634,14 @@ public final class ModuleFileTransactions {
                                                   boolean running) {
         var pending = pending();
         var result = PluginInstallUtils.PendingResult.builder();
-        Record downloading = pending.cancelDownload(identity);
-        if (downloading != null) {
-            result.add(UpmKeys.REVOKE_DONE_DOWNLOADING, string("module", displayName(downloading)));
-        }
         try {
+            if (identity.lookup) {
+                Stored selected = pending.resolve(name);
+                if (selected == null) {
+                    return result.add(UpmKeys.UNINSTALL_NOT_FOUND).undetermined(undetermined).build();
+                }
+                identity = identityOf(selected.record());
+            }
             Record record = new Record();
             record.type = Record.REMOVE;
             record.removalIdentifyString = normalize(key);
@@ -646,6 +649,10 @@ public final class ModuleFileTransactions {
             record.moduleName = name;
             record.fromVersion = version;
             Record previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
+            Record downloading = pending.cancelDownload(identity);
+            if (downloading != null) {
+                result.add(UpmKeys.REVOKE_DONE_DOWNLOADING, string("module", displayName(downloading)));
+            }
             return queueRemovalOf(record, previous, downloading, files, undetermined, sender, running, result);
         } catch (IOException | SecurityException failure) {
             return result.add(UpmKeys.UNINSTALL_NOT_RECORDED, string("module", name),

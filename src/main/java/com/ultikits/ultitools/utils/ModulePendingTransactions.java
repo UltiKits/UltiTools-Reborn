@@ -97,6 +97,34 @@ final class ModulePendingTransactions {
         return liveRecords(direct).stream().filter(stored -> identity.matches(stored.record)).findFirst();
     }
 
+    /** Resolve both sources together before a command mutates either one. */
+    Stored resolve(String name) throws IOException {
+        var candidates = new ArrayList<Stored>();
+        for (var download : staging.entrySet()) {
+            if (transactions.transactionsFolder.equals(download.getKey().folder()) && !cancelled.contains(download.getKey())) {
+                candidates.add(new Stored(download.getValue(), null));
+            }
+        }
+        candidates.addAll(liveRecords(null));
+        String key = normalize(name);
+        var alias = new RemovedModule(name);
+        var matches = new java.util.LinkedHashMap<String, Stored>();
+        for (Stored candidate : candidates) {
+            Record record = candidate.record;
+            if (key.equals(record.identifier())) {
+                return candidate;
+            }
+            if (alias.matches(record)) {
+                // A download and its predecessor represent one choice.
+                matches.putIfAbsent(record.identifier() == null ? idOf(record) : record.identifier(), candidate);
+            }
+        }
+        if (matches.size() > 1) {
+            throw new IOException("Ambiguous module " + name + ". Specify one of: " + String.join(", ", matches.keySet()));
+        }
+        return matches.isEmpty() ? null : matches.values().iterator().next();
+    }
+
     static RemovedModule identityOf(Record record) {
         var files = new ArrayList<>(record.removals.stream().map(removal -> removal.name).toList());
         files.add(record.oldName);
