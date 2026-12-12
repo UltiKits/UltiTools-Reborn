@@ -4,8 +4,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -24,6 +27,8 @@ import com.ultikits.ultitools.utils.UpmKeys;
 /** Reminds operators at join time, without pushing more messages to already online players. */
 @ApiStatus.Internal
 public final class PendingChangesJoinListener implements Listener {
+    private static final Logger LOGGER = Logger.getLogger(PendingChangesJoinListener.class.getName());
+
     private final ModuleFileTransactions transactions;
     private final Map<UUID, Long> remindedAt = new ConcurrentHashMap<>();
 
@@ -52,6 +57,11 @@ public final class PendingChangesJoinListener implements Listener {
     private synchronized CompletableFuture<Notice> notice() {
         if (cachedNotice == null || cachedNotice.isDone()) {
             cachedNotice = CommandRuntime.scheduler().async().supply(this::readNotice);
+            cachedNotice.whenComplete((notice, failure) -> {
+                if (failure != null && !(failure instanceof CancellationException)) {
+                    LOGGER.log(Level.WARNING, "Could not read pending module changes for the join reminder", failure);
+                }
+            });
         }
         return cachedNotice;
     }

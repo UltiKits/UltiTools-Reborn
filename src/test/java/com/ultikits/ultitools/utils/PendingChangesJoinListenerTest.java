@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -23,6 +24,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -108,6 +113,39 @@ class PendingChangesJoinListenerTest {
         server.getScheduler().performOneTick();
         assertThat(later.nextMessage()).isNull();
         verify(journal, org.mockito.Mockito.times(2)).pendingSnapshot();
+    }
+
+    @Test
+    void failedBatchWarnsOnceAndTheNextJoinRetries() {
+        var journal = spy(transactions);
+        listener = new PendingChangesJoinListener(journal);
+        var failure = new IllegalStateException("Cannot read startup outcomes");
+        doThrow(failure).doCallRealMethod().when(journal).startOutcomes();
+        stage("1.0");
+        var workers = queueReads();
+        var op = player(true);
+        var logger = Logger.getLogger(PendingChangesJoinListener.class.getName());
+        var handler = mock(Handler.class);
+        logger.addHandler(handler);
+        try {
+            join(op);
+            join(player(true));
+            assertThat(workers).hasSize(1);
+            workers.remove().run();
+            server.getScheduler().performOneTick();
+            assertThat(op.nextMessage()).isNull();
+
+            join(op);
+            workers.remove().run();
+            server.getScheduler().performOneTick();
+            assertThat(op.nextMessage()).contains("1 module change(s) are waiting for a restart");
+            var warning = org.mockito.ArgumentCaptor.forClass(LogRecord.class);
+            verify(handler).publish(warning.capture());
+            assertThat(warning.getValue().getLevel()).isEqualTo(Level.WARNING);
+            assertThat(warning.getValue().getThrown()).hasRootCause(failure);
+        } finally {
+            logger.removeHandler(handler);
+        }
     }
 
     private ArrayDeque<Runnable> queueReads() {
