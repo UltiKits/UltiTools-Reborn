@@ -2,6 +2,7 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -16,6 +17,29 @@ import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 
 class InsertedKeyTest {
     @TempDir Path directory;
+
+    @Test
+    void sameInstanceKeepsIndependentKeysInTwoDatabases() throws Exception {
+        try (var first = RelationalTestEngines.realSqlite(directory.toFile());
+             var second = RelationalTestEngines.realSqlite(Files.createDirectory(directory.resolve("second")).toFile())) {
+            var a = new SQLiteDataOperator<>(first, DerivedIdEntity.class);
+            var b = new SQLiteDataOperator<>(second, DerivedIdEntity.class);
+            var row = new DerivedIdEntity("a", "original");
+            a.insert(new DerivedIdEntity("b", "other"));
+            a.insert(row);
+            row.setId("b");
+            b.insertAll(List.of(row));
+
+            row.setId("a");
+            row.setName("changed");
+            a.update(row);
+            assertThat(a.getById("b").getName()).isEqualTo("other");
+            assertThat(a.getById("a").getName()).isEqualTo("changed");
+            assertThat(b.getById("b").getName()).isEqualTo("original");
+            b.updateAll(List.of(row));
+            assertThat(b.getById("b").getName()).isEqualTo("changed");
+        }
+    }
 
     @Test
     void autoCommitUsesTheBoundKeyForConditionalUpdatesAcrossOperators() {

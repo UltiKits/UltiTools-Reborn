@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -68,9 +69,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         implements DataOperator<T>, RowCountingDelete {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractRelationalDataOperator.class.getName());
-    // Weak identity keys survive mutable equals/hashCode without retaining entities. Share across
-    // operators so a second operator can update the same instance. Empty means a stored SQL NULL.
-    private static final Map<BaseDataEntity<?>, Optional<String>> STORED_IDS = new MapMaker().weakKeys().makeMap();
+    // Operators wrap the same pool separately. Share keys only within that pool and table.
+    // Weak identity keys keep neither the original pool nor mutable entities alive.
+    private static final Map<DataSource, Map<String, Map<BaseDataEntity<?>, Optional<String>>>> KEYS_BY_SOURCE =
+            new MapMaker().weakKeys().makeMap();
+    private final Map<BaseDataEntity<?>, Optional<String>> storedIds;
     private static final String ID_COLUMN = "id";
     /** Alias of the row-identifier column {@link #backfillNullIds} selects next to the entity's own. */
     private static final String BACKFILL_ROWID = "ultitools_backfill_rowid";
@@ -150,6 +153,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     "Entity class " + type.getName() + " must have @Table annotation");
         }
         this.tableName = tableAnnotation.value();
+        this.storedIds = KEYS_BY_SOURCE.computeIfAbsent(dataSource, ignored -> new ConcurrentHashMap<>())
+                .computeIfAbsent(tableName, ignored -> new MapMaker().weakKeys().makeMap());
         this.columnTypes = buildColumnTypes(type);
         this.knownColumns = columnTypes.keySet();
         initializeTable();
@@ -536,9 +541,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         };
     }
 
-    /** Only entities that have never been read from SQL rely on the caller's getter. */
-    static String rowId(BaseDataEntity<String> entity) {
-        Optional<String> stored = STORED_IDS.get(entity);
+    /** Use the getter only when this instance has no insert binding in this table. */
+    private String rowId(T entity) {
+        Optional<String> stored = storedIds.get(entity);
         return stored == null ? entity.getId() : stored.orElse(null);
     }
 
@@ -929,11 +934,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     private void rememberInsert(T entity, String id) {
         Optional<String> key = Optional.ofNullable(id);
-        Optional<String> previous = STORED_IDS.put(entity, key);
+        Optional<String> previous = storedIds.put(entity, key);
         if (transactionManager instanceof DataSourceTransactionManager manager && manager.hasActiveTransaction()) {
             // Updates in this transaction already need the key. Restore any earlier binding
             // if the outermost transaction fails, including a rollback-only nested batch.
-            manager.onRollback(() -> STORED_IDS.computeIfPresent(entity,
+            manager.onRollback(() -> storedIds.computeIfPresent(entity,
                     (ignored, current) -> current == key ? previous : current));
         }
     }
