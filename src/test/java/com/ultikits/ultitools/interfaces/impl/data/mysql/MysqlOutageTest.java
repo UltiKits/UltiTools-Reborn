@@ -142,4 +142,39 @@ class MysqlOutageTest {
             assertThat(observed.get()).isBetween(250L, config.getConnectionTimeout());
         }
     }
+
+    @Test
+    void interruptedProbeKeepsOtherCallersOutUntilTheNextWindow() throws Exception {
+        var pool = mock(HikariDataSource.class);
+        var now = new AtomicLong();
+        var source = new MysqlAcquisitionGuard(pool, 100, now::get);
+        var offline = new SQLException("offline", "08S01");
+        var probing = new CountDownLatch(1);
+        var healthy = mock(Connection.class);
+        when(pool.getConnection()).thenThrow(offline).thenThrow(offline).thenAnswer(call -> {
+            probing.countDown();
+            try {
+                Thread.sleep(5000);
+                throw new AssertionError("Probe was not interrupted");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new SQLException("Interrupted during connection acquisition", e);
+            }
+        }).thenReturn(healthy);
+
+        assertThatThrownBy(source::getConnection).isSameAs(offline);
+        assertThatThrownBy(source::getConnection).isSameAs(offline);
+        now.addAndGet(TimeUnit.MILLISECONDS.toNanos(100));
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var probe = executor.submit(() -> source.getConnection());
+            assertThat(probing.await(5, TimeUnit.SECONDS)).isTrue();
+            executor.shutdownNow();
+            assertThatThrownBy(() -> probe.get(5, TimeUnit.SECONDS))
+                    .hasRootCauseInstanceOf(InterruptedException.class);
+        }
+        assertThatThrownBy(source::getConnection).isInstanceOf(SQLTransientConnectionException.class);
+        verify(pool, times(3)).getConnection();
+        now.addAndGet(TimeUnit.MILLISECONDS.toNanos(100));
+        assertThat(source.getConnection()).isSameAs(healthy);
+    }
 }

@@ -34,17 +34,20 @@ final class MysqlAcquisitionGuard implements DataSource {
             return pool.getConnection();
         }
         long attempt = begin();
+        boolean acquired = false;
         boolean disconnected = false;
         try {
             // Never hold the monitor while waiting for Hikari, including during recovery.
-            return pool.getConnection();
+            Connection connection = pool.getConnection();
+            acquired = true;
+            return connection;
         } catch (SQLException e) {
             String state = e.getSQLState();
             disconnected = state != null ? state.startsWith("08")
                     : e instanceof SQLTransientConnectionException || e instanceof SQLNonTransientConnectionException;
             throw e;
         } finally {
-            finish(attempt, disconnected);
+            finish(attempt, acquired, disconnected);
         }
     }
 
@@ -58,18 +61,19 @@ final class MysqlAcquisitionGuard implements DataSource {
         return generation;
     }
 
-    private synchronized void finish(long attempt, boolean disconnected) {
+    private synchronized void finish(long attempt, boolean acquired, boolean disconnected) {
         // Older in-flight requests must not close or extend a newer outage window.
         if (attempt != generation) {
             return;
         }
-        probing = false;
-        if (!disconnected) {
+        // An interrupted or otherwise inconclusive probe cannot establish recovery.
+        if (acquired || (!probing && !disconnected)) {
             failures = 0;
-        } else if (++failures >= 2) {
+        } else if (probing || ++failures >= 2) {
             failures = 2;
             generation++;
             openedAt = clock.getAsLong();
         }
+        probing = false;
     }
 }
