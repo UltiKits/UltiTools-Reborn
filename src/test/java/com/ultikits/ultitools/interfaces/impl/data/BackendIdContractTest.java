@@ -30,6 +30,7 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
@@ -174,6 +175,25 @@ class BackendIdContractTest {
         rejectPrimaryKeyUpdate(sqlite, "`id`", "new", "old");
         assertThat(sqlite.getById("old").getId()).isEqualTo("old");
         assertThat(sqlite.getById("new")).isNull();
+    }
+
+    @Test
+    void sqlColumnUpdateRequiresMappedColumn() throws Exception {
+        sqlite.insert(row("old", "original"));
+        try (Connection conn = dataSource.getConnection();
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("ALTER TABLE id_contract_entity ADD legacy VARCHAR(32) DEFAULT 'kept'");
+            assertThatThrownBy(() -> sqlite.update("legacy", "changed", "old"))
+                    .isInstanceOfSatisfying(DataAccessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DATA_ENTITY_INVALID));
+
+            sqlite.update("name", "updated", "old");
+            try (var result = stmt.executeQuery("SELECT legacy, name FROM id_contract_entity WHERE id = 'old'")) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getString("legacy")).isEqualTo("kept");
+                assertThat(result.getString("name")).isEqualTo("updated");
+            }
+        }
     }
 
     @Test
