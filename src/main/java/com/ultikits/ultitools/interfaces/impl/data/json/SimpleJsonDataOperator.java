@@ -83,6 +83,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@link LocalDateTime#toString()}'s ISO-8601 form.
      */
     private static final Gson GSON = new GsonBuilder()
+            .serializeNulls()
             .setPrettyPrinting()
             .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, context) ->
                     src == null ? JsonNull.INSTANCE : new JsonPrimitive(src.toString()))

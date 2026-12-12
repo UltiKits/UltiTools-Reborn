@@ -85,6 +85,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * {@link LocalDateTime#parse(CharSequence)} reads back exactly.
      */
     private static final Gson GSON = new GsonBuilder()
+            .serializeNulls()
             .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, context) ->
                     src == null ? JsonNull.INSTANCE : new JsonPrimitive(src.toString()))
             .registerTypeAdapter(LocalDateTime.class, (JsonDeserializer<LocalDateTime>) (json, type, context) ->

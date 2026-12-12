@@ -879,6 +879,16 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### Stored nulls in mapped entities (#1456)
+
+JSON, SQLite and MySQL now return an explicitly stored null as `null` for reference fields,
+even when the field has an initializer. A missing property in an older JSON document still
+keeps the initialized value. Primitive fields keep their constructed value when read from null.
+
+For existing rows, SQL cannot distinguish a newly added nullable column containing `NULL`
+from an explicitly cleared value. If your module or plugin relies on an initializer for those
+rows, backfill the intended values when adding the column.
+
 ### Bean registry lifetime and instantiation extensions
 
 - `UltiToolsAPI.getBeanRegistry(this)` rejects lookups as soon as external plugin disconnection
