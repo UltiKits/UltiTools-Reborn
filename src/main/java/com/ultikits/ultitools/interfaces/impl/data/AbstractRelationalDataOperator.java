@@ -804,8 +804,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Number count = queryRunner.query(sql.toString(), new ScalarHandler<Number>(), params.toArray());
             return count != null && count.longValue() > 0;
         } catch (SQLException e) {
-            LOGGER.warning("Failed to check existence: " + e.getMessage());
-            return false;
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Failed to check existence in table '" + tableName + "'", e);
         }
     }
 
