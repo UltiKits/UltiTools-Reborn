@@ -238,7 +238,7 @@ final class ContainerBeanAssembly {
             boolean singleton = definition.isSingleton();
             boolean standIn = container.isTestStandIn(original);
             Object managed = null;
-            if (!standIn && (factory != null || supplied)) {
+            if (!standIn && (singleton || factory != null || supplied)) {
                 managed = singleton ? container.claimInstance(creation, original) : container.findManagedSingleton(original);
             }
             Object bean = original;

@@ -181,6 +181,10 @@ public class SimpleContainer implements BeanRegistry {
             earlyReference = bean;
             publication = publish;
             retireOnFailure = retire;
+            // Both the original and its post-processed instance identify the same pending owner.
+            if (retire != null) {
+                pendingInstances.putIfAbsent(bean, this);
+            }
             if (parentCreation.completed.isEmpty()) {
                 parentCreation.completed = new ArrayList<>();
             }
@@ -193,6 +197,9 @@ public class SimpleContainer implements BeanRegistry {
             pendingCreations.remove(key, this);
             if (original != null) {
                 pendingInstances.remove(original, this);
+            }
+            if (publication != null) {
+                pendingInstances.remove(earlyReference, this);
             }
         }
 
@@ -207,8 +214,12 @@ public class SimpleContainer implements BeanRegistry {
                 completed.forEach(BeanCreation::release);
             }
             // Only a failed creation still holds completed members. Run callbacks outside the lock.
+            if (completed.isEmpty()) {
+                return;
+            }
+            Set<Object> retired = Collections.newSetFromMap(new IdentityHashMap<>());
             for (BeanCreation member : completed.reversed()) {
-                if (member.retireOnFailure != null) {
+                if (member.retireOnFailure != null && retired.add(member.retireOnFailure)) {
                     ContainerBeanAssembly.invokePreDestroyMethods(member.retireOnFailure, LOGGER);
                 }
             }
@@ -345,7 +356,7 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
-    /** Returns a published owner or claims assembly for this exact instance. */
+    /** Reuse a published or fully assembled pending owner before claiming a new instance. */
     final @Nullable Object claimInstance(BeanCreation creation, Object instance) {
         Objects.requireNonNull(instance, "instance");
         synchronized (singletonLock) {
@@ -354,7 +365,12 @@ public class SimpleContainer implements BeanRegistry {
             if (managed != null) {
                 return managed;
             }
-            if (pendingInstances.containsKey(instance)) {
+            BeanCreation pending = pendingInstances.get(instance);
+            if (pending != null) {
+                if (pending.publication != null) {
+                    // Reading the completed member also defers this alias until its cycle succeeds.
+                    return pending.earlyReference();
+                }
                 throw ContainerException.circularDependency(creation.key.toString());
             }
             creation.original = instance;
