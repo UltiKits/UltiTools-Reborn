@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -32,6 +33,8 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.ArrayList;
 
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -44,9 +47,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.commands.PluginInstallCommands;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.FileOps;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StageResult;
@@ -111,6 +117,32 @@ class PendingChangesTest {
         var change = pending.findByModule(other);
         assertThat(pending.revoke(change.id(), change.revision(), true).outcome()).isEqualTo(Outcome.REVOKED);
         assertThat(pending.list()).singleElement().extracting(PendingChanges.PendingChange::module).isEqualTo("First");
+    }
+
+    @Test
+    @ExtendWith(FrameworkMessagesExtension.class)
+    void ambiguousRevokeUsesThePlayersLocaleForTheRetryHint() {
+        queueInstall("alpha", "First");
+        queueInstall("beta", "alpha");
+        var player = mock(Player.class);
+        when(player.locale()).thenReturn(Locale.SIMPLIFIED_CHINESE);
+        var replies = new ArrayList<String>();
+        doAnswer(call -> replies.add(CommandMessageTestSupport.plain(call.getArgument(0))))
+                .when(player).sendMessage(any(Component.class));
+        try (var text = new CommandMessageTestSupport("en");
+             var runtime = mockStatic(CommandRuntime.class);
+             var bukkit = mockStatic(Bukkit.class);
+             var framework = mockStatic(UltiTools.class)) {
+            runtime.when(CommandRuntime::messages).thenReturn(text.messages());
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            var instance = mock(UltiTools.class);
+            framework.when(UltiTools::getInstance).thenReturn(instance);
+            when(instance.getModuleFileTransactions()).thenReturn(transactions);
+            new PluginInstallCommands().revoke(player, "alpha");
+        }
+        assertThat(replies).singleElement().asString()
+                .contains("未能撤销", "匹配到多项变更", "First", "beta", "请在 /upm revoke 后指定唯一的模块名")
+                .doesNotContain("multiple changes match", "Run /upm revoke");
     }
 
     private void queueInstall(String key, String name) {

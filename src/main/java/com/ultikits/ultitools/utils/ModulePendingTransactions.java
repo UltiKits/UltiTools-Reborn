@@ -295,10 +295,8 @@ final class ModulePendingTransactions {
                     aliases.remove(null);
                     choices.add(String.join(" / ", aliases));
                 }
-                String options = String.join(", ", choices);
-                String error = dependencies.plain().apply(UpmKeys.REVOKE_AMBIGUOUS, new Arg[]{string("matches", options)});
-                return PendingChanges.RevokeResult.failed(error.equals(UpmKeys.REVOKE_AMBIGUOUS.toString())
-                        ? "Multiple matches (" + options + "). Use /upm revoke with a unique name" : error);
+                // Keep the command and alternatives locale-neutral in the string-only result.
+                return PendingChanges.RevokeResult.failed("/upm revoke " + String.join(", ", choices));
             }
             return revokePending(idOf(matches.getFirst().record), null, false);
         }
