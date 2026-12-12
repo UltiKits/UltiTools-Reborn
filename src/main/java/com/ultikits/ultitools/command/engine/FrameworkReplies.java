@@ -96,8 +96,9 @@ final class FrameworkReplies {
     /** Ordinary successful argument paths are not parsed again. Only a competing literal or fallback needs a walk. */
     private boolean needsRewrite(CommandContext<CommandSourceStack> context) {
         CommandNode<CommandSourceStack> parent = original;
+        int start = CommandInput.from(context).start();
         for (var parsed : context.getNodes()) {
-            if (parsed.getRange().getStart() == 0) continue;
+            if (parsed.getRange().getStart() == start) continue;
             CommandNode<CommandSourceStack> node = parent.getChild(parsed.getNode().getName());
             if (node == null) return true;
             if (node instanceof ArgumentCommandNode<CommandSourceStack, ?>) {
@@ -112,15 +113,16 @@ final class FrameworkReplies {
 
     private CompletableFuture<Suggestions> suggestFromTree(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
         if (!original.canUse(context.getSource())) return builder.buildFuture();
-        String input = builder.getInput();
-        String label = input.split("\\s+", 2)[0];
+        var input = CommandInput.from(context);
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
-        var root = new LiteralCommandNode<CommandSourceStack>(label, original.getCommand(), original.getRequirement(),
+        var root = new LiteralCommandNode<CommandSourceStack>(input.label(), original.getCommand(), original.getRequirement(),
                 original.getRedirect(), original.getRedirectModifier(), original.isFork());
         original.getChildren().stream().filter(child -> child.canUse(context.getSource()))
                 .forEach(child -> root.addChild(visibleCopy(child, context.getSource())));
         dispatcher.getRoot().addChild(root);
-        return dispatcher.getCompletionSuggestions(dispatcher.parse(input, context.getSource()));
+        var reader = new StringReader(builder.getInput());
+        reader.setCursor(input.start());
+        return dispatcher.getCompletionSuggestions(dispatcher.parse(reader, context.getSource()));
     }
 
     private static CommandNode<CommandSourceStack> visibleCopy(CommandNode<CommandSourceStack> node, CommandSourceStack source) {
@@ -150,8 +152,9 @@ final class FrameworkReplies {
 
     private int reply(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         if (new CommandInvocation(executor, original.getLiteral()).refused(context)) return Command.SINGLE_SUCCESS;
-        Walk walk = walk(context.getInput(), context.getSource());
-        if (walk.missingPermission() == null && !walk.canonical().equals(context.getInput()) && !Boolean.TRUE.equals(retrying.get())) {
+        String input = CommandInput.from(context).text();
+        Walk walk = walk(input, context.getSource());
+        if (walk.missingPermission() == null && !walk.canonical().equals(input) && !Boolean.TRUE.equals(retrying.get())) {
             return redispatchCanonical(context, walk);
         }
         sendReply(context, walk);
