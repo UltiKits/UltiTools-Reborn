@@ -697,7 +697,7 @@ public final class ModuleFileTransactions {
                     }
                     if (Record.REMOVE.equals(previous.type)) {
                         return result.add(UpmKeys.UNINSTALL_ALREADY_QUEUED, module)
-                                .warning(displayName(previous), pending.removalContent(previous)).build();
+                                .warning(removalWarningName(previous), pending.removalContent(previous)).build();
                     }
                     break;
                 default:
@@ -723,12 +723,17 @@ public final class ModuleFileTransactions {
         record.requestedBy = PendingChanges.Requester.from(sender);
         startup.checkReplacement(previous);
         journal.publish(record, previous);
-        result.queued().add(UpmKeys.UNINSTALL_QUEUED, module,
+        result.queued().add(UpmKeys.UNINSTALL_QUEUED, module, string("revoke_target", record.key),
                 string("files", String.join(", ", record.removals.stream().map(r -> r.name).toList())));
         if (previous != null && Record.UPDATE.equals(previous.type)) {
             result.add(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE, module, string("version", previous.newVersion));
         }
-        return result.warning(displayName(record), pending.removalContent(record)).undetermined(undetermined).build();
+        return result.warning(removalWarningName(record), pending.removalContent(record)).undetermined(undetermined).build();
+    }
+
+    // The content warning also uses this name as the argument to /upm revoke.
+    private static String removalWarningName(Record record) {
+        return record.key.equals(normalize(displayName(record))) ? displayName(record) : record.key;
     }
 
     static String text(String value) {

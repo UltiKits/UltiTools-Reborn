@@ -114,6 +114,12 @@ final class ModulePendingTransactions {
                         && !key.equals(entry.record.key) && target.equals(entry.record.targetName));
     }
 
+    private static final class AmbiguousModule extends IOException {
+        AmbiguousModule(String name, Set<String> choices) {
+            super("Ambiguous module " + name + ". Specify one of: " + String.join(", ", choices));
+        }
+    }
+
     /** Resolve both sources together before a command mutates either one. */
     Stored resolve(String name) throws IOException {
         String key = normalize(name);
@@ -130,7 +136,7 @@ final class ModulePendingTransactions {
             }
         }
         if (matches.size() > 1) {
-            throw new IOException("Ambiguous module " + name + ". Specify one of: " + String.join(", ", matches.keySet()));
+            throw new AmbiguousModule(name, matches.keySet());
         }
         return matches.isEmpty() ? null : matches.values().iterator().next();
     }
@@ -212,34 +218,26 @@ final class ModulePendingTransactions {
             return null;
         }
         synchronized (lock) {
-            try {
-                RemovedModule identity = new RemovedModule(name);
-                DownloadKey download = activeDownload(identity, false);
-                if (download != null) {
-                    return download.identifyString();
-                }
-                return findStored(identity, null).map(stored -> normalize(stored.record.key)).orElse(null);
-            } catch (IOException | SecurityException unreadable) {
-                dependencies.logger().log(Level.WARNING, "Could not read module transactions", unreadable);
-                return null;
-            }
+            Stored selected = findUnique(name);
+            return selected == null ? null : normalize(selected.record.key);
         }
     }
 
     PendingChanges.PendingChange findPending(String name) {
         synchronized (lock) {
-            try {
-                var identity = new RemovedModule(name);
-                DownloadKey download = activeDownload(identity, false);
-                if (download != null) {
-                    return pendingView(staging.get(download), null, true);
-                }
-                return findStored(identity, null).map(stored -> pendingView(stored.record, stored.revision, false))
-                        .orElse(null);
-            } catch (IOException | SecurityException failure) {
-                dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
-                return null;
-            }
+            Stored selected = findUnique(name);
+            return selected == null ? null : pendingView(selected.record, selected.revision, selected.revision == null);
+        }
+    }
+
+    private Stored findUnique(String name) {
+        try {
+            return resolve(name);
+        } catch (AmbiguousModule ambiguous) {
+            return null;
+        } catch (IOException | SecurityException failure) {
+            dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
+            return null;
         }
     }
 
@@ -280,8 +278,16 @@ final class ModulePendingTransactions {
 
     PendingChanges.RevokeResult revokeByModule(String name) {
         synchronized (lock) {
-            var current = findPending(name);
-            return current == null ? PendingChanges.RevokeResult.notFound() : revokePending(current.id(), null, false);
+            try {
+                Stored selected = resolve(name);
+                return selected == null ? PendingChanges.RevokeResult.notFound()
+                        : revokePending(idOf(selected.record), null, false);
+            } catch (AmbiguousModule ambiguous) {
+                return PendingChanges.RevokeResult.failed(ambiguous.getMessage());
+            } catch (IOException | SecurityException failure) {
+                dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
+                return PendingChanges.RevokeResult.notFound();
+            }
         }
     }
 
