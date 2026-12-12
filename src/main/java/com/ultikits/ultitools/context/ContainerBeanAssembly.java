@@ -63,6 +63,7 @@ final class ContainerBeanAssembly {
             }
             if (container.isTestStandIn(instance)) {
                 bindRegisteredSingleton(name, instance, instance);
+                container.typeMappings.put(instance.getClass(), instance);
                 return true;
             }
             Object managed = container.findManagedSingleton(instance);
@@ -80,13 +81,15 @@ final class ContainerBeanAssembly {
             if (!standIn) {
                 Object managed = container.claimInstance(creation, instance);
                 if (managed != null) {
-                    return container.commitCreation(creation, () -> container.addSingletonAlias(name, managed), null);
+                    return container.commitCreation(creation, managed,
+                            () -> container.addSingletonAlias(name, managed), null);
                 }
                 refuseIfAopAnnotated(instance);
             }
 
             Object bean = standIn ? instance : assembleSingletonInstance(name, instance);
-            return container.commitCreation(creation, () -> bindRegisteredSingleton(name, instance, bean), standIn ? null : bean);
+            return container.commitCreation(creation, bean,
+                    () -> bindRegisteredSingleton(name, instance, bean), standIn ? null : bean, bean.getClass());
         }
     }
 
@@ -94,7 +97,6 @@ final class ContainerBeanAssembly {
         container.unresolvableBeans.remove(name);
         container.bindOwnedSingleton(name, bean);
         container.rememberSingletonReplacement(original, bean);
-        container.typeMappings.put(bean.getClass(), bean);
         container.invalidateResolvedTypeCache();
         return bean;
     }
@@ -236,7 +238,7 @@ final class ContainerBeanAssembly {
             boolean singleton = definition.isSingleton();
             boolean standIn = container.isTestStandIn(original);
             Object managed = null;
-            if (!standIn && (factory != null || supplied)) {
+            if (!standIn && (singleton || factory != null || supplied)) {
                 managed = singleton ? container.claimInstance(creation, original) : container.findManagedSingleton(original);
             }
             Object bean = original;
@@ -244,7 +246,7 @@ final class ContainerBeanAssembly {
                 if (singleton) {
                     Class<?> declaredType = definition.getBeanClass();
                     Object alias = managed;
-                    container.commitCreation(creation, () -> {
+                    container.commitCreation(creation, alias, () -> {
                         container.addSingletonAlias(name, alias);
                         if (!container.typeSuppliers.containsKey(declaredType)) {
                             container.typeMappings.putIfAbsent(declaredType, alias);
@@ -294,12 +296,11 @@ final class ContainerBeanAssembly {
                 Object assembled = bean;
                 Object initial = original;
                 Class<?> declaredType = definition.getBeanClass();
-                container.commitCreation(creation, () -> {
+                container.commitCreation(creation, assembled, () -> {
                     container.bindOwnedSingleton(name, assembled);
                     container.rememberSingletonReplacement(initial, assembled);
-                    container.typeMappings.put(declaredType, assembled);
                     return assembled;
-                }, standIn ? null : assembled);
+                }, standIn ? null : assembled, declaredType);
             }
 
             logger.fine("Successfully created bean: " + name);

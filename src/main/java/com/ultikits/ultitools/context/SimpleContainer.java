@@ -3,6 +3,7 @@ package com.ultikits.ultitools.context;
 import com.ultikits.ultitools.config.ConfigOwner;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,6 +54,7 @@ public class SimpleContainer implements BeanRegistry {
     final Map<Object, Long> singletonCreationOrder = new IdentityHashMap<>();
     final Map<Object, Object> singletonReplacements = new IdentityHashMap<>();
     final Map<Object, BeanCreation> pendingCreations = new HashMap<>();
+    final Map<Class<?>, PendingType> pendingTypes = new HashMap<>();
     final Map<Object, BeanCreation> pendingInstances = new IdentityHashMap<>();
     volatile long closeGeneration;
     boolean closing;
@@ -123,9 +125,20 @@ public class SimpleContainer implements BeanRegistry {
      */
     com.ultikits.ultitools.aop.AopProxyResolver aopProxyResolver;
 
+    private record PendingType(BeanCreation owner, Object instance) { }
+
     record ActiveClose(Thread owner, CountDownLatch done) { }
 
+    // Only the thread holding creationLock walks the nested singleton creation stack.
+    private BeanCreation activeCreation;
+
     final class BeanCreation implements AutoCloseable {
+        private BeanCreation parentCreation;
+        private boolean deferPublication;
+        private Supplier<Object> publication;
+        private Object retireOnFailure;
+        private List<BeanCreation> completed = List.of();
+
         private final Object key;
         final long generation;
         private Object original;
@@ -143,7 +156,29 @@ public class SimpleContainer implements BeanRegistry {
                 earlyReference = earlyFactory.get();
                 earlyFactory = null;
             }
+            if (earlyReference != null) {
+                recordDependency();
+            }
             return earlyReference;
+        }
+
+        private void recordDependency() {
+            // A completed member still depends on the active creation holding its publication.
+            BeanCreation owner = this;
+            while (owner.publication != null) {
+                owner = owner.parentCreation;
+            }
+            for (BeanCreation consumer = activeCreation; !sameReference(consumer, owner); consumer = consumer.parentCreation) {
+                consumer.deferPublication = true;
+            }
+        }
+
+        private void publishTypes() {
+            pendingTypes.forEach((type, binding) -> {
+                if (sameReference(binding.owner, this)) {
+                    typeMappings.put(type, binding.instance);
+                }
+            });
         }
 
         void warnIfEarlyReferenceReplaced(String name, BeanDefinition definition, Object bean) {
@@ -157,12 +192,53 @@ public class SimpleContainer implements BeanRegistry {
             }
         }
 
+        private void defer(Object bean, Supplier<Object> publish, Object retire) {
+            earlyReference = bean;
+            publication = publish;
+            retireOnFailure = retire;
+            // Both the original and its post-processed instance identify the same pending owner.
+            if (retire != null) {
+                pendingInstances.putIfAbsent(bean, this);
+            }
+            if (parentCreation.completed.isEmpty()) {
+                parentCreation.completed = new ArrayList<>();
+            }
+            parentCreation.completed.addAll(completed);
+            parentCreation.completed.add(this);
+            completed = List.of();
+        }
+
+        private void release() {
+            if (!pendingCreations.remove(key, this)) {
+                return;
+            }
+            pendingTypes.values().removeIf(binding -> sameReference(binding.owner, this));
+            if (original != null) {
+                pendingInstances.remove(original, this);
+            }
+            if (publication != null) {
+                pendingInstances.remove(earlyReference, this);
+            }
+        }
+
         @Override
         public void close() {
+            activeCreation = parentCreation;
+            if (publication != null) {
+                return; // The enclosing creation now owns publication or rollback.
+            }
             synchronized (singletonLock) {
-                pendingCreations.remove(key, this);
-                if (original != null) {
-                    pendingInstances.remove(original, this);
+                release();
+                completed.forEach(BeanCreation::release);
+            }
+            // Only a failed creation still holds completed members. Run callbacks outside the lock.
+            if (completed.isEmpty()) {
+                return;
+            }
+            Set<Object> retired = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (BeanCreation member : completed.reversed()) {
+                if (member.retireOnFailure != null && retired.add(member.retireOnFailure)) {
+                    ContainerBeanAssembly.invokePreDestroyMethods(member.retireOnFailure, LOGGER);
                 }
             }
         }
@@ -216,12 +292,8 @@ public class SimpleContainer implements BeanRegistry {
      * @return singleton instance or null if not found
      */
     protected Object getSingleton(String beanName, boolean allowEarlyReference) {
-        Object published = singletonObjects.get(beanName);
-        if (published != null || !allowEarlyReference) {
-            return published;
-        }
-        BeanCreation creation = ownCreation(beanName);
-        return creation == null ? null : creation.earlyReference();
+        Object pending = allowEarlyReference ? pendingReference(beanName) : null;
+        return pending != null ? pending : singletonObjects.get(beanName);
     }
     
     /**
@@ -239,12 +311,44 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
-    private @Nullable BeanCreation ownCreation(String beanName) {
+    private @Nullable BeanCreation ownCreation(Object key) {
         if (!creationLock.isHeldByCurrentThread()) {
             return null;
         }
         synchronized (singletonLock) {
-            return pendingCreations.get(beanName);
+            return pendingCreations.get(key);
+        }
+    }
+
+    final @Nullable Object pendingReference(Object key) {
+        BeanCreation creation = ownCreation(key);
+        return creation == null ? null : creation.earlyReference();
+    }
+
+    /** Only the creator can see completed registrations awaiting cycle publication. */
+    final Map<String, Object> visibleSingletons() {
+        if (!creationLock.isHeldByCurrentThread()) {
+            return singletonObjects;
+        }
+        synchronized (singletonLock) {
+            Map<String, Object> view = null;
+            for (BeanCreation creation : pendingCreations.values()) {
+                if (creation.publication != null && creation.key instanceof String name) {
+                    if (view == null) {
+                        view = new HashMap<>(singletonObjects);
+                    }
+                    view.put(name, creation.earlyReference);
+                }
+            }
+            return view == null ? singletonObjects : view;
+        }
+    }
+
+    /** Inspecting candidates does not make a bean dependent on them. Returning one does. */
+    final void recordLookup(String name) {
+        BeanCreation creation = ownCreation(name);
+        if (creation != null && creation.publication != null) {
+            creation.recordDependency();
         }
     }
 
@@ -287,12 +391,14 @@ public class SimpleContainer implements BeanRegistry {
                 throw ContainerException.circularDependency(key.toString());
             }
             BeanCreation creation = new BeanCreation(key, generation);
+            creation.parentCreation = activeCreation;
+            activeCreation = creation;
             pendingCreations.put(key, creation);
             return creation;
         }
     }
 
-    /** Returns a published owner or claims assembly for this exact instance. */
+    /** Reuse a published or fully assembled pending owner before claiming a new instance. */
     final @Nullable Object claimInstance(BeanCreation creation, Object instance) {
         Objects.requireNonNull(instance, "instance");
         synchronized (singletonLock) {
@@ -301,7 +407,12 @@ public class SimpleContainer implements BeanRegistry {
             if (managed != null) {
                 return managed;
             }
-            if (pendingInstances.containsKey(instance)) {
+            BeanCreation pending = pendingInstances.get(instance);
+            if (pending != null) {
+                if (pending.publication != null) {
+                    // Reading the completed member also defers this alias until its cycle succeeds.
+                    return pending.earlyReference();
+                }
                 throw ContainerException.circularDependency(creation.key.toString());
             }
             creation.original = instance;
@@ -323,11 +434,32 @@ public class SimpleContainer implements BeanRegistry {
     }
 
     /** Publication runs framework bookkeeping only; teardown of an unpublished bean runs outside the lock. */
-    final Object commitCreation(BeanCreation creation, Supplier<Object> publish, @Nullable Object retireOnClose) {
+    final Object commitCreation(BeanCreation creation, Object bean, Supplier<Object> publish,
+            @Nullable Object retireOnClose) {
+        return commitCreation(creation, bean, publish, retireOnClose, null);
+    }
+
+    final Object commitCreation(BeanCreation creation, Object bean, Supplier<Object> publish,
+            @Nullable Object retireOnClose, @Nullable Class<?> boundType) {
         synchronized (singletonLock) {
             if (!closing && closeGeneration == creation.generation) {
+                if (boundType != null) {
+                    pendingTypes.put(boundType, new PendingType(creation, bean));
+                }
+                if (creation.deferPublication) {
+                    creation.defer(bean, publish, retireOnClose);
+                    return bean;
+                }
+                // All callbacks in the cycle succeeded. Preserve completion order for teardown.
+                for (BeanCreation member : creation.completed) {
+                    member.publication.get();
+                    member.publishTypes();
+                    member.release();
+                }
+                creation.completed = List.of();
                 Object published = publish.get();
-                creation.close();
+                creation.publishTypes();
+                creation.release();
                 return published;
             }
         }
@@ -397,9 +529,14 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
+    // An equal bean or lookup snapshot can belong to a different creation.
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    private static boolean sameReference(Object left, Object right) {
+        return left == right;
+    }
+
     private static boolean isReplacedReference(Object original, Object replacement) {
-        return original != null && original != replacement;
+        return original != null && !sameReference(original, replacement);
     }
 
     final Object addSingletonAlias(String name, Object instance) {
@@ -522,8 +659,38 @@ public class SimpleContainer implements BeanRegistry {
     public <T> void registerType(Class<T> type, T instance) {
         synchronized (singletonLock) {
             requireOpen(type, closeGeneration);
-            typeMappings.put(type, instance);
+            Objects.requireNonNull(type, "type");
+            BeanCreation owner = pendingInstances.get(instance);
+            if (owner != null) {
+                pendingTypes.put(type, new PendingType(owner, instance));
+            } else {
+                // A later registration supersedes even a binding still awaiting publication.
+                pendingTypes.remove(type);
+                typeMappings.put(type, instance);
+            }
         }
+    }
+
+    final Object typeBinding(Class<?> type) {
+        if (creationLock.isHeldByCurrentThread()) {
+            synchronized (singletonLock) {
+                PendingType binding = pendingTypes.get(type);
+                if (binding != null) {
+                    binding.owner.recordDependency();
+                    return binding.instance;
+                }
+                // Mirror last-name replacement without hiding a surviving alias or a type-only binding.
+                Object published = typeMappings.get(type);
+                if (published != null && singletonCreationOrder.containsKey(published)) {
+                    Map<String, Object> view = visibleSingletons();
+                    if (!sameReference(view, singletonObjects)
+                            && view.values().stream().noneMatch(value -> sameReference(value, published))) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return typeMappings.get(type);
     }
 
     /** Checks for a pre-scan binding only when validating an in-process replacement. */
@@ -680,7 +847,7 @@ public class SimpleContainer implements BeanRegistry {
      * @return true if contains
      */
     public boolean containsBean(String name) {
-        return singletons.containsKey(name) || suppliers.containsKey(name) ||
+        return visibleSingletons().containsKey(name) || suppliers.containsKey(name) ||
                 beanDefinitions.containsKey(name) ||
                 (parent != null && parent.containsBean(name));
     }

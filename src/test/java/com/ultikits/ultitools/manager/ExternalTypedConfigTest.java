@@ -267,6 +267,93 @@ class ExternalTypedConfigTest {
                 () -> assertThat(moduleConfigFolder().resolve("config/unbound.yml")).doesNotExist());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void moduleConstructorReadsUnboundFile(boolean retry) throws Exception {
+        startScheduler();
+        var module = loadModuleProbe(false, retry ? 0 : 2, false, true);
+        Path directory = moduleConfigFolder().resolve("config");
+        assertThat(directory).doesNotExist();
+        if (retry) {
+            assertThat(manager.register(module)).isFalse();
+            assertThat(directory.resolve("bundled.yml")).doesNotExist();
+            Files.createDirectories(directory);
+            Files.writeString(directory.resolve("bundled.yml"), "period: 2\nenabled: true\n");
+        }
+
+        assertThat(manager.register(module)).isTrue();
+        var active = manager.getPluginList().getFirst();
+        try {
+            var type = loader.loadClass(ModuleConfigAdmissionProbe.ResourceReader.class.getName());
+            assertThat(type.getField("value").get(active.getContext().getBean(type))).isEqualTo("unused: true\n");
+        } finally {
+            manager.unregister(active);
+        }
+    }
+
+    @Test
+    void refusedModuleKeepsConstructorEditForRetry() throws Exception {
+        startScheduler();
+        var module = loadModuleProbe(false, 0, false, true);
+        var reader = loader.loadClass(ModuleConfigAdmissionProbe.ResourceReader.class.getName());
+        Path directory = moduleConfigFolder().resolve("config");
+        String edit = "unused: false\n";
+        reader.getField("edit").set(null, edit);
+
+        assertThat(manager.register(module)).isFalse();
+        assertThat(Files.readString(directory.resolve("unbound.yml"))).isEqualTo(edit);
+        assertThat(directory.resolve("bundled.yml")).doesNotExist();
+
+        reader.getField("edit").set(null, null);
+        Files.writeString(directory.resolve("bundled.yml"), "period: 2\nenabled: true\n");
+        assertThat(manager.register(module)).isTrue();
+        var active = manager.getPluginList().getFirst();
+        try {
+            assertThat(reader.getField("value").get(active.getContext().getBean(reader))).isEqualTo(edit);
+        } finally {
+            manager.unregister(active);
+        }
+    }
+
+    @Test
+    void partialBundledWriteDoesNotBlockRetry() throws Exception {
+        startScheduler();
+        var module = loadModuleProbe(false, 2, false, true);
+        Path directory = moduleConfigFolder().resolve("config");
+        Path file = directory.resolve("unbound.yml");
+        try (var files = mockStatic(Files.class, call -> {
+            if (call.getMethod().getName().equals("newOutputStream")
+                    && directory.equals(call.<Path>getArgument(0).getParent())) {
+                try (java.io.OutputStream output = (java.io.OutputStream) call.callRealMethod()) {
+                    output.write('u');
+                }
+                throw new IOException("No space left on device");
+            }
+            return call.callRealMethod();
+        })) {
+            assertThat(manager.register(module)).isFalse();
+        }
+        assertThat(file).doesNotExist();
+        assertThat(directory).isEmptyDirectory();
+
+        assertThat(manager.register(module)).isTrue();
+        try {
+            assertThat(Files.readString(file)).isEqualTo("unused: true\n");
+        } finally {
+            manager.unregister(manager.getPluginList().getFirst());
+        }
+    }
+
+    @Test
+    void externalConstructorReadsSavedResource() throws Exception {
+        var reader = ExternalConfigProbe.ResourceReader.class;
+        loadProbe(List.of(reader));
+        plugin.saveResource("config/unbound.yml", false);
+        UltiToolsAPI.connect(plugin);
+        var bean = probeBean(reader);
+        assertThat(bean.getClass().getField("value").get(bean)).isEqualTo("external: true\n");
+    }
+
     @Test
     void acceptedModulePersistsTheSameBytesAsDirectConstruction() throws Exception {
         startScheduler();
@@ -423,6 +510,11 @@ class ExternalTypedConfigTest {
 
     private Class<? extends UltiToolsPlugin> loadModuleProbe(boolean invalidDeclaration, int bundledPeriod, boolean saveAtStartup)
             throws Exception {
+        return loadModuleProbe(invalidDeclaration, bundledPeriod, saveAtStartup, false);
+    }
+
+    private Class<? extends UltiToolsPlugin> loadModuleProbe(boolean invalidDeclaration, int bundledPeriod,
+            boolean saveAtStartup, boolean readResource) throws Exception {
         var framework = UltiTools.getInstance();
         when(framework.getDataFolder()).thenReturn(temporary.resolve("module").toFile());
         tools.when(UltiTools::getPluginVersion).thenReturn(720);
@@ -431,6 +523,7 @@ class ExternalTypedConfigTest {
         var classes = new ArrayList<Class<?>>(List.of(module, schedule, ModuleConfigAdmissionProbe.Settings.class,
                 ModuleConfigAdmissionProbe.Bundled.class, ModuleConfigAdmissionProbe.DefaultOnly.class,
                 ModuleConfigAdmissionProbe.ConditionalService.class));
+        if (readResource) { classes.add(ModuleConfigAdmissionProbe.ResourceReader.class); }
         if (saveAtStartup) { classes.add(ModuleConfigAdmissionProbe.SaveDuringStartup.class); }
         var moduleJar = jar("module", classes, Map.of(
                 "plugin.yml", "name: ModuleConfigAdmissionProbe\nversion: 1.0.0\napi-version: 720\nmain: " + module.getName() + "\n",
@@ -904,6 +997,7 @@ class ExternalTypedConfigTest {
         classes.addAll(extraClasses);
         var pluginJar = jar("plugin", classes, Map.of(
                 "messages/en.yml", "config:\n  endpoint: Probe endpoint documentation\n",
+                "config/unbound.yml", "external: true\n",
                 "defaults.yml", "name: packaged resource\n"));
         var foreignJar = jar("foreign", List.of(ForeignConfig.class, ForeignConverter.class), Map.of());
         loader = new ProbeLoader(pluginJar.toUri().toURL(), foreignJar.toUri().toURL());
