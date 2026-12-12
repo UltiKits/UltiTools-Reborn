@@ -58,6 +58,7 @@ class PendingChangesMessagesTest {
             return content;
         });
         var player = mock(Player.class);
+        when(player.isOnline()).thenReturn(true);
         when(player.locale()).thenReturn(locale);
         var delivered = new ArrayList<Component>();
         doAnswer(call -> delivered.add(call.getArgument(0))).when(player).sendMessage(any(Component.class));

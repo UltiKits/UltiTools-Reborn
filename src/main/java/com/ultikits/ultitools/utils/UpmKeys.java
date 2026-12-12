@@ -23,6 +23,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.check.none");
     public static final MessageKey CHECK_RUNNING =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.check.running");
+    public static final MessageKey SUBMITTED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.submitted");
     public static final MessageKey FRAMEWORK_NOT_RUNNING =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.framework_not_running");
     public static final MessageKey HELP_CHECK =

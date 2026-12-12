@@ -3,6 +3,7 @@ package com.ultikits.ultitools.commands;
 import static com.ultikits.ultitools.text.Arg.number;
 import static com.ultikits.ultitools.text.Arg.string;
 
+import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -13,13 +14,16 @@ import java.util.Locale;
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.CommandContext;
 import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
@@ -57,9 +61,29 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private static final String LIST_SEPARATOR = "---------------------";
     private static final TextColor LIST_CYAN = TextColor.color(0x00ffff);
 
+    @Override
+    protected void executeCommand(CommandContext context, Method method, Object[] params,
+                                  ValidatorChain.ChainValidationResult validationResult) {
+        super.executeCommand(context, method, params, validationResult);
+        // RCON closes its reply when dispatch returns, before the worker can report its result.
+        if (context.getSender() instanceof RemoteConsoleCommandSender remote && method.isAnnotationPresent(RunAsync.class)) {
+            send(remote, UpmKeys.SUBMITTED);
+        }
+    }
+
+    // Keep the original sender for the pending change's requester.
+    private static CommandSender asyncRecipient(CommandSender sender) {
+        return sender instanceof RemoteConsoleCommandSender ? Bukkit.getConsoleSender() : sender;
+    }
+
+    private static CommandSender onlineRecipient(CommandSender sender) {
+        return sender instanceof Player player && !player.isOnline() ? Bukkit.getConsoleSender() : sender;
+    }
+
     @CmdMapping(format = "list <page>")
     @RunAsync
-    public void listPlugins(@CmdSender CommandSender sender, @CmdParam("page") String page) {
+    public void listPlugins(@CmdSender CommandSender requester, @CmdParam("page") String page) {
+        CommandSender sender = asyncRecipient(requester);
         int pageInt;
         try {
             pageInt = page == null || page.isEmpty() ? 1 : Integer.parseInt(page);
@@ -73,7 +97,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         }
         List<UltiToolsPlugin> installed = instance.getPluginManager().getPluginList();
         List<PluginEntity> plugins = PluginInstallUtils.getPluginList(pageInt, 10);
-        replyOnServerThread(() -> sendPluginList(sender, pageInt, installed, plugins));
+        replyOnServerThread(() -> sendPluginList(onlineRecipient(sender), pageInt, installed, plugins));
     }
 
     private static void sendPluginList(CommandSender sender, int page, List<UltiToolsPlugin> installed,
@@ -139,18 +163,19 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     @CmdMapping(format = "install <plugin> <version>")
     @RunAsync
     public void installPlugin(@CmdSender CommandSender sender, @CmdParam("plugin") String plugin, @CmdParam("version") String version) {
-        sendResult(sender, PluginInstallUtils.installReporting(plugin, version, sender));
+        sendResult(asyncRecipient(sender), PluginInstallUtils.installReporting(plugin, version, sender));
     }
 
     @CmdMapping(format = "install <plugin>")
     @RunAsync
     public void installPlugin(@CmdSender CommandSender sender, @CmdParam("plugin") String plugin) {
-        sendResult(sender, PluginInstallUtils.installReporting(plugin, null, sender));
+        installPlugin(sender, plugin, null);
     }
 
     @CmdMapping(format = "versions <plugin>")
     @RunAsync
-    public void listVersions(@CmdSender CommandSender sender, @CmdParam("plugin") String plugin) {
+    public void listVersions(@CmdSender CommandSender requester, @CmdParam("plugin") String plugin) {
+        CommandSender sender = asyncRecipient(requester);
         List<String> pluginVersions = new ArrayList<>();
         VersionLookup lookup =
                 PluginInstallUtils.lookUpPluginVersions(plugin, pluginVersions);
@@ -169,7 +194,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
                     number("level", level), number("floor", ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL), number("max", level));
             return;
         }
-        replyOnServerThread(() -> sendVersionList(sender, plugin, pluginVersions));
+        replyOnServerThread(() -> sendVersionList(onlineRecipient(sender), plugin, pluginVersions));
     }
 
     private static void sendVersionList(CommandSender sender, String plugin, List<String> versions) {
@@ -186,7 +211,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     @RunAsync
     public void uninstallPlugin(@CmdSender CommandSender sender, @CmdParam("plugin") String plugin) {
         var result = PluginInstallUtils.requestUninstall(plugin, sender);
-        replyOnServerThread(() -> sendResult(sender, result));
+        replyOnServerThread(() -> sendResult(asyncRecipient(sender), result));
     }
 
     @CmdMapping(format = "pending")
@@ -345,7 +370,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     private static void send(CommandSender sender, MessageKey key, Arg... args) {
-        replyOnServerThread(() -> CommandRuntime.messages().send(sender, key, args));
+        replyOnServerThread(() -> CommandRuntime.messages().send(onlineRecipient(sender), key, args));
     }
 
     @CmdMapping(format = "check")
@@ -427,7 +452,8 @@ public class PluginInstallCommands extends BaseCommandExecutor {
 
     @CmdMapping(format = "update <plugin>")
     @RunAsync
-    public void updatePlugin(@CmdSender CommandSender sender, @CmdParam("plugin") String pluginName) {
+    public void updatePlugin(@CmdSender CommandSender requester, @CmdParam("plugin") String pluginName) {
+        CommandSender sender = asyncRecipient(requester);
         UltiTools instance = UltiTools.getInstance();
         if (instance == null) {
             return;
@@ -435,7 +461,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         UpdateManager updateManager = instance.getUpdateManager();
         if ("all".equalsIgnoreCase(pluginName)) {
             if (!sendPendingIfAny(sender, updateManager)) {
-                updateAllPlugins(sender, updateManager);
+                updateAllPlugins(sender, requester, updateManager);
             }
             return;
         }
@@ -460,10 +486,10 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             return;
         }
         send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(pluginName)));
-        sendResult(sender, PluginInstallUtils.updateResult(pluginName, PluginInstallUtils.stageUpdate(identify, sender)));
+        sendResult(sender, PluginInstallUtils.updateResult(pluginName, PluginInstallUtils.stageUpdate(identify, requester)));
     }
 
-    private void updateAllPlugins(CommandSender sender, UpdateManager updateManager) {
+    private void updateAllPlugins(CommandSender sender, CommandSender requester, UpdateManager updateManager) {
         if (updateManager == null || updateManager.getModuleUpdates().isEmpty()) {
             if (!sendIncompleteIfAny(sender, unconfirmedModules(updateManager))) {
                 send(sender, UpmKeys.CHECK_NONE);
@@ -475,7 +501,7 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             String module = info.getPluginName();
             send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(module)));
             attempts.add(PluginInstallUtils.updateResult(module,
-                    PluginInstallUtils.stageUpdate(info.getIdentifyString(), sender)));
+                    PluginInstallUtils.stageUpdate(info.getIdentifyString(), requester)));
         }
         List<String> unconfirmed = unconfirmedModules(updateManager);
         replyOnServerThread(() -> {

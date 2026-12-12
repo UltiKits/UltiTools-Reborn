@@ -288,6 +288,7 @@ class UpmCatalogueRepliesTest {
 
         private static Player mockPlayer(String language) {
             Player player = mock(Player.class);
+            when(player.isOnline()).thenReturn(true);
             when(player.locale()).thenReturn(en(language) ? Locale.US : Locale.SIMPLIFIED_CHINESE);
             return player;
         }

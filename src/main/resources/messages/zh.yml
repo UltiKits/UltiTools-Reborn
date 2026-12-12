@@ -223,6 +223,7 @@ bootstrap_content:
   worldgen_refused: "<red>模块 '<module>' 没有加载：它的数据包 '<pack>' 带有世界生成内容（<path>），UltiTools 7.0.0 不允许。"
   worldgen_filter_refused: "<red>模块 '<module>' 没有加载：它的数据包 '<pack>' 在 pack.mcmeta 中声明了 filter，可能隐藏原版世界生成文件。请移除 filter；如需移除原版配方，请使用 Bukkit.removeRecipe。"
 upm:
+  submitted: "<aqua>已提交请求。请在服务器控制台查看结果。"
   framework_not_running: "UltiTools 未运行"
   help:
     pending: "/upm pending - 查看等待重启生效的模块变更"

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.commands;
 
 import org.mockito.Mockito;
+import org.mockito.ArgumentCaptor;
 import org.mockito.AdditionalAnswers;
 import org.bukkit.configuration.file.YamlConfiguration;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -8,11 +9,16 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,11 +42,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -183,6 +191,74 @@ class PluginInstallCommandsTest {
         try {
             MockBukkitHelper.safeUnmock();
         } catch (Exception ignored) {
+        }
+    }
+
+    static Stream<Arguments> delayedCommands() {
+        return Stream.of("list", "install demo", "versions demo", "uninstall demo", "update demo")
+                .flatMap(command -> Stream.of("remote", "console", "online", "disconnected")
+                        .map(source -> Arguments.of(command, source)));
+    }
+
+    @ParameterizedTest(name = "{0} from {1}")
+    @MethodSource("delayedCommands")
+    void delayedReply(String command, String source) {
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        CommandSender sender = switch (source) {
+            case "remote" -> mock(RemoteConsoleCommandSender.class);
+            case "console" -> console;
+            default -> mock(Player.class);
+        };
+        when(sender.isOp()).thenReturn(true);
+        if (sender instanceof Player user) {
+            when(user.locale()).thenReturn(Locale.US);
+            when(user.getUniqueId()).thenReturn(player.getUniqueId());
+            when(user.getName()).thenReturn(player.getName());
+            when(user.isOnline()).thenReturn(true);
+        }
+        UpdateManager updates = mock(UpdateManager.class);
+        when(updates.isCheckComplete()).thenReturn(true);
+        when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
+        var refused = PendingCommandTestSupport.reply(false, UpmKeys.INSTALL_FAILED);
+        mockedUtils.when(() -> PluginInstallUtils.installReporting("demo", null, sender)).thenReturn(refused);
+        var missing = PendingCommandTestSupport.reply(false, UpmKeys.UNINSTALL_NOT_FOUND);
+        mockedUtils.when(() -> PluginInstallUtils.requestUninstall("demo", sender)).thenReturn(missing);
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        CommandTestSupport.dispatch(executor, sender, mockCommand, "upm", command.split(" "));
+        boolean remote = source.equals("remote");
+        if (remote) {
+            var immediate = ArgumentCaptor.forClass(Component.class);
+            Mockito.verify(sender).sendMessage(immediate.capture());
+            assertThat(CommandMessageTestSupport.plain(immediate.getValue())).isNotBlank();
+            assertThat(immediate.getValue()).isEqualTo(CommandRuntime.messages().render(UpmKeys.SUBMITTED, sender));
+        } else {
+            Mockito.verify(sender, Mockito.never()).sendMessage(any(Component.class));
+        }
+        Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
+        if (source.equals("disconnected")) {
+            when(((Player) sender).isOnline()).thenReturn(false);
+        }
+        var worker = ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        worker.getValue().run();
+
+        var result = switch (command) {
+            case "list" -> UpmKeys.LIST_HEADER;
+            case "install demo" -> UpmKeys.INSTALL_FAILED;
+            case "versions demo" -> UpmKeys.VERSIONS_HEADER;
+            case "uninstall demo" -> UpmKeys.UNINSTALL_NOT_FOUND;
+            default -> UpmKeys.UPDATE_NONE;
+        };
+        CommandSender recipient = source.equals("online") ? sender : console;
+        var expected = CommandRuntime.messages().render(result, recipient);
+        Mockito.verify(recipient).sendMessage(expected);
+        if (recipient != sender) {
+            Mockito.verify(sender, Mockito.times(remote ? 1 : 0)).sendMessage(any(Component.class));
+        } else if (sender != console) {
+            Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
         }
     }
 
