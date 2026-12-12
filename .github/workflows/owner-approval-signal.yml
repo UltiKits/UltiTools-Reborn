@@ -1,0 +1,16 @@
+# Runs from the pull request with no permissions. It only signals that something changed;
+# "Owner approval" then recalculates the status from the default branch.
+name: Owner approval signal
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review, closed]
+  pull_request_review:
+    types: [submitted, dismissed]
+permissions: {}
+jobs:
+  signal:
+    name: Pull request or review changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Owner approval will be recalculated."
