@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -23,6 +25,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ultikits.ultitools.contract.ContractFixtures;
 import com.ultikits.ultitools.contract.ContractSchemas;
+import com.ultikits.ultitools.manager.AgentOutboundFeeds;
+import com.ultikits.ultitools.manager.EarlyLogCapture;
 import com.ultikits.ultitools.websocket.CloudRequest;
 
 /**
@@ -401,6 +405,69 @@ class AgentProtocolTest {
         assertThat(sentFrames(attempt)).as("an error is never answered").extracting(f -> f.get("type").getAsString())
                 .doesNotContain("error");
         assertThat(logs).noneMatch(line -> line.contains("unrecognized key"));
+    }
+
+    @Test
+    void rateNoticeDuringReplayRetainsEveryLineAwaitingHandoff() {
+        var attempt = open();
+        attempt.text(welcome(attempt, SERVER_ID).toString());
+        var channel = protocol.channel();
+        var feeds = new AgentOutboundFeeds(() -> null, () -> false, () -> true, () -> false,
+                () -> null, now::get, null, targets -> { });
+        try {
+            EarlyLogCapture.start(List.of());
+            var capture = Arrays.stream(Logger.getLogger("").getHandlers())
+                    .filter(EarlyLogCapture.class::isInstance).findFirst().orElseThrow();
+            List<String> expected = IntStream.range(0, 1500).mapToObj(i -> "startup " + i).toList();
+            expected.forEach(text -> capture.publish(new LogRecord(Level.INFO, text)));
+            feeds.established(channel, Runnable::run, true);
+            feeds.agentSecond(channel);
+            // A failed socket handoff is definitive. The independent gateway notice has no replyTo.
+            int beforeNotice = attempt.sent.size();
+            now.addAndGet(1000);
+            attempt.open = false;
+            feeds.agentSecond(channel);
+            attempt.open = true;
+            assertThat(attempt.sent).hasSize(beforeNotice);
+            attempt.text(ContractFixtures.text("fixtures/agent/error/valid/unsolicited-rate-limited.json"));
+            for (int second = 1; second <= 120; second++) {
+                now.addAndGet(1000);
+                feeds.agentSecond(channel);
+                if (second < 4) {
+                    assertThat(attempt.sent).hasSize(beforeNotice);
+                }
+            }
+            List<String> delivered = new ArrayList<>();
+            for (JsonObject frame : sentFrames(attempt)) {
+                if ("log.lines".equals(frame.get("type").getAsString())) {
+                    frame.getAsJsonObject("payload").getAsJsonArray("lines").forEach(line ->
+                            delivered.add(line.getAsJsonObject().get("message").getAsString()));
+                }
+            }
+            assertThat(delivered).containsExactlyElementsOf(expected);
+        } finally {
+            feeds.shutdown();
+            EarlyLogCapture.release();
+        }
+    }
+
+    @Test
+    void rateNoticePausesOnlyLogHandoffsUntilTheBucketRefills() {
+        var attempt = open();
+        attempt.text(welcome(attempt, SERVER_ID).toString());
+        var channel = protocol.channel();
+        JsonObject payload = ContractFixtures.object("fixtures/agent/log.lines/valid/redacted-login.json")
+                .getAsJsonObject("payload");
+        attempt.text(ContractFixtures.text("fixtures/agent/error/valid/unsolicited-rate-limited.json"));
+        assertThat(channel.send("log.lines", payload)).isFalse();
+        JsonObject status = ContractFixtures.object("fixtures/agent/status/valid/basic.json").getAsJsonObject("payload");
+        assertThat(channel.send("status", status)).isTrue();
+        now.addAndGet(3999);
+        assertThat(channel.sendTracked("log.lines", payload)).isNull();
+        now.incrementAndGet();
+        assertThat(channel.send("log.lines", payload)).isTrue();
+        assertThat(sentFrames(attempt)).filteredOn(frame -> frame.get("type").getAsString().equals("log.lines"))
+                .hasSize(1);
     }
 
     @Test

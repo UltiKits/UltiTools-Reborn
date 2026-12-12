@@ -182,7 +182,7 @@ final class AgentLogBatcher {
             boolean sent = sendFrame(channel, buildFrameLines());
             reportDrops(now);
             int batch = limits.logBatchMaxLines();
-            return sent && sendTokens >= batch && buffered.size() + replay.size() >= batch;
+            return sent && availableLines() >= batch && buffered.size() + replay.size() >= batch;
         }
     }
 
@@ -194,6 +194,17 @@ final class AgentLogBatcher {
         }
     }
 
+    /**
+     * Reserve the excess over one second of traffic for live lines and variations in transit time.
+     * Spending the full burst on replay can overrun the gateway when later frames arrive sooner.
+     * Live and replayed lines still draw from the same send bucket.
+     */
+    private int availableLines() {
+        int tokens = (int) sendTokens;
+        int reserve = Math.max(0, limits.logBurst() - limits.logRatePerSec());
+        return Math.min(tokens, Math.max(buffered.size(), tokens - reserve));
+    }
+
     private JsonArray buildFrameLines() {
         // Inspect both queues in place. Only a successful send consumes their prefixes.
         var liveLines = buffered.iterator();
@@ -201,7 +212,7 @@ final class AgentLogBatcher {
         JsonArray lines = new JsonArray();
         long budget = (long) limits.maxFrameBytes() - FRAME_OVERHEAD_BYTES;
         long payloadBytes = 0;
-        int maxLines = Math.min(limits.logBatchMaxLines(), (int) sendTokens);
+        int maxLines = Math.min(limits.logBatchMaxLines(), availableLines());
         int lineMaxBytes = limits.logLineMaxBytes();
         while (lines.size() < maxLines) {
             boolean live = liveLines.hasNext();

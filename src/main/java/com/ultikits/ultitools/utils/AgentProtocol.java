@@ -84,6 +84,7 @@ final class AgentProtocol {
     private static final Pattern ERROR_CODE = Pattern.compile("[a-z_]{1,64}");
     private static final String[] WELCOME_KEYS = {"protocol", "serverId", "accepted", "limits", "serverTime"};
     private OverflowWarnings overflowWarnings = new OverflowWarnings();
+    private volatile long resumeLogsAt;
 
     /** Lifecycle callbacks of one connection; never invoked while this protocol's lock is held. */
     interface Listener {
@@ -536,6 +537,11 @@ final class AgentProtocol {
             }
         } else if ("rate_limited".equals(code)) {
             synchronized (lock) {
+                // This notice identifies neither a frame nor the dropped lines. Pause new handoffs
+                // until even an empty gateway bucket has refilled. Never resend an ambiguous frame.
+                if (established) {
+                    resumeLogsAt = clock.getAsLong() + Math.ceilDiv(1000L * limits.logBurst(), limits.logRatePerSec());
+                }
                 notice(Level.INFO, "rate_limited", "UltiCloud: the gateway is limiting this server's log lines "
                         + "(rate_limited); lines over the limit are dropped.");
             }
@@ -709,6 +715,9 @@ final class AgentProtocol {
     private final class LiveChannel implements CloudChannel {
 
         private boolean blocked(String type) {
+            if ("log.lines".equals(type) && clock.getAsLong() < resumeLogsAt) {
+                return true;
+            }
             AgentMessageTypes.Spec spec = AgentMessageTypes.spec(type);
             return spec != null && spec.capability() != null && !accepted.contains(spec.capability());
         }

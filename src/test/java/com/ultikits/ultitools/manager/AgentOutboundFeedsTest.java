@@ -89,17 +89,17 @@ class AgentOutboundFeedsTest {
             captureStartupLines(2000);
             feeds.established(channel, tasks::add, true);
             assertThat(tasks).hasSize(1);
-            for (int second = 0; second <= 36; second++) {
+            for (int second = 0; second < 40; second++) {
                 if (second > 0) {
                     now.addAndGet(1000);
                     feeds.agentSecond(channel);
                 }
-                int remaining = 200;
+                int remaining = negotiated.logRatePerSec();
                 while (!tasks.isEmpty()) {
                     assertThat(remaining--).isPositive();
                     tasks.removeFirst().run();
                 }
-                assertThat(sent.get()).isEqualTo(200 + 50 * second);
+                assertThat(sent.get()).isEqualTo(negotiated.logRatePerSec() * (second + 1));
             }
         } finally {
             feeds.shutdown();

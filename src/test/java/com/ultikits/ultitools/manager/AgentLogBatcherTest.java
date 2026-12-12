@@ -1,6 +1,8 @@
 package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -20,6 +22,8 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Contract rules for log egress: per-line byte limit with the {@code …[truncated]} suffix, batch
@@ -30,6 +34,55 @@ class AgentLogBatcherTest {
 
     private static final long START = 1761274800000L;
     private static final String SUFFIX = "…[truncated]";
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 100})
+    void replaySurvivesCompressedGatewayArrivalTimes(int batchSize) {
+        AtomicLong clock = new AtomicLong(START);
+        AgentLogBatcher batcher = new AgentLogBatcher(clock::get);
+        CloudChannel channel = mock(CloudChannel.class);
+        CloudLimits limits = limits(50, 200, 8192, batchSize, 1048576);
+        when(channel.isOpen()).thenReturn(true);
+        when(channel.limits()).thenReturn(limits);
+        List<String> delivered = new ArrayList<>();
+        List<String> rejected = new ArrayList<>();
+        // The initial burst takes 20 ms longer to arrive than the following frames.
+        AtomicLong lastArrival = new AtomicLong(START + 20);
+        AtomicLong credit = new AtomicLong(limits.logBurst() * 1000L);
+        when(channel.send(eq("log.lines"), any())).thenAnswer(call -> {
+            long arrival = Math.max(START + 20, clock.get());
+            long elapsed = arrival - lastArrival.getAndSet(arrival);
+            credit.set(Math.min(limits.logBurst() * 1000L, credit.get() + elapsed * limits.logRatePerSec()));
+            JsonObject payload = call.getArgument(1);
+            for (var line : payload.getAsJsonArray("lines")) {
+                String text = line.getAsJsonObject().get("message").getAsString();
+                if (credit.get() >= 1000) {
+                    credit.addAndGet(-1000);
+                    delivered.add(text);
+                } else {
+                    rejected.add(text);
+                }
+            }
+            return true; // A socket handoff succeeds even when the gateway drops a line.
+        });
+        batcher.reset(limits);
+        for (int i = 0; i < 1500; i++) {
+            batcher.offerReplay(START + i, Level.INFO, "startup " + i);
+        }
+        for (int tick = 0; tick <= 120; tick++) {
+            clock.set(tick == 0 ? START : START + 420 + (tick - 1) * 1000L);
+            int frames = 0;
+            while (batcher.flush(channel)) {
+                assertThat(++frames).isLessThan(limits.logBurst());
+            }
+        }
+        assertThat(rejected).as("rate_limited").isEmpty();
+        assertThat(delivered).hasSize(1500);
+        for (int i = 0; i < delivered.size(); i++) {
+            assertThat(delivered.get(i)).isEqualTo("startup " + i);
+        }
+        assertThat(batcher.droppedByRateLimit()).isZero();
+    }
 
     @Test
     void warningsJustAfterReplayFlushesReachTheNextFrame() {
@@ -80,7 +133,7 @@ class AgentLogBatcherTest {
             assertThat(sent).as("gateway budget at second %d", second).isLessThanOrEqualTo(available);
             available = Math.min(channel.limits().logBurst(), available - sent + channel.limits().logRatePerSec());
         }
-        assertThat(sizes(channel.frames())).containsExactly(30, 20, 1);
+        assertThat(sizes(channel.frames())).containsExactly(20, 20, 11);
         assertThat(batcher.droppedByRateLimit()).isZero();
     }
 
@@ -379,15 +432,15 @@ class AgentLogBatcherTest {
             batcher.offerReplay(START + i, Level.INFO, "early " + i);
         }
         drain(batcher, channel);
-        assertThat(sizes(channel.frames())).containsExactly(3);
+        assertThat(sizes(channel.frames())).containsExactly(2);
 
         clock.addAndGet(1000);
         batcher.offer(clock.get(), Level.WARNING, "live");
         drain(batcher, channel);
-        assertThat(sizes(channel.frames())).containsExactly(3, 2);
+        assertThat(sizes(channel.frames())).containsExactly(2, 2);
         JsonArray second = onlyLines(channel.frames().get(1));
         assertThat(second.get(0).getAsJsonObject().get("message").getAsString()).isEqualTo("live");
-        assertThat(second.get(1).getAsJsonObject().get("message").getAsString()).isEqualTo("early 3");
+        assertThat(second.get(1).getAsJsonObject().get("message").getAsString()).isEqualTo("early 2");
         assertThat(batcher.droppedByRateLimit()).isZero();
     }
 
