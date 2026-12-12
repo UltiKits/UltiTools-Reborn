@@ -409,7 +409,7 @@ upm:
   update:
     all_done: "<green>Done: <staged:'0'> added to the pending changes, <not_staged:'0'> not. They take effect at the next restart."
     not_staged: "<red>Could not add the update of <module> to the pending changes: <reason>. Nothing changed."
-    pending_uninstall: "<red><module> is waiting to be uninstalled at the next restart, so it cannot be updated. Undo the uninstall first with /upm revoke <revoke_module>."
+    pending_uninstall: "<red><module> is waiting to be uninstalled at the next restart. Undo the uninstall first with /upm revoke <revoke_module>."
     replaced: "<green>Replaced: <module> was waiting to be updated to <old_version>; it will now be updated from <from> to <to> at the next restart. Undo with /upm revoke <revoke_module>."
     staged: "<green>Added to the pending changes: <module> will be updated from <from> to <to> at the next restart. The new version is kept only if it actually loads; otherwise <from> is restored. Undo with /upm revoke <revoke_module>."
     none: "<red>No updates available."
