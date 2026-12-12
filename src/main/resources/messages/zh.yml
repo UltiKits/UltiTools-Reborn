@@ -408,6 +408,7 @@ upm:
     undetermined: "<yellow>模块目录中有 <count:'0'> 个文件无法确认身份，无法判断其中是否有该模块的副本；如果有，重启后该模块会再次加载：<files>"
   update:
     all_done: "<green>全部处理完成：<staged:'0'> 个已加入待生效清单，<not_staged:'0'> 个未能加入。将在下次重启时生效。"
+    not_newer: "<yellow>已跳过 <module>。目录中的版本 <to> 不高于当前运行的版本 <from>。"
     not_staged: "<red>未能把 <module> 的更新加入待生效清单：<reason>。没有做任何改动。"
     pending_uninstall: "<red><module> 正在等待下次重启时卸载，不能更新。请先用 /upm revoke <module> 撤销卸载。"
     replaced: "<green>已替换：<module> 原本等待更新到 <old_version>，现改为下次重启时从 <from> 更新到 <to>。可用 /upm revoke <module> 撤销。"

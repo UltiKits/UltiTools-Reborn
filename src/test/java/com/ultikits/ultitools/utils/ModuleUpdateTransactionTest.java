@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 
@@ -67,6 +68,32 @@ class ModuleUpdateTransactionTest {
         return new ModuleFileTransactions(dataFolder).stageUpdate("demo",
                 Collections.singletonList(loadedOld), sources, catalogue("demo", "1.1"),
                 downloading("Demo", "1.1", "demo"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.9", "1.0", "1.0.0"})
+    void implicitUpdateSkipsNonUpgrade(String latest) {
+        var changes = new ModuleFileTransactions(dataFolder);
+        var result = changes.stageUpdate("demo", List.of(loadedOld), sources, catalogue("demo", latest),
+                downloading("Demo", latest, "demo"));
+
+        assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.ALREADY_CURRENT);
+        assertThat(result.getOldVersion()).isEqualTo("1.0");
+        assertThat(result.getNewVersion()).isEqualTo(latest);
+        var reply = PluginInstallUtils.updateResult("Demo", result);
+        assertThat(reply.queued()).isFalse();
+        assertThat(reply.replies().getFirst().key()).isEqualTo(UpmKeys.UPDATE_NOT_NEWER);
+        assertThat(changes.pendingIdentifyString("Demo")).isNull();
+    }
+
+    @Test
+    void explicitInstallAllowsDowngrade() {
+        var changes = new ModuleFileTransactions(dataFolder);
+        var result = changes.stageChange("demo", "0.9", "Demo", null, () -> List.of(loadedOld), sources,
+                catalogue("demo", "0.9"), downloading("Demo", "0.9", "demo"), null);
+
+        assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
+        assertThat(result.getNewVersion()).isEqualTo("0.9");
     }
 
     enum StageEntryPoint { LIST, LIST_WITH_MAIN_CLASS, SUPPLIER }

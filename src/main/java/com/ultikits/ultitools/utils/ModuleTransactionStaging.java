@@ -94,6 +94,11 @@ final class ModuleTransactionStaging {
         if (record.newVersion == null) {
             return null;
         }
+        // The catalogue may have changed since the update scan.
+        if (!explicitInstall && Record.UPDATE.equals(record.type)
+                && VersionComparatorUtil.compare(record.oldVersion, record.newVersion) >= 0) {
+            return resultFor(StageResult.Outcome.ALREADY_CURRENT, record, null, previousFailure);
+        }
         if (explicitInstall && record.newVersion.equals(record.oldVersion)) {
             if (previous == null) {
                 return resultFor(StageResult.Outcome.ALREADY_CURRENT, record, null, previousFailure);

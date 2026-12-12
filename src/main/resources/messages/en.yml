@@ -408,6 +408,7 @@ upm:
     undetermined: "<yellow><count:'0'> file(s) in the modules folder could not be identified, so whether any of them is a copy of this module is unknown; if one is, the module will load again after a restart: <files>"
   update:
     all_done: "<green>Done: <staged:'0'> added to the pending changes, <not_staged:'0'> not. They take effect at the next restart."
+    not_newer: "<yellow>Skipped <module>. Catalogue version <to> is no newer than the running version <from>."
     not_staged: "<red>Could not add the update of <module> to the pending changes: <reason>. Nothing changed."
     pending_uninstall: "<red><module> is waiting to be uninstalled at the next restart, so it cannot be updated. Undo the uninstall first with /upm revoke <module>."
     replaced: "<green>Replaced: <module> was waiting to be updated to <old_version>; it will now be updated from <from> to <to> at the next restart. Undo with /upm revoke <module>."
