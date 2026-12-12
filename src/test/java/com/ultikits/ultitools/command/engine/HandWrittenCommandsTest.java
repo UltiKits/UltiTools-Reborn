@@ -19,17 +19,22 @@ import org.junit.jupiter.api.Test;
 
 class HandWrittenCommandsTest {
     @Test void narrowingWaitsForRegistration() throws Exception {
-        reconnect(10, 2);
+        var source = mock(CommandSourceStack.class);
+        var fresh = reconnect(10, 2, source);
+        assertThatThrownBy(() -> fresh.getDispatcher().execute("demo 8", source))
+                .isInstanceOf(CommandSyntaxException.class);
     }
 
     @Test void wideningWaitsForRegistration() throws Exception {
-        reconnect(2, 10);
+        var source = mock(CommandSourceStack.class);
+        var fresh = reconnect(2, 10, source);
+        assertThat(fresh.getDispatcher().execute("demo 8", source)).isEqualTo(2);
     }
 
-    private static void reconnect(int before, int after) throws Exception {
+    private static RecordingCommands reconnect(int before, int after, CommandSourceStack source)
+            throws CommandSyntaxException {
         var bindings = new CommandBindings(Logger.getAnonymousLogger(), () -> {});
         var owner = new Object();
-        var source = mock(CommandSourceStack.class);
         bindings.bind(owner, "test", owner, command(IntegerArgumentType.integer(1, before), 1));
         var original = new RecordingCommands();
         bindings.onCommands(original);
@@ -44,12 +49,7 @@ class HandWrittenCommandsTest {
         var fresh = new RecordingCommands();
         bindings.onCommands(fresh);
         assertThat(fresh.getDispatcher().execute("demo 1", source)).isEqualTo(2);
-        if (after == 10) {
-            assertThat(fresh.getDispatcher().execute("demo 8", source)).isEqualTo(2);
-        } else {
-            assertThatThrownBy(() -> fresh.getDispatcher().execute("demo 8", source))
-                    .isInstanceOf(CommandSyntaxException.class);
-        }
+        return fresh;
     }
 
     @Test void signaturesCompareRetainedParsersIndependentlyOfHandlers() {
