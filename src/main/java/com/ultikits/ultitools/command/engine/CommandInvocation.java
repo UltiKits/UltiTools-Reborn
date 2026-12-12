@@ -38,30 +38,25 @@ final class CommandInvocation {
 
     boolean refused(CommandContext<CommandSourceStack> context) {
         if (!CommandExecutionManager.isPanelDispatch()) return false;
-        String label = rootName(context);
+        var input = CommandInput.from(context);
+        String label = rootName(input);
         var command = Bukkit.getServer().getCommandMap().getCommand(label);
-        String[] args = rawArgs(context.getInput());
+        String[] args = input.rawArgs();
         String suffix = args.length == 0 ? "" : " " + String.join(" ", args);
         return CommandExecutionManager.refusePanelCommand(context.getSource().getSender(), command, label + suffix)
-                || CommandExecutionManager.refusePanelCommand(context.getSource().getSender(), context.getInput());
+                || CommandExecutionManager.refusePanelCommand(context.getSource().getSender(), input.text());
     }
 
     com.ultikits.ultitools.abstracts.command.CommandContext context(CommandContext<CommandSourceStack> context) {
-        String actual = context.getInput().split("\\s+", 2)[0];
+        var input = CommandInput.from(context);
         return com.ultikits.ultitools.abstracts.command.CommandContext.builder()
-                .sender(context.getSource().getSender()).commandName(rootName(context)).alias(actual)
-                .rawArgs(rawArgs(context.getInput())).executorClass(executor.getClass()).executor(executor).build();
+                .sender(context.getSource().getSender()).commandName(rootName(input)).alias(input.label())
+                .rawArgs(input.rawArgs()).executorClass(executor.getClass()).executor(executor).build();
     }
 
-    private String rootName(CommandContext<CommandSourceStack> context) {
+    private String rootName(CommandInput input) {
         if (commandName != null) return commandName;
         CmdExecutor annotation = MergedAnnotationResolver.find(executor.getClass(), CmdExecutor.class);
-        return annotation == null ? context.getInput().split("\\s+", 2)[0] : annotation.alias()[0].toLowerCase(Locale.ROOT);
-    }
-
-    static String[] rawArgs(String input) {
-        int separator = input.indexOf(' ');
-        if (separator < 0) return new String[0];
-        return input.substring(separator + 1).split("\\s+", -1);
+        return annotation == null ? input.label() : annotation.alias()[0].toLowerCase(Locale.ROOT);
     }
 }
