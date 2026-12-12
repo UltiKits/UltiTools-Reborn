@@ -318,14 +318,12 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
      * Maps column name (snake_case) to Java field via @Column annotation.
      */
     private Object getFieldValue(T entity, String columnName) {
+        String jsonColumn = operator instanceof SimpleJsonDataOperator<?> && columnName != null
+                ? columnName.toLowerCase(Locale.ROOT) : null;
         for (Field field : ReflectionUtil.getFields(entity.getClass())) {
             Column col = field.getAnnotation(Column.class);
-            // Restore the declared spelling only for JSON columns. Java field names stay exact.
-            if (operator instanceof SimpleJsonDataOperator<?> && col != null && columnName != null
-                    && col.value().toLowerCase(Locale.ROOT).equals(columnName.toLowerCase(Locale.ROOT))) {
-                columnName = col.value();
-            }
-            if (col != null && col.value().equals(columnName)) {
+            if (col != null && (col.value().equals(columnName)
+                    || (jsonColumn != null && col.value().toLowerCase(Locale.ROOT).equals(jsonColumn)))) {
                 field.setAccessible(true);
                 try {
                     return field.get(entity);

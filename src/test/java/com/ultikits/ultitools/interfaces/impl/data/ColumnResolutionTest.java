@@ -2,6 +2,8 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,7 +45,9 @@ class ColumnResolutionTest {
 
     @Test
     void jsonUsesChildColumn(@TempDir Path dir) throws Exception {
-        checkChild(new SimpleJsonDataOperator<>(Files.createDirectory(dir.resolve("players")).toString(), Player.class));
+        var rows = new SimpleJsonDataOperator<>(Files.createDirectory(dir.resolve("players")).toString(), Player.class);
+        checkChild(rows);
+        assertEquals("zulu", rows.getById("1").current);
     }
 
     @Test
@@ -73,7 +77,9 @@ class ColumnResolutionTest {
     @Test
     void sqliteUsesChildColumn(@TempDir Path dir) throws Exception {
         try (var pool = RelationalTestEngines.realSqlite(dir.toFile())) {
-            checkChild(new SQLiteDataOperator<>(pool, Player.class));
+            var rows = new SQLiteDataOperator<>(pool, Player.class);
+            checkChild(rows);
+            assertEquals("zulu", rows.getById("1").current);
         }
     }
 
@@ -154,7 +160,7 @@ class ColumnResolutionTest {
             rows.update(child);
             check.assertThat(rows.getById("1").previous).isEqualTo("updated");
             child.previous = "conditional";
-            check.assertThat(rows.updateIf(child)).isTrue();
+            assertTrue(rows.updateIf(child));
             check.assertThat(rows.getById("1").previous).isEqualTo("conditional");
             child.previous = "batch";
             rows.updateAll(List.of(child));
