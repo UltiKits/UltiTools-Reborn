@@ -43,6 +43,8 @@ import org.mockito.Mockito;
 class RemoteConfigUpdateTest {
 
     private static final String PATH = "plugins/UltiTools/pluginConfig/Patch/config.yml";
+    private static final String FEATURES = PATH.replace("config.yml", "features.yml");
+    private static final String EDIT = "[{\"key\":\"features.chat.cooldown\",\"value\":9}]";
     private static final String CONFIG = "# Operator note\n"
             + "prefix: \"[Chat]\"\n"
             + "cooldown: 3\n"
@@ -150,9 +152,6 @@ class RemoteConfigUpdateTest {
         assertThat(features.cooldown).isEqualTo(7);
         return features;
     }
-
-    private static final String FEATURES = PATH.replace("config.yml", "features.yml");
-    private static final String EDIT = "[{\"key\":\"features.chat.cooldown\",\"value\":9}]";
 
     @ParameterizedTest
     @ValueSource(strings = {"features.chat.cooldown: 7", "features.chat:\n  cooldown: 7",
