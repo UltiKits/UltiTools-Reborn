@@ -184,6 +184,26 @@ class ErrorReportCollectorTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refusedHandoffMergesRepeatsBeforeRetry(boolean reset) throws Exception {
+        var failure = new IllegalStateException("retry");
+        collector.reportError(failure, "Probe", null);
+        collector.sendPendingReports(10, null, payload -> {
+            collector.reportError(failure, "Probe", null);
+            assertThat(payload.get("occurrences").getAsInt()).isOne();
+            return false;
+        });
+        if (reset) {
+            resetWindow();
+        }
+
+        var counts = new ArrayList<Integer>();
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts).containsExactly(2);
+    }
+
     @Test
     void invalidDedupWindowDoesNotPartiallyApplyReload() {
         var config = new YamlConfiguration();

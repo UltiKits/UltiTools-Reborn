@@ -402,9 +402,33 @@ public class ErrorReportCollector {
             }
             if (pendingDelivery.isEmpty()) {
                 pendingDelivery.addAll(drainBatch(limit));
+            } else {
+                mergePendingRepeats();
             }
             return pendingDelivery.stream().limit(limit).toList();
         }
+    }
+
+    // A refused handoff left the batch unsent. Reunite repeats on either side of a reset.
+    private void mergePendingRepeats() {
+        Map<String, ErrorReport> retries = new HashMap<>();
+        for (ErrorReport retry : pendingDelivery) {
+            String key = groupKeyOf(retry.fingerprint, retry.moduleId);
+            retries.put(key, retry);
+            ErrorReport repeat = deferred.remove(key);
+            if (repeat != null) {
+                retry.mergeFrom(repeat);
+            }
+        }
+        for (var it = errorQueue.iterator(); it.hasNext();) {
+            ErrorReport queued = it.next();
+            ErrorReport retry = retries.get(groupKeyOf(queued.fingerprint, queued.moduleId));
+            if (retry != null) {
+                retry.mergeFrom(queued);
+                it.remove();
+            }
+        }
+        dedupMap.putAll(retries);
     }
 
     private boolean matchesConnection(Object connectionScope) {
