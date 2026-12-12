@@ -167,8 +167,7 @@ class RemoteConfigUpdateTest {
         Files.writeString(file, original);
         NestedConfig nested = new NestedConfig();
         configs.register(module, nested);
-        // Restore the scalar after registration fills in missing settings.
-        Files.writeString(file, original);
+        assertThat(read()).isEqualTo(original);
         String parent = "{\"key\":\"chat\",\"value\":\"new\"}";
         String child = "{\"key\":\"chat.style.color\",\"value\":\"red\"}";
         dispatchUpdateOn(path, version(), "[" + (childFirst ? child + "," + parent : parent + "," + child) + "]");
