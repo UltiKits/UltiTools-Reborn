@@ -304,7 +304,8 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         if (eqConditions.isEmpty() && filters.isEmpty()) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                     "Query#delete() requires at least one predicate. To clear a table explicitly, "
-                            + "iterate over getAll() and call delById() for each row.");
+                            + "fetch getAll() once and check every id for null before calling delById() for each row. "
+                            + "Abort if any id is null. Use a transaction for atomicity.");
         }
         List<T> toDelete = list();
         for (T entity : toDelete) {

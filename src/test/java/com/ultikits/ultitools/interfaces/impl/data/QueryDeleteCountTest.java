@@ -160,6 +160,15 @@ class QueryDeleteCountTest {
         assertThat(rows.getAll()).extracting(DeleteEntity::getName).containsExactly("high");
     }
 
+    @Test
+    void clearTableGuidanceChecksEveryIdBeforeDeletion() {
+        assertThatThrownBy(() -> json().query().delete())
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("check every id")
+                .hasMessageContaining("before calling delById()")
+                .hasMessageContaining("transaction");
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void rejectsUnsafeDeletesBeforeRemovingAnyRow(boolean useJson) {

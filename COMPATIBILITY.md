@@ -3117,8 +3117,10 @@ This section governs the third kind.
   relational backends already pay (see `ultitools.storage.detached-reads` in `FEATURES.md`).
 - `Query#delete()` now throws `DataAccessException` before deleting anything without a complete predicate (#1439).
   Give each comparison its own `where(column)` or `and(column)`, a mapped column and a non-null operand.
-  Unfiltered reads still return all rows. To intentionally clear a table, iterate over `getAll()` and
-  call `delById(row.getId())` for each row.
+  Unfiltered reads still return all rows. To clear a table intentionally, fetch the rows once with `getAll()`.
+  Check every id first and stop without deleting anything if any id is null. Otherwise, call
+  `delById(row.getId())` for each row in that list. For atomicity on the shipped backends, wrap the
+  read, checks and deletes in one `DataOperator.transaction(...)` call.
 - `Query#delete()` returns the number of rows actually removed (#521). The count comes from the backend's own
   affected-row count (a row another writer removed between the read and the delete is not
   counted), and a matched row with a `null` id is refused with a `DataAccessException` naming the
