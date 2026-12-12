@@ -41,6 +41,7 @@ import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
+import com.ultikits.ultitools.annotations.command.CmdSender;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 
 @ExtendWith(CommandTestExtension.class)
@@ -102,10 +103,13 @@ class LiteralAlternativeCaseTest {
 
     @Test void redirectedForkRunsOncePerSource() throws Exception {
         registerRedirects();
+        var second = CommandTestSupport.source(mock(CommandSender.class));
         dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("both")
-                .fork(dispatcher.getRoot(), c -> List.of(source, CommandTestSupport.source(mock(CommandSender.class)))));
+                .fork(dispatcher.getRoot(), c -> List.of(source, second)));
         assertThat(dispatcher.execute("both execute run test info all", source)).isEqualTo(2);
-        assertThat(executor.bodies).isEqualTo(2);
+        assertThat(executor.senders).hasSize(2)
+                .anyMatch(sender -> sender == source.getSender())
+                .anyMatch(sender -> sender == second.getSender());
     }
 
     @Test void redirectedSuggestionsReplaceOnlyThePartialArgument() {
@@ -250,6 +254,7 @@ class LiteralAlternativeCaseTest {
         int bodies;
         int secretBodies;
         int greedyBodies;
+        final List<CommandSender> senders = new ArrayList<>();
         CommandContext context;
         String completionLabel;
         String[] completionArgs;
@@ -263,7 +268,9 @@ class LiteralAlternativeCaseTest {
             return List.of("choice");
         }
         Fixture() { super(ValidatorChain.builder().build()); }
-        @CmdMapping(format = "info all") public void all() { route = "all";
+        @CmdMapping(format = "info all") public void all(@CmdSender CommandSender sender) {
+            senders.add(sender);
+            route = "all";
             bodies++; }
         @CmdMapping(format = "secret", permission = "probe.secret") public void secret() { route = "secret";
             secretBodies++;
