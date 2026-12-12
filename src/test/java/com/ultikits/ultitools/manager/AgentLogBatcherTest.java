@@ -32,6 +32,35 @@ class AgentLogBatcherTest {
     private static final String SUFFIX = "…[truncated]";
 
     @Test
+    void warningsJustAfterReplayFlushesReachTheNextFrame() {
+        AtomicLong clock = new AtomicLong(START);
+        AgentLogBatcher batcher = new AgentLogBatcher(clock::get);
+        RecordingChannel channel = new RecordingChannel();
+        batcher.reset(channel.limits());
+        for (int i = 0; i < 2000; i++) {
+            batcher.offerReplay(START + i, Level.INFO, "startup");
+        }
+        for (int second = 0; second <= 31; second++) {
+            clock.set(START + second * 1000L);
+            batcher.flush(channel);
+            if (second >= 3 && second <= 30) {
+                clock.addAndGet(10);
+                batcher.offer(clock.get(), Level.WARNING, "warning " + second);
+            }
+        }
+        List<String> warnings = new ArrayList<>();
+        for (JsonObject frame : channel.frames()) {
+            for (var line : onlyLines(frame)) {
+                if ("WARN".equals(line.getAsJsonObject().get("level").getAsString())) {
+                    warnings.add(line.getAsJsonObject().get("message").getAsString());
+                }
+            }
+        }
+        assertThat(warnings).hasSize(28);
+        assertThat(batcher.droppedByRateLimit()).isZero();
+    }
+
+    @Test
     void mixedFramesStayWithinTheGatewayBucketAtSendTime() {
         AtomicLong clock = new AtomicLong(START);
         AgentLogBatcher batcher = new AgentLogBatcher(clock::get);
