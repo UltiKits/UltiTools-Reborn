@@ -102,6 +102,39 @@ class SimpleJsonDataOperatorTest {
                 WhereCondition.eq("name", "100"))).isFalse();
     }
 
+    @Table("owner_rows")
+    static class OwnerRow extends TestData {
+        OwnerRow() {}
+
+        OwnerRow(String id, int value) {
+            super(id, "one", value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof OwnerRow row && getName().equals(row.getName());
+        }
+
+        @Override
+        public int hashCode() {
+            return getName().hashCode();
+        }
+    }
+
+    @Test
+    void issue1458ConditionsMustMatchTheSameRow() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), OwnerRow.class);
+        rows.insert(new OwnerRow("a", 1));
+        rows.insert(new OwnerRow("b", 2));
+        WhereCondition first = WhereCondition.eq("value", 1);
+        WhereCondition second = WhereCondition.eq("id", "b");
+        assertThat(rows.getAll(first, second)).isEmpty();
+        assertThat(rows.exist(second, first)).isFalse();
+        assertThat(rows.query().where("value").eq(1).and("id").eq("b").delete()).isZero();
+        assertThat(rows.query().where("name").eq("one").and("id").eq("b").delete()).isOne();
+        assertThat(rows.getAll()).extracting(OwnerRow::getId).containsExactly("a");
+    }
+
     @Nested
     class NullComparisonValues {
         private WhereCondition condition(Comparison comparison, Object value) {

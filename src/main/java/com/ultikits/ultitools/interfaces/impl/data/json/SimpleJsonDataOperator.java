@@ -600,35 +600,35 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // historical behavior of returning an empty set -- page() and exist() both rely on it.
             return whereConditions.length > 0 ? visibleValues() : new ArrayList<>();
         }
-        List<T> candidates = visibleValues();
         List<T> results = new ArrayList<>();
-        Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
-        boolean firstCondition = true;
-        for (WhereCondition condition : effective) {
+        for (Map.Entry<Object, T> entry : matchingEntries(effective)) {
+            results.add(entry.getValue());
+        }
+        return results;
+    }
+
+    private List<Map.Entry<Object, T>> matchingEntries(List<WhereCondition> conditions) {
+        List<String> values = new ArrayList<>(conditions.size());
+        for (WhereCondition condition : conditions) {
             requireComparableValue(condition);
-            if (!Serializable.class.isAssignableFrom(condition.getValue().getClass())) {
-                // GATE-05 group two (08-21): routed to the typed data-access hierarchy -- this
-                // is a query-condition validation failure.
+            if (!(condition.getValue() instanceof Serializable)) {
                 throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
             }
-            List<T> collection = new ArrayList<>();
-            String valueJson = GSON.toJson(condition.getValue());
-            for (T each : candidates) {
-                Map<String, Object> map = GSON.fromJson(GSON.toJson(each), mapType);
-                if (matches(map, condition, valueJson)) collection.add(each);
-            }
-            // Multiple conditions are ANDed: the first condition establishes the initial set,
-            // every condition after it intersects, and an empty set stays empty. The original
-            // code read "addAll if results is empty", so when the first condition matched zero
-            // rows the whole result silently fell back to the second condition's hit set, AND
-            // degenerating into OR. See issue #192.
-            if (firstCondition) {
-                results.addAll(collection);
-                firstCondition = false;
-            } else {
-                results.removeIf(a -> !collection.contains(a));
-            }
+            values.add(GSON.toJson(condition.getValue()));
         }
+
+        // Entity equality need not include the storage key. Test the entire conjunction on each row.
+        List<Map.Entry<Object, T>> results = readVisible(this::mergedEntries);
+        Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
+        results.removeIf(entry -> {
+            Map<String, Object> map = GSON.fromJson(GSON.toJson(entry.getValue()), mapType);
+            for (int i = 0; i < conditions.size(); i++) {
+                if (!matches(map, conditions.get(i), values.get(i))) {
+                    return true;
+                }
+            }
+            return false;
+        });
         return results;
     }
 
@@ -797,10 +797,6 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     /** {@link #del(WhereCondition...)}'s body after the refusal, run holding this table's write lock. */
     private void delLocked(JsonTransaction transaction, WhereCondition... whereConditions) {
-        List<Map.Entry<Object, T>> visible = readVisible(this::mergedEntries);
-        List<Map.Entry<Object, T>> results = new ArrayList<>();
-        Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
-        boolean firstCondition = true;
         for (WhereCondition condition : whereConditions) {
             if (condition.isEmpty()) {
                 // As the relational backends do, an empty condition is not "delete everything".
@@ -808,28 +804,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                         "Refusing to delete from JSON store '" + type.getSimpleName() + "' with an empty "
                                 + "WhereCondition. Pass an explicit condition.");
             }
-            requireComparableValue(condition);
-            if (!Serializable.class.isAssignableFrom(condition.getValue().getClass())) {
-                // GATE-05 group two (08-21): routed to the typed data-access hierarchy -- this
-                // is a query-condition validation failure, same as getAll's identical check.
-                throw new DataAccessException(ErrorCode.DATA_QUERY_FAILED, "Query value is not serializable");
-            }
-            List<Map.Entry<Object, T>> collection = new ArrayList<>();
-            String valueJson = GSON.toJson(condition.getValue());
-            for (Map.Entry<Object, T> next : visible) {
-                Map<String, Object> map = GSON.fromJson(GSON.toJson(next.getValue()), mapType);
-                if (matches(map, condition, valueJson)) collection.add(next);
-            }
-            // A copy of the same defect getAll had; likewise changed to a genuine intersection.
-            // On the delete path, the original code would delete every row the second condition
-            // matched whenever the first condition matched zero rows. See issue #192.
-            if (firstCondition) {
-                results.addAll(collection);
-                firstCondition = false;
-            } else {
-                results.removeIf(a -> !collection.contains(a));
-            }
         }
+        List<Map.Entry<Object, T>> results = matchingEntries(Arrays.asList(whereConditions));
         if (results.isEmpty()) {
             return;
         }
