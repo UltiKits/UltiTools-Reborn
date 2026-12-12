@@ -19,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -192,6 +193,29 @@ class PluginInstallCommandsTest {
             MockBukkitHelper.safeUnmock();
         } catch (Exception ignored) {
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"demo", "all"})
+    void rconUpdateKeepsRequesterAndReportsToConsole(String target) {
+        RemoteConsoleCommandSender remote = mock(RemoteConsoleCommandSender.class);
+        when(remote.isOp()).thenReturn(true);
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        UpdateInfo update = new UpdateInfo();
+        update.setPluginName("demo");
+        update.setIdentifyString("demo-id");
+        UpdateManager updates = mock(UpdateManager.class);
+        when(updates.isCheckComplete()).thenReturn(true);
+        when(updates.getModuleUpdates()).thenReturn(Map.of("demo", update));
+        when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
+
+        CommandTestSupport.dispatch(executor, remote, mockCommand, "upm", new String[]{"update", target});
+
+        mockedUtils.verify(() -> PluginInstallUtils.stageUpdate("demo-id", remote));
+        Mockito.verify(console).sendMessage(CommandRuntime.messages().render(UpmKeys.UPDATE_STAGED, console,
+                Arg.string("module", "demo"), Arg.string("from", "1.0"), Arg.string("to", "1.1")));
+        Mockito.verify(remote).sendMessage(any(Component.class));
     }
 
     static Stream<Arguments> delayedCommands() {
