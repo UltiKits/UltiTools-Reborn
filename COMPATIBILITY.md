@@ -350,6 +350,8 @@ Additional 6.x migration differences:
   `@CmdMapping` permission, the reply names the missing permission. The branch does not execute,
   and the input does not fall through to a competing catch-all argument. Root access, sender-type
   and OP restrictions, and completion filtering are unchanged.
+  **Known limitation:** Vanilla `/execute run` keeps the syntax error when a subcommand requires
+  a permission the sender lacks. Paper's API hides the child nodes needed to diagnose the denial.
 - Every literal position after the root is case-insensitive, including literals following typed arguments.
   Paper resolves the registered root label before the framework's literal matching runs; use the
   registered spelling (`/ul`), not `/UL`, for portable scripts and instructions.
