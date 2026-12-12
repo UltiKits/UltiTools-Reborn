@@ -40,6 +40,46 @@ class TextEngineLocaleConfigurationTest {
     @TempDir Path temporary;
 
     @Test
+    void frameworkReferencesRefreshFromShippedFilesOnEveryStart() throws Exception {
+        Logger logger = logger(new ArrayList<>());
+        var resolver = new ConfiguredLocaleResolver(() -> "en", () -> "en", logger);
+        Path messages = temporary.resolve("messages");
+        Path reference = messages.resolve("reference");
+        Path bundled = Path.of(TextEngine.class.getResource("/messages/en.yml").toURI()).getParent();
+        String header = Files.readString(bundled.resolve("reference-header.txt"));
+        try (var engine = frameworkEngine(resolver, logger)) {
+            for (String file : List.of("en.yml", "zh.yml")) {
+                assertThat(reference.resolve(file)).hasContent(header + Files.readString(bundled.resolve(file)));
+            }
+        }
+
+        String override = "greeting: Custom\n";
+        Files.writeString(messages.resolve("en.yml"), override);
+        Files.writeString(reference.resolve("en.yml"), "stale");
+        try (var engine = frameworkEngine(resolver, logger)) {
+            assertThat(reference.resolve("en.yml")).hasContent(header + Files.readString(bundled.resolve("en.yml")));
+            assertThat(Files.readString(messages.resolve("en.yml"))).isEqualTo(override);
+        }
+    }
+
+    @Test
+    void frameworkReferencesFailureWarnsOnceWithoutStoppingStartup() throws Exception {
+        Path reference = Files.createDirectories(temporary.resolve("messages")).resolve("reference");
+        Files.createFile(reference);
+        List<LogRecord> records = new ArrayList<>();
+        Logger logger = logger(records);
+        var resolver = new ConfiguredLocaleResolver(() -> "en", () -> "en", logger);
+        try (var engine = frameworkEngine(resolver, logger)) {
+            assertThat(records).isEmpty();
+            engine.reloadLocaleConfiguration();
+            engine.flushStartupDiagnostics();
+            assertThat(records).filteredOn(record -> record.getLevel() == Level.WARNING)
+                    .extracting(LogRecord::getMessage).singleElement().asString().contains(reference.toString());
+            assertThat(renderReloadMessage(engine)).isEqualTo(expectedReloadMessage(Locale.ENGLISH));
+        }
+    }
+
+    @Test
     void malformedFrameworkOverrideWarnsOnceAfterLocaleInitialization() throws Throwable {
         Path dataFolder = Files.createDirectories(temporary.resolve("plugins/UltiTools"));
         Path messages = Files.createDirectory(dataFolder.resolve("messages"));
