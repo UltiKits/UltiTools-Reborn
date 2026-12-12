@@ -601,6 +601,21 @@ class RelationalLiteralMatchTest {
         private MysqlDataOperator<LiteralRow> operator;
 
         @Test
+        void leadingEscapesDoNotWidenDeletesOrConditionalUpdates() throws Exception {
+            List<LiteralRow> rows = insertRows(List.of("100%", "100%more", "a!b", "a!%b", "a_b"));
+            operator.del(condition(Comparison.ENDSWITH, "%"));
+            assertThat(labelsOf(operator.getAll())).containsExactlyInAnyOrder("100%more", "a!b", "a!%b", "a_b");
+            rows.get(2).setMarker("changed");
+            assertThat(operator.updateIf(rows.get(2), condition(Comparison.INCLUDE, "!%"))).isFalse();
+            insertRows(List.of("~1", "~2", "～2", "\t2", "!\t2", "100~1", "!~1", "!é"));
+            assertThat(labelsOf(operator.getAll(condition(Comparison.INCLUDE, "!\t2")))).containsExactly("!\t2");
+            assertThat(labelsOf(operator.getAll(condition(Comparison.INCLUDE, "!~1")))).containsExactly("!~1");
+            assertThat(labelsOf(operator.getAll(condition(Comparison.INCLUDE, "!e")))).containsExactly("!é");
+            assertThat(labelsOf(operator.getAll(condition(Comparison.INCLUDE, "!"))))
+                    .containsExactlyInAnyOrder("a!b", "a!%b", "!~1", "!é", "!\t2");
+        }
+
+        @Test
         void supplementaryCharactersInValuesAndKeys() throws Exception {
             LiteralRow home = new LiteralRow();
             home.setId("🏠".repeat(255));
