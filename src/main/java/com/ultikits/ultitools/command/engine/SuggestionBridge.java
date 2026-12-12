@@ -47,11 +47,16 @@ final class SuggestionBridge {
             int start, Predicate<String> singleElement, Method method, String parameter, String suggest) {
         String[] args = CommandInvocation.rawArgs(builder.getInput());
         String label = context.getInput().split("\\s+", 2)[0];
-        TabCompletionContext completion = TabCompletionContext.builder().sender(context.getSource().getSender())
+        var completion = TabCompletionContext.builder().sender(context.getSource().getSender())
                 .commandName(label).args(args).currentArgIndex(Math.max(0, args.length - 1))
-                .partialArg(builder.getInput().substring(start)).matchedMethod(method).parameterName(parameter)
-                .executorInstance(executor).build();
-        return complete(TabCompletionManager.getInstance().suggest(completion, suggest), builder, start, singleElement);
+                .matchedMethod(method).parameterName(parameter).executorInstance(executor);
+        var manager = TabCompletionManager.getInstance();
+        // Preserve named providers that filter full replacements before returning candidates.
+        List<String> candidates = manager.suggest(completion.partialArg(builder.getRemaining()).build(), suggest);
+        if (start != builder.getStart() && suggest.startsWith("@") && candidates != null && candidates.isEmpty()) {
+            candidates = manager.suggest(completion.partialArg(builder.getInput().substring(start)).build(), suggest);
+        }
+        return complete(candidates, builder, start, singleElement);
     }
 
     private CompletableFuture<Suggestions> fallback(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
