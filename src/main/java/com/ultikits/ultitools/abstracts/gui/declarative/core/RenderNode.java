@@ -182,6 +182,11 @@ public class RenderNode {
      * @param child the child node
      */
     public void addChild(@NotNull RenderNode child) {
+        for (RenderNode node = this; node != null; node = node.parent) {
+            if (node == child) {
+                throw new IllegalArgumentException("Adding this node or an ancestor as a child would create a cycle");
+            }
+        }
         children.add(child);
         child.setParent(this);
     }

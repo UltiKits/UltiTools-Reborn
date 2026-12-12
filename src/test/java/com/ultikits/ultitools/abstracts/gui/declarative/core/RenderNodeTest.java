@@ -52,6 +52,32 @@ public class RenderNodeTest {
         assertThat(b.getParent()).isSameAs(parent);
         assertThatExceptionOfType(UnsupportedOperationException.class).isThrownBy(() -> parent.getChildren().clear());
     }
+    @Test void rejectsSelfAttachment() {
+        RenderNode node = new RenderNode(null, -1);
+
+        assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> node.addChild(node))
+                .withMessageContaining("cycle");
+        assertThat(node.getParent()).isNull();
+        assertThat(node.getChildren()).isEmpty();
+    }
+    @Test void rejectsAncestorAttachment() {
+        RenderNode root = new RenderNode(null, -1);
+        RenderNode branch = new RenderNode(null, -1);
+        RenderNode leaf = new RenderNode(null, 1, item("stone"));
+        root.addChild(branch);
+        branch.addChild(leaf);
+
+        assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> leaf.addChild(root))
+                .withMessageContaining("cycle");
+        assertThat(root.getParent()).isNull();
+        assertThat(root.getChildren()).singleElement().isSameAs(branch);
+        assertThat(branch.getParent()).isSameAs(root);
+        assertThat(branch.getChildren()).singleElement().isSameAs(leaf);
+        assertThat(leaf.getParent()).isSameAs(branch);
+        assertThat(leaf.getChildren()).isEmpty();
+        assertThat(root.getAllLeaves()).singleElement().isSameAs(leaf);
+        assertThat(root.calculateSlotCount()).isOne();
+    }
     @Test void testRemoveChild() {
         RenderNode parent = new RenderNode(null, -1);
         RenderNode child = new RenderNode(null, 1);
