@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.manager;
 
+import com.google.common.base.Equivalence;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
@@ -60,7 +61,7 @@ public class DataStoreManager {
             } catch (RuntimeException e) {
                 if (failure == null) {
                     failure = e;
-                } else if (failure != e) {
+                } else if (!Equivalence.identity().equivalent(failure, e)) {
                     failure.addSuppressed(e);
                 }
             }
