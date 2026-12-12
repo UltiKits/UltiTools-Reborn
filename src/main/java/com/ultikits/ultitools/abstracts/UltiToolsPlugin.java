@@ -55,6 +55,7 @@ import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.ListenerManager;
+import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.DirectoryModuleDescriptor;
@@ -123,7 +124,9 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         pluginName = pluginConfig.getString("name");
         authors = pluginConfig.getStringList("authors");
         loadAfter = pluginConfig.getStringList("loadAfter");
-        minUltiToolsVersion = pluginConfig.getInt("api-version", 0);
+        Integer apiLevel = ModuleApiLevels.parse(pluginConfig.getString("api-version"));
+        // Direct registration skips JAR admission, so preserve its legacy numeric conversion.
+        minUltiToolsVersion = apiLevel != null ? apiLevel : pluginConfig.getInt("api-version", 0);
         mainClass = pluginConfig.getString("main", "unknown");
         identifyString = pluginConfig.getString("identify-string", null);
 

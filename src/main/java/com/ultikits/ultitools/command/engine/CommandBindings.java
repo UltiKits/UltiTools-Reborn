@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
+import com.ultikits.ultitools.command.BrigadierCommand;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
@@ -48,6 +49,15 @@ final class CommandBindings {
                     return false;
                 }
             }
+        }
+        // A container rescan can revisit a live bean while adding another command.
+        // Keep its parser and callbacks together until the owner actually unregisters it.
+        Binding current = active.get(command.label());
+        if (instance instanceof BrigadierCommand && current != null
+                && current.owner() == owner && current.instance() == instance
+                && HandWrittenCommands.hasCustomParser(current.command().tree())
+                && HandWrittenCommands.hasCustomParser(command.tree())) {
+            return true;
         }
         Binding binding = new Binding(owner, ownerName, instance, command, replies);
         candidates.put(command.label(), binding);

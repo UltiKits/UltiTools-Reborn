@@ -7,7 +7,6 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -113,12 +112,7 @@ public class SQLiteDataStore implements DataStore {
             // itself is misconfigured, not a runtime data-operation failure.
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "No Table annotation is presented!");
         }
-        return (DataOperator<T>) getOrInitialize(new OperatorKey(dbPath, dataEntity),
-                key -> {
-                    SQLiteDataOperator<T> operator = new SQLiteDataOperator<>(poolFor(dbPath), dataEntity);
-                    operator.setTransactionManager(transactionManagerForPath(dbPath));
-                    return operator;
-                });
+        return (DataOperator<T>) getOrInitialize(dbPath, dataEntity);
     }
 
     private <T> T whileOpen(Supplier<T> action) {
@@ -133,7 +127,8 @@ public class SQLiteDataStore implements DataStore {
         }
     }
 
-    private DataOperator<?> getOrInitialize(OperatorKey key, Function<OperatorKey, DataOperator<?>> factory) {
+    private <T extends BaseDataEntity<String>> DataOperator<?> getOrInitialize(String dbPath, Class<T> dataEntity) {
+        OperatorKey key = new OperatorKey(dbPath, dataEntity);
         var slot = whileOpen(() -> dataOperatorMap.get(key));
         if (slot == null) {
             var pending = new AtomicReference<DataOperator<?>>();
@@ -141,7 +136,15 @@ public class SQLiteDataStore implements DataStore {
             if (slot == null) {
                 // Only the reservation owner runs DDL. Publish after transaction wiring.
                 try {
-                    DataOperator<?> operator = factory.apply(key);
+                    // Only an existing manager can hold a transaction on this thread.
+                    JdbcTransactionManager manager = transactionManagerMap.get(dbPath);
+                    if (manager != null && manager.hasActiveTransaction()) {
+                        // A rollback can undo CREATE TABLE. Never share an uncommitted schema.
+                        var local = new SQLiteDataOperator<>(poolFor(dbPath), dataEntity, manager);
+                        return whileOpen(() -> local);
+                    }
+                    var operator = new SQLiteDataOperator<>(poolFor(dbPath), dataEntity);
+                    operator.setTransactionManager(transactionManagerForPath(dbPath));
                     return whileOpen(() -> {
                         pending.set(operator);
                         return operator;
