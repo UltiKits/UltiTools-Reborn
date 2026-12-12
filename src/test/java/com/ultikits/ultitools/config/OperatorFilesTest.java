@@ -92,6 +92,20 @@ class OperatorFilesTest {
     }
 
     @Test
+    void writeAcceptsImmutablePathsAndRejectsNullKeys() throws Exception {
+        String before = "kits:\n  starter:\n    items: old\n";
+        write(before);
+        OperatorFiles.Snapshot snapshot = OperatorFiles.read(file.toFile());
+
+        assertThatThrownBy(() -> OperatorFiles.write(snapshot, Map.of(Arrays.asList("kits", null), "new")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A key path needs at least one key and no null key");
+        assertThat(OperatorFiles.write(snapshot, Map.of(List.of("kits", "starter", "items"), "new")))
+                .isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+        assertThat(Files.readString(file)).isEqualTo(before.replace("old", "new"));
+    }
+
+    @Test
     void readReturnsTheTextAndItsFingerprint() throws Exception {
         long modified = write(KIT);
 
