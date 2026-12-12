@@ -261,7 +261,7 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_maven_cache_identity_includes_the_maven_pin(self):
         checked = 0
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in workflow_files(WORKFLOWS):
             jobs = path.read_text(encoding="utf-8").split("\njobs:", 1)[1]
             workflow = WorkflowParser("jobs:" + jobs).parse()
             for name, job in workflow.get("jobs", {}).items():
@@ -334,7 +334,7 @@ class ReleaseValidationTests(unittest.TestCase):
             ("devdoc-snippets.yml", "compare"),  # Documentation snippet comparison only, no Central staging.
         }
         found = set()
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in workflow_files(WORKFLOWS):
             # Trigger path lists are outside the harness's YAML subset; inspect every job instead.
             jobs = path.read_text(encoding="utf-8").split("\njobs:", 1)[1]
             workflow = WorkflowParser("jobs:" + jobs).parse()
@@ -444,7 +444,7 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_checkout_never_persists_credentials(self):
         checkouts = 0
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in workflow_files(WORKFLOWS):
             jobs = path.read_text(encoding="utf-8").split("\njobs:", 1)[1]
             workflow = WorkflowParser("jobs:" + jobs).parse()
             for job in workflow["jobs"].values():
@@ -751,6 +751,7 @@ class WorkflowParser(object):
 
     def __init__(self, text):
         self.lines = text.splitlines()
+        self.mapping_lines = []
         self.i = 0
 
     @staticmethod
@@ -782,8 +783,12 @@ class WorkflowParser(object):
             if current > indent:
                 raise ValueError("unexpected indentation at line %d: %r" % (self.i + 1, line))
             key, sep, rest = content.partition(":")
+            key = key.rstrip()
+            if len(key) >= 2 and key[0] in ("'", '"') and key[-1] == key[0]:
+                key = key[1:-1]
             if not sep or not key:
                 raise ValueError("not a mapping entry at line %d: %r" % (self.i + 1, line))
+            self.mapping_lines.append((key, content))
             rest = rest.strip()
             self.i += 1
             if rest == "|":
@@ -843,6 +848,10 @@ class WorkflowParser(object):
         if rest.startswith("{"):
             raise ValueError("flow mappings are not supported: %r" % rest)
         return rest
+
+
+def workflow_files(directory):
+    return sorted(path for path in directory.iterdir() if path.name.endswith((".yml", ".yaml")) and path.is_file())
 
 
 def load_workflow(path):
