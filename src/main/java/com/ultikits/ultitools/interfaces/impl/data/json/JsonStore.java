@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
+import com.google.common.base.Equivalence;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 
@@ -117,6 +118,7 @@ public class JsonStore implements DataStore {
 
     private void checkpointEveryIdentity() {
         Throwable failure = null;
+        boolean fatalSeen = false;
         for (JsonTransactionManager manager : transactionManagers.values()) {
             try {
                 JsonIdentity identity = manager.journalIdentity();
@@ -124,15 +126,11 @@ public class JsonStore implements DataStore {
                 for (SimpleJsonDataOperator<?> operator : identity.operators()) {
                     operator.gc();
                 }
+            } catch (VirtualMachineError fatal) {
+                failure = fatalSeen ? keepFirst(failure, fatal) : keepFirst(fatal, failure);
+                fatalSeen = true;
             } catch (RuntimeException | Error e) {
-                if (failure == null) {
-                    failure = e;
-                } else if (e instanceof VirtualMachineError && !(failure instanceof VirtualMachineError)) {
-                    e.addSuppressed(failure);
-                    failure = e;
-                } else if (failure != e) {
-                    failure.addSuppressed(e);
-                }
+                failure = keepFirst(failure, e);
             }
         }
         if (failure instanceof Error error) {
@@ -141,6 +139,17 @@ public class JsonStore implements DataStore {
         if (failure instanceof RuntimeException exception) {
             throw exception;
         }
+    }
+
+    private static Throwable keepFirst(Throwable first, Throwable next) {
+        if (first == null) {
+            return next;
+        }
+        // Self-suppression depends on identity, even if a store overrides exception equality.
+        if (next != null && !Equivalence.identity().equivalent(first, next)) {
+            first.addSuppressed(next);
+        }
+        return first;
     }
 
     /**
