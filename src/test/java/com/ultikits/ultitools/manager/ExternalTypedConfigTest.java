@@ -292,6 +292,30 @@ class ExternalTypedConfigTest {
     }
 
     @Test
+    void refusedModuleKeepsConstructorEditForRetry() throws Exception {
+        startScheduler();
+        var module = loadModuleProbe(false, 0, false, true);
+        var reader = loader.loadClass(ModuleConfigAdmissionProbe.ResourceReader.class.getName());
+        Path directory = moduleConfigFolder().resolve("config");
+        String edit = "unused: false\n";
+        reader.getField("edit").set(null, edit);
+
+        assertThat(manager.register(module)).isFalse();
+        assertThat(Files.readString(directory.resolve("unbound.yml"))).isEqualTo(edit);
+        assertThat(directory.resolve("bundled.yml")).doesNotExist();
+
+        reader.getField("edit").set(null, null);
+        Files.writeString(directory.resolve("bundled.yml"), "period: 2\nenabled: true\n");
+        assertThat(manager.register(module)).isTrue();
+        var active = manager.getPluginList().getFirst();
+        try {
+            assertThat(reader.getField("value").get(active.getContext().getBean(reader))).isEqualTo(edit);
+        } finally {
+            manager.unregister(active);
+        }
+    }
+
+    @Test
     void partialBundledWriteDoesNotBlockRetry() throws Exception {
         startScheduler();
         var module = loadModuleProbe(false, 2, false, true);
