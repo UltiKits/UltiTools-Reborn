@@ -86,8 +86,10 @@ import java.lang.annotation.Target;
  *       pending workers; a body already running may finish. Literal async tasks are unchanged.</li>
  * </ul>
  *
- * <p>Frameworks before 6.3.0 ignore the binding elements and use the literal or default
- * values of {@link #delay()} and {@link #period()}. For example, a task with
+ * <p>In UltiTools 6.2.x, a module must pass the API version check first. For each method
+ * the scheduler discovers in a module or external plugin, it ignores the binding elements
+ * and uses the literal or default values of {@link #delay()} and {@link #period()}.
+ * For example, a task with
  * {@code delayKey = "start.delay"} and {@code period = 1200} uses the default delay of
  * zero and repeats every 1,200 ticks. In the {@code distributeInterest()} example above,
  * both timings are bound, so the task uses the defaults ({@code delay = 0} and
