@@ -455,7 +455,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                 if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
                     self.assertEqual(step["with"]["retention-days"], "7")
         for line in text.splitlines():
-            if "uses:" in line and not FIRST_PARTY_MAIN_USES.fullmatch(line):
+            if re.search(r"\buses:", line) and not FIRST_PARTY_MAIN_USES.fullmatch(line):
                 self.assertRegex(line, r"@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
 
     def test_all_workflow_jobs_have_timeouts_and_all_actions_are_pinned(self):
@@ -463,6 +463,12 @@ class MainOnlyWorkflowTests(unittest.TestCase):
             self.assert_workflow_policy(path.read_text(), str(path))
         validate = load_workflow(WORKFLOWS / "publish-packages.yml")["jobs"]["validate"]
         self.assertEqual(validate["permissions"], {})
+
+    def test_workflow_policy_does_not_read_statuses_permission_as_uses(self):
+        caller = ("name: Fixture\njobs:\n  owner-approval:\n"
+                  "    permissions:\n      statuses: write\n"
+                  "    uses: UltiKits/ci-workflows/.github/workflows/owner-approval-status.yml@main\n")
+        self.assert_workflow_policy(caller, "fixture")
 
     def test_workflow_policy_rejects_other_unpinned_actions_and_workflows(self):
         reusable_job = "jobs:\n  caller:\n    uses: {}\n"
@@ -472,6 +478,10 @@ class MainOnlyWorkflowTests(unittest.TestCase):
             (reusable_job.format("UltiKits/ci-workflows/.github/workflows/pr-spec.yml@stable"), "pr-spec.yml@stable"),
             ("jobs:\n  checkout:\n    timeout-minutes: 1\n    steps:\n"
              "    - uses: actions/checkout@main\n", "actions/checkout@main"),
+            # A statuses: permission must not hide an unpinned uses: in the same job.
+            ("jobs:\n  caller:\n    permissions:\n      statuses: write\n"
+             "    uses: UltiKits/ci-workflows/.github/workflows/owner-approval-status.yml@stable\n",
+             "owner-approval-status.yml@stable"),
         )
         for workflow, failure in cases:
             with self.subTest(failure=failure):
