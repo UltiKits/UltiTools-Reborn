@@ -185,7 +185,7 @@ class RemoteConfigUpdateTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"features.chat.cooldown: 7\nfeatures:\n  chat:\n    cooldown: 8\n",
-            "features.chat: {}\nfeatures:\n  chat: {}\n"})
+            "features.chat:\n  x: 1\nfeatures:\n  chat:\n    y: 2\n"})
     void dottedAmbiguityNeverPublishes(String original) throws Exception {
         registerFeatures();
         Files.writeString(file, original);
