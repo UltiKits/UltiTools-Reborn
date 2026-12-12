@@ -70,12 +70,15 @@ final class SuggestionBridge {
             int start, Predicate<String> singleElement) {
         if (suggestions == null) return builder.buildFuture();
         SuggestionsBuilder current = start == builder.getStart() ? builder : builder.createOffset(start);
+        // Lowercasing can change the length of text before a replacement range.
+        String fullPrefix = builder.getRemaining().toLowerCase(Locale.ROOT);
+        String elementPrefix = current == builder ? fullPrefix : current.getRemaining().toLowerCase(Locale.ROOT);
         for (String suggestion : suggestions) {
             if (suggestion == null) continue;
             String lower = suggestion.toLowerCase(Locale.ROOT);
             // Prefer a deliberate full replacement when both prefixes match.
-            if (lower.startsWith(builder.getRemainingLowerCase())) builder.suggest(suggestion);
-            else if (lower.startsWith(current.getRemainingLowerCase()) && singleElement.test(suggestion)) {
+            if (lower.startsWith(fullPrefix)) builder.suggest(suggestion);
+            else if (lower.startsWith(elementPrefix) && singleElement.test(suggestion)) {
                 current.suggest(suggestion);
             }
         }

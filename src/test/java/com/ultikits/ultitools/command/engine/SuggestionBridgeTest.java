@@ -54,6 +54,12 @@ class SuggestionBridgeTest {
         assertThat(applied("test many alice c")).isEmpty();
     }
 
+    @Test void greedyArrayMatchesAfterLengthChangingLowercase() throws Exception {
+        TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("bob"));
+        assertThat(applied("test many Istanbul B")).containsExactly("test many Istanbul bob");
+        assertThat(applied("test many \u0130stanbul B")).containsExactly("test many \u0130stanbul bob");
+    }
+
     @Test void greedyArrayKeepsFullReplacementsAndScalarCompletion() throws Exception {
         TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("alice bob", "bill"));
         assertThat(applied("test many alice b")).containsExactlyInAnyOrder("test many alice bob", "test many alice bill");
