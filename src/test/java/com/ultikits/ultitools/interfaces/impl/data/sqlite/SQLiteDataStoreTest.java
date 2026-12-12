@@ -2,8 +2,10 @@ package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -13,8 +15,11 @@ import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Handler;
 import java.util.logging.Logger;
 
@@ -592,6 +597,78 @@ class SQLiteDataStoreTest {
             }
         }
 
+    }
+
+    @Test
+    void shutdownReportsRuntimeFailuresWithoutInterruptingTheCaller() {
+        IllegalStateException first = new IllegalStateException("first");
+        IllegalStateException later = new IllegalStateException("later");
+
+        assertThat(shutdown(first, later)).isNull();
+        assertThat(first.getSuppressed()).containsExactly(later);
+    }
+
+    @Test
+    void shutdownDoesNotHideAnErrorBehindARuntimeFailure() {
+        IllegalStateException first = new IllegalStateException("first");
+        AssertionError error = new AssertionError("later");
+
+        assertThat(shutdown(first, error)).isSameAs(error);
+        assertThat(error.getSuppressed()).containsExactly(first);
+    }
+
+    @Test
+    void shutdownContinuesAfterRepeatedError() {
+        AssertionError first = new AssertionError("first");
+        IllegalStateException later = new IllegalStateException("later");
+
+        assertThat(shutdown(first, first, later)).isSameAs(first);
+        assertThat(first.getSuppressed()).containsExactly(later);
+    }
+
+    @Test
+    void shutdownPrefersFirstVmError() {
+        IllegalStateException first = new IllegalStateException("first");
+        InternalError fatal = new InternalError("fatal");
+        InternalError later = new InternalError("later");
+
+        assertThat(shutdown(first, fatal, later)).isSameAs(fatal);
+        assertThat(fatal.getSuppressed()).containsExactly(first, later);
+    }
+
+    private Throwable shutdown(Throwable... failures) {
+        SQLiteDataStore store = new SQLiteDataStore();
+        var scope = buildScope("a", Set.of(TestDataEntity.class));
+        try (var pools = mockConstruction(HikariDataSource.class);
+             var operators = mockConstruction(SQLiteDataOperator.class)) {
+            var operator = store.getOperator(scope, TestDataEntity.class);
+            var manager = store.transactionManagerFor(scope);
+            var source = store.getDataSource(scope);
+            for (String name : List.of("b", "c", "d")) {
+                store.getDataSource(buildScope(name, Set.of()));
+            }
+
+            // Assign failures by call order because pool iteration order is unspecified.
+            List<HikariDataSource> calls = new ArrayList<>();
+            for (var pool : pools.constructed()) {
+                doAnswer(invocation -> {
+                    calls.add(pool);
+                    if (calls.size() <= failures.length) {
+                        throw failures[calls.size() - 1];
+                    }
+                    return null;
+                }).when(pool).close();
+            }
+
+            Throwable thrown = catchThrowable(store::destroyAllOperators);
+            assertThat(calls).hasSize(4).containsExactlyInAnyOrderElementsOf(pools.constructed());
+            store.destroyAllOperators();
+            assertThat(calls).hasSize(4);
+            assertThat(store.getDataSource(scope)).isNotSameAs(source);
+            assertThat(store.getOperator(scope, TestDataEntity.class)).isNotSameAs(operator);
+            assertThat(store.transactionManagerFor(scope)).isNotSameAs(manager);
+            return thrown;
+        }
     }
 
     /** Build a real ownership scope without exposing a new production factory. */

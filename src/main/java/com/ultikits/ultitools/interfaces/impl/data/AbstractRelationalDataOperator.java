@@ -118,6 +118,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * it to {@link #orderedComparisonOperand(String, Class)} for {@code GREATER} and {@code LESS}.
      */
     private final Map<String, Class<?>> columnTypes;
+    private final Gson rowReader;
+    private final String enumBinaryType;
+    private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
     /**
      * Creates a new data operator.
@@ -158,7 +161,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 .computeIfAbsent(tableName, ignored -> new MapMaker().weakKeys().makeMap());
         this.columnTypes = buildColumnTypes(type);
         this.knownColumns = columnTypes.keySet();
-        initializeTable();
+        GsonBuilder reader = GSON.newBuilder();
+        columnTypes.forEach((column, fieldType) -> {
+            if (fieldType.isEnum()) {
+                Map<String, Object> aliases = EnumAliases.spellings(fieldType, GSON, reader);
+                if (!aliases.isEmpty()) {
+                    enumAliases.put(column, aliases);
+                }
+            }
+        });
+        this.rowReader = enumAliases.isEmpty() ? GSON : reader.create();
+        this.enumBinaryType = initializeTable();
     }
 
     /**
@@ -243,12 +256,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * Initializes the database table.
+     * Initializes the table and selects the binary comparison type for enum aliases.
      */
-    private void initializeTable() {
-        try {
+    private String initializeTable() {
+        try (Connection connection = dataSource.getConnection()) {
             String createTableSql = createTableSqlFromClazz(type);
-            queryRunner.update(createTableSql);
+            queryRunner.update(connection, createTableSql);
+            return enumAliases.isEmpty() ? null : switch (connection.getMetaData().getDatabaseProductName()) {
+                case "SQLite" -> "BLOB";
+                case "H2" -> "VARBINARY";
+                default -> "BINARY";
+            };
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to create table: " + tableName, e);
@@ -596,7 +614,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 }
             }
             // The streaming reader checks integer bounds and accepts exact decimal text such as 42.0.
-            return GSON.fromJson(GSON.toJson(row), type);
+            return rowReader.fromJson(GSON.toJson(row), type);
         };
     }
 
@@ -805,6 +823,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             } else {
                 sql.append(" AND ");
             }
+            if (appendEnumMatch(sql, params, condition)) {
+                continue;
+            }
             if (nullMeansIsNull && condition.getValue() == null
                     && condition.getComparison() == Comparison.EQUAL) {
                 sql.append(condition.getColumn()).append(" IS NULL");
@@ -825,6 +846,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
             params.add(likeWrappedValue(condition));
         }
+    }
+
+    private boolean appendEnumMatch(StringBuilder sql, List<Object> params, WhereCondition condition) {
+        if (condition.getComparison() != Comparison.EQUAL) {
+            return false;
+        }
+        String column = condition.getColumn();
+        Map<String, Object> aliases = enumAliases.get(column);
+        return aliases != null && EnumAliases.appendMatch(sql, params, column, aliases,
+                condition.getValue(), enumBinaryType);
     }
 
     @Override
@@ -1061,6 +1092,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
+        // Accept only a mapped non-key column. SQL also recognizes quoted and
+        // case-insensitive identifiers, so a literal comparison with "id" is insufficient.
+        String target = column == null ? "" : column.strip();
+        if (knownColumns.stream().filter(name -> !ID_COLUMN.equalsIgnoreCase(name))
+                .noneMatch(name -> name.equalsIgnoreCase(target) || ("`" + name + "`").equalsIgnoreCase(target)
+                        || ("\"" + name + "\"").equalsIgnoreCase(target) || ("[" + name + "]").equalsIgnoreCase(target))) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Expected a mapped column other than the primary key 'id'."
+                            + " Choose an unused ID, insert the new row and confirm the insert succeeded."
+                            + " Only then delete the old one. JSON silently ignores duplicate IDs.");
+        }
         if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
             value = GSON.toJson(value);
         }

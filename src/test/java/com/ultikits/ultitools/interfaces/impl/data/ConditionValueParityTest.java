@@ -166,6 +166,21 @@ class ConditionValueParityTest {
         }
 
         @Test
+        void nullComparisonIsRefusedBeforeQuery() {
+            insert("kept", 5.0, null);
+            Throwable failure = catchThrowable(() -> operator().getAll(condition("label", null, "kept")));
+            assertRefused(null, failure, "explicit null comparison");
+        }
+
+        @Test
+        void nullComparisonCannotReplaceDefault() {
+            insert("kept", 5.0, null);
+            WhereCondition filter = WhereCondition.eq("label", "kept");
+            assertRefused(null, catchThrowable(() -> filter.setComparison(null)), "null comparison setter");
+            assertThat(operator().getAll(filter)).hasSize(1);
+        }
+
+        @Test
         @DisplayName("a null value is refused under every comparison by getAll, exist, page and del")
         void nullValueIsRefusedByReadsAndDelete() {
             ValueRow kept = insert("kept", 5.0, null);
