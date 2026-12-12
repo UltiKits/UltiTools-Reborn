@@ -24,6 +24,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.validation.validators.PermissionValidator;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
@@ -94,15 +95,17 @@ final class CommandTreeCompiler {
             CmdMapping mapping = method.getAnnotation(CmdMapping.class);
             if (mapping != null) add(root, executor.getClass(), method, mapping.format(), warn);
         }
+        boolean confirmRoot = requireOp || executor.getValidatorChain().getValidators().stream()
+                .anyMatch(PermissionValidator::declaresOperatorRequirement);
         StringBuilder signature = new StringBuilder(labels.toString());
-        signature.append('|').append(permission).append(':').append(requireOp)
+        signature.append('|').append(permission).append(':').append(requireOp).append(':').append(confirmRoot)
                 .append(':').append(CommandAccess.classTarget(executor.getClass()));
         appendSignature(root, signature);
         String helpLiteral = executor.helpCommand().toLowerCase(Locale.ROOT);
         signature.append("|help:").append(helpLiteral);
         LiteralCommandNode<CommandSourceStack> tree = (LiteralCommandNode<CommandSourceStack>)
-                build(root, invocation, new SuggestionBridge(executor), executor.getClass(), List.of(), requireOp);
-        boolean restricted = requireOp || requiresOp(tree.getCommand());
+                build(root, invocation, new SuggestionBridge(executor), executor.getClass(), List.of(), confirmRoot);
+        boolean restricted = confirmRoot || requiresOp(tree.getCommand());
         var rootBuilder = tree.createBuilder().requires(new Requirement(restricted, source ->
                 CommandAccess.root(permission, requireOp, source) && CommandAccess.classVisible(executor.getClass(), source)));
         if (tree.getCommand() == null) rootBuilder.executes(help);
@@ -111,7 +114,7 @@ final class CommandTreeCompiler {
         tree = guardedRoot;
         if (tree.getChild(helpLiteral) == null) tree.addChild(
                 LiteralArgumentBuilder.<CommandSourceStack>literal(helpLiteral).executes(help)
-                        .requires(new Requirement(requireOp, source -> CommandAccess.classVisible(executor.getClass(), source))).build());
+                        .requires(new Requirement(confirmRoot, source -> CommandAccess.classVisible(executor.getClass(), source))).build());
         return new CompiledCommand(labels.getFirst(), labels.subList(1, labels.size()), description, tree, signature.toString());
     }
 

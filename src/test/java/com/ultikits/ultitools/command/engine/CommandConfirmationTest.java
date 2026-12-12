@@ -7,6 +7,8 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.CommandNode;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.abstracts.command.validation.ValidatorChain;
+import com.ultikits.ultitools.abstracts.command.validation.validators.PermissionValidator;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
@@ -113,6 +115,33 @@ class CommandConfirmationTest {
         @CmdMapping(format = "sub edit", requireOp = true) public void subEdit() {}
         @CmdMapping(format = "sub <word>") public void word(@CmdParam("word") String word) {}
         @CmdMapping(format = "view") public void view() {}
+        @Override protected void handleHelp(CommandSender sender) {}
+    }
+
+    @Test void explicitValidatorOperatorRequirementAffectsConfirmationAndRebinding() {
+        try (var paper = mockStatic(Commands.class)) {
+            paper.when(() -> Commands.unrestricted(any())).thenAnswer(call -> new Marked(false, call.getArgument(0)));
+            paper.when(() -> Commands.restricted(any())).thenAnswer(call -> new Marked(true, call.getArgument(0)));
+            var executor = new Managed(true);
+            var root = CommandTestSupport.dispatcher(executor, "example").getRoot().getChild("example");
+            assertThat(((Marked) root.getRequirement()).restricted()).isTrue();
+            assertThat(((Marked) root.getChild("manage").getRequirement()).restricted()).isTrue();
+            // Validator checks still run at dispatch, independently of tree visibility.
+            assertThat(root.canUse(CommandDispatchTest.source(mock(Player.class)))).isTrue();
+            var compiler = new CommandTreeCompiler(new StringNativeArgumentTypes());
+            var privileged = compiler.compile(executor, "", (ctx, method, args) -> 1, ctx -> 1);
+            var ordinary = compiler.compile(new Managed(false), "", (ctx, method, args) -> 1, ctx -> 1);
+            assertThat(privileged.signature()).isNotEqualTo(ordinary.signature());
+        }
+    }
+
+    @CmdExecutor(alias = "example")
+    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
+    static class Managed extends BaseCommandExecutor {
+        Managed(boolean operator) {
+            super(new ValidatorChain().addValidator(new PermissionValidator("", operator)));
+        }
+        @CmdMapping(format = "manage") public void manage() {}
         @Override protected void handleHelp(CommandSender sender) {}
     }
 
