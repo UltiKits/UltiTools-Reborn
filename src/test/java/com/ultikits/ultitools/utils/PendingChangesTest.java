@@ -715,6 +715,93 @@ class PendingChangesTest {
         }
     }
 
+    private StageResult install(String id, String version, String name) {
+        return transactions.stageChange(id, version, name, null, List::of, ignored -> null, catalogue(id, version),
+                ModuleUpdateFixtures.downloading(name, version, id), null);
+    }
+
+    private PluginInstallUtils.PendingResult uninstallPending(String name) {
+        return ModuleFileTransactions.underLock(() -> transactions.queueRemoval(name, null, null,
+                new ModuleFileTransactions.RemovedModule(name), List.of(), List.of(), null, false));
+    }
+
+    @Test
+    void uninstallSelectsStoredIdentifierBeforeDownloadAlias() {
+        assertThat(install("beta", "1.0", "beta").getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        var result = transactions.stageChange("alpha", "1.0", "beta", null, List::of, ignored -> null,
+                catalogue("alpha", "1.0"), (link, name, folder) -> {
+                    uninstallPending("beta");
+                    moduleJar(new File(folder, name), "Alpha", "1.0", "alpha");
+                }, null);
+        assertThat(result.getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(pending.list()).singleElement().satisfies(entry -> assertThat(entry.module()).isEqualTo("Alpha"));
+    }
+
+    @Test
+    void ambiguousUninstallKeepsBothInstalls() {
+        assertThat(install("alpha", "1", "Shared").getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(install("beta", "1", "Shared").getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        uninstallPending("Shared");
+        assertThat(pending.list()).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unrelatedRemovalCannotReplaceAnOccupiedJournalFile(boolean legacyFirst) throws IOException {
+        File legacy = moduleJar(new File(modules, "legacy.jar"), "beta", "1", null);
+        File identified = moduleJar(new File(modules, "identified.jar"), "BetaRuntime", "1", "beta");
+        File first = legacyFirst ? legacy : identified;
+        File second = legacyFirst ? identified : legacy;
+        assertThat(PendingTestValues.queueRemoval(transactions, legacyFirst ? "beta" : "BetaRuntime",
+                legacyFirst ? null : "beta", first).queued()).isTrue();
+        var result = PendingTestValues.queueRemoval(transactions, legacyFirst ? "BetaRuntime" : "beta",
+                legacyFirst ? "beta" : null, second);
+        assertThat(PendingTestValues.keys(result)).containsExactly(UpmKeys.UNINSTALL_NOT_RECORDED);
+        transactions.applyBeforeLoad();
+        assertThat(first).doesNotExist();
+        assertThat(second).exists();
+    }
+
+    @Test
+    void pendingInstallReservesItsTarget() {
+        assertThat(install("maps-1.0.0", "2.0.0", "First").getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(install("maps", "1.0.0-2.0.0", "Second").getOutcome()).isEqualTo(StageResult.Outcome.BUSY);
+        assertThat(pending.list()).singleElement().satisfies(entry -> assertThat(entry.module()).isEqualTo("First"));
+    }
+
+    @Test
+    void downloadReservesItsTarget() {
+        var first = transactions.stageChange("maps-1.0.0", "2.0.0", "First", null, List::of, ignored -> null,
+                catalogue("maps-1.0.0", "2.0.0"), (link, name, folder) -> {
+                    assertThat(install("maps", "1.0.0-2.0.0", "Second").getOutcome()).isEqualTo(StageResult.Outcome.BUSY);
+                    moduleJar(new File(folder, name), "First", "2.0.0", "maps-1.0.0");
+                }, null);
+        assertThat(first.getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+    }
+
+    @Test
+    void revokeRefusesSharedNamesAndAcceptsIdentifiers() throws IOException {
+        File jar = moduleJar(new File(modules, "old.jar"), "Shared", "1", "alpha");
+        assertThat(PendingTestValues.queueRemoval(transactions, "Shared", "alpha", jar).queued()).isTrue();
+        assertThat(install("beta", "2", "Shared").getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        var refused = pending.revokeByModule("Shared");
+        assertThat(refused.outcome()).isEqualTo(Outcome.FAILED);
+        assertThat(refused.error()).contains("alpha", "beta");
+        assertThat(pending.list()).hasSize(2);
+        assertThat(pending.findByModule("Shared")).isNull();
+        assertThat(transactions.pendingIdentifyString("Shared")).isNull();
+        assertThat(pending.revokeByModule("alpha").before().kind()).isEqualTo(Kind.UNINSTALL);
+        assertThat(pending.list()).singleElement().satisfies(entry -> assertThat(entry.kind()).isEqualTo(Kind.INSTALL));
+    }
+
+    @Test
+    void uninstallHintUsesTheIdentifier() throws IOException {
+        File jar = moduleJar(new File(modules, "old.jar"), "Shared", "1", "alpha");
+        var result = PendingTestValues.queueRemoval(transactions, "Shared", "alpha", jar);
+        assertThat(PendingTestValues.values(result.replies().getFirst().args())).contains("alpha");
+        assertThat(result.warningModule()).isEqualTo("alpha");
+    }
+
     private StageResult stage(String version, boolean install) {
         return transactions.stageChange("demo", install ? version : null, install ? "Demo" : null,
                 new PendingChanges.Requester("player", "Operator"), () -> loaded, ignored -> oldJar,

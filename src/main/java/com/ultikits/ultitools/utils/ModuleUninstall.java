@@ -385,7 +385,7 @@ final class ModuleUninstall {
             key = null;
         }
         return journal.queueRemoval(module == null || module.isBlank() ? name : module, key,
-                running == null ? null : running.getVersion(), identity.removedModule(), files, candidates.undetermined(),
+                running == null ? null : running.getVersion(), identity.removedModule(key), files, candidates.undetermined(),
                 sender, running != null);
     }
 
@@ -538,14 +538,17 @@ final class ModuleUninstall {
          *
          * @return the removed module
          */
-        private ModuleFileTransactions.RemovedModule removedModule() {
+        private ModuleFileTransactions.RemovedModule removedModule(String key) {
             List<String> names = new ArrayList<>(keys);
             names.addAll(recorded.runtimeNames);
             List<String> jarNames = new ArrayList<>(recorded.jarNames);
             jarNames.addAll(removedJarNames);
             List<String> ids = new ArrayList<>(recorded.identifyStrings);
-            if (!recorded.bystanderIds.contains(normalizeIdentifyString(requested))) {
-                ids.add(requested);
+            if (key != null) {
+                ids.add(key);
+            } else if (ids.isEmpty() && loaded.isEmpty() && jarNames.isEmpty()
+                    && !recorded.bystanderIds.contains(normalizeIdentifyString(requested))) {
+                return new ModuleFileTransactions.RemovedModule(requested);
             }
             return new ModuleFileTransactions.RemovedModule(ids, names, jarNames);
         }

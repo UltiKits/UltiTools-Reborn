@@ -364,6 +364,7 @@ upm:
       target_exists: "模块 <module> <version> 的安装没有应用：<folder> 里已有 <file>。模块目录没有任何改动。"
       unconfirmed: "模块 <module> <version> 的安装由一次没来得及确认加载的启动放入，已重新移除。请再用 /upm install 安装。"
     removal:
+      cleanup_deferred: "无法清除模块 <module> 的待卸载记录 <file>。下次启动时可能再次删除内容相同的 JAR。请先恢复事务目录的写入权限并清除待卸载记录，再放回 JAR。"
       failed: "卸载模块 <module> 时无法删除 <file>（<error>）；本次启动仍可能加载，下次启动会再试。"
       removed: "已卸载模块 <module>：已删除 <files>。"
       skipped: "卸载模块 <module> 时未删除 <file>：它与记录的文件不同。这次卸载已放弃删除该文件，模块仍会加载；若仍要卸载，请重新运行 /upm uninstall。"
@@ -400,7 +401,7 @@ upm:
     no_jar: "<red><module> 正在运行，但在 <folder> 里没有识别出它的 JAR，无法加入待生效清单。没有做任何改动。"
     not_found: "<red>卸载失败！请检查是否拼写正确！"
     not_recorded: "<red>未能把 <module> 的卸载加入待生效清单：<error>。没有做任何改动。"
-    queued: "<green>已加入待生效清单：<module> 将在下次重启时卸载，删除 <files>。重启前它照常运行。可用 /upm revoke <module> 撤销。如果云端目录中有与服务器兼容的当前运行版本，也可以用 /upm install [标识字符串] [版本] 指定该版本来撤销卸载。"
+    queued: "<green>已加入待生效清单：<module> 将在下次重启时卸载，删除 <files>。重启前它照常运行。可用 /upm revoke <revoke_target> 撤销。如果云端目录中有与服务器兼容的当前运行版本，也可以用 /upm install [标识字符串] [版本] 指定该版本来撤销卸载。"
     refused:
       ambiguous: "<red>不能卸载 <module>：多个已加载模块声明了这个名字（<modules>）。请指定其中一个模块；没有做任何改动。"
       held_for_operator: "<red>不能卸载 <module>：有一项变更需要手动处理。见 <file>。没有做任何改动。"
