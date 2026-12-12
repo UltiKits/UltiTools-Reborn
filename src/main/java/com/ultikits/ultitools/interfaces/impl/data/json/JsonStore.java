@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
+import com.google.common.base.Equivalence;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 
@@ -109,33 +110,46 @@ public class JsonStore implements DataStore {
      * writing every entry of that plugin changed since its last checkpoint through one checkpoint
      * record, then {@code gc()} on each of the identity's operators. An identity whose checkpoint
      * fails keeps its changed entries pending and does not stop the others; the first failure is
-     * rethrown afterwards with the rest suppressed. Extracted from the scheduled task for
-     * testability.
+     * rethrown afterwards with the rest suppressed. The first VirtualMachineError takes precedence.
      */
     void flushAllCaches() {
         checkpointEveryIdentity();
     }
 
     private void checkpointEveryIdentity() {
-        RuntimeException failure = null;
+        Throwable failure = null;
+        boolean fatalSeen = false;
         for (JsonTransactionManager manager : transactionManagers.values()) {
-            JsonIdentity identity = manager.journalIdentity();
             try {
+                JsonIdentity identity = manager.journalIdentity();
                 identity.checkpoint();
                 for (SimpleJsonDataOperator<?> operator : identity.operators()) {
                     operator.gc();
                 }
-            } catch (RuntimeException e) {
-                if (failure == null) {
-                    failure = e;
-                } else {
-                    failure.addSuppressed(e);
-                }
+            } catch (VirtualMachineError fatal) {
+                failure = fatalSeen ? keepFirst(failure, fatal) : keepFirst(fatal, failure);
+                fatalSeen = true;
+            } catch (RuntimeException | Error e) {
+                failure = keepFirst(failure, e);
             }
         }
-        if (failure != null) {
-            throw failure;
+        if (failure instanceof Error error) {
+            throw error;
         }
+        if (failure instanceof RuntimeException exception) {
+            throw exception;
+        }
+    }
+
+    private static Throwable keepFirst(Throwable first, Throwable next) {
+        if (first == null) {
+            return next;
+        }
+        // Self-suppression depends on identity, even if a store overrides exception equality.
+        if (next != null && !Equivalence.identity().equivalent(first, next)) {
+            first.addSuppressed(next);
+        }
+        return first;
     }
 
     /**

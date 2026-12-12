@@ -382,7 +382,14 @@ Additional 6.x migration differences:
   a module hides its proxies and rejects execution. A genuinely registered replacement with the
   same signature rebinds the existing shape. A different owner claiming the same root is refused
   and logged with both owners/classes; the owner's other commands may continue registering.
-- **`/ul reload` only reloads configuration.** It does not recreate containers or executors,
+- When a module or external plugin reconnects, a handwritten command can rebind immediately
+  if its signature still matches and all arguments use Brigadier's `BoolArgumentType`,
+  `IntegerArgumentType`, `LongArgumentType`, `FloatArgumentType`, `DoubleArgumentType` or
+  `StringArgumentType`. Numeric bounds and string parsing modes must match. Any other parser
+  requires the next Paper commands event (`/minecraft:reload`) or a restart, even if the
+  replacement reuses the same parser instance. Rescanning the same active bean to add another
+  command keeps the original custom parser and handler active.
+- **`/ul reload` does not register command trees again.** It does not recreate containers or executors,
   rebind commands, or add/remove conditional commands. A changed conditional-registration key
   still reports that a restart is required. Installing/updating module JARs still needs a restart:
   Paper retains the registered argument-type instances, including a module's custom `TypeParser`.
@@ -878,6 +885,19 @@ refused instead, even if its name matches exactly. A legacy connector module tha
 publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
+
+### Declarative GUI render nodes (experimental)
+
+As of 7.7.2, keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
+A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` explicitly
+when matching positions. Pass the actual child instance to `removeChild`. An equal
+but distinct node leaves the tree unchanged.
+
+### Storage returns and item delivery
+
+As of 7.7.2, each stack in an undelivered batch or a framework delivery result respects
+its own maximum stack size. Modules and external plugins that need totals must sum similar
+stacks within each contributor's batch. `ContainerChanges` still reports aggregate amounts.
 
 ### Bean registry lifetime and instantiation extensions
 
@@ -3115,6 +3135,12 @@ This section governs the third kind.
   show on the caller's instance on the JSON backend, and `exist(entity)` looks the entry
   up by the entity's id, as the relational backends do. The cost is one Gson round trip per entity returned, the same materialisation the
   relational backends already pay (see `ultitools.storage.detached-reads` in `FEATURES.md`).
+- `Query#delete()` now throws `DataAccessException` before deleting anything without a complete predicate (#1439).
+  Give each comparison its own `where(column)` or `and(column)`, a mapped column and a non-null operand.
+  Unfiltered reads still return all rows. To clear a table intentionally, fetch the rows once with `getAll()`.
+  Check every id first and stop without deleting anything if any id is null. Otherwise, call
+  `delById(row.getId())` for each row in that list. For atomicity on the shipped backends, wrap the
+  read, checks and deletes in one `DataOperator.transaction(...)` call.
 - `Query#delete()` returns the number of rows actually removed (#521). The count comes from the backend's own
   affected-row count (a row another writer removed between the read and the delete is not
   counted), and a matched row with a `null` id is refused with a `DataAccessException` naming the
