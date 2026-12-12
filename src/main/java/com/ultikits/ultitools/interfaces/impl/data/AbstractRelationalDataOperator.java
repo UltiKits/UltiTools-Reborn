@@ -268,7 +268,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * <p>
      * Each row gets the id its entity reports through {@code getId()} (an entity may derive it from
      * another column), or a new UUID when it reports none -- but only if an entity read back with
-     * that id in the {@code id} column reports it, since every lookup binds {@code getId()}. A row
+     * that id in the {@code id} column reports it, so callers can still look it up by {@code getId()}. A row
      * no written id would make addressable is left as it is, and one WARNING per table counts them
      * by reason: a derived id that more than one row without an id reports (none of them is
      * written, maintainer decision of 2026-09-29, the rule UltiEssentials' own repair applies), a
@@ -413,12 +413,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * Reads every row of {@code select} (row identifier first, then the table's columns) and
      * decides which id, if any, would make it addressable.
      * <p>
-     * Every {@code WHERE id = ?} binds {@code getId()}, and an entity may derive {@code getId()}
-     * from another column -- UltiEssentials' and UltiKits' do -- so an id is useful only if an
-     * entity read back with it in the {@code id} column reports it. The id the entity already
-     * reports is tried first; otherwise a new UUID. A candidate that would not be reported back
-     * (the entity derives a {@code null} id), and a row that cannot be read as the entity at all,
-     * get {@code null}: writing anything to such a row would change nothing any lookup uses.
+     * Backfill preserves lookup by the reported id, which may come from another column.
+     * Try a UUID only when the entity reports no id and verify the candidate before writing.
      */
     private void readRowsWithoutId(Connection conn, String select, List<Object> rowIds, List<String> candidates,
                                    List<Boolean> fromEntity) throws SQLException {
@@ -933,6 +929,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
+    /**
+     * A full framework rollback restores the previous binding or clears a new one.
+     * A manual JDBC savepoint rollback bypasses the manager. Discard instances inserted
+     * after that savepoint before issuing further updates.
+     */
     private void rememberInsert(T entity, String id) {
         Optional<String> key = Optional.ofNullable(id);
         Optional<String> previous = storedIds.put(entity, key);
@@ -1406,11 +1407,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * path here always has: a non-basic value goes out as JSON, with a bare string's quotes
      * removed.
      * <p>
-     * The {@code id} column is written from {@code getId()}, not from the inherited field, because
-     * {@code getId()} is what every {@code WHERE id = ?} binds (#546). An entity that overrides
-     * {@code getId()} onto another column -- UltiEssentials' and UltiKits' do -- never sets the
-     * inherited field, so writing the field stored a {@code NULL} id that no update or delete could
-     * reach (and that MySQL refused outright).
+     * Inserts derive the key from the getter because the inherited field may be unset (#546).
+     * Updates use the inserted key in SET and WHERE even if the getter changes or returns null.
+     * Methods taking an explicit id use the supplied argument.
      */
     private Object persistedValue(Field field, String columnName, T obj) throws IllegalAccessException {
         Object value = ID_COLUMN.equals(columnName) ? obj.getId() : field.get(obj);
