@@ -49,6 +49,7 @@ public final class UiRuntime implements AutoCloseable {
     private final long unloadWaitNanos;
     private final LongSupplier nanoTime;
     private @Nullable Long shutdownBudgetNanos;
+    private @Nullable Long shutdownExhaustedAt;
 
     /** Creates the runtime with framework-owned scheduling and the server thread. */
     public UiRuntime(Scheduler scheduler, ContainerRuntime containers, Logger logger, Thread serverThread) {
@@ -216,7 +217,8 @@ public final class UiRuntime implements AutoCloseable {
             closing = sessions.stream().filter(session -> session.service.equals(service)).toList();
         }
         long started = nanoTime.getAsLong();
-        long deadline = started + (shutdownBudgetNanos == null ? unloadWaitNanos : shutdownBudgetNanos);
+        long deadline = shutdownExhaustedAt != null ? shutdownExhaustedAt
+                : started + (shutdownBudgetNanos == null ? unloadWaitNanos : shutdownBudgetNanos);
         RuntimeCleanup cleanup = new RuntimeCleanup(this, service.owner());
         try {
             cleanup.run("Container prepare unload failed", () -> containers.prepareUnload(service.ownerIdentity, deadline));
@@ -230,10 +232,12 @@ public final class UiRuntime implements AutoCloseable {
             }
             cleanup.run("Container finish unload failed", () -> containers.finishUnload(service.ownerIdentity, deadline));
         } finally {
-            if (shutdownBudgetNanos != null) {
+            if (shutdownBudgetNanos != null && shutdownExhaustedAt == null) {
                 // Subtract elapsed monotonic time, not absolute deadlines, so clock wrap cannot replenish the budget.
                 long elapsed = Math.max(0, nanoTime.getAsLong() - started);
                 shutdownBudgetNanos = Math.max(0, shutdownBudgetNanos - elapsed);
+                // Later owners may already have answers queued from either side of this deadline.
+                if (shutdownBudgetNanos == 0) { shutdownExhaustedAt = deadline; }
             }
             synchronized (lock) {
                 service.unloaded = true;
