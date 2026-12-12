@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.sql.Connection;
@@ -35,9 +37,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -582,17 +585,31 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         // Older entity writes stripped the enclosing quotes from string primitives.
         if (type == JsonPrimitive.class || type == JsonElement.class) {
-            try {
-                JsonElement tree = JsonParser.parseString(text);
-                if (!text.trim().isEmpty() && type.isInstance(tree)) {
-                    return tree;
-                }
-            } catch (JsonParseException ignored) {
-                // A bare string containing spaces is not a complete JSON document.
+            JsonElement tree = parseTree(text);
+            if (type.isInstance(tree)) {
+                return tree;
             }
             return new JsonPrimitive(GSON.fromJson("\"" + text + "\"", String.class));
         }
         return GSON.fromJson(text, type.asSubclass(JsonElement.class));
+    }
+
+    /** Bare legacy strings can look like comments or partial documents to Gson's lenient parser. */
+    private static JsonElement parseTree(String text) {
+        try (JsonReader reader = new JsonReader(new StringReader(text))) {
+            JsonElement tree = GSON.getAdapter(JsonElement.class).read(reader);
+            if (reader.peek() != JsonToken.END_DOCUMENT) {
+                return null;
+            }
+            // Gson 2.10 accepts mixed-case keywords even in non-lenient mode.
+            if ((tree.isJsonNull() || (tree.isJsonPrimitive() && tree.getAsJsonPrimitive().isBoolean()))
+                    && !text.trim().equals(tree.toString())) {
+                return null;
+            }
+            return tree;
+        } catch (IOException | JsonParseException e) {
+            return null;
+        }
     }
 
     /**
