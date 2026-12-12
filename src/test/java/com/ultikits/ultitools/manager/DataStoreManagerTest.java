@@ -2,7 +2,9 @@ package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
@@ -280,6 +282,36 @@ class DataStoreManagerTest {
     @Nested
     @DisplayName("close 测试")
     class CloseTests {
+
+        @Test
+        void closeAttemptsEveryStoreBeforeRethrowing() {
+            RuntimeException first = new IllegalStateException("first failure");
+            RuntimeException second = new IllegalStateException("second failure");
+            List<String> calls = new ArrayList<>();
+            List<String> types = List.of("a", "b", "c");
+            for (String type : types) {
+                DataStore store = mock(DataStore.class);
+                when(store.getStoreType()).thenReturn(type);
+                doAnswer(invocation -> {
+                    calls.add(type);
+                    if (calls.size() == 1) {
+                        throw first;
+                    }
+                    if (calls.size() == 2) {
+                        throw second;
+                    }
+                    return null;
+                }).when(store).destroyAllOperators();
+                DataStoreManager.register(store);
+            }
+
+            assertThat(assertThrows(RuntimeException.class, DataStoreManager::close)).isSameAs(first);
+            assertThat(calls).containsExactlyInAnyOrderElementsOf(types);
+            assertThat(first.getSuppressed()).containsExactly(second);
+            for (String type : types) {
+                assertThat(DataStoreManager.getDatastore(type)).isNull();
+            }
+        }
 
         @Test
         @DisplayName("应该清空所有 DataStore")

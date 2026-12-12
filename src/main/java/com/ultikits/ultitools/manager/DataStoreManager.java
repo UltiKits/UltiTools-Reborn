@@ -53,10 +53,22 @@ public class DataStoreManager {
      */
     public static void close() {
         Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Unregistering all data operators...");
+        RuntimeException failure = null;
         for (DataStore dataStore : dataMap.values()) {
-            dataStore.destroyAllOperators();
+            try {
+                dataStore.destroyAllOperators();
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else if (failure != e) {
+                    failure.addSuppressed(e);
+                }
+            }
         }
         dataMap.clear();
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     /**
