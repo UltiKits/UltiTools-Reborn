@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.entities;
 
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,6 +34,13 @@ class WhereConditionTest {
         // @Builder.Default rather than assuming it stays that way.
         WhereCondition condition = WhereCondition.builder().column("name").value("test").build();
         assertEquals(Comparison.EQUAL, condition.getComparison());
+    }
+
+    @Test
+    void builderRejectsNullComparisonBeforeStorageAccess() {
+        DataAccessException failure = assertThrows(DataAccessException.class,
+                () -> WhereCondition.builder().column("name").value("test").comparison(null).build());
+        assertEquals(ErrorCode.DATA_ENTITY_INVALID, failure.getErrorCode());
     }
 
     @Test
