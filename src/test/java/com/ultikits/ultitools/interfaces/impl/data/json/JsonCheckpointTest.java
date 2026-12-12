@@ -373,6 +373,7 @@ class JsonCheckpointTest {
         site.open();
         site.store.flushAllCaches();
         site.store.destroyAllOperators();
+        assertThat(file).hasBinaryContent(new byte[0]);
         org.mockito.Mockito.verify(Bukkit.getLogger()).log(org.mockito.ArgumentMatchers.eq(Level.SEVERE),
                 org.mockito.ArgumentMatchers.contains(file.toString()));
     }
