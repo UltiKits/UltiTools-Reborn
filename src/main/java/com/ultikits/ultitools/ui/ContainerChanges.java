@@ -6,7 +6,10 @@ import java.util.UUID;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.ApiStatus;
 
-/** Changes since the baseline; copies; immutable. */
+/**
+ * Changes since the baseline. All lists contain copies with aggregate amounts by similarity.
+ * These amounts can exceed the stack maximum and must be split before delivery or serialization.
+ */
 @ApiStatus.NonExtendable
 public interface ContainerChanges {
     boolean isEmpty();
