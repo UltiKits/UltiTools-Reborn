@@ -8,6 +8,7 @@ import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.ultikits.ultitools.manager.DataScope;
+import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariDataSource;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,6 +25,7 @@ import java.util.concurrent.Executors;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 
 class OperatorInitializationTest {
@@ -73,7 +75,31 @@ class OperatorInitializationTest {
                 release.countDown();
             }
             assertInstanceOf(SQLException.class, first.get(5, SECONDS).getCause());
-            var ready = store.getOperator(scope, Entity.class);
+
+            // Hold the successful retry between table creation and transaction manager binding.
+            var binding = new CountDownLatch(1);
+            var resume = new CountDownLatch(1);
+            var manager = new DataSourceTransactionManager(pool);
+            var retry = workers.submit(() -> {
+                try (var managers = mockConstruction(DataSourceTransactionManager.class,
+                        withSettings().defaultAnswer(delegatesTo(manager)), (mock, context) -> {
+                            binding.countDown();
+                            assertTrue(resume.await(10, SECONDS));
+                        })) {
+                    return store.getOperator(scope, Entity.class);
+                }
+            });
+            try {
+                assertTrue(binding.await(5, SECONDS));
+                var concurrent = workers.submit(() -> assertThrows(DataAccessException.class,
+                        () -> store.getOperator(scope, Entity.class)));
+                concurrent.get(2, SECONDS);
+            } finally {
+                resume.countDown();
+            }
+            var ready = retry.get(5, SECONDS);
+            assertTrue(ready.transaction(manager::hasActiveTransaction));
+            assertFalse(manager.hasActiveTransaction());
             assertSame(ready, store.getOperator(scope, Entity.class));
             verify(statement).executeUpdate(startsWith("CREATE TABLE"));
         }
