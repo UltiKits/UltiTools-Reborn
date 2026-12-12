@@ -290,7 +290,7 @@ final class ModuleRegistration {
             if (!existing.getMainClass().equals(plugin.getMainClass())) {
                 continue;
             }
-            if (plugin.isNewerVersionThan(existing)) {
+            if (plugin.isNewerVersionThan(existing) && ModuleLifecycle.isStillListed(manager, existing)) {
                 ConfigManager configs = frameworkSupplier.get().getConfigManager();
                 List<String> dropped = configs == null ? Collections.emptyList() : configs.unsavedPaths(existing);
                 if (!dropped.isEmpty()) {

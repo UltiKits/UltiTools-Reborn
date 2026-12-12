@@ -157,6 +157,8 @@ public class PluginManager {
      */
     final Map<String, List<DataScope>> externalScopesByFolder = new ConcurrentHashMap<>();
 
+    final ScopedValue<Set<UltiToolsPlugin>> unloadingModules = ScopedValue.newInstance();
+
     final Map<UltiToolsPlugin, HostAssembly> attachedModules =
             Collections.synchronizedMap(new IdentityHashMap<>());
 
@@ -529,7 +531,15 @@ public class PluginManager {
      * Unregister all plugins, logging each host's teardown failure without skipping other hosts.
      */
     public void close() {
-        moduleLifecycle().close(this);
+        runBulkUnload(() -> moduleLifecycle().close(this));
+    }
+
+    private void runBulkUnload(Runnable unload) {
+        if (unloadingModules.isBound()) {
+            unload.run();
+        } else {
+            ScopedValue.where(unloadingModules, Collections.newSetFromMap(new IdentityHashMap<>())).run(unload);
+        }
     }
 
     /**
@@ -920,7 +930,7 @@ public class PluginManager {
     }
 
     void unregisterSupersededVersions(UltiToolsPlugin plugin) {
-        moduleRegistration().unregisterSupersededVersions(this, plugin);
+        runBulkUnload(() -> moduleRegistration().unregisterSupersededVersions(this, plugin));
     }
 
     void releaseSupersededRegistrations(UltiToolsPlugin incoming) {
