@@ -95,6 +95,27 @@ class UninstallCancelsByIdentityTest {
         codeSources = new ModuleUpdateFixtures.CodeSources().with(demo, oldJar);
     }
 
+    @Test
+    void ambiguousCrossedNamesOfferRevocationByJar() {
+        var journal = new ModuleFileTransactions(dataFolder);
+        queueInstall(journal, "alpha", "beta");
+        queueInstall(journal, "beta", "alpha");
+        var pending = new PendingChanges(journal);
+        var before = pending.list();
+
+        for (String alias : List.of("alpha", "beta")) {
+            var result = PluginInstallUtils.requestUninstall(alias, null, codeSources);
+            assertThat(pending.list()).isEqualTo(before);
+            assertThat(result.replies()).singleElement().satisfies(reply -> {
+                assertThat(reply.key()).isEqualTo(UpmKeys.UNINSTALL_REFUSED_PENDING_AMBIGUOUS);
+                assertThat(PendingTestValues.values(reply.args()).getLast().toString())
+                        .contains("beta / alpha / alpha-1.jar", "alpha / beta / beta-1.jar");
+            });
+        }
+        assertThat(pending.revokeByModule("alpha-1.jar").outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+        assertThat(pending.list()).singleElement().extracting(PendingChanges.PendingChange::module).isEqualTo("alpha");
+    }
+
     @ParameterizedTest
     @CsvSource({"alpha, beta", "beta, alpha"})
     void ambiguousUninstallPreservesBothInstalls(String shared, String other) {

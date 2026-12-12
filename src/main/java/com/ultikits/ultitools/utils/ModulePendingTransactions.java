@@ -130,7 +130,8 @@ final class ModulePendingTransactions {
         var choices = new ArrayList<String>();
         for (Record record : modules.values()) {
             String name = displayName(record);
-            choices.add(name.equals(record.key) ? name : name + " / " + record.key);
+            String choice = name.equals(record.key) ? name : name + " / " + record.key;
+            choices.add(record.targetName == null ? choice : choice + " / " + record.targetName);
         }
         return String.join(", ", choices);
     }

@@ -404,7 +404,7 @@ upm:
     refused:
       ambiguous: "<red>不能卸载 <module>：多个已加载模块声明了这个名字（<modules>）。请指定其中一个模块；没有做任何改动。"
       held_for_operator: "<red>不能卸载 <module>：有一项变更需要手动处理。见 <file>。没有做任何改动。"
-      pending_ambiguous: "<red>不能卸载 <module>：匹配到多个待处理的模块（<matches>）。没有做任何改动。请在 /upm uninstall 后指定唯一的模块名或标识字符串。"
+      pending_ambiguous: "<red>不能卸载 <module>：匹配到多个待处理的模块（<matches>）。没有做任何改动。请在 /upm uninstall 后指定唯一的模块名或标识字符串，或在 /upm revoke 后指定唯一的 JAR 文件名。"
       shared_jar: "<red>不能卸载 <module>：已加载的模块 <other> 也在使用 <file>。没有做任何改动。"
     undetermined: "<yellow>模块目录中有 <count:'0'> 个文件无法确认身份，无法判断其中是否有该模块的副本；如果有，重启后该模块会再次加载：<files>"
   update:
