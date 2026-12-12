@@ -47,7 +47,7 @@ class SQLiteSuspensionTest {
         source = store.getDataSource(scope);
         manager = store.transactionManagerFor(scope);
         try (Connection connection = source.getConnection(); var statement = connection.createStatement()) {
-            statement.executeUpdate("CREATE TABLE first_table (id INTEGER)");
+            statement.executeUpdate("CREATE TABLE first_table (id INTEGER PRIMARY KEY)");
             statement.executeUpdate("CREATE TABLE second_table (id INTEGER)");
         }
     }
@@ -60,7 +60,7 @@ class SQLiteSuspensionTest {
         assertThat(scope.getDataFolder().mkdir()).isTrue();
         try (Connection reader = DriverManager.getConnection("jdbc:sqlite:" + path);
              var statement = reader.createStatement()) {
-            statement.executeUpdate("CREATE TABLE first_table (id INTEGER)");
+            statement.executeUpdate("CREATE TABLE first_table (id INTEGER PRIMARY KEY)");
             statement.executeUpdate("CREATE TABLE second_table (id INTEGER)");
             reader.setAutoCommit(false);
             statement.executeQuery("SELECT * FROM first_table").close();
@@ -168,6 +168,41 @@ class SQLiteSuspensionTest {
             }
             SQLException failure = assertTimeout(Duration.ofSeconds(1),
                     () -> assertThrows(SQLException.class, () -> independentWrite("requiresNew")));
+            assertThat(failure.getMessage()).contains("SQLite", "suspended");
+        } finally {
+            manager.rollback();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"prepared", "plain", "duplicate"})
+    void unchangedRowCountCanStillMeanAWriter(String operation) throws SQLException {
+        try (Connection connection = source.getConnection(); var statement = connection.createStatement()) {
+            statement.executeUpdate("INSERT INTO first_table VALUES (1)");
+        }
+        manager.begin();
+        try {
+            Connection outer = manager.getConnection();
+            String sql = "UPDATE first_table SET id = 2 WHERE id = 99";
+            switch (operation) {
+                case "prepared" -> {
+                    try (var update = outer.prepareStatement(sql)) {
+                        assertThat(update.execute()).isFalse();
+                    }
+                }
+                case "plain" -> {
+                    try (var update = outer.createStatement()) {
+                        assertThat(update.execute(sql)).isFalse();
+                    }
+                }
+                case "duplicate" -> {
+                    try (var insert = outer.prepareStatement("INSERT INTO first_table VALUES (1)")) {
+                        assertThat(assertThrows(SQLException.class, insert::executeUpdate).getErrorCode()).isEqualTo(19);
+                    }
+                }
+            }
+            SQLException failure = assertTimeout(Duration.ofSeconds(1),
+                    () -> assertThrows(SQLException.class, () -> independentWrite("notSupported")));
             assertThat(failure.getMessage()).contains("SQLite", "suspended");
         } finally {
             manager.rollback();

@@ -15,6 +15,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import org.sqlite.BusyHandler;
 import org.sqlite.SQLiteConnection;
 import org.sqlite.SQLiteDataSource;
+import org.sqlite.SQLiteErrorCode;
 import org.sqlite.jdbc4.JDBC4Connection;
 import org.sqlite.jdbc4.JDBC4PreparedStatement;
 import org.sqlite.jdbc4.JDBC4Statement;
@@ -102,6 +103,13 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
         }
     }
 
+    private enum Access { NONE, READ, WRITE }
+
+    @FunctionalInterface
+    private interface Execution<T> {
+        T run() throws SQLException;
+    }
+
     private final class BusyConnection extends JDBC4Connection {
         private boolean read;
         private boolean wrote;
@@ -133,27 +141,45 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
         }
 
         private boolean blocksWrite() throws SQLException {
-            // Also cover writes through generic execute() and statements returning rows.
+            // Include statements that return changed rows through a result set.
             return wrote || getDatabase().total_changes() != initialChanges || read;
         }
 
         // sqlite-jdbc does not expose sqlite3_txn_state. SQLite's Transaction opcode identifies
         // access to main (P1 = 0). A constant query has no such opcode. EXPLAIN never runs the
         // query, and the unwrapped statement avoids recursively inspecting the plan itself.
-        private void recordRead(String sql) throws SQLException {
-            if (wal || read || wrote || getAutoCommit()) {
-                return;
+        private Access access(String sql) throws SQLException {
+            if (getAutoCommit() ? blocker.get() == null : wrote) {
+                return Access.NONE;
             }
             try (var statement = new JDBC4Statement(this);
                  var plan = statement.executeQuery("EXPLAIN " + sql)) {
                 while (plan.next()) {
                     if ("Transaction".equals(plan.getString("opcode")) && plan.getInt("p1") == 0) {
-                        read = true;
-                        return;
+                        return plan.getInt("p2") == 0 ? Access.READ : Access.WRITE;
                     }
                 }
             } catch (SQLException failure) {
                 LOGGER.log(Level.FINE, "Cannot inspect SQLite query plan", failure);
+            }
+            return Access.NONE;
+        }
+
+        private <T> T track(Access access, Execution<T> execution) throws SQLException {
+            if (access == Access.WRITE) {
+                checkWrite();
+            }
+            try {
+                T result = execution.run();
+                wrote |= access == Access.WRITE;
+                read |= !wal && access == Access.READ;
+                return result;
+            } catch (SQLException failure) {
+                // The default ABORT conflict policy undoes the statement but keeps the writer lock.
+                if (failure.getErrorCode() == SQLiteErrorCode.SQLITE_CONSTRAINT.code) {
+                    wrote = true;
+                }
+                throw failure;
             }
         }
 
@@ -168,25 +194,22 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             return new JDBC4PreparedStatement(this, sql) {
                 @Override
                 public ResultSet executeQuery() throws SQLException {
-                    ResultSet result = super.executeQuery();
-                    recordRead(sql);
-                    return result;
+                    return track(wal || read ? Access.NONE : access(sql), super::executeQuery);
+                }
+
+                @Override
+                public boolean execute() throws SQLException {
+                    return track(access(sql), super::execute);
                 }
 
                 @Override
                 public long executeLargeUpdate() throws SQLException {
-                    checkWrite();
-                    long count = super.executeLargeUpdate();
-                    wrote = true;
-                    return count;
+                    return track(Access.WRITE, super::executeLargeUpdate);
                 }
 
                 @Override
                 public long[] executeLargeBatch() throws SQLException {
-                    checkWrite();
-                    long[] counts = super.executeLargeBatch();
-                    wrote |= counts.length > 0;
-                    return counts;
+                    return track(batchQueryCount == 0 ? Access.NONE : Access.WRITE, super::executeLargeBatch);
                 }
             };
         }
@@ -198,17 +221,22 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             return new JDBC4Statement(this) {
                 @Override
                 public ResultSet executeQuery(String sql) throws SQLException {
-                    ResultSet result = super.executeQuery(sql);
-                    recordRead(sql);
-                    return result;
+                    return track(wal || read ? Access.NONE : access(sql), () -> super.executeQuery(sql));
+                }
+
+                @Override
+                public boolean execute(String sql) throws SQLException {
+                    return track(access(sql), () -> super.execute(sql));
                 }
 
                 @Override
                 public long executeLargeUpdate(String sql) throws SQLException {
-                    checkWrite();
-                    long count = super.executeLargeUpdate(sql);
-                    wrote = true;
-                    return count;
+                    return track(Access.WRITE, () -> super.executeLargeUpdate(sql));
+                }
+
+                @Override
+                public long[] executeLargeBatch() throws SQLException {
+                    return track(batchPos == 0 ? Access.NONE : Access.WRITE, super::executeLargeBatch);
                 }
             };
         }
