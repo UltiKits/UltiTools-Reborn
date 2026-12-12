@@ -41,6 +41,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.command.UnknownCommandEvent;
 import org.bukkit.plugin.PluginManager;
@@ -272,15 +273,35 @@ class HiddenCommandRepliesTest {
         assertThat(replies).isEmpty();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"run hidden secret", "run alternate secret", "short secret", "sub secret", "run sub secret"})
-    void redirectedHiddenLiteralReportsTheMissingPermission(String input) throws Exception {
+    private void registerRedirects() {
         eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("run")
                 .redirect(eventDispatcher.getRoot()));
         eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short")
                 .redirect(eventDispatcher.getRoot().getChild("hidden")));
         eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("sub")
                 .redirect(eventDispatcher.getRoot().getChild("hidden").getChild("shared")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hidden shared leaf", "run hidden shared leaf", "short shared leaf",
+            "sub leaf", "run sub leaf"})
+    void permittedConsoleRunsTheLeafExactlyOnce(String input) throws Exception {
+        var console = mock(ConsoleCommandSender.class);
+        when(console.hasPermission(anyString())).thenReturn(true);
+        when(console.isOp()).thenReturn(true);
+        registerRedirects();
+
+        eventDispatcher.execute(input, CommandTestSupport.source(console));
+
+        assertThat(executor.leafCalls).as(input).isOne();
+        verify(console, never()).sendMessage(anyString());
+        verify(console, never()).sendMessage(any(Component.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"run hidden secret", "run alternate secret", "short secret", "sub secret", "run sub secret"})
+    void redirectedHiddenLiteralReportsTheMissingPermission(String input) throws Exception {
+        registerRedirects();
         assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
         UnknownCommandEvent event = event(input);
 
@@ -409,6 +430,7 @@ class HiddenCommandRepliesTest {
     @CmdExecutor(alias = "hidden", permission = "fixture.use")
     static class Fixture extends BaseCommandExecutor {
         int hiddenCalls;
+        int leafCalls;
         int visibleCalls;
         Fixture() { super(ValidatorChain.builder().build()); }
         @CmdMapping(format = "secret", permission = "fixture.secret")
@@ -417,6 +439,8 @@ class HiddenCommandRepliesTest {
         public void value(@CmdParam("value") int value) { hiddenCalls++; }
         @CmdMapping(format = "shared secret", permission = "fixture.secret")
         public void sharedSecret() { hiddenCalls++; }
+        @CmdMapping(format = "shared leaf", permission = "fixture.secret")
+        public void leaf() { leafCalls++; }
         @CmdMapping(format = "number <value>", permission = "fixture.secret")
         public void number(@CmdParam("value") int value) { hiddenCalls++; }
         @CmdTarget(CmdTarget.CmdTargetType.CONSOLE)

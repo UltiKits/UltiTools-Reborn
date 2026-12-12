@@ -93,8 +93,9 @@ final class FrameworkReplies {
         }
     }
 
-    /** Ordinary successful argument paths are not parsed again. Only a competing literal or fallback needs a walk. */
+    /** A redirect can omit parent literals. Only an argument can compete with a literal. */
     private boolean needsRewrite(CommandContext<CommandSourceStack> context) {
+        if (context.getNodes().stream().allMatch(parsed -> parsed.getNode() instanceof LiteralCommandNode<?>)) return false;
         CommandNode<CommandSourceStack> parent = original;
         for (var parsed : context.getNodes()) {
             if (parsed.getRange().getStart() == 0) continue;
