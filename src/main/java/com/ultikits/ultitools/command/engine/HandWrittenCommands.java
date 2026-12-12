@@ -39,7 +39,13 @@ final class HandWrittenCommands {
     }
 
     // ProxyTreeFactory keeps the parser itself. Unknown parsers must wait for fresh registration.
-    private static String parserSignature(ArgumentType<?> type) {
+    static boolean hasCustomParser(CommandNode<CommandSourceStack> node) {
+        if (node instanceof ArgumentCommandNode<CommandSourceStack, ?> argument
+                && builtInSignature(argument.getType()) == null) return true;
+        return node.getChildren().stream().anyMatch(HandWrittenCommands::hasCustomParser);
+    }
+
+    private static String builtInSignature(ArgumentType<?> type) {
         return switch (type) {
             case IntegerArgumentType value -> "int:" + value.getMinimum() + ':' + value.getMaximum();
             case LongArgumentType value -> "long:" + value.getMinimum() + ':' + value.getMaximum();
@@ -47,7 +53,7 @@ final class HandWrittenCommands {
             case DoubleArgumentType value -> "double:" + value.getMinimum() + ':' + value.getMaximum();
             case StringArgumentType value -> "string:" + value.getType();
             case BoolArgumentType ignored -> "bool";
-            default -> "custom:" + CUSTOM_PARSER_ID.incrementAndGet();
+            default -> null;
         };
     }
 
@@ -57,7 +63,8 @@ final class HandWrittenCommands {
                 .append(':').append(node.getCommand() != null).append(':').append(node.isFork())
                 .append(':').append(node.getRedirectModifier() != null);
         if (node instanceof ArgumentCommandNode<CommandSourceStack, ?> argument) {
-            signature.append(':').append(parserSignature(argument.getType()))
+            String parser = builtInSignature(argument.getType());
+            signature.append(':').append(parser == null ? "custom:" + CUSTOM_PARSER_ID.incrementAndGet() : parser)
                     .append(':').append(argument.getCustomSuggestions() != null);
         }
         var redirect = node.getRedirect();
