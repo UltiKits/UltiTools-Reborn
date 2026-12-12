@@ -372,6 +372,8 @@ class AgentConnectionTest {
         connection.markEstablished();
         sockets.last().close(1011);
         assertThat(pendingDelay()).isEqualTo(2000);
+        fireRetry().refuse(500);
+        assertThat(pendingDelay()).isEqualTo(2000);
     }
 
     @Test
@@ -581,6 +583,8 @@ class AgentConnectionTest {
                 .containsExactly("INFO UltiCloud: the plan limit no longer applies; this server is connected again.");
         sockets.last().close(1011);
         assertThat(pendingDelay()).as("counters reset on recovery").isEqualTo(2000);
+        fireRetry().refuse(500);
+        assertThat(pendingDelay()).isEqualTo(2000);
         assertThat(recorder.count("credentialRejected")).isZero();
     }
 
@@ -783,6 +787,8 @@ class AgentConnectionTest {
         assertThat(logs).containsExactly("INFO UltiCloud: connecting to " + ENDPOINT + " (attempt 1).");
         sockets.last().refuse(500);
         assertThat(pendingDelay()).as("counters reset by a fresh cycle").isEqualTo(2000);
+        fireRetry().refuse(500);
+        assertThat(pendingDelay()).isEqualTo(2000);
     }
 
     @Test

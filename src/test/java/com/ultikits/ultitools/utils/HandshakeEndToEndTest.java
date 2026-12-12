@@ -206,6 +206,12 @@ class HandshakeEndToEndTest {
         third.close(1011);
         assertThat(CloudAuthManager.status().getConnectionDescription())
                 .as("welcome reset the counter").startsWith("reconnecting in 2 s");
+        scheduler.advance(2000);
+        FakeAttempt fourth = attempts.get(3);
+        fourth.accept();
+        fourth.close(1011);
+        assertThat(CloudAuthManager.status().getConnectionDescription())
+                .as("the second retry after welcome still has a two-second ceiling").startsWith("reconnecting in 2 s");
     }
 
     @Test
