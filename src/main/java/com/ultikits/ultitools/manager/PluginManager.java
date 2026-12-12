@@ -372,10 +372,10 @@ public class PluginManager {
     }
 
     final boolean registerModule(UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> type, ClassLoader loader,
-            boolean constructedHere) {
+            boolean constructedHere, Integer declared) {
         var assembly = new HostAssembly(new ModuleHost(this, plugin, type, loader), new SimpleContainer());
         try {
-            if (!moduleRegistration().passesCompatibilityGates(this, plugin)) {
+            if (!moduleRegistration().passesCompatibilityGates(this, plugin, declared)) {
                 moduleRegistration().releaseConfigEntities(plugin);
                 return false;
             }

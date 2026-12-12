@@ -166,7 +166,7 @@ class PluginManagerDependPrecheckTest {
         File jar = new File(tempDir, "precheck-dependent.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar.toPath()))) {
             out.putNextEntry(new JarEntry("plugin.yml"));
-            out.write(("name: " + MODULE_NAME + "\nversion: 1.0.0\nmain: " + PrecheckModule.class.getName()
+            out.write(("name: " + MODULE_NAME + "\nversion: 1.0.0\napi-version: 700\nmain: " + PrecheckModule.class.getName()
                     + "\ndepend: [" + REQUIRED_PLUGIN + "]\n").getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
             out.putNextEntry(new JarEntry("config/precheck.yml"));
