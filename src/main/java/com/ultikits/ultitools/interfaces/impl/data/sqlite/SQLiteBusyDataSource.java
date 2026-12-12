@@ -4,6 +4,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -53,15 +54,38 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             return;
         }
         initialized = true;
+        String mode = "unknown";
+        SQLException refusal = null;
         try (var statement = connection.createStatement();
              var result = statement.executeQuery("PRAGMA journal_mode=WAL")) {
-            wal = result.next() && "wal".equalsIgnoreCase(result.getString(1));
-            if (!wal) {
-                LOGGER.warning("SQLite refused WAL for " + address + ". Continuing with the existing journal mode.");
+            if (result.next()) {
+                mode = result.getString(1).toUpperCase(Locale.ROOT);
+                if ("WAL".equals(mode)) {
+                    wal = true;
+                    return;
+                }
             }
         } catch (SQLException failure) {
+            refusal = failure;
+        }
+
+        // SQLite can either return a different mode or throw while switching journals.
+        try (var statement = connection.createStatement();
+             var result = statement.executeQuery("PRAGMA journal_mode")) {
+            if (result.next()) {
+                mode = result.getString(1).toUpperCase(Locale.ROOT);
+            }
+        } catch (SQLException failure) {
+            if (refusal == null) {
+                refusal = failure;
+            } else {
+                refusal.addSuppressed(failure);
+            }
+        }
+        wal = "WAL".equals(mode);
+        if (!wal) {
             LOGGER.log(Level.WARNING, "Cannot enable SQLite WAL for " + address
-                    + ". Continuing with the existing journal mode.", failure);
+                    + ". Continuing with journal mode " + mode + ".", refusal);
         }
     }
 

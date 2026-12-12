@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
@@ -14,6 +15,10 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
@@ -23,6 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.sqlite.SQLiteOpenMode;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Propagation;
@@ -111,6 +118,39 @@ class SQLiteSuspensionTest {
             assertThat(count(manager.getConnection())).isOne();
         } finally {
             manager.rollback();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DELETE", "MEMORY"})
+    void warningNamesActiveJournalMode(String expected) throws SQLException {
+        Path path = directory.resolve("fallback.db");
+        SQLiteBusyDataSource database = new SQLiteBusyDataSource(path.toString());
+        database.getConfig().setBusyTimeout(50);
+        if ("MEMORY".equals(expected)) {
+            database.getConfig().setOpenMode(SQLiteOpenMode.OPEN_MEMORY);
+        }
+
+        Logger logger = Logger.getLogger(SQLiteBusyDataSource.class.getName());
+        Handler handler = mock(Handler.class);
+        logger.addHandler(handler);
+        try (Connection reader = DriverManager.getConnection("jdbc:sqlite:" + path);
+             var statement = reader.createStatement()) {
+            // The file refuses WAL with SQLITE_BUSY. An in-memory database returns MEMORY instead.
+            reader.setAutoCommit(false);
+            statement.executeQuery("SELECT * FROM sqlite_schema").close();
+            try (Connection connection = database.getConnection(); var check = connection.createStatement();
+                 var rows = check.executeQuery("PRAGMA journal_mode")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isEqualToIgnoringCase(expected);
+            }
+            reader.rollback();
+            ArgumentCaptor<LogRecord> warning = ArgumentCaptor.forClass(LogRecord.class);
+            verify(handler).publish(warning.capture());
+            assertThat(warning.getValue().getLevel()).isEqualTo(Level.WARNING);
+            assertThat(warning.getValue().getMessage()).contains(path.toString(), "WAL", "journal mode " + expected);
+        } finally {
+            logger.removeHandler(handler);
         }
     }
 
