@@ -10,12 +10,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.logging.Level;
@@ -45,6 +45,7 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.TransactionManager;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.BasicTypeUtil;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -232,15 +233,30 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         reconcileColumns();
     }
 
+    /** Use the same identifier rules for schema inspection and mapping result columns. */
+    private String columnKey(String name) {
+        if (!(this instanceof SQLiteDataOperator<?>)) {
+            return name.toLowerCase(Locale.ROOT);
+        }
+        // SQLite folds only ASCII letters, even in UTF-8 identifiers.
+        char[] key = name.toCharArray();
+        for (int i = 0; i < key.length; i++) {
+            if (key[i] >= 'A' && key[i] <= 'Z') {
+                key[i] += 'a' - 'A';
+            }
+        }
+        return new String(key);
+    }
+
     private void reconcileColumns() {
         Set<String> existing;
         try {
             // Inspect exactly this table without reading rows or treating '_' as a metadata wildcard.
             existing = queryRunner.query("SELECT * FROM `" + tableName + "` WHERE 1 = 0", rs -> {
                 ResultSetMetaData metadata = rs.getMetaData();
-                Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                Set<String> names = new HashSet<>();
                 for (int i = 1; i <= metadata.getColumnCount(); i++) {
-                    names.add(metadata.getColumnName(i));
+                    names.add(columnKey(metadata.getColumnName(i)));
                 }
                 return names;
             });
@@ -251,7 +267,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
         for (ColumnMapping mapping : getColumnMappings()) {
             String name = mapping.columnName;
-            if (!existing.add(name)) {
+            if (!existing.add(columnKey(name))) {
                 continue;
             }
             String definition = mapping.field.getAnnotation(Column.class).type();
@@ -615,10 +631,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
-                // Locale.ROOT: under a Turkish/Azerbaijani locale, 'I' folds to dotless 'ı' --
-                // if either the build-side or query-side mapping instead follows the system
-                // locale, column names stop matching.
-                String sqlName = col.value().toLowerCase(Locale.ROOT);
+                String sqlName = columnKey(col.value());
                 columnToFieldName.put(sqlName, f.getName());
                 if (f.getType() == boolean.class || f.getType() == Boolean.class) {
                     booleanColumns.put(sqlName, true);
@@ -631,7 +644,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             int cols = meta.getColumnCount();
             Map<String, Object> map = new LinkedHashMap<>();
             for (int i = 1; i <= cols; i++) {
-                String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
+                String colName = columnKey(meta.getColumnLabel(i));
                 if (BACKFILL_ROWID.equals(colName)) {
                     continue;
                 }

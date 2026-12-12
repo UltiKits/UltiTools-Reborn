@@ -163,4 +163,28 @@ class RelationalSchemaUpgradeTest {
                     .hasMessageContaining("DEFAULT");
         }
     }
+
+    @Table("upgrade_row")
+    public static class StateRow extends BaseDataEntity<String> {
+        @Column("État") String previous;
+        @Column("état") String current;
+    }
+
+    @Test
+    void sqliteDistinguishesNonAsciiColumnNames(@TempDir File directory) throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
+            QueryRunner sql = oldTable(pool);
+            sql.update("ALTER TABLE upgrade_row ADD COLUMN État TEXT DEFAULT 'old'");
+            var operator = new SQLiteDataOperator<>(pool, StateRow.class);
+            StateRow row = new StateRow();
+            row.previous = "first";
+            row.current = "second";
+            operator.insert(row);
+            StateRow loaded = operator.getById(row.getId());
+            assertThat(loaded.previous).isEqualTo("first");
+            assertThat(loaded.current).isEqualTo("second");
+            assertThat(operator.getById("old").previous).isEqualTo("old");
+            assertThat(operator.getById("old").current).isNull();
+        }
+    }
 }
