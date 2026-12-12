@@ -619,9 +619,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
         // Entity equality need not include the storage key. Test the entire conjunction on each row.
         List<Map.Entry<Object, T>> results = readVisible(this::mergedEntries);
-        Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
         results.removeIf(entry -> {
-            Map<String, Object> map = GSON.fromJson(GSON.toJson(entry.getValue()), mapType);
+            Map<String, Object> map = queryFields(entry.getKey(), entry.getValue());
             for (int i = 0; i < conditions.size(); i++) {
                 if (!matches(map, conditions.get(i), values.get(i))) {
                     return true;
@@ -635,9 +634,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     @Override
     public List<T> getLike(String column, String value, LikeType likeType) {
         List<T> res = new ArrayList<>();
-        Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
-        for (T each : visibleValues()) {
-            Map<String, Object> map = GSON.fromJson(GSON.toJson(each), mapType);
+        for (Map.Entry<Object, T> entry : readVisible(this::mergedEntries)) {
+            T each = entry.getValue();
+            Map<String, Object> map = queryFields(entry.getKey(), each);
             String byPath = JsonPathUtil.getStr(map, resolveColumn(column));
             if (byPath == null) {
                 continue;
@@ -1007,8 +1006,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         if (stored == null) {
             return false;
         }
-        Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
-        Map<String, Object> map = GSON.fromJson(GSON.toJson(stored), mapType);
+        Map<String, Object> map = queryFields(id, stored);
         for (WhereCondition condition : conditions) {
             if (condition.getValue() == null) {
                 // IS NULL (#640): evaluableConditions admitted a null value under EQUAL only. Null
@@ -1069,6 +1067,14 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             conditions.add(condition);
         }
         return conditions;
+    }
+
+    private Map<String, Object> queryFields(Object key, T row) {
+        Type mapType = new TypeToken<Map<String, Object>>(){}.getType();
+        Map<String, Object> map = GSON.fromJson(GSON.toJson(row), mapType);
+        // A derived getId() can leave the inherited field unset. Match the key used by getById.
+        map.put("id", key);
+        return map;
     }
 
     /**

@@ -135,6 +135,50 @@ class SimpleJsonDataOperatorTest {
         assertThat(rows.getAll()).extracting(OwnerRow::getId).containsExactly("a");
     }
 
+    @Table("derived_rows")
+    static class DerivedRow extends BaseDataEntity<String> {
+        @Column("uuid")
+        private String uuid;
+
+        @Override
+        public String getId() {
+            return uuid;
+        }
+
+        @Override
+        public void setId(String id) {
+            uuid = id;
+        }
+    }
+
+    @Test
+    void issue1459DerivedIdMatchesStorageKey() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), DerivedRow.class);
+        DerivedRow row = new DerivedRow();
+        row.setId("u");
+        rows.insert(row);
+        WhereCondition id = WhereCondition.eq("ID", "u");
+        assertThat(rows.getById("u")).isNotNull();
+        assertThat(rows.getAll(id)).extracting(DerivedRow::getId).containsExactly("u");
+        assertThat(rows.exist(id)).isTrue();
+        assertThat(rows.getLike("id", "u", LikeType.START)).hasSize(1);
+        assertThat(rows.query().where("id").eq("u").first()).isNotNull();
+        assertThat(rows.query().where("id").eq("u").delete()).isOne();
+        rows.insert(row);
+        rows.del(id);
+        assertThat(rows.getById("u")).isNull();
+    }
+
+    @Test
+    void issue1459DerivedIdIsNeverNullForConditionalUpdate() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), DerivedRow.class);
+        DerivedRow row = new DerivedRow();
+        row.setId("u");
+        rows.insert(row);
+        assertThat(rows.updateIf(row, WhereCondition.eq("id", null))).isFalse();
+        assertThat(rows.updateIf(row, WhereCondition.eq("id", "u"))).isTrue();
+    }
+
     @Nested
     class NullComparisonValues {
         private WhereCondition condition(Comparison comparison, Object value) {
