@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.externalconfig.BoundCooldownProbe;
 import com.ultikits.testfixtures.externalconfig.BoundScheduleProbe;
+import com.ultikits.testfixtures.externalconfig.DirectoryConfigProbe;
 import com.ultikits.testfixtures.externalconfig.EndpointConverter;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.ConditionalBean;
@@ -28,6 +29,7 @@ import com.ultikits.testfixtures.externalconfig.ForeignConverter;
 import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
+import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
@@ -422,6 +424,75 @@ class ExternalTypedConfigTest {
             for (int index = 0; index < loggers.size(); index++) {
                 loggers.get(index).setFilter(filters.get(index));
             }
+        }
+    }
+
+    private Class<? extends UltiToolsPlugin> loadDirectoryProbe(Map<String, String> resources) throws Exception {
+        when(UltiTools.getInstance().getDataFolder()).thenReturn(temporary.toFile());
+        tools.when(UltiTools::getPluginVersion).thenReturn(720);
+        var module = DirectoryConfigProbe.class;
+        var entries = new java.util.LinkedHashMap<String, String>();
+        entries.put("plugin.yml", "name: DirectoryConfigProbe\nversion: 1.0.0\napi-version: 720\nmain: " + module.getName() + "\n");
+        entries.putAll(resources);
+        var url = jar("directory", List.of(module, ProbeLanguage.class), entries).toUri().toURL();
+        loader = new ProbeLoader(url, url);
+        return loader.loadClass(module.getName()).asSubclass(UltiToolsPlugin.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void directoryOverrideMustMatchScannedPath(boolean installed) throws Exception {
+        startScheduler();
+        var module = loadDirectoryProbe(Map.of(
+                "config/lang/en.yml", "greeting: hello\n",
+                "config/fr.yml", "greeting: bonjour\n"));
+        module.getField("overridePath").set(null, "config");
+        Path folder = temporary.resolve("pluginConfig/DirectoryConfigProbe/config");
+        if (installed) {
+            Files.createDirectories(folder);
+        }
+        assertThat(manager.register(module)).isFalse();
+        assertThat(folder.resolve("fr.yml")).doesNotExist();
+    }
+
+    @Test
+    void bundledDirectoryMatchesOverride() throws Exception {
+        startScheduler();
+        String path = "config/lang/en.yml";
+        var module = loadDirectoryProbe(Map.of(path, "greeting: hello\n"));
+        Path file = temporary.resolve("pluginConfig/DirectoryConfigProbe").resolve(path);
+        assertThat(file.getParent()).doesNotExist();
+        for (int start = 0; start < 2; start++) {
+            assertThat(manager.register(module)).isTrue();
+            var active = manager.getPluginList().getFirst();
+            try {
+                var language = loader.loadClass(ProbeLanguage.class.getName())
+                        .asSubclass(AbstractConfigEntity.class);
+                assertThat(language.getField("greeting").get(active.getConfig(path, language))).isEqualTo("hello");
+                assertThat(file).isRegularFile();
+            } finally {
+                manager.unregister(active);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"config", "res"})
+    void dottedJarDirectoryAllowsChildExtraction(String root) throws Exception {
+        startScheduler();
+        String directory = root + "/lang.d/";
+        var resources = new java.util.LinkedHashMap<String, String>();
+        resources.put("config/lang/en.yml", "greeting: default\n");
+        resources.put(directory, "");
+        resources.put(directory + "en.yml", "greeting: hello\n");
+        var module = loadDirectoryProbe(resources);
+        assertThat(manager.register(module)).isTrue();
+        try {
+            Path folder = temporary.resolve("pluginConfig/DirectoryConfigProbe").resolve(directory);
+            assertThat(folder).isDirectory();
+            assertThat(Files.readString(folder.resolve("en.yml"))).isEqualTo("greeting: hello\n");
+        } finally {
+            manager.unregister(manager.getPluginList().getFirst());
         }
     }
 
