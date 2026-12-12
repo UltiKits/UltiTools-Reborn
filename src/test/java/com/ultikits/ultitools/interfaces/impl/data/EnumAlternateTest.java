@@ -22,7 +22,9 @@ class EnumAlternateTest {
     Path directory;
 
     enum Shade {
-        @SerializedName(value = "mixed", alternate = {"a&b", "c<d", "x&y"}) MIXED,
+        @SerializedName("first") FIRST,
+        @SerializedName(value = "mixed", alternate = {"a&b", "c<d", "x&y", "first", "old"}) MIXED,
+        @SerializedName("old") OTHER,
         @SerializedName("x\\u0026y") LITERAL
     }
 
@@ -30,6 +32,27 @@ class EnumAlternateTest {
     static class Row extends BaseDataEntity<String> {
         @Column("shade")
         Shade shade = Shade.MIXED;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void currentNamesWinRegardlessOfDeclarationOrder(boolean sqlite) {
+        try (var pool = sqlite ? RelationalTestEngines.realSqlite(directory.toFile())
+                : RelationalTestEngines.h2MysqlMode("current_" + UUID.randomUUID())) {
+            AbstractRelationalDataOperator<Row> rows = sqlite
+                    ? new SQLiteDataOperator<>(pool, Row.class) : new MysqlDataOperator<>(pool, Row.class);
+            for (Shade current : new Shade[] {Shade.OTHER, Shade.FIRST}) {
+                Row row = new Row();
+                row.shade = current;
+                rows.insert(row);
+                var match = WhereCondition.eq("shade", "mixed");
+                assertThat(rows.getById(row.getId()).shade).isEqualTo(current);
+                row.shade = Shade.MIXED;
+                assertThat(rows.updateIf(row, match)).isFalse();
+                rows.del(match);
+                assertThat(rows.getById(row.getId()).shade).isEqualTo(current);
+            }
+        }
     }
 
     @ParameterizedTest

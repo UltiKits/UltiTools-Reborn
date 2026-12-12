@@ -108,7 +108,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * it to {@link #orderedComparisonOperand(String, Class)} for {@code GREATER} and {@code LESS}.
      */
     private final Map<String, Class<?>> columnTypes;
-    private final Map<String, Map<String, String>> enumAliases = new HashMap<>();
+    private final Gson rowReader;
+    private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
     /**
      * Creates a new data operator.
@@ -134,14 +135,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.tableName = tableAnnotation.value();
         this.columnTypes = buildColumnTypes(type);
         this.knownColumns = columnTypes.keySet();
+        GsonBuilder reader = GSON.newBuilder();
         columnTypes.forEach((column, fieldType) -> {
             if (fieldType.isEnum()) {
-                Map<String, String> aliases = EnumAliases.spellings(fieldType, GSON);
+                Map<String, Object> aliases = EnumAliases.spellings(fieldType, GSON, reader);
                 if (!aliases.isEmpty()) {
-                    enumAliases.put(column.toLowerCase(Locale.ROOT), aliases);
+                    enumAliases.put(column, aliases);
                 }
             }
         });
+        this.rowReader = enumAliases.isEmpty() ? GSON : reader.create();
         initializeTable();
     }
 
@@ -544,11 +547,6 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Map<String, Object> map = new LinkedHashMap<>();
             for (int i = 1; i <= cols; i++) {
                 String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
-                Map<String, String> aliases = enumAliases.get(colName);
-                if (aliases != null && rs.getObject(i) instanceof String text && aliases.containsKey(text)) {
-                    map.put(columnToFieldName.get(colName), aliases.get(text));
-                    continue;
-                }
                 if (BACKFILL_ROWID.equals(colName)) {
                     continue;
                 }
@@ -560,7 +558,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 String fieldName = columnToFieldName.getOrDefault(colName, colName);
                 map.put(fieldName, value);
             }
-            return GSON.fromJson(GSON.toJson(map), type);
+            return rowReader.fromJson(GSON.toJson(map), type);
         };
     }
 
@@ -771,9 +769,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             }
             if (!enumAliases.isEmpty() && condition.getComparison() == Comparison.EQUAL) {
                 String column = condition.getColumn();
-                Map<String, String> aliases = enumAliases.get(column.toLowerCase(Locale.ROOT));
+                Map<String, Object> aliases = enumAliases.get(column);
                 if (aliases != null && EnumAliases.appendMatch(sql, params, column, aliases,
-                        columnTypes.get(column), condition.getValue(), GSON)) {
+                        condition.getValue())) {
                     continue;
                 }
             }
