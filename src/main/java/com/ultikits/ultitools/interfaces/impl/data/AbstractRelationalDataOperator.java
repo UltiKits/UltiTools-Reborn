@@ -382,7 +382,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         int repaired = reported + generated;
         if (repaired > 0) {
-            LOGGER.info("Assigned an id to " + repaired + " row(s) of table '" + tableName
+            String status = conn instanceof NonClosingConnectionProxy ? "ID repair pending transaction commit. " : "";
+            LOGGER.info(status + "Assigned an id to " + repaired + " row(s) of table '" + tableName
                     + "' that had none (rows written without an id by UltiTools-API 6.2.0): " + reported
                     + " took the id the entity itself reports, " + generated + " were given a new UUID; "
                     + "only the id column was written.");
