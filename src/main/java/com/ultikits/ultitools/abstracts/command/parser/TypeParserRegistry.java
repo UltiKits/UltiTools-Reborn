@@ -36,9 +36,9 @@ public final class TypeParserRegistry {
      */
     public <T> void register(TypeParser<T> parser) {
         Objects.requireNonNull(parser, "Parser cannot be null");
-        for (Class<?> type : parser.getSupportedTypes()) parsers.put(type, parser);
         orderedParsers.add(parser);
         orderedParsers.sort((p1, p2) -> Integer.compare(p2.getPriority(), p1.getPriority()));
+        refreshExactMatches(parser);
     }
 
     /**
@@ -46,8 +46,20 @@ public final class TypeParserRegistry {
      * @param <T> its result type
      */
     public <T> void unregister(TypeParser<T> parser) {
-        for (Class<?> type : parser.getSupportedTypes()) parsers.remove(type, parser);
-        orderedParsers.remove(parser);
+        if (orderedParsers.remove(parser)) refreshExactMatches(parser);
+    }
+
+    private void refreshExactMatches(TypeParser<?> changed) {
+        for (Class<?> type : changed.getSupportedTypes()) {
+            // Preserve last registration wins for exact matches with equal priority.
+            TypeParser<?> winner = null;
+            for (TypeParser<?> candidate : orderedParsers) {
+                if (winner != null && candidate.getPriority() < winner.getPriority()) break;
+                if (candidate.getSupportedTypes().contains(type)) winner = candidate;
+            }
+            if (winner == null) parsers.remove(type);
+            else parsers.put(type, winner);
+        }
     }
 
     /**
