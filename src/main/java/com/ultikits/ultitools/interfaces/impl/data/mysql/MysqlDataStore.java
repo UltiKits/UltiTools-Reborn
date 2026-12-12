@@ -23,6 +23,8 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.logging.Level;
 
 /**
@@ -45,7 +47,7 @@ public class MysqlDataStore implements DataStore {
      * javadoc. Deliberately not Lombok-{@code @Getter}'d -- it must stay encapsulated, unlike
      * {@link #dataSource} below which the framework already exposes.
      */
-    private final Map<OperatorKey, DataOperator<?>> dataOperatorMap = new ConcurrentHashMap<>();
+    private final Map<OperatorKey, AtomicReference<DataOperator<?>>> dataOperatorMap = new ConcurrentHashMap<>();
     @Getter
     private HikariDataSource dataSource;
 
@@ -123,12 +125,38 @@ public class MysqlDataStore implements DataStore {
             // itself is misconfigured, not a runtime data-operation failure.
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "No Table annotation is presented!");
         }
-        return (DataOperator<T>) dataOperatorMap.computeIfAbsent(new OperatorKey(identity, dataEntity),
+        return (DataOperator<T>) getOrInitialize(new OperatorKey(identity, dataEntity),
                 key -> {
                     MysqlDataOperator<T> operator = new MysqlDataOperator<>(dataSource, dataEntity);
                     operator.setTransactionManager(transactionManagerForIdentity(identity));
                     return operator;
                 });
+    }
+
+    private DataOperator<?> getOrInitialize(OperatorKey key, Function<OperatorKey, DataOperator<?>> factory) {
+        var slot = dataOperatorMap.get(key);
+        if (slot == null) {
+            var pending = new AtomicReference<DataOperator<?>>();
+            slot = dataOperatorMap.putIfAbsent(key, pending);
+            if (slot == null) {
+                // Only the reservation owner runs DDL. Publish after transaction wiring.
+                try {
+                    DataOperator<?> operator = factory.apply(key);
+                    pending.set(operator);
+                    return operator;
+                } finally {
+                    if (pending.get() == null) {
+                        dataOperatorMap.remove(key, pending);
+                    }
+                }
+            }
+        }
+        DataOperator<?> ready = slot.get();
+        if (ready == null) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Operator initialization in progress for " + key.entityClass.getName() + ". Retry later.");
+        }
+        return ready;
     }
 
     @Override
