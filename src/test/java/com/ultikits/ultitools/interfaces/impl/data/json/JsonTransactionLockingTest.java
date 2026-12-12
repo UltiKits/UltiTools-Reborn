@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Logger;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
@@ -1148,6 +1149,54 @@ class JsonTransactionLockingTest {
         assertThat(rows.getById("e-first")).as("the write before the deadline is rolled back").isNull();
         assertThat(rows.getById("e-second")).isNull();
         assertThat(manager.hasActiveTransaction()).as("no context left on the thread").isFalse();
+    }
+
+    @Test
+    void expiredUpdateIfWithInvalidConditionRollsBack() {
+        assertExpiredWriteRollsBack(() -> rows.updateIf(new LockRow("before", "changed"),
+                WhereCondition.eq("no_such_column", "x")));
+    }
+
+    @Test
+    void expiredUpdateIfWithMissingIdRollsBack() {
+        assertExpiredWriteRollsBack(() -> rows.updateIf(new LockRow(null, "changed"), nameIs("before")));
+    }
+
+    @Test
+    void expiredEntityUpdateWithMissingIdRollsBack() {
+        assertExpiredWriteRollsBack(() -> rows.update(new LockRow(null, "changed")));
+    }
+
+    @Test
+    void expiredColumnUpdateWithInvalidValueRollsBack() {
+        assertExpiredWriteRollsBack(() -> rows.update("name", new Object(), "before"));
+    }
+
+    @Test
+    void expiredDeleteByMissingIdRollsBack() {
+        assertExpiredWriteRollsBack(() -> rows.delById(null));
+    }
+
+    @Test
+    void expiredBatchUpdateWithMissingIdRollsBack() {
+        assertExpiredWriteRollsBack(() -> rows.updateAll(List.of(new LockRow(null, "changed"))));
+    }
+
+    private void assertExpiredWriteRollsBack(ThrowingCallable write) {
+        manager.begin();
+        try {
+            rows.insert(new LockRow("before", "before"));
+            manager.currentTransaction().setDeadlineNanos(System.nanoTime() - 1L);
+            Throwable refusal = catchThrowable(write);
+            Throwable commitFailure = catchThrowable(manager::commit);
+
+            assertThat(rows.getById("before")).as("the earlier write must roll back").isNull();
+            assertThat(commitFailure).isInstanceOf(UnexpectedRollbackException.class);
+            assertThat(refusal).isInstanceOf(DataAccessException.class)
+                    .hasMessageStartingWith("JSON transaction timeout");
+        } finally {
+            rollbackIfStillActive();
+        }
     }
 
     // ===== Statement-level refusals do not mark the transaction (JSON = JDBC) =====

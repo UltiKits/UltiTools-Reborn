@@ -215,7 +215,7 @@ public final class JsonTransaction {
      * first, as Spring's {@code ResourceHolderSupport#checkTransactionTimeout} calls
      * {@code setRollbackOnly()} before it throws {@code TransactionTimedOutException}.
      */
-    private void checkDeadline(SimpleJsonDataOperator<?> operator) {
+    void checkDeadline(SimpleJsonDataOperator<?> operator) {
         if (deadlineNanos != null && System.nanoTime() - deadlineNanos >= 0L) {
             markRollbackOnly();
             throw new DataAccessException(ErrorCode.TRANSACTION_FAILED,
