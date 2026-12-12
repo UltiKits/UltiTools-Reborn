@@ -4,7 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +78,96 @@ class PlayerJoinListenerTest {
             } finally {
                 com.ultikits.ultitools.utils.MockBukkitHelper.safeUnmock();
             }
+        }
+    }
+
+    @Test
+    void joinsSharePendingDownload() {
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !"math".equals(call.getArgument(0)));
+            var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+            listener.onPlayerJoin(event);
+            int pending = server.getScheduler().getPendingTasks().size();
+            listener.onPlayerJoin(event);
+            assertThat(server.getScheduler().getPendingTasks()).hasSize(pending);
+        }
+    }
+
+    private List<String> recordCommands() {
+        List<String> commands = new ArrayList<>();
+        server.getCommandMap().register("test", new Command("papi") {
+            @Override
+            public boolean execute(CommandSender sender, String label, String[] args) {
+                commands.add(String.join(" ", args));
+                return true;
+            }
+        });
+        return commands;
+    }
+
+    @Test
+    void failedDownloadDoesNotReload() {
+        var commands = recordCommands();
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !"math".equals(call.getArgument(0)));
+            listener.onPlayerJoin(new PlayerJoinEvent(server.addPlayer("First"), "joined"));
+            server.getScheduler().performTicks(200);
+            assertThat(commands).doesNotContain("reload");
+        }
+    }
+
+    @Test
+    void retriesAreSpacedAndBounded() {
+        var commands = recordCommands();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered(anyString()))
+                    .thenAnswer(call -> !"math".equals(call.getArgument(0)));
+            for (int attempt = 0; attempt < 5; attempt++) {
+                listener.onPlayerJoin(event);
+                server.getScheduler().performTicks(200);
+                listener.onPlayerJoin(event);
+                server.getScheduler().performTicks(200);
+                assertThat(commands).hasSize(Math.min(attempt + 1, 3));
+                server.getScheduler().performTicks(1000);
+            }
+            assertThat(commands).containsOnly("ecloud download Math");
+        }
+    }
+
+    @Test
+    void reloadsOnceForCompletedDownloadsAndLeavesExistingFilesAlone() throws IOException {
+        var commands = recordCommands();
+        var event = new PlayerJoinEvent(server.addPlayer("First"), "joined");
+        Path folder = Files.createDirectories(placeholderApi.getDataFolder().toPath().resolve("expansions"));
+        writeExpansion(folder.resolve("Expansion-vault.jar"));
+        try (var api = mockStatic(PlaceholderAPI.class)) {
+            api.when(() -> PlaceholderAPI.isRegistered("player")).thenReturn(true);
+            api.when(() -> PlaceholderAPI.isRegistered("server")).thenReturn(true);
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(70);
+            Path math = folder.resolve("Expansion-math.jar");
+            Files.writeString(math, "incomplete");
+            server.getScheduler().performTicks(100);
+            listener.onPlayerJoin(event);
+            assertThat(commands).containsExactly("ecloud download Math", "ecloud download Localtime");
+
+            writeExpansion(math);
+            writeExpansion(folder.resolve("Expansion-localtime.jar"));
+            server.getScheduler().performTicks(100);
+            listener.onPlayerJoin(event);
+            server.getScheduler().performTicks(200);
+            assertThat(commands).containsExactly("ecloud download Math", "ecloud download Localtime", "reload");
+        }
+    }
+
+    private static void writeExpansion(Path file) throws IOException {
+        try (var jar = new JarOutputStream(Files.newOutputStream(file));
+             var bytes = PlayerJoinListener.class.getResourceAsStream("PlayerJoinListener.class")) {
+            jar.putNextEntry(new JarEntry("PlayerJoinListener.class"));
+            bytes.transferTo(jar);
         }
     }
 
@@ -249,7 +348,7 @@ class PlayerJoinListenerTest {
                 // Act
                 listener.onPlayerJoin(event);
 
-                // Assert - 应该有多个调度任务（5个下载 + 1个reload）
+                // Five downloads and one shared installation check.
                 // 每个未注册的 placeholder 会调度一个下载任务
                 assertThat(server.getScheduler().getPendingTasks().size()).isGreaterThanOrEqualTo(5);
             }
@@ -313,8 +412,8 @@ class PlayerJoinListenerTest {
         }
 
         @Test
-        @DisplayName("reload 任务应该在所有下载任务之后调度")
-        void reloadTaskShouldBeScheduledAfterDownloads() {
+        @DisplayName("Check installation after the scheduled downloads")
+        void installationCheckShouldBeScheduledAfterDownloads() {
             // Arrange
             PlayerMock player = server.addPlayer("TestPlayer");
             PlayerJoinEvent event = new PlayerJoinEvent(player, "TestPlayer joined");
@@ -330,7 +429,7 @@ class PlayerJoinListenerTest {
                 // Act
                 listener.onPlayerJoin(event);
 
-                // Assert - 应该有3个任务（2个下载 + 1个reload）
+                // Two downloads and one shared installation check.
                 assertThat(server.getScheduler().getPendingTasks().size()).isGreaterThanOrEqualTo(3);
             }
         }
