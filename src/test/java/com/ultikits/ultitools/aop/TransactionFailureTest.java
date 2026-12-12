@@ -1,7 +1,10 @@
 package com.ultikits.ultitools.aop;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -9,11 +12,35 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.annotations.Transactional;
 import com.ultikits.ultitools.interfaces.TransactionManager;
 
 class TransactionFailureTest {
+
+    @Transactional
+    public void save() {
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rollbackFailurePreservesApplicationException(boolean sameFailure) throws Throwable {
+        TransactionManager manager = mock(TransactionManager.class);
+        MethodInvocation invocation = mock(MethodInvocation.class);
+        when(invocation.getMethod()).thenReturn(getClass().getMethod("save"));
+        RuntimeException application = new IllegalStateException("save failed");
+        Throwable rollback = sameFailure ? application : new AssertionError("rollback failed");
+        when(invocation.proceed()).thenThrow(application);
+        doThrow(rollback).when(manager).rollback();
+
+        Throwable thrown = assertThrows(Throwable.class, () -> new TransactionInterceptor(manager).invoke(invocation));
+
+        assertSame(application, thrown);
+        assertArrayEquals(sameFailure ? new Throwable[0] : new Throwable[]{rollback}, thrown.getSuppressed());
+        verify(manager).rollback();
+        verify(manager, never()).commit();
+    }
 
     @ParameterizedTest
     @CsvSource({"rollback, false", "rollback, true", "noRollback, false", "noRollback, true"})
