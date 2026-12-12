@@ -1,0 +1,90 @@
+package com.ultikits.ultitools.interfaces.impl.data;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.File;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+
+class RelationalJsonTreeTest {
+    @Table("tree_rows")
+    static class Row extends BaseDataEntity<String> {
+        @Column(value = "object_data", type = "TEXT")
+        JsonObject objectData = new JsonObject();
+        @Column("items")
+        JsonArray items;
+        @Column("scalar")
+        JsonPrimitive scalar;
+        @Column("payload")
+        JsonElement payload;
+        @Column("null_node")
+        JsonNull nullNode;
+        @Column("literal")
+        String literal;
+    }
+
+    @Test
+    void sqlite(@TempDir File directory) throws IllegalAccessException {
+        try (var pool = RelationalTestEngines.realSqlite(directory)) {
+            checkTrees(new SQLiteDataOperator<>(pool, Row.class));
+        }
+    }
+
+    @Test
+    void mysql() throws IllegalAccessException {
+        try (var pool = RelationalTestEngines.h2MysqlMode("tree_rows")) {
+            checkTrees(new MysqlDataOperator<>(pool, Row.class));
+        }
+    }
+
+    private void checkTrees(DataOperator<Row> operator) throws IllegalAccessException {
+        Row row = new Row();
+        row.items = new JsonArray();
+        row.items.add(true);
+        row.items.add(JsonNull.INSTANCE);
+        row.nullNode = JsonNull.INSTANCE;
+        row.objectData.add("missing", JsonNull.INSTANCE);
+        row.objectData.add("nested", row.items);
+        row.payload = row.objectData;
+        row.scalar = new JsonPrimitive("true");
+        row.literal = row.objectData.toString();
+        operator.insert(row);
+
+        Row loaded = operator.getById(row.getId());
+        assertThat(loaded.objectData).isEqualTo(row.objectData);
+        assertThat(loaded.items).isEqualTo(row.items);
+        assertThat(loaded.payload).isEqualTo(row.payload);
+        assertThat(loaded.scalar).isEqualTo(row.scalar);
+        assertThat(loaded.literal).isEqualTo(row.literal);
+        assertThat(loaded.nullNode).isSameAs(JsonNull.INSTANCE);
+
+        row.objectData = null;
+        row.nullNode = null;
+        row.items = null;
+        row.scalar = new JsonPrimitive(42);
+        row.payload = new JsonPrimitive(false);
+        operator.update(row);
+        loaded = operator.getById(row.getId());
+        assertThat(loaded.objectData).isNull();
+        assertThat(loaded.nullNode).isNull();
+        assertThat(loaded.items).isNull();
+        assertThat(loaded.scalar).isEqualTo(row.scalar);
+        assertThat(loaded.payload).isEqualTo(row.payload);
+
+        operator.update("scalar", "old text", row.getId());
+        assertThat(operator.getById(row.getId()).scalar).isEqualTo(new JsonPrimitive("old text"));
+    }
+}
