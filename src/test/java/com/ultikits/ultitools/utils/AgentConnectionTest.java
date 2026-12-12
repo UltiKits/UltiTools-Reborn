@@ -749,9 +749,16 @@ class AgentConnectionTest {
     @DisplayName("a connection that stayed open for 10 minutes resets the 4000 count to one")
     void longLivedConnectionResetsSupersession() {
         startAndOpen().close(4000);
-        fireRetry().accept();
-        scheduler.advance(600_000);
-        sockets.last().close(4000);
+        FakeSocket second = fireRetry();
+        second.accept();
+        connection.markEstablished();
+        for (int elapsed = 0; elapsed < 600_000; elapsed += 30_000) {
+            scheduler.advance(30_000);
+            second.text("pong");
+        }
+        assertThat(connection.state()).isEqualTo(State.OPEN);
+        assertThat(sockets.last()).isSameAs(second);
+        second.close(4000);
         fireRetry().accept();
         sockets.last().close(4000);
         assertThat(connection.state()).isEqualTo(State.BACKOFF);
