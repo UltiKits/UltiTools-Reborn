@@ -409,8 +409,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * A directory-backed entity is the exception to the path comparison. Auto-registration expands
      * a {@code configFilePath} that names a directory on disk or in the staged configuration
      * under {@code getResourceFolderPath()} into one registration
-     * per file inside it, and registers nothing for an empty directory, so the unexpanded path is
-     * never a registered key. Such an override counts as found only when its annotation names
+     * per direct child file ending in {@code .yml}. An empty directory produces no registrations.
+     * The directory itself is never a registered key. An override counts as found only when its annotation names
      * the same directory and the scan selected its class. This uses the same
      * {@link ConverterRegistry#prepareSelectedConfigs} selection over the same scan packages in
      * this module's code source that {@link #initConfig()} uses. An entity class
