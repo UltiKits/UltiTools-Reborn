@@ -16,6 +16,7 @@ import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.Arguments;
@@ -133,8 +134,9 @@ class PluginManagerModuleApiLevelTest {
         });
     }
 
-    @Test
-    void api701_keepsTheExistingNewerFrameworkRefusalAfterClassResolution() throws Exception {
+    @ParameterizedTest
+    @CsvSource({", 701", "700, 701", "701, 700"})
+    void api701_keepsTheExistingNewerFrameworkRefusalAfterClassResolution(Integer declared, int minimum) throws Exception {
         File newer = module("Newer701.jar", "701");
         List<LogRecord> logs = new ArrayList<>();
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
@@ -146,9 +148,9 @@ class PluginManagerModuleApiLevelTest {
             PluginManager manager = new PluginManager();
             assertThat(load(manager, newer)).isSameAs(PrecheckModule.class);
             UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
-            when(plugin.getMinUltiToolsVersion()).thenReturn(701);
+            when(plugin.getMinUltiToolsVersion()).thenReturn(minimum);
             when(plugin.getPluginName()).thenReturn("Newer701");
-            assertThat(PluginManager.moduleRegistration().isUltiToolsVersionCompatible(null, plugin)).isFalse();
+            assertThat(PluginManager.moduleRegistration().isUltiToolsVersionCompatible(declared, plugin)).isFalse();
         }
         assertThat(logs).singleElement().satisfies(record -> {
             assertThat(record.getLevel()).isEqualTo(java.util.logging.Level.WARNING);
