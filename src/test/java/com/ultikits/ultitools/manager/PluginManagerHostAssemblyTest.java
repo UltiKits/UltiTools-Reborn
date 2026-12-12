@@ -74,6 +74,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -593,7 +594,11 @@ class PluginManagerHostAssemblyTest {
             registeredHook.setAccessible(true);
             var hook = (Thread) registeredHook.get(context);
             if (hook != null) {
-                hook.run();
+                var failure = new AtomicReference<Throwable>();
+                hook.setUncaughtExceptionHandler((thread, error) -> failure.set(error));
+                hook.start();
+                assertThat(hook.join(Duration.ofSeconds(5))).as("shutdown hook finished").isTrue();
+                assertThat(failure.get()).as("shutdown hook failure").isNull();
             }
         } finally {
             if (module) {
