@@ -32,6 +32,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.stub.StubCatalogue;
+import com.ultikits.ultitools.utils.PluginInstallUtilsTestAccess;
 import com.ultikits.ultitools.utils.UpmKeys;
 
 import java.io.File;
@@ -216,6 +218,46 @@ class PluginInstallCommandsTest {
         Mockito.verify(console).sendMessage(CommandRuntime.messages().render(UpmKeys.UPDATE_STAGED, console,
                 Arg.string("module", "demo"), Arg.string("from", "1.0"), Arg.string("to", "1.1")));
         Mockito.verify(remote).sendMessage(any(Component.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"remote", "console", "player"})
+    void missingInstallNamesTheModuleAfterDispatch(String source) throws IOException {
+        mockedUtils.close();
+        mockedUtils = null;
+        mockedUltiTools.when(UltiTools::getPluginVersion).thenReturn(700);
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        CommandSender sender = switch (source) {
+            case "remote" -> mock(RemoteConsoleCommandSender.class);
+            case "console" -> console;
+            default -> player;
+        };
+        if (sender != player) {
+            when(sender.isOp()).thenReturn(true);
+        }
+        player.setLocale(Locale.US);
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        try (var catalogue = StubCatalogue.start()) {
+            PluginInstallUtilsTestAccess.setBaseUrl(catalogue.baseUrl());
+            CommandTestSupport.dispatch(executor, sender, mockCommand, "upm", new String[]{"install", "gone"});
+            if (sender instanceof RemoteConsoleCommandSender) {
+                Mockito.verify(sender).sendMessage(CommandRuntime.messages().render(UpmKeys.SUBMITTED, sender));
+            }
+            var worker = ArgumentCaptor.forClass(Runnable.class);
+            Mockito.verify(async).run(worker.capture());
+            worker.getValue().run();
+            if (sender == player) {
+                assertThat(player.nextMessage()).contains("gone", "not found");
+            } else {
+                var result = ArgumentCaptor.forClass(Component.class);
+                Mockito.verify(console).sendMessage(result.capture());
+                assertThat(CommandMessageTestSupport.plain(result.getValue())).contains("gone", "没有找到");
+            }
+        } finally {
+            PluginInstallUtilsTestAccess.resetBaseUrl();
+        }
     }
 
     static Stream<Arguments> delayedCommands() {

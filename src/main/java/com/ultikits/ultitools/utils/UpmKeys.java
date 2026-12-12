@@ -67,6 +67,18 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.not_recorded");
     public static final MessageKey INSTALL_QUEUED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.queued");
+    public static final MessageKey INSTALL_REFUSED_UNAVAILABLE =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.unavailable");
+    public static final MessageKey INSTALL_REFUSED_INVALID_LINK =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.invalid_link");
+    public static final MessageKey INSTALL_REFUSED_DOWNLOAD_FAILED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.download_failed");
+    public static final MessageKey INSTALL_REFUSED_INVALID_FILE_NAME =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.invalid_file_name");
+    public static final MessageKey INSTALL_REFUSED_FRAMEWORK_STOPPED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.framework_stopped");
+    public static final MessageKey INSTALL_REFUSED_SAVE_FAILED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.save_failed");
     public static final MessageKey INSTALL_REFUSED_INTEGRITY_FAILED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.integrity_failed");
     public static final MessageKey INSTALL_REFUSED_JAR_INVALID =
@@ -217,6 +229,14 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.no_api_level");
     public static final MessageKey REASON_NO_COMPATIBLE_UPDATE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.no_compatible_update");
+    public static final MessageKey REASON_MODULE_NOT_FOUND =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.module_not_found");
+    public static final MessageKey REASON_VERSION_NOT_FOUND =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.version_not_found");
+    public static final MessageKey REASON_MODULE_UNREADABLE =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.module_unreadable");
+    public static final MessageKey REASON_VERSION_UNREADABLE =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.version_unreadable");
     public static final MessageKey REASON_NO_DOWNLOAD =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.reason.no_download");
     public static final MessageKey REASON_NO_IDENTIFY_STRING =
@@ -345,6 +365,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.cancelled_install");
     public static final MessageKey UNINSTALL_FOLDER_UNREADABLE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.folder_unreadable");
+    public static final MessageKey UNINSTALL_MODULE_NOT_FOUND =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.module_not_found");
     public static final MessageKey UNINSTALL_NO_JAR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.no_jar");
     public static final MessageKey UNINSTALL_NOT_FOUND =

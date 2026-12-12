@@ -248,6 +248,12 @@ upm:
     not_recorded: "<red>Could not add <module> to the pending changes: <error>. Nothing changed."
     queued: "<green>Added to the pending changes: <module> <version> will be installed at the next restart. Undo with /upm revoke <module>."
     refused:
+      invalid_file_name: "<red>Cannot install <module> <version>. The catalogue identifier or version cannot be used in a JAR file name."
+      framework_stopped: "<red>Cannot install <module> <version>. UltiTools is not running."
+      save_failed: "<red>Cannot install <module> <version>. Could not save the downloaded JAR."
+      unavailable: "<red>Cannot install <module> <version>. This version is unavailable for download."
+      invalid_link: "<red>Cannot install <module> <version>. The catalogue returned an invalid download link."
+      download_failed: "<red>Cannot install <module> <version>. The download did not complete."
       target_exists: "<red>A file named <file> already exists in the modules folder. Move or delete it before installing."
       integrity_failed: "<red>Refused to install <module> <version>: the file did not pass its integrity check against the catalogue (its SHA-256 or size does not match, or the catalogue gave no usable hash or size). Nothing was written to the modules folder."
       jar_invalid: "<red>Refused to install <module> <version>: the downloaded file is not a valid module JAR. The download was deleted; nothing was written to the modules folder."
@@ -313,6 +319,10 @@ upm:
       tag: "<gray>Note: the item categories <module> added will stop working."
       unknown: "<gray>This module may have added custom content; check before uninstalling it."
   reason:
+    module_not_found: "module <module> was not found on UltiCloud"
+    version_not_found: "version <version> of <module> was not found on UltiCloud"
+    module_unreadable: "could not read the catalogue entry or version list for <module>"
+    version_unreadable: "could not read the catalogue entry for <module> version <version>"
     access_denied: "a file access was denied: <error>"
     ambiguous_identify_string: "the identify-string <module> is declared by more than one loaded module in different JARs (<modules>), so which one to update cannot be determined; give each module its own identify-string"
     cancelled_while_downloading: "the download was cancelled before it could be queued"
@@ -394,6 +404,7 @@ upm:
       unreadable: "Update record <file> could not be read and was skipped: <error>"
       write_failed: "Update record <file> could not be written: <error>"
   uninstall:
+    module_not_found: "<red>Cannot uninstall <module>. It was not found on this server."
     already_queued: "<yellow><module> is already waiting to be uninstalled at the next restart."
     also_cancelled_update: "<yellow>The pending update of <module> to <version> was cancelled and replaced by the uninstall."
     cancelled_install: "<green>Cancelled: <module> <version> was waiting to be installed and now will not be installed."
