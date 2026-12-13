@@ -14,7 +14,7 @@ public interface Cached {
     void flush();
 
     /**
-     * Compare local with cache and delete local persistent files.
+     * Run backend-specific cleanup. JSON checkpoints apply recorded deletions directly.
      */
     void gc();
 }
