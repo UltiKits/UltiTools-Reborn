@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.config.document.OwnedPaths;
@@ -160,7 +161,7 @@ public final class OperatorFiles {
         OwnedPaths.Builder owned = OwnedPaths.builder();
         for (Map.Entry<List<String>, Object> entry : values.entrySet()) {
             List<String> path = entry.getKey();
-            if (path == null || path.isEmpty() || path.contains(null)) {
+            if (path == null || path.isEmpty() || path.stream().anyMatch(Objects::isNull)) {
                 throw new IllegalArgumentException("A key path needs at least one key and no null key");
             }
             List<String> copy = Collections.unmodifiableList(new ArrayList<>(path));
