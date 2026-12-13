@@ -418,30 +418,52 @@ class OverBroadExclusionInvariantTest {
     @Test
     @DisplayName("the derived class set is identical whether or not a build ran immediately before - a fabricated stale artefact for a "
             + "class genuinely absent from source does not change the verdict")
-    void buildOrderIndependenceIsPreserved() throws IOException {
-        Set<String> beforeGhost = scanExistingClasses();
+    void buildOrderIndependenceIsPreserved(@TempDir Path tempDir) throws IOException {
+        // A copy of the real tree: other test JVMs scan the real target/classes at the same time.
+        Path srcRoot = tempDir.resolve("src/main/java");
+        Path classesRoot = tempDir.resolve("target/classes");
+        copyTree(Paths.get("src", "main", "java"), srcRoot);
+        copyTree(Paths.get("target", "classes"), classesRoot);
+        Set<String> beforeGhost = scanExistingClasses(srcRoot, classesRoot);
+        assertThat(beforeGhost)
+                .as("the copy must yield the same class set as the real tree")
+                .isNotEmpty()
+                .isEqualTo(scanExistingClasses());
 
         String ghostClassName = "com.ultikits.ultitools.GhostClassThatDoesNotExistInSource";
-        Path ghostClassFile = Paths.get("target", "classes",
+        Path ghostClassFile = classesRoot.resolve(
                 ghostClassName.replace('.', java.io.File.separatorChar) + ".class");
         Files.createDirectories(ghostClassFile.getParent());
         Files.write(ghostClassFile, new byte[] {(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE});
-        try {
-            Set<String> afterGhost = scanExistingClasses();
-            assertThat(afterGhost)
-                    .as("the derived class set must not depend on what happens to be sitting in target/classes "
-                            + "for a class with no top-level source at all")
-                    .isEqualTo(beforeGhost);
-            assertThat(afterGhost).doesNotContain(ghostClassName);
 
-            Set<RegistryKey> excludeKeys = setOf(RegistryKey.forClass(ghostClassName));
-            List<String> violations = OverBroadExclusionInvariant.evaluate(excludeKeys, afterGhost);
-            assertThat(violations)
-                    .as("a leftover build artefact for a class genuinely absent from source must not be "
-                            + "treated as still-present")
-                    .isEmpty();
-        } finally {
-            Files.deleteIfExists(ghostClassFile);
+        Set<String> afterGhost = scanExistingClasses(srcRoot, classesRoot);
+        assertThat(afterGhost)
+                .as("the derived class set must not depend on what happens to be sitting in target/classes "
+                        + "for a class with no top-level source at all")
+                .isEqualTo(beforeGhost);
+        assertThat(afterGhost).doesNotContain(ghostClassName);
+
+        Set<RegistryKey> excludeKeys = setOf(RegistryKey.forClass(ghostClassName));
+        List<String> violations = OverBroadExclusionInvariant.evaluate(excludeKeys, afterGhost);
+        assertThat(violations)
+                .as("a leftover build artefact for a class genuinely absent from source must not be "
+                        + "treated as still-present")
+                .isEmpty();
+    }
+
+    /** Copies a directory tree, keeping the modification times the freshness rule compares. */
+    private static void copyTree(Path from, Path to) throws IOException {
+        List<Path> sources;
+        try (Stream<Path> paths = Files.walk(from)) {
+            sources = paths.collect(java.util.stream.Collectors.toList());
+        }
+        for (Path source : sources) {
+            Path target = to.resolve(from.relativize(source));
+            if (Files.isDirectory(source)) {
+                Files.createDirectories(target);
+            } else {
+                Files.copy(source, target, java.nio.file.StandardCopyOption.COPY_ATTRIBUTES);
+            }
         }
     }
 

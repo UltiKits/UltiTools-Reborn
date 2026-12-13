@@ -44,7 +44,7 @@ class RandomOrderWorkflowTest {
         assertThat(((Map<?, ?>) java.get("with")).get("java-version")).isEqualTo("25");
         Map<?, ?> tests = steps().stream().filter(step -> "Run unit tests in random order".equals(step.get("name")))
                 .findFirst().get();
-        assertThat(tests.get("run").toString()).contains("mvn -B test", "-Dsurefire.runOrder=random",
+        assertThat(tests.get("run").toString()).contains("mvn -B test", "-Dsurefire.forkCount=1", "-Dsurefire.runOrder=random",
                 "-Dsurefire.runOrder.random.seed=$SEED");
     }
 
@@ -76,7 +76,7 @@ class RandomOrderWorkflowTest {
     }
 
     private void assertRecorded(String seed) throws Exception {
-        String replay = "mvn -B test -Dsurefire.runOrder=random -Dsurefire.runOrder.random.seed=" + seed;
+        String replay = "mvn -B test -Dsurefire.forkCount=1 -Dsurefire.runOrder=random -Dsurefire.runOrder.random.seed=" + seed;
         assertThat(read("log")).contains("Random-order seed: " + seed, replay);
         assertThat(read("summary")).contains("Seed: `" + seed + "`", replay);
     }

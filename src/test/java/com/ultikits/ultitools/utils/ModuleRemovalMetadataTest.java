@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.logging.Level;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,6 +21,35 @@ import org.mockito.MockedStatic;
 class ModuleRemovalMetadataTest {
     @TempDir
     File root;
+
+    @Test
+    void warnsWhenAnAppliedRemovalIsStillExecutable() throws IOException {
+        File data = ModuleUpdateFixtures.dataFolderIn(root);
+        File modules = ModuleFileTransactions.modulesFolder(data);
+        File jar = ModuleUpdateFixtures.moduleJar(new File(modules, "demo.jar"), "Demo", "1.0", "demo");
+        var transactions = new ModuleFileTransactions(data);
+        assertThat(PendingTestValues.queueRemoval(transactions, "Demo", "demo", jar).queued()).isTrue();
+        Path record = transactions.pendingSnapshot().entries().getFirst().recordFile().toPath();
+
+        try (var files = mockStatic(Files.class, invocation -> {
+            if ("deleteIfExists".equals(invocation.getMethod().getName()) && record.equals(invocation.getArgument(0))) {
+                throw new IOException("access denied");
+            }
+            return invocation.callRealMethod();
+        })) {
+            transactions.applyBeforeLoad();
+        }
+
+        assertThat(jar).doesNotExist();
+        assertThat(record).exists();
+        assertThat(transactions.pendingReports()).anySatisfy(report -> {
+            assertThat(report.getLevel()).isEqualTo(Level.WARNING);
+            assertThat(report.getKey()).endsWith("upm.start.removal.cleanup_deferred");
+            assertThat(report.getArgs()[1].toString()).contains(record.toString());
+        });
+        new ModuleFileTransactions(data).applyBeforeLoad();
+        assertThat(record).doesNotExist();
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"size", "mtime"})

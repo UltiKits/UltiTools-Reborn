@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -61,6 +62,7 @@ class OperatorInitializationTest {
         when(core.getConfig()).thenReturn(config);
         when(config.getInt("mysql.maximumPoolSize")).thenReturn(2);
         var connection = mock(Connection.class);
+        when(connection.getMetaData()).thenReturn(mock(DatabaseMetaData.class));
         var statement = mock(Statement.class);
         when(connection.createStatement()).thenReturn(statement);
         stubSchema(statement, backend);
@@ -128,6 +130,7 @@ class OperatorInitializationTest {
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var connection = mock(Connection.class);
+        when(connection.getMetaData()).thenReturn(mock(DatabaseMetaData.class));
         var statement = mock(Statement.class);
         when(connection.createStatement()).thenReturn(statement);
         stubSchema(statement, backend);

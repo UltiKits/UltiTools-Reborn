@@ -83,6 +83,10 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.version_incompatible");
     public static final MessageKey INSTALL_REPLACED_INSTALL =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.replaced_install");
+    public static final MessageKey INSTALL_REPLACED_UNINSTALL =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.replaced_uninstall");
+    public static final MessageKey INSTALL_UPDATE_PENDING =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.update_pending");
     public static final MessageKey LIST_ENTRY_INSTALL_BUTTON =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.list.entry.install_button");
     public static final MessageKey LIST_ENTRY_INSTALL_COMMAND =
@@ -295,6 +299,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.record.unreadable");
     public static final MessageKey START_RECORD_WRITE_FAILED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.record.write_failed");
+    static final MessageKey START_REMOVAL_CLEANUP_DEFERRED =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.cleanup_deferred");
     public static final MessageKey START_REMOVAL_FAILED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.start.removal.failed");
     public static final MessageKey START_REMOVAL_REMOVED =

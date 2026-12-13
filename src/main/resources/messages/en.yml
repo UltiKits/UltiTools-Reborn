@@ -220,7 +220,7 @@ bootstrap_content:
     enchantment: "<red>  This enchantment is lost for good from every item that carries it, once the item's chunk is loaded and saved."
     datapack: "<red>  The recipes and advancements its data packs brought are gone."
     tag: "  The item categories it added no longer apply."
-  worldgen_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' adds world-generation content (<path>), which UltiTools 7.0.0 does not allow."
+  worldgen_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' adds world-generation content (<path>), which UltiTools does not allow."
   worldgen_filter_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' declares a filter in pack.mcmeta that can hide vanilla world-generation files. Remove the filter; use Bukkit.removeRecipe to remove vanilla recipes."
 upm:
   framework_not_running: "UltiTools is not running"
@@ -239,13 +239,13 @@ upm:
   install:
     not_staged: "<red>Could not add the install request for <module> to the pending changes: <reason>."
     already_current: "<yellow><module> <version> is already installed and running; nothing changed."
-    as_update: "<green><module> is already installed (version <from>), so this counts as an update: <from> → <version> at the next restart. Undo with /upm revoke <module>."
-    cancelled_uninstall: "<green>Replaced: <module> was waiting to be uninstalled; it will now stay and be updated from <from> to <version> at the next restart. Undo with /upm revoke <module>."
+    as_update: "<green><module> is already installed (version <from>), so this counts as an update: <from> → <version> at the next restart. Undo with /upm revoke <revoke_module>."
+    cancelled_uninstall: "<green>The pending uninstall of <module> was replaced by an update from <from> to <version> at the next restart. Undo with /upm revoke <revoke_module>."
     cancelled_uninstall_same: "<green>Cancelled the pending uninstall of <module>; it stays installed at <version>."
     cancelled_update_same: "<green>Cancelled the pending update of <module> to <old_version>; it stays at <version>."
     failed: "<red>Install Failed!"
     not_recorded: "<red>Could not add <module> to the pending changes: <error>. Nothing changed."
-    queued: "<green>Added to the pending changes: <module> <version> will be installed at the next restart. Undo with /upm revoke <module>."
+    queued: "<green>Added to the pending changes: <module> <version> will be installed at the next restart. Undo with /upm revoke <revoke_module>."
     refused:
       target_exists: "<red>A file named <file> already exists in the modules folder. Move or delete it before installing."
       integrity_failed: "<red>Refused to install <module> <version>: the file did not pass its integrity check against the catalogue (its SHA-256 or size does not match, or the catalogue gave no usable hash or size). Nothing was written to the modules folder."
@@ -255,7 +255,9 @@ upm:
       licence_required: "<red>Cannot install <module> <version>: this version requires a licence and is not offered for public download. Nothing was written to the modules folder."
       no_compatible_version: "<red>Cannot install <module>: UltiCloud has no version of it that this server can install. This UltiTools-API is at API level <level:'0'> and installs only modules declaring api-version <floor:'0'> to <max:'0'>. Nothing was written to the modules folder."
       version_incompatible: "<red>Cannot install <module> <version>: that version cannot be installed on this server. This UltiTools-API is at API level <level:'0'> and installs only modules declaring api-version <floor:'0'> to <max:'0'>. Nothing was written to the modules folder."
-    replaced_install: "<green>Replaced: <module> was waiting to be installed at <old_version>; it will now be installed at <version> at the next restart. Undo with /upm revoke <module>."
+    replaced_install: "<green>Replaced: <module> was waiting to be installed at <old_version>; it will now be installed at <version> at the next restart. Undo with /upm revoke <revoke_module>."
+    replaced_uninstall: "<green>The pending uninstall of <module> was replaced by an install of <version> at the next restart. Undo with /upm revoke <revoke_module>."
+    update_pending: "<yellow>The update of <module> from <from> to <version> is already queued for the next restart. Nothing changed."
   pending:
     busy: "<yellow>A change of <module> is downloading right now. Try again in a moment; nothing changed."
     empty: "<gray>No module changes are waiting for a restart."
@@ -308,7 +310,7 @@ upm:
       datapack: "<red><bold>Warning:</bold> <module> brings its own data packs. After the restart that removes it, the recipes and advancements they bring disappear."
       enchantment: "<red><bold>Warning:</bold> <module> added custom enchantments. After the restart that removes it, this enchantment is lost for good from every item that carries it (once the item's chunk is loaded and saved); items another plugin stored as raw bytes cannot be read while it is missing."
       other: "<gray>Note: <module> added custom content of another kind (<kind>)."
-      revoke_hint: "<gray>If you still need this content, run /upm revoke <module> before restarting."
+      revoke_hint: "<gray>If you still need this content, run /upm revoke <revoke_module> before restarting."
       tag: "<gray>Note: the item categories <module> added will stop working."
       unknown: "<gray>This module may have added custom content; check before uninstalling it."
   reason:
@@ -364,6 +366,7 @@ upm:
       target_exists: "The install of module <module> <version> was not applied: <file> already exists in <folder>. Nothing in the modules folder was changed."
       unconfirmed: "The install of module <module> <version> was put in place by a start that ended before it could confirm the module loaded; it was removed again. Install it again with /upm install."
     removal:
+      cleanup_deferred: "Could not clear the pending uninstall of module <module> from <file>. The next start may delete an identical JAR again. Restore write access to the transaction directory and clear the pending uninstall before restoring the JAR."
       failed: "Could not delete <file> while uninstalling module <module> (<error>); it may load at this start and the next start will retry."
       removed: "Uninstalled module <module>: deleted <files>."
       skipped: "Did not delete <file> while uninstalling module <module>: it differs from the recorded file. This uninstall was dropped for that file, so the module can still load. Run /upm uninstall again if you still want to remove it."
@@ -400,7 +403,7 @@ upm:
     no_jar: "<red><module> is running, but no JAR in <folder> could be identified as its file, so it cannot be added to the pending changes. Nothing changed."
     not_found: "<red>Uninstall Failed! Please check if the spelling is correct!"
     not_recorded: "<red>Could not add the uninstall of <module> to the pending changes: <error>. Nothing changed."
-    queued: "<green>Added to the pending changes: <module> will be uninstalled at the next restart, deleting <files>. It keeps running until then. Undo with /upm revoke <module>. If the catalogue offers the exact running version as compatible, /upm install [identify-string] [version] with that version also cancels the uninstall."
+    queued: "<green>Added to the pending changes: <module> will be uninstalled at the next restart, deleting <files>. It keeps running until then. Undo with /upm revoke <revoke_module>. If the catalogue offers the exact running version as compatible, /upm install [identify-string] [version] with that version also cancels the uninstall."
     refused:
       ambiguous: "<red>Cannot uninstall <module>: more than one loaded module declares that name (<modules>). Name one of them instead; nothing changed."
       held_for_operator: "<red>Cannot uninstall <module>: a change needs manual attention. See <file>. Nothing changed."
@@ -411,9 +414,9 @@ upm:
     all_done: "<green>Done: <staged:'0'> added to the pending changes, <not_staged:'0'> not. They take effect at the next restart."
     not_newer: "<yellow>Skipped <module>. Catalogue version <to> is no newer than the running version <from>."
     not_staged: "<red>Could not add the update of <module> to the pending changes: <reason>. Nothing changed."
-    pending_uninstall: "<red><module> is waiting to be uninstalled at the next restart, so it cannot be updated. Undo the uninstall first with /upm revoke <module>."
-    replaced: "<green>Replaced: <module> was waiting to be updated to <old_version>; it will now be updated from <from> to <to> at the next restart. Undo with /upm revoke <module>."
-    staged: "<green>Added to the pending changes: <module> will be updated from <from> to <to> at the next restart. The new version is kept only if it actually loads; otherwise <from> is restored. Undo with /upm revoke <module>."
+    pending_uninstall: "<red><module> is waiting to be uninstalled at the next restart. Undo the uninstall first with /upm revoke <revoke_module>."
+    replaced: "<green>Replaced: <module> was waiting to be updated to <old_version>; it will now be updated from <from> to <to> at the next restart. Undo with /upm revoke <revoke_module>."
+    staged: "<green>Added to the pending changes: <module> will be updated from <from> to <to> at the next restart. The new version is kept only if it actually loads; otherwise <from> is restored. Undo with /upm revoke <revoke_module>."
     none: "<red>No updates available."
     updating: "<yellow>Updating <module>..."
   list:

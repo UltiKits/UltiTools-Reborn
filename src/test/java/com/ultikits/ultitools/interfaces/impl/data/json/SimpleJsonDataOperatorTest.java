@@ -3,6 +3,7 @@ package com.ultikits.ultitools.interfaces.impl.data.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -80,6 +81,237 @@ class SimpleJsonDataOperatorTest {
     }
 
     @Test
+    void issue1453TextEqualityPreservesSpelling() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), MutableRow.class);
+        for (String name : List.of("007", "7", "100", "1e2", "0123", "123", "123d")) {
+            rows.insert(new MutableRow("row-" + name, name, "tag", "attr"));
+        }
+        for (String name : List.of("7", "100", "123")) {
+            assertThat(rows.getAll(WhereCondition.eq("name", name)))
+                    .extracting(MutableRow::getId).containsExactly("row-" + name);
+        }
+        rows.del(WhereCondition.eq("name", "7"));
+        assertThat(rows.exist(WhereCondition.eq("name", "7"))).isFalse();
+        assertThat(rows.getById("row-007")).isNotNull();
+
+        operator.insert(new TestData("numeric", "test", 7));
+        assertThat(operator.exist(WhereCondition.eq("value", 7))).isTrue();
+    }
+
+    @Test
+    void issue1453ConditionalUpdateRequiresExactText() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), MutableRow.class);
+        rows.insert(new MutableRow("row", "1e2", "tag", "attr"));
+        assertThat(rows.updateIf(new MutableRow("row", "changed", "tag", "attr"),
+                WhereCondition.eq("name", "100"))).isFalse();
+    }
+
+    @Table("owner_rows")
+    static class OwnerRow extends BaseDataEntity<String> {
+        @Column("name")
+        private String name;
+        @Column("value")
+        private int value;
+
+        OwnerRow() {}
+
+        OwnerRow(String id, int value) {
+            setId(id);
+            name = "one";
+            this.value = value;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof OwnerRow row && name.equals(row.name);
+        }
+
+        @Override
+        public int hashCode() {
+            return name.hashCode();
+        }
+    }
+
+    @Test
+    void issue1458ConditionsMustMatchTheSameRow() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), OwnerRow.class);
+        rows.insert(new OwnerRow("a", 1));
+        rows.insert(new OwnerRow("b", 2));
+        WhereCondition first = WhereCondition.eq("value", 1);
+        WhereCondition second = WhereCondition.eq("id", "b");
+        assertThat(rows.getAll(first, second)).isEmpty();
+        assertThat(rows.exist(second, first)).isFalse();
+        assertThat(rows.query().where("value").eq(1).and("id").eq("b").delete()).isZero();
+        assertThat(rows.query().where("name").eq("one").and("id").eq("b").delete()).isOne();
+        assertThat(rows.getAll()).extracting(OwnerRow::getId).containsExactly("a");
+    }
+
+    @Table("derived_rows")
+    static class DerivedRow extends BaseDataEntity<String> {
+        @Column("uuid")
+        private String uuid;
+
+        @Override
+        public String getId() {
+            return uuid;
+        }
+
+        @Override
+        public void setId(String id) {
+            uuid = id;
+        }
+    }
+
+    @Test
+    void issue1459DerivedIdMatchesStorageKey() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), DerivedRow.class);
+        DerivedRow row = new DerivedRow();
+        row.setId("u");
+        rows.insert(row);
+        WhereCondition id = WhereCondition.eq("ID", "u");
+        assertThat(rows.getById("u")).isNotNull();
+        assertThat(rows.getAll(id)).extracting(DerivedRow::getId).containsExactly("u");
+        assertThat(rows.exist(id)).isTrue();
+        assertThat(rows.getLike("id", "u", LikeType.START)).hasSize(1);
+        assertThat(rows.query().where("id").eq("u").first()).isNotNull();
+        assertThat(rows.query().where("id").eq("u").delete()).isOne();
+        rows.insert(row);
+        rows.del(id);
+        assertThat(rows.getById("u")).isNull();
+    }
+
+    @Test
+    void issue1459DerivedIdIsNeverNullForConditionalUpdate() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), DerivedRow.class);
+        DerivedRow row = new DerivedRow();
+        row.setId("u");
+        rows.insert(row);
+        assertThat(rows.updateIf(row, WhereCondition.eq("id", null))).isFalse();
+        assertThat(rows.updateIf(row, WhereCondition.eq("id", "u"))).isTrue();
+    }
+
+    private SimpleJsonDataOperator<DerivedRow> derivedRows(String... ids) {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), DerivedRow.class);
+        for (String id : ids) {
+            DerivedRow row = new DerivedRow();
+            row.setId(id);
+            rows.insert(row);
+        }
+        return rows;
+    }
+
+    @Test
+    void review1MixedFiltersCannotDeleteANonmatchingDerivedId() {
+        var rows = derivedRows("u");
+        assertThat(rows.query().where("id").eq("u").and("id").lt("a").delete()).isZero();
+        assertThat(rows.getById("u")).isNotNull();
+    }
+
+    @Test
+    void review1MembershipAndOrderingUseDerivedIds() {
+        var rows = derivedRows("u", "a");
+        assertThat(rows.query().where("id").in(List.of("u")).list())
+                .extracting(DerivedRow::getId).containsExactly("u");
+        assertThat(rows.query().orderBy("id").list()).extracting(DerivedRow::getId).containsExactly("a", "u");
+        assertThat(rows.query().orderByDesc("ID").list()).extracting(DerivedRow::getId).containsExactly("u", "a");
+    }
+
+    @Test
+    void review2SingleFieldUpdatesCannotChangeTheStorageIdentity() {
+        var rows = derivedRows("a", "b");
+        assertThatThrownBy(() -> rows.update("uuid", "b", "a")).isInstanceOf(DataAccessException.class);
+        assertThat(rows.getById("a").getId()).isEqualTo("a");
+        operator.insert(new TestData("a", "original", 1));
+        assertThatThrownBy(() -> operator.update("id", "b", "a")).isInstanceOf(DataAccessException.class);
+        assertThat(operator.getById("a").getId()).isEqualTo("a");
+    }
+
+    @Test
+    void review2LegacyDerivedIdMismatchCannotRedirectQueryDelete() throws Exception {
+        Path other = Files.writeString(storeDir.toPath().resolve("b.json"), "{\"uuid\":\"b\"}");
+        Files.writeString(storeDir.toPath().resolve("a.json"), "{\"uuid\":\"b\"}");
+        assertThatThrownBy(() -> derivedRows()).isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("a.json");
+        assertThat(Files.readString(other)).isEqualTo("{\"uuid\":\"b\"}");
+    }
+
+    @Test
+    void review2LegacyIdMismatchCannotRedirectConditionalUpdate() throws Exception {
+        String original = "{\"id\":\"b\",\"name\":\"original\"}";
+        Path other = Files.writeString(storeDir.toPath().resolve("b.json"), original);
+        Files.writeString(storeDir.toPath().resolve("a.json"), "{\"id\":\"b\"}");
+        assertThatThrownBy(() -> new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("a.json");
+        assertThat(Files.readString(other)).isEqualTo(original);
+    }
+
+    @Table("changing_ids")
+    static class ChangingIdRow extends DerivedRow {
+        @Override
+        public void onLoad() {
+            setId("b");
+        }
+
+        @Override
+        public void onUpdate() {
+            setId("b");
+        }
+    }
+
+    @Test
+    void review2HooksCannotRedirectWritesAfterOpeningTheTable() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), ChangingIdRow.class);
+        ChangingIdRow first = new ChangingIdRow();
+        first.setId("a");
+        rows.insert(first);
+        ChangingIdRow second = new ChangingIdRow();
+        second.setId("b");
+        rows.insert(second);
+
+        Throwable failure = catchThrowable(() -> rows.query().where("id").eq("a").delete());
+        assertThat(rows.getById("b")).isNotNull();
+        assertThat(failure).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> rows.updateIf(first, WhereCondition.eq("id", "a")))
+                .isInstanceOf(DataAccessException.class);
+        assertThat(rows.exist(WhereCondition.eq("uuid", "a"))).isTrue();
+    }
+
+    @Test
+    void review3DerivedIdRangesUseTextOrder() {
+        var rows = derivedRows("2", "10");
+        rows.del(WhereCondition.lt("id", "10"));
+        assertThat(rows.getById("2")).isNotNull();
+        assertThat(rows.getAll(WhereCondition.gt("id", "10")))
+                .extracting(DerivedRow::getId).containsExactly("2");
+    }
+
+    @Test
+    void review3RangeComparisonDistinguishesTextAndNumbers() {
+        operator.insert(new TestData("a", "10", 10));
+        assertThat(operator.exist(WhereCondition.lt("name", "2"))).isTrue();
+        assertThat(operator.exist(WhereCondition.gt("name", "2"))).isFalse();
+        assertThat(operator.exist(WhereCondition.lt("value", 2))).isFalse();
+        assertThat(operator.exist(WhereCondition.gt("value", 2))).isTrue();
+    }
+
+    @Test
+    void review4ContainsCannotDeleteByAnEscapeSequenceFragment() {
+        var rows = derivedRows("R&D");
+        rows.del(WhereCondition.contains("id", "u"));
+        assertThat(rows.getById("R&D")).isNotNull();
+        assertThat(rows.exist(WhereCondition.contains("id", "&"))).isTrue();
+    }
+
+    @Test
+    void review4PrefixAndSuffixUseDecodedText() {
+        operator.insert(new TestData("a", "&value&", 1));
+        assertThat(operator.exist(WhereCondition.endsWith("name", "0026"))).isFalse();
+        assertThat(operator.exist(WhereCondition.startsWith("name", "\\"))).isFalse();
+        assertThat(operator.exist(WhereCondition.startsWith("name", "&v"))).isTrue();
+        assertThat(operator.exist(WhereCondition.endsWith("name", "e&"))).isTrue();
+    }
+
+    @Test
     void missingMiddleDirectoryPreservesExistingRows() throws Exception {
         operator.insert(new TestData("a", "original", 1));
         operator.insert(new TestData("b", "second", 2));
@@ -94,7 +326,7 @@ class SimpleJsonDataOperatorTest {
         operator.gc();
         assertThat(operator.getById("a").getName()).isEqualTo("original");
         assertThat(operator.getAll()).hasSize(2);
-        assertThat(orphan).doesNotExist();
+        assertThat(Files.readString(orphan)).isEqualTo("{}");
         operator = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
         assertThat(operator.getById("a").getName()).isEqualTo("original");
         assertThat(operator.getById("b").getName()).isEqualTo("second");
@@ -977,8 +1209,8 @@ class SimpleJsonDataOperatorTest {
     class GCTests {
         
         @Test
-        @DisplayName("gc should delete orphaned files")
-        void testGCDeletesOrphanedFiles() throws Exception {
+        @DisplayName("gc should preserve unrecognized files")
+        void testGCKeepsUnrecognizedFiles() throws Exception {
             // Insert and flush
             operator.insert(new TestData("keep", "data", 10));
             operator.flush();
@@ -997,8 +1229,7 @@ class SimpleJsonDataOperatorTest {
             
             operator.gc();
             
-            // Orphaned file should be deleted (not in cache)
-            // But we need to create a truly orphaned file
+            assertThat(orphaned).exists();
         }
         
         @Test
@@ -1015,12 +1246,6 @@ class SimpleJsonDataOperatorTest {
         @Test
         @DisplayName("gc should handle empty directory")
         void testGCEmptyDirectory() {
-            // GATE-06 (issue #345): the previous body called gc() with no assertion at all, so a
-            // gc() that threw or one that started deleting files it should have left alone would
-            // both pass silently. gc() lists ".json" files in storeDir and deletes any whose id has
-            // no live cache entry (see SimpleJsonDataOperator#gc); an empty directory has nothing
-            // to delete, so the real check is that nothing throws AND nothing in the directory
-            // changes as a result.
             assertThatCode(() -> operator.gc())
                     .as("gc must not throw when the store directory has no .json files to scan")
                     .doesNotThrowAnyException();

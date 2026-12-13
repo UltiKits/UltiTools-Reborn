@@ -888,6 +888,42 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### JSON conditions and row identity
+
+- For modules and external plugins, JSON string equality now preserves spelling (#1453).
+  If you relied on `"007"` matching `"7"`, use a numeric field for numeric comparisons or
+  normalize text before storing and querying it. String ranges use text order, so `"10"`
+  sorts before `"2"`. Literal text conditions compare decoded characters.
+- Each row must satisfy every condition independently of entity equality (#1458).
+- JSON `WhereCondition` filters and `getLike` use the storage key for `id` (#1459).
+  In-memory `Query` filters and ordering use `getId()`, including derived IDs.
+  Keep that value stable across serialization and lifecycle hooks. JSON rejects a field
+  update that changes the effective ID. A non-null ID that differs from the filename
+  prevents the table from opening (#1457). If a load hook returns a different non-null ID,
+  `getAll`, `page` and `getLike` throw `DataAccessException` before returning the row.
+  Legacy rows with null IDs remain readable. `Query.delete()` still refuses to delete them.
+
+### Relational existence checks
+
+As of 7.7.2, a failed SQLite or MySQL query in `exist(conditions)`, `exist(entity)` or an
+equality-only `Query.exists()` throws `DataAccessException` with the SQL cause (#1455).
+A successful query with no match still returns `false`, as does `exist(entity)` with a
+null ID, which skips the query. Modules and external plugins that need to recover should
+catch `DataAccessException` and defer any dependent write or one-time action until a
+retry confirms the row is absent.
+
+### Stored nulls in mapped entities (#1456)
+
+JSON, SQLite and MySQL now return an explicitly stored null as `null` for reference fields,
+even when the field has an initializer. A missing property in an older JSON document or a
+null for a primitive field leaves the field as Gson constructed it. Give the entity a no-argument
+constructor if you rely on field initializers. Otherwise Gson may bypass initialization, leaving
+reference fields null and primitives at their Java defaults.
+
+For existing rows, SQL cannot distinguish a newly added nullable column containing `NULL`
+from an explicitly cleared value. If your module or plugin relies on an initializer for those
+rows, backfill the intended values when adding the column.
+
 ### Declarative GUI render nodes (experimental)
 
 As of 7.7.2, keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
@@ -955,6 +991,12 @@ long values and widen existing columns separately where needed.
 - As of 7.7.1, replacing a singleton's last registered name in a container removes all local
   type bindings to that instance, including a definition's declared type when it differs
   from the instance's runtime class. A remaining name preserves the instance's bindings.
+
+### Render node ownership (experimental)
+
+As of 7.7.2, `RenderNode.addChild` throws `IllegalStateException` if the child already
+has a parent, even the same parent (#1537). To move a child, call `removeChild` on its
+current parent before adding it to the new one.
 
 ### Framework diagnostics
 
@@ -3272,14 +3314,27 @@ This section governs the third kind.
   matches the application's rollback requirements, and verify its behaviour before relying on it.
   A failed commit still has an unknown outcome as described above; closing cannot undo an applied commit.
 
+- New MySQL tables use `utf8mb4_unicode_520_ci` for four-byte Unicode (#1450). Existing tables
+  stay unchanged. The framework warns once per table per startup for a non-`utf8mb4` default.
+  Before creating or converting a table, check custom column widths and total row size.
+  MySQL budgets four bytes per character for `utf8mb4`. A custom `VARCHAR(20000)` exceeds
+  the 65,535-byte row limit even with DYNAMIC rows. Choose a smaller width or a suitable
+  text type such as `MEDIUMTEXT` for 20,000 four-byte characters. The framework preserves
+  explicit column types.
+  Before migrating, back up the table and check for unique keys that would compare equal under
+  the new collation. Check index sizes too. A default `VARCHAR(255)` id needs up to 1,020 bytes,
+  within the usual 3,072-byte InnoDB limit for DYNAMIC rows on 16 KiB pages. A 767-byte limit
+  is insufficient. On MySQL 5.7 check that large index prefixes and Barracuda are enabled.
+  Schedule downtime for a possible table rebuild and lock, then substitute the actual table name
+  in `ALTER TABLE table_name ROW_FORMAT=DYNAMIC, CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci;`
 - `WhereCondition` comparisons other than `EQUAL` take effect on SQLite and MySQL (#675).
   `getAll`, `exist`, `page`, `del` and `updateIf`
   apply it on every backend with the meanings below, and no table is changed. `INCLUDE`,
   `STARTSWITH` and `ENDSWITH` match the value literally, as text, on SQLite, MySQL and JSON alike:
   `%`, `_`, `!` and `\` are ordinary characters, not wildcards or escapes. Letter case and accents
   follow the backend: SQLite ignores the case of ASCII letters only; MySQL compares under the
-  `utf8mb3_general_ci` collation of the tables the framework creates (`DEFAULT CHARSET=utf8`), which
-  ignores case and accents, so `e` matches `é`; JSON compares exactly.
+  column collation. Both the new `utf8mb4_unicode_520_ci` and the former `utf8mb3_general_ci`
+  ignore case and accents, so `e` matches `é`. JSON compares exactly.
   `GREATER` and `LESS` on a `byte`, `short`, `int`, `long`, `float` or `double` field (or its
   wrapper) compare numbers of that type. Pass the value as a number of that type (`10`, not
   `"10"`): a text value is not converted, and MySQL compares it with a default text column as text,
@@ -3844,6 +3899,13 @@ For a transaction opened by `DataOperator#transaction(...)` or by `@Transactiona
   commit rolls back and throws `UnexpectedRollbackException`. An exception the rules do not accept leaves the
   transaction committable. See [A failing joined `@Transactional` method rolls back the whole transaction](#a-failing-joined-transactional-method-rolls-back-the-whole-transaction-630--changed-without-a-migration-period).
 - **Hooks.** `onCreate`, `onUpdate` and `onDelete` fire when the call is made, not at commit.
+- **Unreadable entity files (#1440).** If a JSON file fails to load, the server logs its path once per load.
+  Periodic and shutdown checkpoints leave unreadable and unrecognized files in place. Only a recorded delete
+  removes an entity file. Calling `Cached.gc()` on a JSON operator now does nothing.
+  An `insert` or update that would write to an unreadable file throws `DataAccessException`
+  (`DATA_PERSISTENCE_FAILED`) before staging the write, inside or outside a transaction. An update that finds
+  no entry still writes nothing. Stop the server, repair or move the named file out of the table directory,
+  then restart before retrying the write.
 - **Entity ids name files.** Each entity is stored as `<id>.json`. An `insert` that creates a new id refuses it,
   inside and outside transactions, with a `DataAccessException` (`DATA_ENTITY_INVALID`) that names the id, if the id:
   - is empty, or contains `/`, `\`, NUL or another control character (U+0000 to U+001F, U+007F);
@@ -3860,8 +3922,8 @@ For a transaction opened by `DataOperator#transaction(...)` or by `@Transactiona
 
   Every rule but the last holds on every operating system; the last is the file system's own. A refused insert
   does not mark its transaction rollback-only. An `insert` of an id that already has an entry changes nothing and
-  is never refused, and a file that already exists is never renamed or rewritten because of these rules: it keeps
-  loading, and reads, updates and deletes of its id keep working. Deleting an existing id these rules refuse and
+  is never refused by these naming rules. They never rename or rewrite an existing file, and reads, updates
+  and deletes of its id keep working. Deleting an existing id these rules refuse and
   inserting it again, also inside one transaction, counts as creating a new id and is refused: replace such an
   entry with `update`. If a flush meets an id the file system cannot name, it fails with an error naming the
   table and the id and writes nothing; if a start-up recovery meets

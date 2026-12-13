@@ -254,7 +254,7 @@ final class ModuleContributions implements EnchantmentChannel, TagChannel, Datap
                         + "Remove the filter; use Bukkit.removeRecipe to remove vanilla recipes.");
             }
             return new IllegalArgumentException("Data pack '" + pack + "' in module '" + module
-                    + "' contains world-generation data (" + directory + "); UltiTools 7.0.0 does not load modules "
+                    + "' contains world-generation data (" + directory + "); UltiTools does not load modules "
                     + "whose data packs add biomes, structures or dimensions.");
         }
     }

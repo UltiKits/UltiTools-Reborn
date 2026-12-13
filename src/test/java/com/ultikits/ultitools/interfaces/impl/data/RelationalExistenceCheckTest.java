@@ -2,10 +2,13 @@ package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -25,6 +28,7 @@ import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.Comparison;
 import com.ultikits.ultitools.entities.WhereCondition;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -102,6 +106,29 @@ class RelationalExistenceCheckTest {
         ExistenceRow row = new ExistenceRow();
         row.setLabel(label);
         return row;
+    }
+
+    @Test
+    void failedExistenceChecksPropagateSqlErrors() throws SQLException {
+        ExistenceRow stored = row("kept");
+        sqliteOperator.insert(stored);
+        assertThat(sqliteOperator.exist(labelEquals("kept"))).isTrue();
+
+        try (var connection = sqlitePool.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("DROP TABLE " + TABLE);
+        }
+
+        ExistenceRow withoutId = row("kept");
+        withoutId.setId(null);
+        assertThat(sqliteOperator.exist(withoutId)).isFalse();
+        assertAll(
+                () -> assertThatThrownBy(() -> sqliteOperator.exist(labelEquals("kept")))
+                        .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class)
+                        .hasMessageContaining("existence").hasMessageContaining(TABLE),
+                () -> assertThatThrownBy(() -> sqliteOperator.exist(stored))
+                        .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class),
+                () -> assertThatThrownBy(() -> sqliteOperator.query().where("label").eq("kept").exists())
+                        .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class));
     }
 
     @Test
