@@ -903,6 +903,15 @@ publish a catalogue cannot replace an external catalogue either.
   `getAll`, `page` and `getLike` throw `DataAccessException` before returning the row.
   Legacy rows with null IDs remain readable. `Query.delete()` still refuses to delete them.
 
+### Relational existence checks
+
+As of 7.7.2, a failed SQLite or MySQL query in `exist(conditions)`, `exist(entity)` or an
+equality-only `Query.exists()` throws `DataAccessException` with the SQL cause (#1455).
+A successful query with no match still returns `false`, as does `exist(entity)` with a
+null ID, which skips the query. Modules and external plugins that need to recover should
+catch `DataAccessException` and defer any dependent write or one-time action until a
+retry confirms the row is absent.
+
 ### Stored nulls in mapped entities (#1456)
 
 JSON, SQLite and MySQL now return an explicitly stored null as `null` for reference fields,
