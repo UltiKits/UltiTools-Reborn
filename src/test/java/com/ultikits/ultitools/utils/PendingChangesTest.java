@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -102,6 +103,34 @@ class PendingChangesTest {
         assertThat(transactions.startOutcomes()).containsExactly(
                 new StartOutcome(Kind.INSTALL, "Demo", null, "1.1", StartOutcome.Result.APPLIED));
         assertThat(treeOf(records)).isEmpty();
+    }
+
+    @Test
+    void installRetryIdentifiesRecoveredUninstallByRuntimeName() throws IOException {
+        oldJar = moduleJar(new File(modules, "demo-1.jar"), "Demo", "1", "demo");
+        var identity = new ModuleFileTransactions.RemovedModule(List.of(), List.of("Demo"), List.of(oldJar.getName()));
+        assertThat(ModuleFileTransactions.underLock(() -> transactions.queueRemoval("Demo", null, "1",
+                identity, List.of(oldJar), List.of(), mock(ConsoleCommandSender.class), false)).queued()).isTrue();
+        Path legacy = pending.list().getFirst().recordFile().toPath();
+        String original = Files.readString(legacy);
+        Files.writeString(legacy, "{");
+
+        var first = transactions.stageChange("demo", "2", "Catalogue", null, () -> loaded, ignored -> oldJar,
+                catalogue("demo", "2"), (link, name, folder) -> {
+                    throw new IOException("Download interrupted");
+                }, null);
+        assertThat(first.getOutcome()).isEqualTo(StageResult.Outcome.FAILED);
+
+        Files.writeString(legacy, original);
+        Supplier<StageResult> install = () -> transactions.stageChange(
+                "demo", "2", "Catalogue", null, () -> loaded, ignored -> oldJar,
+                catalogue("demo", "2"), (link, name, folder) -> moduleJar(new File(folder, name), "Demo", "2", "demo"), null);
+        var retry = install.get();
+        assertThat(retry.getOutcome()).isEqualTo(StageResult.Outcome.PENDING_UNINSTALL);
+        assertThat(retry.getModuleName()).isEqualTo("Demo");
+        assertThat(Files.readString(legacy)).isEqualTo(original);
+        assertThat(pending.revokeByModule(retry.getModuleName()).outcome()).isEqualTo(Outcome.REVOKED);
+        assertThat(install.get().getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
     }
 
     @Test
@@ -335,6 +364,54 @@ class PendingChangesTest {
                 assertThat(item.toVersion()).isEqualTo(to.equals("none") ? null : to);
             });
         }
+    }
+
+    @Test
+    void installRefusesAnUnreadableUninstallUntilItCanReplaceIt() throws IOException {
+        prepare("uninstall", true);
+        var record = pending.list().getFirst().recordFile().toPath();
+        byte[] original = Files.readAllBytes(record);
+        Files.writeString(record, "{");
+
+        var result = stage("2", true);
+
+        assertThat(result.getOutcome()).isEqualTo(StageResult.Outcome.FAILED);
+        assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_RECORD_UNREADABLE);
+        assertThat(PendingTestValues.values(List.of(result.getReasonArgs())).getFirst())
+                .isEqualTo(record.toAbsolutePath().toString());
+        assertThat(treeOf(records)).containsExactly(record.getFileName().toString());
+        assertThat(Files.readString(record)).isEqualTo("{");
+        Files.write(record, original);
+        assertThat(stage("2", true).getOutcome()).isEqualTo(StageResult.Outcome.CANCELLED_UNINSTALL);
+        new ModuleFileTransactions(data).applyBeforeLoad();
+        assertThat(ModuleUpdateFixtures.namesIn(modules)).containsExactly("demo-2.jar");
+    }
+
+    @Test
+    void uninstallNamesTheUnreadableUpdateRecord() throws IOException {
+        prepare("update", true);
+        var record = pending.list().getFirst().recordFile().toPath();
+        Files.writeString(record, "{");
+
+        var result = remove();
+
+        assertThat(result.queued()).isFalse();
+        var reply = result.replies().getFirst();
+        assertThat(reply.key()).isEqualTo(UpmKeys.UNINSTALL_NOT_RECORDED);
+        assertThat(String.valueOf(PendingTestValues.values(reply.args()).getLast()))
+                .contains(record.toAbsolutePath().toString());
+        assertThat(Files.readString(record)).isEqualTo("{");
+    }
+
+    @Test
+    void unrelatedUnreadableRecordDoesNotBlockStaging() throws IOException {
+        prepare("uninstall", true);
+        Files.writeString(pending.list().getFirst().recordFile().toPath(), "{");
+
+        assertThat(transactions.stageChange("other", "1.0", "Other", new PendingChanges.Requester("console", null),
+                List::of, ignored -> null, catalogue("other", "1.0"),
+                (link, name, folder) -> moduleJar(new File(folder, name), "Other", "1.0", "other"), null).getOutcome())
+                .isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
     }
 
     @ParameterizedTest
@@ -664,6 +741,34 @@ class PendingChangesTest {
             assertThat(new File(modules, "demo-2.jar")).exists();
         } else {
             assertThat(record).doesNotExist();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "true,Demo,DemoPlus,FAILED", "false,Demo,DemoPlus,FAILED",
+        "true,DemoPlus,Demo,STAGED", "false,DemoPlus,Demo,QUEUED_INSTALL"
+    })
+    void unreadableLegacyUninstallMatchesOnlyTheRuntimeName(boolean running, String runtimeName,
+                                                            String displayName, StageResult.Outcome expected) throws IOException {
+        String hash = ModuleTransactionJournal.sha256("REMOVE:Demo").substring(0, 16);
+        Files.createDirectories(records.toPath());
+        var legacy = Files.writeString(records.toPath().resolve("remove-" + hash + ".json"), "{");
+        if (running) {
+            loaded = List.of(loadedModule(runtimeName, "1", "demo"));
+            oldJar = moduleJar(new File(modules, "demo-1.jar"), runtimeName, "1", "demo");
+        }
+
+        var result = transactions.stageChange("demo", "2", displayName, null, () -> loaded,
+                ignored -> oldJar, catalogue("demo", "2"),
+                (link, name, folder) -> moduleJar(new File(folder, name), runtimeName, "2", "demo"), null);
+
+        assertThat(result.getOutcome()).isEqualTo(expected);
+        assertThat(Files.readString(legacy)).isEqualTo("{");
+        if (expected == StageResult.Outcome.FAILED) {
+            assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_RECORD_UNREADABLE);
+            assertThat(PendingTestValues.values(List.of(result.getReasonArgs())).getFirst())
+                    .isEqualTo(legacy.toAbsolutePath().toString());
         }
     }
 

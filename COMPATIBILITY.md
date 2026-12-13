@@ -350,6 +350,8 @@ Additional 6.x migration differences:
   `@CmdMapping` permission, the reply names the missing permission. The branch does not execute,
   and the input does not fall through to a competing catch-all argument. Root access, sender-type
   and OP restrictions, and completion filtering are unchanged.
+  **Known limitation:** Vanilla `/execute run` keeps the syntax error when a subcommand requires
+  a permission the sender lacks. Paper's API hides the child nodes needed to diagnose the denial.
 - Every literal position after the root is case-insensitive, including literals following typed arguments.
   Paper resolves the registered root label before the framework's literal matching runs; use the
   registered spelling (`/ul`), not `/UL`, for portable scripts and instructions.
@@ -382,7 +384,14 @@ Additional 6.x migration differences:
   a module hides its proxies and rejects execution. A genuinely registered replacement with the
   same signature rebinds the existing shape. A different owner claiming the same root is refused
   and logged with both owners/classes; the owner's other commands may continue registering.
-- **`/ul reload` only reloads configuration.** It does not recreate containers or executors,
+- When a module or external plugin reconnects, a handwritten command can rebind immediately
+  if its signature still matches and all arguments use Brigadier's `BoolArgumentType`,
+  `IntegerArgumentType`, `LongArgumentType`, `FloatArgumentType`, `DoubleArgumentType` or
+  `StringArgumentType`. Numeric bounds and string parsing modes must match. Any other parser
+  requires the next Paper commands event (`/minecraft:reload`) or a restart, even if the
+  replacement reuses the same parser instance. Rescanning the same active bean to add another
+  command keeps the original custom parser and handler active.
+- **`/ul reload` does not register command trees again.** It does not recreate containers or executors,
   rebind commands, or add/remove conditional commands. A changed conditional-registration key
   still reports that a restart is required. Installing/updating module JARs still needs a restart:
   Paper retains the registered argument-type instances, including a module's custom `TypeParser`.
@@ -887,6 +896,53 @@ A successful query with no match still returns `false`, as does `exist(entity)` 
 null ID, which skips the query. Modules and external plugins that need to recover should
 catch `DataAccessException` and defer any dependent write or one-time action until a
 retry confirms the row is absent.
+
+### Stored nulls in mapped entities (#1456)
+
+JSON, SQLite and MySQL now return an explicitly stored null as `null` for reference fields,
+even when the field has an initializer. A missing property in an older JSON document or a
+null for a primitive field leaves the field as Gson constructed it. Give the entity a no-argument
+constructor if you rely on field initializers. Otherwise Gson may bypass initialization, leaving
+reference fields null and primitives at their Java defaults.
+
+For existing rows, SQL cannot distinguish a newly added nullable column containing `NULL`
+from an explicitly cleared value. If your module or plugin relies on an initializer for those
+rows, backfill the intended values when adding the column.
+
+### Declarative GUI render nodes (experimental)
+
+As of 7.7.2, keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
+A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` explicitly
+when matching positions. Pass the actual child instance to `removeChild`. An equal
+but distinct node leaves the tree unchanged.
+
+### Concurrent data operator lookups
+
+As of 7.7.2, if two callers request the same MySQL or SQLite operator for the same plugin
+and entity, the second can receive `DataAccessException` while initialization is in progress,
+even when the database is healthy. Previously it waited. This applies to both
+`UltiToolsPlugin.getDataOperator` and `UltiToolsAPI.getDataOperator`. Retry the lookup after
+the first attempt finishes. A successful attempt supplies the shared operator. After a
+failure, the next lookup starts a new attempt.
+
+### Storage returns and item delivery
+
+As of 7.7.2, each stack in an undelivered batch or a framework delivery result respects
+its own maximum stack size. Modules and external plugins that need totals must sum similar
+stacks within each contributor's batch. `ContainerChanges` still reports aggregate amounts.
+
+### Gson tree fields in SQL text columns (#1602)
+
+SQLite and MySQL now read Gson tree fields from JSON text. SQL NULL remains Java
+`null`. For `JsonElement` and `JsonPrimitive`, an older bare string such as `true`
+is indistinguishable from a stored boolean. The reader uses the JSON type when it
+fits the field. Check such rows against the intended type before resaving them.
+
+New writes keep ordinary strings bare and quote strings that would otherwise
+change type or value. String equality accepts both bare and quoted values. If
+ambiguous strings can approach a MySQL column's length limit, allow room for
+JSON quotes and escapes. Use `@Column(type = "TEXT", value = "payload")` for
+long values and widen existing columns separately where needed.
 
 ### Bean registry lifetime and instantiation extensions
 
@@ -3116,6 +3172,13 @@ This section governs the third kind.
 - The modules folder is computed in one place, `<plugin data folder>/plugins` (#517). The data folder follows Bukkit's own plugin
   directory.
 
+- Column updates cannot change the primary key (#1457). JSON, SQLite and MySQL throw
+  `DataAccessException` before writing if `update(column, value, id)` targets `id`. SQL callers
+  must use a mapped non-key column. To change an id, choose an unused id and insert the new row.
+  JSON silently ignores duplicate ids. Confirm that your insert succeeded before deleting the old
+  row. If you cannot verify that you created the new row, keep the old one.
+  If a JSON file has a non-null id different from its filename stem, opening the table fails.
+  Back up the files and reconcile the ids before reopening the table.
 - The JSON storage backend does not hand out the entities it caches (#522). Every JSON read returns a detached copy produced by the
   same Gson form the store writes to disk, and `insert` caches a copy: a change reaches the store
   only through `update(...)` (or `update(column, value, id)`), on every backend alike. `update(T)`
@@ -3124,6 +3187,12 @@ This section governs the third kind.
   show on the caller's instance on the JSON backend, and `exist(entity)` looks the entry
   up by the entity's id, as the relational backends do. The cost is one Gson round trip per entity returned, the same materialisation the
   relational backends already pay (see `ultitools.storage.detached-reads` in `FEATURES.md`).
+- `Query#delete()` now throws `DataAccessException` before deleting anything without a complete predicate (#1439).
+  Give each comparison its own `where(column)` or `and(column)`, a mapped column and a non-null operand.
+  Unfiltered reads still return all rows. To clear a table intentionally, fetch the rows once with `getAll()`.
+  Check every id first and stop without deleting anything if any id is null. Otherwise, call
+  `delById(row.getId())` for each row in that list. For atomicity on the shipped backends, wrap the
+  read, checks and deletes in one `DataOperator.transaction(...)` call.
 - `Query#delete()` returns the number of rows actually removed (#521). The count comes from the backend's own
   affected-row count (a row another writer removed between the read and the delete is not
   counted), and a matched row with a `null` id is refused with a `DataAccessException` naming the
@@ -3209,14 +3278,27 @@ This section governs the third kind.
   matches the application's rollback requirements, and verify its behaviour before relying on it.
   A failed commit still has an unknown outcome as described above; closing cannot undo an applied commit.
 
+- New MySQL tables use `utf8mb4_unicode_520_ci` for four-byte Unicode (#1450). Existing tables
+  stay unchanged. The framework warns once per table per startup for a non-`utf8mb4` default.
+  Before creating or converting a table, check custom column widths and total row size.
+  MySQL budgets four bytes per character for `utf8mb4`. A custom `VARCHAR(20000)` exceeds
+  the 65,535-byte row limit even with DYNAMIC rows. Choose a smaller width or a suitable
+  text type such as `MEDIUMTEXT` for 20,000 four-byte characters. The framework preserves
+  explicit column types.
+  Before migrating, back up the table and check for unique keys that would compare equal under
+  the new collation. Check index sizes too. A default `VARCHAR(255)` id needs up to 1,020 bytes,
+  within the usual 3,072-byte InnoDB limit for DYNAMIC rows on 16 KiB pages. A 767-byte limit
+  is insufficient. On MySQL 5.7 check that large index prefixes and Barracuda are enabled.
+  Schedule downtime for a possible table rebuild and lock, then substitute the actual table name
+  in `ALTER TABLE table_name ROW_FORMAT=DYNAMIC, CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci;`
 - `WhereCondition` comparisons other than `EQUAL` take effect on SQLite and MySQL (#675).
   `getAll`, `exist`, `page`, `del` and `updateIf`
   apply it on every backend with the meanings below, and no table is changed. `INCLUDE`,
   `STARTSWITH` and `ENDSWITH` match the value literally, as text, on SQLite, MySQL and JSON alike:
   `%`, `_`, `!` and `\` are ordinary characters, not wildcards or escapes. Letter case and accents
   follow the backend: SQLite ignores the case of ASCII letters only; MySQL compares under the
-  `utf8mb3_general_ci` collation of the tables the framework creates (`DEFAULT CHARSET=utf8`), which
-  ignores case and accents, so `e` matches `é`; JSON compares exactly.
+  column collation. Both the new `utf8mb4_unicode_520_ci` and the former `utf8mb3_general_ci`
+  ignore case and accents, so `e` matches `é`. JSON compares exactly.
   `GREATER` and `LESS` on a `byte`, `short`, `int`, `long`, `float` or `double` field (or its
   wrapper) compare numbers of that type. Pass the value as a number of that type (`10`, not
   `"10"`): a text value is not converted, and MySQL compares it with a default text column as text,
@@ -3771,9 +3853,10 @@ For a transaction opened by `DataOperator#transaction(...)` or by `@Transactiona
   including its staged writes and table locks, and resume it afterwards. One difference: such a method runs on the
   same thread as the caller it suspended, and table locks belong to the thread, so it does not wait for the locks
   its caller holds. If it writes a key its caller already staged, the caller's later commit is the value that
-  stays. (On the JDBC backends the inner call would wait for its own caller's row lock until the lock-wait
-  timeout.) This thread-owned locking is retained (#694), not isolation between the suspended and inner
-  transactions. Avoid writing the same key in both scopes when the inner value must survive the outer commit.
+  stays. On MySQL the inner call can wait for the caller's row lock until the lock-wait timeout. On SQLite
+  an independent write blocked by the suspended caller fails immediately, even across tables. JSON retains
+  thread-owned locking (#694). Avoid writing the same key in both scopes when the inner value must survive
+  the outer commit.
 - **Joined methods.** On SQLite, MySQL and JSON alike, a `@Transactional` method that joins an active transaction
   (`REQUIRED`, or `SUPPORTS` or `MANDATORY` inside one) and throws an exception its `rollbackFor`/`noRollbackFor`
   rules accept marks the whole transaction rollback-only even when the caller catches it, and the outermost
@@ -4068,6 +4151,16 @@ retains its already-initialized running cooldown instead.
 ## SQLite lock waits under native profiling (planned for 6.3.2)
 
 The fix for [#645](https://github.com/UltiKits/UltiTools-Reborn/issues/645) measures SQLite busy waits with a monotonic elapsed-time budget. It preserves the 3000 ms default, DEFERRED transactions, and JDBC statement timeout selection; native profiler signals do not consume the budget merely by interrupting requested sleeps.
+
+For [#1448](https://github.com/UltiKits/UltiTools-Reborn/issues/1448), each SQLite pool requests write-ahead
+logging (WAL). With WAL, an independent writer can commit while the suspended caller holds a read snapshot.
+If that snapshot is now stale, the caller must end its transaction and start a new one before writing.
+If SQLite refuses WAL, the pool logs a warning and continues with the existing journal mode.
+
+On the same thread, a `REQUIRES_NEW` or `NOT_SUPPORTED` write fails immediately if its suspended caller
+holds a conflicting lock on the same database. A writer blocks other writers even across tables. Without
+WAL, a reader can also block an independent commit. Use `REQUIRED` when both operations should share
+one commit or rollback.
 
 Servers with long-held SQLite write locks should use MySQL; keep SQLite transactions short and do not share or externally modify a live SQLite file.
 
