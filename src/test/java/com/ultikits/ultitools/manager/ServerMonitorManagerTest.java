@@ -137,7 +137,7 @@ class ServerMonitorManagerTest {
             org.mockito.Mockito.clearInvocations(support.messages());
             Field lastTick = ServerMonitorManager.class.getDeclaredField("lastTick");
             lastTick.setAccessible(true);
-            lastTick.setLong(serverMonitorManager, System.currentTimeMillis());
+            lastTick.setLong(serverMonitorManager, TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
             invokeMonitor("updateTpsAndCpu");
             assertThat(records).hasSize(1);
             assertThat(records.getFirst().getLevel()).isEqualTo(Level.FINEST);
@@ -288,12 +288,12 @@ class ServerMonitorManagerTest {
         @DisplayName("count 为 0 时应该返回 20.0")
         void shouldReturn20WhenCountIsZero() throws Exception {
             // Arrange
-            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class);
+            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class, long.class);
             method.setAccessible(true);
             long[] history = new long[60];
 
             // Act
-            double result = (double) method.invoke(serverMonitorManager, history, 0);
+            double result = (double) method.invoke(serverMonitorManager, history, 0, 0L);
 
             // Assert
             assertThat(result).isEqualTo(20.0);
@@ -303,12 +303,12 @@ class ServerMonitorManagerTest {
         @DisplayName("应该正确计算平均值")
         void shouldCalculateAverageCorrectly() throws Exception {
             // Arrange
-            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class);
+            Method method = ServerMonitorManager.class.getDeclaredMethod("calculateAverageTPS", long[].class, int.class, long.class);
             method.setAccessible(true);
-            long[] history = new long[]{2000, 2000, 2000}; // 20.0 TPS * 100
+            long[] history = new long[]{1000, 1000, 1000}; // Milliseconds per 20 ticks
 
             // Act
-            double result = (double) method.invoke(serverMonitorManager, history, 3);
+            double result = (double) method.invoke(serverMonitorManager, history, 3, 0L);
 
             // Assert
             assertThat(result).isEqualTo(20.0);
@@ -353,13 +353,13 @@ class ServerMonitorManagerTest {
             Field historyField = ServerMonitorManager.class.getDeclaredField("tpsHistory1m");
             historyField.setAccessible(true);
             long[] history = (long[]) historyField.get(serverMonitorManager);
-            history[4] = 1900; // 19.0 TPS * 100
+            history[4] = 1250; // 20 ticks in 1.25 seconds
 
             // Act
             double result = (double) method.invoke(serverMonitorManager);
 
             // Assert
-            assertThat(result).isEqualTo(19.0);
+            assertThat(result).isEqualTo(16.0);
         }
     }
 

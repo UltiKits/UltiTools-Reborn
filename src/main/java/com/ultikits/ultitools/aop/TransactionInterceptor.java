@@ -167,6 +167,14 @@ public class TransactionInterceptor implements MethodInterceptor {
         }
     }
 
+    private void begin(Transactional tx) {
+        // Annotation access can throw TypeNotPresentException for an optional exception type.
+        // Resolve both rules before opening a transaction or increasing its nesting depth.
+        tx.rollbackFor();
+        tx.noRollbackFor();
+        transactionManager.begin();
+    }
+
     /**
      * Executes the invocation in a new transaction.
      * <p>
@@ -177,19 +185,14 @@ public class TransactionInterceptor implements MethodInterceptor {
      * and the commit then fails, the commit failure is thrown with the body's exception attached as
      * suppressed.
      */
-    // PMD.AvoidCatchingThrowable: an Error raised by the body must complete the transaction too,
-    // and a failing commit-despite-exception must not lose the body's exception; both are rethrown
-    // or attached, never swallowed.
-    // PMD.CompareObjectsWithEquals: deliberate reference identity - addSuppressed rejects the very
-    // same instance (self-suppression), and that rejection would replace the commit failure.
-    @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.CompareObjectsWithEquals"})
+    @SuppressWarnings("PMD.AvoidCatchingThrowable") // An Error must complete the transaction too.
     private Object executeInNewTransaction(MethodInvocation invocation, Transactional tx) throws Throwable {
         String methodName = invocation.getMethod().getDeclaringClass().getSimpleName() + "." +
                 invocation.getMethod().getName();
 
         LOGGER.fine("Starting transaction for: " + methodName);
 
-        transactionManager.begin();
+        begin(tx);
 
         // Settings run after begin(), because a JDBC setting needs the connection begin() opened,
         // and inside the cleanup scope of the transaction begin() started: a failing setting must
@@ -200,6 +203,22 @@ public class TransactionInterceptor implements MethodInterceptor {
         try {
             result = invocation.proceed();
         } catch (Throwable e) {
+            throw completeAfterFailure(e, tx, methodName);
+        }
+        // Outside the handler above (Spring's invokeWithinTransaction shape): a commit that fails
+        // has already ended the transaction, so no rollback() may follow it.
+        transactionManager.commit();
+        LOGGER.fine("Transaction committed for: " + methodName);
+        return result;
+    }
+
+    /**
+     * A rollback failure is secondary to the application failure. A failed commit still
+     * takes precedence because the method's rules required its changes to be committed.
+     */
+    @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.CompareObjectsWithEquals"})
+    private Throwable completeAfterFailure(Throwable e, Transactional tx, String methodName) {
+        try {
             if (shouldRollback(e, tx)) {
                 transactionManager.rollback();
             } else {
@@ -209,16 +228,15 @@ public class TransactionInterceptor implements MethodInterceptor {
                     if (commitFailure != e) {
                         commitFailure.addSuppressed(e);
                     }
-                    throw commitFailure;
+                    return commitFailure;
                 }
             }
-            throw e;
+        } catch (Throwable rollbackFailure) {
+            if (rollbackFailure != e) {
+                e.addSuppressed(rollbackFailure);
+            }
         }
-        // Outside the handler above (Spring's invokeWithinTransaction shape): a commit that fails
-        // has already ended the transaction, so no rollback() may follow it.
-        transactionManager.commit();
-        LOGGER.fine("Transaction committed for: " + methodName);
-        return result;
+        return e;
     }
 
     /**
@@ -244,7 +262,7 @@ public class TransactionInterceptor implements MethodInterceptor {
 
         LOGGER.fine("Joining the active transaction for: " + methodName);
 
-        transactionManager.begin();
+        begin(tx);
 
         Object result;
         try {

@@ -10,6 +10,7 @@ import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
+import com.google.common.base.Equivalence;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
@@ -19,7 +20,6 @@ import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.manager.DataScope;
-import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -142,7 +142,7 @@ public class SQLiteDataStore implements DataStore {
      * connection pool for that file.
      */
     private JdbcTransactionManager transactionManagerForPath(String dbPath) {
-        return transactionManagerMap.computeIfAbsent(dbPath, path -> new DataSourceTransactionManager(poolFor(path)));
+        return transactionManagerMap.computeIfAbsent(dbPath, path -> SQLiteBusyDataSource.managerFor(poolFor(path)));
     }
 
     /**
@@ -211,25 +211,51 @@ public class SQLiteDataStore implements DataStore {
     }
 
     /**
-     * Closes every pool this store holds and empties both caches. Idempotent -- calling it twice
-     * closes nothing the second time, since the first call already emptied {@link #dataSourceMap}.
-     * A failure closing one pool is logged and does not stop the rest from being closed.
+     * Attempts to close every pool and clears all three caches. Runtime exceptions alone
+     * are logged so the caller can close other stores. The first Error is rethrown after
+     * cleanup, with the first VirtualMachineError taking precedence.
      */
     @Override
     public void destroyAllOperators() {
+        Throwable failure = null;
+        String firstPath = null;
         for (Map.Entry<String, HikariDataSource> entry : dataSourceMap.entrySet()) {
             HikariDataSource pool = entry.getValue();
             try {
                 if (!pool.isClosed()) {
                     pool.close();
                 }
-            } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "Failed to close SQLite connection pool for " + entry.getKey(), e);
+            } catch (RuntimeException | Error e) {
+                if (failure == null) {
+                    failure = e;
+                    firstPath = entry.getKey();
+                } else {
+                    failure = combineCloseFailures(failure, e);
+                }
             }
         }
         dataSourceMap.clear();
         dataOperatorMap.clear();
         transactionManagerMap.clear();
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        if (failure != null) {
+            LOGGER.log(Level.WARNING, "Failed to close SQLite connection pool for " + firstPath, failure);
+        }
+    }
+
+    private static Throwable combineCloseFailures(Throwable first, Throwable next) {
+        if ((next instanceof Error && first instanceof RuntimeException)
+                || (next instanceof VirtualMachineError && !(first instanceof VirtualMachineError))) {
+            next.addSuppressed(first);
+            return next;
+        }
+        // Self-suppression depends on identity even when a throwable overrides equals.
+        if (!Equivalence.identity().equivalent(first, next)) {
+            first.addSuppressed(next);
+        }
+        return first;
     }
 
     /**
