@@ -220,7 +220,7 @@ bootstrap_content:
     enchantment: "<red>  This enchantment is lost for good from every item that carries it, once the item's chunk is loaded and saved."
     datapack: "<red>  The recipes and advancements its data packs brought are gone."
     tag: "  The item categories it added no longer apply."
-  worldgen_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' adds world-generation content (<path>), which UltiTools 7.0.0 does not allow."
+  worldgen_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' adds world-generation content (<path>), which UltiTools does not allow."
   worldgen_filter_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' declares a filter in pack.mcmeta that can hide vanilla world-generation files. Remove the filter; use Bukkit.removeRecipe to remove vanilla recipes."
 upm:
   framework_not_running: "UltiTools is not running"
