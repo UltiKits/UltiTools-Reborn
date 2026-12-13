@@ -220,7 +220,7 @@ bootstrap_content:
     enchantment: "<red>  This enchantment is lost for good from every item that carries it, once the item's chunk is loaded and saved."
     datapack: "<red>  The recipes and advancements its data packs brought are gone."
     tag: "  The item categories it added no longer apply."
-  worldgen_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' adds world-generation content (<path>), which UltiTools 7.0.0 does not allow."
+  worldgen_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' adds world-generation content (<path>), which UltiTools does not allow."
   worldgen_filter_refused: "<red>Module '<module>' was not loaded: its data pack '<pack>' declares a filter in pack.mcmeta that can hide vanilla world-generation files. Remove the filter; use Bukkit.removeRecipe to remove vanilla recipes."
 upm:
   submitted: "<aqua>Submitted the request. See the server console for the result."
@@ -377,6 +377,7 @@ upm:
       target_exists: "The install of module <module> <version> was not applied: <file> already exists in <folder>. Nothing in the modules folder was changed."
       unconfirmed: "The install of module <module> <version> was put in place by a start that ended before it could confirm the module loaded; it was removed again. Install it again with /upm install."
     removal:
+      cleanup_deferred: "Could not clear the pending uninstall of module <module> from <file>. The next start may delete an identical JAR again. Restore write access to the transaction directory and clear the pending uninstall before restoring the JAR."
       failed: "Could not delete <file> while uninstalling module <module> (<error>); it may load at this start and the next start will retry."
       removed: "Uninstalled module <module>: deleted <files>."
       skipped: "Did not delete <file> while uninstalling module <module>: it differs from the recorded file. This uninstall was dropped for that file, so the module can still load. Run /upm uninstall again if you still want to remove it."

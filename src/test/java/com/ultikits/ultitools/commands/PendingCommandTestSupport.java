@@ -27,7 +27,8 @@ final class PendingCommandTestSupport {
     }
 
     static PendingResult remove(String module, String file) {
-        return reply(true, UpmKeys.UNINSTALL_QUEUED, string("module", module), string("files", file));
+        return reply(true, UpmKeys.UNINSTALL_QUEUED, string("module", module),
+                string("revoke_target", module), string("files", file));
     }
 
     static PendingResult refusal(MessageKey key, String module, String tag, String detail) {
@@ -36,14 +37,16 @@ final class PendingCommandTestSupport {
 
     static PendingResult unknown(String module) {
         return new PendingResult(true, List.of(
-                new PendingReply(UpmKeys.UNINSTALL_QUEUED, List.of(string("module", module), string("files", "module.jar"))),
+                new PendingReply(UpmKeys.UNINSTALL_QUEUED, List.of(string("module", module),
+                        string("revoke_target", module), string("files", "module.jar"))),
                 new PendingReply(UpmKeys.UNINSTALL_UNDETERMINED, List.of(number("count", 1), string("files", "uncertain.jar")))),
                 null, ModuleContent.NONE);
     }
 
     static PendingResult replacesUpdate() {
         return new PendingResult(true, List.of(
-                new PendingReply(UpmKeys.UNINSTALL_QUEUED, List.of(string("module", "Demo"), string("files", "Demo.jar"))),
+                new PendingReply(UpmKeys.UNINSTALL_QUEUED, List.of(string("module", "Demo"),
+                        string("revoke_target", "Demo"), string("files", "Demo.jar"))),
                 new PendingReply(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE, List.of(string("module", "Demo"), string("version", "1.1")))),
                 null, ModuleContent.NONE);
     }

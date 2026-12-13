@@ -1,14 +1,17 @@
 name: Owner approval
 on:
+  merge_group:
+    types: [checks_requested]
   workflow_run:
     workflows: [Owner approval signal]
     types: [completed]
 permissions: {}
 concurrency:
-  group: owner-approval-${{ github.event.workflow_run.head_sha }}
+  group: owner-approval-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 jobs:
   gate:
+    if: github.event_name == 'workflow_run'
     # Do not name this job "Owner approval": a skipped job would satisfy the required check.
     name: Owner approval gate
     permissions:
@@ -16,3 +19,27 @@ jobs:
       pull-requests: read
       statuses: write
     uses: UltiKits/ci-workflows/.github/workflows/owner-approval-status.yml@main
+  queue:
+    # A skipped job on another event must never satisfy the required context.
+    name: ${{ github.event_name == 'merge_group' && 'Owner approval' || 'Queue owner' }}
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.base_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: UltiKits/ci-workflows
+          ref: main
+          path: .github/scripts/policy
+          persist-credentials: false
+      - run: python3 .github/scripts/merge_group.py owner
+        env:
+          GH_TOKEN: ${{ github.token }}

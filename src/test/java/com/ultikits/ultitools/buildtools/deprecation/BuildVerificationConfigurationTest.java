@@ -403,7 +403,9 @@ class BuildVerificationConfigurationTest {
         Map<String, Object> workflow = yaml(Paths.get(".github/workflows/maven-ci.yml"));
         // SnakeYAML's YAML 1.1 resolver represents the unquoted GitHub Actions `on` key as true.
         Map<String, Object> triggers = (Map<String, Object>) workflow.get(Boolean.TRUE);
-        assertThat(triggers).containsOnlyKeys("push", "pull_request");
+        assertThat(triggers).containsOnlyKeys("push", "pull_request", "merge_group");
+        assertThat(triggers.get("merge_group")).isEqualTo(java.util.Collections.singletonMap(
+                "types", java.util.Collections.singletonList("checks_requested")));
         for (String event : java.util.Arrays.asList("push", "pull_request")) {
             assertThat(triggers.get(event)).isEqualTo(java.util.Collections.singletonMap(
                     "branches", java.util.Arrays.asList("main", "release/**")));

@@ -274,11 +274,20 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private static boolean sendResult(CommandSender sender, PluginInstallUtils.PendingResult result) {
         for (var reply : result.replies()) {
             var args = new ArrayList<>(reply.args());
+            String revokeTarget = null;
             for (Arg arg : reply.args()) {
-                if (arg instanceof Arg.Unparsed module && module.name().equals("module")) {
-                    args.add(revokeArgument(module.value()));
-                    break;
+                if (arg instanceof Arg.Unparsed value) {
+                    if (value.name().equals("revoke_target")) {
+                        revokeTarget = value.value();
+                        break;
+                    }
+                    if (value.name().equals("module")) {
+                        revokeTarget = value.value();
+                    }
                 }
+            }
+            if (revokeTarget != null) {
+                args.add(revokeArgument(revokeTarget));
             }
             send(sender, reply.key(), args.toArray(Arg[]::new));
         }

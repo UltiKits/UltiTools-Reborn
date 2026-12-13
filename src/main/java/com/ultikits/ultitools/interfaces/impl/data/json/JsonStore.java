@@ -108,7 +108,7 @@ public class JsonStore implements DataStore {
     /**
      * The periodic flush: runs one checkpoint per identity ({@link JsonIdentity#checkpoint()}),
      * writing every entry of that plugin changed since its last checkpoint through one checkpoint
-     * record, then {@code gc()} on each of the identity's operators. An identity whose checkpoint
+     * record. An identity whose checkpoint
      * fails keeps its changed entries pending and does not stop the others; the first failure is
      * rethrown afterwards with the rest suppressed. The first VirtualMachineError takes precedence.
      */
@@ -123,9 +123,6 @@ public class JsonStore implements DataStore {
             try {
                 JsonIdentity identity = manager.journalIdentity();
                 identity.checkpoint();
-                for (SimpleJsonDataOperator<?> operator : identity.operators()) {
-                    operator.gc();
-                }
             } catch (VirtualMachineError fatal) {
                 failure = fatalSeen ? keepFirst(failure, fatal) : keepFirst(fatal, failure);
                 fatalSeen = true;
@@ -340,8 +337,7 @@ public class JsonStore implements DataStore {
     /**
      * {@inheritDoc}
      * <p>
-     * Runs one final checkpoint per identity, then {@code gc()} on its operators, as
-     * {@link #flushAllCaches()} does.
+     * Runs one final checkpoint per identity, as {@link #flushAllCaches()} does.
      */
     @Override
     public void destroyAllOperators() {
