@@ -315,8 +315,8 @@ class UltiCloudStubSelfTest {
                 // SO_REUSEADDR, so the TIME_WAIT left by the dropped connections does not refuse it on its own.
                 foreign.setReuseAddress(true);
                 // nosemgrep: java_ssrf_rule-SSRF
-                assertThatThrownBy(() -> foreign.bind(
-                        new InetSocketAddress(InetAddress.getLoopbackAddress(), stub.httpPort())))
+                InetSocketAddress publicPort = new InetSocketAddress(InetAddress.getLoopbackAddress(), stub.httpPort());
+                assertThatThrownBy(() -> foreign.bind(publicPort))
                         .as("the unreachable public port is still reserved").isInstanceOf(BindException.class);
             }
         }
