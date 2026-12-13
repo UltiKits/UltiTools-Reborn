@@ -397,25 +397,28 @@ class JsonCheckpointTest {
     }
 
     @Test
-    void unreadableUpdateTargetIsProtectedWhenStoredIdDiffersFromFileName() throws Exception {
-        Site site = new Site("update-target");
-        Path table = Files.createDirectories(site.root().resolve(ROWS));
+    void unreadableUpdateTargetIsProtectedWhenDerivedIdChanges() throws Exception {
+        Path table = Files.createDirectories(tempDir.resolve(ROWS));
         Path target = table.resolve("bad.json");
         byte[] original = "{".getBytes(StandardCharsets.UTF_8);
         Files.write(target, original);
-        Files.writeString(table.resolve("good.json"), "{\"id\":\"bad\",\"name\":\"old\"}");
-        site.open();
+        Files.writeString(table.resolve("good.json"), "{\"name\":\"good\"}");
+        var rows = new SimpleJsonDataOperator<>(table.toString(), DerivedIdRow.class);
 
-        assertThat(site.rows.getById("good").getId()).isEqualTo("bad");
-        assertThatThrownBy(() -> site.rows.update(new Row("good", "new")))
+        // The stored row derives its id from the name. The update addresses it by explicit id.
+        DerivedIdRow update = new DerivedIdRow();
+        update.setId("good");
+        update.setName("bad");
+        assertThat(rows.getById("good").getId()).isEqualTo("good");
+        assertThatThrownBy(() -> rows.update(update))
                 .isInstanceOf(DataAccessException.class).hasMessageContaining(target.toString())
                 .extracting(t -> ((DataAccessException) t).getErrorCode())
                 .isEqualTo(ErrorCode.DATA_PERSISTENCE_FAILED);
 
-        site.store.flushAllCaches();
+        rows.flush();
         assertThat(target).hasBinaryContent(original);
-        assertThat(site.rows.getById("bad")).isNull();
-        assertThat(site.rows.getById("good").getName()).isEqualTo("old");
+        assertThat(rows.getById("bad")).isNull();
+        assertThat(rows.getById("good").getName()).isEqualTo("good");
     }
 
     @Test
@@ -713,6 +716,14 @@ class JsonCheckpointTest {
 
         public void setName(String name) {
             this.name = name;
+        }
+    }
+
+    @Table(ROWS)
+    static class DerivedIdRow extends Row {
+        @Override
+        public String getId() {
+            return super.getId() == null ? getName() : super.getId();
         }
     }
 
