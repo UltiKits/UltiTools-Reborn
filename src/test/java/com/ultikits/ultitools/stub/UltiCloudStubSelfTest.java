@@ -305,7 +305,7 @@ class UltiCloudStubSelfTest {
         clients.add(unavailable);
         assertThat(unavailable.connectBlocking(5, TimeUnit.SECONDS))
                 .as("unreachable refuses a valid new agent upgrade").isFalse();
-        // The port stays reserved while unreachable: no other socket on the machine can take it (with parallel
+        // The port stays reserved while unreachable: no outgoing connection can take it (with parallel
         // test JVMs one did, as the local port of an outgoing connection), so it always opens again on the same
         // number. Where SO_REUSEPORT is unavailable the stub falls back to releasing the port.
         if (reusePortSupported()) {

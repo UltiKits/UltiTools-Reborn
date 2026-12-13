@@ -85,7 +85,8 @@ public final class StubFrontDoor {
     private volatile ServerSocket listener;
     /**
      * While unreachable: a socket bound to the public port but not listening, so connections are still refused
-     * and no other socket on the machine (another test JVM's outgoing connection, say) can take the port.
+     * and no outgoing connection or port-0 bind (another test JVM's, say) can take the port. A socket that sets
+     * SO_REUSEPORT itself can still share it; no test does.
      */
     private Socket portHold;
     private volatile int port;
@@ -161,21 +162,20 @@ public final class StubFrontDoor {
         if (on == unreachable) {
             return;
         }
-        unreachable = on;
         if (on) {
             ServerSocket socket = listener;
             listener = null;
             portHold = holdPort(socket);
             closeQuietly(socket);
             dropOpenConnections();
+            unreachable = true;
             log.log("STUB", "public port " + port + " closed: unreachable");
         } else {
-            try {
-                start();
-            } finally {
-                closeQuietly(portHold);
-                portHold = null;
-            }
+            // If the rebind fails, the stub stays unreachable and keeps the hold, so the port is still reserved.
+            start();
+            closeQuietly(portHold);
+            portHold = null;
+            unreachable = false;
             log.log("STUB", "public port " + port + " open again");
         }
     }
