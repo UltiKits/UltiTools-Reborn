@@ -2,7 +2,11 @@ package com.ultikits.ultitools.command.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import java.util.ArrayList;
 import java.util.List;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.ultikits.ultitools.commands.tabcomplete.TabCompletionContext;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.util.logging.Logger;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
@@ -18,6 +22,31 @@ class SuggestionBridgeTest {
     @Test void namedProviderUsesTheAnnotationKeyAndFiltersThePrefix() throws Exception {
         TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("alpha", "beta"));
         assertThat(complete(new Fixture(), "test named a")).containsExactly("alpha");
+    }
+    @Test void redirectedNamedProviderReceivesLocalArgumentsAndReplacesThePartialToken() {
+        var calls = new ArrayList<TabCompletionContext>();
+        TabCompletionManager.getInstance().register("@cmd1-test", context -> {
+            calls.add(context);
+            return List.of("choice");
+        });
+        var dispatcher = CommandTestSupport.dispatcher(new Fixture(), "test");
+        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("run").redirect(dispatcher.getRoot()));
+        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short")
+                .redirect(dispatcher.getRoot().getChild("test")));
+        String input = "run short named ch";
+        var parsed = dispatcher.parse(input, CommandTestSupport.source(mock(CommandSender.class)));
+        var suggestions = dispatcher.getCompletionSuggestions(parsed).join();
+
+        assertThat(suggestions.getList()).singleElement().satisfies(suggestion -> {
+            assertThat(suggestion.getRange().getStart()).isEqualTo(input.indexOf("ch"));
+            assertThat(suggestion.apply(input)).isEqualTo("run short named choice");
+        });
+        assertThat(calls).singleElement().satisfies(context -> {
+            assertThat(context.getCommandName()).isEqualTo("short");
+            assertThat(context.getArgs()).containsExactly("named", "ch");
+            assertThat(context.getCurrentArgIndex()).isOne();
+            assertThat(context.getPartialArg()).isEqualTo("ch");
+        });
     }
     @Test void methodProviderReceivesTheCurrentSenderAndInput() throws Exception {
         assertThat(complete(new Fixture(), "test method b")).containsExactly("beta");

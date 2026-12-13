@@ -12,6 +12,8 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.bukkit.plugin.java.JavaPlugin;
+
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
@@ -54,16 +56,21 @@ final class ModuleRegistration {
                 () -> discovery.get().bootstrapRefusalHint(manager, ModuleEntityDiscovery.resolveOwnJarFile(pluginClass), true))) {
             return false;
         }
+        pluginYml = moduleDescriptor(pluginClass, pluginYml);
+        Integer declared = ModuleApiLevels.parse(pluginYml.getApiVersion());
+        if (refusesApiLevel(pluginYml, declared)) {
+            return false;
+        }
         Map.Entry<String, Class<? extends UltiToolsPlugin>> previous = beginRegistration(manager,
                 name != null ? name : pluginClass.getSimpleName(), pluginClass);
         try {
-            return registerClass(manager, pluginClass);
+            return registerClass(manager, pluginClass, declared);
         } finally {
             endRegistration(manager, previous);
         }
     }
 
-    private boolean registerClass(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
+    private boolean registerClass(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass, Integer declared) {
         try (var _ = ConfigManager.beginModuleInitialization(pluginClass)) {
             UltiToolsPlugin plugin;
             try {
@@ -72,7 +79,7 @@ final class ModuleRegistration {
                 logPluginInitializationFailure(pluginClass, pluginClass.getName(), failure);
                 return false;
             }
-            return manager.registerModule(plugin, pluginClass, manager.classLoader, true);
+            return manager.registerModule(plugin, pluginClass, manager.classLoader, true, declared);
         }
     }
 
@@ -89,14 +96,47 @@ final class ModuleRegistration {
     private boolean registerInstance(PluginManager manager, UltiToolsPlugin plugin) {
         // #554: the caller constructed this instance; nothing more of it runs -- no gate, no
         // container, no scan -- when a plugin it requires is not installed.
-        if (discovery.get().refusesForUninstalledRequiredPlugin(PluginYmlReader.read(plugin.getClass()), plugin.getPluginName())) {
+        var pluginYml = PluginYmlReader.read(plugin.getClass());
+        var descriptor = moduleDescriptor(plugin.getClass(), pluginYml);
+        Integer declared = ModuleApiLevels.parse(descriptor.getApiVersion());
+        if (discovery.get().refusesForUninstalledRequiredPlugin(pluginYml, plugin.getPluginName())
+                || refusesApiLevel(descriptor, declared)) {
             // The constructor already registered this instance's configuration entities; like
             // every other refusal of a constructed instance, release them (framework cleanup only,
             // no module code runs).
             releaseConfigEntities(plugin);
             return false;
         }
-        return manager.registerModule(plugin, plugin.getClass(), manager.classLoader, false);
+        return manager.registerModule(plugin, plugin.getClass(), manager.classLoader, false, declared);
+    }
+
+    private static PluginYmlReader.PluginYmlInfo moduleDescriptor(Class<?> type, PluginYmlReader.PluginYmlInfo metadata) {
+        // A connector can share a JAR with a JavaPlugin whose api-version belongs to Paper.
+        String main = metadata.getMain();
+        if (main != null && !main.equals(type.getName())) {
+            try {
+                if (JavaPlugin.class.isAssignableFrom(type.getClassLoader().loadClass(main))) {
+                    return PluginYmlReader.PluginYmlInfo.EMPTY;
+                }
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                // An unresolved main is not evidence of a Paper plugin.
+            }
+        }
+        return metadata;
+    }
+
+    private boolean refusesApiLevel(PluginYmlReader.PluginYmlInfo metadata, Integer declared) {
+        // Descriptorless connectors supply their own minimum through the constructor.
+        if (metadata == PluginYmlReader.PluginYmlInfo.EMPTY || ModuleApiLevels.isLoadable(declared)) {
+            return false;
+        }
+        String raw = metadata.getApiVersion();
+        String requirement = raw == null ? "has no api-version" : "requires api-version " + raw;
+        logger.get().log(Level.SEVERE, new Diagnostic(declared == null
+                ? ErrorCode.MODULE_API_LEVEL_INVALID : ErrorCode.MODULE_API_LEVEL_TOO_LOW,
+                "Module '" + metadata.getName() + "' " + requirement + " in plugin.yml, but an integer of at least "
+                        + ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL + " is required; refusing to load.").render());
+        return true;
     }
 
     /**
@@ -220,8 +260,8 @@ final class ModuleRegistration {
      * @param plugin freshly constructed plugin instance, context not yet attached
      * @return true if the module may proceed to context construction
      */
-    boolean passesCompatibilityGates(PluginManager manager, UltiToolsPlugin plugin) {
-        return !hasNewerVersionLoaded(manager, plugin) && isUltiToolsVersionCompatible(manager, plugin);
+    boolean passesCompatibilityGates(PluginManager manager, UltiToolsPlugin plugin, Integer declared) {
+        return !hasNewerVersionLoaded(manager, plugin) && isUltiToolsVersionCompatible(declared, plugin);
     }
 
     /**
@@ -295,7 +335,7 @@ final class ModuleRegistration {
             if (!existing.getMainClass().equals(plugin.getMainClass())) {
                 continue;
             }
-            if (plugin.isNewerVersionThan(existing)) {
+            if (plugin.isNewerVersionThan(existing) && ModuleLifecycle.isStillListed(manager, existing)) {
                 ConfigManager configs = frameworkSupplier.get().getConfigManager();
                 List<String> dropped = configs == null ? Collections.emptyList() : configs.unsavedPaths(existing);
                 if (!dropped.isEmpty()) {
@@ -391,8 +431,12 @@ final class ModuleRegistration {
         }
     }
 
-    boolean isUltiToolsVersionCompatible(PluginManager manager, UltiToolsPlugin plugin) {
+    boolean isUltiToolsVersionCompatible(Integer declared, UltiToolsPlugin plugin) {
         int requiredLevel = plugin.getMinUltiToolsVersion();
+        // The instance getter alone can lose a quoted integer from plugin.yml.
+        if (declared != null) {
+            requiredLevel = Math.max(requiredLevel, declared);
+        }
         int runningLevel = frameworkVersion.getAsInt();
         if (ModuleDiscovery.requiresNewerFramework(requiredLevel, runningLevel)) {
             logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_API_LEVEL_TOO_HIGH,
