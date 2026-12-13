@@ -1,7 +1,6 @@
 package com.ultikits.ultitools.aop;
 
 import java.lang.reflect.Method;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.ultikits.ultitools.annotations.Isolation;
@@ -168,6 +167,14 @@ public class TransactionInterceptor implements MethodInterceptor {
         }
     }
 
+    private void begin(Transactional tx) {
+        // Annotation access can throw TypeNotPresentException for an optional exception type.
+        // Resolve both rules before opening a transaction or increasing its nesting depth.
+        tx.rollbackFor();
+        tx.noRollbackFor();
+        transactionManager.begin();
+    }
+
     /**
      * Executes the invocation in a new transaction.
      * <p>
@@ -178,50 +185,58 @@ public class TransactionInterceptor implements MethodInterceptor {
      * and the commit then fails, the commit failure is thrown with the body's exception attached as
      * suppressed.
      */
-    // PMD.AvoidCatchingThrowable: an Error raised by the body must complete the transaction too,
-    // and a failing commit-despite-exception must not lose the body's exception; both are rethrown
-    // or attached, never swallowed.
-    // PMD.CompareObjectsWithEquals: deliberate reference identity - addSuppressed rejects the very
-    // same instance (self-suppression), and that rejection would replace the commit failure.
-    @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.CompareObjectsWithEquals"})
+    @SuppressWarnings("PMD.AvoidCatchingThrowable") // An Error must complete the transaction too.
     private Object executeInNewTransaction(MethodInvocation invocation, Transactional tx) throws Throwable {
         String methodName = invocation.getMethod().getDeclaringClass().getSimpleName() + "." +
                 invocation.getMethod().getName();
 
         LOGGER.fine("Starting transaction for: " + methodName);
 
-        transactionManager.begin();
+        begin(tx);
 
         // Settings run after begin(), because a JDBC setting needs the connection begin() opened,
         // and inside the cleanup scope of the transaction begin() started: a failing setting must
         // not strand it on this thread.
-        applySettings(tx, methodName);
+        applySettings(tx);
 
         Object result;
         try {
             result = invocation.proceed();
         } catch (Throwable e) {
-            if (shouldRollback(e, tx)) {
-                LOGGER.log(Level.FINE, "Rolling back transaction for: " + methodName + " due to: " + e.getMessage());
-                transactionManager.rollback();
-            } else {
-                LOGGER.fine("Committing transaction despite exception for: " + methodName);
-                try {
-                    transactionManager.commit();
-                } catch (Throwable commitFailure) {
-                    if (commitFailure != e) {
-                        commitFailure.addSuppressed(e);
-                    }
-                    throw commitFailure;
-                }
-            }
-            throw e;
+            throw completeAfterFailure(e, tx, methodName);
         }
         // Outside the handler above (Spring's invokeWithinTransaction shape): a commit that fails
         // has already ended the transaction, so no rollback() may follow it.
         transactionManager.commit();
         LOGGER.fine("Transaction committed for: " + methodName);
         return result;
+    }
+
+    /**
+     * A rollback failure is secondary to the application failure. A failed commit still
+     * takes precedence because the method's rules required its changes to be committed.
+     */
+    @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.CompareObjectsWithEquals"})
+    private Throwable completeAfterFailure(Throwable e, Transactional tx, String methodName) {
+        try {
+            if (shouldRollback(e, tx)) {
+                transactionManager.rollback();
+            } else {
+                try {
+                    transactionManager.commit();
+                } catch (Throwable commitFailure) {
+                    if (commitFailure != e) {
+                        commitFailure.addSuppressed(e);
+                    }
+                    return commitFailure;
+                }
+            }
+        } catch (Throwable rollbackFailure) {
+            if (rollbackFailure != e) {
+                e.addSuppressed(rollbackFailure);
+            }
+        }
+        return e;
     }
 
     /**
@@ -247,7 +262,7 @@ public class TransactionInterceptor implements MethodInterceptor {
 
         LOGGER.fine("Joining the active transaction for: " + methodName);
 
-        transactionManager.begin();
+        begin(tx);
 
         Object result;
         try {
@@ -255,11 +270,8 @@ public class TransactionInterceptor implements MethodInterceptor {
         } catch (Throwable e) {
             try {
                 if (shouldRollback(e, tx)) {
-                    LOGGER.log(Level.FINE, "Marking the joined transaction rollback-only for: " + methodName
-                            + " due to: " + e.getMessage());
                     transactionManager.rollback();
                 } else {
-                    LOGGER.fine("Leaving the joined transaction committable despite exception for: " + methodName);
                     transactionManager.commit();
                 }
             } catch (Throwable completionFailure) {
@@ -288,7 +300,6 @@ public class TransactionInterceptor implements MethodInterceptor {
      * {@code try} and releases the connection before rethrowing.
      *
      * @param tx         the transaction attributes of the invoked method
-     * @param methodName the qualified method name, for logging
      */
     // PMD.AvoidCatchingThrowable: an Error raised by a setting must roll back the transaction
     // this invocation began too, and a rollback failure of any kind must not replace the settings
@@ -296,7 +307,7 @@ public class TransactionInterceptor implements MethodInterceptor {
     // PMD.CompareObjectsWithEquals: deliberate reference identity - addSuppressed rejects the very
     // same instance (self-suppression), and that rejection would replace the settings failure.
     @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.CompareObjectsWithEquals"})
-    private void applySettings(Transactional tx, String methodName) {
+    private void applySettings(Transactional tx) {
         try {
             Isolation isolation = tx.isolation();
             if (isolation != Isolation.DEFAULT) {
@@ -311,8 +322,6 @@ public class TransactionInterceptor implements MethodInterceptor {
                 transactionManager.setTimeout(tx.timeout());
             }
         } catch (Throwable settingsFailure) {
-            LOGGER.log(Level.FINE, "Rolling back transaction for: " + methodName
-                    + " because a transaction setting failed: " + settingsFailure.getMessage());
             try {
                 transactionManager.rollback();
             } catch (Throwable rollbackFailure) {

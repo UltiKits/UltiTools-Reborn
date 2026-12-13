@@ -45,11 +45,14 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import com.ultikits.testfixtures.firstassembly.autowarning.AutoRegistrationFixtureBean;
 import com.ultikits.testfixtures.firstassembly.autowarning.AutoRegistrationFixtureModule;
+import com.ultikits.testfixtures.firstassembly.connector.Connector;
+import com.ultikits.testfixtures.firstassembly.connector.Connector.PaperPlugin;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -211,10 +214,11 @@ class PluginManagerFirstAssemblyTest {
      * Writes a module JAR holding {@code classes} in the given order, then {@code plugin.yml}.
      *
      * @param pluginName the module's {@code plugin.yml} name
+     * @param api        optional API declaration
      * @param classes    the classes to package, in entry order
      * @return the JAR
      */
-    File buildFixtureJar(String pluginName, Class<?>... classes) throws Exception {
+    File buildFixtureJar(String pluginName, String api, Class<?>... classes) throws Exception {
         File jar = new File(tempDir, pluginName + "-" + System.nanoTime() + ".jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar.toPath()))) {
             for (Class<?> clazz : classes) {
@@ -231,7 +235,7 @@ class PluginManagerFirstAssemblyTest {
                 output.closeEntry();
             }
             output.putNextEntry(new JarEntry("plugin.yml"));
-            output.write(("name: " + pluginName + "\nversion: 1.0.0\n")
+            output.write(("name: " + pluginName + "\nversion: 1.0.0\n" + api)
                     .getBytes(StandardCharsets.UTF_8));
             output.closeEntry();
         }
@@ -241,8 +245,63 @@ class PluginManagerFirstAssemblyTest {
     /** A loader isolating the package of {@code moduleClassName}, over a JAR of {@code classes}. */
     FixtureJarClassLoader loaderFor(String moduleClassName, String pluginName, Class<?>... classes) throws Exception {
         String scenarioPackage = moduleClassName.substring(0, moduleClassName.lastIndexOf('.') + 1);
-        return new FixtureJarClassLoader(buildFixtureJar(pluginName, classes),
+        return new FixtureJarClassLoader(buildFixtureJar(pluginName, "api-version: 700\n", classes),
                 Thread.currentThread().getContextClassLoader(), scenarioPackage);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REGISTER_CLASS, 700, true", "REGISTER_INSTANCE, 700, true",
+            "REGISTER_CLASS, 699, false", "REGISTER_INSTANCE, 699, false"})
+    void usesConnectorMinimumInPaperJar(EntryPoint entry, int running, boolean allowed) throws Exception {
+        ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(running);
+        File jar = buildFixtureJar("PaperPlugin", "main: " + PaperPlugin.class.getName() + "\napi-version: '26.3'\n",
+                PaperPlugin.class, Connector.class);
+        try (var loader = new FixtureJarClassLoader(jar, getClass().getClassLoader(),
+                Connector.class.getPackageName() + ".")) {
+            Loaded loaded = load(entry, loader, Connector.class.getName());
+            try {
+                assertThat(loaded.registered).as("%s%s", entry, loggedWarnings()).isEqualTo(allowed);
+            } finally {
+                if (loaded.registered) {
+                    loaded.manager.unregister(loaded.plugin);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(quoteCharacter = '`', value = {
+            "REGISTER_CLASS, 699, false", "REGISTER_INSTANCE, 699, false",
+            "REGISTER_CLASS, 700.5, false", "REGISTER_INSTANCE, 700.5, false",
+            "REGISTER_CLASS, abc, false", "REGISTER_INSTANCE, abc, false",
+            "REGISTER_CLASS, , false", "REGISTER_INSTANCE, , false",
+            "REGISTER_CLASS, '701', false", "REGISTER_INSTANCE, '701', false",
+            "REGISTER_CLASS, '700', true", "REGISTER_INSTANCE, '700', true",
+            "REGISTER_CLASS, 700, true", "REGISTER_INSTANCE, 700, true",
+            "REGISTER_CLASS, 999.5, false", "REGISTER_INSTANCE, 999.5, false",
+    })
+    void checksDeclaredApiLevel(EntryPoint entry, String declaration, boolean allowed) throws Exception {
+        ultiToolsStatic.when(UltiTools::getPluginVersion).thenReturn(700);
+        Class<?> module = AutoRegistrationFixtureModule.class;
+        String api = declaration == null ? "" : "api-version: " + declaration + "\n";
+        File jar = buildFixtureJar("ApiFixture", "main: " + module.getName() + "\n" + api,
+                module, AutoRegistrationFixtureBean.class);
+        try (var loader = new FixtureJarClassLoader(jar, module.getClassLoader(), module.getPackageName() + ".")) {
+            Loaded loaded = load(entry, loader, module.getName());
+            try {
+                assertThat(loaded.registered).as("%s api-version %s", entry, declaration).isEqualTo(allowed);
+                if (!allowed) {
+                    assertThat(loaded.manager.getPluginList()).isEmpty();
+                    if (entry == EntryPoint.REGISTER_INSTANCE) {
+                        verify(configManager).unregisterAll(loaded.plugin);
+                    }
+                }
+            } finally {
+                if (loaded.registered) {
+                    loaded.manager.unregister(loaded.plugin);
+                }
+            }
+        }
     }
 
     /** The outcome of loading one module through one entry point. */
