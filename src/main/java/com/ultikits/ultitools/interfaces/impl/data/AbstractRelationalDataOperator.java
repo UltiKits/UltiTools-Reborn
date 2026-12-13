@@ -891,7 +891,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private T fetchRawById(Object id) {
         String sql = "SELECT * FROM " + tableName + " WHERE id = ?";
         try {
-            List<T> list = queryRunner.query(sql, getRawListHandler(), id);
+            List<T> list = queryRunner.query(sql, getRawListHandler(), columnValue(ID_COLUMN, id));
             return list.isEmpty() ? null : list.get(0);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
@@ -945,10 +945,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * Builds the parameter to bind for a condition's value. For {@code INCLUDE},
-     * {@code STARTSWITH} and {@code ENDSWITH} the value is matched literally as text: it is
-     * rendered with {@link String#valueOf(Object)} (so a {@code null} value and non-String values
-     * render exactly as before), then every escape character {@code '!'}, {@code %} and {@code _}
+     * Converts the condition to its stored value before applying any pattern escaping.
+     * For literal text comparisons every escape character {@code '!'}, {@code %} and {@code _}
      * in it is prefixed with {@code '!'} -- the escape character first, so the prefixes added for
      * the other two are not escaped again -- and only then are the wildcards added that the
      * comparison implies, in the same places {@code SimpleJsonDataOperator} matches:
@@ -1142,7 +1140,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 params.add(new JsonPrimitive(text).toString());
                 continue;
             }
-            Object value = condition.getValue();
+            Object value = columnValue(condition.getColumn(), condition.getValue());
             String operand = condition.getColumn();
             if (this instanceof MysqlDataOperator<?>
                     && (comparison == Comparison.INCLUDE || comparison == Comparison.ENDSWITH)) {
@@ -1401,7 +1399,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         String sql = "DELETE FROM " + tableName + " WHERE id = ?";
         try {
-            return queryRunner.update(sql, id);
+            return queryRunner.update(sql, columnValue(ID_COLUMN, id));
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to delete entity by id: " + id, e);
@@ -1426,17 +1424,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         "Expected a mapped column other than the primary key 'id'."
                                 + " Choose an unused ID, insert the new row and confirm the insert succeeded."
                                 + " Only then delete the old one. JSON silently ignores duplicate IDs."));
-        Object sqlValue = value;
-        if (value instanceof String text && isTreeScalar(columnTypes.get(mappedColumn))) {
-            sqlValue = treeText(new JsonPrimitive(text));
-        } else if (value instanceof JsonElement tree) {
-            sqlValue = treeText(tree);
-        } else if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
-            sqlValue = GSON.toJson(value);
-        }
+        Object sqlValue = value instanceof String text && isTreeScalar(columnTypes.get(mappedColumn))
+                ? treeText(new JsonPrimitive(text)) : columnValue(mappedColumn, value);
         String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
         try {
-            warnIfNoRow(queryRunner.update(sql, sqlValue, id), id);
+            warnIfNoRow(queryRunner.update(sql, sqlValue, columnValue(ID_COLUMN, id)), id);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to update column: " + column, e);
@@ -1782,11 +1774,28 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * Methods taking an explicit id use the supplied argument.
      */
     private Object persistedValue(Field field, String columnName, T obj) throws IllegalAccessException {
-        Object value = ID_COLUMN.equals(columnName) ? obj.getId() : field.get(obj);
+        // The inherited id field erases to Serializable. Use the same encoding as id predicates.
+        return ID_COLUMN.equals(columnName) ? columnValue(ID_COLUMN, obj.getId())
+                : encodeValue(field.getType(), field.get(obj));
+    }
+
+    private Object columnValue(String column, Object value) {
+        // Callers can also supply the stored text directly.
+        if (value == null || value instanceof String) {
+            return value;
+        }
+        // IDs are text keys, even when the caller supplies a UUID or another object.
+        if (ID_COLUMN.equals(column)) {
+            return value.toString();
+        }
+        return encodeValue(columnTypes.getOrDefault(column, value.getClass()), value);
+    }
+
+    private Object encodeValue(Class<?> fieldType, Object value) {
         if (value instanceof JsonElement tree) {
             return treeText(tree);
         }
-        if (value != null && !BasicTypeUtil.isBasicType(field.getType())) {
+        if (value != null && !BasicTypeUtil.isBasicType(fieldType)) {
             String json = GSON.toJson(value);
             if (json.startsWith("\"") && json.endsWith("\"")) {
                 json = value instanceof Enum<?> ? GSON.fromJson(json, String.class)
