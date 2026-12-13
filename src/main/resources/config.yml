@@ -36,7 +36,11 @@ mysql:
   username: root
   password: password
   database: ultitools
-  connectionTimeout: 30000
+  # Synchronous calls can block while acquiring a connection (milliseconds).
+  connectionTimeout: 3000
+  # After two connection failures, fail immediately for this many milliseconds.
+  # Then allow one acquisition to test recovery. Set to 0 to disable.
+  failFastMillis: 5000
   keepaliveTime: 60000
   maxLifetime: 1800000
   connectionTestQuery: "select 1"
