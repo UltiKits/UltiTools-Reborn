@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.utils;
 
+import static com.ultikits.ultitools.text.Arg.string;
 import static com.ultikits.ultitools.utils.UpmReportAssertions.namedArguments;
 
 import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.catalogue;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 
@@ -67,6 +69,69 @@ class ModuleUpdateTransactionTest {
         return new ModuleFileTransactions(dataFolder).stageUpdate("demo",
                 Collections.singletonList(loadedOld), sources, catalogue("demo", "1.1"),
                 downloading("Demo", "1.1", "demo"));
+    }
+
+    private ModuleFileTransactions.StageResult stageWithoutDownload(ModuleFileTransactions changes, String latest) {
+        var versions = new ModuleFileTransactions.Catalogue() {
+            @Override
+            public String latestVersion(String id) {
+                return latest;
+            }
+
+            @Override
+            public String downloadLink(String id, String version) {
+                throw new AssertionError("A skipped update must not request a download link");
+            }
+        };
+        return changes.stageUpdate("demo", List.of(loadedOld), sources, versions, (link, name, folder) -> {
+            throw new AssertionError("A skipped update must not download a JAR");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.9", "1.0", "1.0.0"})
+    void implicitUpdateSkipsNonUpgrade(String latest) {
+        var changes = new ModuleFileTransactions(dataFolder);
+        var result = stageWithoutDownload(changes, latest);
+
+        assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.ALREADY_CURRENT);
+        assertThat(result.getOldVersion()).isEqualTo("1.0");
+        assertThat(result.getNewVersion()).isEqualTo(latest);
+        var reply = PluginInstallUtils.updateResult("Demo", result);
+        assertThat(reply.queued()).isFalse();
+        assertThat(reply.replies().getFirst().key()).isEqualTo(UpmKeys.UPDATE_NOT_NEWER);
+        assertThat(changes.pendingIdentifyString("Demo")).isNull();
+    }
+
+    private ModuleFileTransactions.StageResult stageDowngrade(ModuleFileTransactions changes) {
+        return changes.stageChange("demo", "0.9", "Demo", null, () -> List.of(loadedOld), sources,
+                catalogue("demo", "0.9"), downloading("Demo", "0.9", "demo"), null);
+    }
+
+    @Test
+    void explicitInstallAllowsDowngrade() {
+        var changes = new ModuleFileTransactions(dataFolder);
+        var result = stageDowngrade(changes);
+
+        assertThat(result.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
+        assertThat(result.getNewVersion()).isEqualTo("0.9");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.9", "1.0"})
+    void skippedUpdateReportsPendingDowngrade(String latest) {
+        var changes = new ModuleFileTransactions(dataFolder);
+        var install = stageDowngrade(changes);
+        assertThat(install.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
+
+        var result = stageWithoutDownload(changes, latest);
+        var reply = PluginInstallUtils.updateResult("Demo", result);
+
+        assertThat(reply.queued()).isFalse();
+        assertThat(reply.replies()).extracting(PluginInstallUtils.PendingReply::key)
+                .containsExactly(UpmKeys.UPDATE_NOT_NEWER, UpmKeys.PENDING_UNCHANGED);
+        assertThat(reply.replies().getLast().args()).contains(string("version", "0.9"));
+        assertThat(changes.findPending("Demo").toVersion()).isEqualTo("0.9");
     }
 
     enum StageEntryPoint { LIST, LIST_WITH_MAIN_CLASS, SUPPLIER }

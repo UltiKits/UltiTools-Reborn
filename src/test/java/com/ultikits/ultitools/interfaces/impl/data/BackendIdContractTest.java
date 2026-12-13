@@ -1,9 +1,11 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
@@ -27,6 +29,9 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
+import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.zaxxer.hikari.HikariConfig;
@@ -108,6 +113,122 @@ class BackendIdContractTest {
         }
         json = new SimpleJsonDataOperator<>(tempDir.resolve("rows").toFile().getAbsolutePath(), ContractEntity.class);
         sqlite = new SQLiteDataOperator<>(dataSource, ContractEntity.class);
+    }
+
+    private static ContractEntity row(String id, String name) {
+        ContractEntity entity = new ContractEntity(name);
+        entity.setId(id);
+        return entity;
+    }
+
+    private static void rejectPrimaryKeyUpdate(DataOperator<?> rows, String column,
+                                               String target, String source) {
+        assertThatThrownBy(() -> rows.update(column, target, source))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("unused ID")
+                .hasMessageContaining("insert the new row")
+                .hasMessageContaining("confirm the insert succeeded")
+                .hasMessageContaining("JSON silently ignores duplicate IDs")
+                .hasMessageContaining("delete the old one");
+    }
+
+    @Test
+    void conflictingPrimaryKeyCannotRedirectQueryDeletion() {
+        json.insert(row("007", "a=b"));
+        json.insert(row("7", "other"));
+        rejectPrimaryKeyUpdate(json, "id", "7", "007");
+
+        assertThat(json.query().where("name").eq("a=b").delete()).isOne();
+        assertThat(json.getById("007")).isNull();
+        assertThat(json.getById("7").getName()).isEqualTo("other");
+    }
+
+    @Test
+    void jsonPrimaryKeySurvivesFlushAndReopen() {
+        json.insert(row("old", "original"));
+        rejectPrimaryKeyUpdate(json, "id", "new", "old");
+        rejectPrimaryKeyUpdate(json, "ID", "new", "old");
+        rejectPrimaryKeyUpdate(json, "id.part", "new", "old");
+        assertThat(json.getById("old").getId()).isEqualTo("old");
+        assertThat(json.getById("new")).isNull();
+
+        json.flush();
+        var reopened = new SimpleJsonDataOperator<>(tempDir.resolve("rows").toString(), ContractEntity.class);
+        assertThat(reopened.getById("old").getId()).isEqualTo("old");
+        assertThat(reopened.getById("new")).isNull();
+    }
+
+    @Test
+    void jsonPrimaryKeyDerivedFromAnotherColumnCannotChange() {
+        var rows = new SimpleJsonDataOperator<>(tempDir.resolve("derived").toString(),
+                NullIdRowsTest.DerivedIdEntity.class);
+        rows.insert(new NullIdRowsTest.DerivedIdEntity("old", "original"));
+        rejectPrimaryKeyUpdate(rows, "uuid", "new", "old");
+        assertThat(rows.getById("old").getId()).isEqualTo("old");
+    }
+
+    @Test
+    void sqlPrimaryKeyCannotBeUpdated() {
+        sqlite.insert(row("old", "original"));
+        rejectPrimaryKeyUpdate(sqlite, "id", "new", "old");
+        rejectPrimaryKeyUpdate(sqlite, "Id", "new", "old");
+        rejectPrimaryKeyUpdate(sqlite, "`id`", "new", "old");
+        assertThat(sqlite.getById("old").getId()).isEqualTo("old");
+        assertThat(sqlite.getById("new")).isNull();
+    }
+
+    @Test
+    void sqlColumnUpdateRequiresMappedColumn() throws Exception {
+        sqlite.insert(row("old", "original"));
+        try (Connection conn = dataSource.getConnection();
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("ALTER TABLE id_contract_entity ADD legacy VARCHAR(32) DEFAULT 'kept'");
+            assertThatThrownBy(() -> sqlite.update("legacy", "changed", "old"))
+                    .isInstanceOfSatisfying(DataAccessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DATA_ENTITY_INVALID));
+
+            sqlite.update("name", "updated", "old");
+            try (var result = stmt.executeQuery("SELECT legacy, name FROM id_contract_entity WHERE id = 'old'")) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getString("legacy")).isEqualTo("kept");
+                assertThat(result.getString("name")).isEqualTo("updated");
+            }
+        }
+    }
+
+    @Test
+    void backupFileDoesNotPreventReopeningJsonTable() throws Exception {
+        json.insert(row("7", "current"));
+        json.flush();
+        Path rows = tempDir.resolve("rows");
+        Path backup = rows.resolve("7.json.bak");
+        String contents = """
+                {"id":"7","name":"backup"}
+                """;
+        Files.writeString(backup, contents);
+
+        var reopened = new SimpleJsonDataOperator<>(rows.toString(), ContractEntity.class);
+        assertThat(reopened.getAll()).hasSize(1);
+        assertThat(reopened.getById("7").getName()).isEqualTo("current");
+        reopened.gc();
+        assertThat(Files.readString(backup)).isEqualTo(contents);
+    }
+
+    @Test
+    void mismatchedPrimaryKeyOnDiskCannotRedirectDeletion() throws Exception {
+        json.insert(row("7", "other"));
+        json.flush();
+        Path rows = tempDir.resolve("rows");
+        String original = Files.readString(rows.resolve("7.json"));
+        String mismatch = """
+                {"id":"7","name":"a=b"}
+                """;
+        Files.writeString(rows.resolve("007.json"), mismatch);
+
+        assertThatThrownBy(() -> new SimpleJsonDataOperator<>(rows.toString(), ContractEntity.class))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("007.json");
+        assertThat(Files.readString(rows.resolve("007.json"))).isEqualTo(mismatch);
+        assertThat(Files.readString(rows.resolve("7.json"))).isEqualTo(original);
     }
 
     @Nested
