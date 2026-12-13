@@ -888,6 +888,21 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### JSON conditions and row identity
+
+- For modules and external plugins, JSON string equality now preserves spelling (#1453).
+  If you relied on `"007"` matching `"7"`, use a numeric field for numeric comparisons or
+  normalize text before storing and querying it. String ranges use text order, so `"10"`
+  sorts before `"2"`. Literal text conditions compare decoded characters.
+- Each row must satisfy every condition independently of entity equality (#1458).
+- JSON `WhereCondition` filters and `getLike` use the storage key for `id` (#1459).
+  In-memory `Query` filters and ordering use `getId()`, including derived IDs.
+  Keep that value stable across serialization and lifecycle hooks. JSON rejects a field
+  update that changes the effective ID. A non-null ID that differs from the filename
+  prevents the table from opening (#1457). If a load hook returns a different non-null ID,
+  `getAll`, `page` and `getLike` throw `DataAccessException` before returning the row.
+  Legacy rows with null IDs remain readable. `Query.delete()` still refuses to delete them.
+
 ### Stored nulls in mapped entities (#1456)
 
 JSON, SQLite and MySQL now return an explicitly stored null as `null` for reference fields,
