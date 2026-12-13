@@ -571,6 +571,10 @@ public final class ModuleFileTransactions {
                     Record match = pending.findStored(identityOf(record), record, name)
                             .map(Stored::record).orElse(null);
                     if (match != null && (previous == null || !idOf(match).equals(idOf(previous)))) {
+                        // The staged descriptor can reveal a name-keyed uninstall missed under the catalogue name.
+                        if (Record.REMOVE.equals(match.type) && Record.PENDING.equals(match.state)) {
+                            return resultFor(StageResult.Outcome.PENDING_UNINSTALL, match, null, previousFailure);
+                        }
                         return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
                     }
                     previous = match;
@@ -649,20 +653,26 @@ public final class ModuleFileTransactions {
         var pending = pending();
         var result = PluginInstallUtils.PendingResult.builder();
         try {
-            if (identity.lookup) {
-                Stored selected = pending.resolve(name);
-                if (selected == null) {
-                    return result.add(UpmKeys.UNINSTALL_NOT_FOUND).undetermined(undetermined).build();
-                }
-                identity = identityOf(selected.record());
-            }
             Record record = new Record();
             record.type = Record.REMOVE;
             record.removalIdentifyString = normalize(key);
             record.key = record.removalIdentifyString == null ? name : record.removalIdentifyString;
             record.moduleName = name;
             record.fromVersion = version;
-            Record previous = pending.findStored(identity, record, name).map(Stored::record).orElse(null);
+            var matches = pending.removalMatches(identity, record);
+            Record previous = matches.isEmpty() ? null : matches.getFirst();
+            if (!running) {
+                // A provisional catalogue label cannot override a stored install matching both name and identifier.
+                if (identity.lookup && matches.size() == 1 && Record.INSTALL.equals(previous.type)
+                        && name.equals(previous.moduleName) && normalize(name).equals(previous.identifier())) {
+                    identity = identityOf(previous);
+                }
+                String choices = pending.ambiguousRemoval(identity, matches);
+                if (choices != null) {
+                    return PluginInstallUtils.PendingResult.reply(UpmKeys.UNINSTALL_REFUSED_PENDING_AMBIGUOUS,
+                            string("module", name), string("matches", choices));
+                }
+            }
             Record downloading = pending.cancelDownload(identity);
             if (downloading != null) {
                 result.add(UpmKeys.REVOKE_DONE_DOWNLOADING, string("module", displayName(downloading)));

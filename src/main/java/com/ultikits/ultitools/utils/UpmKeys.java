@@ -83,6 +83,10 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.refused.version_incompatible");
     public static final MessageKey INSTALL_REPLACED_INSTALL =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.replaced_install");
+    public static final MessageKey INSTALL_REPLACED_UNINSTALL =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.replaced_uninstall");
+    public static final MessageKey INSTALL_UPDATE_PENDING =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.install.update_pending");
     public static final MessageKey LIST_ENTRY_INSTALL_BUTTON =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.list.entry.install_button");
     public static final MessageKey LIST_ENTRY_INSTALL_COMMAND =
@@ -357,6 +361,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.ambiguous");
     public static final MessageKey UNINSTALL_REFUSED_HELD_FOR_OPERATOR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.held_for_operator");
+    static final MessageKey UNINSTALL_REFUSED_PENDING_AMBIGUOUS =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.pending_ambiguous");
     public static final MessageKey UNINSTALL_REFUSED_SHARED_JAR =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.uninstall.refused.shared_jar");
     public static final MessageKey UNINSTALL_UNDETERMINED =

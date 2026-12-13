@@ -12,9 +12,11 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -273,7 +276,7 @@ final class JsonJournal {
         byte[] bytes = encode(sequence, kind, entries);
         createDirectories(directory);
         Path committed = directory.resolve(recordFileName(sequence, COMMITTED_SUFFIX));
-        if (Files.exists(committed)) {
+        if (attributes(committed).isPresent()) {
             throw new FileAlreadyExistsException(committed.toString(), null,
                     "a committed journal record with this number already exists");
         }
@@ -352,7 +355,7 @@ final class JsonJournal {
      *                             directory cannot be forced to disk
      */
     void recover() throws IOException {
-        if (!Files.isDirectory(directory)) {
+        if (!isDirectory(directory)) {
             return;
         }
         deleteTemporaries();
@@ -513,7 +516,7 @@ final class JsonJournal {
                         + " flush writes them again.";
         requireNewDirectoryParentsForced(consequence);
         for (Path tableDirectory : touched) {
-            if (Files.isDirectory(tableDirectory)) {
+            if (isDirectory(tableDirectory)) {
                 requireDirectoryForced(tableDirectory, consequence);
             }
         }
@@ -582,12 +585,30 @@ final class JsonJournal {
         return temporary;
     }
 
+    // A concurrent commit can rename a listed temporary file. Only absence is safe to ignore:
+    // skipping an unreadable record could let truncation leave an older commit for recovery.
+    private static Optional<BasicFileAttributes> attributes(Path path) throws IOException {
+        try {
+            return Optional.of(Files.readAttributes(path, BasicFileAttributes.class));
+        } catch (NoSuchFileException absent) {
+            return Optional.empty();
+        }
+    }
+
+    private static boolean isRegularFile(Path path) throws IOException {
+        return attributes(path).filter(BasicFileAttributes::isRegularFile).isPresent();
+    }
+
+    private static boolean isDirectory(Path path) throws IOException {
+        return attributes(path).filter(BasicFileAttributes::isDirectory).isPresent();
+    }
+
     /** Deletes every file in the journal's {@code tmp/} directory and every temporary record. */
     private void deleteTemporaries() throws IOException {
-        if (Files.isDirectory(tempDirectory)) {
+        if (isDirectory(tempDirectory)) {
             try (DirectoryStream<Path> stream = Files.newDirectoryStream(tempDirectory)) {
                 for (Path path : stream) {
-                    if (Files.isRegularFile(path)) {
+                    if (isRegularFile(path)) {
                         Files.deleteIfExists(path);
                     }
                 }
@@ -606,13 +627,13 @@ final class JsonJournal {
      */
     List<RecordFile> listRecordFiles() throws IOException {
         List<RecordFile> files = new ArrayList<>();
-        if (!Files.isDirectory(directory)) {
+        if (!isDirectory(directory)) {
             return files;
         }
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory)) {
             for (Path path : stream) {
                 Matcher matcher = RECORD_NAME.matcher(path.getFileName().toString());
-                if (matcher.matches() && Files.isRegularFile(path)) {
+                if (matcher.matches() && isRegularFile(path)) {
                     files.add(new RecordFile(Long.parseLong(matcher.group(1)),
                             TEMPORARY_SUFFIX.equals(matcher.group(2)), path));
                 }
@@ -859,11 +880,11 @@ final class JsonJournal {
      */
     private void createDirectories(Path target) throws IOException {
         synchronized (unforcedNewDirectories) {
-            if (Files.isDirectory(target)) {
+            if (isDirectory(target)) {
                 return;
             }
             List<Path> missing = new ArrayList<>();
-            for (Path each = target.toAbsolutePath(); each != null && !Files.exists(each); each = each.getParent()) {
+            for (Path each = target.toAbsolutePath(); each != null && attributes(each).isEmpty(); each = each.getParent()) {
                 missing.add(each);
             }
             Files.createDirectories(target);
