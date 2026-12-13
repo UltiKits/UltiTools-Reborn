@@ -58,6 +58,12 @@ jobs:
         path: ~/.m2/repository
         key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
 
+    - name: Report runner CPU and memory
+      if: steps.changes.outputs.build == 'true'
+      run: |
+        nproc
+        free -m
+
     - name: 🧪 Build & Test with Coverage
       # Verify also exercises packaging, API compatibility and deprecation-registry checks.
       if: steps.changes.outputs.build == 'true'
