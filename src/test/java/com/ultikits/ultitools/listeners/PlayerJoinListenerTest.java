@@ -54,6 +54,7 @@ import com.ultikits.ultitools.scheduling.internal.PaperSchedulerEngine;
 @ExtendWith(com.ultikits.ultitools.utils.TestHelper.UltiToolsStateExtension.class)
 class PlayerJoinListenerTest {
 
+    private final Map<String, CompletableFuture<File>> transfers = new HashMap<>();
     private ServerMock server;
     private PlayerJoinListener listener;
     private PluginMock placeholderApi;
@@ -103,8 +104,6 @@ class PlayerJoinListenerTest {
             assertThat(server.getScheduler().getPendingTasks()).hasSize(pending);
         }
     }
-
-    private final Map<String, CompletableFuture<File>> transfers = new HashMap<>();
 
     private List<String> recordActions() {
         List<String> commands = new ArrayList<>();

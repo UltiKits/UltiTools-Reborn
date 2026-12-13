@@ -129,7 +129,7 @@ public class PlayerJoinListener implements Listener {
                 continue;
             }
             var transfer = batch.get(name);
-            if (transfer.state() == Future.State.SUCCESS
+            if (Future.State.SUCCESS.equals(transfer.state())
                     && transfer.resultNow() != null && installed(transfer.resultNow())) {
                 reload = true;
             } else if (remaining > 1) {
