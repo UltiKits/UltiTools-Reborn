@@ -32,10 +32,17 @@ class MergeGroupTests(unittest.TestCase):
                 names = [match[1]]
             self.assertEqual(names, expected[path.name])
 
-    def evaluate(self, ref, mode="owner", approved=True, errors=()):
+    def evaluate(self, ref, mode="owner", approved=True, errors=(), order=(1, 2, 3), rebuilt=False):
         main = runpy.run_path(str(SCRIPTS / "merge_group.py"))["main"]
-        event = json.dumps({"merge_group": {"head_ref": ref}})
-        entries = [{"position": n, "pullRequest": {"number": n, "headRefOid": str(n)}} for n in (3, 1, 2)]
+        event = json.dumps({"merge_group": {"head_ref": ref, "head_sha": "b" * 40}})
+        entries = []
+        for position, n in enumerate(order):
+            entries.append({"position": position, "headCommit": {"oid": "abc"[n - 1] * 40},
+                            "baseCommit": {"oid": "0ab"[n - 1] * 40},
+                            "pullRequest": {"number": n, "headRefOid": str(n), "baseRef": {"target": {"oid": "0" * 40}}}})
+        if rebuilt:
+            entries[1]["headCommit"]["oid"] = "d" * 40
+        entries.reverse()
         nodes = "\n".join(map(json.dumps, entries)).encode()
         policy = Mock()
         owner = policy.owner_approval
@@ -52,8 +59,8 @@ class MergeGroupTests(unittest.TestCase):
                 patch("subprocess.check_output", return_value=nodes) as query:
             result = main(mode)
         self.assertIn("number=2", query.call_args.args[0])
-        self.assertEqual([call.args[0] for call in api.request.call_args_list], ["pulls/1", "pulls/2"])
-        self.assertEqual((owner.decide if mode == "owner" else policy.pr_spec.check).call_count, 2)
+        self.assertEqual([call.args[0] for call in api.request.call_args_list], [f"pulls/{n}" for n in order[:order.index(2) + 1]])
+        self.assertEqual((owner.decide if mode == "owner" else policy.pr_spec.check).call_count, order.index(2) + 1)
         return result
 
     def test_passing_group(self):
@@ -65,6 +72,12 @@ class MergeGroupTests(unittest.TestCase):
 
     def test_invalid_predecessor_spec(self):
         self.assertEqual(self.evaluate("gh-readonly-queue/main/pr-2-" + "a" * 40, "spec", errors=["Issue"]), 1)
+
+    def test_stale_group(self):
+        for mode in ("owner", "spec"):
+            for change in ({"order": (2, 3)}, {"order": (2, 1, 3)}, {"rebuilt": True}):
+                with self.subTest(mode=mode, change=change), self.assertRaises(ValueError):
+                    self.evaluate("gh-readonly-queue/main/pr-2-" + "a" * 40, mode, **change)
 
     def test_unreadable_ref(self):
         for ref in ("", "refs/heads/main", "gh-readonly-queue/main/pr-2-invalid"):

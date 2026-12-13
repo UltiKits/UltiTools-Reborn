@@ -16,7 +16,12 @@ def queue_entries(number):
           mergeQueueEntry {
             mergeQueue {
               entries(first: 100, after: $endCursor) {
-                nodes { position pullRequest { number headRefOid } }
+                nodes {
+                  position
+                  baseCommit { oid }
+                  headCommit { oid }
+                  pullRequest { number headRefOid baseRef { target { oid } } }
+                }
                 pageInfo { hasNextPage endCursor }
               }
             }
@@ -32,19 +37,27 @@ def queue_entries(number):
     return [json.loads(line) for line in nodes.splitlines()]
 
 
-def check_group(ref, decide):
+def group_members(group):
+    ref = group["head_ref"]
     match = re.fullmatch(r"(?:refs/heads/)?gh-readonly-queue/main/pr-([1-9][0-9]*)-[0-9a-f]{40}", ref)
     if not match:
         raise ValueError("Unreadable merge group ref")
     last = int(match[1])
     entries = sorted(queue_entries(last), key=lambda entry: entry["position"])
-    passed = True
+    members = []
     for entry in entries:
         pull = entry["pullRequest"]
         number = pull["number"]
-        passed &= decide(number, pull["headRefOid"])
+        # Each queue entry builds on main or the preceding entry's temporary commit.
+        base = members[-1][2] if members else pull["baseRef"]["target"]["oid"]
+        if entry["baseCommit"]["oid"] != base:
+            raise ValueError(f"Queue base changed for PR #{number}")
+        head = entry["headCommit"]["oid"]
+        members.append((number, pull["headRefOid"], head))
         if number == last:
-            return passed
+            if head != group["head_sha"]:
+                raise ValueError("Merge group was rebuilt")
+            return members
     raise ValueError(f"PR #{last} is missing from the queue")
 
 
@@ -76,7 +89,9 @@ def main(mode):
         print(description)
         return state == "success"
 
-    return int(not check_group(event["merge_group"]["head_ref"], decide))
+    members = group_members(event["merge_group"])
+    results = [decide(number, sha) for number, sha, _ in members]
+    return int(not all(results))
 
 
 if __name__ == "__main__":
