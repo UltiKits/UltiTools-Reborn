@@ -1,6 +1,8 @@
 name: UltiTools API CI
 
 on:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main, release/**]
   pull_request:

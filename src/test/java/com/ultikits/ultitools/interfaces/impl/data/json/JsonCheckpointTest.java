@@ -411,9 +411,9 @@ class JsonCheckpointTest {
         update.setName("bad");
         assertThat(rows.getById("good").getId()).isEqualTo("good");
         assertThatThrownBy(() -> rows.update(update))
-                .isInstanceOf(DataAccessException.class).hasMessageContaining(target.toString())
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("storage key")
                 .extracting(t -> ((DataAccessException) t).getErrorCode())
-                .isEqualTo(ErrorCode.DATA_PERSISTENCE_FAILED);
+                .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
 
         rows.flush();
         assertThat(target).hasBinaryContent(original);

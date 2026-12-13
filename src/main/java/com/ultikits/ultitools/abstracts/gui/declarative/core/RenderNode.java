@@ -177,15 +177,19 @@ public class RenderNode {
     }
 
     /**
-     * Adds a child node.
+     * Adds a detached child node.
      *
      * @param child the child node
+     * @throws IllegalStateException if the child already has a parent, including this node
      */
     public void addChild(@NotNull RenderNode child) {
         for (RenderNode node = this; node != null; node = node.parent) {
             if (node == child) {
                 throw new IllegalArgumentException("Adding this node or an ancestor as a child would create a cycle");
             }
+        }
+        if (child.parent != null) {
+            throw new IllegalStateException("Remove the child from its current parent before adding it again");
         }
         children.add(child);
         child.setParent(this);
