@@ -15,7 +15,9 @@ class MergeGroupTests(unittest.TestCase):
     def test_required_checks(self):
         expected = {"maven-ci.yml": ["🧪 Test & Coverage", "Release tooling regression suites"],
                     "pr-spec.yml": ["PR spec / Validate"], "owner-approval.yml": ["Owner approval"]}
-        for path in workflow_files(WORKFLOWS):
+        paths = workflow_files(WORKFLOWS)
+        self.assertFalse(expected.keys() - {path.name for path in paths})
+        for path in paths:
             if path.name not in expected:
                 self.assertNotIn("merge_group:", path.read_text())
                 continue
