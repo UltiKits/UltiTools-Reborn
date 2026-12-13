@@ -56,6 +56,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.TransactionManager;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.BasicTypeUtil;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -783,12 +784,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * only escape character. {@code EQUAL}, {@code GREATER} and {@code LESS} pass the value through
      * unchanged.
      *
-     * @param condition the condition supplying the comparison and the raw value
+     * @param comparison the comparison to apply
+     * @param value the literal or comparison value
      * @return the value to bind as the SQL parameter
      */
-    private Object likeWrappedValue(WhereCondition condition) {
-        Object value = condition.getValue();
-        Comparison comparison = condition.getComparison();
+    private Object likeWrappedValue(Comparison comparison, Object value) {
         if (comparison != Comparison.INCLUDE && comparison != Comparison.STARTSWITH
                 && comparison != Comparison.ENDSWITH) {
             return value;
@@ -935,15 +935,28 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 params.add(new JsonPrimitive(text).toString());
                 continue;
             }
+            Object value = condition.getValue();
+            String operand = condition.getColumn();
+            if (this instanceof MysqlDataOperator<?>
+                    && (comparison == Comparison.INCLUDE || comparison == Comparison.ENDSWITH)) {
+                String text = String.valueOf(value);
+                // MySQL 5.7 Unicode LIKE misreads an escaped % or ! immediately after a wildcard.
+                // Encode both operands with a tab (a distinct collation weight), escaping tabs first.
+                if (text.startsWith("%") || text.startsWith("!")) {
+                    operand = "REPLACE(REPLACE(REPLACE(" + operand
+                            + ", '\t', '\t0'), '%', '\t1'), '!', '\t2')";
+                    value = text.replace("\t", "\t0").replace("%", "\t1").replace("!", "\t2");
+                }
+            }
             if (comparison == Comparison.GREATER || comparison == Comparison.LESS) {
                 sql.append(orderedComparisonOperand(condition.getColumn(), fieldType));
                 sql.append(sqlOperatorFor(comparison,
                         orderedComparisonPlaceholder(fieldType, condition.getValue())));
             } else {
-                sql.append(condition.getColumn());
+                sql.append(operand);
                 sql.append(sqlOperatorFor(comparison, "?"));
             }
-            params.add(likeWrappedValue(condition));
+            params.add(likeWrappedValue(comparison, value));
         }
     }
 
