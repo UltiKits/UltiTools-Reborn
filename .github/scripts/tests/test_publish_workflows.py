@@ -261,7 +261,7 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_maven_cache_identity_includes_the_maven_pin(self):
         checked = 0
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in workflow_files(WORKFLOWS):
             jobs = path.read_text(encoding="utf-8").split("\njobs:", 1)[1]
             workflow = WorkflowParser("jobs:" + jobs).parse()
             for name, job in workflow.get("jobs", {}).items():
@@ -334,7 +334,7 @@ class ReleaseValidationTests(unittest.TestCase):
             ("devdoc-snippets.yml", "compare"),  # Documentation snippet comparison only, no Central staging.
         }
         found = set()
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in workflow_files(WORKFLOWS):
             # Trigger path lists are outside the harness's YAML subset; inspect every job instead.
             jobs = path.read_text(encoding="utf-8").split("\njobs:", 1)[1]
             workflow = WorkflowParser("jobs:" + jobs).parse()
@@ -444,7 +444,7 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_checkout_never_persists_credentials(self):
         checkouts = 0
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in workflow_files(WORKFLOWS):
             jobs = path.read_text(encoding="utf-8").split("\njobs:", 1)[1]
             workflow = WorkflowParser("jobs:" + jobs).parse()
             for job in workflow["jobs"].values():
@@ -571,6 +571,52 @@ class PublishedSmokeWorkflowTests(unittest.TestCase):
         build = step_named(self.job, 'Verify published dependencies')['run']
         for option in ('-Dmaven.javadoc.skip', '-Dmaven.source.skip'):
             self.assertNotIn(option, build)
+
+    def test_retry_only_central_rate_limits(self):
+        build = step_named(self.job, 'Verify published dependencies')['run']
+        error = ('[ERROR] Could not transfer artifact org.apache.maven.plugins:maven-failsafe-plugin:pom:3.6.1 '
+                 'from/to central (https://repo.maven.apache.org/maven2): status code: 429, reason phrase: Too Many Requests')
+        api = error.replace('org.apache.maven.plugins:maven-failsafe-plugin:pom:3.6.1',
+                            'com.ultikits:UltiTools-API:jar:7.7.1')
+        kit = api.replace('UltiTools-API', 'ultitools-testkit')
+        both = api + '\n' + kit
+        probe = """
+            mvn() {
+                echo "$pom" >> "$RUNNER_TEMP/events"
+                attempt=$(grep -c pom.xml "$RUNNER_TEMP/events")
+                if [[ "$FAILURES" == *"$attempt"* ]]; then
+                    echo "$ERROR" >&2
+                    return 57
+                fi
+            }
+            sleep() {
+                test "$1" -gt 0
+                echo pause >> "$RUNNER_TEMP/events"
+            }
+            python3() { echo checked >> "$RUNNER_TEMP/events"; }
+        """
+        demo, external = CONSUMER_POMS
+        # Number Maven invocations across both consumers, including retries.
+        for message, failures, expected, status in [
+                (error, '1', [demo, 'pause', demo, external, 'checked'], 0),
+                (error, '2', [demo, external, 'pause', external, 'checked'], 0),
+                (error, '1 3', [demo, 'pause', demo, external], 57),
+                (error, '1 2', [demo, 'pause', demo], 57),
+                (both, '1', [demo], 57),
+                (api + '\n' + kit.replace('429, reason phrase: Too Many Requests', '503, reason phrase: Unavailable'),
+                 '1', [demo], 57),
+                (api + '\n[ERROR] Could not find artifact com.ultikits:ultitools-testkit:jar:7.7.1 in central',
+                 '1', [demo], 57),
+                (error.replace('429', '503'), '1', [demo], 57),
+                (error.replace('repo.maven.apache.org', 'other.example'), '1', [demo], 57),
+                ('[ERROR] Test failed: expected status code: 429', '1', [demo], 57)]:
+            with self.subTest(message=message, failures=failures), tempfile.TemporaryDirectory() as tmp:
+                run = subprocess.run(['bash', '-eo', 'pipefail', '-c', probe + build], capture_output=True, text=True,
+                                     env=dict(os.environ, RUNNER_TEMP=tmp, VERSION='7.1.0-SNAPSHOT',
+                                              FAILURES=failures, ERROR=message))
+                self.assertEqual((Path(tmp) / 'events').read_text().splitlines(), expected)
+                self.assertEqual(run.returncode, status, run.stderr)
+                self.assertIn(message, run.stdout + run.stderr)
 
     def test_papermc_filter_and_source_check(self):
         build = step_named(self.job, 'Verify published dependencies')['run']
@@ -751,6 +797,7 @@ class WorkflowParser(object):
 
     def __init__(self, text):
         self.lines = text.splitlines()
+        self.mapping_lines = []
         self.i = 0
 
     @staticmethod
@@ -782,8 +829,12 @@ class WorkflowParser(object):
             if current > indent:
                 raise ValueError("unexpected indentation at line %d: %r" % (self.i + 1, line))
             key, sep, rest = content.partition(":")
+            key = key.rstrip()
+            if len(key) >= 2 and key[0] in ("'", '"') and key[-1] == key[0]:
+                key = key[1:-1]
             if not sep or not key:
                 raise ValueError("not a mapping entry at line %d: %r" % (self.i + 1, line))
+            self.mapping_lines.append((key, content))
             rest = rest.strip()
             self.i += 1
             if rest == "|":
@@ -843,6 +894,10 @@ class WorkflowParser(object):
         if rest.startswith("{"):
             raise ValueError("flow mappings are not supported: %r" % rest)
         return rest
+
+
+def workflow_files(directory):
+    return sorted(path for path in directory.iterdir() if path.name.endswith((".yml", ".yaml")) and path.is_file())
 
 
 def load_workflow(path):
