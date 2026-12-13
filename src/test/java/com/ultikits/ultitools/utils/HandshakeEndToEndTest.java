@@ -185,14 +185,14 @@ class HandshakeEndToEndTest {
                 .isEqualTo("hello");
         assertThat(CloudAuthManager.status().getConnectionDescription()).isEqualTo("connecting");
         first.close(1011);
-        assertThat(CloudAuthManager.status().getConnectionDescription()).startsWith("reconnecting in 1 s");
+        assertThat(CloudAuthManager.status().getConnectionDescription()).startsWith("reconnecting in 2 s");
 
-        scheduler.advance(1000);
+        scheduler.advance(2000);
         FakeAttempt second = attempts.get(1);
         second.accept();
         second.close(1011);
         assertThat(CloudAuthManager.status().getConnectionDescription())
-                .as("an open without welcome does not reset the counter").startsWith("reconnecting in 2 s");
+                .as("an open without welcome does not reset the counter").isEqualTo("reconnecting in 2 s (attempt 2)");
 
         scheduler.advance(2000);
         FakeAttempt third = attempts.get(2);
@@ -205,7 +205,13 @@ class HandshakeEndToEndTest {
         assertThat(third.sent).contains("ping");
         third.close(1011);
         assertThat(CloudAuthManager.status().getConnectionDescription())
-                .as("welcome reset the counter").startsWith("reconnecting in 1 s");
+                .as("welcome reset the counter").startsWith("reconnecting in 2 s");
+        scheduler.advance(2000);
+        FakeAttempt fourth = attempts.get(3);
+        fourth.accept();
+        fourth.close(1011);
+        assertThat(CloudAuthManager.status().getConnectionDescription())
+                .as("the second retry after welcome still has a two-second ceiling").startsWith("reconnecting in 2 s");
     }
 
     @Test
@@ -242,7 +248,7 @@ class HandshakeEndToEndTest {
 
         first.close(1011);
         assertThat(kept.isOpen()).isFalse();
-        fake.scheduler().advance(1000);
+        fake.scheduler().advance(2000);
         assertThat(fake.attempts).as("the retry opened a second socket").hasSize(2);
         FakeAttempt second = fake.acceptNext();
 

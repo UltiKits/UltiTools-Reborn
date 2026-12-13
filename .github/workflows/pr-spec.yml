@@ -1,5 +1,7 @@
 name: PR spec
 on:
+  merge_group:
+    types: [checks_requested]
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
 permissions:
@@ -7,9 +9,30 @@ permissions:
   issues: read
   pull-requests: read
 concurrency:
-  group: pr-spec-${{ github.event.pull_request.number }}
+  group: pr-spec-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
   pr-spec:
-    name: PR spec
+    if: github.event_name == 'pull_request'
+    name: ${{ github.event_name == 'pull_request' && 'PR spec' || 'PR event' }}
     uses: UltiKits/ci-workflows/.github/workflows/pr-spec.yml@main
+  queue:
+    # A skipped job on another event must never satisfy the required context.
+    name: ${{ github.event_name == 'merge_group' && 'PR spec / Validate' || 'Queue spec' }}
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.base_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: UltiKits/ci-workflows
+          ref: main
+          path: .github/scripts/policy
+          persist-credentials: false
+      - run: python3 .github/scripts/merge_group.py spec
+        env:
+          GH_TOKEN: ${{ github.token }}
