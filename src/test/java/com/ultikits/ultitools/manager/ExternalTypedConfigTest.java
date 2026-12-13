@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 
 import com.ultikits.testfixtures.externalconfig.BoundCooldownProbe;
 import com.ultikits.testfixtures.externalconfig.BoundScheduleProbe;
+import com.ultikits.testfixtures.externalconfig.DirectoryConfigProbe;
 import com.ultikits.testfixtures.externalconfig.EndpointConverter;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe;
 import com.ultikits.testfixtures.externalconfig.ExternalConfigProbe.ConditionalBean;
@@ -28,6 +29,7 @@ import com.ultikits.testfixtures.externalconfig.ForeignConverter;
 import com.ultikits.testfixtures.externalconfig.InvalidBoundScheduleProbe;
 import com.ultikits.testfixtures.externalconfig.ModuleConfigAdmissionProbe;
 import com.ultikits.testfixtures.externalconfig.ProbeDefaults;
+import com.ultikits.testfixtures.externalconfig.ProbeLanguage;
 import com.ultikits.testfixtures.externalconfig.ProbeSettings;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
@@ -269,6 +271,93 @@ class ExternalTypedConfigTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    void moduleConstructorReadsUnboundFile(boolean retry) throws Exception {
+        startScheduler();
+        var module = loadModuleProbe(false, retry ? 0 : 2, false, true);
+        Path directory = moduleConfigFolder().resolve("config");
+        assertThat(directory).doesNotExist();
+        if (retry) {
+            assertThat(manager.register(module)).isFalse();
+            assertThat(directory.resolve("bundled.yml")).doesNotExist();
+            Files.createDirectories(directory);
+            Files.writeString(directory.resolve("bundled.yml"), "period: 2\nenabled: true\n");
+        }
+
+        assertThat(manager.register(module)).isTrue();
+        var active = manager.getPluginList().getFirst();
+        try {
+            var type = loader.loadClass(ModuleConfigAdmissionProbe.ResourceReader.class.getName());
+            assertThat(type.getField("value").get(active.getContext().getBean(type))).isEqualTo("unused: true\n");
+        } finally {
+            manager.unregister(active);
+        }
+    }
+
+    @Test
+    void refusedModuleKeepsConstructorEditForRetry() throws Exception {
+        startScheduler();
+        var module = loadModuleProbe(false, 0, false, true);
+        var reader = loader.loadClass(ModuleConfigAdmissionProbe.ResourceReader.class.getName());
+        Path directory = moduleConfigFolder().resolve("config");
+        String edit = "unused: false\n";
+        reader.getField("edit").set(null, edit);
+
+        assertThat(manager.register(module)).isFalse();
+        assertThat(Files.readString(directory.resolve("unbound.yml"))).isEqualTo(edit);
+        assertThat(directory.resolve("bundled.yml")).doesNotExist();
+
+        reader.getField("edit").set(null, null);
+        Files.writeString(directory.resolve("bundled.yml"), "period: 2\nenabled: true\n");
+        assertThat(manager.register(module)).isTrue();
+        var active = manager.getPluginList().getFirst();
+        try {
+            assertThat(reader.getField("value").get(active.getContext().getBean(reader))).isEqualTo(edit);
+        } finally {
+            manager.unregister(active);
+        }
+    }
+
+    @Test
+    void partialBundledWriteDoesNotBlockRetry() throws Exception {
+        startScheduler();
+        var module = loadModuleProbe(false, 2, false, true);
+        Path directory = moduleConfigFolder().resolve("config");
+        Path file = directory.resolve("unbound.yml");
+        try (var files = mockStatic(Files.class, call -> {
+            if (call.getMethod().getName().equals("newOutputStream")
+                    && directory.equals(call.<Path>getArgument(0).getParent())) {
+                try (java.io.OutputStream output = (java.io.OutputStream) call.callRealMethod()) {
+                    output.write('u');
+                }
+                throw new IOException("No space left on device");
+            }
+            return call.callRealMethod();
+        })) {
+            assertThat(manager.register(module)).isFalse();
+        }
+        assertThat(file).doesNotExist();
+        assertThat(directory).isEmptyDirectory();
+
+        assertThat(manager.register(module)).isTrue();
+        try {
+            assertThat(Files.readString(file)).isEqualTo("unused: true\n");
+        } finally {
+            manager.unregister(manager.getPluginList().getFirst());
+        }
+    }
+
+    @Test
+    void externalConstructorReadsSavedResource() throws Exception {
+        var reader = ExternalConfigProbe.ResourceReader.class;
+        loadProbe(List.of(reader));
+        plugin.saveResource("config/unbound.yml", false);
+        UltiToolsAPI.connect(plugin);
+        var bean = probeBean(reader);
+        assertThat(bean.getClass().getField("value").get(bean)).isEqualTo("external: true\n");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void duplicateDottedSettingRefusesModuleRegistration(boolean nested) throws Exception {
         startScheduler();
         Class<? extends UltiToolsPlugin> module = loadModuleProbe(false, 2);
@@ -358,6 +447,75 @@ class ExternalTypedConfigTest {
         }
     }
 
+    private Class<? extends UltiToolsPlugin> loadDirectoryProbe(Map<String, String> resources) throws Exception {
+        when(UltiTools.getInstance().getDataFolder()).thenReturn(temporary.toFile());
+        tools.when(UltiTools::getPluginVersion).thenReturn(720);
+        var module = DirectoryConfigProbe.class;
+        var entries = new java.util.LinkedHashMap<String, String>();
+        entries.put("plugin.yml", "name: DirectoryConfigProbe\nversion: 1.0.0\napi-version: 720\nmain: " + module.getName() + "\n");
+        entries.putAll(resources);
+        var url = jar("directory", List.of(module, ProbeLanguage.class), entries).toUri().toURL();
+        loader = new ProbeLoader(url, url);
+        return loader.loadClass(module.getName()).asSubclass(UltiToolsPlugin.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void directoryOverrideMustMatchScannedPath(boolean installed) throws Exception {
+        startScheduler();
+        var module = loadDirectoryProbe(Map.of(
+                "config/lang/en.yml", "greeting: hello\n",
+                "config/fr.yml", "greeting: bonjour\n"));
+        module.getField("overridePath").set(null, "config");
+        Path folder = temporary.resolve("pluginConfig/DirectoryConfigProbe/config");
+        if (installed) {
+            Files.createDirectories(folder);
+        }
+        assertThat(manager.register(module)).isFalse();
+        assertThat(folder.resolve("fr.yml")).doesNotExist();
+    }
+
+    @Test
+    void bundledDirectoryMatchesOverride() throws Exception {
+        startScheduler();
+        String path = "config/lang/en.yml";
+        var module = loadDirectoryProbe(Map.of(path, "greeting: hello\n"));
+        Path file = temporary.resolve("pluginConfig/DirectoryConfigProbe").resolve(path);
+        assertThat(file.getParent()).doesNotExist();
+        for (int start = 0; start < 2; start++) {
+            assertThat(manager.register(module)).isTrue();
+            var active = manager.getPluginList().getFirst();
+            try {
+                var language = loader.loadClass(ProbeLanguage.class.getName())
+                        .asSubclass(AbstractConfigEntity.class);
+                assertThat(language.getField("greeting").get(active.getConfig(path, language))).isEqualTo("hello");
+                assertThat(file).isRegularFile();
+            } finally {
+                manager.unregister(active);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"config", "res"})
+    void dottedJarDirectoryAllowsChildExtraction(String root) throws Exception {
+        startScheduler();
+        String directory = root + "/lang.d/";
+        var resources = new java.util.LinkedHashMap<String, String>();
+        resources.put("config/lang/en.yml", "greeting: default\n");
+        resources.put(directory, "");
+        resources.put(directory + "en.yml", "greeting: hello\n");
+        var module = loadDirectoryProbe(resources);
+        assertThat(manager.register(module)).isTrue();
+        try {
+            Path folder = temporary.resolve("pluginConfig/DirectoryConfigProbe").resolve(directory);
+            assertThat(folder).isDirectory();
+            assertThat(Files.readString(folder.resolve("en.yml"))).isEqualTo("greeting: hello\n");
+        } finally {
+            manager.unregister(manager.getPluginList().getFirst());
+        }
+    }
+
     private Path moduleConfigFolder() {
         return UltiTools.getInstance().getDataFolder().toPath().resolve("pluginConfig/ModuleConfigAdmissionProbe");
     }
@@ -443,6 +601,11 @@ class ExternalTypedConfigTest {
 
     private Class<? extends UltiToolsPlugin> loadModuleProbe(boolean invalidDeclaration, int bundledPeriod, boolean saveAtStartup)
             throws Exception {
+        return loadModuleProbe(invalidDeclaration, bundledPeriod, saveAtStartup, false);
+    }
+
+    private Class<? extends UltiToolsPlugin> loadModuleProbe(boolean invalidDeclaration, int bundledPeriod,
+            boolean saveAtStartup, boolean readResource) throws Exception {
         var framework = UltiTools.getInstance();
         when(framework.getDataFolder()).thenReturn(temporary.resolve("module").toFile());
         tools.when(UltiTools::getPluginVersion).thenReturn(720);
@@ -451,6 +614,7 @@ class ExternalTypedConfigTest {
         var classes = new ArrayList<Class<?>>(List.of(module, schedule, ModuleConfigAdmissionProbe.Settings.class,
                 ModuleConfigAdmissionProbe.Bundled.class, ModuleConfigAdmissionProbe.DefaultOnly.class,
                 ModuleConfigAdmissionProbe.ConditionalService.class));
+        if (readResource) { classes.add(ModuleConfigAdmissionProbe.ResourceReader.class); }
         if (saveAtStartup) { classes.add(ModuleConfigAdmissionProbe.SaveDuringStartup.class); }
         var moduleJar = jar("module", classes, Map.of(
                 "plugin.yml", "name: ModuleConfigAdmissionProbe\nversion: 1.0.0\napi-version: 720\nmain: " + module.getName() + "\n",
@@ -924,6 +1088,7 @@ class ExternalTypedConfigTest {
         classes.addAll(extraClasses);
         var pluginJar = jar("plugin", classes, Map.of(
                 "messages/en.yml", "config:\n  endpoint: Probe endpoint documentation\n",
+                "config/unbound.yml", "external: true\n",
                 "defaults.yml", "name: packaged resource\n"));
         var foreignJar = jar("foreign", List.of(ForeignConfig.class, ForeignConverter.class), Map.of());
         loader = new ProbeLoader(pluginJar.toUri().toURL(), foreignJar.toUri().toURL());

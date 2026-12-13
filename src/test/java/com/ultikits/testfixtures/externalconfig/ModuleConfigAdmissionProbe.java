@@ -46,6 +46,20 @@ public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
     }
 
     @Service
+    public static class ResourceReader {
+        public static String edit;
+        public final String value;
+
+        public ResourceReader(UltiToolsPlugin plugin) throws IOException {
+            var module = (ModuleConfigAdmissionProbe) plugin;
+            var path = module.getConfigFile("config/unbound.yml").toPath();
+            value = java.nio.file.Files.readString(path);
+            if (edit != null) { java.nio.file.Files.writeString(path, edit); }
+            if (!value.contains("unused:")) { throw new IOException("Missing required setting"); }
+        }
+    }
+
+    @Service
     public static class Schedule {
         @Scheduled(config = Bundled.class, periodKey = "period")
         public void tick() {
