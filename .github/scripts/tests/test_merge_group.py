@@ -32,7 +32,8 @@ class MergeGroupTests(unittest.TestCase):
                 names = [match[1]]
             self.assertEqual(names, expected[path.name])
 
-    def evaluate(self, ref, mode="owner", approved=True, errors=(), order=(1, 2, 3), rebuilt=False):
+    def evaluate(self, ref, mode="owner", approved=True, errors=(), order=(1, 2, 3), rebuilt=False,
+                 during_review=None):
         main = runpy.run_path(str(SCRIPTS / "merge_group.py"))["main"]
         event = json.dumps({"merge_group": {"head_ref": ref, "head_sha": "b" * 40}})
         entries = []
@@ -43,20 +44,28 @@ class MergeGroupTests(unittest.TestCase):
         if rebuilt:
             entries[1]["headCommit"]["oid"] = "d" * 40
         entries.reverse()
-        nodes = "\n".join(map(json.dumps, entries)).encode()
+
+        def snapshot(*args):
+            return "\n".join(map(json.dumps, entries)).encode()
+
+        def pages(path):
+            if path == "pulls/1/reviews" and during_review:
+                during_review(entries)
+            return []
+
         policy = Mock()
         owner = policy.owner_approval
         api = owner.GitHub.return_value
         api.request.side_effect = lambda path: {
             "head": {"sha": path[-1]}, "user": {"login": "contributor"}, "body": path}
-        api.pages.return_value = []
+        api.pages.side_effect = pages
         owner.is_owner.return_value = False
         owner.decide.side_effect = [("success" if approved else "pending", "first"), ("success", "last")]
         policy.pr_spec.check.side_effect = [Mock(errors=errors), Mock(errors=[])]
         env = {"GITHUB_REPOSITORY": "UltiKits/UltiTools-Reborn", "GH_TOKEN": "", "GITHUB_EVENT_PATH": "event"}
         with patch.dict(os.environ, env), patch.dict(sys.modules, {"policy.scripts": policy}), \
                 patch("pathlib.Path.read_text", return_value=event), \
-                patch("subprocess.check_output", return_value=nodes) as query:
+                patch("subprocess.check_output", side_effect=snapshot) as query:
             result = main(mode)
         self.assertIn("number=2", query.call_args.args[0])
         self.assertEqual([call.args[0] for call in api.request.call_args_list], [f"pulls/{n}" for n in order[:order.index(2) + 1]])
@@ -78,6 +87,17 @@ class MergeGroupTests(unittest.TestCase):
             for change in ({"order": (2, 3)}, {"order": (2, 1, 3)}, {"rebuilt": True}):
                 with self.subTest(mode=mode, change=change), self.assertRaises(ValueError):
                     self.evaluate("gh-readonly-queue/main/pr-2-" + "a" * 40, mode, **change)
+
+    def test_queue_changes_during_review(self):
+        changes = [
+            lambda entries: entries[-1]["pullRequest"].update(headRefOid="new"),
+            lambda entries: entries.pop(),
+            lambda entries: entries[-1].update(position=5),
+            lambda entries: entries[1]["headCommit"].update(oid="d" * 40),
+        ]
+        for change in changes:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.evaluate("gh-readonly-queue/main/pr-2-" + "a" * 40, during_review=change)
 
     def test_unreadable_ref(self):
         for ref in ("", "refs/heads/main", "gh-readonly-queue/main/pr-2-invalid"):

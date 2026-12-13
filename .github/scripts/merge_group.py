@@ -91,7 +91,11 @@ def main(mode):
 
     members = group_members(event["merge_group"])
     results = [decide(number, sha) for number, sha, _ in members]
-    return int(not all(results))
+    if not all(results):
+        return 1
+    if group_members(event["merge_group"]) != members:
+        raise ValueError("Merge group changed during validation")
+    return 0
 
 
 if __name__ == "__main__":
