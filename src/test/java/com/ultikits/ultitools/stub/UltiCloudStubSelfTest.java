@@ -7,10 +7,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.ServerSocket;
+import java.net.StandardSocketOptions;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -27,7 +29,6 @@ import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import org.java_websocket.client.WebSocketClient;
@@ -304,27 +305,17 @@ class UltiCloudStubSelfTest {
         clients.add(unavailable);
         assertThat(unavailable.connectBlocking(5, TimeUnit.SECONDS))
                 .as("unreachable refuses a valid new agent upgrade").isFalse();
-        // The public port is released, so another listener may legitimately own it. A TCP
-        // connection to that listener is not an accepted agent connection to this stub.
-        try (ServerSocket reused = new ServerSocket()) {
-            reused.setReuseAddress(true);
-            reused.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), stub.httpPort()));
-            reused.setSoTimeout(5000);
-            FutureTask<Void> refuseUpgrade = new FutureTask<>(() -> {
-                try (Socket attempted = reused.accept()) {
-                    assertThat(attempted.isConnected()).isTrue();
-                    // Simulate an unrelated listener: close without accepting a WebSocket upgrade.
-                }
-                return null;
-            });
-            Thread responder = new Thread(refuseUpgrade, "reused-port-upgrade-responder");
-            responder.setDaemon(true);
-            responder.start();
-            AgentClient rebound = new AgentClient(endpoint, headers);
-            clients.add(rebound);
-            assertThat(rebound.connectBlocking(5, TimeUnit.SECONDS))
-                    .as("port reuse does not make the stub accept an agent upgrade").isFalse();
-            refuseUpgrade.get(5, TimeUnit.SECONDS);
+        // The port stays reserved while unreachable: no other socket on the machine can take it (with parallel
+        // test JVMs one did, as the local port of an outgoing connection), so it always opens again on the same
+        // number. Where SO_REUSEPORT is unavailable the stub falls back to releasing the port.
+        if (reusePortSupported()) {
+            try (Socket foreign = new Socket()) {
+                // SO_REUSEADDR, so the TIME_WAIT left by the dropped connections does not refuse it on its own.
+                foreign.setReuseAddress(true);
+                assertThatThrownBy(() -> foreign.bind(
+                        new InetSocketAddress(InetAddress.getLoopbackAddress(), stub.httpPort())))
+                        .as("the unreachable public port is still reserved").isInstanceOf(BindException.class);
+            }
         }
         assertThat(admin("/_stub/unreachable", "{\"on\":false}").status).isEqualTo(200);
         connectAndHello(login, "events:players");
@@ -688,7 +679,11 @@ class UltiCloudStubSelfTest {
         Login login = login();
         AgentClient first = connectAndHello(login, "events:players");
         connectAndHello(login, "events:players");
-        assertThat(first.awaitClose(5000)).isEqualTo(4000);
+        // The stub's log says whether it sent 4000 and how the relay ended, should the client ever see another code.
+        assertThat(first.awaitClose(5000))
+                .as(() -> "close code of the superseded connection (reason " + first.closeReason() + "); stub log:\n"
+                        + String.join("\n", stub.accessLog().lines()))
+                .isEqualTo(4000);
     }
 
     @Test
@@ -969,6 +964,12 @@ class UltiCloudStubSelfTest {
         clients.add(client);
         assertThat(client.connectBlocking(5, TimeUnit.SECONDS)).as("the upgrade is accepted").isTrue();
         return client;
+    }
+
+    private static boolean reusePortSupported() throws IOException {
+        try (ServerSocket probe = new ServerSocket()) {
+            return probe.supportedOptions().contains(StandardSocketOptions.SO_REUSEPORT);
+        }
     }
 
     /** The vendored basic hello with a fresh id, declaring exactly {@code capabilities}. */

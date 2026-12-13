@@ -9,6 +9,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.StandardSocketOptions;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -82,6 +83,11 @@ public final class StubFrontDoor {
             UltiCloudStub.daemonThreads("ulticloud-stub-front-door"));
     private final Set<Socket> open = Collections.newSetFromMap(new ConcurrentHashMap<Socket, Boolean>());
     private volatile ServerSocket listener;
+    /**
+     * While unreachable: a socket bound to the public port but not listening, so connections are still refused
+     * and no other socket on the machine (another test JVM's outgoing connection, say) can take the port.
+     */
+    private Socket portHold;
     private volatile int port;
     private volatile int forcedStatus;
     private volatile String forcedMinFramework;
@@ -103,6 +109,10 @@ public final class StubFrontDoor {
     synchronized void start() throws IOException {
         ServerSocket socket = new ServerSocket();
         socket.setReuseAddress(true);
+        if (socket.supportedOptions().contains(StandardSocketOptions.SO_REUSEPORT)) {
+            // Lets the port hold and the reopened listener share the port, so it is never free in between.
+            socket.setOption(StandardSocketOptions.SO_REUSEPORT, true);
+        }
         socket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 50);
         port = socket.getLocalPort();
         listener = socket;
@@ -155,12 +165,49 @@ public final class StubFrontDoor {
         if (on) {
             ServerSocket socket = listener;
             listener = null;
+            portHold = holdPort(socket);
             closeQuietly(socket);
             dropOpenConnections();
             log.log("STUB", "public port " + port + " closed: unreachable");
         } else {
-            start();
+            try {
+                start();
+            } finally {
+                closeQuietly(portHold);
+                portHold = null;
+            }
             log.log("STUB", "public port " + port + " open again");
+        }
+    }
+
+    /**
+     * Binds a non-listening socket to the listener's port. Without it the port is free while the stub is
+     * unreachable, and with parallel test JVMs another process's outgoing connection can take it as its local
+     * port, so reopening fails with "Address already in use".
+     *
+     * @param socket the listener about to be closed
+     * @return the hold, or {@code null} where SO_REUSEPORT is unavailable (the port is then simply free)
+     */
+    private Socket holdPort(ServerSocket socket) {
+        if (socket == null || !Boolean.TRUE.equals(reusePort(socket))) {
+            return null;
+        }
+        Socket hold = new Socket();
+        try {
+            hold.setOption(StandardSocketOptions.SO_REUSEPORT, true);
+            hold.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), port));
+            return hold;
+        } catch (IOException | UnsupportedOperationException failed) {
+            closeQuietly((java.io.Closeable) hold);
+            return null;
+        }
+    }
+
+    private static Boolean reusePort(ServerSocket socket) {
+        try {
+            return socket.getOption(StandardSocketOptions.SO_REUSEPORT);
+        } catch (IOException | UnsupportedOperationException unsupported) {
+            return Boolean.FALSE;
         }
     }
 
@@ -186,6 +233,8 @@ public final class StubFrontDoor {
         ServerSocket socket = listener;
         listener = null;
         closeQuietly(socket);
+        closeQuietly(portHold);
+        portHold = null;
         dropOpenConnections();
         workers.shutdownNow();
     }
