@@ -356,6 +356,26 @@ class ExternalTypedConfigTest {
         assertThat(bean.getClass().getField("value").get(bean)).isEqualTo("external: true\n");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void duplicateDottedSettingRefusesModuleRegistration(boolean nested) throws Exception {
+        startScheduler();
+        Class<? extends UltiToolsPlugin> module = loadModuleProbe(false, 2);
+        Path settings = moduleConfigFolder().resolve("config/settings.yml");
+        Files.createDirectories(settings.getParent());
+        String original = "features.chat: false\nfeatures:\n  chat: " + nested + "\n";
+        Files.writeString(settings, original);
+        var logger = mock(Logger.class);
+        bukkit.when(Bukkit::getLogger).thenReturn(logger);
+
+        assertThat(manager.register(module)).isFalse();
+        assertThat(manager.getPluginList()).isEmpty();
+        assertThat(LoggedLines.at(logger, Level.WARNING)).anySatisfy(line -> assertThat(line)
+                .contains("ULTI-5004", "config/settings.yml", "'features.chat'", "two forms")
+                .doesNotContain("true", "false"));
+        assertThat(Files.readString(settings)).isEqualTo(original);
+    }
+
     @Test
     void acceptedModulePersistsTheSameBytesAsDirectConstruction() throws Exception {
         startScheduler();

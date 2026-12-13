@@ -970,6 +970,18 @@ As of 7.7.2, each stack in an undelivered batch or a framework delivery result r
 its own maximum stack size. Modules and external plugins that need totals must sum similar
 stacks within each contributor's batch. `ContainerChanges` still reports aggregate amounts.
 
+### Scanned components
+
+- A module or connected external plugin now fails to start if two different scanned components
+  resolve to the same bean name. Give them distinct names with `@Service` or `@Component` and
+  update named injections accordingly. Repeated scans of one class and explicit programmatic
+  replacement remain supported.
+- A subclass that inherits component status also inherits the declaring component's
+  `@ConditionalOnConfig` unless it defines its own condition. Declare a separate component
+  stereotype on the subclass if it should register independently.
+  To resolve a default name collision while keeping the inherited condition, rename the subclass
+  or repeat the same `@ConditionalOnConfig` when adding a named `@Service` or `@Component`.
+
 ### Gson tree fields in SQL text columns (#1602)
 
 SQLite and MySQL now read Gson tree fields from JSON text. SQL NULL remains Java
