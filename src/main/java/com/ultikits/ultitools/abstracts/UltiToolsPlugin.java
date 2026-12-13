@@ -724,7 +724,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * @return the data operator
      * @throws com.ultikits.ultitools.exceptions.DataAccessException if {@code dataClazz} is not
      *         registered to this module, or this module was not loaded by the framework and so
-     *         holds no data scope
+     *         holds no data scope, or if another caller is initializing the same
+     *         MySQL or SQLite operator. In the latter case, retry after initialization finishes.
      * @throws IllegalStateException if this module has a data scope but UltiTools is not loaded
      */
     public final <T extends BaseDataEntity<String>> DataOperator<T> getDataOperator(Class<T> dataClazz) {
