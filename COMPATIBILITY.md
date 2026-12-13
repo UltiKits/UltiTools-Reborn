@@ -888,6 +888,18 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+### Stored nulls in mapped entities (#1456)
+
+JSON, SQLite and MySQL now return an explicitly stored null as `null` for reference fields,
+even when the field has an initializer. A missing property in an older JSON document or a
+null for a primitive field leaves the field as Gson constructed it. Give the entity a no-argument
+constructor if you rely on field initializers. Otherwise Gson may bypass initialization, leaving
+reference fields null and primitives at their Java defaults.
+
+For existing rows, SQL cannot distinguish a newly added nullable column containing `NULL`
+from an explicitly cleared value. If your module or plugin relies on an initializer for those
+rows, backfill the intended values when adding the column.
+
 ### Declarative GUI render nodes (experimental)
 
 As of 7.7.2, keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
@@ -3257,14 +3269,27 @@ This section governs the third kind.
   matches the application's rollback requirements, and verify its behaviour before relying on it.
   A failed commit still has an unknown outcome as described above; closing cannot undo an applied commit.
 
+- New MySQL tables use `utf8mb4_unicode_520_ci` for four-byte Unicode (#1450). Existing tables
+  stay unchanged. The framework warns once per table per startup for a non-`utf8mb4` default.
+  Before creating or converting a table, check custom column widths and total row size.
+  MySQL budgets four bytes per character for `utf8mb4`. A custom `VARCHAR(20000)` exceeds
+  the 65,535-byte row limit even with DYNAMIC rows. Choose a smaller width or a suitable
+  text type such as `MEDIUMTEXT` for 20,000 four-byte characters. The framework preserves
+  explicit column types.
+  Before migrating, back up the table and check for unique keys that would compare equal under
+  the new collation. Check index sizes too. A default `VARCHAR(255)` id needs up to 1,020 bytes,
+  within the usual 3,072-byte InnoDB limit for DYNAMIC rows on 16 KiB pages. A 767-byte limit
+  is insufficient. On MySQL 5.7 check that large index prefixes and Barracuda are enabled.
+  Schedule downtime for a possible table rebuild and lock, then substitute the actual table name
+  in `ALTER TABLE table_name ROW_FORMAT=DYNAMIC, CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci;`
 - `WhereCondition` comparisons other than `EQUAL` take effect on SQLite and MySQL (#675).
   `getAll`, `exist`, `page`, `del` and `updateIf`
   apply it on every backend with the meanings below, and no table is changed. `INCLUDE`,
   `STARTSWITH` and `ENDSWITH` match the value literally, as text, on SQLite, MySQL and JSON alike:
   `%`, `_`, `!` and `\` are ordinary characters, not wildcards or escapes. Letter case and accents
   follow the backend: SQLite ignores the case of ASCII letters only; MySQL compares under the
-  `utf8mb3_general_ci` collation of the tables the framework creates (`DEFAULT CHARSET=utf8`), which
-  ignores case and accents, so `e` matches `é`; JSON compares exactly.
+  column collation. Both the new `utf8mb4_unicode_520_ci` and the former `utf8mb3_general_ci`
+  ignore case and accents, so `e` matches `é`. JSON compares exactly.
   `GREATER` and `LESS` on a `byte`, `short`, `int`, `long`, `float` or `double` field (or its
   wrapper) compare numbers of that type. Pass the value as a number of that type (`10`, not
   `"10"`): a text value is not converted, and MySQL compares it with a default text column as text,

@@ -612,7 +612,14 @@ public class PluginInstallUtils {
         Arg old = string("old_version", text(staged.getPreviousVersion()));
         switch (staged.getOutcome()) {
             case QUEUED_INSTALL -> result.queued().add(UpmKeys.INSTALL_QUEUED, module, version);
-            case REPLACED_INSTALL -> result.queued().add(UpmKeys.INSTALL_REPLACED_INSTALL, module, old, version);
+            case REPLACED_INSTALL -> {
+                // A pending install has a target version. A removal has none.
+                if (staged.getPreviousVersion() == null) {
+                    result.queued().add(UpmKeys.INSTALL_REPLACED_UNINSTALL, module, version);
+                } else {
+                    result.queued().add(UpmKeys.INSTALL_REPLACED_INSTALL, module, old, version);
+                }
+            }
             case STAGED -> {
                 if (install) {
                     result.queued().add(UpmKeys.INSTALL_AS_UPDATE, module, from, version);
@@ -634,7 +641,13 @@ public class PluginInstallUtils {
                     }
                 }
             }
-            case ALREADY_STAGED -> result.add(UpmKeys.PENDING_UNCHANGED, module, version);
+            case ALREADY_STAGED -> {
+                if (install && staged.getOldVersion() != null) {
+                    result.add(UpmKeys.INSTALL_UPDATE_PENDING, module, from, version);
+                } else {
+                    result.add(UpmKeys.PENDING_UNCHANGED, module, version);
+                }
+            }
             case BUSY -> result.add(UpmKeys.PENDING_BUSY, module);
             case UNFINISHED -> result.add(UpmKeys.PENDING_UNFINISHED, module);
             case PENDING_UNINSTALL -> result.add(UpmKeys.UPDATE_PENDING_UNINSTALL, module);

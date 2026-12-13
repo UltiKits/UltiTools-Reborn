@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -102,6 +103,34 @@ class PendingChangesTest {
         assertThat(transactions.startOutcomes()).containsExactly(
                 new StartOutcome(Kind.INSTALL, "Demo", null, "1.1", StartOutcome.Result.APPLIED));
         assertThat(treeOf(records)).isEmpty();
+    }
+
+    @Test
+    void installRetryIdentifiesRecoveredUninstallByRuntimeName() throws IOException {
+        oldJar = moduleJar(new File(modules, "demo-1.jar"), "Demo", "1", "demo");
+        var identity = new ModuleFileTransactions.RemovedModule(List.of(), List.of("Demo"), List.of(oldJar.getName()));
+        assertThat(ModuleFileTransactions.underLock(() -> transactions.queueRemoval("Demo", null, "1",
+                identity, List.of(oldJar), List.of(), mock(ConsoleCommandSender.class), false)).queued()).isTrue();
+        Path legacy = pending.list().getFirst().recordFile().toPath();
+        String original = Files.readString(legacy);
+        Files.writeString(legacy, "{");
+
+        var first = transactions.stageChange("demo", "2", "Catalogue", null, () -> loaded, ignored -> oldJar,
+                catalogue("demo", "2"), (link, name, folder) -> {
+                    throw new IOException("Download interrupted");
+                }, null);
+        assertThat(first.getOutcome()).isEqualTo(StageResult.Outcome.FAILED);
+
+        Files.writeString(legacy, original);
+        Supplier<StageResult> install = () -> transactions.stageChange(
+                "demo", "2", "Catalogue", null, () -> loaded, ignored -> oldJar,
+                catalogue("demo", "2"), (link, name, folder) -> moduleJar(new File(folder, name), "Demo", "2", "demo"), null);
+        var retry = install.get();
+        assertThat(retry.getOutcome()).isEqualTo(StageResult.Outcome.PENDING_UNINSTALL);
+        assertThat(retry.getModuleName()).isEqualTo("Demo");
+        assertThat(Files.readString(legacy)).isEqualTo(original);
+        assertThat(pending.revokeByModule(retry.getModuleName()).outcome()).isEqualTo(Outcome.REVOKED);
+        assertThat(install.get().getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
     }
 
     @Test
