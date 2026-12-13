@@ -1,22 +1,29 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -27,15 +34,20 @@ import org.apache.commons.dbutils.ResultSetHandler;
 import org.apache.commons.dbutils.handlers.ScalarHandler;
 import org.jetbrains.annotations.ApiStatus;
 
+import com.google.common.collect.MapMaker;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.google.gson.annotations.JsonAdapter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -44,7 +56,9 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.TransactionManager;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.BasicTypeUtil;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -65,7 +79,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         implements DataOperator<T>, RowCountingDelete {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractRelationalDataOperator.class.getName());
-    /** The primary-key column every generated table declares; its value is always {@code getId()}. */
+    // Operators wrap the same pool separately. Share keys only within that pool and table.
+    // Weak identity keys keep neither the original pool nor mutable entities alive.
+    private static final Map<DataSource, Map<String, Map<BaseDataEntity<?>, Optional<String>>>> KEYS_BY_SOURCE =
+            new MapMaker().weakKeys().makeMap();
+    private final Map<BaseDataEntity<?>, Optional<String>> storedIds;
     private static final String ID_COLUMN = "id";
     /** Alias of the row-identifier column {@link #backfillNullIds} selects next to the entity's own. */
     private static final String BACKFILL_ROWID = "ultitools_backfill_rowid";
@@ -86,12 +104,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * {@link LocalDateTime#parse(CharSequence)} reads back exactly.
      */
     private static final Gson GSON = new GsonBuilder()
+            .serializeNulls()
             .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, context) ->
                     src == null ? JsonNull.INSTANCE : new JsonPrimitive(src.toString()))
             .registerTypeAdapter(LocalDateTime.class, (JsonDeserializer<LocalDateTime>) (json, type, context) ->
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    private final EntityJsonReader<T> entityReader;
     protected final Class<T> type;
     protected final DataSource dataSource;
     protected final String tableName;
@@ -109,6 +129,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * it to {@link #orderedComparisonOperand(String, Class)} for {@code GREATER} and {@code LESS}.
      */
     private final Map<String, Class<?>> columnTypes;
+    private final Gson rowReader;
+    private final String enumBinaryType;
+    private final Map<String, Map<String, Object>> enumAliases = new HashMap<>();
 
     /**
      * Creates a new data operator.
@@ -117,11 +140,25 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * @param type the entity class
      */
     protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type) {
+        this(dataSource, type, null, null);
+    }
+
+    /** Allows SQLite schema initialization to join the store's current transaction. */
+    @ApiStatus.Internal
+    protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type, TransactionManager manager,
+                                             Runnable ensureSchema) {
+        this.transactionManager = manager;
         this.type = type;
+        this.entityReader = new EntityJsonReader<>(type);
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
         // of a fresh auto-commit one.
-        this.dataSource = new TransactionAwareDataSource(dataSource, () -> this.transactionManager);
+        this.dataSource = new TransactionAwareDataSource(dataSource, () -> {
+            if (ensureSchema != null) {
+                ensureSchema.run();
+            }
+            return this.transactionManager;
+        });
         // D-10: TimeoutAwareQueryRunner reads the active transaction's remaining-time budget
         // fresh on every statement via currentTimeoutDeadlineNanos() -- this operator outlives
         // any single transaction, and transactionManager itself can be swapped out.
@@ -132,9 +169,21 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     "Entity class " + type.getName() + " must have @Table annotation");
         }
         this.tableName = tableAnnotation.value();
+        this.storedIds = KEYS_BY_SOURCE.computeIfAbsent(dataSource, ignored -> new ConcurrentHashMap<>())
+                .computeIfAbsent(tableName, ignored -> new MapMaker().weakKeys().makeMap());
         this.columnTypes = buildColumnTypes(type);
         this.knownColumns = columnTypes.keySet();
-        initializeTable();
+        GsonBuilder reader = GSON.newBuilder();
+        columnTypes.forEach((column, fieldType) -> {
+            if (fieldType.isEnum()) {
+                Map<String, Object> aliases = EnumAliases.spellings(fieldType, GSON, reader);
+                if (!aliases.isEmpty()) {
+                    enumAliases.put(column, aliases);
+                }
+            }
+        });
+        this.rowReader = enumAliases.isEmpty() ? GSON : reader.create();
+        this.enumBinaryType = initializeTable();
     }
 
     /**
@@ -219,12 +268,17 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * Initializes the database table.
+     * Initializes the table and selects the binary comparison type for enum aliases.
      */
-    private void initializeTable() {
-        try {
+    private String initializeTable() {
+        try (Connection connection = dataSource.getConnection()) {
             String createTableSql = createTableSqlFromClazz(type);
-            queryRunner.update(createTableSql);
+            queryRunner.update(connection, createTableSql);
+            return enumAliases.isEmpty() ? null : switch (connection.getMetaData().getDatabaseProductName()) {
+                case "SQLite" -> "BLOB";
+                case "H2" -> "VARBINARY";
+                default -> "BINARY";
+            };
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to create table: " + tableName, e);
@@ -244,7 +298,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * <p>
      * Each row gets the id its entity reports through {@code getId()} (an entity may derive it from
      * another column), or a new UUID when it reports none -- but only if an entity read back with
-     * that id in the {@code id} column reports it, since every lookup binds {@code getId()}. A row
+     * that id in the {@code id} column reports it, so callers can still look it up by {@code getId()}. A row
      * no written id would make addressable is left as it is, and one WARNING per table counts them
      * by reason: a derived id that more than one row without an id reports (none of them is
      * written, maintainer decision of 2026-09-29, the rule UltiEssentials' own repair applies), a
@@ -281,7 +335,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         try {
             conn = dataSource.getConnection();
             boolean autoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
+            // On a borrowed transaction, isolate the repair without ending the caller's work.
+            Savepoint repair = conn instanceof NonClosingConnectionProxy ? conn.setSavepoint() : null;
+            if (repair == null) {
+                conn.setAutoCommit(false);
+            }
             // #634: auto-commit is restored only after a commit or a rollback that succeeded --
             // switching it on over an open transaction commits it -- otherwise the connection is
             // discarded, so a partial assignment is never stored.
@@ -314,20 +372,33 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         generated++;
                     }
                 }
-                conn.commit();
+                if (repair == null) {
+                    conn.commit();
+                } else {
+                    conn.releaseSavepoint(repair);
+                }
                 ended = true;
             } catch (Throwable failure) {
                 try {
-                    conn.rollback();
+                    if (repair == null) {
+                        conn.rollback();
+                    } else {
+                        conn.rollback(repair);
+                        conn.releaseSavepoint(repair);
+                    }
                     ended = true;
                 } catch (Throwable rollbackFailure) {
                     failure.addSuppressed(rollbackFailure);
+                    if (repair != null) {
+                        throw new DataAccessException(ErrorCode.TRANSACTION_FAILED,
+                                "Could not roll back id repair for " + tableName, failure);
+                    }
                 }
                 throw failure;
             } finally {
-                if (ended) {
+                if (repair == null && ended) {
                     conn.setAutoCommit(autoCommit);
-                } else {
+                } else if (repair == null) {
                     discarded = true;
                     DataSourceTransactionManager.discardConnection(dataSource, conn);
                 }
@@ -350,7 +421,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         int repaired = reported + generated;
         if (repaired > 0) {
-            LOGGER.info("Assigned an id to " + repaired + " row(s) of table '" + tableName
+            String status = conn instanceof NonClosingConnectionProxy ? "ID repair pending transaction commit. " : "";
+            LOGGER.info(status + "Assigned an id to " + repaired + " row(s) of table '" + tableName
                     + "' that had none (rows written without an id by UltiTools-API 6.2.0): " + reported
                     + " took the id the entity itself reports, " + generated + " were given a new UUID; "
                     + "only the id column was written.");
@@ -371,12 +443,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * Reads every row of {@code select} (row identifier first, then the table's columns) and
      * decides which id, if any, would make it addressable.
      * <p>
-     * Every {@code WHERE id = ?} binds {@code getId()}, and an entity may derive {@code getId()}
-     * from another column -- UltiEssentials' and UltiKits' do -- so an id is useful only if an
-     * entity read back with it in the {@code id} column reports it. The id the entity already
-     * reports is tried first; otherwise a new UUID. A candidate that would not be reported back
-     * (the entity derives a {@code null} id), and a row that cannot be read as the entity at all,
-     * get {@code null}: writing anything to such a row would change nothing any lookup uses.
+     * Backfill preserves lookup by the reported id, which may come from another column.
+     * Try a UUID only when the entity reports no id and verify the candidate before writing.
      */
     private void readRowsWithoutId(Connection conn, String select, List<Object> rowIds, List<String> candidates,
                                    List<Boolean> fromEntity) throws SQLException {
@@ -414,7 +482,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         JsonObject tree = GSON.toJsonTree(entity).getAsJsonObject();
         // BaseDataEntity's id field is named like its column.
         tree.addProperty(ID_COLUMN, candidate);
-        Object reported = GSON.fromJson(tree, type).getId();
+        Object reported = entityReader.read(GSON, tree).getId();
         return reported != null && candidate.equals(reported.toString());
     }
 
@@ -523,6 +591,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 ? GSON.fromJson(text, String.class) : text;
     }
 
+    /** Use the getter only when this instance has no insert binding in this table. */
+    private String rowId(T entity) {
+        Optional<String> stored = storedIds.get(entity);
+        return stored == null ? entity.getId() : stored.orElse(null);
+    }
+
     /** Materialises the current row of a result set as an entity; see {@link #getRowMapper()}. */
     private interface RowMapper<E> {
         E map(ResultSet rs) throws SQLException;
@@ -534,57 +608,138 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * whichever needs it. A column labelled {@link #BACKFILL_ROWID} is skipped.
      */
     private RowMapper<T> getRowMapper() {
-        Map<String, Class<?>> scalarColumns = new HashMap<>();
-        // Build mappings from SQL column names to Java field names and boolean detection.
-        // Gson matches JSON keys to Java field names, so we must use field names (camelCase)
-        // as map keys, not SQL column names (snake_case).
-        Map<String, String> columnToFieldName = new LinkedHashMap<>();
-        Map<String, Boolean> booleanColumns = new LinkedHashMap<>();
+        var entityType = com.google.common.reflect.TypeToken.of(type);
+        Map<String, String> names = new LinkedHashMap<>();
+        Map<String, Class<?>> types = new LinkedHashMap<>();
+        Set<String> scalarColumns = new HashSet<>();
+        Map<String, Field> treeColumns = new LinkedHashMap<>();
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
-                if (isTypedScalar(f.getType())) {
-                    scalarColumns.put(col.value().toLowerCase(Locale.ROOT), f.getType());
-                }
                 // Locale.ROOT: under a Turkish/Azerbaijani locale, 'I' folds to dotless 'ı' --
                 // if either the build-side or query-side mapping instead follows the system
                 // locale, column names stop matching.
                 String sqlName = col.value().toLowerCase(Locale.ROOT);
-                columnToFieldName.put(sqlName, f.getName());
-                if (f.getType() == boolean.class || f.getType() == Boolean.class) {
-                    booleanColumns.put(sqlName, true);
+                names.put(sqlName, f.getName());
+                Class<?> fieldType = entityType.resolveType(f.getGenericType()).getRawType();
+                types.put(sqlName, fieldType);
+                // The registered enum reader needs the original spelling to resolve alternates.
+                if (isTypedScalar(fieldType) && !enumAliases.containsKey(col.value())) {
+                    scalarColumns.add(sqlName);
+                }
+                if (JsonElement.class.isAssignableFrom(fieldType)
+                        && (f.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0) {
+                    treeColumns.put(sqlName, f);
                 }
             }
         }
 
-        return rs -> {
+        RowMapper<T> fields = rs -> {
             ResultSetMetaData meta = rs.getMetaData();
             int cols = meta.getColumnCount();
-            Map<String, Object> map = new LinkedHashMap<>();
+            JsonObject row = new JsonObject();
             for (int i = 1; i <= cols; i++) {
                 String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
-                if (BACKFILL_ROWID.equals(colName)) {
+                String name = names.get(colName);
+                if (name == null || BACKFILL_ROWID.equals(colName)) {
                     continue;
                 }
-                // Resolve typed scalars exactly once, before any general column conversion
-                // can discard quotes that are part of a literal enum alias.
-                Class<?> scalarType = scalarColumns.get(colName);
-                if (scalarType != null) {
-                    Object scalar = rs.getObject(i);
-                    map.put(columnToFieldName.get(colName),
-                            scalar instanceof String text ? readScalar(scalarType, text) : scalar);
+                if (treeColumns.containsKey(colName)) {
                     continue;
                 }
                 Object value = rs.getObject(i);
-                if (booleanColumns.containsKey(colName)) {
+                Class<?> fieldType = types.get(colName);
+                if (fieldType == boolean.class || fieldType == Boolean.class) {
                     value = normaliseBoolean(value, colName);
+                } else if (value instanceof String text && scalarColumns.contains(colName)) {
+                    value = readScalar(fieldType, text);
                 }
-                // Use Java field name as key so Gson can match it during deserialization
-                String fieldName = columnToFieldName.getOrDefault(colName, colName);
-                map.put(fieldName, value);
+                // persistedValue stores arrays and objects as JSON but strips scalar quotes.
+                // Let Gson resolve generic element types in the context of the whole entity.
+                if (value instanceof String text && fieldType != null && !ID_COLUMN.equals(colName)
+                        && !BasicTypeUtil.isBasicType(fieldType) && !CharSequence.class.isAssignableFrom(fieldType)
+                        && !fieldType.isEnum() && (text.startsWith("[") || text.startsWith("{"))) {
+                    row.add(name, JsonParser.parseString(text));
+                } else {
+                    row.add(name, GSON.toJsonTree(value));
+                }
             }
-            return GSON.fromJson(GSON.toJson(map), type);
+            // The streaming reader checks integer bounds and accepts exact decimal text such as 42.0.
+            return entityReader.read(row, data -> rowReader.fromJson(GSON.toJson(data), type));
         };
+        if (treeColumns.isEmpty()) {
+            return fields;
+        }
+        // Bind trees separately so SQL NULL stays distinct from a stored JSON null node.
+        return rs -> {
+            T entity = fields.map(rs);
+            ResultSetMetaData meta = rs.getMetaData();
+            for (int i = 1; i <= meta.getColumnCount(); i++) {
+                String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
+                Field field = treeColumns.get(colName);
+                if (field != null) {
+                    ReflectionUtil.setFieldValue(entity, field, readTree(rs.getString(i), types.get(colName)));
+                }
+            }
+            return entity;
+        };
+    }
+
+    private static boolean isTreeScalar(Class<?> type) {
+        return type == JsonPrimitive.class || type == JsonElement.class;
+    }
+
+    /** Keep bare strings at their original width unless the reader would change their value or type. */
+    private static String treeText(JsonElement tree) {
+        if (tree instanceof JsonPrimitive primitive && primitive.isString()) {
+            String text = primitive.getAsString();
+            if (primitive.equals(readTree(text, JsonElement.class))) {
+                return text;
+            }
+        }
+        return tree.toString();
+    }
+
+    private static JsonElement readTree(String text, Class<?> type) {
+        if (text == null) {
+            return null;
+        }
+        // Older entity writes stripped the enclosing quotes from string primitives.
+        if (isTreeScalar(type)) {
+            JsonElement tree = parseTree(text);
+            if (type.isInstance(tree)) {
+                return tree;
+            }
+            // Entity writes escaped the string before stripping its quotes. Column updates
+            // could store raw text instead. Decode only escapes the old writer could produce.
+            if (text.indexOf('\\') >= 0) {
+                String quoted = "\"" + text + "\"";
+                JsonElement decoded = parseTree(quoted);
+                if (decoded != null && quoted.equals(GSON.toJson(decoded))) {
+                    return decoded;
+                }
+            }
+            return new JsonPrimitive(text);
+        }
+        return GSON.fromJson(text, type.asSubclass(JsonElement.class));
+    }
+
+    /** Bare legacy strings can look like comments or partial documents to Gson's lenient parser. */
+    private static JsonElement parseTree(String text) {
+        try (JsonReader reader = new JsonReader(new StringReader(text))) {
+            JsonElement tree = GSON.getAdapter(JsonElement.class).read(reader);
+            if (reader.peek() != JsonToken.END_DOCUMENT) {
+                return null;
+            }
+            // Gson 2.10 accepts mixed-case keywords even in non-lenient mode.
+            if ((tree.isJsonNull() || (tree.isJsonPrimitive() && tree.getAsJsonPrimitive().isBoolean()))
+                    && !text.trim().equals(tree.toString())) {
+                return null;
+            }
+            return tree;
+        } catch (IOException | JsonParseException e) {
+            return null;
+        }
     }
 
     /**
@@ -661,12 +816,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * only escape character. {@code EQUAL}, {@code GREATER} and {@code LESS} pass the value through
      * unchanged.
      *
-     * @param condition the condition supplying the comparison and the raw value
+     * @param comparison the comparison to apply
+     * @param value the literal or comparison value
      * @return the value to bind as the SQL parameter
      */
-    private Object likeWrappedValue(WhereCondition condition) {
-        Object value = condition.getValue();
-        Comparison comparison = condition.getComparison();
+    private Object likeWrappedValue(Comparison comparison, Object value) {
         if (comparison != Comparison.INCLUDE && comparison != Comparison.STARTSWITH
                 && comparison != Comparison.ENDSWITH) {
             return value;
@@ -792,6 +946,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             } else {
                 sql.append(" AND ");
             }
+            if (appendEnumMatch(sql, params, condition)) {
+                continue;
+            }
             if (nullMeansIsNull && condition.getValue() == null
                     && condition.getComparison() == Comparison.EQUAL) {
                 sql.append(condition.getColumn()).append(" IS NULL");
@@ -803,6 +960,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Comparison comparison = condition.getComparison();
             Class<?> fieldType = columnTypes.get(condition.getColumn());
             if (comparison == Comparison.EQUAL && isTypedScalar(fieldType)
+                    && !enumAliases.containsKey(condition.getColumn())
                     && (fieldType.isInstance(condition.getValue()) || condition.getValue() instanceof String)) {
                 // Raw text for a custom adapter is already in storage format. Its JSON
                 // token type cannot be inferred from a caller-supplied string.
@@ -835,16 +993,47 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 sql.append(')');
                 continue;
             }
+            if (comparison == Comparison.EQUAL && isTreeScalar(fieldType)
+                    && condition.getValue() instanceof String text) {
+                // Entity and single-column writes historically used bare and quoted strings.
+                sql.append(condition.getColumn()).append(" IN (?, ?)");
+                params.add(text);
+                params.add(new JsonPrimitive(text).toString());
+                continue;
+            }
+            Object value = condition.getValue();
+            String operand = condition.getColumn();
+            if (this instanceof MysqlDataOperator<?>
+                    && (comparison == Comparison.INCLUDE || comparison == Comparison.ENDSWITH)) {
+                String text = String.valueOf(value);
+                // MySQL 5.7 Unicode LIKE misreads an escaped % or ! immediately after a wildcard.
+                // Encode both operands with a tab (a distinct collation weight), escaping tabs first.
+                if (text.startsWith("%") || text.startsWith("!")) {
+                    operand = "REPLACE(REPLACE(REPLACE(" + operand
+                            + ", '\t', '\t0'), '%', '\t1'), '!', '\t2')";
+                    value = text.replace("\t", "\t0").replace("%", "\t1").replace("!", "\t2");
+                }
+            }
             if (comparison == Comparison.GREATER || comparison == Comparison.LESS) {
                 sql.append(orderedComparisonOperand(condition.getColumn(), fieldType));
                 sql.append(sqlOperatorFor(comparison,
                         orderedComparisonPlaceholder(fieldType, condition.getValue())));
             } else {
-                sql.append(condition.getColumn());
+                sql.append(operand);
                 sql.append(sqlOperatorFor(comparison, "?"));
             }
-            params.add(likeWrappedValue(condition));
+            params.add(likeWrappedValue(comparison, value));
         }
+    }
+
+    private boolean appendEnumMatch(StringBuilder sql, List<Object> params, WhereCondition condition) {
+        if (condition.getComparison() != Comparison.EQUAL) {
+            return false;
+        }
+        String column = condition.getColumn();
+        Map<String, Object> aliases = enumAliases.get(column);
+        return aliases != null && EnumAliases.appendMatch(sql, params, column, aliases,
+                condition.getValue(), enumBinaryType);
     }
 
     @Override
@@ -949,6 +1138,22 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
+    /**
+     * A full framework rollback restores the previous binding or clears a new one.
+     * A manual JDBC savepoint rollback bypasses the manager. Discard instances inserted
+     * after that savepoint before issuing further updates.
+     */
+    private void rememberInsert(T entity, String id) {
+        Optional<String> key = Optional.ofNullable(id);
+        Optional<String> previous = storedIds.put(entity, key);
+        if (transactionManager instanceof JdbcTransactionManager manager && manager.hasActiveTransaction()) {
+            // Updates in this transaction already need the key. Restore any earlier binding
+            // if the outermost transaction fails, including a rollback-only nested batch.
+            DataSourceTransactionManager.onRollback(manager.getConnection(), () -> storedIds.computeIfPresent(entity,
+                    (ignored, current) -> current == key ? previous : current));
+        }
+    }
+
     @Override
     public void insert(T obj) {
         // Auto-generate UUID for id if not set
@@ -962,6 +1167,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         StringBuilder values = new StringBuilder(") VALUES (");
         List<Object> params = new ArrayList<>();
         Field[] fields = ReflectionUtil.getFields(obj.getClass());
+        String id = null;
         boolean first = true;
         for (Field field : fields) {
             if (field.isAnnotationPresent(Column.class)) {
@@ -974,7 +1180,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 sql.append("`").append(column.value()).append("`");
                 values.append("?");
                 try {
-                    params.add(persistedValue(field, column.value(), obj));
+                    Object value = persistedValue(field, column.value(), obj);
+                    params.add(value);
+                    if (ID_COLUMN.equals(column.value())) {
+                        id = (String) value;
+                    }
                 } catch (IllegalAccessException e) {
                     throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                             "Failed to access entity fields", e);
@@ -984,7 +1194,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         sql.append(values).append(")");
         try {
-            queryRunner.update(sql.toString(), params.toArray());
+            if (queryRunner.update(sql.toString(), params.toArray()) > 0) {
+                rememberInsert(obj, id);
+            }
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to insert entity", e);
@@ -1058,12 +1270,29 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     @Override
     public void update(String column, Object value, Object id) {
         requireId(id, "update");
-        if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
-            value = GSON.toJson(value);
+        // Accept only a mapped non-key column. SQL also recognizes quoted and
+        // case-insensitive identifiers, so a literal comparison with "id" is insufficient.
+        String target = column == null ? "" : column.strip();
+        String mappedColumn = knownColumns.stream()
+                .filter(name -> !ID_COLUMN.equalsIgnoreCase(name))
+                .filter(name -> name.equalsIgnoreCase(target) || ("`" + name + "`").equalsIgnoreCase(target)
+                        || ("\"" + name + "\"").equalsIgnoreCase(target) || ("[" + name + "]").equalsIgnoreCase(target))
+                .findFirst()
+                .orElseThrow(() -> new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Expected a mapped column other than the primary key 'id'."
+                                + " Choose an unused ID, insert the new row and confirm the insert succeeded."
+                                + " Only then delete the old one. JSON silently ignores duplicate IDs."));
+        Object sqlValue = value;
+        if (value instanceof String text && isTreeScalar(columnTypes.get(mappedColumn))) {
+            sqlValue = treeText(new JsonPrimitive(text));
+        } else if (value instanceof JsonElement tree) {
+            sqlValue = treeText(tree);
+        } else if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
+            sqlValue = GSON.toJson(value);
         }
         String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
         try {
-            warnIfNoRow(queryRunner.update(sql, value, id), id);
+            warnIfNoRow(queryRunner.update(sql, sqlValue, id), id);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to update column: " + column, e);
@@ -1094,7 +1323,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * A non-null id that matches no row writes nothing and logs one WARNING (#558).
      */
     private int updateRow(T obj) throws IllegalAccessException {
-        requireId(obj.getId(), "update");
+        String id = rowId(obj);
+        requireId(id, "update");
         // Fires before the fields below are read for the SQL parameters, so whatever onUpdate()
         // writes (e.g. AuditableDataEntity's updatedAt/updatedBy) is what actually gets
         // persisted. onUpdate() does not touch createdAt/createdBy, so an entity carrying its
@@ -1102,11 +1332,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         obj.onUpdate();
         StringBuilder sql = new StringBuilder();
         List<Object> params = new ArrayList<>();
-        appendUpdateSet(sql, params, obj);
+        appendUpdateSet(sql, params, obj, id);
         sql.append(" WHERE id = ?");
-        params.add(obj.getId());
+        params.add(id);
         try {
-            return warnIfNoRow(queryRunner.update(sql.toString(), params.toArray()), obj.getId());
+            return warnIfNoRow(queryRunner.update(sql.toString(), params.toArray()), id);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to update entity", e);
@@ -1143,17 +1373,18 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     @Override
     public boolean updateIf(T entity, WhereCondition... expected) {
-        requireId(entity.getId(), "update");
+        String id = rowId(entity);
+        requireId(id, "update");
         entity.onUpdate();
         StringBuilder sql = new StringBuilder();
         List<Object> params = new ArrayList<>();
         try {
-            appendUpdateSet(sql, params, entity);
+            appendUpdateSet(sql, params, entity, id);
         } catch (IllegalAccessException e) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Failed to access entity fields", e);
         }
         List<WhereCondition> conditions = new ArrayList<>();
-        conditions.add(WhereCondition.builder().column("id").value(entity.getId()).build());
+        conditions.add(WhereCondition.builder().column("id").value(id).build());
         if (expected != null) {
             for (WhereCondition condition : expected) {
                 if (condition == null) {
@@ -1186,7 +1417,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * {@code obj}, and the values in the same order, serialised exactly as {@link #insert} does.
      * Shared by {@link #update(BaseDataEntity)} and {@link #updateIf}.
      */
-    private void appendUpdateSet(StringBuilder sql, List<Object> params, T obj) throws IllegalAccessException {
+    private void appendUpdateSet(StringBuilder sql, List<Object> params, T obj, String id) throws IllegalAccessException {
         sql.append("UPDATE ").append(tableName).append(" SET ");
         Field[] fields = ReflectionUtil.getFields(obj.getClass());
         boolean first = true;
@@ -1198,7 +1429,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     sql.append(", ");
                 }
                 sql.append("`").append(column.value()).append("` = ?");
-                params.add(persistedValue(field, column.value(), obj));
+                params.add(ID_COLUMN.equals(column.value()) ? id : persistedValue(field, column.value(), obj));
                 first = false;
             }
         }
@@ -1300,14 +1531,26 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 // D-10: this statement bypasses queryRunner entirely, so it needs the same
                 // per-statement timeout applied explicitly -- see applyStatementTimeout's javadoc.
                 applyStatementTimeout(pstmt);
+                record Insert<E>(E entity, String id) {}
+                List<Insert<T>> inserts = new ArrayList<>(entities.size());
                 for (T entity : entities) {
                     int idx = 1;
                     for (ColumnMapping col : columns) {
-                        pstmt.setObject(idx++, persistedValue(col.field, col.columnName, entity));
+                        Object value = persistedValue(col.field, col.columnName, entity);
+                        pstmt.setObject(idx++, value);
+                        if (ID_COLUMN.equals(col.columnName)) {
+                            inserts.add(new Insert<>(entity, (String) value));
+                        }
                     }
                     pstmt.addBatch();
                 }
-                pstmt.executeBatch();
+                int[] counts = pstmt.executeBatch();
+                for (int i = 0; i < counts.length; i++) {
+                    if (counts[i] > 0 || counts[i] == java.sql.Statement.SUCCESS_NO_INFO) {
+                        Insert<T> insert = inserts.get(i);
+                        rememberInsert(insert.entity(), insert.id());
+                    }
+                }
             } catch (SQLException | IllegalAccessException e) {
                 throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                         "Batch insert failed", e);
@@ -1321,8 +1564,13 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             return;
         }
         // Checked before the batch starts, so a refused batch writes nothing.
-        for (T entity : entities) {
-            requireId(entity.getId(), "update");
+        // Keep each key paired with its entity even if a hook reorders the caller's list.
+        List<T> batch = List.copyOf(entities);
+        List<String> ids = new ArrayList<>(batch.size());
+        for (T entity : batch) {
+            String id = rowId(entity);
+            requireId(id, "update");
+            ids.add(id);
         }
         try {
             transaction((Callable<Void>) () -> {
@@ -1343,7 +1591,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     // D-10: this statement bypasses queryRunner entirely -- same reasoning as
                     // insertAll's identical call above.
                     applyStatementTimeout(pstmt);
-                    for (T entity : entities) {
+                    for (int index = 0; index < batch.size(); index++) {
+                        T entity = batch.get(index);
+                        String id = ids.get(index);
                         // Fires once per entity, in list order, before this entity's fields are
                         // read below -- this loop builds its own statement rather than
                         // delegating to update(T), so a hook wired only into update(T) would
@@ -1351,15 +1601,16 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         entity.onUpdate();
                         int idx = 1;
                         for (ColumnMapping col : columns) {
-                            pstmt.setObject(idx++, persistedValue(col.field, col.columnName, entity));
+                            pstmt.setObject(idx++, ID_COLUMN.equals(col.columnName)
+                                    ? id : persistedValue(col.field, col.columnName, entity));
                         }
-                        pstmt.setObject(idx, entity.getId());
+                        pstmt.setObject(idx, id);
                         pstmt.addBatch();
                     }
                     int[] changed = pstmt.executeBatch();
                     for (int row = 0; row < changed.length; row++) {
                         // Statement.SUCCESS_NO_INFO (-2) says nothing about the row; only 0 means no match.
-                        warnIfNoRow(changed[row], entities.get(row).getId());
+                        warnIfNoRow(changed[row], ids.get(row));
                     }
                 } catch (SQLException | IllegalAccessException e) {
                     throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
@@ -1378,18 +1629,19 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * The value written for one {@code @Column} field of {@code obj}, serialised as every write
-     * path here always has: a non-basic value goes out as JSON, with a bare string's quotes
-     * removed.
+     * The value written for one {@code @Column} field of {@code obj}. Gson trees use
+     * {@link #treeText(JsonElement)}, which quotes ambiguous strings. Other non-basic
+     * values are serialized as JSON with the outer quotes of a string removed.
      * <p>
-     * The {@code id} column is written from {@code getId()}, not from the inherited field, because
-     * {@code getId()} is what every {@code WHERE id = ?} binds (#546). An entity that overrides
-     * {@code getId()} onto another column -- UltiEssentials' and UltiKits' do -- never sets the
-     * inherited field, so writing the field stored a {@code NULL} id that no update or delete could
-     * reach (and that MySQL refused outright).
+     * Inserts derive the key from the getter because the inherited field may be unset (#546).
+     * Updates use the inserted key in SET and WHERE even if the getter changes or returns null.
+     * Methods taking an explicit id use the supplied argument.
      */
     private Object persistedValue(Field field, String columnName, T obj) throws IllegalAccessException {
         Object value = ID_COLUMN.equals(columnName) ? obj.getId() : field.get(obj);
+        if (value instanceof JsonElement tree) {
+            return treeText(tree);
+        }
         if (value != null && !BasicTypeUtil.isBasicType(field.getType())) {
             String json = GSON.toJson(value);
             if (json.startsWith("\"") && json.endsWith("\"")) {

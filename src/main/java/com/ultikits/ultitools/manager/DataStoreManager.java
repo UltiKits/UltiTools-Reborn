@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.manager;
 
+import com.google.common.base.Equivalence;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import static com.ultikits.ultitools.manager.ManagerKeys.*;
@@ -53,10 +54,36 @@ public class DataStoreManager {
      */
     public static void close() {
         Bukkit.getLogger().log(Level.INFO, "[UltiTools-API] Unregistering all data operators...");
+        Throwable failure = null;
+        boolean fatalSeen = false;
         for (DataStore dataStore : dataMap.values()) {
-            dataStore.destroyAllOperators();
+            try {
+                dataStore.destroyAllOperators();
+            } catch (VirtualMachineError fatal) {
+                failure = fatalSeen ? keepFirst(failure, fatal) : keepFirst(fatal, failure);
+                fatalSeen = true;
+            } catch (RuntimeException | Error e) {
+                failure = keepFirst(failure, e);
+            }
         }
         dataMap.clear();
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        if (failure instanceof RuntimeException exception) {
+            throw exception;
+        }
+    }
+
+    private static Throwable keepFirst(Throwable first, Throwable next) {
+        if (first == null) {
+            return next;
+        }
+        // Self-suppression depends on identity, even if a store overrides exception equality.
+        if (next != null && !Equivalence.identity().equivalent(first, next)) {
+            first.addSuppressed(next);
+        }
+        return first;
     }
 
     /**

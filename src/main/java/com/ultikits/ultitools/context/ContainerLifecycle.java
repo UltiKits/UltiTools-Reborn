@@ -109,6 +109,7 @@ final class ContainerLifecycle {
             container.closeGeneration++;
             container.pendingCreations.clear();
             container.pendingInstances.clear();
+            container.pendingTypes.clear();
             container.singletonLock.notifyAll();
             beans = distinctManagedSingletonInstances();
             beans.sort(Comparator.comparingLong(container.singletonCreationOrder::get));
