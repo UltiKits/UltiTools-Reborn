@@ -7,7 +7,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -38,6 +40,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
 import com.ultikits.ultitools.context.SimpleContainer;
@@ -84,6 +87,47 @@ class DataStoreManagerTest {
 
         // 清理静态 map
         clearDataMap();
+    }
+
+    @Test
+    void shutdownContinuesAfterRepeatedError() {
+        AssertionError first = new AssertionError("first");
+        IllegalStateException last = new IllegalStateException("last");
+        assertThat(closeWithFailures(first, first, last)).isSameAs(first);
+        assertThat(first.getSuppressed()).containsExactly(last);
+    }
+
+    @Test
+    void shutdownPrefersFirstVmError() {
+        RuntimeException first = new IllegalStateException("first");
+        InternalError fatal = new InternalError("fatal");
+        InternalError later = new InternalError("later");
+        assertThat(closeWithFailures(first, fatal, later)).isSameAs(fatal);
+        assertThat(fatal.getSuppressed()).containsExactly(first, later);
+    }
+
+    private Throwable closeWithFailures(Throwable... failures) {
+        List<String> calls = new ArrayList<>();
+        List<String> types = List.of("one", "two", "three");
+        for (String type : types) {
+            DataStore store = mock(DataStore.class);
+            when(store.getStoreType()).thenReturn(type);
+            org.mockito.Mockito.doAnswer(invocation -> {
+                calls.add(type);
+                if (calls.size() <= failures.length) {
+                    throw failures[calls.size() - 1];
+                }
+                return null;
+            }).when(store).destroyAllOperators();
+            DataStoreManager.register(store);
+        }
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(DataStoreManager::close);
+        assertThat(calls).containsExactlyInAnyOrderElementsOf(types);
+        for (String type : types) {
+            assertThat(DataStoreManager.getDatastore(type)).isNull();
+        }
+        return thrown;
     }
 
     @AfterEach
@@ -655,6 +699,26 @@ class DataStoreManagerTest {
 
             // Assert - 应该回退到 json store
             assertThat(result).isEqualTo(jsonStore);
+        }
+    }
+
+    @Test
+    void sqliteCloseFailureDoesNotInterruptOtherStores(@TempDir File folder) {
+        DataStore mysql = mock(DataStore.class);
+        when(mysql.getStoreType()).thenReturn("mysql");
+        SQLiteDataStore sqlite = new SQLiteDataStore();
+        try (var pools = mockConstruction(HikariDataSource.class)) {
+            sqlite.getDataSource(DataScope.forExternal("example", folder, Set.of()));
+            doThrow(new IllegalStateException("close failed"))
+                    .when(pools.constructed().getFirst()).close();
+            DataStoreManager.register(mysql);
+            DataStoreManager.register(sqlite);
+
+            DataStoreManager.close();
+
+            verify(mysql).destroyAllOperators();
+            assertThat(DataStoreManager.getDatastore("mysql")).isNull();
+            assertThat(DataStoreManager.getDatastore("sqlite")).isNull();
         }
     }
 

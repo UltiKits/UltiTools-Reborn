@@ -61,6 +61,7 @@ public final class TextEngine implements AutoCloseable {
         this(resolver, logger, null, loader);
     }
 
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     private TextEngine(LocaleResolver resolver, Logger logger, @Nullable FrameworkCatalogueSource source,
             CatalogueLoader loader) {
         this.resolver = Objects.requireNonNull(resolver, "resolver");
@@ -74,7 +75,12 @@ public final class TextEngine implements AutoCloseable {
                     source.overrideDirectory());
             publishPrepared(new Prepared("UltiTools framework", source.codeSource(), source.overrideDirectory(), loaded),
                     this);
-            startupDiagnostics = loaded.diagnostics();
+            startupDiagnostics = new ArrayList<>(loaded.diagnostics());
+            try {
+                startupDiagnostics.addAll(loader.writeReferences(loaded, source.overrideDirectory()));
+            } catch (RuntimeException failure) {
+                startupDiagnostics.add("Could not refresh message references for UltiTools framework: " + failure);
+            }
         }
         GlobalTranslator.translator().addSource(translator);
     }

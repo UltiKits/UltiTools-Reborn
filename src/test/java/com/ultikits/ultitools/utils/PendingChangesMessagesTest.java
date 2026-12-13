@@ -29,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @ExtendWith(CommandTestExtension.class)
@@ -118,6 +119,16 @@ class PendingChangesMessagesTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"en,pending change record", "zh,待生效变更记录"})
+    void unreadableRecordMessageCoversAnyPendingChange(String language, String label) {
+        try (var text = new CommandMessageTestSupport(language)) {
+            var message = text.messages().render(UpmKeys.REASON_RECORD_UNREADABLE, Locale.forLanguageTag(language),
+                    string("file", "remove-demo.json"), string("error", "denied"));
+            assertThat(CommandMessageTestSupport.plain(message)).contains(label, "remove-demo.json", "denied");
+        }
+    }
+
+    @ParameterizedTest
     @MethodSource("localizedReplies")
     void repliesRenderExactlyInBothLocales(MessageKey key, Arg[] args, String en, String zh) {
         try (var text = new CommandMessageTestSupport("en")) {
@@ -128,6 +139,10 @@ class PendingChangesMessagesTest {
 
     static Stream<Arguments> localizedReplies() {
         return Stream.of(
+                Arguments.of(UpmKeys.REASON_RECORD_UNREADABLE,
+                        new Arg[]{string("file", "remove-demo.json"), string("error", "denied")},
+                        "the module's pending change record remove-demo.json could not be read: denied",
+                        "该模块的待生效变更记录 remove-demo.json 无法读取：denied"),
                 Arguments.of(UpmKeys.INSTALL_QUEUED, new Arg[]{string("module", "Demo"), string("version", "2")},
                         "Added to the pending changes: Demo 2 will be installed at the next restart. Undo with /upm revoke Demo.",
                         "已加入待生效清单：Demo 2 将在下次重启时安装。可用 /upm revoke Demo 撤销。"),

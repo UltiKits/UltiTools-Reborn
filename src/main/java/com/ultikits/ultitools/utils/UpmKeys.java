@@ -363,6 +363,8 @@ public final class UpmKeys {
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.all_done");
     public static final MessageKey UPDATE_NONE =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.none");
+    static final MessageKey UPDATE_NOT_NEWER =
+            MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.not_newer");
     public static final MessageKey UPDATE_NOT_STAGED =
             MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.update.not_staged");
     public static final MessageKey UPDATE_PENDING_UNINSTALL =
