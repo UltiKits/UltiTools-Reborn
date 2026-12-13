@@ -108,8 +108,10 @@ one standing exit to `human-uat-pending`: a row needing the pixel layer while th
   - `` Env: `staging` `` — the backend staging stack (`https://api-staging.ultikits.com`, its gateway
     `wss://api-staging.ultikits.com/v1/agent` and its panel) and the **staging server root**, a Paper server
     running the staging build (handover item 1). Before scheduling, the coordinator confirms that staging accepts the handed-over agent and that the required fixtures and operations are available. The account is the **staging test account** the backend
-    session provides for the run (its name starts with `uc-uat-`), never the maintainer's own account; every
-    server it links is named `uc-uat-<run id>` on the confirmation page. Panel-side requests are sent by the backend
+    session provides for the run (its name starts with `uc-uat-`), never the maintainer's own account. Only rows
+    that link a server through `/ulticloud login` require the name `uc-uat-<run id>` on the confirmation page.
+    A server already linked through `--cloud-creds` keeps its pool name and meets this convention through
+    the `uc-uat-` staging test account. Panel-side requests are sent by the backend
     session with its staging operations tool,
     `node scripts/staging-ops.mjs realtime <method> --server <server ID> --input '<JSON>'`. The historical handover used ulticloud commit `0b63cba` (branches
     `feature/p07-14` and `feature/p07-uat-triggers`); this records provenance, not a claim that 7.0 staging uses that head. Use the backend-confirmed staging operations checkout,
