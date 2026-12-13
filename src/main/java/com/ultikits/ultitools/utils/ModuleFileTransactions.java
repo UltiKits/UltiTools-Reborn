@@ -567,6 +567,10 @@ public final class ModuleFileTransactions {
                     Record match = pending.findStored(identityOf(record), record, name)
                             .map(Stored::record).orElse(null);
                     if (match != null && (previous == null || !idOf(match).equals(idOf(previous)))) {
+                        // The staged descriptor can reveal a name-keyed uninstall missed under the catalogue name.
+                        if (Record.REMOVE.equals(match.type) && Record.PENDING.equals(match.state)) {
+                            return resultFor(StageResult.Outcome.PENDING_UNINSTALL, match, null, previousFailure);
+                        }
                         return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
                     }
                 }
