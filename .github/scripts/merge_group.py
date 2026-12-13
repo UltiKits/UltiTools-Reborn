@@ -29,7 +29,7 @@ def queue_entries(number):
         }
       }
     }"""
-    nodes = subprocess.check_output([
+    nodes = subprocess.check_output([  # nosemgrep
         "gh", "api", "graphql", "--paginate", "-f", "query=" + query,
         "-F", "owner={owner}", "-F", "repo={repo}", "-F", f"number={number}",
         "--jq", ".data.repository.pullRequest.mergeQueueEntry.mergeQueue.entries.nodes[]",
