@@ -59,6 +59,43 @@ class ModuleUpdateUninstallTest {
         loadedOld = loadedModule("Demo", "1.0", "demo");
     }
 
+    private ModuleFileTransactions.StageResult installBeta(ModuleFileTransactions journal, String runtimeName) {
+        return journal.stageChange("beta", "2.0", "Demo", null, List::of, ignored -> null,
+                catalogue("beta", "2.0"), downloading(runtimeName, "2.0", "beta"), null);
+    }
+
+    @Test
+    void catalogueCollision() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        assertThat(PendingTestValues.queueRemoval(journal, "Demo", "demo", oldJar).queued()).isTrue();
+        assertThat(installBeta(journal, "BetaRuntime").getOutcome())
+                .isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        journal.applyBeforeLoad();
+        assertThat(namesIn(modules)).containsExactly("beta-2.0.jar");
+    }
+
+    @Test
+    void runtimeCollision() throws IOException {
+        var journal = new ModuleFileTransactions(dataFolder);
+        assertThat(installBeta(journal, "Demo").getOutcome())
+                .isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        var identity = new ModuleFileTransactions.RemovedModule(List.of("demo"), List.of("Demo"), List.of(oldJar.getName()));
+        assertThat(ModuleFileTransactions.underLock(() -> journal.queueRemoval("Demo", "demo", "1.0", identity,
+                List.of(oldJar), List.of(), null, true)).queued()).isTrue();
+        journal.applyBeforeLoad();
+        assertThat(namesIn(modules)).containsExactly("beta-2.0.jar");
+    }
+
+    @Test
+    void legacyCatalogueCollision() throws IOException {
+        PendingTestValues.legacyRemoval(dataFolder, "Demo", oldJar);
+        var journal = new ModuleFileTransactions(dataFolder);
+        assertThat(installBeta(journal, "BetaRuntime").getOutcome())
+                .isEqualTo(ModuleFileTransactions.StageResult.Outcome.QUEUED_INSTALL);
+        journal.applyBeforeLoad();
+        assertThat(namesIn(modules)).containsExactly("beta-2.0.jar");
+    }
+
     private void stage() {
         ModuleFileTransactions.StageResult result = new ModuleFileTransactions(dataFolder).stageUpdate("demo",
                 Collections.singletonList(loadedOld), new ModuleUpdateFixtures.CodeSources().with(loadedOld, oldJar),

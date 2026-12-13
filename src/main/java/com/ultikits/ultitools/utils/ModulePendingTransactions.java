@@ -59,14 +59,15 @@ final class ModulePendingTransactions {
     }
 
     DownloadKey activeDownload(RemovedModule identity, boolean includeCancelled) {
-        for (var download : staging.entrySet()) {
-            DownloadKey slot = download.getKey();
-            if (transactions.transactionsFolder.equals(slot.folder()) && (includeCancelled || !cancelled.contains(slot))
-                    && matches(identity, download.getValue())) {
-                return slot;
-            }
-        }
-        return null;
+        return matchingDownloads(identity, includeCancelled).findFirst().orElse(null);
+    }
+
+    private java.util.stream.Stream<DownloadKey> matchingDownloads(RemovedModule identity, boolean includeCancelled) {
+        return staging.entrySet().stream()
+                .filter(entry -> transactions.transactionsFolder.equals(entry.getKey().folder()))
+                .filter(entry -> includeCancelled || !cancelled.contains(entry.getKey()))
+                .filter(entry -> identity.matches(entry.getValue()))
+                .map(Map.Entry::getKey);
     }
 
     record Stored(Record record, String revision) { }
@@ -141,24 +142,80 @@ final class ModulePendingTransactions {
     }
 
     java.util.Optional<Stored> findStored(RemovedModule identity, Record direct, String runtimeName) throws IOException {
-        return liveRecords(direct, runtimeName).stream().filter(stored -> matches(identity, stored.record)).findFirst();
+        return liveRecords(direct, runtimeName).stream().filter(stored -> identity.matches(stored.record)).findFirst();
+    }
+
+    private List<Stored> downloadsAndRecords() throws IOException {
+        var candidates = new ArrayList<Stored>();
+        for (var download : staging.entrySet()) {
+            if (transactions.transactionsFolder.equals(download.getKey().folder()) && !cancelled.contains(download.getKey())) {
+                candidates.add(new Stored(download.getValue(), null));
+            }
+        }
+        candidates.addAll(liveRecords(null));
+        return candidates;
+    }
+
+    boolean targetReserved(String target, String key) throws IOException {
+        return downloadsAndRecords().stream().anyMatch(entry ->
+                (entry.revision == null || Record.PENDING.equals(entry.record.state))
+                        && !key.equals(entry.record.key) && target.equals(entry.record.targetName));
+    }
+
+    private static final class AmbiguousModule extends IOException {
+        AmbiguousModule(String name, Set<String> choices) {
+            super("Ambiguous module " + name + ". Specify one of: " + String.join(", ", choices));
+        }
+    }
+
+    /** Resolve both sources together before a command mutates either one. */
+    Stored resolve(String name) throws IOException {
+        String key = normalize(name);
+        var alias = new RemovedModule(name);
+        var matches = new java.util.LinkedHashMap<String, Stored>();
+        for (Stored candidate : downloadsAndRecords()) {
+            Record record = candidate.record;
+            if (key.equals(record.identifier())) {
+                return candidate;
+            }
+            if (alias.matches(record)) {
+                // A download and its predecessor represent one choice.
+                matches.putIfAbsent(record.identifier() == null ? idOf(record) : record.identifier(), candidate);
+            }
+        }
+        if (matches.size() > 1) {
+            throw new AmbiguousModule(name, matches.keySet());
+        }
+        return matches.isEmpty() ? null : matches.values().iterator().next();
+    }
+
+    List<Record> removalMatches(RemovedModule identity, Record direct) throws IOException {
+        return liveRecords(direct, direct.moduleName).stream().map(Stored::record)
+                .filter(identity::matches).toList();
+    }
+
+    String ambiguousRemoval(RemovedModule identity, List<Record> stored) {
+        // A replacement download and its stored predecessor belong to the same module.
+        var modules = new java.util.TreeMap<String, Record>();
+        stored.forEach(record -> modules.put(record.key, record));
+        matchingDownloads(identity, false).map(staging::get).forEach(record -> modules.put(record.key, record));
+        if (modules.size() < 2) {
+            return null;
+        }
+        var choices = new ArrayList<String>();
+        for (Record record : modules.values()) {
+            String name = displayName(record);
+            String choice = name.equals(record.key) ? name : name + " / " + record.key;
+            choices.add(record.targetName == null ? choice : choice + " / " + record.targetName);
+        }
+        return String.join(", ", choices);
     }
 
     static RemovedModule identityOf(Record record) {
         var files = new ArrayList<>(record.removals.stream().map(removal -> removal.name).toList());
         files.add(record.oldName);
         files.add(record.targetName);
-        return new RemovedModule(Collections.singletonList(record.key), Collections.singletonList(record.moduleName), files);
-    }
-
-    static RemovedModule identityOf(String name) {
-        return new RemovedModule(List.of(name), List.of(name), List.of(name));
-    }
-
-    private static boolean matches(RemovedModule identity, Record record) {
-        return identity.matches(record.key, record.moduleName, record.oldName)
-                || identity.matches(null, null, record.targetName)
-                || record.removals.stream().anyMatch(removal -> identity.matches(null, null, removal.name));
+        return new RemovedModule(Collections.singletonList(record.identifier()), Collections.singletonList(record.moduleName), files);
     }
 
     static String displayName(Record record) {
@@ -231,34 +288,26 @@ final class ModulePendingTransactions {
             return null;
         }
         synchronized (lock) {
-            try {
-                RemovedModule identity = identityOf(name);
-                DownloadKey download = activeDownload(identity, false);
-                if (download != null) {
-                    return download.identifyString();
-                }
-                return findStored(identity, null, null).map(stored -> normalize(stored.record.key)).orElse(null);
-            } catch (IOException | SecurityException unreadable) {
-                dependencies.logger().log(Level.WARNING, "Could not read module transactions", unreadable);
-                return null;
-            }
+            Stored selected = findUnique(name);
+            return selected == null ? null : normalize(selected.record.key);
         }
     }
 
     PendingChanges.PendingChange findPending(String name) {
         synchronized (lock) {
-            try {
-                var identity = identityOf(name);
-                DownloadKey download = activeDownload(identity, false);
-                if (download != null) {
-                    return pendingView(staging.get(download), null, true);
-                }
-                return findStored(identity, null, null).map(stored -> pendingView(stored.record, stored.revision, false))
-                        .orElse(null);
-            } catch (IOException | SecurityException failure) {
-                dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
-                return null;
-            }
+            Stored selected = findUnique(name);
+            return selected == null ? null : pendingView(selected.record, selected.revision, selected.revision == null);
+        }
+    }
+
+    private Stored findUnique(String name) {
+        try {
+            return resolve(name);
+        } catch (AmbiguousModule ambiguous) {
+            return null;
+        } catch (IOException | SecurityException failure) {
+            dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
+            return null;
         }
     }
 
@@ -299,8 +348,16 @@ final class ModulePendingTransactions {
 
     PendingChanges.RevokeResult revokeByModule(String name) {
         synchronized (lock) {
-            var current = findPending(name);
-            return current == null ? PendingChanges.RevokeResult.notFound() : revokePending(current.id(), null, false);
+            try {
+                Stored selected = resolve(name);
+                return selected == null ? PendingChanges.RevokeResult.notFound()
+                        : revokePending(idOf(selected.record), null, false);
+            } catch (AmbiguousModule ambiguous) {
+                return PendingChanges.RevokeResult.failed(ambiguous.getMessage());
+            } catch (IOException | SecurityException failure) {
+                dependencies.logger().log(Level.WARNING, "Could not read module transactions", failure);
+                return PendingChanges.RevokeResult.notFound();
+            }
         }
     }
 
@@ -357,7 +414,7 @@ final class ModulePendingTransactions {
             for (File recordFile : recordFiles) {
                 Record record = updateRecordIn(recordFile);
                 if (record != null && Record.NEEDS_OPERATOR.equals(record.state)
-                        && removed.matches(record.key, record.moduleName, record.oldName)) {
+                        && removed.matches(record)) {
                     held.add(recordFile.getAbsolutePath());
                 }
             }
