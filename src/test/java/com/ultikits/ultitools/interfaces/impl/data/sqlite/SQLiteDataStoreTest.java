@@ -644,6 +644,9 @@ class SQLiteDataStoreTest {
             var operator = store.getOperator(scope, TestDataEntity.class);
             var manager = store.transactionManagerFor(scope);
             var source = store.getDataSource(scope);
+            assertThat(store.getDataSource(scope)).isSameAs(source);
+            assertThat(store.getOperator(scope, TestDataEntity.class)).isSameAs(operator);
+            assertThat(store.transactionManagerFor(scope)).isSameAs(manager);
             for (String name : List.of("b", "c", "d")) {
                 store.getDataSource(buildScope(name, Set.of()));
             }
@@ -664,9 +667,15 @@ class SQLiteDataStoreTest {
             assertThat(calls).hasSize(4).containsExactlyInAnyOrderElementsOf(pools.constructed());
             store.destroyAllOperators();
             assertThat(calls).hasSize(4);
-            assertThat(store.getDataSource(scope)).isNotSameAs(source);
-            assertThat(store.getOperator(scope, TestDataEntity.class)).isNotSameAs(operator);
-            assertThat(store.transactionManagerFor(scope)).isNotSameAs(manager);
+            // Inspect the caches directly because a closed store must not rebuild them.
+            assertThat(store).hasFieldOrPropertyWithValue("dataSourceMap", Map.of())
+                    .hasFieldOrPropertyWithValue("dataOperatorMap", Map.of())
+                    .hasFieldOrPropertyWithValue("transactionManagerMap", Map.of());
+            assertThatThrownBy(() -> store.getDataSource(scope)).isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> store.getOperator(scope, TestDataEntity.class))
+                    .isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> store.transactionManagerFor(scope)).isInstanceOf(DataAccessException.class);
+            assertThat(pools.constructed()).hasSize(4);
             return thrown;
         }
     }

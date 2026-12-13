@@ -465,8 +465,8 @@ class MysqlDataStoreTest {
         }
 
         @Test
-        @DisplayName("应该清空 operator 缓存")
-        void shouldClearOperatorCache() {
+        @DisplayName("A closed store refuses operator lookups")
+        void shouldRejectLookupsAfterClose() {
             // Arrange
             setupMysqlConfig();
 
@@ -476,16 +476,12 @@ class MysqlDataStoreTest {
                     mockConstruction(MysqlDataOperator.class)) {
 
                 MysqlDataStore store = new MysqlDataStore();
-                DataOperator<TestDataEntity> before = store.getOperator(pluginScope(mockPlugin), TestDataEntity.class);
-
-                // Act
+                store.getOperator(pluginScope(mockPlugin), TestDataEntity.class);
                 store.destroyAllOperators();
-                DataOperator<TestDataEntity> after = store.getOperator(pluginScope(mockPlugin), TestDataEntity.class);
 
-                // Assert - a fresh operator is built, proving the cache was actually emptied rather
-                // than merely surviving destroyAllOperators() untouched.
-                assertThat(after).isNotSameAs(before);
-                assertThat(operatorMock.constructed()).hasSize(2);
+                assertThatThrownBy(() -> store.getOperator(pluginScope(mockPlugin), TestDataEntity.class))
+                        .isInstanceOf(DataAccessException.class).hasMessageContaining("closed");
+                assertThat(operatorMock.constructed()).hasSize(1);
             }
         }
 
