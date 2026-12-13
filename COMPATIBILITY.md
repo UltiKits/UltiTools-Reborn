@@ -895,6 +895,15 @@ A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` expl
 when matching positions. Pass the actual child instance to `removeChild`. An equal
 but distinct node leaves the tree unchanged.
 
+### Concurrent data operator lookups
+
+As of 7.7.2, if two callers request the same MySQL or SQLite operator for the same plugin
+and entity, the second can receive `DataAccessException` while initialization is in progress,
+even when the database is healthy. Previously it waited. This applies to both
+`UltiToolsPlugin.getDataOperator` and `UltiToolsAPI.getDataOperator`. Retry the lookup after
+the first attempt finishes. A successful attempt supplies the shared operator. After a
+failure, the next lookup starts a new attempt.
+
 ### Storage returns and item delivery
 
 As of 7.7.2, each stack in an undelivered batch or a framework delivery result respects

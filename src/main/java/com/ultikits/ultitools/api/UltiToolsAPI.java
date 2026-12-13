@@ -294,7 +294,8 @@ public final class UltiToolsAPI {
      * @param <T> entity type
      * @return data operator
      * @throws com.ultikits.ultitools.exceptions.DataAccessException if {@code dataEntity} is not
-     *         registered to {@code plugin}
+     *         registered to {@code plugin}, or if another caller is initializing the same
+     *         MySQL or SQLite operator. In the latter case, retry after initialization finishes.
      * @throws IllegalStateException if the framework is not running or the plugin is not connected
      */
     public static <T extends BaseDataEntity<String>> DataOperator<T> getDataOperator(JavaPlugin plugin, Class<T> dataEntity) {
