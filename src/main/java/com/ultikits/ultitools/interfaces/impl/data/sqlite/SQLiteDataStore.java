@@ -5,6 +5,9 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -20,7 +23,6 @@ import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.manager.DataScope;
-import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -42,11 +44,15 @@ public class SQLiteDataStore implements DataStore {
 
     private static final Logger LOGGER = Logger.getLogger(SQLiteDataStore.class.getName());
 
+    // Shutdown excludes cache updates, never table creation or backfill.
+    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private boolean closed;
+
     /**
      * Operator cache, keyed by (backing .db file canonical path, entity class). Not static -- see
      * class javadoc.
      */
-    private final Map<OperatorKey, DataOperator<?>> dataOperatorMap = new ConcurrentHashMap<>();
+    private final Map<OperatorKey, AtomicReference<DataOperator<?>>> dataOperatorMap = new ConcurrentHashMap<>();
 
     /**
      * Connection pool cache, keyed by the backing .db file's canonical path. One pool per file,
@@ -106,16 +112,56 @@ public class SQLiteDataStore implements DataStore {
             // itself is misconfigured, not a runtime data-operation failure.
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "No Table annotation is presented!");
         }
-        OperatorKey key = new OperatorKey(dbPath, dataEntity);
-        JdbcTransactionManager manager = transactionManagerForPath(dbPath);
-        if (manager.hasActiveTransaction()) {
-            // A rollback can undo CREATE TABLE. Never publish an uncommitted schema to other callers.
-            DataOperator<?> cached = dataOperatorMap.get(key);
-            return cached == null ? new SQLiteDataOperator<>(poolFor(dbPath), dataEntity, manager)
-                    : (DataOperator<T>) cached;
+        return (DataOperator<T>) getOrInitialize(dbPath, dataEntity);
+    }
+
+    private <T> T whileOpen(Supplier<T> action) {
+        lifecycle.readLock().lock();
+        try {
+            if (closed) {
+                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "SQLite store is closed.");
+            }
+            return action.get();
+        } finally {
+            lifecycle.readLock().unlock();
         }
-        return (DataOperator<T>) dataOperatorMap.computeIfAbsent(key,
-                ignored -> new SQLiteDataOperator<>(poolFor(dbPath), dataEntity, manager));
+    }
+
+    private <T extends BaseDataEntity<String>> DataOperator<?> getOrInitialize(String dbPath, Class<T> dataEntity) {
+        OperatorKey key = new OperatorKey(dbPath, dataEntity);
+        var slot = whileOpen(() -> dataOperatorMap.get(key));
+        if (slot == null) {
+            var pending = new AtomicReference<DataOperator<?>>();
+            slot = whileOpen(() -> dataOperatorMap.putIfAbsent(key, pending));
+            if (slot == null) {
+                // Only the reservation owner runs DDL. Publish after transaction wiring.
+                try {
+                    // Only an existing manager can hold a transaction on this thread.
+                    JdbcTransactionManager manager = transactionManagerMap.get(dbPath);
+                    if (manager != null && manager.hasActiveTransaction()) {
+                        // A rollback can undo CREATE TABLE. Never share an uncommitted schema.
+                        var local = new SQLiteDataOperator<>(poolFor(dbPath), dataEntity, manager);
+                        return whileOpen(() -> local);
+                    }
+                    var operator = new SQLiteDataOperator<>(poolFor(dbPath), dataEntity);
+                    operator.setTransactionManager(transactionManagerForPath(dbPath));
+                    return whileOpen(() -> {
+                        pending.set(operator);
+                        return operator;
+                    });
+                } finally {
+                    if (pending.get() == null) {
+                        dataOperatorMap.remove(key, pending);
+                    }
+                }
+            }
+        }
+        DataOperator<?> ready = slot.get();
+        if (ready == null) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Operator initialization in progress for " + key.entityClass.getName() + ". Retry later.");
+        }
+        return ready;
     }
 
     @Override
@@ -143,7 +189,8 @@ public class SQLiteDataStore implements DataStore {
      * connection pool for that file.
      */
     private JdbcTransactionManager transactionManagerForPath(String dbPath) {
-        return transactionManagerMap.computeIfAbsent(dbPath, path -> new DataSourceTransactionManager(poolFor(path)));
+        return whileOpen(() -> transactionManagerMap.computeIfAbsent(dbPath,
+                path -> SQLiteBusyDataSource.managerFor(poolFor(path))));
     }
 
     /**
@@ -187,14 +234,14 @@ public class SQLiteDataStore implements DataStore {
      * @return the shared pool for that file
      */
     private HikariDataSource poolFor(String dbPath) {
-        return dataSourceMap.computeIfAbsent(dbPath, path -> {
+        return whileOpen(() -> dataSourceMap.computeIfAbsent(dbPath, path -> {
             HikariConfig config = new HikariConfig();
             config.setMaximumPoolSize(10);
             // The data source alone names the database file and opens its connections; Hikari
             // ignores jdbcUrl and driverClassName once a data source is set, so neither is set.
             config.setDataSource(new SQLiteBusyDataSource(path));
             return new HikariDataSource(config);
-        });
+        }));
     }
 
     private static void ensureExists(File dataFolder) {
@@ -218,6 +265,17 @@ public class SQLiteDataStore implements DataStore {
      */
     @Override
     public void destroyAllOperators() {
+        lifecycle.writeLock().lock();
+        try {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            dataOperatorMap.clear();
+            transactionManagerMap.clear();
+        } finally {
+            lifecycle.writeLock().unlock();
+        }
         Throwable failure = null;
         String firstPath = null;
         for (Map.Entry<String, HikariDataSource> entry : dataSourceMap.entrySet()) {
@@ -236,8 +294,6 @@ public class SQLiteDataStore implements DataStore {
             }
         }
         dataSourceMap.clear();
-        dataOperatorMap.clear();
-        transactionManagerMap.clear();
         if (failure instanceof Error error) {
             throw error;
         }
