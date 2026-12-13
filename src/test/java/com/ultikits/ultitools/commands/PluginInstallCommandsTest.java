@@ -217,7 +217,8 @@ class PluginInstallCommandsTest {
 
         mockedUtils.verify(() -> PluginInstallUtils.stageUpdate("demo-id", remote));
         Mockito.verify(console).sendMessage(CommandRuntime.messages().render(UpmKeys.UPDATE_STAGED, console,
-                Arg.string("module", "demo"), Arg.string("from", "1.0"), Arg.string("to", "1.1")));
+                Arg.string("module", "demo"), Arg.string("from", "1.0"), Arg.string("to", "1.1"),
+                Arg.string("revoke_module", "demo")));
         Mockito.verify(remote).sendMessage(any(Component.class));
     }
 
