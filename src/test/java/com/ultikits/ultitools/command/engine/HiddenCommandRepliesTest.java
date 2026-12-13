@@ -41,6 +41,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.command.UnknownCommandEvent;
 import org.bukkit.plugin.PluginManager;
@@ -119,6 +120,9 @@ class HiddenCommandRepliesTest {
         manager.registerInternalListeners();
         verify(plugins).registerEvents(any(HiddenCommandListener.class), eq(plugin));
         eventDispatcher = lifecycle.fire("ultitools").getDispatcher();
+        var unrelated = LiteralArgumentBuilder.<CommandSourceStack>literal("hidden")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("secret").requires(stack -> false)).build();
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("other").redirect(unrelated));
         eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("foreign")
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("secret").requires(stack -> false)));
     }
@@ -258,7 +262,7 @@ class HiddenCommandRepliesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"foreign secret", "foreign:hidden secret", "locked secret", "ultitools:locked secret"})
+    @ValueSource(strings = {"foreign secret", "other secret", "foreign:hidden secret", "locked secret", "ultitools:locked secret"})
     void foreignOrUnavailableRootsKeepTheirOriginalEventMessage(String input) throws Exception {
         assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
         UnknownCommandEvent event = event(input);
@@ -267,6 +271,126 @@ class HiddenCommandRepliesTest {
 
         assertThat(event.message()).isEqualTo(VANILLA_ERROR);
         assertThat(replies).isEmpty();
+    }
+
+    private void registerRedirects() {
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("run")
+                .redirect(eventDispatcher.getRoot()));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short")
+                .redirect(eventDispatcher.getRoot().getChild("hidden")));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("sub")
+                .redirect(eventDispatcher.getRoot().getChild("hidden").getChild("shared")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hidden shared leaf", "run hidden shared leaf", "short shared leaf",
+            "sub leaf", "run sub leaf"})
+    void permittedConsoleRunsTheLeafExactlyOnce(String input) throws Exception {
+        var console = mock(ConsoleCommandSender.class);
+        when(console.hasPermission(anyString())).thenReturn(true);
+        when(console.isOp()).thenReturn(true);
+        registerRedirects();
+
+        eventDispatcher.execute(input, CommandTestSupport.source(console));
+
+        assertThat(executor.leafCalls).as(input).isOne();
+        verify(console, never()).sendMessage(anyString());
+        verify(console, never()).sendMessage(any(Component.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "hidden shared lock bar, bar",
+        "short shared lock bar, bar",
+        "run hidden shared lock bar, bar",
+        "execute run hidden shared lock bar, bar",
+        "leaf lock bar, bar",
+        "run leaf lock bar, bar",
+        "execute run leaf lock bar, bar",
+        "leaf lock, ''",
+        "shortcut bar, bar",
+        "leaf deep nested lock bar, bar",
+        "deep lock bar, bar",
+        "deep lock, ''",
+        "deep say, ''",
+        "deep say two words, two words",
+        "execute run deep say two words, two words"
+    })
+    void permittedRedirectPreservesArguments(String input, String expected) throws Exception {
+        var console = mock(ConsoleCommandSender.class);
+        when(console.hasPermission(anyString())).thenReturn(true);
+        when(console.isOp()).thenReturn(true);
+        registerRedirects();
+        var root = eventDispatcher.getRoot();
+        var shared = root.getChild("hidden").getChild("shared");
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("leaf").redirect(shared));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("shortcut")
+                .redirect(shared.getChild("lock")));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("deep")
+                .redirect(shared.getChild("deep").getChild("nested")));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("execute")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("run").redirect(root)));
+
+        var parsed = eventDispatcher.parse(input, CommandTestSupport.source(console));
+        if (!expected.isEmpty()) {
+            var arguments = parsed.getContext().getLastChild().getArguments();
+            assertThat(arguments.get("value").getResult()).as(input).isEqualTo(expected);
+        }
+        eventDispatcher.execute(parsed);
+
+        assertThat(executor.received).as(input).containsExactly(expected);
+        verify(console, never()).sendMessage(anyString());
+        verify(console, never()).sendMessage(any(Component.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"run hidden secret", "run alternate secret", "short secret", "sub secret", "run sub secret"})
+    void redirectedHiddenLiteralReportsTheMissingPermission(String input) throws Exception {
+        registerRedirects();
+        assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
+        UnknownCommandEvent event = event(input);
+
+        listener.onUnknownCommand(event);
+
+        assertThat(event.message()).isNull();
+        assertThat(replies).extracting(CommandMessageTestSupport::plain)
+                .containsExactly("Executing this command requires fixture.secret permission");
+        assertThat(executor.hiddenCalls).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"alternate secret", "run alternate secret", "short secret"})
+    void replacedAliasDoesNotClaimAnotherCommandsError(String input) throws Exception {
+        var root = eventDispatcher.getRoot();
+        assertThat(root.getChildren().remove(root.getChild("alternate"))).isTrue();
+        var replacement = eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("alternate")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("secret").requires(stack -> false)));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("run").redirect(root));
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short").redirect(replacement));
+        assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
+        var event = event(input);
+
+        listener.onUnknownCommand(event);
+
+        assertThat(event.message()).isEqualTo(VANILLA_ERROR);
+        assertThat(replies).isEmpty();
+    }
+
+    @Test void unrelatedSyntaxErrorDoesNotRepeatPermissionChecks() throws Exception {
+        var checks = new AtomicInteger();
+        eventDispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("colors")
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("red")
+                        .requires(stack -> checks.incrementAndGet() > 0)
+                        .then(LiteralArgumentBuilder.<CommandSourceStack>literal("ok"))));
+        String input = "colors red missing";
+        assertThatThrownBy(() -> eventDispatcher.execute(input, source)).isInstanceOf(CommandSyntaxException.class);
+        assertThat(checks.get()).isOne();
+        var event = event(input);
+
+        listener.onUnknownCommand(event);
+
+        assertThat(checks.get()).isOne();
+        assertThat(event.message()).isEqualTo(VANILLA_ERROR);
     }
 
     @Test void invalidArgumentBeforeAHiddenLiteralIsNotTakenOver() throws Exception {
@@ -351,6 +475,8 @@ class HiddenCommandRepliesTest {
     @CmdExecutor(alias = "hidden", permission = "fixture.use")
     static class Fixture extends BaseCommandExecutor {
         int hiddenCalls;
+        final List<String> received = new ArrayList<>();
+        int leafCalls;
         int visibleCalls;
         Fixture() { super(ValidatorChain.builder().build()); }
         @CmdMapping(format = "secret", permission = "fixture.secret")
@@ -359,6 +485,18 @@ class HiddenCommandRepliesTest {
         public void value(@CmdParam("value") int value) { hiddenCalls++; }
         @CmdMapping(format = "shared secret", permission = "fixture.secret")
         public void sharedSecret() { hiddenCalls++; }
+        @CmdMapping(format = "shared leaf", permission = "fixture.secret")
+        public void leaf() { leafCalls++; }
+        @CmdMapping(format = "shared lock", permission = "fixture.secret")
+        public void lock() { received.add(""); }
+        @CmdMapping(format = "shared lock <value>", permission = "fixture.secret")
+        public void lock(@CmdParam("value") String value) { received.add(value); }
+        @CmdMapping(format = "shared deep nested lock", permission = "fixture.secret")
+        public void deepLock() { received.add(""); }
+        @CmdMapping(format = "shared deep nested lock <value>", permission = "fixture.secret")
+        public void deepLock(@CmdParam("value") String value) { received.add(value); }
+        @CmdMapping(format = "shared deep nested say <value...>", permission = "fixture.secret")
+        public void say(@CmdParam("value") String value) { received.add(value); }
         @CmdMapping(format = "number <value>", permission = "fixture.secret")
         public void number(@CmdParam("value") int value) { hiddenCalls++; }
         @CmdTarget(CmdTarget.CmdTargetType.CONSOLE)
