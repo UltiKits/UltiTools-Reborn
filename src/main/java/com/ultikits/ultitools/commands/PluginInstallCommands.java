@@ -470,25 +470,31 @@ public class PluginInstallCommands extends BaseCommandExecutor {
         // A queued change can be refreshed without relying on the unfinished startup scan.
         var journal = instance.getModuleFileTransactions();
         String identify = journal == null ? null : journal.pendingIdentifyString(pluginName);
-        if (identify == null && sendPendingIfAny(sender, updateManager)) {
-            return;
-        }
-        if (identify == null && updateManager != null) {
-            UpdateInfo info = updateManager.getModuleUpdates().get(pluginName);
-            if (info != null) {
-                identify = info.getIdentifyString();
+        if (identify == null) {
+            identify = checkedUpdateIdentifier(sender, updateManager, pluginName);
+            if (identify == null) {
+                return;
             }
         }
+        send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(pluginName)));
+        sendResult(sender, PluginInstallUtils.updateResult(pluginName, PluginInstallUtils.stageUpdate(identify, requester)));
+    }
+
+    /** Returns the identifier from the startup check, or sends the reason no update can be staged. */
+    private static String checkedUpdateIdentifier(CommandSender sender, UpdateManager updateManager, String pluginName) {
+        if (sendPendingIfAny(sender, updateManager)) {
+            return null;
+        }
+        UpdateInfo info = updateManager.getModuleUpdates().get(pluginName);
+        String identify = info == null ? null : info.getIdentifyString();
         if (identify == null) {
-            if (updateManager != null && updateManager.getUnconfirmed().contains(pluginName)) {
+            if (updateManager.getUnconfirmed().contains(pluginName)) {
                 sendIncompleteIfAny(sender, Collections.singletonList(pluginName));
             } else {
                 send(sender, UpmKeys.UPDATE_NONE);
             }
-            return;
         }
-        send(sender, UpmKeys.UPDATE_UPDATING, string("module", String.valueOf(pluginName)));
-        sendResult(sender, PluginInstallUtils.updateResult(pluginName, PluginInstallUtils.stageUpdate(identify, requester)));
+        return identify;
     }
 
     private void updateAllPlugins(CommandSender sender, CommandSender requester, UpdateManager updateManager) {

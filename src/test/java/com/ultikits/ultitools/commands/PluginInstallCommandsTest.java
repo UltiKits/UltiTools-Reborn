@@ -71,6 +71,7 @@ import com.ultikits.ultitools.entities.UpdateInfo;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.utils.LegacyTextBaseline;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 import com.ultikits.ultitools.utils.VersionLookup;
@@ -271,19 +272,7 @@ class PluginInstallCommandsTest {
     void delayedReply(String command, String source) {
         ConsoleCommandSender console = mock(ConsoleCommandSender.class);
         mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
-        CommandSender sender = switch (source) {
-            case "remote" -> mock(RemoteConsoleCommandSender.class);
-            case "console" -> console;
-            default -> mock(Player.class);
-        };
-        when(sender.isOp()).thenReturn(true);
-        if (sender instanceof Player user) {
-            when(user.locale()).thenReturn(Locale.US);
-            when(user.getUniqueId()).thenReturn(player.getUniqueId());
-            when(user.getName()).thenReturn(player.getName());
-            when(user.isOnline()).thenReturn(true);
-            mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(user);
-        }
+        CommandSender sender = delayedSender(source, console);
         UpdateManager updates = mock(UpdateManager.class);
         when(updates.isCheckComplete()).thenReturn(true);
         when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
@@ -305,6 +294,36 @@ class PluginInstallCommandsTest {
             Mockito.verify(sender, Mockito.never()).sendMessage(any(Component.class));
         }
         Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
+
+        deliverQueuedReplies(async, sender, source);
+        CommandSender recipient = source.equals("online") ? sender : console;
+        var expected = CommandRuntime.messages().render(expectedReply(command), recipient);
+        Mockito.verify(recipient).sendMessage(expected);
+        if (recipient != sender) {
+            Mockito.verify(sender, Mockito.times(remote ? 1 : 0)).sendMessage(any(Component.class));
+        } else if (sender != console) {
+            Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
+        }
+    }
+
+    private CommandSender delayedSender(String source, ConsoleCommandSender console) {
+        CommandSender sender = switch (source) {
+            case "remote" -> mock(RemoteConsoleCommandSender.class);
+            case "console" -> console;
+            default -> mock(Player.class);
+        };
+        when(sender.isOp()).thenReturn(true);
+        if (sender instanceof Player user) {
+            when(user.locale()).thenReturn(Locale.US);
+            when(user.getUniqueId()).thenReturn(player.getUniqueId());
+            when(user.getName()).thenReturn(player.getName());
+            when(user.isOnline()).thenReturn(true);
+            mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(user);
+        }
+        return sender;
+    }
+
+    private void deliverQueuedReplies(TaskContext async, CommandSender sender, String source) {
         var worker = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(async).run(worker.capture());
         BukkitScheduler scheduler = Bukkit.getScheduler();
@@ -325,22 +344,16 @@ class PluginInstallCommandsTest {
             mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
         }
         replies.getAllValues().forEach(Runnable::run);
+    }
 
-        var result = switch (command) {
+    private static MessageKey expectedReply(String command) {
+        return switch (command) {
             case "list" -> UpmKeys.LIST_HEADER;
             case "install demo" -> UpmKeys.INSTALL_FAILED;
             case "versions demo" -> UpmKeys.VERSIONS_HEADER;
             case "uninstall demo" -> UpmKeys.UNINSTALL_NOT_FOUND;
             default -> UpmKeys.UPDATE_NONE;
         };
-        CommandSender recipient = source.equals("online") ? sender : console;
-        var expected = CommandRuntime.messages().render(result, recipient);
-        Mockito.verify(recipient).sendMessage(expected);
-        if (recipient != sender) {
-            Mockito.verify(sender, Mockito.times(remote ? 1 : 0)).sendMessage(any(Component.class));
-        } else if (sender != console) {
-            Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
-        }
     }
 
     @Test
