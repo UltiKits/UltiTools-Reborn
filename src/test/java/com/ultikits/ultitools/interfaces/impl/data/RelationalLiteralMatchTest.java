@@ -1,7 +1,9 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -20,6 +22,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -417,6 +421,29 @@ class RelationalLiteralMatchTest {
         }
 
         @Test
+        void queryLikeDeletesOnlyTheLiteralDot() {
+            insertRows(List.of("A.b", "axb", "a+b"));
+            int removed = operator().query().where("label").like("%a.b%").delete();
+
+            assertThat(removed).isOne();
+            assertThat(labelsOf(operator().getAll())).containsExactlyInAnyOrder("axb", "a+b");
+        }
+
+        @Test
+        void queryLikeTreatsOnlyPercentAndUnderscoreAsWildcards() {
+            insertRows(List.of("xA.[x]+", "A.[x]+", "abx", "a.[x]+12", "a.[x]+1", "a\\E[", "A\nB", "\u00c4"));
+            assertThat(labelsOf(operator().query().where("label").like("A.[x]+").list()))
+                    .containsExactly("A.[x]+");
+            assertThat(labelsOf(operator().query().where("label").like("a.[x]+_%").list()))
+                    .containsExactlyInAnyOrder("a.[x]+1", "a.[x]+12");
+            assertThat(labelsOf(operator().query().where("label").like("%\\E[").list()))
+                    .containsExactly("a\\E[");
+            assertThat(labelsOf(operator().query().where("label").like("a_b").list()))
+                    .containsExactly("A\nB");
+            assertThat(operator().query().where("label").like("\u00e4").list()).isEmpty();
+        }
+
+        @Test
         @DisplayName("getLike, Query#like and EQUAL keep their behaviour; a null INCLUDE value is refused")
         void unchangedOperatorsKeepTheirBehaviour() {
             List<LiteralRow> rows = insertFixture();
@@ -596,6 +623,76 @@ class RelationalLiteralMatchTest {
     class RealMysql extends LiteralContract {
         private HikariDataSource pool;
         private MysqlDataOperator<LiteralRow> operator;
+
+        @Test
+        void leadingEscapesDoNotWidenDeletesOrConditionalUpdates() throws Exception {
+            List<LiteralRow> rows = insertRows(List.of("100%", "100%more", "a!b", "a!%b", "a_b"));
+            operator.del(condition(Comparison.ENDSWITH, "%"));
+            assertThat(labelsOf(operator.getAll())).containsExactlyInAnyOrder("100%more", "a!b", "a!%b", "a_b");
+            rows.get(2).setMarker("changed");
+            assertThat(operator.updateIf(rows.get(2), condition(Comparison.INCLUDE, "!%"))).isFalse();
+            insertRows(List.of("~1", "~2", "～2", "\t2", "!\t2", "100~1", "!~1", "!é"));
+            assertThat(labelsOf(operator.getAll(condition(Comparison.INCLUDE, "!\t2")))).containsExactly("!\t2");
+            assertThat(labelsOf(operator.getAll(condition(Comparison.INCLUDE, "!~1")))).containsExactly("!~1");
+            assertThat(labelsOf(operator.getAll(condition(Comparison.INCLUDE, "!e")))).containsExactly("!é");
+            assertThat(labelsOf(operator.getAll(condition(Comparison.INCLUDE, "!"))))
+                    .containsExactlyInAnyOrder("a!b", "a!%b", "!~1", "!é", "!\t2");
+        }
+
+        @Test
+        void supplementaryCharactersInValuesAndKeys() throws Exception {
+            LiteralRow home = new LiteralRow();
+            home.setId("🏠".repeat(255));
+            home.setLabel("home 🏠");
+            operator.insert(home);
+            LiteralRow other = new LiteralRow();
+            other.setId("🏠".repeat(254) + "🏡");
+            other.setLabel("home 🏡");
+            operator.insert(other);
+
+            assertThat(operator.getAll(WhereCondition.eq("label", "home 🏠")))
+                    .extracting(LiteralRow::getId).containsExactly(home.getId());
+            home.setLabel("𠮷");
+            operator.update(home);
+            assertThat(operator.getById(home.getId()).getLabel()).isEqualTo("𠮷");
+            assertThat(operator.getById(other.getId()).getLabel()).isEqualTo("home 🏡");
+        }
+
+        @Test
+        void warnsOnceWithoutConvertingLegacyTable() throws SQLException {
+            try (Connection connection = pool.getConnection();
+                 var statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE literal_match_row CONVERT TO CHARACTER SET utf8");
+                Logger logger = Logger.getLogger(MysqlDataOperator.class.getName());
+                Handler handler = mock(Handler.class);
+                logger.addHandler(handler);
+                try {
+                    new MysqlDataOperator<>(pool, LiteralRow.class);
+                    new MysqlDataOperator<>(pool, LiteralRow.class);
+                    var record = org.mockito.ArgumentCaptor.forClass(LogRecord.class);
+                    org.mockito.Mockito.verify(handler).publish(record.capture());
+                    assertThat(record.getValue().getMessage()).contains(TABLE, "utf8mb4");
+                } finally {
+                    logger.removeHandler(handler);
+                }
+                try (ResultSet result = statement.executeQuery("SHOW CREATE TABLE literal_match_row")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getString(2)).doesNotContain("utf8mb4");
+                }
+            }
+        }
+
+        @Test
+        void enumAlternatesRespectCase() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "alternate_row");
+            try {
+                var rows = new MysqlDataOperator<>(pool, EnumAlternateTest.Row.class);
+                EnumAlternateTest.assertExactMatches(rows);
+                assertEquals(2, rows.getAll().size());
+            } finally {
+                RelationalTestEngines.dropTableIfExists(pool, "alternate_row");
+            }
+        }
 
         @BeforeEach
         void open() throws SQLException {

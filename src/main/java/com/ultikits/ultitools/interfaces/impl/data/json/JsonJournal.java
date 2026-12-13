@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -280,7 +281,7 @@ final class JsonJournal {
         rejectLinkedDirectory(directory);
         createDirectories(directory);
         Path committed = directory.resolve(recordFileName(sequence, COMMITTED_SUFFIX));
-        if (Files.exists(committed, LinkOption.NOFOLLOW_LINKS)) {
+        if (attributes(committed).isPresent()) {
             throw new FileAlreadyExistsException(committed.toString(), null,
                     "a committed journal record with this number already exists");
         }
@@ -360,7 +361,7 @@ final class JsonJournal {
      */
     void recover() throws IOException {
         rejectLinkedDirectory(directory);
-        if (!Files.isDirectory(directory)) {
+        if (!isDirectory(directory)) {
             return;
         }
         deleteTemporaries();
@@ -522,7 +523,7 @@ final class JsonJournal {
                         + " flush writes them again.";
         requireNewDirectoryParentsForced(consequence);
         for (Path tableDirectory : touched) {
-            if (Files.isDirectory(tableDirectory)) {
+            if (isDirectory(tableDirectory)) {
                 requireDirectoryForced(tableDirectory, consequence);
             }
         }
@@ -603,17 +604,27 @@ final class JsonJournal {
         return isRegularFile(path) && Files.deleteIfExists(path);
     }
 
-    private static boolean isRegularFile(Path path) throws IOException {
+    // A concurrent commit can rename a listed temporary file. Only absence is safe to ignore:
+    // skipping an unreadable record could let truncation leave an older commit for recovery.
+    private static Optional<BasicFileAttributes> attributes(Path path) throws IOException {
         try {
-            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isRegularFile();
-        } catch (NoSuchFileException missing) {
-            return false;
+            return Optional.of(Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+        } catch (NoSuchFileException absent) {
+            return Optional.empty();
         }
+    }
+
+    private static boolean isRegularFile(Path path) throws IOException {
+        return attributes(path).filter(BasicFileAttributes::isRegularFile).isPresent();
+    }
+
+    private static boolean isDirectory(Path path) throws IOException {
+        return attributes(path).filter(BasicFileAttributes::isDirectory).isPresent();
     }
 
     /** Removes only temporary files named by the journal writers. */
     private void deleteTemporaries() throws IOException {
-        if (Files.isDirectory(tempDirectory, LinkOption.NOFOLLOW_LINKS)) {
+        if (isDirectory(tempDirectory)) {
             try (DirectoryStream<Path> stream = Files.newDirectoryStream(tempDirectory)) {
                 for (Path path : stream) {
                     if (ENTITY_TEMP_NAME.matcher(path.getFileName().toString()).matches()) {
@@ -636,7 +647,7 @@ final class JsonJournal {
     List<RecordFile> listRecordFiles() throws IOException {
         List<RecordFile> files = new ArrayList<>();
         rejectLinkedDirectory(directory);
-        if (!Files.isDirectory(directory)) {
+        if (!isDirectory(directory)) {
             return files;
         }
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory)) {
@@ -892,11 +903,11 @@ final class JsonJournal {
      */
     private void createDirectories(Path target) throws IOException {
         synchronized (unforcedNewDirectories) {
-            if (Files.isDirectory(target)) {
+            if (isDirectory(target)) {
                 return;
             }
             List<Path> missing = new ArrayList<>();
-            for (Path each = target.toAbsolutePath(); each != null && !Files.exists(each); each = each.getParent()) {
+            for (Path each = target.toAbsolutePath(); each != null && attributes(each).isEmpty(); each = each.getParent()) {
                 missing.add(each);
             }
             Files.createDirectories(target);

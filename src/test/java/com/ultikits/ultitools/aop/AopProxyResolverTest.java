@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -858,6 +860,173 @@ class AopProxyResolverTest {
         @ExceptionCatch(silent = true)
         private void helper() { }
         public void touch() { helper(); }
+    }
+
+    interface OrderApi {
+        @Transactional void submit(String id);
+    }
+
+    interface Left extends OrderApi { }
+    interface Right extends OrderApi { }
+
+    public static class OrderBase implements Left, Right {
+        public void submit(String id) {
+            // Only the inherited signature matters for the diamond warning.
+        }
+    }
+
+    public static class OrderService extends OrderBase { }
+
+    @ExceptionCatch
+    interface GuardedApi {
+        void execute();
+        static void helper() {
+            // The resolver should ignore static interface helpers.
+        }
+        private void internal() {
+            // The resolver should ignore private interface helpers.
+        }
+    }
+
+    interface DefaultApi {
+        @ExceptionCatch default void fallback() { throw new IllegalStateException(); }
+    }
+
+    public static class GuardedService implements GuardedApi, DefaultApi {
+        public void execute() {
+            // Only the interface annotation is under test.
+        }
+    }
+
+    public static class MixedService implements OrderApi, DefaultApi {
+        @Transactional public void submit(String id) {
+            // The annotation alone makes this method eligible for interception.
+        }
+    }
+
+    @Test
+    void interfaceOnlyTransactionWarnsOnceAcrossInheritedDiamond() {
+        List<String> warnings = warningsWhile(() -> {
+            assertSame(OrderService.class, resolver.resolve(OrderService.class));
+            resolver.resolve(OrderService.class);
+        });
+        assertEquals(1, warnings.size(), warnings.toString());
+        String message = warnings.getFirst();
+        assertTrue(message.contains(OrderService.class.getName()) && message.contains("submit")
+                && message.contains("@Transactional") && message.contains("implementation method"), message);
+    }
+
+    @Test
+    void interfaceOnlyExceptionTypeAndDefaultWarnWithoutInterception() {
+        List<String> warnings = warningsWhile(() ->
+                assertSame(GuardedService.class, exceptionCatchResolver().resolve(GuardedService.class)));
+        assertEquals(2, warnings.size(), warnings.toString());
+        for (String method : List.of("execute", "fallback")) {
+            assertTrue(warnings.stream().anyMatch(message -> message.contains(GuardedService.class.getName())
+                    && message.contains(method) && message.contains("@ExceptionCatch")
+                    && message.contains("implementation method")), warnings.toString());
+        }
+    }
+
+    @Test
+    void interfaceOnlyDefaultWarnsEvenWhenAnotherMethodIsAdvised() {
+        resolver.addAdvisor(AopAdvisor.forAnnotation(ExceptionCatch.class, MethodInvocation::proceed, 200));
+        List<String> warnings = warningsWhile(() -> assertNotSame(MixedService.class, resolver.resolve(MixedService.class)));
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("fallback"), warnings.toString());
+    }
+
+    public interface OptionalApi {
+        static void helper(OptionalType value) {
+            // Only the signature needs to reference the missing type.
+        }
+        @Transactional void run();
+    }
+
+    public static class OptionalType { }
+
+    public static class OptionalService implements OptionalApi, OrderApi {
+        public void run() {
+            // Successful invocation proves the service is still usable.
+        }
+        public void submit(String id) {
+            // Only the warning for the second interface matters.
+        }
+    }
+
+    @Test
+    void interfaceOnlyMissingSignatureDoesNotBlockOtherInterfaces() throws Exception {
+        URL root = getClass().getProtectionDomain().getCodeSource().getLocation();
+        try (var loader = new URLClassLoader(new URL[]{root}, getClass().getClassLoader()) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (name.equals(OptionalType.class.getName())) {
+                    throw new ClassNotFoundException(name);
+                }
+                if (name.equals(OptionalService.class.getName()) || name.equals(OptionalApi.class.getName())
+                        || name.equals(OrderApi.class.getName())) {
+                    return findClass(name);
+                }
+                return super.loadClass(name, resolve);
+            }
+        }) {
+            Class<?> service = loader.loadClass(OptionalService.class.getName());
+            List<String> warnings = warningsWhile(() -> assertSame(service, resolver.resolve(service)));
+            service.getMethod("run").invoke(service.getConstructor().newInstance());
+            assertEquals(2, warnings.size(), warnings.toString());
+            assertTrue(warnings.stream().anyMatch(w -> w.contains(OptionalApi.class.getName())
+                    && w.contains(service.getName())), warnings.toString());
+            assertTrue(warnings.stream().anyMatch(w -> w.contains("submit")), warnings.toString());
+        }
+    }
+
+    public interface GenericStore<T> {
+        @Transactional void save(T value);
+    }
+
+    public interface StringStore {
+        @Transactional void save(String value);
+    }
+
+    public static class StoreBase {
+        public void save(String value) {
+            // The interceptor records calls without needing a storage write.
+        }
+        @Transactional public void save(Integer value) {
+            // This overload only tests that the bridge selects the String method.
+        }
+    }
+
+    @Transactional
+    public static class ChildStore extends StoreBase implements GenericStore<String> {
+        public void other() {
+            // The interceptor records this call as a control.
+        }
+    }
+
+    public static class BothStores implements GenericStore<String>, StringStore {
+        public void save(String value) {
+            // Both interfaces need a single shared implementation signature.
+        }
+    }
+
+    @Test
+    void interfaceOnlyBridgeUsesInheritedImplementationScope() throws Exception {
+        List<String> warnings = warningsWhile(() -> resolver.resolve(ChildStore.class));
+        ChildStore store = resolver.resolve(ChildStore.class).asSubclass(ChildStore.class).getConstructor().newInstance();
+        GenericStore<String> api = store;
+        api.save("x");
+        store.other();
+        assertEquals(List.of("other"), log);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("save(java.lang.String)"), warnings.toString());
+    }
+
+    @Test
+    void interfaceOnlyBridgeSharesWarningWithConcreteSignature() {
+        List<String> warnings = warningsWhile(() -> assertSame(BothStores.class, resolver.resolve(BothStores.class)));
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("save(java.lang.String)"), warnings.toString());
     }
 
     /** Captures WARNING records from the resolver's own logger for the duration of one call. */
