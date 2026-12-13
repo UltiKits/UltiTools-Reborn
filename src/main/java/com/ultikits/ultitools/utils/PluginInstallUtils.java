@@ -58,14 +58,8 @@ public class PluginInstallUtils {
         @Override
         public String latestVersion(String identifyString) {
             int level = ModuleApiLevels.frameworkLevel();
-            if (CatalogueClient.module(identifyString) == null) {
-                return null;
-            }
-            List<CatalogueClient.Version> versions = CatalogueClient.versions(identifyString, level);
-            if (versions == null) {
-                return null;
-            }
-            CatalogueClient.Version latest = CatalogueClient.newest(versions);
+            CatalogueClient.lookupModule(identifyString).require(null);
+            CatalogueClient.Version latest = CatalogueClient.newestForChange(identifyString, level);
             if (latest == null) {
                 throw new ModuleFileTransactions.NoCompatibleVersionException(level);
             }
@@ -365,26 +359,22 @@ public class PluginInstallUtils {
         int level = ModuleApiLevels.frameworkLevel();
         int floor = ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL;
         String requested = idString == null ? "?" : idString.trim();
-        PluginEntity module = CatalogueClient.module(idString);
-        if (module == null) {
-            return PendingResult.reply(UpmKeys.INSTALL_FAILED);
-        }
+        PluginEntity module;
         CatalogueClient.Version metadata;
+        try {
+            module = CatalogueClient.lookupModule(idString).require(null);
+            metadata = versionOrNull == null ? CatalogueClient.newestForChange(idString, level)
+                    : CatalogueClient.lookupVersion(idString, versionOrNull).require(versionOrNull.trim());
+        } catch (CatalogueClient.LookupFailure failure) {
+            var refusal = ModuleFileTransactions.StageResult.catalogueFailure(null, requested, failure);
+            return installResult(requested, refusal, null);
+        }
         if (versionOrNull == null) {
-            List<CatalogueClient.Version> versions = CatalogueClient.versions(idString, level);
-            if (versions == null) {
-                return PendingResult.reply(UpmKeys.INSTALL_FAILED);
-            }
-            metadata = CatalogueClient.newest(versions);
             if (metadata == null) {
                 return PendingResult.reply(UpmKeys.INSTALL_REFUSED_NO_COMPATIBLE_VERSION, string("module", requested),
                         number("level", level), number("floor", floor), number("max", level));
             }
         } else {
-            metadata = CatalogueClient.version(idString, versionOrNull.trim());
-            if (metadata == null) {
-                return PendingResult.reply(UpmKeys.INSTALL_FAILED);
-            }
             Integer moduleLevel = metadata.apiLevel();
             if (moduleLevel != null && !ModuleApiLevels.isInstallable(moduleLevel, floor, level)) {
                 return PendingResult.reply(UpmKeys.INSTALL_REFUSED_VERSION_INCOMPATIBLE, string("module", requested),
@@ -399,11 +389,13 @@ public class PluginInstallUtils {
         String version = metadata.version();
         String identify = module.getIdentifyString() == null ? requested : module.getIdentifyString();
         if (installedJarName(identify, version) == null) {
-            return PendingResult.reply(UpmKeys.INSTALL_FAILED);
+            return PendingResult.reply(UpmKeys.INSTALL_REFUSED_INVALID_FILE_NAME,
+                    string("module", requested), string("version", version));
         }
         UltiTools framework = UltiTools.getInstance();
         if (framework == null) {
-            return PendingResult.reply(UpmKeys.INSTALL_FAILED);
+            return PendingResult.reply(UpmKeys.INSTALL_REFUSED_FRAMEWORK_STOPPED,
+                    string("module", requested), string("version", version));
         }
         PluginManager manager = framework.getPluginManager();
         String name = module.getName();
@@ -463,14 +455,16 @@ public class PluginInstallUtils {
                             string("module", requested), string("version", version));
                 } else {
                     LOGGER.log(Level.WARNING, notAvailableLine(requested, version));
-                    refusal = PendingResult.reply(UpmKeys.INSTALL_FAILED);
+                    refusal = PendingResult.reply(UpmKeys.INSTALL_REFUSED_UNAVAILABLE,
+                            string("module", requested), string("version", version));
                 }
                 return null;
             }
             String url = CatalogueClient.absoluteDownloadUrl(metadata.downloadUrl());
             if (url == null) {
                 LOGGER.log(Level.SEVERE, foreignDownloadLine(requested, version));
-                refusal = PendingResult.reply(UpmKeys.INSTALL_FAILED);
+                refusal = PendingResult.reply(UpmKeys.INSTALL_REFUSED_INVALID_LINK,
+                        string("module", requested), string("version", version));
             }
             return url;
         }
@@ -774,8 +768,8 @@ public class PluginInstallUtils {
             if (version == null || version.trim().isEmpty()) {
                 return null;
             }
-            CatalogueClient.Version found = CatalogueClient.version(identifyString, version.trim());
-            String link = found == null ? null : CatalogueClient.absoluteDownloadUrl(found.downloadUrl());
+            CatalogueClient.Version found = CatalogueClient.lookupVersion(identifyString, version).require(version.trim());
+            String link = CatalogueClient.absoluteDownloadUrl(found.downloadUrl());
             if (link != null) {
                 resolved = found;
                 resolvedLink = link;

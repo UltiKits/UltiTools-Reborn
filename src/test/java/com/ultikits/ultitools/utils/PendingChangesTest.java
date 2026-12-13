@@ -416,7 +416,7 @@ class PendingChangesTest {
 
     @ParameterizedTest
     @CsvSource({
-        "none,false,not_found,false", "none,true,queued,true", "install,false,cancelled_install,false",
+        "none,false,module_not_found,false", "none,true,queued,true", "install,false,cancelled_install,false",
         "update,true,queued,true", "uninstall,true,already_queued,true"
     })
     void uninstallCancelsInstallsOrReplacesUpdatesWithoutTouchingTheRunningModules(

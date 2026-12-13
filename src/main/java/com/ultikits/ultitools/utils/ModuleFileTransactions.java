@@ -590,6 +590,8 @@ public final class ModuleFileTransactions {
                     : previous == null ? StageResult.Outcome.STAGED : Record.REMOVE.equals(previous.type)
                     ? StageResult.Outcome.CANCELLED_UNINSTALL : StageResult.Outcome.REPLACED_UPDATE;
             return resultFor(queued, record, previous, previousFailure);
+        } catch (CatalogueClient.LookupFailure failure) {
+            return StageResult.catalogueFailure(previousFailure, identifyString, failure);
         } catch (NoCompatibleVersionException e) {
             return StageResult.failed(previousFailure, UpmKeys.REASON_NO_COMPATIBLE_UPDATE, identifyString,
                     e.getFrameworkLevel(), ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL, e.getFrameworkLevel());
@@ -731,7 +733,7 @@ public final class ModuleFileTransactions {
             if (running) {
                 result.add(UpmKeys.UNINSTALL_NO_JAR, module, string("folder", modulesFolder.getAbsolutePath()));
             } else {
-                result.add(UpmKeys.UNINSTALL_NOT_FOUND);
+                result.add(UpmKeys.UNINSTALL_MODULE_NOT_FOUND, module);
             }
             return result.undetermined(undetermined).build();
         }
@@ -1346,7 +1348,8 @@ public final class ModuleFileTransactions {
             case "upm.reason.shared_jar" -> "file modules";
             case "upm.reason.old_jar_unreadable" -> "file";
             case "upm.reason.ambiguous_identify_string" -> "module modules";
-            case "upm.reason.no_download" -> "module";
+            case "upm.reason.no_download", "upm.reason.module_not_found", "upm.reason.module_unreadable" -> "module";
+            case "upm.reason.version_not_found", "upm.reason.version_unreadable" -> "module version";
             case "upm.reason.incompatible_api_level" -> "file declared level floor max";
             case "upm.reason.no_api_level" -> "file level floor max";
             case "upm.reason.no_compatible_update" -> "module level floor max";
@@ -1408,6 +1411,15 @@ public final class ModuleFileTransactions {
                               String previousFailure) {
             return new StageResult(outcome, moduleName, oldVersion, newVersion, previousFailure, null,
                     new Arg[0]);
+        }
+
+        static StageResult catalogueFailure(String previous, String module, CatalogueClient.LookupFailure failure) {
+            if (failure.version == null) {
+                return failed(previous, failure.missing ? UpmKeys.REASON_MODULE_NOT_FOUND : UpmKeys.REASON_MODULE_UNREADABLE,
+                        module);
+            }
+            return failed(previous, failure.missing ? UpmKeys.REASON_VERSION_NOT_FOUND : UpmKeys.REASON_VERSION_UNREADABLE,
+                    module, failure.version);
         }
 
         static StageResult failed(String previousFailure, MessageKey reasonKey, Object... values) {
