@@ -631,7 +631,16 @@ public class PluginInstallUtils {
             case CANCELLED_UNINSTALL -> result.queued().add(UpmKeys.INSTALL_CANCELLED_UNINSTALL, module, from, version);
             case CANCELLED_UNINSTALL_SAME -> result.add(UpmKeys.INSTALL_CANCELLED_UNINSTALL_SAME, module, version);
             case CANCELLED_UPDATE -> result.add(UpmKeys.INSTALL_CANCELLED_UPDATE_SAME, module, old, version);
-            case ALREADY_CURRENT -> result.add(UpmKeys.INSTALL_ALREADY_CURRENT, module, version);
+            case ALREADY_CURRENT -> {
+                if (install) {
+                    result.add(UpmKeys.INSTALL_ALREADY_CURRENT, module, version);
+                } else {
+                    result.add(UpmKeys.UPDATE_NOT_NEWER, module, from, to);
+                    if (staged.getPreviousVersion() != null) {
+                        result.add(UpmKeys.PENDING_UNCHANGED, module, string("version", staged.getPreviousVersion()));
+                    }
+                }
+            }
             case ALREADY_STAGED -> {
                 if (install && staged.getOldVersion() != null) {
                     result.add(UpmKeys.INSTALL_UPDATE_PENDING, module, from, version);

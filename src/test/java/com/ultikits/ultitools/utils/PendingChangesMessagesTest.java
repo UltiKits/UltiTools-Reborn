@@ -143,6 +143,10 @@ class PendingChangesMessagesTest {
 
     static Stream<Arguments> localizedReplies() {
         return Stream.of(
+                Arguments.of(UpmKeys.REASON_RECORD_UNREADABLE,
+                        new Arg[]{string("file", "remove-demo.json"), string("error", "denied")},
+                        "the module's pending change record remove-demo.json could not be read: denied",
+                        "该模块的待生效变更记录 remove-demo.json 无法读取：denied"),
                 Arguments.of(UpmKeys.INSTALL_QUEUED, new Arg[]{string("module", "Demo"), string("version", "2")},
                         "Added to the pending changes: Demo 2 will be installed at the next restart. Undo with /upm revoke Demo.",
                         "已加入待生效清单：Demo 2 将在下次重启时安装。可用 /upm revoke Demo 撤销。"),
