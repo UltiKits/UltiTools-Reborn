@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.commands;
 
+import static com.ultikits.ultitools.text.Arg.string;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -8,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.mojang.brigadier.StringReader;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
@@ -18,6 +20,7 @@ import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.utils.ModuleContent;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
+import com.ultikits.ultitools.utils.UpmKeys;
 import com.ultikits.ultitools.utils.VersionLookup;
 import java.util.ArrayList;
 import java.util.List;
@@ -77,6 +80,26 @@ class UpmCatalogueRepliesTest {
             "========|可用插件列表|========", "1.  名字：Demo", "   安装命令：/upm install demo", "   简介：Summary",
             "---------------------", "2.  名字：Other", "   安装命令：/upm install other", "   简介：Details",
             "======== 第1页 ========");
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void pendingUninstallRevokeArgumentRoundTrips(String language) throws Exception {
+        try (var fixture = new Fixture(language, true); var catalogue = mockStatic(PluginInstallUtils.class)) {
+            for (String name : List.of("Demo Plus", "Demo \"Plus\" \\ Test")) {
+                var refusal = PendingCommandTestSupport.reply(false, UpmKeys.UPDATE_PENDING_UNINSTALL,
+                        string("module", name));
+                catalogue.when(() -> PluginInstallUtils.installReporting("demo", null, fixture.sender)).thenReturn(refusal);
+                fixture.commands.installPlugin(fixture.sender, "demo");
+
+                String line = fixture.lines().getLast();
+                String prefix = "/upm revoke ";
+                assertThat(line).startsWith(name).contains(prefix);
+                var reader = new StringReader(line.substring(line.indexOf(prefix) + prefix.length()));
+                assertThat(reader.readString()).isEqualTo(name);
+                assertThat(reader.getRemaining()).isEqualTo(en(language) ? "." : " 撤销卸载。");
+            }
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})

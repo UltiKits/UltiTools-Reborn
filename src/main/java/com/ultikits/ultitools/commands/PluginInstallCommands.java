@@ -17,6 +17,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
 
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
@@ -272,13 +273,24 @@ public class PluginInstallCommands extends BaseCommandExecutor {
 
     private static boolean sendResult(CommandSender sender, PluginInstallUtils.PendingResult result) {
         for (var reply : result.replies()) {
-            send(sender, reply.key(), reply.args().toArray(Arg[]::new));
+            var args = new ArrayList<>(reply.args());
+            for (Arg arg : reply.args()) {
+                if (arg instanceof Arg.Unparsed module && module.name().equals("module")) {
+                    args.add(revokeArgument(module.value()));
+                    break;
+                }
+            }
+            send(sender, reply.key(), args.toArray(Arg[]::new));
         }
         if (!result.content().isEmpty()) {
             sendWarnings(sender, result.warningModule(), result.content());
-            send(sender, UpmKeys.PENDING_WARNING_REVOKE_HINT, string("module", result.warningModule()));
+            send(sender, UpmKeys.PENDING_WARNING_REVOKE_HINT, revokeArgument(result.warningModule()));
         }
         return result.queued();
+    }
+
+    private static Arg revokeArgument(String module) {
+        return string("revoke_module", StringArgumentType.escapeIfRequired(module));
     }
 
     private static void sendWarnings(CommandSender sender, String name, ModuleContent content) {

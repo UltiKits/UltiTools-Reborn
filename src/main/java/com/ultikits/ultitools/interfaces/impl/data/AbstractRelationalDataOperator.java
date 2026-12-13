@@ -1,6 +1,9 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -34,12 +37,15 @@ import com.google.common.collect.MapMaker;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -50,6 +56,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.TransactionManager;
+import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.BasicTypeUtil;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -95,12 +102,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * {@link LocalDateTime#parse(CharSequence)} reads back exactly.
      */
     private static final Gson GSON = new GsonBuilder()
+            .serializeNulls()
             .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, context) ->
                     src == null ? JsonNull.INSTANCE : new JsonPrimitive(src.toString()))
             .registerTypeAdapter(LocalDateTime.class, (JsonDeserializer<LocalDateTime>) (json, type, context) ->
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    private final EntityJsonReader<T> entityReader;
     protected final Class<T> type;
     protected final DataSource dataSource;
     protected final String tableName;
@@ -138,6 +147,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                                              Runnable ensureSchema) {
         this.transactionManager = manager;
         this.type = type;
+        this.entityReader = new EntityJsonReader<>(type);
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
         // of a fresh auto-commit one.
@@ -470,7 +480,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         JsonObject tree = GSON.toJsonTree(entity).getAsJsonObject();
         // BaseDataEntity's id field is named like its column.
         tree.addProperty(ID_COLUMN, candidate);
-        Object reported = GSON.fromJson(tree, type).getId();
+        Object reported = entityReader.read(GSON, tree).getId();
         return reported != null && candidate.equals(reported.toString());
     }
 
@@ -576,6 +586,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         var entityType = com.google.common.reflect.TypeToken.of(type);
         Map<String, String> names = new LinkedHashMap<>();
         Map<String, Class<?>> types = new LinkedHashMap<>();
+        Map<String, Field> treeColumns = new LinkedHashMap<>();
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
@@ -584,21 +595,29 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 // locale, column names stop matching.
                 String sqlName = col.value().toLowerCase(Locale.ROOT);
                 names.put(sqlName, f.getName());
-                types.put(sqlName, entityType.resolveType(f.getGenericType()).getRawType());
+                Class<?> fieldType = entityType.resolveType(f.getGenericType()).getRawType();
+                types.put(sqlName, fieldType);
+                if (JsonElement.class.isAssignableFrom(fieldType)
+                        && (f.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0) {
+                    treeColumns.put(sqlName, f);
+                }
             }
         }
 
-        return rs -> {
+        RowMapper<T> fields = rs -> {
             ResultSetMetaData meta = rs.getMetaData();
             int cols = meta.getColumnCount();
             JsonObject row = new JsonObject();
             for (int i = 1; i <= cols; i++) {
                 String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
-                if (BACKFILL_ROWID.equals(colName)) {
+                String name = names.get(colName);
+                if (name == null || BACKFILL_ROWID.equals(colName)) {
+                    continue;
+                }
+                if (treeColumns.containsKey(colName)) {
                     continue;
                 }
                 Object value = rs.getObject(i);
-                String name = names.getOrDefault(colName, colName);
                 Class<?> fieldType = types.get(colName);
                 if (fieldType == boolean.class || fieldType == Boolean.class) {
                     value = normaliseBoolean(value, colName);
@@ -609,13 +628,86 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         && !BasicTypeUtil.isBasicType(fieldType) && !CharSequence.class.isAssignableFrom(fieldType)
                         && !fieldType.isEnum() && (text.startsWith("[") || text.startsWith("{"))) {
                     row.add(name, JsonParser.parseString(text));
-                } else if (value != null) {
+                } else {
                     row.add(name, GSON.toJsonTree(value));
                 }
             }
             // The streaming reader checks integer bounds and accepts exact decimal text such as 42.0.
-            return rowReader.fromJson(GSON.toJson(row), type);
+            return entityReader.read(row, data -> rowReader.fromJson(GSON.toJson(data), type));
         };
+        if (treeColumns.isEmpty()) {
+            return fields;
+        }
+        // Bind trees separately so SQL NULL stays distinct from a stored JSON null node.
+        return rs -> {
+            T entity = fields.map(rs);
+            ResultSetMetaData meta = rs.getMetaData();
+            for (int i = 1; i <= meta.getColumnCount(); i++) {
+                String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
+                Field field = treeColumns.get(colName);
+                if (field != null) {
+                    ReflectionUtil.setFieldValue(entity, field, readTree(rs.getString(i), types.get(colName)));
+                }
+            }
+            return entity;
+        };
+    }
+
+    private static boolean isTreeScalar(Class<?> type) {
+        return type == JsonPrimitive.class || type == JsonElement.class;
+    }
+
+    /** Keep bare strings at their original width unless the reader would change their value or type. */
+    private static String treeText(JsonElement tree) {
+        if (tree instanceof JsonPrimitive primitive && primitive.isString()) {
+            String text = primitive.getAsString();
+            if (primitive.equals(readTree(text, JsonElement.class))) {
+                return text;
+            }
+        }
+        return tree.toString();
+    }
+
+    private static JsonElement readTree(String text, Class<?> type) {
+        if (text == null) {
+            return null;
+        }
+        // Older entity writes stripped the enclosing quotes from string primitives.
+        if (isTreeScalar(type)) {
+            JsonElement tree = parseTree(text);
+            if (type.isInstance(tree)) {
+                return tree;
+            }
+            // Entity writes escaped the string before stripping its quotes. Column updates
+            // could store raw text instead. Decode only escapes the old writer could produce.
+            if (text.indexOf('\\') >= 0) {
+                String quoted = "\"" + text + "\"";
+                JsonElement decoded = parseTree(quoted);
+                if (decoded != null && quoted.equals(GSON.toJson(decoded))) {
+                    return decoded;
+                }
+            }
+            return new JsonPrimitive(text);
+        }
+        return GSON.fromJson(text, type.asSubclass(JsonElement.class));
+    }
+
+    /** Bare legacy strings can look like comments or partial documents to Gson's lenient parser. */
+    private static JsonElement parseTree(String text) {
+        try (JsonReader reader = new JsonReader(new StringReader(text))) {
+            JsonElement tree = GSON.getAdapter(JsonElement.class).read(reader);
+            if (reader.peek() != JsonToken.END_DOCUMENT) {
+                return null;
+            }
+            // Gson 2.10 accepts mixed-case keywords even in non-lenient mode.
+            if ((tree.isJsonNull() || (tree.isJsonPrimitive() && tree.getAsJsonPrimitive().isBoolean()))
+                    && !text.trim().equals(tree.toString())) {
+                return null;
+            }
+            return tree;
+        } catch (IOException | JsonParseException e) {
+            return null;
+        }
     }
 
     /**
@@ -692,12 +784,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * only escape character. {@code EQUAL}, {@code GREATER} and {@code LESS} pass the value through
      * unchanged.
      *
-     * @param condition the condition supplying the comparison and the raw value
+     * @param comparison the comparison to apply
+     * @param value the literal or comparison value
      * @return the value to bind as the SQL parameter
      */
-    private Object likeWrappedValue(WhereCondition condition) {
-        Object value = condition.getValue();
-        Comparison comparison = condition.getComparison();
+    private Object likeWrappedValue(Comparison comparison, Object value) {
         if (comparison != Comparison.INCLUDE && comparison != Comparison.STARTSWITH
                 && comparison != Comparison.ENDSWITH) {
             return value;
@@ -835,16 +926,37 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             // (#815, #696): refused with the same typed exception JSON throws, before any SQL runs.
             ConditionValues.requireComparable(condition, tableName);
             Comparison comparison = condition.getComparison();
+            Class<?> fieldType = columnTypes.get(condition.getColumn());
+            if (comparison == Comparison.EQUAL && isTreeScalar(fieldType)
+                    && condition.getValue() instanceof String text) {
+                // Entity and single-column writes historically used bare and quoted strings.
+                sql.append(condition.getColumn()).append(" IN (?, ?)");
+                params.add(text);
+                params.add(new JsonPrimitive(text).toString());
+                continue;
+            }
+            Object value = condition.getValue();
+            String operand = condition.getColumn();
+            if (this instanceof MysqlDataOperator<?>
+                    && (comparison == Comparison.INCLUDE || comparison == Comparison.ENDSWITH)) {
+                String text = String.valueOf(value);
+                // MySQL 5.7 Unicode LIKE misreads an escaped % or ! immediately after a wildcard.
+                // Encode both operands with a tab (a distinct collation weight), escaping tabs first.
+                if (text.startsWith("%") || text.startsWith("!")) {
+                    operand = "REPLACE(REPLACE(REPLACE(" + operand
+                            + ", '\t', '\t0'), '%', '\t1'), '!', '\t2')";
+                    value = text.replace("\t", "\t0").replace("%", "\t1").replace("!", "\t2");
+                }
+            }
             if (comparison == Comparison.GREATER || comparison == Comparison.LESS) {
-                Class<?> fieldType = columnTypes.get(condition.getColumn());
                 sql.append(orderedComparisonOperand(condition.getColumn(), fieldType));
                 sql.append(sqlOperatorFor(comparison,
                         orderedComparisonPlaceholder(fieldType, condition.getValue())));
             } else {
-                sql.append(condition.getColumn());
+                sql.append(operand);
                 sql.append(sqlOperatorFor(comparison, "?"));
             }
-            params.add(likeWrappedValue(condition));
+            params.add(likeWrappedValue(comparison, value));
         }
     }
 
@@ -1095,20 +1207,26 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         // Accept only a mapped non-key column. SQL also recognizes quoted and
         // case-insensitive identifiers, so a literal comparison with "id" is insufficient.
         String target = column == null ? "" : column.strip();
-        if (knownColumns.stream().filter(name -> !ID_COLUMN.equalsIgnoreCase(name))
-                .noneMatch(name -> name.equalsIgnoreCase(target) || ("`" + name + "`").equalsIgnoreCase(target)
-                        || ("\"" + name + "\"").equalsIgnoreCase(target) || ("[" + name + "]").equalsIgnoreCase(target))) {
-            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
-                    "Expected a mapped column other than the primary key 'id'."
-                            + " Choose an unused ID, insert the new row and confirm the insert succeeded."
-                            + " Only then delete the old one. JSON silently ignores duplicate IDs.");
-        }
-        if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
-            value = GSON.toJson(value);
+        String mappedColumn = knownColumns.stream()
+                .filter(name -> !ID_COLUMN.equalsIgnoreCase(name))
+                .filter(name -> name.equalsIgnoreCase(target) || ("`" + name + "`").equalsIgnoreCase(target)
+                        || ("\"" + name + "\"").equalsIgnoreCase(target) || ("[" + name + "]").equalsIgnoreCase(target))
+                .findFirst()
+                .orElseThrow(() -> new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Expected a mapped column other than the primary key 'id'."
+                                + " Choose an unused ID, insert the new row and confirm the insert succeeded."
+                                + " Only then delete the old one. JSON silently ignores duplicate IDs."));
+        Object sqlValue = value;
+        if (value instanceof String text && isTreeScalar(columnTypes.get(mappedColumn))) {
+            sqlValue = treeText(new JsonPrimitive(text));
+        } else if (value instanceof JsonElement tree) {
+            sqlValue = treeText(tree);
+        } else if (value != null && !BasicTypeUtil.isBasicType(value.getClass())) {
+            sqlValue = GSON.toJson(value);
         }
         String sql = "UPDATE " + tableName + " SET " + column + " = ? WHERE id = ?";
         try {
-            warnIfNoRow(queryRunner.update(sql, value, id), id);
+            warnIfNoRow(queryRunner.update(sql, sqlValue, id), id);
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to update column: " + column, e);
@@ -1445,9 +1563,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * The value written for one {@code @Column} field of {@code obj}, serialised as every write
-     * path here always has: a non-basic value goes out as JSON, with a bare string's quotes
-     * removed.
+     * The value written for one {@code @Column} field of {@code obj}. Gson trees use
+     * {@link #treeText(JsonElement)}, which quotes ambiguous strings. Other non-basic
+     * values are serialized as JSON with the outer quotes of a string removed.
      * <p>
      * Inserts derive the key from the getter because the inherited field may be unset (#546).
      * Updates use the inserted key in SET and WHERE even if the getter changes or returns null.
@@ -1455,6 +1573,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      */
     private Object persistedValue(Field field, String columnName, T obj) throws IllegalAccessException {
         Object value = ID_COLUMN.equals(columnName) ? obj.getId() : field.get(obj);
+        if (value instanceof JsonElement tree) {
+            return treeText(tree);
+        }
         if (value != null && !BasicTypeUtil.isBasicType(field.getType())) {
             String json = GSON.toJson(value);
             if (json.startsWith("\"") && json.endsWith("\"")) {
