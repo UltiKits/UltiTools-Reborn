@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
@@ -183,6 +185,24 @@ class RelationalSchemaUpgradeTest {
             assertThat(loaded.current).isEqualTo("second");
             assertThat(operator.getById("old").previous).isEqualTo("old");
             assertThat(operator.getById("old").current).isNull();
+        }
+    }
+
+    @Table("upgrade_row")
+    public static class TreeStateRow extends BaseDataEntity<String> {
+        @Column("État") JsonElement previous;
+        @Column("état") String current;
+    }
+
+    @Test
+    void sqliteTreeAndTextColumnsKeepDistinctNames(@TempDir File directory) throws SQLException {
+        try (HikariDataSource pool = RelationalTestEngines.realSqlite(directory)) {
+            oldTable(pool).update("ALTER TABLE upgrade_row ADD COLUMN État TEXT DEFAULT 'old'");
+            var operator = new SQLiteDataOperator<>(pool, TreeStateRow.class);
+            operator.update("état", "true", "old");
+            TreeStateRow loaded = operator.getById("old");
+            assertThat(loaded).extracting(row -> row.previous, row -> row.current)
+                    .containsExactly(new JsonPrimitive("old"), "true");
         }
     }
 

@@ -366,9 +366,15 @@ final class RemoteConfigHandler {
         String version = loaded.fingerprint();
         String notReloaded = null;
         if (!accepted.isEmpty()) {
+            OwnedPaths paths = owned(accepted);
+            if (hasOverlappingPaths(paths)) {
+                refuseUpdate(channel, replyTo, audit, "write_denied",
+                        "Nothing was written: a setting and one of its children cannot be edited together.");
+                return;
+            }
             OperatorFileWriter.Result result;
             try {
-                result = OperatorFileWriter.write(registered.file.toPath(), owned(accepted), loaded.fingerprint(),
+                result = OperatorFileWriter.write(registered.file.toPath(), paths, loaded.fingerprint(),
                         document -> {
                             for (Accepted write : accepted) {
                                 document.set(write.entry.path(),
@@ -475,6 +481,19 @@ final class RemoteConfigHandler {
         ErrorCode code = refusal.getErrorCode();
         return code == null ? "the module refused this value"
                 : "the module refused this value (" + code.getDefaultMessage().toLowerCase(Locale.ROOT) + ")";
+    }
+
+    private static boolean hasOverlappingPaths(OwnedPaths paths) {
+        var edits = new HashSet<>(paths.values());
+        for (List<String> path : edits) {
+            // Only strict ancestors conflict. Repeated keys still apply in request order.
+            for (int end = 1; end < path.size(); end++) {
+                if (edits.contains(path.subList(0, end))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static OwnedPaths owned(List<Accepted> accepted) {

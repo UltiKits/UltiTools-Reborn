@@ -159,20 +159,21 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * journal before reading the table directory (for {@code JsonStore} it already has, and this is
      * a no-op), so the table files read here include every committed record.
      *
-     * @param storeLocation      the table directory, a direct child of the identity root
+     * @param tableDirectory     the table directory, a direct child of the identity root
      * @param type               the entity type
      * @param transactionManager the identity's manager
      * @param lockTable          the store's lock table
      */
-    SimpleJsonDataOperator(String storeLocation, Class<T> type, JsonTransactionManager transactionManager,
+    SimpleJsonDataOperator(String tableDirectory, Class<T> type, JsonTransactionManager transactionManager,
             JsonLockTable lockTable) {
-        this.storeLocation = storeLocation;
         this.type = type;
         this.columnToFieldName = buildColumnToFieldName(type);
         this.transactionManager = transactionManager;
         this.lockTable = lockTable;
-        this.journalTable = transactionManager.journalIdentity().tableName(storeLocation);
-        transactionManager.journalIdentity().recoverOnce();
+        JsonIdentity identity = transactionManager.journalIdentity();
+        this.journalTable = identity.tableName(tableDirectory);
+        this.storeLocation = identity.journal().identityRoot().resolve(journalTable).toString();
+        identity.recoverOnce();
         File[] files = entityFiles();
         if (files != null) {
             Arrays.stream(files).parallel().forEach(dataFile -> {
@@ -199,7 +200,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 cache.put(key, entity);
             });
         }
-        transactionManager.journalIdentity().register(this);
+        identity.register(this);
     }
 
     private File[] entityFiles() {
