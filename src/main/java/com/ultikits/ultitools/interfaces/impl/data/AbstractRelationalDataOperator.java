@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +45,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -57,6 +59,7 @@ import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.ultikits.ultitools.utils.BasicTypeUtil;
 import com.ultikits.ultitools.utils.ReflectionUtil;
@@ -182,6 +185,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         });
         this.rowReader = enumAliases.isEmpty() ? GSON : reader.create();
         this.enumBinaryType = initializeTable();
+        reconcileColumns();
     }
 
     /**
@@ -283,6 +287,149 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
     }
 
+    /** Use the same identifier rules for schema inspection and mapping result columns. */
+    private String columnKey(String name) {
+        if (!(this instanceof SQLiteDataOperator<?>)) {
+            return name.toLowerCase(Locale.ROOT);
+        }
+        // SQLite folds only ASCII letters, even in UTF-8 identifiers.
+        char[] key = name.toCharArray();
+        for (int i = 0; i < key.length; i++) {
+            if (key[i] >= 'A' && key[i] <= 'Z') {
+                key[i] += 'a' - 'A';
+            }
+        }
+        return new String(key);
+    }
+
+    private void reconcileColumns() {
+        Set<String> existing;
+        try {
+            // MySQL omits invisible columns from SELECT *, but still rejects adding them twice.
+            boolean mysql = this instanceof MysqlDataOperator<?>;
+            String sql = mysql ? "SHOW COLUMNS FROM `" + tableName + "`"
+                    : "SELECT * FROM `" + tableName + "` WHERE 1 = 0";
+            existing = queryRunner.query(sql, rs -> {
+                Set<String> names = new HashSet<>();
+                if (mysql) {
+                    while (rs.next()) {
+                        names.add(columnKey(rs.getString(1)));
+                    }
+                } else {
+                    ResultSetMetaData metadata = rs.getMetaData();
+                    for (int i = 1; i <= metadata.getColumnCount(); i++) {
+                        names.add(columnKey(metadata.getColumnName(i)));
+                    }
+                }
+                return names;
+            });
+        } catch (SQLException e) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Failed to inspect table " + tableName + " for columns " + knownColumns, e);
+        }
+
+        for (ColumnMapping mapping : getColumnMappings()) {
+            String name = mapping.columnName;
+            if (!existing.add(columnKey(name))) {
+                continue;
+            }
+            String definition = mapping.field.getAnnotation(Column.class).type();
+            String target = tableName + "." + name;
+            // MySQL can silently fill required columns with implicit values on populated tables.
+            if (ID_COLUMN.equalsIgnoreCase(name) || !canAddColumn(definition)) {
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Cannot add " + target + " automatically: expected a nullable non-key column or a DEFAULT");
+            }
+            try {
+                queryRunner.update("ALTER TABLE `" + tableName + "` ADD COLUMN `" + name + "` " + definition);
+            } catch (SQLException e) {
+                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                        "Failed to add column " + target, e);
+            }
+        }
+    }
+
+    /** Only top-level keywords describe the new column's nullability and default. */
+    private static boolean canAddColumn(String definition) {
+        int depth = 0;
+        boolean afterNot = false;
+        boolean required = false;
+        boolean hasDefault = false;
+        for (int i = 0; i < definition.length();) {
+            char ch = definition.charAt(i++);
+            int next = skipCommentOrLiteral(definition, ch, i);
+            if (next < 0) {
+                return false;
+            }
+            if (next != i) {
+                i = next;
+                continue;
+            }
+            if (ch == '(') {
+                depth++;
+            } else if (ch == ')') {
+                if (--depth < 0) {
+                    return false;
+                }
+            } else if (depth == 0 && Character.isJavaIdentifierPart(ch)) {
+                int start = i - 1;
+                while (i < definition.length() && Character.isJavaIdentifierPart(definition.charAt(i))) {
+                    i++;
+                }
+                String word = definition.substring(start, i);
+                required |= afterNot && word.equalsIgnoreCase("NULL");
+                hasDefault |= word.equalsIgnoreCase("DEFAULT");
+                afterNot = word.equalsIgnoreCase("NOT");
+            } else if (depth == 0 && (ch == ',' || ch == ';')) {
+                return false;
+            }
+        }
+        return depth == 0 && (!required || hasDefault);
+    }
+
+    /** Return the next position, leaving it unchanged for ordinary tokens. Reject unsafe input with -1. */
+    private static int skipCommentOrLiteral(String definition, char ch, int start) {
+        if (ch == '/' && definition.startsWith("*", start)) {
+            int end = definition.indexOf("*/", start + 1);
+            if (end < 0 || definition.startsWith("*!", start)) {
+                return -1;
+            }
+            return end + 2;
+        }
+        if (ch == '#' || (ch == '-' && definition.startsWith("-", start))) {
+            int end = start;
+            while (end < definition.length() && "\r\n".indexOf(definition.charAt(end)) < 0) {
+                end++;
+            }
+            return end;
+        }
+        return switch (ch) {
+            case '\'', '"', '`' -> skipQuotedText(definition, start, ch);
+            case '[' -> skipQuotedText(definition, start, ']');
+            default -> start;
+        };
+    }
+
+    private static int skipQuotedText(String definition, int start, char quote) {
+        int end = start;
+        while (end < definition.length() && definition.charAt(end) != quote) {
+            if (definition.charAt(end++) == '\\') {
+                end++;
+            }
+        }
+        return end < definition.length() ? end + 1 : -1;
+    }
+
+    private static Map<String, Integer> countCandidateIds(List<String> candidates) {
+        Map<String, Integer> occurrences = new HashMap<>();
+        for (String id : candidates) {
+            if (id != null) {
+                occurrences.merge(id, 1, Integer::sum);
+            }
+        }
+        return occurrences;
+    }
+
     /**
      * Gives every row of this operator's table whose {@code id} is {@code NULL} an id that makes it
      * addressable, and logs one line naming the table and the count when there were any (#546,
@@ -347,12 +494,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 List<String> candidates = new ArrayList<>();
                 List<Boolean> fromEntity = new ArrayList<>();
                 readRowsWithoutId(conn, select, rowIds, candidates, fromEntity);
-                Map<String, Integer> occurrences = new HashMap<>();
-                for (String id : candidates) {
-                    if (id != null) {
-                        occurrences.merge(id, 1, Integer::sum);
-                    }
-                }
+                Map<String, Integer> occurrences = countCandidateIds(candidates);
                 for (int i = 0; i < rowIds.size(); i++) {
                     String id = candidates.get(i);
                     if (id == null) {
@@ -378,12 +520,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 ended = true;
             } catch (Throwable failure) {
                 try {
-                    if (repair == null) {
-                        conn.rollback();
-                    } else {
-                        conn.rollback(repair);
-                        conn.releaseSavepoint(repair);
-                    }
+                    rollbackIdRepair(conn, repair);
                     ended = true;
                 } catch (Throwable rollbackFailure) {
                     failure.addSuppressed(rollbackFailure);
@@ -435,6 +572,15 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     + "updated or deleted by id.");
         }
         return repaired;
+    }
+
+    private static void rollbackIdRepair(Connection conn, Savepoint repair) throws SQLException {
+        if (repair == null) {
+            conn.rollback();
+        } else {
+            conn.rollback(repair);
+            conn.releaseSavepoint(repair);
+        }
     }
 
     /**
@@ -566,6 +712,29 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         };
     }
 
+    private static boolean isTypedScalar(Class<?> type) {
+        return type == UUID.class || type == LocalDateTime.class || (type != null && type.isEnum());
+    }
+
+    private static String readScalar(Class<?> type, String text) {
+        // A literal alias can itself contain backslashes or quotes. Prefer an exact match.
+        if (type.isEnum() && (text.contains("\\") || text.startsWith("\""))) {
+            if (GSON.fromJson(new JsonPrimitive(text), type) != null) {
+                return text;
+            }
+            // Older writes removed only the outer quotes. Match the actual encoded spelling
+            // so unknown values and malformed escapes keep their usual enum handling.
+            for (Object constant : type.getEnumConstants()) {
+                String json = GSON.toJson(constant);
+                if (json.equals("\"" + text + "\"")) {
+                    return GSON.fromJson(json, String.class);
+                }
+            }
+        }
+        return text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")
+                ? GSON.fromJson(text, String.class) : text;
+    }
+
     /** Use the getter only when this instance has no insert binding in this table. */
     private String rowId(T entity) {
         Optional<String> stored = storedIds.get(entity);
@@ -586,17 +755,19 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         var entityType = com.google.common.reflect.TypeToken.of(type);
         Map<String, String> names = new LinkedHashMap<>();
         Map<String, Class<?>> types = new LinkedHashMap<>();
+        Set<String> scalarColumns = new HashSet<>();
         Map<String, Field> treeColumns = new LinkedHashMap<>();
         for (Field f : ReflectionUtil.getFields(type)) {
             if (f.isAnnotationPresent(Column.class)) {
                 Column col = f.getAnnotation(Column.class);
-                // Locale.ROOT: under a Turkish/Azerbaijani locale, 'I' folds to dotless 'ı' --
-                // if either the build-side or query-side mapping instead follows the system
-                // locale, column names stop matching.
-                String sqlName = col.value().toLowerCase(Locale.ROOT);
+                String sqlName = columnKey(col.value());
                 names.put(sqlName, f.getName());
                 Class<?> fieldType = entityType.resolveType(f.getGenericType()).getRawType();
                 types.put(sqlName, fieldType);
+                // The registered enum reader needs the original spelling to resolve alternates.
+                if (isTypedScalar(fieldType) && !enumAliases.containsKey(col.value())) {
+                    scalarColumns.add(sqlName);
+                }
                 if (JsonElement.class.isAssignableFrom(fieldType)
                         && (f.getModifiers() & (Modifier.STATIC | Modifier.TRANSIENT)) == 0) {
                     treeColumns.put(sqlName, f);
@@ -609,7 +780,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             int cols = meta.getColumnCount();
             JsonObject row = new JsonObject();
             for (int i = 1; i <= cols; i++) {
-                String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
+                String colName = columnKey(meta.getColumnLabel(i));
                 String name = names.get(colName);
                 if (name == null || BACKFILL_ROWID.equals(colName)) {
                     continue;
@@ -621,6 +792,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 Class<?> fieldType = types.get(colName);
                 if (fieldType == boolean.class || fieldType == Boolean.class) {
                     value = normaliseBoolean(value, colName);
+                } else if (value instanceof String text && scalarColumns.contains(colName)) {
+                    value = readScalar(fieldType, text);
                 }
                 // persistedValue stores arrays and objects as JSON but strips scalar quotes.
                 // Let Gson resolve generic element types in the context of the whole entity.
@@ -643,7 +816,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             T entity = fields.map(rs);
             ResultSetMetaData meta = rs.getMetaData();
             for (int i = 1; i <= meta.getColumnCount(); i++) {
-                String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
+                String colName = columnKey(meta.getColumnLabel(i));
                 Field field = treeColumns.get(colName);
                 if (field != null) {
                     ReflectionUtil.setFieldValue(entity, field, readTree(rs.getString(i), types.get(colName)));
@@ -927,6 +1100,40 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             ConditionValues.requireComparable(condition, tableName);
             Comparison comparison = condition.getComparison();
             Class<?> fieldType = columnTypes.get(condition.getColumn());
+            if (comparison == Comparison.EQUAL && isTypedScalar(fieldType)
+                    && !enumAliases.containsKey(condition.getColumn())
+                    && (fieldType.isInstance(condition.getValue()) || condition.getValue() instanceof String)) {
+                // Raw text for a custom adapter is already in storage format. Its JSON
+                // token type cannot be inferred from a caller-supplied string.
+                if (condition.getValue() instanceof String && fieldType.isAnnotationPresent(JsonAdapter.class)) {
+                    sql.append(condition.getColumn()).append(" = ?");
+                    params.add(condition.getValue());
+                    continue;
+                }
+                // Older column updates stored the entire JSON string, including its quotes.
+                String json = GSON.toJson(condition.getValue());
+                // An enum adapter can write a number or another non-string JSON value.
+                if (!json.startsWith("\"")) {
+                    sql.append(condition.getColumn()).append(" = ?");
+                    params.add(json);
+                    continue;
+                }
+                String plain = GSON.fromJson(json, String.class);
+                String escaped = json.substring(1, json.length() - 1);
+                sql.append(condition.getColumn()).append(" IN (?");
+                params.add(plain);
+                // A legacy spelling may now be another constant's literal alias.
+                if (plain.equals(readScalar(fieldType, json))) {
+                    sql.append(", ?");
+                    params.add(json);
+                }
+                if (!plain.equals(escaped) && plain.equals(readScalar(fieldType, escaped))) {
+                    sql.append(", ?");
+                    params.add(escaped);
+                }
+                sql.append(')');
+                continue;
+            }
             if (comparison == Comparison.EQUAL && isTreeScalar(fieldType)
                     && condition.getValue() instanceof String text) {
                 // Entity and single-column writes historically used bare and quoted strings.
@@ -997,8 +1204,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             Number count = queryRunner.query(sql.toString(), new ScalarHandler<Number>(), params.toArray());
             return count != null && count.longValue() > 0;
         } catch (SQLException e) {
-            LOGGER.warning("Failed to check existence: " + e.getMessage());
-            return false;
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Failed to check existence in table '" + tableName + "'", e);
         }
     }
 
@@ -1206,11 +1413,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         requireId(id, "update");
         // Accept only a mapped non-key column. SQL also recognizes quoted and
         // case-insensitive identifiers, so a literal comparison with "id" is insufficient.
-        String target = column == null ? "" : column.strip();
+        String target = column == null ? "" : columnKey(column.strip());
         String mappedColumn = knownColumns.stream()
                 .filter(name -> !ID_COLUMN.equalsIgnoreCase(name))
-                .filter(name -> name.equalsIgnoreCase(target) || ("`" + name + "`").equalsIgnoreCase(target)
-                        || ("\"" + name + "\"").equalsIgnoreCase(target) || ("[" + name + "]").equalsIgnoreCase(target))
+                .filter(name -> {
+                    String key = columnKey(name);
+                    return key.equals(target) || ("`" + key + "`").equals(target)
+                            || ("\"" + key + "\"").equals(target) || ("[" + key + "]").equals(target);
+                })
                 .findFirst()
                 .orElseThrow(() -> new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                         "Expected a mapped column other than the primary key 'id'."
@@ -1579,7 +1789,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         if (value != null && !BasicTypeUtil.isBasicType(field.getType())) {
             String json = GSON.toJson(value);
             if (json.startsWith("\"") && json.endsWith("\"")) {
-                json = json.substring(1, json.length() - 1);
+                json = value instanceof Enum<?> ? GSON.fromJson(json, String.class)
+                        : json.substring(1, json.length() - 1);
             }
             value = json;
         }

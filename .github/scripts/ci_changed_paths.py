@@ -43,6 +43,9 @@ def classify(event_name, event, head):
         base = commit(event["pull_request"]["base"]["sha"])
         head = commit(event["pull_request"]["head"]["sha"])
         base = git("merge-base", base, head).decode("ascii").strip()
+    elif event_name == "merge_group":
+        base = commit(event["merge_group"]["base_sha"])
+        head = commit(event["merge_group"]["head_sha"])
     elif event_name == "push":
         head = commit(head)
         base = event["before"]

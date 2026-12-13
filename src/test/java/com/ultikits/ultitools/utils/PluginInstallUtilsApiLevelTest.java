@@ -395,6 +395,7 @@ class PluginInstallUtilsApiLevelTest {
         var pending = new PendingChanges(transactions);
         assertThat(PendingTestValues.queueRemoval(transactions, "Demo", "demo", jar).queued()).isTrue();
         var player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
         when(player.locale()).thenReturn(Locale.forLanguageTag(language));
         var lines = new ArrayList<String>();
         doAnswer(call -> lines.add(CommandMessageTestSupport.plain(call.getArgument(0, Component.class))))
@@ -403,6 +404,7 @@ class PluginInstallUtilsApiLevelTest {
         when(location.codeSourceLocationOf(any())).thenReturn(jar);
         try (var installs = mockStatic(PluginInstallUtils.class, CALLS_REAL_METHODS); var bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            bukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
             installs.when(PluginInstallUtils::moduleUninstall).thenReturn(location);
             var commands = new PluginInstallCommands();
             commands.installPlugin(player, "demo");

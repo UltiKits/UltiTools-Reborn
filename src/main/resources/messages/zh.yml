@@ -220,9 +220,10 @@ bootstrap_content:
     enchantment: "<red>  物品上的这条附魔会永久丢失（物品所在区块被加载并保存时）。"
     datapack: "<red>  它带的配方与进度已消失。"
     tag: "  它加的物品分类已失效。"
-  worldgen_refused: "<red>模块 '<module>' 没有加载：它的数据包 '<pack>' 带有世界生成内容（<path>），UltiTools 7.0.0 不允许。"
+  worldgen_refused: "<red>模块 '<module>' 没有加载：它的数据包 '<pack>' 带有世界生成内容（<path>），UltiTools 不允许。"
   worldgen_filter_refused: "<red>模块 '<module>' 没有加载：它的数据包 '<pack>' 在 pack.mcmeta 中声明了 filter，可能隐藏原版世界生成文件。请移除 filter；如需移除原版配方，请使用 Bukkit.removeRecipe。"
 upm:
+  submitted: "<aqua>已提交请求。请在服务器控制台查看结果。"
   framework_not_running: "UltiTools 未运行"
   help:
     pending: "/upm pending - 查看等待重启生效的模块变更"
@@ -247,6 +248,12 @@ upm:
     not_recorded: "<red>未能把 <module> 加入待生效清单：<error>。没有做任何改动。"
     queued: "<green>已加入待生效清单：<module> <version> 将在下次重启时安装。可用 /upm revoke <revoke_module> 撤销。"
     refused:
+      invalid_file_name: "<red>无法安装 <module> <version>，云端目录中的模块标识或版本号不能用于 JAR 文件名。"
+      framework_stopped: "<red>无法安装 <module> <version>，UltiTools 未运行。"
+      save_failed: "<red>无法安装 <module> <version>，无法保存下载的 JAR 文件。"
+      unavailable: "<red>无法安装 <module> <version>，该版本不提供下载。"
+      invalid_link: "<red>无法安装 <module> <version>，云端目录返回的下载链接无效。"
+      download_failed: "<red>无法安装 <module> <version>，下载未完成。"
       target_exists: "<red>模块目录里已有同名文件 <file>，请先移走或删除它再安装。"
       integrity_failed: "<red>已拒绝安装 <module> <version>：文件没有通过云端目录的完整性校验（SHA-256 或大小与目录不符，或目录没有给出可用的校验值）。模块目录没有任何改动。"
       jar_invalid: "<red>已拒绝安装 <module> <version>：下载的文件不是有效的模块 JAR。下载的文件已删除，模块目录没有任何改动。"
@@ -314,6 +321,10 @@ upm:
       tag: "<gray>提示：<module> 加的物品分类将失效。"
       unknown: "<gray>这个模块可能加过自定义内容，卸载前请确认。"
   reason:
+    module_not_found: "UltiCloud 上没有找到模块 <module>"
+    version_not_found: "UltiCloud 上没有找到模块 <module> 的版本 <version>"
+    module_unreadable: "无法读取模块 <module> 的目录信息或版本列表"
+    version_unreadable: "无法读取模块 <module> 的版本 <version> 的目录信息"
     access_denied: "文件访问被拒绝：<error>"
     ambiguous_identify_string: "identify-string <module> 同时由位于不同 JAR 的多个已加载模块声明（<modules>），无法确定要更新哪一个"
     cancelled_while_downloading: "下载在加入待生效清单前已取消"
@@ -366,6 +377,7 @@ upm:
       target_exists: "模块 <module> <version> 的安装没有应用：<folder> 里已有 <file>。模块目录没有任何改动。"
       unconfirmed: "模块 <module> <version> 的安装由一次没来得及确认加载的启动放入，已重新移除。请再用 /upm install 安装。"
     removal:
+      cleanup_deferred: "无法清除模块 <module> 的待卸载记录 <file>。下次启动时可能再次删除内容相同的 JAR。请先恢复事务目录的写入权限并清除待卸载记录，再放回 JAR。"
       failed: "卸载模块 <module> 时无法删除 <file>（<error>）；本次启动仍可能加载，下次启动会再试。"
       removed: "已卸载模块 <module>：已删除 <files>。"
       skipped: "卸载模块 <module> 时未删除 <file>：它与记录的文件不同。这次卸载已放弃删除该文件，模块仍会加载；若仍要卸载，请重新运行 /upm uninstall。"
@@ -395,6 +407,7 @@ upm:
       unreadable: "更新记录 <file> 无法读取，已跳过：<error>"
       write_failed: "更新记录 <file> 无法写入：<error>"
   uninstall:
+    module_not_found: "<red>无法卸载 <module>，本服务器上没有找到匹配的模块。"
     already_queued: "<yellow><module> 已在等待下次重启时卸载。"
     also_cancelled_update: "<yellow><module> 待生效的更新（版本 <version>）已取消，由卸载取代。"
     cancelled_install: "<green>已抵消：<module> <version> 原本等待安装，现在不会安装。"

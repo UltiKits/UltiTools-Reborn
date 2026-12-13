@@ -62,6 +62,13 @@ class ChangedPathsTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
+    def test_merge_group_range(self):
+        self.commit("pom.xml")
+        head = self.commit("README.md", "docs")
+        event = {"merge_group": {"base_sha": self.base, "head_sha": head}}
+        self.assertEqual(self.classify("merge_group", payload=event),
+                         {"product": "true", "build": "true", "tooling": "true"})
+
     def test_docs_only_push_is_fast(self):
         self.commit("README.md", "new docs")
         self.assertEqual(self.classify("push"), {"product": "false", "build": "false", "tooling": "false"})
@@ -247,7 +254,7 @@ class FixtureGitIsolationTests(unittest.TestCase):
 class MainOnlyWorkflowTests(unittest.TestCase):
     def test_pr_spec_runs_for_pull_requests_with_read_only_permissions(self):
         workflow = load_workflow(WORKFLOWS / 'pr-spec.yml')
-        self.assertEqual(set(workflow['on']), {'pull_request'})
+        self.assertEqual(set(workflow['on']), {'pull_request', 'merge_group'})
         self.assertEqual(workflow['permissions'], {'contents': 'read', 'issues': 'read', 'pull-requests': 'read'})
         self.assertTrue(all('permissions' not in job for job in workflow['jobs'].values()))
 
@@ -324,7 +331,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
 
     def test_main_job_always_reports_and_heavy_steps_are_gated(self):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
-        self.assertEqual(workflow["on"], {"push": {"branches": ["main", "release/**"]},
+        self.assertEqual(workflow["on"], {"merge_group": {"types": ["checks_requested"]},
+                                          "push": {"branches": ["main", "release/**"]},
                                           "pull_request": {"branches": ["main", "release/**"]}})
         job = workflow["jobs"]["test"]
         self.assertEqual(job["name"], "🧪 Test & Coverage")
