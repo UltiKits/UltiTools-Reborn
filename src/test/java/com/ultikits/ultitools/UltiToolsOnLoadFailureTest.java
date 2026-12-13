@@ -2,6 +2,7 @@ package com.ultikits.ultitools;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -162,6 +163,52 @@ class UltiToolsOnLoadFailureTest {
         if (reporting) {
             assertThat(reports.get(0).getAsJsonObject().get("message").getAsString()).isEqualTo("startup probe");
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "max-errors-per-batch, 10",
+            "dedup-window-seconds, 300",
+            "sample-after-count, 10",
+            "sample-rate, 0.1"
+    })
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void reloadWarnsAboutTextInNumericErrorSettings(String setting, String fallback) throws Exception {
+        var file = state.resolve("config.yml").toFile();
+        var config = new YamlConfiguration();
+        var records = new ArrayList<LogRecord>();
+        var logger = Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        logger.addHandler(new StreamHandler() {
+            @Override public void publish(LogRecord record) { records.add(record); }
+        });
+        var plugin = mock(UltiTools.class);
+        lenient().when(plugin.getConfig()).thenReturn(config);
+        lenient().when(plugin.getLogger()).thenReturn(logger);
+        doCallRealMethod().when(plugin).onLoad();
+        doCallRealMethod().when(plugin).reloadPluginsAndReport();
+        doAnswer(call -> {
+            config.load(file);
+            return null;
+        }).when(plugin).reloadConfig();
+        var modules = UltiTools.class.getDeclaredField("pluginManager");
+        modules.setAccessible(true);
+        modules.set(plugin, mock(PluginManager.class));
+        mirrorMock = mockStatic(ConsoleMirror.class);
+        plugin.onLoad();
+
+        String key = "ultipanel.logging.error-reporting." + setting;
+        var edited = new YamlConfiguration();
+        edited.set(key, "not-a-number");
+        edited.save(file);
+        plugin.reloadPluginsAndReport();
+
+        assertThat(config.get(key)).isEqualTo("not-a-number");
+        assertThat(records).filteredOn(record -> record.getMessage().contains(key)).singleElement().satisfies(record -> {
+            assertThat(record.getLevel()).isEqualTo(Level.WARNING);
+            assertThat(record.getThrown()).isNull();
+            assertThat(record.getMessage()).contains(key + "=not-a-number", "using " + fallback);
+        });
     }
 
     @Test

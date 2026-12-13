@@ -224,8 +224,8 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         if (orderByColumn != null) {
             final String sortCol = orderByColumn;
             results.sort((a, b) -> {
-                Object va = ReflectionUtil.getFieldValue(a, resolveField(a.getClass(), sortCol, false));
-                Object vb = ReflectionUtil.getFieldValue(b, resolveField(b.getClass(), sortCol, false));
+                Object va = getFieldValue(a, sortCol, false);
+                Object vb = getFieldValue(b, sortCol, false);
                 int result = compareValues(va, vb);
                 return orderDesc ? -result : result;
             });
@@ -346,7 +346,15 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     }
 
     private Object getFieldValue(T entity, String columnName) {
-        return ReflectionUtil.getFieldValue(entity, resolveField(entity.getClass(), columnName, true));
+        return getFieldValue(entity, columnName, true);
+    }
+
+    private Object getFieldValue(T entity, String columnName, boolean requireMapping) {
+        // A derived ID may leave the inherited field unset.
+        if ("id".equalsIgnoreCase(columnName)) {
+            return entity.getId();
+        }
+        return ReflectionUtil.getFieldValue(entity, resolveField(entity.getClass(), columnName, requireMapping));
     }
 
     /**
