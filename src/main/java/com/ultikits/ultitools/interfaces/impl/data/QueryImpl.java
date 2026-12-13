@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -27,7 +28,6 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  *
  * @param <T> the entity type
  */
-@SuppressWarnings("PMD.AvoidAccessibilityAlteration") // ORM maps private @Column fields to SQL
 public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     private final DataOperator<T> operator;
@@ -57,94 +57,108 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> where(String column) {
+        requireCompleteCondition();
+        if (column == null || column.isBlank()) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "Query requires a non-blank column name.");
+        }
+        if (operator instanceof AbstractRelationalDataOperator<?> relational) {
+            resolveField(relational.type, column, true);
+        }
         this.currentColumn = column;
         return this;
     }
 
     @Override
     public Query<T> and(String column) {
-        this.currentColumn = column;
-        return this;
+        return where(column);
+    }
+
+    private void requireCompleteCondition() {
+        if (currentColumn != null) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Missing comparison for query column '" + currentColumn + "'.");
+        }
+    }
+
+    private String takeColumn(Object value) {
+        if (currentColumn == null) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Each comparison requires its own where(column) or and(column).");
+        }
+        if (value == null) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Cannot compare query column '" + currentColumn + "' with null.");
+        }
+        String column = currentColumn;
+        currentColumn = null;
+        return column;
     }
 
     // === Operators ===
 
     @Override
     public Query<T> eq(Object value) {
-        eqConditions.add(WhereCondition.builder()
-                .column(currentColumn)
-                .value(value)
-                .build());
-        currentColumn = null;
+        eqConditions.add(WhereCondition.eq(takeColumn(value), value));
         return this;
     }
 
     @Override
     public Query<T> ne(Object value) {
-        final String col = currentColumn;
+        final String col = takeColumn(value);
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);
             return fieldValue != null && !fieldValue.equals(value);
         });
-        currentColumn = null;
         return this;
     }
 
     @Override
     public Query<T> gt(Object value) {
-        final String col = currentColumn;
+        final String col = takeColumn(value);
         filters.add(entity -> compareField(entity, col, value) > 0);
-        currentColumn = null;
         return this;
     }
 
     @Override
     public Query<T> lt(Object value) {
-        final String col = currentColumn;
+        final String col = takeColumn(value);
         filters.add(entity -> compareField(entity, col, value) < 0);
-        currentColumn = null;
         return this;
     }
 
     @Override
     public Query<T> gte(Object value) {
-        final String col = currentColumn;
+        final String col = takeColumn(value);
         filters.add(entity -> compareField(entity, col, value) >= 0);
-        currentColumn = null;
         return this;
     }
 
     @Override
     public Query<T> lte(Object value) {
-        final String col = currentColumn;
+        final String col = takeColumn(value);
         filters.add(entity -> compareField(entity, col, value) <= 0);
-        currentColumn = null;
         return this;
     }
 
     @Override
     public Query<T> like(String pattern) {
-        final String col = currentColumn;
+        final String col = takeColumn(pattern);
         // Convert SQL LIKE pattern to regex
-        final String regex = "(?i)" + pattern
-                .replace("%", ".*")
-                .replace("_", ".");
+        final Pattern regex = compileLike(pattern);
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);
-            return fieldValue != null && fieldValue.toString().matches(regex);
+            return fieldValue != null && regex.matcher(fieldValue.toString()).matches();
         });
-        currentColumn = null;
         return this;
     }
 
     @Override
     public Query<T> in(Collection<?> values) {
-        final String col = currentColumn;
+        final String col = takeColumn(values);
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);
             return fieldValue != null && values.contains(fieldValue);
         });
-        currentColumn = null;
         return this;
     }
 
@@ -182,6 +196,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public List<T> list() {
+        requireCompleteCondition();
         // Step 1: Fetch using equality conditions via DataOperator
         List<T> results;
         if (eqConditions.isEmpty()) {
@@ -209,8 +224,8 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         if (orderByColumn != null) {
             final String sortCol = orderByColumn;
             results.sort((a, b) -> {
-                Object va = getFieldValue(a, sortCol);
-                Object vb = getFieldValue(b, sortCol);
+                Object va = getFieldValue(a, sortCol, false);
+                Object vb = getFieldValue(b, sortCol, false);
                 int result = compareValues(va, vb);
                 return orderDesc ? -result : result;
             });
@@ -241,6 +256,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public boolean exists() {
+        requireCompleteCondition();
         if (eqConditions.isEmpty() && filters.isEmpty()) {
             return !operator.getAll().isEmpty();
         }
@@ -275,10 +291,17 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
      * </ul>
      *
      * @return the number of rows removed
-     * @throws DataAccessException if a matched row has a {@code null} id; nothing is deleted then
+     * @throws DataAccessException if the query lacks a complete filter or a matched row has a {@code null} id
      */
     @Override
     public int delete() {
+        requireCompleteCondition();
+        if (eqConditions.isEmpty() && filters.isEmpty()) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Query#delete() requires at least one predicate. To clear a table explicitly, "
+                            + "fetch getAll() once and check every id for null before calling delById() for each row. "
+                            + "Abort if any id is null. Use a transaction for atomicity.");
+        }
         List<T> toDelete = list();
         for (T entity : toDelete) {
             if (entity.getId() == null) {
@@ -307,36 +330,31 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     // === Internal Helpers ===
 
-    /**
-     * Get a field value from an entity by column name.
-     * Maps column name (snake_case) to Java field via @Column annotation.
-     */
+    private static Field resolveField(Class<?> type, String column, boolean requireMapping) {
+        // Keep the first match in subclass-first order for both column and Java names.
+        for (Field field : ReflectionUtil.getFields(type)) {
+            Column mapping = field.getAnnotation(Column.class);
+            if (requireMapping && mapping == null) {
+                continue;
+            }
+            if (field.getName().equals(column) || (mapping != null && mapping.value().equals(column))) {
+                return field;
+            }
+        }
+        throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                "Unknown column '" + column + "' for entity " + type.getName());
+    }
+
     private Object getFieldValue(T entity, String columnName) {
+        return getFieldValue(entity, columnName, true);
+    }
+
+    private Object getFieldValue(T entity, String columnName, boolean requireMapping) {
         // A derived ID may leave the inherited field unset.
         if ("id".equalsIgnoreCase(columnName)) {
             return entity.getId();
         }
-        for (Field field : ReflectionUtil.getFields(entity.getClass())) {
-            Column col = field.getAnnotation(Column.class);
-            if (col != null && col.value().equals(columnName)) {
-                field.setAccessible(true);
-                try {
-                    return field.get(entity);
-                } catch (IllegalAccessException e) {
-                    return null;
-                }
-            }
-            // Also match by field name
-            if (field.getName().equals(columnName)) {
-                field.setAccessible(true);
-                try {
-                    return field.get(entity);
-                } catch (IllegalAccessException e) {
-                    return null;
-                }
-            }
-        }
-        return null;
+        return ReflectionUtil.getFieldValue(entity, resolveField(entity.getClass(), columnName, requireMapping));
     }
 
     /**
@@ -405,6 +423,21 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             }
         }
         return null;
+    }
+
+    private static Pattern compileLike(String pattern) {
+        StringBuilder regex = new StringBuilder();
+        int start = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '%' || c == '_') {
+                regex.append(Pattern.quote(pattern.substring(start, i)));
+                regex.append(c == '%' ? ".*" : ".");
+                start = i + 1;
+            }
+        }
+        regex.append(Pattern.quote(pattern.substring(start)));
+        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     }
 
     /**

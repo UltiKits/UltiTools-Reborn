@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -52,7 +53,10 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
+import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.interfaces.impl.data.ConditionValues;
+import com.ultikits.ultitools.interfaces.impl.data.EntityJsonReader;
+import com.ultikits.ultitools.interfaces.impl.data.QueryImpl;
 import com.ultikits.ultitools.interfaces.impl.data.RowCountingDelete;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
 import com.ultikits.ultitools.utils.BeanCopyUtil;
@@ -83,6 +87,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@link LocalDateTime#toString()}'s ISO-8601 form.
      */
     private static final Gson GSON = new GsonBuilder()
+            .serializeNulls()
             .setPrettyPrinting()
             .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, context) ->
                     src == null ? JsonNull.INSTANCE : new JsonPrimitive(src.toString()))
@@ -90,6 +95,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    private final EntityJsonReader<T> entityReader;
     private final String storeLocation;
     private final Class<T> type;
     private final Map<Object, T> cache = new ConcurrentHashMap<>();
@@ -156,33 +162,53 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * journal before reading the table directory (for {@code JsonStore} it already has, and this is
      * a no-op), so the table files read here include every committed record.
      *
-     * @param storeLocation      the table directory, a direct child of the identity root
+     * @param tableDirectory     the table directory, a direct child of the identity root
      * @param type               the entity type
      * @param transactionManager the identity's manager
      * @param lockTable          the store's lock table
      */
-    SimpleJsonDataOperator(String storeLocation, Class<T> type, JsonTransactionManager transactionManager,
+    SimpleJsonDataOperator(String tableDirectory, Class<T> type, JsonTransactionManager transactionManager,
             JsonLockTable lockTable) {
-        this.storeLocation = storeLocation;
         this.type = type;
+        this.entityReader = new EntityJsonReader<>(type);
         this.columnToFieldName = buildColumnToFieldName(type);
         this.transactionManager = transactionManager;
         this.lockTable = lockTable;
-        this.journalTable = transactionManager.journalIdentity().tableName(storeLocation);
-        transactionManager.journalIdentity().recoverOnce();
-        File file = new File(storeLocation);
-        File[] files = file.listFiles();
+        JsonIdentity identity = transactionManager.journalIdentity();
+        this.journalTable = identity.tableName(tableDirectory);
+        this.storeLocation = identity.journal().identityRoot().resolve(journalTable).toString();
+        identity.recoverOnce();
+        File[] files = entityFiles();
         if (files != null) {
             Arrays.stream(files).parallel().forEach(dataFile -> {
+                T entity;
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
-                    T entity = GSON.fromJson(reader, type);
-                    cache.put(FileUtils.mainName(dataFile), entity);
+                    entity = Objects.requireNonNull(entityReader.read(GSON, GSON.fromJson(reader, JsonObject.class)));
                 } catch (Exception e) {
                     Bukkit.getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", dataFile.getAbsolutePath())));
+                    return;
                 }
+                // Skipping a row whose derived id cannot be read would let gc() delete its file.
+                String id;
+                try {
+                    id = entity.getId();
+                } catch (RuntimeException e) {
+                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                            "Cannot read the entity id from " + dataFile.getAbsolutePath(), e);
+                }
+                String key = FileUtils.mainName(dataFile);
+                if (id != null && !key.equals(id)) {
+                    throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                            "JSON id '" + id + "' does not match " + dataFile.getAbsolutePath());
+                }
+                cache.put(key, entity);
             });
         }
-        transactionManager.journalIdentity().register(this);
+        identity.register(this);
+    }
+
+    private File[] entityFiles() {
+        return new File(storeLocation).listFiles(file -> file.getName().endsWith(".json"));
     }
 
     /**
@@ -203,6 +229,14 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     String tableName() {
         Table table = type.getAnnotation(Table.class);
         return table != null ? table.value() : type.getSimpleName();
+    }
+
+    /** Validation can fail before write() gets a chance to mark an expired transaction rollback-only. */
+    private void checkDeadlineBeforeValidation() {
+        JsonTransaction transaction = transactionManager().currentTransaction();
+        if (transaction != null) {
+            transaction.checkDeadline(this);
+        }
     }
 
     /**
@@ -493,7 +527,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private T detach(T entity) {
         // Through a JSON tree rather than text: the same Gson form, without pretty-printing a
         // string only to parse it again.
-        return GSON.fromJson(GSON.toJsonTree(entity), type);
+        return entityReader.read(GSON, GSON.toJsonTree(entity).getAsJsonObject());
     }
 
     /**
@@ -559,6 +593,28 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         T entity = detach(visible);
         entity.onLoad();
         return entity;
+    }
+
+    @Override
+    public Query<T> query() {
+        // Validate against the mapping even when the store has no rows to inspect.
+        return new QueryImpl<>(this) {
+            @Override
+            public Query<T> where(String column) {
+                if (column == null || columnToFieldName.containsValue(column)) {
+                    return super.where(column);
+                }
+                String key = column.toLowerCase(Locale.ROOT);
+                for (Field field : ReflectionUtil.getFields(type)) {
+                    Column mapping = field.getAnnotation(Column.class);
+                    if (mapping != null && mapping.value().toLowerCase(Locale.ROOT).equals(key)) {
+                        return super.where(mapping.value());
+                    }
+                }
+                throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                        "Unknown column '" + column + "' for entity " + type.getName());
+            }
+        };
     }
 
     @Override
@@ -848,6 +904,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public int deleteByIdCounted(Object id) {
+        checkDeadlineBeforeValidation();
         requireId(id, "delete");
         return write(transaction -> {
             T entity = readVisible(current -> mergedGet(current, id));
@@ -873,7 +930,12 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     @Override
     public void update(String column, Object value, Object id) {
+        checkDeadlineBeforeValidation();
         requireId(id, "update");
+        String path = resolveColumn(column);
+        if ("id".equalsIgnoreCase(path) || (path != null && path.startsWith("id."))) {
+            throw primaryKeyUpdate();
+        }
         if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
             // GATE-05 group two (08-21): routed to the typed data-access hierarchy. Unlike the
             // two WhereCondition checks above, this validates the value being written by
@@ -886,10 +948,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 warnNoEntry(id);
                 return null;
             }
-            String path = resolveColumn(column);
             if (value == null && path != null) {
                 Field field = ReflectionUtil.getField(type, path);
-                if ("id".equals(path) || (field != null && field.getType().isPrimitive())) {
+                if (field != null && field.getType().isPrimitive()) {
                     throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                             "Cannot set JSON column '" + column + "' to null");
                 }
@@ -897,9 +958,21 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // A Map<String, Object> round trip would round unrelated long values through Double.
             JsonObject row = GSON.toJsonTree(obj).getAsJsonObject();
             putColumn(row, path, value);
-            store(id, GSON.fromJson(row, type));
+            T updated = entityReader.read(GSON, row);
+            // A custom getId() can derive the key from another mapped field.
+            if (!Objects.equals(obj.getId(), updated.getId())) {
+                throw primaryKeyUpdate();
+            }
+            store(id, updated);
             return null;
         });
+    }
+
+    private static DataAccessException primaryKeyUpdate() {
+        return new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                "Cannot update the primary key 'id'."
+                        + " Choose an unused ID, insert the new row and confirm the insert succeeded."
+                        + " Only then delete the old one. JSON silently ignores duplicate IDs.");
     }
 
     private static void putColumn(JsonObject row, String path, Object value) {
@@ -939,6 +1012,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@code NullPointerException} (#558).
      */
     private int updateEntry(T obj) {
+        checkDeadlineBeforeValidation();
         Object id = obj.getId();
         requireId(id, "update");
         // onUpdate() fires on the caller's obj before its fields are copied, exactly as
@@ -1012,6 +1086,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public boolean updateIf(T entity, WhereCondition... expected) {
+        checkDeadlineBeforeValidation();
         Object id = entity.getId();
         requireId(id, "update");
         List<WhereCondition> conditions = evaluableConditions(expected);
@@ -1144,7 +1219,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         ReentrantLock checkpointMutex = transactionManager.journalIdentity().checkpointMutex();
         checkpointMutex.lock();
         try {
-            File[] files = new File(storeLocation).listFiles(file -> file.getName().endsWith(".json"));
+            File[] files = entityFiles();
             if (files == null) {
                 return;
             }
@@ -1276,6 +1351,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      */
     @Override
     public void updateAll(List<T> entities) throws IllegalAccessException {
+        checkDeadlineBeforeValidation();
         // Checked before the batch starts, so a refused batch changes nothing.
         for (T entity : entities) {
             requireId(entity.getId(), "update");

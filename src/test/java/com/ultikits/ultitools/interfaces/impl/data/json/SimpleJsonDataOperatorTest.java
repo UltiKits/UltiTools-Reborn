@@ -107,21 +107,28 @@ class SimpleJsonDataOperatorTest {
     }
 
     @Table("owner_rows")
-    static class OwnerRow extends TestData {
+    static class OwnerRow extends BaseDataEntity<String> {
+        @Column("name")
+        private String name;
+        @Column("value")
+        private int value;
+
         OwnerRow() {}
 
         OwnerRow(String id, int value) {
-            super(id, "one", value);
+            setId(id);
+            name = "one";
+            this.value = value;
         }
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof OwnerRow row && getName().equals(row.getName());
+            return other instanceof OwnerRow row && name.equals(row.name);
         }
 
         @Override
         public int hashCode() {
-            return getName().hashCode();
+            return name.hashCode();
         }
     }
 
@@ -221,22 +228,52 @@ class SimpleJsonDataOperatorTest {
 
     @Test
     void review2LegacyDerivedIdMismatchCannotRedirectQueryDelete() throws Exception {
+        Path other = Files.writeString(storeDir.toPath().resolve("b.json"), "{\"uuid\":\"b\"}");
         Files.writeString(storeDir.toPath().resolve("a.json"), "{\"uuid\":\"b\"}");
-        var rows = derivedRows("b");
-        Throwable failure = catchThrowable(() -> rows.query().where("id").eq("a").delete());
-        assertThat(rows.getById("b")).isNotNull();
-        assertThat(failure).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> derivedRows()).isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("a.json");
+        assertThat(Files.readString(other)).isEqualTo("{\"uuid\":\"b\"}");
     }
 
     @Test
     void review2LegacyIdMismatchCannotRedirectConditionalUpdate() throws Exception {
+        String original = "{\"id\":\"b\",\"name\":\"original\"}";
+        Path other = Files.writeString(storeDir.toPath().resolve("b.json"), original);
         Files.writeString(storeDir.toPath().resolve("a.json"), "{\"id\":\"b\"}");
-        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
-        rows.insert(new TestData("b", "original", 1));
-        Throwable failure = catchThrowable(() ->
-                rows.updateIf(new TestData("a", "changed", 2), WhereCondition.eq("id", "a")));
-        assertThat(rows.getById("b").getName()).isEqualTo("original");
+        assertThatThrownBy(() -> new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("a.json");
+        assertThat(Files.readString(other)).isEqualTo(original);
+    }
+
+    @Table("changing_ids")
+    static class ChangingIdRow extends DerivedRow {
+        @Override
+        public void onLoad() {
+            setId("b");
+        }
+
+        @Override
+        public void onUpdate() {
+            setId("b");
+        }
+    }
+
+    @Test
+    void review2HooksCannotRedirectWritesAfterOpeningTheTable() {
+        var rows = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), ChangingIdRow.class);
+        ChangingIdRow first = new ChangingIdRow();
+        first.setId("a");
+        rows.insert(first);
+        ChangingIdRow second = new ChangingIdRow();
+        second.setId("b");
+        rows.insert(second);
+
+        Throwable failure = catchThrowable(() -> rows.query().where("id").eq("a").delete());
+        assertThat(rows.getById("b")).isNotNull();
         assertThat(failure).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> rows.updateIf(first, WhereCondition.eq("id", "a")))
+                .isInstanceOf(DataAccessException.class);
+        assertThat(rows.exist(WhereCondition.eq("uuid", "a"))).isTrue();
     }
 
     @Test
@@ -272,6 +309,27 @@ class SimpleJsonDataOperatorTest {
         assertThat(operator.exist(WhereCondition.startsWith("name", "\\"))).isFalse();
         assertThat(operator.exist(WhereCondition.startsWith("name", "&v"))).isTrue();
         assertThat(operator.exist(WhereCondition.endsWith("name", "e&"))).isTrue();
+    }
+
+    @Test
+    void missingMiddleDirectoryPreservesExistingRows() throws Exception {
+        operator.insert(new TestData("a", "original", 1));
+        operator.insert(new TestData("b", "second", 2));
+        operator.flush();
+
+        Path alias = tempDir.resolve("missing/../rows");
+        operator = new SimpleJsonDataOperator<>(alias.toString(), TestData.class);
+        operator.insert(new TestData("a", "replacement", 3));
+        operator.flush();
+
+        Path orphan = Files.writeString(storeDir.toPath().resolve("orphan.json"), "{}");
+        operator.gc();
+        assertThat(operator.getById("a").getName()).isEqualTo("original");
+        assertThat(operator.getAll()).hasSize(2);
+        assertThat(orphan).doesNotExist();
+        operator = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
+        assertThat(operator.getById("a").getName()).isEqualTo("original");
+        assertThat(operator.getById("b").getName()).isEqualTo("second");
     }
 
     @Nested
