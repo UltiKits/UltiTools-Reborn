@@ -19,6 +19,7 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.concurrent.CountDownLatch;
@@ -32,6 +33,22 @@ import static org.mockito.Mockito.*;
 class OperatorInitializationTest {
     @Table("lookup_test")
     static class Entity extends BaseDataEntity<String> {}
+
+    // The table has only the inherited id. Schema inspection precedes SQLite's ID repair.
+    private static void stubSchema(Statement statement, String backend) throws SQLException {
+        var columns = mock(ResultSet.class);
+        if (backend.equals("sqlite")) {
+            var metadata = mock(ResultSetMetaData.class);
+            when(metadata.getColumnCount()).thenReturn(1);
+            when(metadata.getColumnName(1)).thenReturn("id");
+            when(columns.getMetaData()).thenReturn(metadata);
+            when(statement.executeQuery(startsWith("SELECT * FROM"))).thenReturn(columns);
+        } else {
+            when(columns.next()).thenReturn(true, false);
+            when(columns.getString(1)).thenReturn("id");
+            when(statement.executeQuery(startsWith("SHOW COLUMNS FROM"))).thenReturn(columns);
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"sqlite", "mysql"})
@@ -48,6 +65,7 @@ class OperatorInitializationTest {
         when(connection.getMetaData()).thenReturn(mock(DatabaseMetaData.class));
         var statement = mock(Statement.class);
         when(connection.createStatement()).thenReturn(statement);
+        stubSchema(statement, backend);
         var started = new CountDownLatch(1);
         var closed = new CountDownLatch(1);
         try (var framework = mockStatic(UltiTools.class);
@@ -59,7 +77,7 @@ class OperatorInitializationTest {
                 var sqlite = new SQLiteDataStore();
                 sqlite.transactionManagerFor(scope);
                 store = sqlite;
-                when(statement.executeQuery(anyString())).thenAnswer(call -> {
+                when(statement.executeQuery(startsWith("SELECT _rowid_"))).thenAnswer(call -> {
                     started.countDown();
                     assertTrue(closed.await(5, SECONDS));
                     return mock(ResultSet.class);
@@ -115,7 +133,8 @@ class OperatorInitializationTest {
         when(connection.getMetaData()).thenReturn(mock(DatabaseMetaData.class));
         var statement = mock(Statement.class);
         when(connection.createStatement()).thenReturn(statement);
-        when(statement.executeQuery(anyString())).thenReturn(mock(ResultSet.class));
+        stubSchema(statement, backend);
+        when(statement.executeQuery(startsWith("SELECT _rowid_"))).thenReturn(mock(ResultSet.class));
 
         try (var framework = mockStatic(UltiTools.class);
              var pools = mockConstruction(HikariDataSource.class);
