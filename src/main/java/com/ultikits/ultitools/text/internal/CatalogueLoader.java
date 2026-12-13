@@ -10,6 +10,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -186,12 +187,23 @@ public final class CatalogueLoader {
                 return;
             }
             try {
-                Files.writeString(target, header + text, StandardCharsets.UTF_8);
+                replaceReference(target, header + text);
             } catch (IOException failure) {
                 diagnostics.add(target + ": " + failure.getMessage());
             }
         });
         return diagnostics;
+    }
+
+    private static void replaceReference(Path target, String contents) throws IOException {
+        // Replace the directory entry so a linked operator file is never truncated.
+        Path temporary = Files.createTempFile(target.getParent(), ".reference-", ".tmp");
+        try {
+            Files.writeString(temporary, contents, StandardCharsets.UTF_8);
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     private static String readReferenceHeader() throws IOException {

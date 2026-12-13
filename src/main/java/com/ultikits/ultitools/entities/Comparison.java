@@ -60,8 +60,9 @@ public enum Comparison {
      * The value is matched literally as text, on SQLite, MySQL and JSON alike: percent, underscore,
      * exclamation mark and backslash are ordinary characters, not wildcards or escapes. Letter case and
      * accents follow the backend: SQLite ignores the case of ASCII letters only; MySQL compares under
-     * the {@code utf8mb3_general_ci} collation of the tables the framework creates, which ignores case
-     * and accents, so {@code e} matches <code>&eacute;</code>; JSON compares exactly.
+     * the column collation. Both {@code utf8mb4_unicode_520_ci} on new tables and
+     * {@code utf8mb3_general_ci} on legacy tables ignore case and accents, so {@code e}
+     * matches <code>&eacute;</code>. JSON compares exactly.
      */
     INCLUDE,
     /**

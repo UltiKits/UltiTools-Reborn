@@ -1,12 +1,17 @@
 package com.ultikits.ultitools.abstracts.gui.declarative.engine;
 
 import com.google.gson.JsonArray;
+import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
 import com.ultikits.ultitools.abstracts.gui.declarative.core.RenderDepthExceededException;
 import com.ultikits.ultitools.abstracts.gui.declarative.core.RenderDepthGuard;
+import com.ultikits.ultitools.abstracts.gui.declarative.core.State;
+import com.ultikits.ultitools.abstracts.gui.declarative.core.StatefulWidget;
+import com.ultikits.ultitools.abstracts.gui.declarative.core.Widget;
 import com.ultikits.ultitools.manager.ErrorReportCollector;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.scheduling.TaskHandle;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.utils.TestHelper;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -97,6 +102,52 @@ class GuiSchedulerTest {
         onThread = true; runNext();
         assertThat(runs).hasValue(1);
     }
+    @Test void widgetUpdateUsesCurrentFrameAndRecoversAfterFailure() {
+        AtomicInteger frames = new AtomicInteger();
+        GuiRenderer renderer = new GuiRenderer(Text.plain("Test"), 1, scheduler, grid -> frames.incrementAndGet());
+        class SyncState extends State<StatefulWidget> {
+            int updates;
+            int built;
+            boolean fail;
+
+            @Override protected void didUpdateWidget(StatefulWidget oldWidget) {
+                if (oldWidget != getWidget()) {
+                    setState(() -> updates++);
+                }
+            }
+
+            @Override public Widget build(BuildContext context) {
+                if (fail) {
+                    throw new IllegalStateException("Transient build failure");
+                }
+                built = updates;
+                return null;
+            }
+        }
+        SyncState state = new SyncState();
+        renderer.initialize(() -> new StatefulWidget() {
+            @Override public State<StatefulWidget> createState() { return state; }
+        }, BuildContext.root(mock(Player.class), "sync", 1));
+
+        renderer.scheduleBuild();
+        runNext();
+        assertThat(state.built).isEqualTo(1);
+        assertThat(queued).isEmpty();
+
+        state.setState(() -> state.fail = true);
+        runNext();
+        assertThat(frames).hasValue(2);
+        assertThat(queued).isEmpty();
+
+        state.setState(() -> state.fail = false);
+        assertThat(queued).hasSize(1);
+        runNext();
+        assertThat(frames).hasValue(3);
+        assertThat(state.built).isEqualTo(3);
+        assertThat(queued).isEmpty();
+        renderer.dispose();
+    }
+
     @Test void sameTickRequestsRunOneFrame() {
         AtomicInteger frames = new AtomicInteger();
         Runnable frame = frames::incrementAndGet;
