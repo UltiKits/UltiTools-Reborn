@@ -895,11 +895,33 @@ A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` expl
 when matching positions. Pass the actual child instance to `removeChild`. An equal
 but distinct node leaves the tree unchanged.
 
+### Concurrent data operator lookups
+
+As of 7.7.2, if two callers request the same MySQL or SQLite operator for the same plugin
+and entity, the second can receive `DataAccessException` while initialization is in progress,
+even when the database is healthy. Previously it waited. This applies to both
+`UltiToolsPlugin.getDataOperator` and `UltiToolsAPI.getDataOperator`. Retry the lookup after
+the first attempt finishes. A successful attempt supplies the shared operator. After a
+failure, the next lookup starts a new attempt.
+
 ### Storage returns and item delivery
 
 As of 7.7.2, each stack in an undelivered batch or a framework delivery result respects
 its own maximum stack size. Modules and external plugins that need totals must sum similar
 stacks within each contributor's batch. `ContainerChanges` still reports aggregate amounts.
+
+### Gson tree fields in SQL text columns (#1602)
+
+SQLite and MySQL now read Gson tree fields from JSON text. SQL NULL remains Java
+`null`. For `JsonElement` and `JsonPrimitive`, an older bare string such as `true`
+is indistinguishable from a stored boolean. The reader uses the JSON type when it
+fits the field. Check such rows against the intended type before resaving them.
+
+New writes keep ordinary strings bare and quote strings that would otherwise
+change type or value. String equality accepts both bare and quoted values. If
+ambiguous strings can approach a MySQL column's length limit, allow room for
+JSON quotes and escapes. Use `@Column(type = "TEXT", value = "payload")` for
+long values and widen existing columns separately where needed.
 
 ### Bean registry lifetime and instantiation extensions
 
