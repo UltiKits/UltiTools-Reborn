@@ -79,6 +79,27 @@ class SimpleJsonDataOperatorTest {
         operator = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
     }
 
+    @Test
+    void missingMiddleDirectoryPreservesExistingRows() throws Exception {
+        operator.insert(new TestData("a", "original", 1));
+        operator.insert(new TestData("b", "second", 2));
+        operator.flush();
+
+        Path alias = tempDir.resolve("missing/../rows");
+        operator = new SimpleJsonDataOperator<>(alias.toString(), TestData.class);
+        operator.insert(new TestData("a", "replacement", 3));
+        operator.flush();
+
+        Path orphan = Files.writeString(storeDir.toPath().resolve("orphan.json"), "{}");
+        operator.gc();
+        assertThat(operator.getById("a").getName()).isEqualTo("original");
+        assertThat(operator.getAll()).hasSize(2);
+        assertThat(orphan).doesNotExist();
+        operator = new SimpleJsonDataOperator<>(storeDir.getAbsolutePath(), TestData.class);
+        assertThat(operator.getById("a").getName()).isEqualTo("original");
+        assertThat(operator.getById("b").getName()).isEqualTo("second");
+    }
+
     @Nested
     class NullComparisonValues {
         private WhereCondition condition(Comparison comparison, Object value) {
