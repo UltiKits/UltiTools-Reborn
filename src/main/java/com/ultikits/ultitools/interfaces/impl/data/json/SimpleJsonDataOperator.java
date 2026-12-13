@@ -55,6 +55,7 @@ import com.ultikits.ultitools.interfaces.Cached;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.interfaces.impl.data.ConditionValues;
+import com.ultikits.ultitools.interfaces.impl.data.EntityJsonReader;
 import com.ultikits.ultitools.interfaces.impl.data.QueryImpl;
 import com.ultikits.ultitools.interfaces.impl.data.RowCountingDelete;
 import com.ultikits.ultitools.manager.JsonTransactionManager;
@@ -86,6 +87,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@link LocalDateTime#toString()}'s ISO-8601 form.
      */
     private static final Gson GSON = new GsonBuilder()
+            .serializeNulls()
             .setPrettyPrinting()
             .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, context) ->
                     src == null ? JsonNull.INSTANCE : new JsonPrimitive(src.toString()))
@@ -93,6 +95,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    private final EntityJsonReader<T> entityReader;
     private final String storeLocation;
     private final Class<T> type;
     private final Map<Object, T> cache = new ConcurrentHashMap<>();
@@ -159,26 +162,28 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * journal before reading the table directory (for {@code JsonStore} it already has, and this is
      * a no-op), so the table files read here include every committed record.
      *
-     * @param storeLocation      the table directory, a direct child of the identity root
+     * @param tableDirectory     the table directory, a direct child of the identity root
      * @param type               the entity type
      * @param transactionManager the identity's manager
      * @param lockTable          the store's lock table
      */
-    SimpleJsonDataOperator(String storeLocation, Class<T> type, JsonTransactionManager transactionManager,
+    SimpleJsonDataOperator(String tableDirectory, Class<T> type, JsonTransactionManager transactionManager,
             JsonLockTable lockTable) {
-        this.storeLocation = storeLocation;
         this.type = type;
+        this.entityReader = new EntityJsonReader<>(type);
         this.columnToFieldName = buildColumnToFieldName(type);
         this.transactionManager = transactionManager;
         this.lockTable = lockTable;
-        this.journalTable = transactionManager.journalIdentity().tableName(storeLocation);
-        transactionManager.journalIdentity().recoverOnce();
+        JsonIdentity identity = transactionManager.journalIdentity();
+        this.journalTable = identity.tableName(tableDirectory);
+        this.storeLocation = identity.journal().identityRoot().resolve(journalTable).toString();
+        identity.recoverOnce();
         File[] files = entityFiles();
         if (files != null) {
             Arrays.stream(files).parallel().forEach(dataFile -> {
                 T entity;
                 try (Reader reader = Files.newBufferedReader(dataFile.toPath(), StandardCharsets.UTF_8)) {
-                    entity = Objects.requireNonNull(GSON.fromJson(reader, type));
+                    entity = Objects.requireNonNull(entityReader.read(GSON, GSON.fromJson(reader, JsonObject.class)));
                 } catch (Exception e) {
                     Bukkit.getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_JSON_CORRUPTED, Arg.string("path", dataFile.getAbsolutePath())));
                     return;
@@ -199,7 +204,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                 cache.put(key, entity);
             });
         }
-        transactionManager.journalIdentity().register(this);
+        identity.register(this);
     }
 
     private File[] entityFiles() {
@@ -531,7 +536,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private T detach(T entity) {
         // Through a JSON tree rather than text: the same Gson form, without pretty-printing a
         // string only to parse it again.
-        return GSON.fromJson(GSON.toJsonTree(entity), type);
+        return entityReader.read(GSON, GSON.toJsonTree(entity).getAsJsonObject());
     }
 
     /**
@@ -983,7 +988,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             // A Map<String, Object> round trip would round unrelated long values through Double.
             JsonObject row = GSON.toJsonTree(obj).getAsJsonObject();
             putColumn(row, path, value);
-            T updated = GSON.fromJson(row, type);
+            T updated = entityReader.read(GSON, row);
             // A custom getId() can derive the key from another mapped field.
             if (!Objects.equals(obj.getId(), updated.getId())) {
                 throw primaryKeyUpdate();
