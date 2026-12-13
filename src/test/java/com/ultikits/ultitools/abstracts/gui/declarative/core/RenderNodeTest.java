@@ -94,12 +94,98 @@ public class RenderNodeTest {
         assertThat(b.getParent()).isSameAs(parent);
         assertThatExceptionOfType(UnsupportedOperationException.class).isThrownBy(() -> parent.getChildren().clear());
     }
+    @Test void rejectsSelfAttachment() {
+        RenderNode node = new RenderNode(null, -1);
+
+        assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> node.addChild(node))
+                .withMessageContaining("cycle");
+        assertThat(node.getParent()).isNull();
+        assertThat(node.getChildren()).isEmpty();
+    }
+    @Test void rejectsAncestorAttachment() {
+        RenderNode root = new RenderNode(null, -1);
+        RenderNode branch = new RenderNode(null, -1);
+        RenderNode leaf = new RenderNode(null, 1, item("stone"));
+        root.addChild(branch);
+        branch.addChild(leaf);
+
+        assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> leaf.addChild(root))
+                .withMessageContaining("cycle");
+        assertThat(root.getParent()).isNull();
+        assertThat(root.getChildren()).singleElement().isSameAs(branch);
+        assertThat(branch.getParent()).isSameAs(root);
+        assertThat(branch.getChildren()).singleElement().isSameAs(leaf);
+        assertThat(leaf.getParent()).isSameAs(branch);
+        assertThat(leaf.getChildren()).isEmpty();
+        assertThat(root.getAllLeaves()).singleElement().isSameAs(leaf);
+        assertThat(root.calculateSlotCount()).isOne();
+    }
+    @Test void allowsReattachmentAfterClearingEqualSiblings() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode first = new RenderNode(null, -1);
+        RenderNode second = new RenderNode(null, -1);
+        parent.addChild(first);
+        parent.addChild(second);
+
+        parent.removeChild(second);
+        parent.clearChildren();
+        first.addChild(parent);
+
+        assertThat(first.getParent()).isNull();
+        assertThat(parent.getParent()).isSameAs(first);
+        assertThat(first.getAllLeaves()).singleElement().isSameAs(parent);
+    }
+    @Test void keepsEqualSiblingAttachedWhenRemovingAnother() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode first = new RenderNode(null, -1);
+        RenderNode second = new RenderNode(null, -1);
+        parent.addChild(first);
+        parent.addChild(second);
+
+        parent.removeChild(second);
+
+        assertThat(parent.getChildren()).singleElement().isSameAs(first);
+        assertThat(first.getParent()).isSameAs(parent);
+        assertThat(second.getParent()).isNull();
+        assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> first.addChild(parent));
+    }
     @Test void testRemoveChild() {
         RenderNode parent = new RenderNode(null, -1);
         RenderNode child = new RenderNode(null, 1);
         parent.addChild(child); parent.removeChild(child);
         assertThat(parent.getChildren()).isEmpty();
         assertThat(child.getParent()).isNull();
+    }
+    @Test void removeChildDetachesOnlyTheRequestedInstance() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode keyed = new RenderNode(SlotKey.of("a"), -1);
+        RenderNode first = new RenderNode(null, -1);
+        RenderNode second = new RenderNode(null, -1);
+        parent.addChild(keyed);
+        parent.addChild(first);
+        parent.addChild(second);
+
+        parent.removeChild(second);
+
+        assertThat(parent.getChildren()).hasSize(2);
+        assertThat(parent.getChildren().get(0)).isSameAs(keyed);
+        assertThat(parent.getChildren().get(1)).isSameAs(first);
+        assertThat(keyed.getParent()).isSameAs(parent);
+        assertThat(first.getParent()).isSameAs(parent);
+        assertThat(second.getParent()).isNull();
+    }
+    @Test void removeChildIgnoresAnEqualChildOfAnotherParent() {
+        RenderNode parent = new RenderNode(null, -1);
+        RenderNode other = new RenderNode(null, -1);
+        RenderNode child = new RenderNode(null, 1);
+        RenderNode foreign = new RenderNode(null, 1);
+        parent.addChild(child);
+        other.addChild(foreign);
+
+        parent.removeChild(foreign);
+
+        assertThat(foreign.getParent()).isSameAs(other);
+        assertThat(parent.getChildren()).singleElement().isSameAs(child);
     }
     @Test void testClearChildren() {
         RenderNode parent = new RenderNode(null, -1);
@@ -177,8 +263,9 @@ public class RenderNodeTest {
         RenderNode a = new RenderNode(key, 1);
         RenderNode b = new RenderNode(key, 2);
         RenderNode c = new RenderNode(null, 1);
-        assertThat(a).isEqualTo(b).isEqualTo(c).isEqualTo(a).isNotEqualTo(null).isNotEqualTo("node");
+        assertThat(a).isEqualTo(b).isNotEqualTo(c).isEqualTo(a).isNotEqualTo(null).isNotEqualTo("node");
         assertThat(a.hashCode()).isEqualTo(b.hashCode());
+        assertThat(c).isNotEqualTo(a).isEqualTo(new RenderNode(null, 1));
         assertThat(c.hashCode()).isEqualTo(1);
         assertThat(a).isNotEqualTo(new RenderNode(SlotKey.of("different"), 1));
         assertThat(c).isNotEqualTo(new RenderNode(null, 2));
