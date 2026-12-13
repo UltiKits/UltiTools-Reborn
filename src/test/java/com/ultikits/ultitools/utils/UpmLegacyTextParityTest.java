@@ -247,7 +247,7 @@ class UpmLegacyTextParityTest {
 
     @Test
     void bothShippedCataloguesMatchTheUpmConstants() {
-        Set<String> constants = Arrays.stream(UpmKeys.class.getFields())
+        Set<String> constants = Arrays.stream(UpmKeys.class.getDeclaredFields())
                 .filter(field -> field.getType().equals(MessageKey.class))
                 .map(field -> {
                     try {

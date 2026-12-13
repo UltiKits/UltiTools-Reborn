@@ -84,6 +84,19 @@ import java.lang.annotation.Target;
  *       Reload leaves already-dispatched work alone. Slow bodies may overlap, as with literal async
  *       tasks, and must not use thread-unsafe Bukkit APIs. Unload or disconnect cancels the trigger and
  *       pending workers; a body already running may finish. Literal async tasks are unchanged.</li>
+ * </ul>
+ *
+ * <p>In UltiTools 6.2.x, a module must pass the API version check first. For each method
+ * the scheduler discovers in a module or external plugin, it ignores the binding elements
+ * and uses the literal or default values of {@link #delay()} and {@link #period()}.
+ * For example, a task with
+ * {@code delayKey = "start.delay"} and {@code period = 1200} uses the default delay of
+ * zero and repeats every 1,200 ticks. In the {@code distributeInterest()} example above,
+ * both timings are bound, so the task uses the defaults ({@code delay = 0} and
+ * {@code period = -1}) and runs once.
+ *
+ * <h3>Version requirements for the {@code distributeInterest()} example</h3>
+ * <ul>
  *   <li><b>External plugins (7.2.0).</b> Bind to a configuration entity registered by
  *       {@code UltiToolsAPI.connect(this)}. {@code UltiToolsAPI.reload(this)} refreshes the binding just
  *       like {@code /ul reload}. The module API level does not apply to external plugins.</li>
