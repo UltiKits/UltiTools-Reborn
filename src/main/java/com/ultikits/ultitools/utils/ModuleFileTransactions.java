@@ -458,7 +458,8 @@ public final class ModuleFileTransactions {
                 if (refusal != null) {
                     return refusal;
                 }
-                previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
+                previous = pending.findStored(identity, record, module == null ? null : record.moduleName)
+                        .map(Stored::record).orElse(null);
                 if (previous != null) {
                     if (Record.NEEDS_OPERATOR.equals(previous.state)) {
                         return StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, pending.failureText(previous),
@@ -502,8 +503,12 @@ public final class ModuleFileTransactions {
                     record.oldSha256 = reservation.oldSha256();
                 }
                 STAGING.put(runningKey, record);
+            } catch (ModulePendingTransactions.UnreadableRemoval invalid) {
+                return invalid.refusal(previousFailure);
             } catch (SecurityException denied) {
                 return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
+            } catch (ModulePendingTransactions.UnreadableRecord invalid) {
+                return invalid.refusal(previousFailure);
             } catch (IOException failure) {
                 return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_UNREADABLE,
                         journal.recordFileOf(record).getAbsolutePath(), text(failure.getMessage()));
@@ -563,7 +568,8 @@ public final class ModuleFileTransactions {
                     if (name != null && !name.isBlank()) {
                         record.moduleName = name;
                     }
-                    Record match = pending.findStored(identityOf(record), record).map(Stored::record).orElse(null);
+                    Record match = pending.findStored(identityOf(record), record, name)
+                            .map(Stored::record).orElse(null);
                     if (match != null && (previous == null || !idOf(match).equals(idOf(previous)))) {
                         return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
                     }
@@ -583,8 +589,12 @@ public final class ModuleFileTransactions {
         } catch (NoCompatibleVersionException e) {
             return StageResult.failed(previousFailure, UpmKeys.REASON_NO_COMPATIBLE_UPDATE, identifyString,
                     e.getFrameworkLevel(), ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL, e.getFrameworkLevel());
+        } catch (ModulePendingTransactions.UnreadableRemoval invalid) {
+            return invalid.refusal(previousFailure);
         } catch (SecurityException denied) {
             return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
+        } catch (ModulePendingTransactions.UnreadableRecord invalid) {
+            return invalid.refusal(previousFailure);
         } catch (IOException failure) {
             return StageResult.failed(previousFailure, UpmKeys.REASON_RECORD_FAILED, describe(failure));
         } finally {
@@ -652,7 +662,7 @@ public final class ModuleFileTransactions {
             record.key = record.removalIdentifyString == null ? name : record.removalIdentifyString;
             record.moduleName = name;
             record.fromVersion = version;
-            Record previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
+            Record previous = pending.findStored(identity, record, name).map(Stored::record).orElse(null);
             Record downloading = pending.cancelDownload(identity);
             if (downloading != null) {
                 result.add(UpmKeys.REVOKE_DONE_DOWNLOADING, string("module", displayName(downloading)));

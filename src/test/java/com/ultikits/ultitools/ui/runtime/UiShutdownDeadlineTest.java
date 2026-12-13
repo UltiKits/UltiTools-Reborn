@@ -23,6 +23,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,9 +54,11 @@ class UiShutdownDeadlineTest {
         FrameworkContainerRuntime containers = mock(FrameworkContainerRuntime.class, delegatesTo(actual));
         doAnswer(call -> {
             long deadline = call.getArgument(1);
-            offeredWaits.add(Math.max(0, deadline - nanoTime.get()));
-            // Keep the real container lifecycle, but expire its physical wait: the controlled wait below supplies time.
-            actual.prepareUnload(call.getArgument(0), System.nanoTime());
+            long remaining = Math.max(0, deadline - nanoTime.get());
+            offeredWaits.add(remaining);
+            // Expire only simulated timeouts. Timely answers need a live physical deadline.
+            long physicalWait = waits.getFirst().answerAfter < remaining ? remaining : 0;
+            actual.prepareUnload(call.getArgument(0), System.nanoTime() + physicalWait);
             return null;
         }).when(containers).prepareUnload(any(UiOwner.class), anyLong());
         doAnswer(call -> {
@@ -157,11 +161,50 @@ class UiShutdownDeadlineTest {
         assertThat(offeredWaits).containsExactly(BUDGET, BUDGET - QUICK_ANSWER * 2);
     }
 
+    private enum RefusalTime { BEFORE_TIMEOUT, AT_TIMEOUT, AFTER_UNLOAD }
+
+    @ParameterizedTest
+    @EnumSource(RefusalTime.class)
+    void pendingRefusalUsesFirstOwnersBudgetDeadline(RefusalTime timing) {
+        Thread serverThread = Thread.currentThread();
+        FrameworkContainerRuntime containers = new FrameworkContainerRuntime(
+                () -> serverThread.equals(Thread.currentThread()), (player, text) -> { });
+        try (UiRuntime shutdown = new UiRuntime(clock.scheduler("PendingShutdown"), containers,
+                Logger.getAnonymousLogger(), serverThread, Duration.ofMillis(100))) {
+            UiService firstOwner = shutdown.service("first");
+            UiService secondOwner = shutdown.service("second");
+            SlotContainer first = storage(firstOwner, new CompletableFuture<>(), new ArrayList<>());
+            CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
+            List<ItemStack> returned = new ArrayList<>();
+            SlotContainer second = storage(secondOwner, answer, returned);
+            second.commit();
+            StoreAnswer refusal = StoreAnswer.refused(List.of(ItemStack.empty()));
+            Runnable refuse = () -> CompletableFuture.runAsync(() -> answer.complete(refusal)).join();
+            shutdown.beginShutdown();
+            if (timing == RefusalTime.BEFORE_TIMEOUT) { refuse.run(); }
+            if (timing == RefusalTime.AT_TIMEOUT) { first.commit().thenRun(refuse); }
+            shutdown.unload(firstOwner);
+            if (timing == RefusalTime.AFTER_UNLOAD) { refuse.run(); }
+            shutdown.unload(secondOwner);
+
+            assertThat(first.end().toCompletableFuture()).isCompletedWithValue(EndOutcome.UNKNOWN_KEPT_BY_STORE);
+            assertThat(answer).isCompletedWithValue(refusal);
+            boolean timely = timing == RefusalTime.BEFORE_TIMEOUT;
+            assertThat(second.end().toCompletableFuture()).isCompletedWithValue(
+                    timely ? EndOutcome.REFUSED_RETURNED : EndOutcome.UNKNOWN_KEPT_BY_STORE);
+            assertThat(returned.stream().mapToInt(ItemStack::getAmount).sum()).isEqualTo(timely ? 8 : 0);
+        }
+    }
+
     private SlotContainer committed(UiService service, long answerAfter) {
         CompletableFuture<StoreAnswer> answer = new CompletableFuture<>();
         waits.addLast(new WaitPlan(answerAfter, answer));
+        return storage(service, answer, new ArrayList<>());
+    }
+
+    private SlotContainer storage(UiService service, CompletableFuture<StoreAnswer> answer, List<ItemStack> returned) {
         return service.container(ContainerSpec.storage(1).disposition(Disposition.COMMIT)
-                .store(snapshot -> answer).undelivered((id, items) -> { })
+                .store(snapshot -> answer).undelivered((id, items) -> returned.addAll(items))
                 .initial(UUID.randomUUID(), List.of(new ItemStack(Material.STONE, 8))).build());
     }
 

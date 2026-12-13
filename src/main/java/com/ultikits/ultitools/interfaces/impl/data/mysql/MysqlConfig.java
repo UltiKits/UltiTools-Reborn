@@ -27,7 +27,7 @@ public class MysqlConfig {
         username = config.getString("mysql.username");
         password = config.getString("mysql.password");
         database = config.getString("mysql.database");
-        connectionTimeout = config.getInt("mysql.connectionTimeout");
+        connectionTimeout = config.getInt("mysql.connectionTimeout", 3000);
         keepaliveTime = config.getInt("mysql.keepaliveTime");
         maxLifetime = config.getInt("mysql.maxLifetime");
         connectionTestQuery = config.getString("mysql.connectionTestQuery");
