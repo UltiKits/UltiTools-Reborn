@@ -192,9 +192,12 @@ public final class StubFrontDoor {
         if (socket == null || !Boolean.TRUE.equals(reusePort(socket))) {
             return null;
         }
+        // A loopback placeholder that is never connected: no transport security or outbound request is involved.
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
         Socket hold = new Socket();
         try {
             hold.setOption(StandardSocketOptions.SO_REUSEPORT, true);
+            // nosemgrep: java_ssrf_rule-SSRF
             hold.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), port));
             return hold;
         } catch (IOException | UnsupportedOperationException failed) {

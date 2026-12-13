@@ -309,9 +309,12 @@ class UltiCloudStubSelfTest {
         // test JVMs one did, as the local port of an outgoing connection), so it always opens again on the same
         // number. Where SO_REUSEPORT is unavailable the stub falls back to releasing the port.
         if (reusePortSupported()) {
+            // Loopback-only plain socket that is never connected.
+            // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             try (Socket foreign = new Socket()) {
                 // SO_REUSEADDR, so the TIME_WAIT left by the dropped connections does not refuse it on its own.
                 foreign.setReuseAddress(true);
+                // nosemgrep: java_ssrf_rule-SSRF
                 assertThatThrownBy(() -> foreign.bind(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), stub.httpPort())))
                         .as("the unreachable public port is still reserved").isInstanceOf(BindException.class);
@@ -967,6 +970,8 @@ class UltiCloudStubSelfTest {
     }
 
     private static boolean reusePortSupported() throws IOException {
+        // Never bound: only asks which socket options the platform supports.
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
         try (ServerSocket probe = new ServerSocket()) {
             return probe.supportedOptions().contains(StandardSocketOptions.SO_REUSEPORT);
         }
