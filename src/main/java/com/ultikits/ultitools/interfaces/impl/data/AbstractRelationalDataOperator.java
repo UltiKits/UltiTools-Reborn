@@ -102,12 +102,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * {@link LocalDateTime#parse(CharSequence)} reads back exactly.
      */
     private static final Gson GSON = new GsonBuilder()
+            .serializeNulls()
             .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, context) ->
                     src == null ? JsonNull.INSTANCE : new JsonPrimitive(src.toString()))
             .registerTypeAdapter(LocalDateTime.class, (JsonDeserializer<LocalDateTime>) (json, type, context) ->
                     json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
             .create();
 
+    private final EntityJsonReader<T> entityReader;
     protected final Class<T> type;
     protected final DataSource dataSource;
     protected final String tableName;
@@ -145,6 +147,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                                              Runnable ensureSchema) {
         this.transactionManager = manager;
         this.type = type;
+        this.entityReader = new EntityJsonReader<>(type);
         // Wrap for transaction awareness — when TransactionManager has an active
         // transaction, getConnection() returns the transaction's connection instead
         // of a fresh auto-commit one.
@@ -477,7 +480,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         JsonObject tree = GSON.toJsonTree(entity).getAsJsonObject();
         // BaseDataEntity's id field is named like its column.
         tree.addProperty(ID_COLUMN, candidate);
-        Object reported = GSON.fromJson(tree, type).getId();
+        Object reported = entityReader.read(GSON, tree).getId();
         return reported != null && candidate.equals(reported.toString());
     }
 
@@ -607,14 +610,14 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             JsonObject row = new JsonObject();
             for (int i = 1; i <= cols; i++) {
                 String colName = meta.getColumnLabel(i).toLowerCase(Locale.ROOT);
-                if (BACKFILL_ROWID.equals(colName)) {
+                String name = names.get(colName);
+                if (name == null || BACKFILL_ROWID.equals(colName)) {
                     continue;
                 }
                 if (treeColumns.containsKey(colName)) {
                     continue;
                 }
                 Object value = rs.getObject(i);
-                String name = names.getOrDefault(colName, colName);
                 Class<?> fieldType = types.get(colName);
                 if (fieldType == boolean.class || fieldType == Boolean.class) {
                     value = normaliseBoolean(value, colName);
@@ -625,12 +628,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                         && !BasicTypeUtil.isBasicType(fieldType) && !CharSequence.class.isAssignableFrom(fieldType)
                         && !fieldType.isEnum() && (text.startsWith("[") || text.startsWith("{"))) {
                     row.add(name, JsonParser.parseString(text));
-                } else if (value != null) {
+                } else {
                     row.add(name, GSON.toJsonTree(value));
                 }
             }
             // The streaming reader checks integer bounds and accepts exact decimal text such as 42.0.
-            return rowReader.fromJson(GSON.toJson(row), type);
+            return entityReader.read(row, data -> rowReader.fromJson(GSON.toJson(data), type));
         };
         if (treeColumns.isEmpty()) {
             return fields;
