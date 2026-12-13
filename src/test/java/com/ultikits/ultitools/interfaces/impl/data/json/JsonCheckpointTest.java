@@ -44,6 +44,8 @@ import com.google.gson.JsonParser;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.entities.Comparison;
+import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.DataScope;
@@ -95,6 +97,39 @@ class JsonCheckpointTest {
         JsonJournal.resetStepHook();
         JsonTransaction.resetStepHook();
         JsonIdentity.resetStepHook();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preservesNonRowEntries(boolean populated) throws Exception {
+        Site site = new Site("cleanup");
+        Path table = Files.createDirectories(site.root().resolve(ROWS));
+        for (String id : List.of("a", "b", "c")) {
+            Files.writeString(table.resolve(id + ".json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\"}");
+        }
+        Path backup = Files.copy(table.resolve("a.json"), table.resolve("a.json.bak"));
+        Path folder = Files.createDirectory(table.resolve("sub.json"));
+        if (populated) {
+            Files.writeString(folder.resolve("saved"), "keep");
+        }
+
+        site.open();
+        List<String> opened = names(table);
+        site.rows.del(WhereCondition.builder().column("name").comparison(Comparison.EQUAL).value("a").build());
+        List<String> deleted = names(table);
+        site.store.flushAllCaches();
+        List<String> flushed = names(table);
+        site.store.destroyAllOperators();
+        List<String> closed = names(table);
+
+        List<String> before = List.of("a.json", "a.json.bak", "b.json", "c.json", "sub.json");
+        List<String> after = List.of("a.json.bak", "b.json", "c.json", "sub.json");
+        assertThat(List.of(opened, deleted, flushed, closed)).as("open, delete, flush, close")
+                .containsExactly(before, before, after, after);
+        assertThat(backup).hasContent("{\"id\":\"a\",\"name\":\"a\"}");
+        if (populated) {
+            assertThat(folder.resolve("saved")).hasContent("keep");
+        }
     }
 
     // ===== No older value comes back =====
