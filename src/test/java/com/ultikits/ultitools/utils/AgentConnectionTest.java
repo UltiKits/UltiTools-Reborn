@@ -743,7 +743,7 @@ class AgentConnectionTest {
             third.close(Integer.parseInt(ending));
         }
         if (!ending.equals("4000")) {
-            assertThat(pendingDelay()).isEqualTo(1_000);
+            assertThat(pendingDelay()).isEqualTo(2_000);
             fireRetry().accept();
             sockets.last().close(4000);
         }
