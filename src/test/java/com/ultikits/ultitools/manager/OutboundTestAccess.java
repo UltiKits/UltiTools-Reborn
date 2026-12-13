@@ -13,7 +13,7 @@ public final class OutboundTestAccess {
 
     /** @return a fresh monitor, remembered for {@link #currentTps()} */
     public static ServerMonitorManager newMonitor() {
-        ServerMonitorManager monitor = new ServerMonitorManager();
+        ServerMonitorManager monitor = new ServerMonitorManager(System::currentTimeMillis, () -> false);
         last = monitor;
         return monitor;
     }

@@ -257,6 +257,7 @@ public class ExternalPluginIntegrationTest {
                 try {
                     UltiToolsAPI.connect(mockExternalPlugin);
                     context = UltiToolsAPI.getAdapter(mockExternalPlugin).getContext();
+                    context.registerShutdownHook();
                     hook = RegisteredContainerHook.capture(context);
                     UltiToolsAPI.disconnect(mockExternalPlugin);
                     assertThat(Runtime.getRuntime().removeShutdownHook(hook))

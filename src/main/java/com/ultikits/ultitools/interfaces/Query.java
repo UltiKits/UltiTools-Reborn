@@ -91,9 +91,14 @@ public interface Query<T extends BaseDataEntity<String>> {
     Query<T> lte(Object value);
 
     /**
-     * SQL LIKE pattern matching.
+     * Matches the entire non-null value for reads and deletes. {@code %} matches zero or
+     * more characters and {@code _} matches exactly one, including line breaks. All other
+     * characters are literal, including backslashes.
+     * <p>
+     * JSON, SQLite and MySQL all apply this filter in memory. Only ASCII letters ignore
+     * case, regardless of database collation.
      *
-     * @param pattern the LIKE pattern (use % for wildcard)
+     * @param pattern the LIKE pattern
      * @return this query for chaining
      */
     Query<T> like(String pattern);
@@ -173,7 +178,11 @@ public interface Query<T extends BaseDataEntity<String>> {
     long count();
 
     /**
-     * Delete all matching results and return the count of deleted rows.
+     * Delete matching results. At least one complete predicate is required.
+     * Ordering, limits and offsets alone do not qualify.
+     *
+     * @throws com.ultikits.ultitools.exceptions.DataAccessException if the filter is missing
+     *         or incomplete, or a matched row has a null id
      *
      * @return the count of deleted rows
      */

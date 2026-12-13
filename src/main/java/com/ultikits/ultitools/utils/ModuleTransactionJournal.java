@@ -344,6 +344,17 @@ final class ModuleTransactionJournal {
         return new File(transactions.transactionsFolder, idOf(record) + RECORD_SUFFIX);
     }
 
+    Path rollbackMarker(Record record) {
+        return workFolder(record).toPath().resolve("rolled-back-" + record.requestedAt);
+    }
+
+    boolean rolledBack(Record record) {
+        return Record.UPDATE.equals(record.type) && Record.PENDING.equals(record.state)
+                && Files.isRegularFile(rollbackMarker(record), LinkOption.NOFOLLOW_LINKS)
+                && !mayHoldFiles(new File(workFolder(record), BACKUP_FOLDER))
+                && !mayHoldFiles(new File(workFolder(record), STAGED_FOLDER));
+    }
+
     File workFolder(Record record) {
         // Same name as recordFileOf() without the suffix: a hash, never text from the record.
         // nosemgrep: java_inject_rule-SpotbugsPathTraversalAbsolute
@@ -352,8 +363,17 @@ final class ModuleTransactionJournal {
 
     /** The name a record's files take: its type and a hash of its key, never text from the record. */
     static String idOf(Record record) {
-        return record.type.toLowerCase(Locale.ROOT) + "-"
-                + sha256(record.type + ":" + record.key).substring(0, 16);
+        return idOf(record.type, record.key);
+    }
+
+    private static String idOf(String type, String key) {
+        return type.toLowerCase(Locale.ROOT) + "-" + sha256(type + ":" + key).substring(0, 16);
+    }
+
+    static boolean isRecordForKey(File file, String key) {
+        String id = stripSuffix(file.getName());
+        return id.equals(idOf(Record.INSTALL, key)) || id.equals(idOf(Record.UPDATE, key))
+                || id.equals(idOf(Record.REMOVE, key));
     }
 
     static String stripSuffix(String name) {
