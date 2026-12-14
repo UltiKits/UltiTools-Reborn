@@ -468,6 +468,20 @@ class ModuleUpdateStagingTest {
     }
 
     @Test
+    void queuedRevokeTargetsTheListedDownloadWhenItIsStillActive() {
+        var result = stage((link, name, folder) -> {
+            var pending = pending();
+            var listed = pending.list().getFirst();
+            var revoke = pending.prepareRevoke("demo");
+            var outcome = revoke.get();
+            assertThat(outcome.outcome()).isEqualTo(PendingChanges.RevokeResult.Outcome.REVOKED);
+            assertThat(outcome.before().id()).isEqualTo(listed.id());
+            moduleJar(new File(folder, name), "Demo", "1.1", "demo");
+        });
+        assertThat(result.getReasonKey()).isEqualTo(UpmKeys.REASON_CANCELLED_WHILE_DOWNLOADING);
+    }
+
+    @Test
     @DisplayName("revoking by module name during the download cancels it: no record is written, nothing applies (Codex round 9)")
     void revokingByNameDuringDownload_cancelsIt() throws Exception {
         byte[] before = Files.readAllBytes(oldJar.toPath());

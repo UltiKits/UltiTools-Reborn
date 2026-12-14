@@ -239,13 +239,17 @@ final class ModulePendingTransactions {
         };
     }
 
+    private static String pendingId(Record record, boolean downloading) {
+        return downloading ? record.downloadId : idOf(record);
+    }
+
     private PendingChanges.PendingChange pendingView(Record record, String revision, boolean downloading) {
         PendingChanges.Kind kind = kindOf(record);
         List<String> files = kind == PendingChanges.Kind.UNINSTALL
                 ? record.removals.stream().map(removal -> removal.name).toList()
                 : record.targetName == null ? List.of() : List.of(record.targetName);
         String module = displayName(record);
-        String id = downloading ? record.downloadId : idOf(record);
+        String id = pendingId(record, downloading);
         return new PendingChanges.PendingChange(id, revision, kind, module, record.fromVersion,
                 record.newVersion, files, record.requestedAt, record.requestedBy,
                 downloading ? PendingChanges.State.DOWNLOADING : stateOf(record), failureText(record),
@@ -353,7 +357,7 @@ final class ModulePendingTransactions {
             try {
                 Stored selected = resolve(name);
                 return selected == null ? PendingChanges.RevokeResult.notFound()
-                        : revokePending(idOf(selected.record), null, false);
+                        : revokePending(pendingId(selected.record, selected.revision == null), null, false);
             } catch (AmbiguousModule ambiguous) {
                 return PendingChanges.RevokeResult.failed(ambiguous.getMessage());
             } catch (IOException | SecurityException failure) {
