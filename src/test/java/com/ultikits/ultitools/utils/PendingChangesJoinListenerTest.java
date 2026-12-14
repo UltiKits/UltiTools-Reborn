@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +40,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockito.ArgumentCaptor;
 
 @ExtendWith(CommandTestExtension.class)
 class PendingChangesJoinListenerTest {
@@ -112,7 +114,7 @@ class PendingChangesJoinListenerTest {
         }
         server.getScheduler().performOneTick();
         assertThat(later.nextMessage()).isNull();
-        verify(journal, org.mockito.Mockito.times(2)).pendingSnapshot();
+        verify(journal, times(2)).pendingSnapshot();
     }
 
     @Test
@@ -139,7 +141,7 @@ class PendingChangesJoinListenerTest {
             workers.remove().run();
             server.getScheduler().performOneTick();
             assertThat(op.nextMessage()).contains("1 module change(s) are waiting for a restart");
-            var warning = org.mockito.ArgumentCaptor.forClass(LogRecord.class);
+            var warning = ArgumentCaptor.forClass(LogRecord.class);
             verify(handler).publish(warning.capture());
             assertThat(warning.getValue().getLevel()).isEqualTo(Level.WARNING);
             assertThat(warning.getValue().getThrown()).hasRootCause(failure);

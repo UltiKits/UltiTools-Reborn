@@ -38,6 +38,9 @@ import com.ultikits.ultitools.utils.UpmKeys;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -45,6 +48,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 import org.bukkit.ChatColor;
@@ -52,6 +56,8 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -64,6 +70,7 @@ import org.mockito.MockedStatic;
 
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.sun.net.httpserver.HttpServer;
 import com.ultikits.ultitools.command.engine.CommandTestSupport;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -169,7 +176,7 @@ class PluginInstallCommandsTest {
         Mockito.doAnswer(invocation -> {
             invocation.<Runnable>getArgument(1).run();
             return mock(BukkitTask.class);
-        }).when(scheduler).runTaskAsynchronously(any(org.bukkit.plugin.Plugin.class), any(Runnable.class));
+        }).when(scheduler).runTaskAsynchronously(any(Plugin.class), any(Runnable.class));
         mockedBukkit = mockStatic(Bukkit.class, Mockito.CALLS_REAL_METHODS);
         mockedBukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
         TaskContext async = CommandRuntime.scheduler().async();
@@ -217,7 +224,7 @@ class PluginInstallCommandsTest {
         when(remote.isOp()).thenReturn(true);
         CommandTestSupport.dispatch(executor, remote, mockCommand, "upm", new String[]{"pending"});
         Mockito.verify(remote).sendMessage(CommandRuntime.messages().render(UpmKeys.PENDING_SUBMITTED, remote));
-        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        var worker = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(async).run(worker.capture());
         worker.getValue().run();
         Mockito.verify(remote).sendMessage(any(Component.class));
@@ -238,7 +245,7 @@ class PluginInstallCommandsTest {
         assertThat(executor.revocableModules()).isEmpty();
         assertThat(executor.revocableModules()).isEmpty();
         Mockito.verifyNoInteractions(pending);
-        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        var worker = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(async).run(worker.capture());
         worker.getValue().run();
         assertThat(executor.revocableModules()).containsExactly("Demo");
@@ -398,11 +405,11 @@ class PluginInstallCommandsTest {
         Mockito.verify(async).run(worker.capture());
         BukkitScheduler scheduler = Bukkit.getScheduler();
         Mockito.doReturn(mock(BukkitTask.class)).when(scheduler)
-                .runTask(any(org.bukkit.plugin.Plugin.class), any(Runnable.class));
+                .runTask(any(Plugin.class), any(Runnable.class));
         mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
         worker.getValue().run();
         var replies = ArgumentCaptor.forClass(Runnable.class);
-        Mockito.verify(scheduler, Mockito.atLeastOnce()).runTask(any(org.bukkit.plugin.Plugin.class), replies.capture());
+        Mockito.verify(scheduler, Mockito.atLeastOnce()).runTask(any(Plugin.class), replies.capture());
 
         // The worker has finished, but the server has not delivered the result yet.
         mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
@@ -1457,9 +1464,9 @@ class PluginInstallCommandsTest {
         void listButtonsCarryRunCommandClickEvents() {
             UltiTools instance = UltiTools.getInstance();
             when(instance.getName()).thenReturn("UltiTools");
-            when(instance.getDescription()).thenReturn(new org.bukkit.plugin.PluginDescriptionFile(
+            when(instance.getDescription()).thenReturn(new PluginDescriptionFile(
                     "UltiTools", "6.3.0", "com.ultikits.ultitools.UltiTools"));
-            when(instance.getLogger()).thenReturn(java.util.logging.Logger.getLogger("UltiTools"));
+            when(instance.getLogger()).thenReturn(Logger.getLogger("UltiTools"));
             when(instance.isEnabled()).thenReturn(true);
             UltiToolsPlugin economy = mock(UltiToolsPlugin.class);
             when(economy.getPluginName()).thenReturn("UltiTools-Economy");
@@ -1633,19 +1640,19 @@ class PluginInstallCommandsTest {
             mockedUtils.close();
             mockedUtils = null;
             mockedUltiTools.when(UltiTools::getPluginVersion).thenReturn(701);
-            com.sun.net.httpserver.HttpServer catalogue = com.sun.net.httpserver.HttpServer.create(
-                    new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            HttpServer catalogue = HttpServer.create(
+                    new InetSocketAddress("127.0.0.1", 0), 0);
             List<String> requests = Collections.synchronizedList(new ArrayList<>());
             catalogue.createContext("/v1/catalogue/modules/does-not-exist-on-ulticloud/versions", exchange -> {
                 requests.add(exchange.getRequestURI().toString());
-                byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(status, bytes.length);
-                try (java.io.OutputStream output = exchange.getResponseBody()) {
+                try (OutputStream output = exchange.getResponseBody()) {
                     output.write(bytes);
                 }
             });
             catalogue.start();
-            com.ultikits.ultitools.utils.PluginInstallUtilsTestAccess.setBaseUrl(
+            PluginInstallUtilsTestAccess.setBaseUrl(
                     "http://127.0.0.1:" + catalogue.getAddress().getPort());
             try {
                 assertions.run();
@@ -1653,7 +1660,7 @@ class PluginInstallCommandsTest {
                         "/v1/catalogue/modules/does-not-exist-on-ulticloud/versions?apiLevel=701&minApiLevel=700&page=1&pageSize=5",
                         "/v1/catalogue/modules/does-not-exist-on-ulticloud/versions?apiLevel=701&minApiLevel=700&page=1&pageSize=5");
             } finally {
-                com.ultikits.ultitools.utils.PluginInstallUtilsTestAccess.resetBaseUrl();
+                PluginInstallUtilsTestAccess.resetBaseUrl();
                 catalogue.stop(0);
             }
         }
