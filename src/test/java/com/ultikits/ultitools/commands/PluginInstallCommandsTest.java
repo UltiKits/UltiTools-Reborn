@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.commands;
 
 import org.mockito.Mockito;
+import org.mockito.ArgumentCaptor;
 import org.mockito.AdditionalAnswers;
 import org.bukkit.configuration.file.YamlConfiguration;
 import com.ultikits.ultitools.utils.TestHelper;
@@ -8,11 +9,17 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,6 +32,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.stub.StubCatalogue;
+import com.ultikits.ultitools.utils.PluginInstallUtilsTestAccess;
 import com.ultikits.ultitools.utils.UpmKeys;
 
 import java.io.File;
@@ -36,17 +45,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import java.util.concurrent.TimeUnit;
 import org.mockito.MockedStatic;
 
@@ -60,7 +72,11 @@ import com.ultikits.ultitools.entities.UpdateInfo;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.manager.UpdateManager;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.utils.LegacyTextBaseline;
+import com.ultikits.ultitools.utils.ModuleFileTransactions;
+import com.ultikits.ultitools.utils.ModuleUpdateFixtures;
+import com.ultikits.ultitools.utils.PendingChanges;
 import com.ultikits.ultitools.utils.PluginInstallUtils;
 import com.ultikits.ultitools.utils.VersionLookup;
 
@@ -184,6 +200,165 @@ class PluginInstallCommandsTest {
             MockBukkitHelper.safeUnmock();
         } catch (Exception ignored) {
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"demo", "all"})
+    void rconUpdateKeepsRequesterAndReportsToConsole(String target) {
+        RemoteConsoleCommandSender remote = mock(RemoteConsoleCommandSender.class);
+        when(remote.isOp()).thenReturn(true);
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        UpdateInfo update = new UpdateInfo();
+        update.setPluginName("demo");
+        update.setIdentifyString("demo-id");
+        UpdateManager updates = mock(UpdateManager.class);
+        when(updates.isCheckComplete()).thenReturn(true);
+        when(updates.getModuleUpdates()).thenReturn(Map.of("demo", update));
+        when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
+
+        CommandTestSupport.dispatch(executor, remote, mockCommand, "upm", new String[]{"update", target});
+
+        mockedUtils.verify(() -> PluginInstallUtils.stageUpdate("demo-id", remote));
+        Mockito.verify(console).sendMessage(CommandRuntime.messages().render(UpmKeys.UPDATE_STAGED, console,
+                Arg.string("module", "demo"), Arg.string("from", "1.0"), Arg.string("to", "1.1"),
+                Arg.string("revoke_module", "demo")));
+        Mockito.verify(remote).sendMessage(any(Component.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"remote", "console", "player"})
+    void missingInstallNamesTheModuleAfterDispatch(String source) throws IOException {
+        mockedUtils.close();
+        mockedUtils = null;
+        mockedUltiTools.when(UltiTools::getPluginVersion).thenReturn(700);
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        CommandSender sender = switch (source) {
+            case "remote" -> mock(RemoteConsoleCommandSender.class);
+            case "console" -> console;
+            default -> player;
+        };
+        if (sender != player) {
+            when(sender.isOp()).thenReturn(true);
+        }
+        player.setLocale(Locale.US);
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+        try (var catalogue = StubCatalogue.start()) {
+            PluginInstallUtilsTestAccess.setBaseUrl(catalogue.baseUrl());
+            CommandTestSupport.dispatch(executor, sender, mockCommand, "upm", new String[]{"install", "gone"});
+            if (sender instanceof RemoteConsoleCommandSender) {
+                Mockito.verify(sender).sendMessage(CommandRuntime.messages().render(UpmKeys.SUBMITTED, sender));
+            }
+            var worker = ArgumentCaptor.forClass(Runnable.class);
+            Mockito.verify(async).run(worker.capture());
+            worker.getValue().run();
+            if (sender == player) {
+                assertThat(player.nextMessage()).contains("gone", "not found");
+            } else {
+                var result = ArgumentCaptor.forClass(Component.class);
+                Mockito.verify(console).sendMessage(result.capture());
+                assertThat(CommandMessageTestSupport.plain(result.getValue())).contains("gone", "没有找到");
+            }
+        } finally {
+            PluginInstallUtilsTestAccess.resetBaseUrl();
+        }
+    }
+
+    static Stream<Arguments> delayedCommands() {
+        return Stream.of("list", "install demo", "versions demo", "uninstall demo", "update demo")
+                .flatMap(command -> Stream.of("remote", "console", "online", "disconnected", "reconnected")
+                        .map(source -> Arguments.of(command, source)));
+    }
+
+    @ParameterizedTest(name = "{0} from {1}")
+    @MethodSource("delayedCommands")
+    void delayedReply(String command, String source) {
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        CommandSender sender = delayedSender(source, console);
+        UpdateManager updates = mock(UpdateManager.class);
+        when(updates.isCheckComplete()).thenReturn(true);
+        when(UltiTools.getInstance().getUpdateManager()).thenReturn(updates);
+        var refused = PendingCommandTestSupport.reply(false, UpmKeys.INSTALL_FAILED);
+        mockedUtils.when(() -> PluginInstallUtils.installReporting("demo", null, sender)).thenReturn(refused);
+        var missing = PendingCommandTestSupport.reply(false, UpmKeys.UNINSTALL_NOT_FOUND);
+        mockedUtils.when(() -> PluginInstallUtils.requestUninstall("demo", sender)).thenReturn(missing);
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        CommandTestSupport.dispatch(executor, sender, mockCommand, "upm", command.split(" "));
+        boolean remote = source.equals("remote");
+        if (remote) {
+            var immediate = ArgumentCaptor.forClass(Component.class);
+            Mockito.verify(sender).sendMessage(immediate.capture());
+            assertThat(CommandMessageTestSupport.plain(immediate.getValue())).isNotBlank();
+            assertThat(immediate.getValue()).isEqualTo(CommandRuntime.messages().render(UpmKeys.SUBMITTED, sender));
+        } else {
+            Mockito.verify(sender, Mockito.never()).sendMessage(any(Component.class));
+        }
+        Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
+
+        deliverQueuedReplies(async, sender, source);
+        CommandSender recipient = source.equals("online") ? sender : console;
+        var expected = CommandRuntime.messages().render(expectedReply(command), recipient);
+        Mockito.verify(recipient).sendMessage(expected);
+        if (recipient != sender) {
+            Mockito.verify(sender, Mockito.times(remote ? 1 : 0)).sendMessage(any(Component.class));
+        } else if (sender != console) {
+            Mockito.verify(console, Mockito.never()).sendMessage(any(Component.class));
+        }
+    }
+
+    private CommandSender delayedSender(String source, ConsoleCommandSender console) {
+        CommandSender sender = switch (source) {
+            case "remote" -> mock(RemoteConsoleCommandSender.class);
+            case "console" -> console;
+            default -> mock(Player.class);
+        };
+        when(sender.isOp()).thenReturn(true);
+        if (sender instanceof Player user) {
+            when(user.locale()).thenReturn(Locale.US);
+            when(user.getUniqueId()).thenReturn(player.getUniqueId());
+            when(user.getName()).thenReturn(player.getName());
+            when(user.isOnline()).thenReturn(true);
+            mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(user);
+        }
+        return sender;
+    }
+
+    private void deliverQueuedReplies(TaskContext async, CommandSender sender, String source) {
+        var worker = ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        BukkitScheduler scheduler = Bukkit.getScheduler();
+        Mockito.doReturn(mock(BukkitTask.class)).when(scheduler)
+                .runTask(any(org.bukkit.plugin.Plugin.class), any(Runnable.class));
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+        worker.getValue().run();
+        var replies = ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(scheduler, Mockito.atLeastOnce()).runTask(any(org.bukkit.plugin.Plugin.class), replies.capture());
+
+        // The worker has finished, but the server has not delivered the result yet.
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        if (source.equals("disconnected")) {
+            when(((Player) sender).isOnline()).thenReturn(false);
+            mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(null);
+        } else if (source.equals("reconnected")) {
+            // The UUID is online again, but the command came from the previous session.
+            mockedBukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
+        }
+        replies.getAllValues().forEach(Runnable::run);
+    }
+
+    private static MessageKey expectedReply(String command) {
+        return switch (command) {
+            case "list" -> UpmKeys.LIST_HEADER;
+            case "install demo" -> UpmKeys.INSTALL_FAILED;
+            case "versions demo" -> UpmKeys.VERSIONS_HEADER;
+            case "uninstall demo" -> UpmKeys.UNINSTALL_NOT_FOUND;
+            default -> UpmKeys.UPDATE_NONE;
+        };
     }
 
     @Test
@@ -446,6 +621,82 @@ class PluginInstallCommandsTest {
         assertThat(result).isTrue();
         String message = player.nextMessage();
         assertThat(message).contains("失败");
+    }
+
+    @Test
+    void rconRevokeAcknowledgesBeforeDispatchReturnsAndReportsToConsole() {
+        RemoteConsoleCommandSender rcon = mock(RemoteConsoleCommandSender.class);
+        when(rcon.isOp()).thenReturn(true);
+        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
+        mockedBukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+        PendingChanges pending = mock(PendingChanges.class);
+        mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        when(pending.prepareRevoke("demo")).thenCallRealMethod();
+        when(pending.revokeByModule("demo")).thenReturn(new PendingChanges.RevokeResult(
+                PendingChanges.RevokeResult.Outcome.NOT_FOUND, null, null));
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        CommandTestSupport.dispatch(executor, rcon, mockCommand, "upm", new String[]{"revoke", "demo"});
+        Mockito.verify(rcon).sendMessage(CommandRuntime.messages().render(
+                UpmKeys.REVOKE_SUBMITTED, rcon, Arg.string("module", "demo")));
+        var worker = ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        worker.getValue().run();
+        Mockito.verify(console).sendMessage(CommandRuntime.messages().render(
+                UpmKeys.REVOKE_NOT_FOUND, console, Arg.string("module", "demo")));
+    }
+
+    @Test
+    void queuedRevokeCannotCancelALaterRetry(@TempDir File root) throws IOException {
+        mockedUtils.close();
+        mockedUtils = null;
+        File data = ModuleUpdateFixtures.dataFolderIn(root);
+        var transactions = new ModuleFileTransactions(data);
+        when(UltiTools.getInstance().getModuleFileTransactions()).thenReturn(transactions);
+        var loaded = List.of(ModuleUpdateFixtures.loadedModule("Demo", "1.0", "demo"));
+        var oldJar = ModuleUpdateFixtures.moduleJar(new File(ModuleFileTransactions.modulesFolder(data),
+                "demo-1.0.jar"), "Demo", "1.0", "demo");
+        var catalogue = ModuleUpdateFixtures.catalogue("demo", "1.1");
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        var first = transactions.stageUpdate("demo", loaded, ignored -> oldJar, catalogue, (url, name, folder) -> {
+            CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"revoke", "Demo"});
+            throw new IOException("Interrupted download");
+        });
+        assertThat(first.getReasonKey()).isEqualTo(UpmKeys.REASON_DOWNLOAD_FAILED);
+        var worker = ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        var retry = transactions.stageUpdate("demo", loaded, ignored -> oldJar, catalogue, (url, name, folder) -> {
+            worker.getValue().run();
+            ModuleUpdateFixtures.moduleJar(new File(folder, name), "Demo", "1.1", "demo");
+        });
+        assertThat(retry.getReasonKey()).isNotEqualTo(UpmKeys.REASON_CANCELLED_WHILE_DOWNLOADING);
+        assertThat(retry.getOutcome()).isEqualTo(ModuleFileTransactions.StageResult.Outcome.STAGED);
+    }
+
+    @Test
+    void revokeDefersTransactionWorkToTheAsyncScheduler() {
+        PendingChanges pending = mock(PendingChanges.class);
+        mockedUtils.when(PluginInstallUtils::pendingChanges).thenReturn(pending);
+        when(pending.prepareRevoke("demo")).thenCallRealMethod();
+        when(pending.revokeByModule("demo")).thenReturn(new PendingChanges.RevokeResult(
+                PendingChanges.RevokeResult.Outcome.NOT_FOUND, null, null));
+        TaskContext async = CommandRuntime.scheduler().async();
+        Mockito.doReturn(mock(TaskHandle.class)).when(async).run(any(Runnable.class));
+
+        CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"revoke", "demo"});
+        Mockito.verify(pending, Mockito.never()).revokeByModule("demo");
+        var worker = ArgumentCaptor.forClass(Runnable.class);
+        Mockito.verify(async).run(worker.capture());
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+        worker.getValue().run();
+        Mockito.verify(pending).revokeByModule("demo");
+        assertThat(player.nextMessage()).isNull();
+        mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        server.getScheduler().performOneTick();
+        assertThat(player.nextMessage()).contains("demo");
     }
 
     @Test

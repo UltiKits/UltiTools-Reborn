@@ -96,7 +96,9 @@ mvn -B clean verify
 ```
 
 This is the CI build command. It runs tests, packages the framework, and
-runs verification checks including japicmp. For a focused test run or to
+runs verification checks including japicmp. Unit tests run in one JVM per CPU
+core; to check whether a failure comes from that, rerun with
+`-Dsurefire.forkCount=1`. For a focused test run or to
 build just the packaged JAR, use these commands:
 
 ```sh

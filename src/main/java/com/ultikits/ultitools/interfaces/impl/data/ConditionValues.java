@@ -70,7 +70,7 @@ public final class ConditionValues {
         }
     }
 
-    private static boolean isNonFinite(Object value) {
+    static boolean isNonFinite(Object value) {
         if (value instanceof Double) {
             double d = (Double) value;
             return Double.isNaN(d) || Double.isInfinite(d);

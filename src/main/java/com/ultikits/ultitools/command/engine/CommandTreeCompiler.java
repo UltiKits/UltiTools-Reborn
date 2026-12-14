@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.ArgumentType;
@@ -23,6 +24,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
+import com.ultikits.ultitools.abstracts.command.validation.validators.PermissionValidator;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdParam;
@@ -40,6 +42,12 @@ final class CommandTreeCompiler {
 
     CommandTreeCompiler(NativeArgumentTypes nativeTypes) {
         this.nativeTypes = nativeTypes;
+    }
+
+    // Paper needs confirmation metadata on the final proxy, independently of sender eligibility.
+    record Requirement(boolean restricted, Predicate<CommandSourceStack> access)
+            implements Predicate<CommandSourceStack> {
+        @Override public boolean test(CommandSourceStack source) { return access.test(source); }
     }
 
     @FunctionalInterface interface Invocation {
@@ -87,23 +95,26 @@ final class CommandTreeCompiler {
             CmdMapping mapping = method.getAnnotation(CmdMapping.class);
             if (mapping != null) add(root, executor.getClass(), method, mapping.format(), warn);
         }
+        boolean confirmRoot = requireOp || executor.getValidatorChain().getValidators().stream()
+                .anyMatch(PermissionValidator::declaresOperatorRequirement);
         StringBuilder signature = new StringBuilder(labels.toString());
-        signature.append('|').append(permission).append(':').append(requireOp)
+        signature.append('|').append(permission).append(':').append(requireOp).append(':').append(confirmRoot)
                 .append(':').append(CommandAccess.classTarget(executor.getClass()));
         appendSignature(root, signature);
         String helpLiteral = executor.helpCommand().toLowerCase(Locale.ROOT);
         signature.append("|help:").append(helpLiteral);
         LiteralCommandNode<CommandSourceStack> tree = (LiteralCommandNode<CommandSourceStack>)
-                build(root, invocation, new SuggestionBridge(executor), executor.getClass(), List.of());
-        var rootBuilder = tree.createBuilder().requires(source ->
-                CommandAccess.root(permission, requireOp, source) && CommandAccess.classVisible(executor.getClass(), source));
+                build(root, invocation, new SuggestionBridge(executor), executor.getClass(), List.of(), confirmRoot);
+        boolean restricted = confirmRoot || requiresOp(tree.getCommand());
+        var rootBuilder = tree.createBuilder().requires(new Requirement(restricted, source ->
+                CommandAccess.root(permission, requireOp, source) && CommandAccess.classVisible(executor.getClass(), source)));
         if (tree.getCommand() == null) rootBuilder.executes(help);
         var guardedRoot = rootBuilder.build();
         tree.getChildren().forEach(guardedRoot::addChild);
         tree = guardedRoot;
         if (tree.getChild(helpLiteral) == null) tree.addChild(
                 LiteralArgumentBuilder.<CommandSourceStack>literal(helpLiteral).executes(help)
-                        .requires(source -> CommandAccess.classVisible(executor.getClass(), source)).build());
+                        .requires(new Requirement(confirmRoot, source -> CommandAccess.classVisible(executor.getClass(), source))).build());
         return new CompiledCommand(labels.getFirst(), labels.subList(1, labels.size()), description, tree, signature.toString());
     }
 
@@ -220,18 +231,16 @@ final class CommandTreeCompiler {
     }
 
     private CommandNode<CommandSourceStack> build(Spec spec, Invocation invocation,
-            SuggestionBridge suggestions, Class<?> owner, List<Spec> ancestors) {
+            SuggestionBridge suggestions, Class<?> owner, List<Spec> ancestors, boolean rootRequiresOp) {
         List<Spec> path = new ArrayList<>(ancestors);
         if (spec.argument != null) path.add(spec);
         List<Method> uses = methods(spec);
         ArgumentBuilder<CommandSourceStack, ?> builder = spec.argument == null
                 ? LiteralArgumentBuilder.<CommandSourceStack>literal(spec.name)
-                : argumentBuilder(spec.name, spec.argument.typeForNode(spec.children.isEmpty()), suggestions, uses);
-        builder.requires(source -> uses.isEmpty()
-                || uses.stream().anyMatch(method -> CommandAccess.suggestible(owner, method, source)));
+                : argumentBuilder(spec, spec.argument.typeForNode(spec.children.isEmpty()), suggestions, uses);
         if (spec.method != null) builder.executes(new MappingCommand(spec.method, path, null, invocation));
         for (Spec child : spec.children.values()) {
-            builder.then(build(child, invocation, suggestions, owner, path));
+            builder.then(build(child, invocation, suggestions, owner, path, rootRequiresOp));
             if (child.argument != null && child.argument.greedy()) {
                 if (spec.method != null) {
                     throw invalid(ErrorCode.COMMAND_MAPPING_DUPLICATE_PATH, owner, child.firstMethod,
@@ -242,7 +251,23 @@ final class CommandTreeCompiler {
                 builder.executes(new MappingCommand(child.method, greedyPath, child.name, invocation));
             }
         }
-        return builder.build();
+        Predicate<CommandSourceStack> access = source -> uses.isEmpty()
+                || uses.stream().anyMatch(method -> CommandAccess.suggestible(owner, method, source));
+        boolean restricted = rootRequiresOp || requiresOp(builder.getCommand())
+                || uses.stream().allMatch(CommandTreeCompiler::requiresOp);
+        // Leave mixed prefixes to Paper unless the prefix itself executes an operator mapping.
+        if (restricted || uses.stream().noneMatch(CommandTreeCompiler::requiresOp)) {
+            access = new Requirement(restricted, access);
+        }
+        return builder.requires(access).build();
+    }
+
+    private static boolean requiresOp(Command<CommandSourceStack> command) {
+        return command instanceof MappingCommand mapping && requiresOp(mapping.method());
+    }
+
+    private static boolean requiresOp(Method method) {
+        return method.getAnnotation(CmdMapping.class).requireOp();
     }
 
     private static List<Method> methods(Spec spec) {
@@ -252,10 +277,10 @@ final class CommandTreeCompiler {
         return List.copyOf(methods);
     }
 
-    private static <T> RequiredArgumentBuilder<CommandSourceStack, T> argumentBuilder(String name, ArgumentType<T> type,
+    private static <T> RequiredArgumentBuilder<CommandSourceStack, T> argumentBuilder(Spec spec, ArgumentType<T> type,
             SuggestionBridge suggestions, List<Method> uses) {
-        return RequiredArgumentBuilder.<CommandSourceStack, T>argument(name, type)
-                .suggests(suggestions.provider(uses, name, type));
+        return RequiredArgumentBuilder.<CommandSourceStack, T>argument(spec.name, type)
+                .suggests(suggestions.provider(uses, spec.name, type, spec.argument));
     }
 
     private static int invoke(CommandContext<CommandSourceStack> context, Method method, List<Spec> path,

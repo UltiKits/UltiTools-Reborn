@@ -177,23 +177,33 @@ public class RenderNode {
     }
 
     /**
-     * Adds a child node.
+     * Adds a detached child node.
      *
      * @param child the child node
+     * @throws IllegalStateException if the child already has a parent, including this node
      */
     public void addChild(@NotNull RenderNode child) {
+        for (RenderNode node = this; node != null; node = node.parent) {
+            if (node == child) {
+                throw new IllegalArgumentException("Adding this node or an ancestor as a child would create a cycle");
+            }
+        }
+        if (child.parent != null) {
+            throw new IllegalStateException("Remove the child from its current parent before adding it again");
+        }
         children.add(child);
         child.setParent(this);
     }
 
     /**
-     * Removes a child node.
+     * Removes the supplied child instance if it belongs to this node.
      *
      * @param child the child node
      */
     public void removeChild(@NotNull RenderNode child) {
-        children.remove(child);
-        child.setParent(null);
+        if (children.removeIf(node -> node == child)) { // NOPMD - child ownership is by identity
+            child.setParent(null);
+        }
     }
 
     /**
@@ -306,11 +316,10 @@ public class RenderNode {
         if (this == o) return true; // NOPMD - equals must accept the identical node before value comparison
         if (!(o instanceof RenderNode)) return false;
         RenderNode that = (RenderNode) o;
-        // Prefer comparing by key; fall back to slotIndex when there is no key.
-        if (key != null && that.key != null) {
+        if (key != null) {
             return key.equals(that.key);
         }
-        return slotIndex == that.slotIndex;
+        return that.key == null && slotIndex == that.slotIndex;
     }
 
     @Override

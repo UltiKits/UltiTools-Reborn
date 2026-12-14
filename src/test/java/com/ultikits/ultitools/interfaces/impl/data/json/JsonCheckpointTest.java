@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
@@ -33,6 +34,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -41,6 +44,8 @@ import com.google.gson.JsonParser;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
+import com.ultikits.ultitools.entities.Comparison;
+import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.manager.DataScope;
@@ -92,6 +97,39 @@ class JsonCheckpointTest {
         JsonJournal.resetStepHook();
         JsonTransaction.resetStepHook();
         JsonIdentity.resetStepHook();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preservesNonRowEntries(boolean populated) throws Exception {
+        Site site = new Site("cleanup");
+        Path table = Files.createDirectories(site.root().resolve(ROWS));
+        for (String id : List.of("a", "b", "c")) {
+            Files.writeString(table.resolve(id + ".json"), "{\"id\":\"" + id + "\",\"name\":\"" + id + "\"}");
+        }
+        Path backup = Files.copy(table.resolve("a.json"), table.resolve("a.json.bak"));
+        Path folder = Files.createDirectory(table.resolve("sub.json"));
+        if (populated) {
+            Files.writeString(folder.resolve("saved"), "keep");
+        }
+
+        site.open();
+        List<String> opened = names(table);
+        site.rows.del(WhereCondition.builder().column("name").comparison(Comparison.EQUAL).value("a").build());
+        List<String> deleted = names(table);
+        site.store.flushAllCaches();
+        List<String> flushed = names(table);
+        site.store.destroyAllOperators();
+        List<String> closed = names(table);
+
+        List<String> before = List.of("a.json", "a.json.bak", "b.json", "c.json", "sub.json");
+        List<String> after = List.of("a.json.bak", "b.json", "c.json", "sub.json");
+        assertThat(List.of(opened, deleted, flushed, closed)).as("open, delete, flush, close")
+                .containsExactly(before, before, after, after);
+        assertThat(backup).hasContent("{\"id\":\"a\",\"name\":\"a\"}");
+        if (populated) {
+            assertThat(folder.resolve("saved")).hasContent("keep");
+        }
     }
 
     // ===== No older value comes back =====
@@ -325,7 +363,7 @@ class JsonCheckpointTest {
     }
 
     @Test
-    @DisplayName("gc() leaves the file of a key with a pending dirty mark; the next flush deletes it; orphans are still collected")
+    @DisplayName("gc() leaves the file of a key with a pending dirty mark; the next flush deletes it; unknown files stay on disk")
     void gcKeepsTheFileOfADirtyKey() throws Exception {
         Site site = new Site("gc").open();
         site.rows.insert(new Row("a", "a"));
@@ -338,9 +376,104 @@ class JsonCheckpointTest {
         site.rows.gc();
 
         assertThat(a).as("a tracked deletion reaches disk only through a checkpoint").exists();
-        assertThat(orphan).as("a file with no entry and no mark is collected").doesNotExist();
+        assertThat(orphan).as("a file with no recorded deletion stays on disk").exists();
         site.rows.flush();
         assertThat(a).as("the checkpoint deleted it").doesNotExist();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"id\":\"bad\",\"level\":\"high\"}", "{\"id\":\"bad\",}", "", "{\"id\":"})
+    void unreadableBytesSurviveBothCheckpoints(String json) throws Exception {
+        Site site = new Site("unreadable");
+        Path file = Files.createDirectories(site.root().resolve(ROWS)).resolve("bad.json");
+        byte[] original = json.getBytes(StandardCharsets.UTF_8);
+        Files.write(file, original);
+        site.open();
+        assertThat(site.rows.getById("bad")).isNull();
+        assertThat(file).hasBinaryContent(original);
+
+        site.rows.insert(new Row("good", "first"));
+        site.store.flushAllCaches();
+        assertThat(file).hasBinaryContent(original);
+        site.rows.update(new Row("good", "second"));
+        site.store.destroyAllOperators();
+        assertThat(file).hasBinaryContent(original);
+        assertThat(readName(file.resolveSibling("good.json"))).isEqualTo("second");
+    }
+
+    @Test
+    void unreadablePathLoggedOncePerLoad() throws Exception {
+        Site site = new Site("logging");
+        Path file = Files.createFile(Files.createDirectories(site.root().resolve(ROWS)).resolve("broken.json"));
+        site.open();
+        site.store.flushAllCaches();
+        site.store.destroyAllOperators();
+        assertThat(file).hasBinaryContent(new byte[0]);
+        org.mockito.Mockito.verify(Bukkit.getLogger()).log(org.mockito.ArgumentMatchers.eq(Level.SEVERE),
+                org.mockito.ArgumentMatchers.contains(file.toString()));
+    }
+
+    @Test
+    void unreadableIdCannotBeOverwritten() throws Exception {
+        Site site = new Site("reuse");
+        Path file = Files.createDirectories(site.root().resolve(ROWS)).resolve("bad.json");
+        byte[] original = "{".getBytes(StandardCharsets.UTF_8);
+        Files.write(file, original);
+        site.open();
+        site.rows.update(new Row("bad", "update"));
+        assertThatThrownBy(() -> site.rows.insert(new Row("bad", "plain")))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining(file.toString());
+        assertThatThrownBy(() -> site.rows.transaction(() -> site.rows.insert(new Row("bad", "transaction"))))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining(file.toString());
+        site.store.flushAllCaches();
+        site.open();
+        assertThat(file).hasBinaryContent(original);
+        assertThat(site.rows.getById("bad")).isNull();
+    }
+
+    @Test
+    void unreadableUpdateTargetIsProtectedWhenDerivedIdChanges() throws Exception {
+        Path table = Files.createDirectories(tempDir.resolve(ROWS));
+        Path target = table.resolve("bad.json");
+        byte[] original = "{".getBytes(StandardCharsets.UTF_8);
+        Files.write(target, original);
+        Files.writeString(table.resolve("good.json"), "{\"name\":\"good\"}");
+        var rows = new SimpleJsonDataOperator<>(table.toString(), DerivedIdRow.class);
+
+        // The stored row derives its id from the name. The update addresses it by explicit id.
+        DerivedIdRow update = new DerivedIdRow();
+        update.setId("good");
+        update.setName("bad");
+        assertThat(rows.getById("good").getId()).isEqualTo("good");
+        assertThatThrownBy(() -> rows.update(update))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("storage key")
+                .extracting(t -> ((DataAccessException) t).getErrorCode())
+                .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
+
+        rows.flush();
+        assertThat(target).hasBinaryContent(original);
+        assertThat(rows.getById("bad")).isNull();
+        assertThat(rows.getById("good").getName()).isEqualTo("good");
+    }
+
+    @Test
+    void explicitDeleteSurvivesRestartAndCrashBeforeCheckpoint() throws Exception {
+        Site site = new Site("delete").open();
+        Path table = site.root().resolve(ROWS);
+        site.rows.insert(new Row("plain", "first"));
+        site.rows.insert(new Row("committed", "second"));
+        site.rows.flush();
+        site.rows.delById("plain");
+        site.store.destroyAllOperators();
+        site.open();
+        assertThat(table.resolve("plain.json")).doesNotExist();
+        assertThat(site.rows.getById("plain")).isNull();
+
+        site.rows.transaction(() -> site.rows.delById("committed"));
+        assertThat(table.resolve("committed.json")).exists();
+        site.open(); // Drop the store without a checkpoint and replay the committed delete.
+        assertThat(table.resolve("committed.json")).doesNotExist();
+        assertThat(site.rows.getById("committed")).isNull();
     }
 
     // ===== Store-wide flush and shutdown =====
@@ -598,6 +731,9 @@ class JsonCheckpointTest {
 
     @Table(ROWS)
     public static class Row extends BaseDataEntity<String> {
+        @Column("level")
+        private int level;
+
         @Column("name")
         private String name;
 
@@ -615,6 +751,14 @@ class JsonCheckpointTest {
 
         public void setName(String name) {
             this.name = name;
+        }
+    }
+
+    @Table(ROWS)
+    static class DerivedIdRow extends Row {
+        @Override
+        public String getId() {
+            return super.getId() == null ? getName() : super.getId();
         }
     }
 

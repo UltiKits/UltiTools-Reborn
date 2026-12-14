@@ -458,7 +458,8 @@ public final class ModuleFileTransactions {
                 if (refusal != null) {
                     return refusal;
                 }
-                previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
+                previous = pending.findStored(identity, record, module == null ? null : record.moduleName)
+                        .map(Stored::record).orElse(null);
                 if (previous != null) {
                     if (Record.NEEDS_OPERATOR.equals(previous.state)) {
                         return StageResult.failed(null, UpmKeys.REASON_NEEDS_OPERATOR, pending.failureText(previous),
@@ -501,7 +502,13 @@ public final class ModuleFileTransactions {
                     }
                     record.oldSha256 = reservation.oldSha256();
                 }
+                // Downloads have no journal revision, so their provisional ID identifies one attempt.
+                record.downloadId = record.type.toLowerCase(Locale.ROOT) + "-"
+                        + ModuleTransactionJournal.sha256(java.util.UUID.randomUUID().toString()).substring(0, 16);
                 STAGING.put(runningKey, record);
+                PendingChanges.pendingChanged();
+            } catch (ModulePendingTransactions.UnreadableRemoval invalid) {
+                return invalid.refusal(previousFailure);
             } catch (SecurityException denied) {
                 return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
             } catch (ModulePendingTransactions.UnreadableRecord invalid) {
@@ -518,6 +525,10 @@ public final class ModuleFileTransactions {
             synchronized (LOCK) {
                 if (CANCELLED.contains(runningKey)) {
                     return cancelled(previousFailure);
+                }
+                // Reserve the filename under the same lock as publication, independently of module identity.
+                if (target != null && pending.targetReserved(target, key)) {
+                    return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
                 }
                 record.newVersion = version;
                 record.targetName = target;
@@ -561,10 +572,16 @@ public final class ModuleFileTransactions {
                     if (name != null && !name.isBlank()) {
                         record.moduleName = name;
                     }
-                    Record match = pending.findStored(identityOf(record), record).map(Stored::record).orElse(null);
+                    Record match = pending.findStored(identityOf(record), record, name)
+                            .map(Stored::record).orElse(null);
                     if (match != null && (previous == null || !idOf(match).equals(idOf(previous)))) {
+                        // The staged descriptor can reveal a name-keyed uninstall missed under the catalogue name.
+                        if (Record.REMOVE.equals(match.type) && Record.PENDING.equals(match.state)) {
+                            return resultFor(StageResult.Outcome.PENDING_UNINSTALL, match, null, previousFailure);
+                        }
                         return StageResult.of(StageResult.Outcome.BUSY, displayName(record), null, null, previousFailure);
                     }
+                    previous = match;
                 }
                 record.state = Record.PENDING;
                 staging.publishDownload(record, previous, staged);
@@ -577,9 +594,13 @@ public final class ModuleFileTransactions {
                     : previous == null ? StageResult.Outcome.STAGED : Record.REMOVE.equals(previous.type)
                     ? StageResult.Outcome.CANCELLED_UNINSTALL : StageResult.Outcome.REPLACED_UPDATE;
             return resultFor(queued, record, previous, previousFailure);
+        } catch (CatalogueClient.LookupFailure failure) {
+            return StageResult.catalogueFailure(previousFailure, identifyString, failure);
         } catch (NoCompatibleVersionException e) {
             return StageResult.failed(previousFailure, UpmKeys.REASON_NO_COMPATIBLE_UPDATE, identifyString,
                     e.getFrameworkLevel(), ModuleApiLevels.MIN_INSTALLABLE_API_LEVEL, e.getFrameworkLevel());
+        } catch (ModulePendingTransactions.UnreadableRemoval invalid) {
+            return invalid.refusal(previousFailure);
         } catch (SecurityException denied) {
             return StageResult.failed(previousFailure, UpmKeys.REASON_ACCESS_DENIED, describe(denied));
         } catch (ModulePendingTransactions.UnreadableRecord invalid) {
@@ -591,7 +612,9 @@ public final class ModuleFileTransactions {
                 journal.discardStaging(incoming);
             }
             synchronized (LOCK) {
-                STAGING.remove(runningKey, record);
+                if (STAGING.remove(runningKey, record)) {
+                    PendingChanges.pendingChanged();
+                }
                 // Only this reservation can be cancelled while it is still registered.
                 if (!STAGING.containsKey(runningKey)) {
                     CANCELLED.remove(runningKey);
@@ -637,10 +660,6 @@ public final class ModuleFileTransactions {
                                                   boolean running) {
         var pending = pending();
         var result = PluginInstallUtils.PendingResult.builder();
-        Record downloading = pending.cancelDownload(identity);
-        if (downloading != null) {
-            result.add(UpmKeys.REVOKE_DONE_DOWNLOADING, string("module", displayName(downloading)));
-        }
         try {
             Record record = new Record();
             record.type = Record.REMOVE;
@@ -648,7 +667,24 @@ public final class ModuleFileTransactions {
             record.key = record.removalIdentifyString == null ? name : record.removalIdentifyString;
             record.moduleName = name;
             record.fromVersion = version;
-            Record previous = pending.findStored(identity, record).map(Stored::record).orElse(null);
+            var matches = pending.removalMatches(identity, record);
+            Record previous = matches.isEmpty() ? null : matches.getFirst();
+            if (!running) {
+                // A provisional catalogue label cannot override a stored install matching both name and identifier.
+                if (identity.lookup && matches.size() == 1 && Record.INSTALL.equals(previous.type)
+                        && name.equals(previous.moduleName) && normalize(name).equals(previous.identifier())) {
+                    identity = identityOf(previous);
+                }
+                String choices = pending.ambiguousRemoval(identity, matches);
+                if (choices != null) {
+                    return PluginInstallUtils.PendingResult.reply(UpmKeys.UNINSTALL_REFUSED_PENDING_AMBIGUOUS,
+                            string("module", name), string("matches", choices));
+                }
+            }
+            Record downloading = pending.cancelDownload(identity);
+            if (downloading != null) {
+                result.add(UpmKeys.REVOKE_DONE_DOWNLOADING, string("module", displayName(downloading)));
+            }
             return queueRemovalOf(record, previous, downloading, files, undetermined, sender, running, result);
         } catch (IOException | SecurityException failure) {
             return result.add(UpmKeys.UNINSTALL_NOT_RECORDED, string("module", name),
@@ -689,7 +725,7 @@ public final class ModuleFileTransactions {
                     }
                     if (Record.REMOVE.equals(previous.type)) {
                         return result.add(UpmKeys.UNINSTALL_ALREADY_QUEUED, module)
-                                .warning(displayName(previous), pending.removalContent(previous)).build();
+                                .warning(removalWarningName(previous), pending.removalContent(previous)).build();
                     }
                     break;
                 default:
@@ -703,7 +739,7 @@ public final class ModuleFileTransactions {
             if (running) {
                 result.add(UpmKeys.UNINSTALL_NO_JAR, module, string("folder", modulesFolder.getAbsolutePath()));
             } else {
-                result.add(UpmKeys.UNINSTALL_NOT_FOUND);
+                result.add(UpmKeys.UNINSTALL_MODULE_NOT_FOUND, module);
             }
             return result.undetermined(undetermined).build();
         }
@@ -715,12 +751,17 @@ public final class ModuleFileTransactions {
         record.requestedBy = PendingChanges.Requester.from(sender);
         startup.checkReplacement(previous);
         journal.publish(record, previous);
-        result.queued().add(UpmKeys.UNINSTALL_QUEUED, module,
+        result.queued().add(UpmKeys.UNINSTALL_QUEUED, module, string("revoke_target", record.key),
                 string("files", String.join(", ", record.removals.stream().map(r -> r.name).toList())));
         if (previous != null && Record.UPDATE.equals(previous.type)) {
             result.add(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE, module, string("version", previous.newVersion));
         }
-        return result.warning(displayName(record), pending.removalContent(record)).undetermined(undetermined).build();
+        return result.warning(removalWarningName(record), pending.removalContent(record)).undetermined(undetermined).build();
+    }
+
+    // The content warning also uses this name as the argument to /upm revoke.
+    private static String removalWarningName(Record record) {
+        return record.key.equals(normalize(displayName(record))) ? displayName(record) : record.key;
     }
 
     static String text(String value) {
@@ -861,7 +902,11 @@ public final class ModuleFileTransactions {
         }
         outcome(record, remaining.isEmpty() && !skipped ? StartOutcome.Result.APPLIED : StartOutcome.Result.NOT_APPLIED);
         if (remaining.isEmpty()) {
-            journal.deleteQuietly(journal.recordFileOf(record));
+            File file = journal.recordFileOf(record);
+            if (!journal.deleteQuietly(file)) {
+                report(Level.WARNING, UpmKeys.START_REMOVAL_CLEANUP_DEFERRED, string("module", displayName(record)),
+                        string("file", file.getAbsolutePath()));
+            }
         } else {
             record.removals = remaining;
             journal.persist(record);
@@ -1153,6 +1198,7 @@ public final class ModuleFileTransactions {
         /** Held for the operator: a file the transaction cannot identify; later starts do nothing to it. */
         static final String NEEDS_OPERATOR = "NEEDS_OPERATOR";
 
+        transient String downloadId;
         String type;
         String key;
         String state;
@@ -1176,6 +1222,10 @@ public final class ModuleFileTransactions {
         // A replacement of another kind can be durable before its predecessor is unlinked.
         String supersedes;
         List<Removal> removals = new ArrayList<>();
+
+        String identifier() {
+            return REMOVE.equals(type) ? normalize(removalIdentifyString) : key;
+        }
     }
 
     /** One file a {@code REMOVE} record deletes at the next start, and what it was when recorded. */
@@ -1192,13 +1242,23 @@ public final class ModuleFileTransactions {
      * identify-strings and runtime names of the instances it unloaded (plus the argument it was
      * given), and the file names of its JARs -- the ones those instances were loaded from, the ones
      * the start-up scan recorded as declaring their main class, and the ones it deleted or recorded
-     * for deletion. A cancellation matches on all of them, so it follows the identity the uninstall
-     * resolved rather than the name the operator typed (round-10 review).
+     * for deletion. Known identifiers take precedence. Names and files remain available
+     * for command lookups and transactions without identifiers.
      */
     public static final class RemovedModule {
         private final java.util.Set<String> identifyKeys = new java.util.HashSet<>();
         private final java.util.Set<String> moduleNames = new java.util.LinkedHashSet<>();
         private final java.util.Set<String> jarNames = new java.util.HashSet<>();
+
+        private final boolean lookup;
+
+        /** A command argument may be an identifier, module name or JAR name. */
+        RemovedModule(String alias) {
+            lookup = true;
+            identifyKeys.add(normalize(alias));
+            moduleNames.add(alias);
+            jarNames.add(alias);
+        }
 
         /**
          * The uninstalled module.
@@ -1209,6 +1269,7 @@ public final class ModuleFileTransactions {
          */
         public RemovedModule(java.util.Collection<String> identifyStrings, java.util.Collection<String> moduleNames,
                              java.util.Collection<String> jarNames) {
+            lookup = false;
             for (String identifyString : identifyStrings) {
                 String key = normalize(identifyString);
                 if (key != null) {
@@ -1227,18 +1288,15 @@ public final class ModuleFileTransactions {
             }
         }
 
-        /**
-         * Whether a transaction that names a module this way belongs to this one.
-         *
-         * @param key        the transaction's normalised identify-string
-         * @param moduleName the runtime name it was staged under
-         * @param oldJarName the file name of the JAR it replaces
-         * @return {@code true} when any of them is this module's
-         */
-        boolean matches(String key, String moduleName, String oldJarName) {
-            return key != null && identifyKeys.contains(key)
-                    || moduleName != null && moduleNames.contains(moduleName)
-                    || oldJarName != null && jarNames.contains(oldJarName);
+        boolean matches(Record record) {
+            String identifier = record.identifier();
+            if (!lookup && identifier != null && !identifyKeys.isEmpty()) {
+                return identifyKeys.contains(identifier);
+            }
+            return (lookup && identifyKeys.contains(record.key))
+                    || moduleNames.contains(record.moduleName)
+                    || jarNames.contains(record.oldName) || jarNames.contains(record.targetName)
+                    || record.removals.stream().anyMatch(removal -> jarNames.contains(removal.name));
         }
 
         @Override
@@ -1297,7 +1355,8 @@ public final class ModuleFileTransactions {
             case "upm.reason.shared_jar" -> "file modules";
             case "upm.reason.old_jar_unreadable" -> "file";
             case "upm.reason.ambiguous_identify_string" -> "module modules";
-            case "upm.reason.no_download" -> "module";
+            case "upm.reason.no_download", "upm.reason.module_not_found", "upm.reason.module_unreadable" -> "module";
+            case "upm.reason.version_not_found", "upm.reason.version_unreadable" -> "module version";
             case "upm.reason.incompatible_api_level" -> "file declared level floor max";
             case "upm.reason.no_api_level" -> "file level floor max";
             case "upm.reason.no_compatible_update" -> "module level floor max";
@@ -1359,6 +1418,15 @@ public final class ModuleFileTransactions {
                               String previousFailure) {
             return new StageResult(outcome, moduleName, oldVersion, newVersion, previousFailure, null,
                     new Arg[0]);
+        }
+
+        static StageResult catalogueFailure(String previous, String module, CatalogueClient.LookupFailure failure) {
+            if (failure.version == null) {
+                return failed(previous, failure.missing ? UpmKeys.REASON_MODULE_NOT_FOUND : UpmKeys.REASON_MODULE_UNREADABLE,
+                        module);
+            }
+            return failed(previous, failure.missing ? UpmKeys.REASON_VERSION_NOT_FOUND : UpmKeys.REASON_VERSION_UNREADABLE,
+                    module, failure.version);
         }
 
         static StageResult failed(String previousFailure, MessageKey reasonKey, Object... values) {

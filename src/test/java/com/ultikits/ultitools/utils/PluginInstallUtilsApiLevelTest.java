@@ -3,6 +3,8 @@ package com.ultikits.ultitools.utils;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -24,6 +26,10 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,6 +43,8 @@ import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
+import com.ultikits.ultitools.commands.PluginInstallCommands;
 import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.text.Arg;
@@ -368,6 +376,61 @@ class PluginInstallUtilsApiLevelTest {
             });
         }
         assertThat(downloadedAnything()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ExtendWith(CommandTestExtension.class)
+    @CsvSource({"en,true,false", "zh,true,false", "en,false,false", "zh,false,false", "en,true,true", "zh,true,true"})
+    void installExplainsThePendingChange(String language, boolean running, boolean repeat) throws IOException {
+        var framework = UltiTools.getInstance();
+        var transactions = new ModuleFileTransactions(framework.getDataFolder());
+        when(framework.getModuleFileTransactions()).thenReturn(transactions);
+        var manager = mock(PluginManager.class);
+        when(framework.getPluginManager()).thenReturn(manager);
+        var jar = ModuleUpdateFixtures.moduleJar(new File(modules, "demo-1.jar"), "Demo", "1", "demo");
+        if (running) {
+            var module = ModuleUpdateFixtures.loadedModule("Demo", "1", "demo");
+            when(manager.getPluginList()).thenReturn(List.of(module));
+        }
+        var pending = new PendingChanges(transactions);
+        assertThat(PendingTestValues.queueRemoval(transactions, "Demo", "demo", jar).queued()).isTrue();
+        var player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        when(player.locale()).thenReturn(Locale.forLanguageTag(language));
+        var lines = new ArrayList<String>();
+        doAnswer(call -> lines.add(CommandMessageTestSupport.plain(call.getArgument(0, Component.class))))
+                .when(player).sendMessage(any(Component.class));
+        var location = mock(ModuleUninstall.class);
+        when(location.codeSourceLocationOf(any())).thenReturn(jar);
+        try (var installs = mockStatic(PluginInstallUtils.class, CALLS_REAL_METHODS); var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            bukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
+            installs.when(PluginInstallUtils::moduleUninstall).thenReturn(location);
+            var commands = new PluginInstallCommands();
+            commands.installPlugin(player, "demo");
+            var change = pending.list().getFirst();
+            assertThat(change.kind()).isEqualTo(running ? PendingChanges.Kind.UPDATE : PendingChanges.Kind.INSTALL);
+            assertThat(change.toVersion()).isEqualTo(StubCatalogue.VERSION);
+            if (repeat) {
+                lines.clear();
+                commands.installPlugin(player, "demo");
+                assertThat(pending.list()).containsExactly(change);
+            }
+        }
+        boolean english = language.equals("en");
+        if (repeat) {
+            assertThat(lines).containsExactly(english
+                    ? "The update of Demo from 1 to 1.1.0 is already queued for the next restart. Nothing changed."
+                    : "Demo 从 1 更新到 1.1.0 的请求已在等待下次重启生效，没有做任何改动。");
+        } else if (running) {
+            assertThat(lines).containsExactly(english
+                    ? "The pending uninstall of Demo was replaced by an update from 1 to 1.1.0 at the next restart. Undo with /upm revoke Demo."
+                    : "Demo 的待卸载已替换为更新，下次重启时将从 1 更新到 1.1.0。可用 /upm revoke Demo 撤销。");
+        } else {
+            assertThat(lines).containsExactly(english
+                    ? "The pending uninstall of Demo was replaced by an install of 1.1.0 at the next restart. Undo with /upm revoke Demo."
+                    : "Demo 的待卸载已替换为安装，下次重启时将安装 1.1.0。可用 /upm revoke Demo 撤销。");
+        }
     }
 
     @ParameterizedTest

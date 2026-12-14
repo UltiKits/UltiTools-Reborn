@@ -8,6 +8,8 @@ import com.ultikits.ultitools.abstracts.command.validation.CommandValidator;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import java.lang.reflect.Method;
 
 /**
@@ -57,6 +59,12 @@ public class PermissionValidator implements CommandValidator {
         this.requireOp = requireOp;
     }
     
+    /** Reads the declared operator requirement for command registration without running validators. */
+    @ApiStatus.Internal
+    public static boolean declaresOperatorRequirement(CommandValidator validator) {
+        return validator instanceof PermissionValidator permission && permission.requireOp;
+    }
+
     @Override
     public ValidationResult validate(CommandContext context) {
         // Check OP requirement

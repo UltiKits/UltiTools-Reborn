@@ -57,11 +57,17 @@ final class ModuleTransactionJournal {
     }
 
     void publish(Record record, Record previous) throws IOException {
+        // A legacy removal name can hash to the same path as another module's identifier.
+        if (Record.REMOVE.equals(record.type) && (previous == null || !idOf(record).equals(idOf(previous)))
+                && exists(recordFileOf(record))) {
+            throw new IOException("Transaction file already in use: " + recordFileOf(record));
+        }
         if (previous != null && !idOf(record).equals(idOf(previous))) {
             record.supersedes = idOf(previous);
         }
         writeRecord(record);
         generation.incrementAndGet();
+        PendingChanges.pendingChanged();
         if (record.supersedes != null) {
             try {
                 purgeSuperseded(record);
@@ -108,6 +114,7 @@ final class ModuleTransactionJournal {
             purgeSuperseded(record);
             // Unlink the authoritative journal first. A scratch directory left after that cannot apply.
             Files.delete(recordFileOf(record).toPath());
+            PendingChanges.pendingChanged();
         } catch (IOException | SecurityException failure) {
             return describe(failure);
         }
