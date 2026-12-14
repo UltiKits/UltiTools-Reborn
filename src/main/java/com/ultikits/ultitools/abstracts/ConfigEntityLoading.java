@@ -485,16 +485,13 @@ final class ConfigEntityLoading {
     private void refuseDuplicateSettings(ConfigDocument next) {
         // One key semantics (#612): a declared setting held in two forms - a flat dotted key and nested keys, or two
         // splits of its dots - is refused before any value is bound, naming the file and the setting, never a value.
-        List<String> heldTwice = new ArrayList<>();
-        for (Field field : entity.configSettings().configEntryFields()) {
-            if (entity.configSettings().heldTwice(next, field)) { heldTwice.add(entity.configSettings().heldTwiceReason(field)); }
-        }
+        List<String> heldTwice = ConfigEntityPaths.duplicateSettings(entity, next);
         if (!heldTwice.isEmpty()) {
             // Not a value violation: the operator chooses which form stays (gate-1 R613-04).
             throw new ConfigurationException(ErrorCode.CONFIG_VALIDATION_FAILED,
                     entity.configOwner.diagnosticLabel() + " refused to load: configuration file '" + entity.configFilePath
-                            + "' writes a setting in two forms: " + String.join("; ", heldTwice)
-                            + ". The file was not modified - delete one of the two forms and restart.");
+                            + "' writes settings in at least two forms: " + String.join("; ", heldTwice)
+                            + ". The file was not modified. Keep one form of each setting and restart.");
         }
     }
 

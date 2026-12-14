@@ -239,10 +239,11 @@ final class ConfigEntitySettings {
         return doc.readings(fieldPath(field)).size() > 1;
     }
 
-    /** The refusal text for a setting held in more than one form: the setting path, never a value (#612). */
-    String heldTwiceReason(Field field) {
-        return "setting '" + fieldPath(field) + "' is written in two forms (as a flat dotted key and as nested keys,"
-                + " or in two splits of its dots)";
+    /** The setting and its actual key locations, or null when it is not duplicated. */
+    String duplicateSetting(ConfigDocument doc, Field field) {
+        String key = fieldPath(field);
+        List<List<String>> readings = doc.readings(key);
+        return readings.size() < 2 ? null : "'" + key + "' (" + ConfigEntityPaths.describeForms(readings) + ")";
     }
 
     Type declaredType(Field field) {

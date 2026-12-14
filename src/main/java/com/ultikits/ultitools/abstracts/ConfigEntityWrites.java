@@ -577,7 +577,10 @@ final class ConfigEntityWrites {
         for (ModuleChange change : changes) {
             // Written on the line the file holds the setting on - a flat dotted key stays flat - and refused when the file
             // now holds it twice, since writing one form would leave the other (#612).
-            if (entity.configSettings().heldTwice(read, change.field)) { throw refused(entity.configSettings().heldTwiceReason(change.field) + "; delete one of them, then reload"); }
+            String duplicate = entity.configSettings().duplicateSetting(read, change.field);
+            if (duplicate != null) {
+                throw refused("setting " + duplicate + " is written in at least two forms. Keep one form, then reload");
+            }
             refuseSeveralSpellings(read, change.field);
             if (change.present && read.readings(entity.configSettings().fieldPath(change.field)).isEmpty() && entity.configSettings().insertKeysIn(read, change.field) == null) {
                 // Inserted below the section the file holds, never into a second form of it (#614). Only a change that

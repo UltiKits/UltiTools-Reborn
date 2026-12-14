@@ -2500,7 +2500,8 @@ the module binds, before and after a start-up insert; only a boolean value count
 path the same way (a flat dotted key counts as present). A setting written in two forms in one file, such as
 `features.chat: false` and `features:` / `chat: true`, is refused before module code runs: the module does not load
 (a reload is refused and keeps the running values), and the message says the setting is written in two forms and names
-the file and the setting path, never a value. The same holds for a path `@ConditionalOnConfig` reads that no config entity
+the file, the setting path and the actual YAML locations (`features.chat:` and `chat:` below `features:`), never a value.
+The same holds for a path `@ConditionalOnConfig` reads that no config entity
 declares: the module's component scan is refused.
 Two forms holding the same value are refused too; accepting equal copies would let a later write change one copy and
 refuse the module at the next start. Delete one of the two lines and restart. This applies to declared setting paths only:
@@ -2834,6 +2835,11 @@ the file is touched. It never creates, deletes or renames a file and is not for 
 their own save rules. Its publication, live-link handling and backed in-place fallback are unchanged by the separate
 opt-in API below.
 
+When a batch assigns both a parent and a child path, the complete parent value must contain the child
+with the requested value (#1470). A missing child differs from an explicit `null`. Both module authors and
+external plugins can keep submitting consistent assignments in either order. Remove conflicting assignments
+before calling `OperatorFiles.write`, which now throws `IllegalArgumentException` before I/O for such batches.
+
 ### Strict single-file module YAML publication (6.4.0, opt-in)
 
 `com.ultikits.ultitools.config.CrashSafeYamlFiles` is a YAML-only helper for a module's **explicit operator
@@ -2856,6 +2862,9 @@ OperatorFiles.WriteResult created = CrashSafeYamlFiles.create(newKitFile,
   exact unowned-byte protection (comments, unknown keys, BOM and line endings included). A later operator save is
   `FILE_CHANGED`; malformed, anchored or unpreservable YAML is `REFUSED`, never repaired. A missing target is
   `FILE_CHANGED`, not recreated. An empty edit and a semantic no-op are `UNCHANGED` without staging or metadata changes.
+  As with `OperatorFiles.write`, consistent parent and child assignments are valid in either order (#1470).
+  If the requested child is missing from the assigned parent or has a different value, `CrashSafeYamlFiles.write`
+  throws `IllegalArgumentException` before I/O. An explicit `null` requires a present child with a null value.
 - `create(File, Map<String, Object>) throws IOException` validates and copies the complete plain-data root map.
   Keys containing dots are literal keys, null values are valid, and an empty map is a valid creation. Any existing
   entry, including a directory or dangling symlink, is `FILE_CHANGED` even with identical bytes. It never claims an
@@ -4605,6 +4614,12 @@ take.
   15-second read timeout after a 10-second connect timeout (25 seconds at most); during it `/ulticloud status`
   shows the link and `/ulticloud login` answers that the server is already linked. Wait for the logout outcome
   line before logging in again.
+- **A duplicate setting blocks the entire settings editor for that file.** If a declared setting appears in
+  both dotted and nested form, even with equal values, `config.entries` returns `config_invalid` without
+  entries or a version. The message identifies the YAML keys and their parent sections within the reply
+  limit, without values. Remove one form of each duplicate in the file, then reopen the editor.
+  A direct `config.update` that supplies the current file version for another setting in the same
+  writable file also returns `config_invalid`. A stale version returns `file_changed` first. Neither request writes the file.
 - **Configuration the panel cannot show.** A module setting whose value is outside the contract bounds (text over
   8192 characters, a list over 500 items or an item over 1024 characters, an integer outside the safe-integer
   range) is left out of `config.entries` instead of being truncated, and a module lists at most the contract's

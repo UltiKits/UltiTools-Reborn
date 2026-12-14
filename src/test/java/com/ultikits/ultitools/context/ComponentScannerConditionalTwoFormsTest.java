@@ -55,9 +55,9 @@ class ComponentScannerConditionalTwoFormsTest {
         assertThatThrownBy(() -> new ComponentScanner(container).scanPackage(PACKAGE))
                 .isInstanceOf(ConfigurationException.class)
                 .hasMessage("Configuration file '" + tempDir.resolve("config/twoforms.yml")
-                        + "': setting 'features.chat' read by @ConditionalOnConfig is written in two forms"
-                        + " (as a flat dotted key and as nested keys, or in two splits of its dots);"
-                        + " delete one of them and restart. The file was not modified.")
+                        + "': setting 'features.chat' read by @ConditionalOnConfig is written in at least two forms"
+                        + " ('chat:' below 'features:' and 'features.chat:')."
+                        + " Keep one form and restart. The file was not modified.")
                 .satisfies(error -> assertThat(error.getMessage()).doesNotContain("true", "false"));
     }
 

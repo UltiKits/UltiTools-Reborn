@@ -1,0 +1,53 @@
+package com.ultikits.ultitools.abstracts;
+
+import com.ultikits.ultitools.config.convert.ConversionException;
+import com.ultikits.ultitools.config.document.ConfigDocument;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import org.jetbrains.annotations.ApiStatus;
+
+/** Shares the entity's physical setting paths with the structured editor. */
+@ApiStatus.Internal
+public final class ConfigEntityPaths {
+    private ConfigEntityPaths() {
+    }
+
+    /** Returns null if the setting is duplicated or its insertion point is ambiguous. */
+    public static List<String> resolve(AbstractConfigEntity entity, ConfigDocument document, Field field) {
+        ConfigEntitySettings settings = entity.configSettings();
+        List<List<String>> readings = document.readings(settings.fieldPath(field));
+        if (readings.isEmpty()) {
+            return settings.insertKeysIn(document, field);
+        }
+        return readings.size() == 1 ? readings.get(0) : null;
+    }
+
+    /** Converts the file's scalar using the same owner and declared type as entity binding. */
+    public static Object bindScalar(AbstractConfigEntity entity, Field field, Object raw) throws ConversionException {
+        ConfigEntitySettings settings = entity.configSettings();
+        return settings.registry().fromPlain(raw, settings.declaredType(field), entity.configFilePath, settings.keys(field));
+    }
+
+    /** Describes the actual YAML keys from the leaf up, without reading the values they hold. */
+    public static String describeForms(List<List<String>> readings) {
+        List<String> forms = new ArrayList<>();
+        for (List<String> path : readings) {
+            forms.add("'" + String.join(":' below '", path.reversed()) + ":'");
+        }
+        return String.join(" and ", forms);
+    }
+
+    /** Names duplicated settings, including non-editable ones that would prevent the whole file from loading. */
+    public static List<String> duplicateSettings(AbstractConfigEntity entity, ConfigDocument document) {
+        ConfigEntitySettings settings = entity.configSettings();
+        List<String> duplicates = new ArrayList<>();
+        for (Field field : settings.configEntryFields()) {
+            String duplicate = settings.duplicateSetting(document, field);
+            if (duplicate != null) {
+                duplicates.add(duplicate);
+            }
+        }
+        return duplicates;
+    }
+}
