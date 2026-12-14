@@ -479,6 +479,85 @@ class ErrorReportCollectorTest {
         }
     }
 
+    @Test
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    void queuedAcrossResetKeepsCountsWhenRetrySpansTwoWindows() throws Exception {
+        var reset = ErrorReportCollector.class.getDeclaredMethod("resetDedupWindow");
+        reset.setAccessible(true);
+        var failure = new IllegalStateException("retry");
+        var counts = new ArrayList<Integer>();
+        collector.reportError(failure, null, null);
+        collector.sendPendingReports(10, null, payload -> false);
+        reset.invoke(collector);
+        collector.reportError(failure, null, null);
+        reset.invoke(collector);
+
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        collector.reportError(failure, null, null);
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        reset.invoke(collector);
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts.stream().mapToInt(Integer::intValue).sum()).as("delivered counts %s", counts).isEqualTo(3);
+    }
+
+    @Test
+    void queuedAcrossResetKeepsCountsBeyondDirectDrainLimit() {
+        var failure = createExceptionAtLine("queued", 42);
+        collector.reportError(failure, null, null);
+        collector.reportError(failure, null, null);
+        collector.reportError(createExceptionAtLine("other", 43), null, null);
+        clearDedupMap(collector);
+        collector.reportError(failure, null, null);
+        clearDedupMap(collector);
+
+        // A one-report drain inspects only the first two entries.
+        assertThat(collector.drainErrors(1).get(0).getAsJsonObject().get("occurrenceCount").getAsInt()).isEqualTo(2);
+        collector.reportError(failure, null, null);
+        var remaining = collector.drainErrors(10);
+        assertThat(remaining.get(0).getAsJsonObject().get("occurrenceCount").getAsInt()).isEqualTo(2);
+    }
+
+    @Test
+    void queuedAcrossResetIsKnownAfterDrain() {
+        var failure = new IllegalStateException("queued");
+        collector.reportError(failure, null, null);
+        clearDedupMap(collector);
+
+        assertThat(collector.drainErrors(10)).hasSize(1);
+        collector.reportError(failure, null, null);
+        assertThat(collector.drainErrors(10)).isEmpty();
+    }
+
+    @Test
+    void queuedAcrossResetIsKnownAfterSuccessfulRetry() {
+        var failure = new IllegalStateException("retry");
+        collector.reportError(failure, "Probe", null);
+        collector.sendPendingReports(10, null, payload -> false);
+        clearDedupMap(collector);
+
+        var sent = new ArrayList<JsonObject>();
+        collector.sendPendingReports(10, null, sent::add);
+        collector.reportError(failure, "Probe", null);
+        collector.sendPendingReports(10, null, sent::add);
+        assertThat(sent).hasSize(1);
+    }
+
+    @Test
+    void queuedAcrossResetKeepsNewerCountsDuringHandoff() {
+        var failure = new IllegalStateException("in flight");
+        collector.reportError(failure, null, null);
+        collector.sendPendingReports(10, null, payload -> {
+            clearDedupMap(collector);
+            collector.reportError(failure, null, null);
+            return true;
+        });
+        collector.reportError(failure, null, null);
+
+        var counts = new ArrayList<Integer>();
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts).containsExactly(2);
+    }
+
     @Nested
     @DisplayName("Deduplication")
     class DedupTests {

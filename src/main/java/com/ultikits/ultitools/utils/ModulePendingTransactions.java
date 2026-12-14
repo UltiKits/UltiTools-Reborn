@@ -239,13 +239,18 @@ final class ModulePendingTransactions {
         };
     }
 
+    private static String pendingId(Record record, boolean downloading) {
+        return downloading ? record.downloadId : idOf(record);
+    }
+
     private PendingChanges.PendingChange pendingView(Record record, String revision, boolean downloading) {
         PendingChanges.Kind kind = kindOf(record);
         List<String> files = kind == PendingChanges.Kind.UNINSTALL
                 ? record.removals.stream().map(removal -> removal.name).toList()
                 : record.targetName == null ? List.of() : List.of(record.targetName);
         String module = displayName(record);
-        return new PendingChanges.PendingChange(idOf(record), revision, kind, module, record.fromVersion,
+        String id = pendingId(record, downloading);
+        return new PendingChanges.PendingChange(id, revision, kind, module, record.fromVersion,
                 record.newVersion, files, record.requestedAt, record.requestedBy,
                 downloading ? PendingChanges.State.DOWNLOADING : stateOf(record), failureText(record),
                 downloading ? null : journal.recordFileOf(record), kind == PendingChanges.Kind.UNINSTALL
@@ -316,11 +321,12 @@ final class ModulePendingTransactions {
             try {
                 for (var download : staging.entrySet()) {
                     if (transactions.transactionsFolder.equals(download.getKey().folder()) && !cancelled.contains(download.getKey())
-                            && idOf(download.getValue()).equals(id)) {
+                            && download.getValue().downloadId.equals(id)) {
                         if (checkRevision && expectedRevision != null) {
                             return PendingChanges.RevokeResult.changed();
                         }
                         cancelled.add(download.getKey());
+                        PendingChanges.pendingChanged();
                         return PendingChanges.RevokeResult.revoked(pendingView(download.getValue(), null, true));
                     }
                 }
@@ -351,7 +357,7 @@ final class ModulePendingTransactions {
             try {
                 Stored selected = resolve(name);
                 return selected == null ? PendingChanges.RevokeResult.notFound()
-                        : revokePending(idOf(selected.record), null, false);
+                        : revokePending(pendingId(selected.record, selected.revision == null), null, false);
             } catch (AmbiguousModule ambiguous) {
                 return PendingChanges.RevokeResult.failed(ambiguous.getMessage());
             } catch (IOException | SecurityException failure) {
@@ -371,6 +377,7 @@ final class ModulePendingTransactions {
             return null;
         }
         cancelled.add(download);
+        PendingChanges.pendingChanged();
         return staging.get(download);
     }
 
