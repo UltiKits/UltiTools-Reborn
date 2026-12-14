@@ -12,15 +12,19 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
@@ -47,8 +51,9 @@ import org.jetbrains.annotations.ApiStatus;
  * Unattributed reports with the same fingerprint share a group. Bean and executor classes can inform
  * module attribution but do not independently distinguish groups.
  * <p>
- * This class NEVER uses java.util.logging.Logger to prevent circular logging.
- * All internal error output uses System.err.
+ * Configuration warnings use the plugin logger without a throwable. The error handler
+ * only captures SEVERE records with a throwable. Capture and delivery diagnostics keep
+ * using System.err to avoid calling the logger directly from inside its own handler.
  * <p>
  * On Paper, System.err does not bypass the logger: {@code SysoutCatcher} re-logs a plugin's
  * System.err line through that plugin's logger, so it can reach {@code SystemLogHandler} (#584).
@@ -76,6 +81,9 @@ public class ErrorReportCollector {
     private static final long QUEUE_DROP_LOG_INTERVAL = TimeUnit.SECONDS.toNanos(1);
     private static final Object UNSCOPED = new Object();
 
+    private static final String CONFIG_PREFIX = "ultipanel.logging.error-reporting.";
+    private final Set<String> startupWarnings = new HashSet<>();
+
     // Config values (volatile for cross-thread visibility)
     private volatile boolean enabled = true;
     private volatile int dedupWindowSeconds = 300;
@@ -85,6 +93,9 @@ public class ErrorReportCollector {
 
     // Dedup map: fingerprint + module identifier -> ErrorReport (reset every dedup window)
     private final ConcurrentHashMap<String, ErrorReport> dedupMap = new ConcurrentHashMap<>();
+
+    // Repeats of drained groups wait for the next window and share the queue bound.
+    private final Map<String, ErrorReport> deferred = new LinkedHashMap<>();
 
     // Queue of unique errors ready to be drained
     private final ConcurrentLinkedQueue<ErrorReport> errorQueue = new ConcurrentLinkedQueue<>();
@@ -129,6 +140,7 @@ public class ErrorReportCollector {
     public synchronized void init() {
         shutdown();
         loadConfiguration();
+        startupWarnings.clear();
         scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "ErrorReportCollector-DedupReset");
             t.setDaemon(true);
@@ -165,19 +177,27 @@ public class ErrorReportCollector {
             UltiTools instance = UltiTools.getInstance();
             if (instance == null) return;
 
-            int newDedupWindow = instance.getConfig().getInt(
-                    "ultipanel.logging.error-reporting.dedup-window-seconds", 300);
-            if (newDedupWindow < 1) {
-                throw new IllegalArgumentException("dedup-window-seconds must be positive");
+            Integer newDedupWindow = integerSetting(instance, "dedup-window-seconds", 300, dedupWindowSeconds, 1);
+            Integer batch = integerSetting(instance, "max-errors-per-batch", 10, maxErrorsPerBatch, 1);
+            Integer threshold = integerSetting(instance, "sample-after-count", 10, sampleAfterCount, 0);
+            String rateKey = CONFIG_PREFIX + "sample-rate";
+            Object rawRate = instance.getConfig().get(rateKey, 0.1);
+            double rate = rawRate instanceof Number number ? number.doubleValue() : Double.NaN;
+            if (!Double.isFinite(rate) || rate < 0 || rate > 1) {
+                warnInvalid(instance, rateKey, rawRate, "between 0 and 1", sampleRate);
+                rate = sampleRate;
             }
-            enabled = instance.getConfig().getBoolean(
-                    "ultipanel.logging.error-reporting.enabled", true);
-            maxErrorsPerBatch = instance.getConfig().getInt(
-                    "ultipanel.logging.error-reporting.max-errors-per-batch", 10);
-            sampleAfterCount = instance.getConfig().getInt(
-                    "ultipanel.logging.error-reporting.sample-after-count", 10);
-            sampleRate = instance.getConfig().getDouble(
-                    "ultipanel.logging.error-reporting.sample-rate", 0.1);
+            if (newDedupWindow == null) {
+                return; // Reject the entire reload if the scheduler cannot use the requested window.
+            }
+            enabled = instance.getConfig().getBoolean(CONFIG_PREFIX + "enabled", true);
+            if (batch != null) {
+                maxErrorsPerBatch = batch;
+            }
+            if (threshold != null) {
+                sampleAfterCount = threshold;
+            }
+            sampleRate = rate;
             if (newDedupWindow != dedupWindowSeconds) {
                 dedupWindowSeconds = newDedupWindow;
                 if (scheduler != null) {
@@ -185,8 +205,31 @@ public class ErrorReportCollector {
                 }
             }
         } catch (Exception e) {
-            // NEVER use Logger here
             System.err.println("[UltiPanel] ErrorReportCollector: Failed to load config: " + e.getMessage());
+        }
+    }
+
+    private Integer integerSetting(UltiTools instance, String name, int defaultValue, int previous, int minimum) {
+        String key = CONFIG_PREFIX + name;
+        // Bukkit getInt silently substitutes the default for text and narrows large YAML integers.
+        Object raw = instance.getConfig().get(key, defaultValue);
+        if (raw instanceof Integer || raw instanceof Long || raw instanceof Short || raw instanceof Byte
+                || (raw instanceof BigInteger integer && integer.bitLength() <= 31)) {
+            long value = ((Number) raw).longValue();
+            if (value >= minimum && value <= Integer.MAX_VALUE) {
+                return (int) value;
+            }
+        }
+        warnInvalid(instance, key, raw, minimum == 0 ? "a non-negative integer" : "a positive integer", previous);
+        return null;
+    }
+
+    private void warnInvalid(UltiTools instance, String key, Object value, String requirement, Number previous) {
+        String warning = "[UltiPanel] ErrorReportCollector: " + key + "=" + value
+                + " must be " + requirement + ", using " + previous;
+        // Early capture and init read the same settings before the scheduler starts.
+        if (scheduler != null || startupWarnings.add(warning)) {
+            instance.getLogger().warning(warning);
         }
     }
 
@@ -264,12 +307,12 @@ public class ErrorReportCollector {
 
         // Layer 1: Fingerprint and module dedup within window
         ErrorReport existing = dedupMap.get(key);
-        if (existing != null) {
+        if (existing != null && !existing.drained) {
             existing.incrementCount();
             return;
         }
 
-        if (errorQueue.size() + pendingDelivery.size() >= MAX_QUEUE_SIZE) {
+        if (errorQueue.size() + pendingDelivery.size() + deferred.size() >= MAX_QUEUE_SIZE) {
             queueDrops.incrementAndGet();
             logQueueDrops();
             return;
@@ -277,15 +320,20 @@ public class ErrorReportCollector {
 
         ErrorReport report = createReport(throwable, fingerprint, moduleName, moduleId, ctx);
         dedupMap.put(key, report);
-        errorQueue.offer(report);
+        if (existing == null) {
+            errorQueue.offer(report);
+        } else {
+            deferred.put(key, report);
+        }
     }
 
     private Object refreshScope() {
         Object scope = cloudScope.get();
         if (!sameScope(scope, pendingScope)) {
-            int discarded = errorQueue.size() + pendingDelivery.size();
+            int discarded = errorQueue.size() + pendingDelivery.size() + deferred.size();
             errorQueue.clear();
             pendingDelivery.clear();
+            deferred.clear();
             dedupMap.clear();
             lifetimeCounters.clear();
             queueDrops.set(0);
@@ -327,8 +375,7 @@ public class ErrorReportCollector {
      * {@link ErrorReport#view()}, so the message, stack trace and trigger detail are redacted exactly as the v1 report
      * is. Attributed reports hash the fingerprint and module identifier together; unattributed fingerprints keep
      * their legacy value, padded to eight hex digits. A report the encoder cannot make valid is dropped.
-     * A repeat of a report already drained inside the dedupe window is counted on it and not
-     * sent again, as before.
+     * Repeats after a drain accumulate separately for delivery in the next deduplication window.
      *
      * @param max the most payloads to return
      * @return the payloads, most frequent first; empty while error reporting is off
@@ -407,9 +454,33 @@ public class ErrorReportCollector {
             }
             if (pendingDelivery.isEmpty()) {
                 pendingDelivery.addAll(drainBatch(limit));
+            } else {
+                mergePendingRepeats();
             }
             return pendingDelivery.stream().limit(limit).toList();
         }
+    }
+
+    // A refused handoff left the batch unsent. Reunite repeats on either side of a reset.
+    private void mergePendingRepeats() {
+        Map<String, ErrorReport> retries = new HashMap<>();
+        for (ErrorReport retry : pendingDelivery) {
+            String key = groupKeyOf(retry.fingerprint, retry.moduleId);
+            retries.put(key, retry);
+            ErrorReport repeat = deferred.remove(key);
+            if (repeat != null) {
+                retry.mergeFrom(repeat);
+            }
+        }
+        for (var it = errorQueue.iterator(); it.hasNext();) {
+            ErrorReport queued = it.next();
+            ErrorReport retry = retries.get(groupKeyOf(queued.fingerprint, queued.moduleId));
+            if (retry != null) {
+                retry.mergeFrom(queued);
+                it.remove();
+            }
+        }
+        dedupMap.putAll(retries);
     }
 
     private boolean matchesConnection(Object connectionScope) {
@@ -437,6 +508,7 @@ public class ErrorReportCollector {
             ErrorReport existing = merged.get(key);
             if (existing != null) {
                 existing.mergeFrom(r);
+                dedupMap.replace(key, r, existing);
             } else {
                 merged.put(key, r);
             }
@@ -448,6 +520,11 @@ public class ErrorReportCollector {
 
         // Take at most limit
         List<ErrorReport> result = new ArrayList<>(sorted.subList(0, Math.min(limit, sorted.size())));
+
+        // Freeze counts under reportsLock before encoding or handing off outside the lock.
+        for (ErrorReport selected : result) {
+            selected.drained = true;
+        }
 
         // Put remaining back into queue
         for (int i = limit; i < sorted.size(); i++) {
@@ -486,6 +563,9 @@ public class ErrorReportCollector {
         synchronized (reportsLock) {
             refreshScope();
             dedupMap.clear();
+            errorQueue.addAll(deferred.values());
+            dedupMap.putAll(deferred);
+            deferred.clear();
             logQueueDrops();
         }
     }
@@ -785,6 +865,7 @@ public class ErrorReportCollector {
         int playerCount;
         long timestamp;
         AtomicInteger count;
+        private boolean drained;
         boolean isFramework;
         /** The exception's binary class name, for the v2 report. */
         String exceptionType;

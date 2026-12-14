@@ -11,6 +11,15 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 public class ExternalConfigProbe extends JavaPlugin {
     @Component
+    public static class ResourceReader {
+        public final String value;
+
+        public ResourceReader(JavaPlugin plugin) throws IOException {
+            value = Files.readString(plugin.getDataFolder().toPath().resolve("config/unbound.yml"));
+        }
+    }
+
+    @Component
     public static class ConfigConsumer {
         @Autowired public ProbeSettings settings;
     }

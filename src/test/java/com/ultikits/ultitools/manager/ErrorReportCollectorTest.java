@@ -5,9 +5,12 @@ import com.ultikits.ultitools.utils.MockBukkitHelper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
@@ -34,6 +37,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -98,18 +103,145 @@ class ErrorReportCollectorTest {
 
         config.set(key, 1);
         collector.loadConfiguration();
-        var afterReload = new IllegalStateException("new window control");
-        collector.reportError(afterReload, "Probe", trigger);
-        assertThat(collector.drainErrors(10)).hasSize(1);
         long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         JsonArray reports;
         do {
             Thread.sleep(50);
-            collector.reportError(afterReload, "Probe", trigger);
             reports = collector.drainErrors(10);
         } while (reports.isEmpty() && System.nanoTime() < limit);
 
         assertThat(reports).hasSize(1);
+    }
+
+    @Test
+    void repeatsDuringAndAfterDeliveryReachTheNextWindow() throws Exception {
+        var failure = new IllegalStateException("repeat");
+        var counts = new ArrayList<Integer>();
+        collector.reportError(failure, "Probe", null);
+        collector.sendPendingReports(10, null, payload -> {
+            counts.add(payload.get("occurrences").getAsInt());
+            collector.reportError(failure, "Probe", null);
+            return true;
+        });
+        collector.reportError(failure, "Probe", null);
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts).containsExactly(1);
+
+        resetWindow();
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts).containsExactly(1, 2);
+    }
+
+    @Test
+    void repeatAfterLegacyDrainSurvivesWindowReset() throws Exception {
+        var failure = new IllegalStateException("repeat");
+        collector.reportError(failure, null, null);
+        assertThat(collector.drainErrors(10)).hasSize(1);
+        collector.reportError(failure, null, null);
+        assertThat(collector.drainErrors(10)).isEmpty();
+
+        resetWindow();
+        var reports = collector.drainErrors(10);
+        assertThat(reports).hasSize(1);
+        assertThat(reports.get(0).getAsJsonObject().get("occurrenceCount").getAsInt()).isOne();
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private void resetWindow() throws Exception {
+        var reset = ErrorReportCollector.class.getDeclaredMethod("resetDedupWindow");
+        reset.setAccessible(true);
+        reset.invoke(collector);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "-3", "-2147483649", "2147483648", "1.5", "'0'", "not-a-number"})
+    void invalidBatchLimitWarnsAndKeepsDeliveryWorking(String yaml) throws Exception {
+        var config = new YamlConfiguration();
+        config.loadFromString("limit: " + yaml);
+        Object invalid = config.get("limit");
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        var logger = UltiTools.getInstance().getLogger();
+        String key = "ultipanel.logging.error-reporting.max-errors-per-batch";
+        config.set(key, invalid);
+        collector.init();
+        verify(logger).warning(contains(key + "=" + invalid + " must be a positive integer, using 10"));
+        for (int i = 0; i < 13; i++) {
+            collector.reportError(createExceptionAtLine("failure", i), null, null);
+        }
+        var sent = new ArrayList<JsonObject>();
+        collector.sendPendingReports(20, null, sent::add);
+        assertThat(sent).hasSize(10);
+
+        config.set(key, 2);
+        collector.loadConfiguration();
+        config.set(key, invalid);
+        collector.loadConfiguration();
+        verify(logger).warning(contains(key + "=" + invalid + " must be a positive integer, using 2"));
+        collector.sendPendingReports(20, null, sent::add);
+        assertThat(sent).hasSize(12);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refusedHandoffMergesRepeatsBeforeRetry(boolean reset) throws Exception {
+        var failure = new IllegalStateException("retry");
+        collector.reportError(failure, "Probe", null);
+        collector.sendPendingReports(10, null, payload -> {
+            collector.reportError(failure, "Probe", null);
+            assertThat(payload.get("occurrences").getAsInt()).isOne();
+            return false;
+        });
+        if (reset) {
+            resetWindow();
+        }
+
+        var counts = new ArrayList<Integer>();
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        collector.sendPendingReports(10, null, payload -> counts.add(payload.get("occurrences").getAsInt()));
+        assertThat(counts).containsExactly(2);
+    }
+
+    @Test
+    void warnsOnceDuringStartupAndAgainOnReload() {
+        var config = new YamlConfiguration();
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        var logger = UltiTools.getInstance().getLogger();
+        String key = "ultipanel.logging.error-reporting.max-errors-per-batch";
+        config.set(key, 0);
+
+        collector.loadConfiguration();
+        collector.init();
+        verify(logger).warning(contains(key + "=0"));
+        collector.loadConfiguration();
+        verify(logger, times(2)).warning(contains(key + "=0"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "1.5", "2147483648", "not-a-number"})
+    void invalidSamplingSettingsRetainThePreviousPolicy(String yaml) throws Exception {
+        var config = new YamlConfiguration();
+        when(UltiTools.getInstance().getConfig()).thenReturn(config);
+        String count = "ultipanel.logging.error-reporting.sample-after-count";
+        String rate = "ultipanel.logging.error-reporting.sample-rate";
+        config.set(count, 1);
+        config.set(rate, 0.0);
+        collector.init();
+
+        config.loadFromString("value: " + yaml);
+        Object invalid = config.get("value");
+        config.set(count, invalid);
+        config.set(rate, invalid);
+        collector.loadConfiguration();
+
+        var logger = UltiTools.getInstance().getLogger();
+        verify(logger).warning(contains(count + "=" + invalid + " must be a non-negative integer, using 1"));
+        verify(logger).warning(contains(rate + "=" + invalid + " must be between 0 and 1, using 0.0"));
+        var failure = new IllegalStateException("sampling");
+        collector.reportError(failure, null, null);
+        collector.reportError(failure, null, null);
+        var reports = collector.drainErrors(10);
+        assertThat(reports).hasSize(1);
+        assertThat(reports.get(0).getAsJsonObject().get("occurrenceCount").getAsInt()).isOne();
     }
 
     @Test
@@ -833,15 +965,12 @@ class ErrorReportCollectorTest {
 
         @Test
         @ResourceLock(Resources.SYSTEM_ERR)
-        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
         void dedupWindowResetLogsTrailingDropsEvenWithoutNewReportsOrDrains() throws Exception {
             var elapsed = new AtomicLong();
             collector = new ErrorReportCollector(elapsed::get);
             for (int index = 0; index < 200; index++) {
                 collector.reportError(createExceptionAtLine("initial", index), null, null);
             }
-            var reset = ErrorReportCollector.class.getDeclaredMethod("resetDedupWindow");
-            reset.setAccessible(true);
 
             var captured = new ByteArrayOutputStream();
             var previous = System.err;
@@ -852,8 +981,8 @@ class ErrorReportCollectorTest {
                 collector.reportError(createExceptionAtLine("trailing", 202), null, null);
                 assertThat(captured.toString(StandardCharsets.UTF_8).lines()).hasSize(1);
                 elapsed.set(TimeUnit.SECONDS.toNanos(300));
-                reset.invoke(collector);
-                reset.invoke(collector);
+                resetWindow();
+                resetWindow();
             } finally {
                 System.setErr(previous);
             }
