@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -36,6 +35,7 @@ class ComponentScannerConditionalTwoFormsTest {
         container = new SimpleContainer();
         plugin = mock(UltiToolsPlugin.class);
         when(plugin.getResourceFolderPath()).thenReturn(tempDir.toString());
+        when(plugin.getContext()).thenReturn(container);
         container.registerType(UltiToolsPlugin.class, plugin);
     }
 
@@ -54,9 +54,11 @@ class ComponentScannerConditionalTwoFormsTest {
         write("features.chat: false\nfeatures:\n  chat: true\n");
         assertThatThrownBy(() -> new ComponentScanner(container).scanPackage(PACKAGE))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("config" + File.separator + "twoforms.yml").hasMessageContaining("'features.chat'")
-                .hasMessageContaining("two forms")
-                .satisfies(refusal -> assertThat(refusal.getMessage()).doesNotContain("true").doesNotContain("false"));
+                .hasMessage("Configuration file '" + tempDir.resolve("config/twoforms.yml")
+                        + "': setting 'features.chat' read by @ConditionalOnConfig is written in at least two forms"
+                        + " ('chat:' below 'features:' and 'features.chat:')."
+                        + " Keep one form and restart. The file was not modified.")
+                .satisfies(error -> assertThat(error.getMessage()).doesNotContain("true", "false"));
     }
 
     @Test void aFlatConditionalPathScansNormally() throws IOException {
@@ -64,5 +66,45 @@ class ComponentScannerConditionalTwoFormsTest {
         new ComponentScanner(container).scanPackage(PACKAGE);
         assertThat(container.getBeanNamesForType(TwoFormsConditionalService.class)).isNotEmpty();
         assertThat(container.getBeanNamesForType(PlainSiblingService.class)).isNotEmpty();
+    }
+
+    @Test void inheritedComponentsRespectDisabledSetting() throws IOException {
+        write("features.chat: false\n");
+        container.scanComponents(PACKAGE);
+        assertThat(container.getBeanDefinitionNames()).contains("independentService")
+                .doesNotContain("twoFormsConditionalService", "childService", "grandchildService");
+    }
+
+    @Test void inheritedComponentsRespectMissingSetting() {
+        container.scanComponents(PACKAGE);
+        assertThat(container.getBeanDefinitionNames()).doesNotContain("childService", "grandchildService");
+    }
+
+    @Test void inheritedComponentsReportDriftUnderTheirOwnNames() throws IOException {
+        write("features.chat: true\n");
+        container.scanComponents(PACKAGE);
+        container.refresh();
+        assertThat(container.getBeanDefinitionNames()).contains("twoFormsConditionalService", "childService",
+                "grandchildService", "independentService");
+
+        write("features.chat: false\n");
+        assertThat(ConditionalRegistrationEvaluator.reportDrift(plugin)).hasSize(3)
+                .allMatch(message -> message.contains("a restart is required to remove"))
+                .anyMatch(message -> message.contains(TwoFormsConditionalService.ChildService.class.getName()))
+                .anyMatch(message -> message.contains(TwoFormsConditionalService.GrandchildService.class.getName()));
+    }
+
+    @Test void independentSubclassDoesNotHideMissingComponentsOnReload() throws IOException {
+        write("features.chat: false\n");
+        container.scanComponents(PACKAGE);
+        container.refresh();
+        assertThat(container.getSingleton("independentService", false))
+                .isInstanceOf(TwoFormsConditionalService.ChildService.class);
+        assertThat(container.getSingleton("childService", false)).isNull();
+
+        write("features.chat: true\n");
+        assertThat(ConditionalRegistrationEvaluator.reportDrift(plugin)).hasSize(3)
+                .anyMatch(message -> message.contains(TwoFormsConditionalService.ChildService.class.getName()))
+                .allMatch(message -> message.contains("a restart is required to create"));
     }
 }
