@@ -191,7 +191,7 @@ class PluginInstallCommandsTest {
 
         executor.pending(player);
         Mockito.verifyNoInteractions(transactions, pending);
-        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        var worker = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(async).run(worker.capture());
         mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
         worker.getValue().run();
