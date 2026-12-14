@@ -640,7 +640,7 @@ class PluginInstallCommandsTest {
         CommandTestSupport.dispatch(executor, rcon, mockCommand, "upm", new String[]{"revoke", "demo"});
         Mockito.verify(rcon).sendMessage(CommandRuntime.messages().render(
                 UpmKeys.REVOKE_SUBMITTED, rcon, Arg.string("module", "demo")));
-        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        var worker = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(async).run(worker.capture());
         worker.getValue().run();
         Mockito.verify(console).sendMessage(CommandRuntime.messages().render(
@@ -666,7 +666,7 @@ class PluginInstallCommandsTest {
             throw new IOException("Interrupted download");
         });
         assertThat(first.getReasonKey()).isEqualTo(UpmKeys.REASON_DOWNLOAD_FAILED);
-        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        var worker = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(async).run(worker.capture());
         var retry = transactions.stageUpdate("demo", loaded, ignored -> oldJar, catalogue, (url, name, folder) -> {
             worker.getValue().run();
@@ -688,7 +688,7 @@ class PluginInstallCommandsTest {
 
         CommandTestSupport.dispatch(executor, player, mockCommand, "upm", new String[]{"revoke", "demo"});
         Mockito.verify(pending, Mockito.never()).revokeByModule("demo");
-        var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        var worker = ArgumentCaptor.forClass(Runnable.class);
         Mockito.verify(async).run(worker.capture());
         mockedBukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
         worker.getValue().run();
