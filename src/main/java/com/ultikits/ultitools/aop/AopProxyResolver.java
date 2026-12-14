@@ -1,12 +1,15 @@
 package com.ultikits.ultitools.aop;
 
+import com.google.common.reflect.TypeToken;
 import com.ultikits.ultitools.exceptions.ContainerException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -183,6 +186,7 @@ public class AopProxyResolver {
         // must fail even when no advisor is registered at all, which is exactly the configuration
         // that would otherwise return it unproxied.
         rejectUnavailableAnnotations(scan);
+        warnAboutInterfaceAnnotations(beanClass);
 
         if (advisors.isEmpty()) {
             return memoize(beanClass, beanClass, generation);
@@ -247,6 +251,78 @@ public class AopProxyResolver {
         }
         Class<?> proxyClass = new ProxyFactory(interceptors).createProxyClass(beanClass, intercepted);
         return memoize(beanClass, proxyClass, generation);
+    }
+
+    // Keep interface declarations out of MethodScan: they must never request a proxy or
+    // trigger rejection when a transaction manager is unavailable.
+    private static void warnAboutInterfaceAnnotations(Class<?> beanClass) {
+        Set<Class<?>> interfaces = new LinkedHashSet<>();
+        for (Class<?> current = beanClass; current != null; current = current.getSuperclass()) {
+            collectInterfaces(current, interfaces);
+        }
+        Map<Class<? extends Annotation>, Set<Method>> warned = new LinkedHashMap<>();
+        for (Class<?> contract : interfaces) {
+            try {
+                for (Class<? extends Annotation> type : AopEligibility.getAopAnnotations()) {
+                    warnAboutInterface(beanClass, contract, type, warned.computeIfAbsent(type, key -> new LinkedHashSet<>()));
+                }
+            } catch (LinkageError | TypeNotPresentException e) {
+                // Enumerating methods can resolve an optional type even in a static helper.
+                LOGGER.warning("Cannot inspect interface " + contract.getName() + " for AOP annotations on "
+                        + beanClass.getName() + ": " + e);
+            }
+        }
+    }
+
+    private static void warnAboutInterface(Class<?> beanClass, Class<?> contract,
+                                           Class<? extends Annotation> type, Set<Method> warned) {
+        boolean onType = contract.isAnnotationPresent(type);
+        for (Method method : onType ? contract.getMethods() : contract.getDeclaredMethods()) {
+            if (method.isSynthetic() || Modifier.isStatic(method.getModifiers())
+                    || Modifier.isPrivate(method.getModifiers())
+                    || (!onType && !method.isAnnotationPresent(type))) {
+                continue;
+            }
+            Method target = interfaceOnlyTarget(beanClass, method, type);
+            if (target != null && warned.add(target)) {
+                LOGGER.warning("@" + type.getSimpleName() + " on interface " + contract.getName()
+                        + " is ignored for " + beanClass.getName() + "#" + target.getName()
+                        + "(" + String.join(", ", Arrays.stream(target.getParameterTypes())
+                                .map(Class::getTypeName).toList()) + ")"
+                        + ". Override the method if needed and place the annotation on the implementation method.");
+            }
+        }
+    }
+
+    private static void collectInterfaces(Class<?> owner, Set<Class<?>> interfaces) {
+        for (Class<?> contract : owner.getInterfaces()) {
+            if (interfaces.add(contract)) {
+                collectInterfaces(contract, interfaces);
+            }
+        }
+    }
+
+    private static Method interfaceOnlyTarget(Class<?> beanClass, Method method, Class<? extends Annotation> type) {
+        try {
+            Method target = beanClass.getMethod(method.getName(), method.getParameterTypes());
+            if (target.isBridge()) {
+                // Resolve the interface signature in the bridge owner to distinguish overloads.
+                TypeToken<?> owner = TypeToken.of(target.getDeclaringClass());
+                Class<?>[] parameters = Arrays.stream(method.getGenericParameterTypes())
+                        .map(parameter -> owner.resolveType(parameter).getRawType())
+                        .toArray(Class<?>[]::new);
+                target = beanClass.getMethod(method.getName(), parameters);
+            }
+            // An inherited default is still an interface declaration.
+            if (!target.getDeclaringClass().isInterface()
+                    && (AopAdvisor.findMethodLevelAnnotation(target, type) != null
+                    || AopAdvisor.findClassLevelAnnotationOwner(target, type) != null)) {
+                return null;
+            }
+            return target;
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
     }
 
     /** Marks every memoized resolution as computed against a configuration that no longer holds. */

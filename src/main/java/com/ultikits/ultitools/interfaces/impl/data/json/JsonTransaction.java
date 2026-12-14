@@ -253,8 +253,9 @@ public final class JsonTransaction {
      * {@code TransactionInterceptor} records a failed participant: the failed request joins the
      * transaction as one more scope and rolls that scope back, and a rollback at a nested depth
      * sets the manager's rollback-only flag (D-08) without ending the transaction or releasing its
-     * locks. Called only from {@link #beforeRead} and {@link #beforeWrite}, which an operator calls
-     * on its manager's current transaction, so the manager's active context is this transaction's.
+     * locks. An operator can call {@link #checkDeadline} before validating arguments, or reach
+     * a deadline check or lock wait through {@link #beforeRead} or {@link #beforeWrite}.
+     * In every case this must be the manager's current transaction.
      */
     private void markRollbackOnly() {
         manager.begin();

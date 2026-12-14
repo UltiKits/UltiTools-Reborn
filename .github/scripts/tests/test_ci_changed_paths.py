@@ -3,17 +3,22 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from test_publish_workflows import SCRIPTS, WORKFLOWS, WorkflowParser, condition_holds, fixture_git, fixture_git_env, load_workflow, step_named
+import test_publish_workflows
+
+from test_publish_workflows import SCRIPTS, WORKFLOWS, WorkflowParser, condition_holds, fixture_git, fixture_git_env, load_workflow, step_named, workflow_files
 
 
 FIRST_PARTY_WORKFLOWS = "UltiKits/ci-workflows/.github/workflows/"
-FIRST_PARTY_MAIN_USES = re.compile(rf"\s*uses:\s+{re.escape(FIRST_PARTY_WORKFLOWS)}[^/@\s]+@main\s*")
+USES_KEY = r'''(?:\buses|'uses'|"uses")\s*:'''
+FIRST_PARTY_MAIN_USES = re.compile(rf"\s*{USES_KEY}\s+{re.escape(FIRST_PARTY_WORKFLOWS)}[^/@\s]+@main\s*")
 
 
 class ChangedPathsTests(unittest.TestCase):
@@ -56,6 +61,13 @@ class ChangedPathsTests(unittest.TestCase):
             return {}
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def test_merge_group_range(self):
+        self.commit("pom.xml")
+        head = self.commit("README.md", "docs")
+        event = {"merge_group": {"base_sha": self.base, "head_sha": head}}
+        self.assertEqual(self.classify("merge_group", payload=event),
+                         {"product": "true", "build": "true", "tooling": "true"})
 
     def test_docs_only_push_is_fast(self):
         self.commit("README.md", "new docs")
@@ -242,7 +254,7 @@ class FixtureGitIsolationTests(unittest.TestCase):
 class MainOnlyWorkflowTests(unittest.TestCase):
     def test_pr_spec_runs_for_pull_requests_with_read_only_permissions(self):
         workflow = load_workflow(WORKFLOWS / 'pr-spec.yml')
-        self.assertEqual(set(workflow['on']), {'pull_request'})
+        self.assertEqual(set(workflow['on']), {'pull_request', 'merge_group'})
         self.assertEqual(workflow['permissions'], {'contents': 'read', 'issues': 'read', 'pull-requests': 'read'})
         self.assertTrue(all('permissions' not in job for job in workflow['jobs'].values()))
 
@@ -319,7 +331,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
 
     def test_main_job_always_reports_and_heavy_steps_are_gated(self):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
-        self.assertEqual(workflow["on"], {"push": {"branches": ["main", "release/**"]},
+        self.assertEqual(workflow["on"], {"merge_group": {"types": ["checks_requested"]},
+                                          "push": {"branches": ["main", "release/**"]},
                                           "pull_request": {"branches": ["main", "release/**"]}})
         job = workflow["jobs"]["test"]
         self.assertEqual(job["name"], "🧪 Test & Coverage")
@@ -442,7 +455,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
 
     def assert_workflow_policy(self, text, source):
         # The runner parser models job steps, not GPG's scalar trigger path list.
-        workflow = WorkflowParser("jobs:" + text.split("\njobs:", 1)[1]).parse()
+        parser = WorkflowParser("jobs:" + text.split("\njobs:", 1)[1])
+        workflow = parser.parse()
         for job in workflow["jobs"].values():
             # GitHub rejects steps: on reusable-workflow caller jobs.
             if job.get("uses", "").startswith(FIRST_PARTY_WORKFLOWS):
@@ -454,21 +468,78 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                     self.assertRegex(step["uses"], r"^[^@]+@[0-9a-f]{40}$")
                 if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
                     self.assertEqual(step["with"]["retention-days"], "7")
-        for line in text.splitlines():
-            if re.search(r"\buses:", line) and not FIRST_PARTY_MAIN_USES.fullmatch(line):
+        for key, line in parser.mapping_lines:
+            # Inline steps are outside the parser's block mapping subset.
+            inline_uses = line.startswith("{") and re.search(r"(?:^\{|,)\s*" + USES_KEY, line)
+            if (key == "uses" or inline_uses) and not FIRST_PARTY_MAIN_USES.fullmatch(line):
                 self.assertRegex(line, r"@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
 
     def test_all_workflow_jobs_have_timeouts_and_all_actions_are_pinned(self):
-        for path in WORKFLOWS.glob("*.yml"):
+        for path in workflow_files(WORKFLOWS):
             self.assert_workflow_policy(path.read_text(), str(path))
         validate = load_workflow(WORKFLOWS / "publish-packages.yml")["jobs"]["validate"]
         self.assertEqual(validate["permissions"], {})
+
+    def test_all_policy_scans_reject_invalid_yaml_workflows(self):
+        release = test_publish_workflows.ReleaseValidationTests()
+        cases = (
+            (self.test_all_workflow_jobs_have_timeouts_and_all_actions_are_pinned,
+             "uses: actions/checkout@main", "actions/checkout@main"),
+            (release.test_maven_cache_identity_includes_the_maven_pin,
+             "uses: actions/setup-java@main\n      with:\n        cache: maven", "setup-pinned-maven"),
+            (release.test_staging_jobs_pin_maven_before_every_maven_run, "run: mvn test", "fixture.yaml"),
+            (release.test_checkout_never_persists_credentials, "uses: actions/checkout@main", "fixture.yaml"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = shutil.copytree(WORKFLOWS, Path(directory) / "workflows")
+            with patch(__name__ + ".WORKFLOWS", root), patch.object(test_publish_workflows, "WORKFLOWS", root):
+                for scan, step, failure in cases:
+                    with self.subTest(scan=scan.__name__):
+                        (root / "fixture.yaml").write_text(
+                            "name: Fixture\njobs:\n  fixture:\n    timeout-minutes: 1\n    steps:\n    - " + step + "\n",
+                            encoding="utf-8")
+                        with self.assertRaisesRegex(AssertionError, re.escape(failure)):
+                            scan()
+
+    def test_workflow_policy_checks_both_yaml_extensions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            names = (".yaml", ".yml", "first.yml", "second.yaml")
+            for name in (*names, "notes.txt"):
+                (root / name).touch()
+            (root / "directory.yml").mkdir()
+            self.assertEqual(workflow_files(root), [root / name for name in names])
 
     def test_workflow_policy_does_not_read_statuses_permission_as_uses(self):
         caller = ("name: Fixture\njobs:\n  owner-approval:\n"
                   "    permissions:\n      statuses: write\n"
                   "    uses: UltiKits/ci-workflows/.github/workflows/owner-approval-status.yml@main\n")
         self.assert_workflow_policy(caller, "fixture")
+
+    def test_workflow_policy_ignores_uses_in_scripts_and_comments(self):
+        job = "name: Fixture\njobs:\n  script:\n    timeout-minutes: 1\n    steps:\n    - "
+        for step in ('run: |\n        echo \'{"uses": "demo"}\'',
+                     'run: |\n        cat <<EOF\n        "uses": demo\n        EOF',
+                     'run: echo ok\n    # "uses": example',
+                     '{run: echo ok} # "uses": example',
+                     'run: echo ok  # "uses": example',
+                     "name: 'Print \"uses\": example'\n      run: echo ok"):
+            with self.subTest(step=step):
+                self.assert_workflow_policy(job + step + "\n", "fixture")
+
+    def test_workflow_policy_handles_alternate_uses_keys(self):
+        job = "name: Fixture\njobs:\n  checkout:\n    timeout-minutes: 1\n    steps:\n    - "
+        pinned = "actions/checkout@" + "a" * 40
+        for key in ('"uses":', "'uses':", "uses :", '"uses" :'):
+            step = key + " actions/checkout@main"
+            for invalid in (step, "{" + step + "}", key + " " + pinned):
+                with self.subTest(invalid=invalid):
+                    with self.assertRaisesRegex(AssertionError, "actions/checkout@"):
+                        self.assert_workflow_policy(job + invalid, "fixture")
+            self.assert_workflow_policy(job + key + " " + pinned + " # v4.0.0", "fixture")
+            caller = "name: Fixture\njobs:\n  caller:\n    " + key + " " + FIRST_PARTY_WORKFLOWS
+            with self.subTest(caller=caller):
+                self.assert_workflow_policy(caller + "pr-spec.yml@main", "fixture")
 
     def test_workflow_policy_rejects_other_unpinned_actions_and_workflows(self):
         reusable_job = "jobs:\n  caller:\n    uses: {}\n"

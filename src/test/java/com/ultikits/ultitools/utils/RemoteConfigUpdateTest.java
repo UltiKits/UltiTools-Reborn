@@ -30,6 +30,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 /**
@@ -142,6 +144,65 @@ class RemoteConfigUpdateTest {
         String written = read();
         assertThat(written.contains("prefix: \"[A]\"") ^ written.contains("prefix: \"[B]\"")).isTrue();
         assertThat(written).doesNotContain("prefix: \"[Chat]\"");
+    }
+
+    @ConfigEntity("nested.yml")
+    public static final class NestedConfig extends AbstractConfigEntity {
+        @ConfigEntry(path = "chat")
+        public String chat = "old";
+        @ConfigEntry(path = "chat.style.color")
+        public String color = "blue";
+
+        public NestedConfig() {
+            super("nested.yml");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void overlappingPathsRefuseTheSaveInEitherOrder(boolean childFirst) throws Exception {
+        file = folder.resolve("nested.yml");
+        String path = PATH.replace("config.yml", "nested.yml");
+        String original = "chat: old\n";
+        Files.writeString(file, original);
+        NestedConfig nested = new NestedConfig();
+        configs.register(module, nested);
+        assertThat(read()).isEqualTo(original);
+        String parent = "{\"key\":\"chat\",\"value\":\"new\"}";
+        String child = "{\"key\":\"chat.style.color\",\"value\":\"red\"}";
+        dispatchUpdateOn(path, version(), "[" + (childFirst ? child + "," + parent : parent + "," + child) + "]");
+
+        assertThat(payload("config.update.result").get("status").getAsString()).isEqualTo("error");
+        assertDenied(0, path, "write_denied");
+        assertThat(read()).isEqualTo(original);
+        assertThat(nested.chat).isEqualTo("old");
+    }
+
+    @Test
+    void invalidChildDoesNotBlockValidParent() throws Exception {
+        file = folder.resolve("nested.yml");
+        Files.writeString(file, "chat: old\n");
+        configs.register(module, new NestedConfig());
+        dispatchUpdateOn(PATH.replace("config.yml", "nested.yml"), version(),
+                "[{\"key\":\"chat\",\"value\":\"new\"},{\"key\":\"chat.style.color\",\"value\":123}]");
+
+        JsonObject result = payload("config.update.result");
+        assertThat(result.get("status").getAsString()).isEqualTo("partial");
+        JsonArray keys = result.getAsJsonObject("data").getAsJsonArray("keys");
+        assertThat(keys.get(0).getAsJsonObject().get("ok").getAsBoolean()).isTrue();
+        assertThat(keys.get(1).getAsJsonObject().get("ok").getAsBoolean()).isFalse();
+        assertThat(read()).isEqualTo("chat: new\n");
+    }
+
+    @Test
+    void repeatedKeyKeepsTheLastValue() throws Exception {
+        dispatchUpdateOn(PATH, version(),
+                "[{\"key\":\"cooldown\",\"value\":4},{\"key\":\"cooldown\",\"value\":5}]");
+        JsonObject result = payload("config.update.result");
+        assertThat(result.get("status").getAsString()).isEqualTo("ok");
+        assertThat(result.getAsJsonObject("data").getAsJsonArray("keys")).hasSize(2);
+        assertThat(read()).contains("cooldown: 5");
+        assertThat(entity.cooldown).isEqualTo(5);
     }
 
     @Test

@@ -53,7 +53,7 @@ jobs:
           if raw and (not re.fullmatch(r'[0-9]{1,19}', raw) or int(raw) >= 2**63):
               raise SystemExit('Seed must be a non-negative signed 64-bit integer.')
           seed = int(raw) if raw else secrets.randbelow(2**63)
-          replay = f'mvn -B test -Dsurefire.runOrder=random -Dsurefire.runOrder.random.seed={seed}'
+          replay = f'mvn -B test -Dsurefire.forkCount=1 -Dsurefire.runOrder=random -Dsurefire.runOrder.random.seed={seed}'
           print(f'Random-order seed: {seed}', flush=True)
           print(f'Replay: {replay}', flush=True)
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
@@ -87,10 +87,11 @@ jobs:
             sleep "$((attempt * 5))"
           done
 
+      # One JVM: with several forks, which classes share a JVM depends on timing, not on the seed.
       - name: Run unit tests in random order
         env:
           SEED: ${{ steps.seed.outputs.seed }}
-        run: mvn -B test -Dsurefire.runOrder=random "-Dsurefire.runOrder.random.seed=$SEED"
+        run: mvn -B test -Dsurefire.forkCount=1 -Dsurefire.runOrder=random "-Dsurefire.runOrder.random.seed=$SEED"
 
       - name: Upload test results
         if: always()

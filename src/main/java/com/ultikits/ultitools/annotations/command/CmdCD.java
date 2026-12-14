@@ -57,9 +57,10 @@ import java.lang.annotation.Target;
  *   <li><b>External plugins (7.2.0).</b> Bind to a configuration entity registered by
  *       {@code UltiToolsAPI.connect(this)}. {@code UltiToolsAPI.reload(this)} refreshes the binding just
  *       like {@code /ul reload}. The module API level does not apply to external plugins.</li>
- *   <li><b>Declare {@code api-version: 630}</b> in the module's {@code plugin.yml}: an older
- *       framework silently ignores these elements and would enforce no cooldown at all. 6.3.0
- *       refuses a module that uses a binding while declaring a lower {@code api-version}.</li>
+ *   <li><b>Modules targeting UltiTools 7.x.</b> Declare at least {@code api-version: 700}
+ *       in the module's {@code plugin.yml}, up to the running framework's API level.
+ *       The binding minimum of {@code 630} dates to 6.3.0. Earlier releases silently
+ *       ignore the binding and apply no cooldown.</li>
  * </ul>
  *
  * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#command-cooldown">Command cooldown</a>
