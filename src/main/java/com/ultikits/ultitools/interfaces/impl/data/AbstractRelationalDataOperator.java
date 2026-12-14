@@ -19,7 +19,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -80,11 +79,13 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         implements DataOperator<T>, RowCountingDelete {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractRelationalDataOperator.class.getName());
+    private record RowKey(String id, boolean loaded) {}
+
     // Operators wrap the same pool separately. Share keys only within that pool and table.
     // Weak identity keys keep neither the original pool nor mutable entities alive.
-    private static final Map<DataSource, Map<String, Map<BaseDataEntity<?>, Optional<String>>>> KEYS_BY_SOURCE =
+    private static final Map<DataSource, Map<String, Map<BaseDataEntity<?>, RowKey>>> KEYS_BY_SOURCE =
             new MapMaker().weakKeys().makeMap();
-    private final Map<BaseDataEntity<?>, Optional<String>> storedIds;
+    private final Map<BaseDataEntity<?>, RowKey> storedIds;
     private static final String ID_COLUMN = "id";
     /** Alias of the row-identifier column {@link #backfillNullIds} selects next to the entity's own. */
     private static final String BACKFILL_ROWID = "ultitools_backfill_rowid";
@@ -706,7 +707,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         return rs -> {
             List<T> list = new ArrayList<>();
             while (rs.next()) {
-                list.add(mapper.map(rs));
+                T entity = mapper.map(rs);
+                storedIds.put(entity, new RowKey(rs.getString(ID_COLUMN), true));
+                list.add(entity);
             }
             return list;
         };
@@ -735,10 +738,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                 ? GSON.fromJson(text, String.class) : text;
     }
 
-    /** Use the getter only when this instance has no insert binding in this table. */
-    private String rowId(T entity) {
-        Optional<String> stored = storedIds.get(entity);
-        return stored == null ? entity.getId() : stored.orElse(null);
+    /** Use the getter only when this table has no key from a read or insert. */
+    String rowId(BaseDataEntity<String> entity) {
+        RowKey stored = storedIds.get(entity);
+        return stored == null ? entity.getId() : stored.id();
     }
 
     /** Materialises the current row of a result set as an entity; see {@link #getRowMapper()}. */
@@ -1177,12 +1180,11 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     @Override
     public boolean exist(T object) {
-        // No row has a null id, and a null value is not a comparable condition value (#815), so
-        // answer without building one -- as the JSON backend does.
-        if (object.getId() == null) {
+        String id = rowId(object);
+        if (id == null) {
             return false;
         }
-        return exist(WhereCondition.builder().column("id").value(object.getId()).build());
+        return exist(WhereCondition.builder().column("id").value(id).build());
     }
 
     /**
@@ -1283,8 +1285,12 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * after that savepoint before issuing further updates.
      */
     private void rememberInsert(T entity, String id) {
-        Optional<String> key = Optional.ofNullable(id);
-        Optional<String> previous = storedIds.put(entity, key);
+        RowKey existing = storedIds.get(entity);
+        if (existing != null && existing.loaded()) {
+            return; // Reinserting the same key leaves the original read binding intact.
+        }
+        RowKey key = new RowKey(id, false);
+        RowKey previous = storedIds.put(entity, key);
         if (transactionManager instanceof JdbcTransactionManager manager && manager.hasActiveTransaction()) {
             // Updates in this transaction already need the key. Restore any earlier binding
             // if the outermost transaction fails, including a rollback-only nested batch.
@@ -1770,13 +1776,24 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * values are serialized as JSON with the outer quotes of a string removed.
      * <p>
      * Inserts derive the key from the getter because the inherited field may be unset (#546).
-     * Updates use the inserted key in SET and WHERE even if the getter changes or returns null.
+     * Updates use the loaded or inserted key in SET and WHERE even if the getter changes or returns null.
      * Methods taking an explicit id use the supplied argument.
      */
     private Object persistedValue(Field field, String columnName, T obj) throws IllegalAccessException {
         // The inherited id field erases to Serializable. Use the same encoding as id predicates.
-        return ID_COLUMN.equals(columnName) ? columnValue(ID_COLUMN, obj.getId())
-                : encodeValue(field.getType(), field.get(obj));
+        if (!ID_COLUMN.equals(columnName)) {
+            return encodeValue(field.getType(), field.get(obj));
+        }
+        // Only inserts bind the key here. Check the literal value after onCreate and before
+        // either a single statement or the entire batch executes.
+        Object id = columnValue(ID_COLUMN, obj.getId());
+        RowKey stored = storedIds.get(obj);
+        if (stored != null && stored.loaded() && (stored.id() == null || !stored.id().equals(id))) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "Cannot insert a loaded entity under another key in table '" + tableName
+                            + "'. Use a new instance for the new row.");
+        }
+        return id;
     }
 
     private Object columnValue(String column, Object value) {
