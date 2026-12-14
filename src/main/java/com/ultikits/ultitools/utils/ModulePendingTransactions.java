@@ -163,8 +163,21 @@ final class ModulePendingTransactions {
     }
 
     private static final class AmbiguousModule extends IOException {
-        AmbiguousModule(String name, Set<String> choices) {
-            super("Ambiguous module " + name + ". Specify one of: " + String.join(", ", choices));
+        AmbiguousModule(java.util.Collection<Stored> matches) {
+            // The command renders the retry guidance in the sender's locale.
+            super("/upm revoke " + String.join(", ", matches.stream().map(AmbiguousModule::choice).toList()));
+        }
+
+        private static String choice(Stored match) {
+            Record record = match.record;
+            var aliases = new java.util.LinkedHashSet<String>();
+            aliases.add(displayName(record));
+            aliases.add(record.key);
+            aliases.add(record.oldName);
+            aliases.add(record.targetName);
+            record.removals.forEach(removal -> aliases.add(removal.name));
+            aliases.remove(null);
+            return String.join(" / ", aliases);
         }
     }
 
@@ -175,16 +188,14 @@ final class ModulePendingTransactions {
         var matches = new java.util.LinkedHashMap<String, Stored>();
         for (Stored candidate : downloadsAndRecords()) {
             Record record = candidate.record;
-            if (key.equals(record.identifier())) {
-                return candidate;
-            }
-            if (alias.matches(record)) {
+            // An exact identifier can also be another pending module's runtime name.
+            if (key.equals(record.identifier()) || alias.matches(record)) {
                 // A download and its predecessor represent one choice.
                 matches.putIfAbsent(record.identifier() == null ? idOf(record) : record.identifier(), candidate);
             }
         }
         if (matches.size() > 1) {
-            throw new AmbiguousModule(name, matches.keySet());
+            throw new AmbiguousModule(matches.values());
         }
         return matches.isEmpty() ? null : matches.values().iterator().next();
     }

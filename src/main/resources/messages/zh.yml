@@ -349,6 +349,7 @@ upm:
     wrong_identity: "下载的 <file> 没有声明 identify-string <module> 和版本号"
     wrong_version: "下载的 <file> 声明的版本是 <declared>，不是云端给出的最新版本 <version>"
   revoke:
+    ambiguous: "匹配到多项变更（<matches>）。请在 /upm revoke 后指定唯一的模块名、标识字符串或 JAR 文件名"
     action:
       install: "安装"
       uninstall: "卸载"

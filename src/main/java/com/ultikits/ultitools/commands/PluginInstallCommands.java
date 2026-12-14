@@ -264,9 +264,18 @@ public class PluginInstallCommands extends BaseCommandExecutor {
             case NOT_REVOCABLE -> sendNotRevocable(sender, result.before());
             case NOT_FOUND -> send(sender, UpmKeys.REVOKE_NOT_FOUND, string("module", module));
             case CHANGED -> send(sender, UpmKeys.REVOKE_CHANGED, string("module", module));
-            case FAILED -> send(sender, UpmKeys.REVOKE_FAILED, string("module", module), arg("error", result.error()));
+            case FAILED -> send(sender, UpmKeys.REVOKE_FAILED, string("module", module), revokeError(result.error()));
             default -> throw new IllegalStateException("Unhandled revoke outcome: " + result.outcome());
         }
+    }
+
+    private static Arg revokeError(String error) {
+        String command = "/upm revoke ";
+        if (error != null && error.startsWith(command)) {
+            return Arg.text("error", Text.of(MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "upm.revoke.ambiguous"),
+                    string("matches", error.substring(command.length()))));
+        }
+        return arg("error", error);
     }
 
     private static void sendNotRevocable(CommandSender sender, PendingChange item) {

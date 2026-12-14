@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -33,6 +34,8 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.ArrayList;
 
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -45,9 +48,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.manager.FrameworkMessagesExtension;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
+import com.ultikits.ultitools.commands.PluginInstallCommands;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.scheduling.TaskContext;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.CrashPoints;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.FileOps;
 import com.ultikits.ultitools.utils.ModuleFileTransactions.StageResult;
@@ -80,6 +88,98 @@ class PendingChangesTest {
     @AfterEach
     void resetLedger() {
         ModuleContentLedgers.install(ModuleContentLedger.NONE);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"alpha, beta", "beta, alpha"})
+    @ExtendWith(FrameworkMessagesExtension.class)
+    void ambiguousModuleNameLeavesBothInstallsIntact(String shared, String other) {
+        queueInstall(shared, "First");
+        queueInstall(other, shared);
+        var before = pending.list();
+
+        var result = pending.revokeByModule(shared);
+
+        assertThat(result.outcome()).isEqualTo(Outcome.FAILED);
+        assertThat(result.error()).contains("First", shared, other, "/upm revoke", ".jar");
+        assertThat(pending.list()).isEqualTo(before);
+        assertThat(pending.revokeByModule(other).outcome()).isEqualTo(Outcome.REVOKED);
+        assertThat(pending.revokeByModule(shared).before().module()).isEqualTo("First");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"alpha, beta", "beta, alpha"})
+    void ambiguousLookupDoesNotSelectAnIdentifier(String shared, String other) {
+        queueInstall(shared, "First");
+        queueInstall(other, shared);
+
+        assertThat(transactions.pendingIdentifyString(shared)).isNull();
+        assertThat(pending.findByModule(shared)).isNull();
+        assertThat(transactions.pendingIdentifyString("First")).isEqualTo(shared);
+        assertThat(transactions.pendingIdentifyString(other)).isEqualTo(other);
+        var change = pending.findByModule(other);
+        assertThat(pending.revoke(change.id(), change.revision(), true).outcome()).isEqualTo(Outcome.REVOKED);
+        assertThat(pending.list()).singleElement().extracting(PendingChanges.PendingChange::module).isEqualTo("First");
+    }
+
+    @Test
+    @ExtendWith(FrameworkMessagesExtension.class)
+    void ambiguousRevokeUsesThePlayersLocaleForTheRetryHint() {
+        queueInstall("alpha", "First");
+        queueInstall("beta", "alpha");
+        var player = mock(Player.class);
+        var playerId = java.util.UUID.randomUUID();
+        when(player.getUniqueId()).thenReturn(playerId);
+        when(player.locale()).thenReturn(Locale.SIMPLIFIED_CHINESE);
+        var replies = new ArrayList<String>();
+        doAnswer(call -> replies.add(CommandMessageTestSupport.plain(call.getArgument(0))))
+                .when(player).sendMessage(any(Component.class));
+        try (var text = new CommandMessageTestSupport("en");
+             var runtime = mockStatic(CommandRuntime.class);
+             var bukkit = mockStatic(Bukkit.class);
+             var framework = mockStatic(UltiTools.class)) {
+            runtime.when(CommandRuntime::messages).thenReturn(text.messages());
+            var scheduler = mock(Scheduler.class);
+            var async = mock(TaskContext.class);
+            when(scheduler.async()).thenReturn(async);
+            runtime.when(CommandRuntime::scheduler).thenReturn(scheduler);
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
+            var instance = mock(UltiTools.class);
+            framework.when(UltiTools::getInstance).thenReturn(instance);
+            when(instance.getModuleFileTransactions()).thenReturn(transactions);
+            new PluginInstallCommands().revoke(player, "alpha");
+            var worker = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+            verify(async).run(worker.capture());
+            worker.getValue().run();
+        }
+        assertThat(replies).singleElement().asString()
+                .contains("未能撤销", "匹配到多项变更", "First", "beta", "请在 /upm revoke 后指定唯一的模块名")
+                .doesNotContain("multiple changes match", "Run /upm revoke");
+    }
+
+    @Test
+    void ambiguousRevokeLeavesBothStoredAndDownloadingInstallsIntact() {
+        queueInstall("alpha", "First");
+        var result = transactions.stageChange("beta", "1", "alpha", null,
+                List::of, ignored -> null, catalogue("beta", "1"), (link, name, folder) -> {
+                    assertThat(pending.list()).extracting(PendingChanges.PendingChange::state)
+                            .containsExactlyInAnyOrder(State.PENDING, State.DOWNLOADING);
+                    assertThat(pending.revokeByModule("alpha").outcome()).isEqualTo(Outcome.FAILED);
+                    assertThat(pending.findByModule("alpha")).isNull();
+                    assertThat(transactions.pendingIdentifyString("alpha")).isNull();
+                    moduleJar(new File(folder, name), "alpha", "1", "beta");
+                }, null);
+
+        assertThat(result.getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
+        assertThat(pending.list()).extracting(PendingChanges.PendingChange::module)
+                .containsExactlyInAnyOrder("First", "alpha");
+    }
+
+    private void queueInstall(String key, String name) {
+        assertThat(transactions.stageChange(key, "1", name, new PendingChanges.Requester("console", null),
+                List::of, ignored -> null, catalogue(key, "1"), ModuleUpdateFixtures.downloading(name, "1", key),
+                null).getOutcome()).isEqualTo(StageResult.Outcome.QUEUED_INSTALL);
     }
 
     @Test
