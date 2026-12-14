@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -396,7 +397,9 @@ public class ErrorReportCollector {
             if (!enabled || scope == null) {
                 return Collections.emptyList();
             }
-            return drainBatch(max);
+            List<ErrorReport> reports = drainBatch(max);
+            reports.forEach(this::rememberDelivery);
+            return reports;
         }
     }
 
@@ -419,12 +422,28 @@ public class ErrorReportCollector {
                 synchronized (reportsLock) {
                     if (pendingDelivery.peekFirst() == report) {
                         pendingDelivery.removeFirst();
+                        if (payload != null) {
+                            rememberDelivery(report);
+                        }
                     }
                 }
             }
         } finally {
             sending.set(false);
         }
+    }
+
+    private void rememberDelivery(ErrorReport report) {
+        String key = groupKeyOf(report.fingerprint, report.moduleId);
+        dedupMap.computeIfAbsent(key, unused -> {
+            // Another reset can clear the index even for a newer report still waiting in the queue.
+            for (ErrorReport queued : errorQueue) {
+                if (queued.fingerprint.equals(report.fingerprint) && Objects.equals(queued.moduleId, report.moduleId)) {
+                    return queued;
+                }
+            }
+            return report;
+        });
     }
 
     private List<ErrorReport> prepareDelivery(int max, Object connectionScope) {
