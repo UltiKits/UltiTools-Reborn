@@ -119,17 +119,125 @@ class AgentOutboundFeedsTest {
     @Test
     @DisplayName("the first sample after a late first connection measures 20 ticks, not the time since enable")
     void firstSampleIgnoresTheIdleGapSinceTheMonitorWasCreated() throws Exception {
-        ServerMonitorManager monitor = new ServerMonitorManager(); // created at plugin enable
-        Thread.sleep(2000L); // the first connection comes later (on a real server: seconds to hours)
-        AgentOutboundFeeds feeds = feeds(monitor);
+        var now = new AtomicLong();
+        var monitor = new ServerMonitorManager(now::get, () -> false);
+        now.addAndGet(60_000);
+        var feeds = feeds(monitor);
+        TestMainThread.runOffTheMainThread(() -> assertThat(monitor.getCurrentTPS()).isEqualTo(20.0));
 
-        feeds.mainThreadSecond(); // the first 20-tick run on an idle server
-        assertThat(monitor.getCurrentTPS()).as("an idle 20-TPS server").isGreaterThanOrEqualTo(19.9);
-
-        // The sampler still measures: two seconds between two 20-tick runs is a slow second.
-        Thread.sleep(2000L);
         feeds.mainThreadSecond();
-        assertThat(monitor.getCurrentTPS()).as("a 2 s gap between runs").isLessThan(15.0);
+        assertThat(monitor.getCurrentTPS()).isEqualTo(20.0);
+        now.addAndGet(1_050);
+        TestMainThread.runOffTheMainThread(() -> assertThat(monitor.getCurrentTPS()).isEqualTo(20.0));
+
+        now.addAndGet(950);
+        feeds.mainThreadSecond();
+        assertThat(monitor.getCurrentTPS()).as("a 2 s gap between runs").isEqualTo(10.0);
+    }
+
+    @Test
+    void tpsFallsWhileTheServerThreadIsBlocked() throws Exception {
+        var now = new AtomicLong();
+        var monitor = new ServerMonitorManager(now::get, () -> false);
+        var feeds = feeds(monitor);
+        feeds.mainThreadSecond();
+        for (int i = 0; i < 9; i++) {
+            now.addAndGet(1_000);
+            feeds.mainThreadSecond();
+        }
+
+        var readings = new ArrayList<Double>();
+        TestMainThread.runOffTheMainThread(() -> {
+            for (int i = 0; i < 10; i++) {
+                now.addAndGet(1_000);
+                readings.add(monitor.getCurrentTPS());
+            }
+        });
+        assertThat(readings.getFirst()).isEqualTo(20.0);
+        assertThat(readings.get(4)).isLessThan(20.0);
+        assertThat(readings.getLast()).isLessThan(readings.get(4));
+        feeds.mainThreadSecond();
+        assertThat(monitor.getCurrentTPS()).isEqualTo(10.53);
+    }
+
+    @Test
+    void agentSendsDueStatusDuringStallWithoutWaitingForServerThread() throws Exception {
+        var now = new AtomicLong();
+        var monitor = new ServerMonitorManager(now::get, () -> false);
+        var feeds = new AgentOutboundFeeds(() -> monitor, () -> true, () -> false, () -> false,
+                () -> null, now::get, Runnable::run, targets -> { });
+        var statuses = new ArrayList<Double>();
+        CloudChannel channel = new RecordingChannel() {
+            @Override
+            public boolean send(String type, JsonObject payload) {
+                if ("status".equals(type)) {
+                    statuses.add(payload.get("tps").getAsDouble());
+                }
+                return true;
+            }
+        };
+        try {
+            feeds.established(channel, Runnable::run, false, false, null);
+            feeds.mainThreadSecond();
+            now.set(1_000);
+            feeds.mainThreadSecond();
+            TestMainThread.runOffTheMainThread(() -> {
+                for (int i = 0; i < 10; i++) {
+                    now.addAndGet(1_000);
+                    feeds.agentSecond(channel);
+                }
+            });
+            assertThat(statuses).hasSize(2);
+            assertThat(statuses.getFirst()).isEqualTo(20.0);
+            assertThat(statuses.getLast()).isLessThan(20.0);
+            feeds.mainThreadSecond();
+            assertThat(statuses).hasSize(2);
+        } finally {
+            feeds.shutdown();
+        }
+    }
+
+    @Test
+    void pausedTimeDoesNotCountAsAStallEvenAfterWakeup() throws Exception {
+        var now = new AtomicLong();
+        var paused = new AtomicBoolean();
+        var monitor = new ServerMonitorManager(now::get, paused::get);
+        var feeds = feeds(monitor);
+        feeds.mainThreadSecond();
+        now.set(1_000);
+        feeds.mainThreadSecond();
+        paused.set(true);
+        now.addAndGet(90_000);
+        TestMainThread.runOffTheMainThread(() -> assertThat(monitor.getCurrentTPS()).isEqualTo(20.0));
+        paused.set(false);
+        feeds.mainThreadSecond();
+        assertThat(monitor.getCurrentTPS()).isEqualTo(20.0);
+    }
+
+    @Test
+    void pauseBetweenStatusFramesIsExcludedOnWakeup() throws Exception {
+        var now = new AtomicLong();
+        var paused = new AtomicBoolean();
+        var monitor = new ServerMonitorManager(now::get, paused::get);
+        var feeds = new AgentOutboundFeeds(() -> monitor, () -> true, () -> false, () -> false,
+                () -> null, now::get, Runnable::run, targets -> { });
+        var channel = new RecordingChannel();
+        try {
+            feeds.established(channel, Runnable::run, false, false, null);
+            feeds.mainThreadSecond();
+            paused.set(true);
+            TestMainThread.runOffTheMainThread(() -> {
+                for (int i = 0; i < 5; i++) {
+                    now.addAndGet(1_000);
+                    feeds.agentSecond(channel);
+                }
+            });
+            paused.set(false);
+            feeds.mainThreadSecond();
+            assertThat(monitor.getCurrentTPS()).isEqualTo(20.0);
+        } finally {
+            feeds.shutdown();
+        }
     }
 
     private static void captureStartupLines(int count) {

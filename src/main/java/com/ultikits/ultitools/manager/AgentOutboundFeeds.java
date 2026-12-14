@@ -252,7 +252,7 @@ public final class AgentOutboundFeeds {
         }
     }
 
-    /** The once-a-second agent-thread run: sends the buffered log lines and the pending error reports. Never throws. */
+    /** The agent timer sends due status, buffered logs and pending error reports. Never throws. */
     public void agentSecond() {
         flush(live, true);
     }
@@ -264,16 +264,21 @@ public final class AgentOutboundFeeds {
         }
     }
 
-    private void flush(LiveConnection connection, boolean sendErrors) {
+    private void flush(LiveConnection connection, boolean periodic) {
         if (connection == null || connection != live) {
             return;
         }
         try {
+            AgentTelemetry current = telemetry;
+            if (periodic && current != null) {
+                monitor.observePause();
+                current.tickStatus(connection.channel());
+            }
             if (logs.flush(connection.channel())) {
                 // Yield to other agent work between frames, including when replay fills many batches.
                 requestFlush();
             }
-            if (sendErrors && connection.errorsAccepted()) {
+            if (periodic && connection.errorsAccepted()) {
                 sendErrorReports(connection);
             }
         } catch (RuntimeException failure) {

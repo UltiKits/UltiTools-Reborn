@@ -45,7 +45,9 @@ final class ModuleDownload {
             return isIntegrityFailure(download.kind())
                     ? PendingResult.reply(UpmKeys.INSTALL_REFUSED_INTEGRITY_FAILED,
                             string("module", requested), string("version", version))
-                    : PendingResult.reply(UpmKeys.INSTALL_FAILED);
+                    : PendingResult.reply(download.kind() == VerifiedDownload.Kind.NOT_AVAILABLE
+                            ? UpmKeys.INSTALL_REFUSED_UNAVAILABLE : UpmKeys.INSTALL_REFUSED_DOWNLOAD_FAILED,
+                            string("module", requested), string("version", version));
         }
         boolean admitted = false;
         try {
@@ -57,7 +59,8 @@ final class ModuleDownload {
             admitted = true;
         } catch (IOException e) {
             logger.log(Level.SEVERE, "Failed to install " + requested + " " + version + ": " + e.getMessage());
-            return PendingResult.reply(UpmKeys.INSTALL_FAILED);
+            return PendingResult.reply(UpmKeys.INSTALL_REFUSED_SAVE_FAILED,
+                    string("module", requested), string("version", version));
         } finally {
             if (!admitted) {
                 deleteQuietly(part);
