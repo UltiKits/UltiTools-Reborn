@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
@@ -61,6 +62,9 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     private static final String VENDOR_PREFIX = "UltiTools-";
     private static final String LIST_SEPARATOR = "---------------------";
     private static final TextColor LIST_CYAN = TextColor.color(0x00ffff);
+
+    private final AtomicBoolean refreshingSuggestions = new AtomicBoolean();
+    private volatile List<String> suggestions = List.of();
 
     @Override
     protected void executeCommand(CommandContext context, Method method, Object[] params,
@@ -220,14 +224,26 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     @CmdMapping(format = "pending")
     public void pending(@CmdSender CommandSender sender) {
         var transactions = UltiTools.getInstance().getModuleFileTransactions();
-        if (transactions != null) {
-            List<StartOutcome> outcomes = transactions.startOutcomes();
-            if (!outcomes.isEmpty()) {
-                send(sender, UpmKeys.PENDING_LAST_START_HEADER);
-                outcomes.forEach(outcome -> sendStartOutcome(sender, outcome));
-            }
+        var pending = PluginInstallUtils.pendingChanges();
+        boolean remote = sender instanceof RemoteConsoleCommandSender;
+        CommandSender recipient = remote ? Bukkit.getConsoleSender() : sender;
+        CommandRuntime.scheduler().async().run(() -> {
+            List<StartOutcome> outcomes = transactions == null ? List.of() : transactions.startOutcomes();
+            var snapshot = pending.snapshot();
+            cacheSuggestions(snapshot.entries());
+            replyOnServerThread(() -> sendPending(recipient, outcomes, snapshot));
+        });
+        // RCON closes its reply when dispatch returns.
+        if (remote) {
+            send(sender, UpmKeys.PENDING_SUBMITTED);
         }
-        var snapshot = PluginInstallUtils.pendingChanges().snapshot();
+    }
+
+    private static void sendPending(CommandSender sender, List<StartOutcome> outcomes, PendingChanges.Snapshot snapshot) {
+        if (!outcomes.isEmpty()) {
+            send(sender, UpmKeys.PENDING_LAST_START_HEADER);
+            outcomes.forEach(outcome -> sendStartOutcome(sender, outcome));
+        }
         if (snapshot.entries().isEmpty()) {
             send(sender, UpmKeys.PENDING_EMPTY);
             return;
@@ -290,7 +306,20 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     public List<String> revocableModules() {
-        return PluginInstallUtils.pendingChanges().list().stream().filter(PendingChange::revocable)
+        if (refreshingSuggestions.compareAndSet(false, true)) {
+            CommandRuntime.scheduler().async().run(() -> {
+                try {
+                    cacheSuggestions(PluginInstallUtils.pendingChanges().list());
+                } finally {
+                    refreshingSuggestions.set(false);
+                }
+            });
+        }
+        return suggestions;
+    }
+
+    private void cacheSuggestions(List<PendingChange> entries) {
+        suggestions = entries.stream().filter(PendingChange::revocable)
                 .map(PendingChange::module).distinct().toList();
     }
 

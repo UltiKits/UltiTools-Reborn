@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
+import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.commands.PluginInstallCommands;
 import com.ultikits.ultitools.text.Arg;
@@ -20,9 +21,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,7 +61,7 @@ class PendingChangesMessagesTest {
             return content;
         });
         var player = mock(Player.class);
-        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         when(player.locale()).thenReturn(locale);
         var delivered = new ArrayList<Component>();
         doAnswer(call -> delivered.add(call.getArgument(0))).when(player).sendMessage(any(Component.class));
@@ -69,9 +72,9 @@ class PendingChangesMessagesTest {
         var framework = mock(UltiTools.class);
         when(framework.getModuleFileTransactions()).thenReturn(transactions);
         try (var tools = mockStatic(UltiTools.class); var installs = mockStatic(PluginInstallUtils.class);
-             var bukkit = mockStatic(org.bukkit.Bukkit.class)) {
-            bukkit.when(org.bukkit.Bukkit::isPrimaryThread).thenReturn(true);
-            bukkit.when(() -> org.bukkit.Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
+             var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            bukkit.when(() -> Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
             tools.when(UltiTools::getInstance).thenReturn(framework);
             installs.when(() -> PluginInstallUtils.requestUninstall("demo", player)).thenReturn(request);
             installs.when(PluginInstallUtils::pendingChanges).thenReturn(new PendingChanges(transactions));
@@ -91,6 +94,10 @@ class PendingChangesMessagesTest {
                 assertThat(containsRed(delivered.get(index + 1))).isEqualTo(index < redWarnings);
             }
             delivered.clear();
+            when(CommandRuntime.scheduler().async().run(any(Runnable.class))).thenAnswer(call -> {
+                call.getArgument(0, Runnable.class).run();
+                return null;
+            });
             commands.pending(player);
             var plain = delivered.stream().map(CommandMessageTestSupport::plain).toList();
             // Header, item, requester, warning lines, footer. The footer replaces the standalone hint.

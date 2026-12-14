@@ -4,7 +4,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -23,8 +27,11 @@ import com.ultikits.ultitools.utils.UpmKeys;
 /** Reminds operators at join time, without pushing more messages to already online players. */
 @ApiStatus.Internal
 public final class PendingChangesJoinListener implements Listener {
+    private static final Logger LOGGER = Logger.getLogger(PendingChangesJoinListener.class.getName());
+
     private final ModuleFileTransactions transactions;
     private final Map<UUID, Long> remindedAt = new ConcurrentHashMap<>();
+    private CompletableFuture<Notice> cachedNotice;
 
     public PendingChangesJoinListener(ModuleFileTransactions transactions) {
         this.transactions = transactions;
@@ -33,22 +40,51 @@ public final class PendingChangesJoinListener implements Listener {
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        if (player.isOp()) {
-            CommandRuntime.scheduler().entity(player).runLater(Duration.ofMillis(50), () -> notifyOperator(player));
+        if (!player.isOp()) {
+            return;
         }
+        Long last = remindedAt.get(player.getUniqueId());
+        if (last != null && transactions.pendingGeneration() <= last) {
+            return;
+        }
+        var entity = CommandRuntime.scheduler().entity(player);
+        notice().thenAccept(copy -> entity.runLater(Duration.ofMillis(50), () -> notifyOperator(player, copy)));
     }
 
-    private void notifyOperator(Player player) {
+    private record Notice(PendingChanges.Snapshot pending, List<StartOutcome> outcomes) {}
+
+    private synchronized CompletableFuture<Notice> notice() {
+        if (cachedNotice == null || cachedNotice.isDone()) {
+            cachedNotice = CommandRuntime.scheduler().async().supply(this::readNotice);
+            cachedNotice.whenComplete((notice, failure) -> {
+                if (failure != null && !(failure instanceof CancellationException)) {
+                    LOGGER.log(Level.WARNING, "Could not read pending module changes for the join reminder", failure);
+                }
+            });
+        }
+        return cachedNotice;
+    }
+
+    private Notice readNotice() {
+        var outcomes = transactions.startOutcomes();
+        // Close the batch before reading. Revocations do not advance the reminder generation.
+        synchronized (this) {
+            cachedNotice = null;
+        }
+        return new Notice(new PendingChanges(transactions).snapshot(), outcomes);
+    }
+
+    private void notifyOperator(Player player, Notice copy) {
         if (!player.isOnline() || !player.isOp()) {
             return;
         }
         UUID id = player.getUniqueId();
         Long last = remindedAt.get(id);
-        if (last != null && transactions.pendingGeneration() <= last) {
+        var pending = copy.pending();
+        if (last != null && pending.generation() <= last) {
             return;
         }
-        var pending = new PendingChanges(transactions).snapshot();
-        List<StartOutcome> outcomes = last == null ? transactions.startOutcomes() : List.of();
+        List<StartOutcome> outcomes = last == null ? copy.outcomes() : List.of();
         if (pending.total() == 0 && outcomes.isEmpty()) {
             return;
         }

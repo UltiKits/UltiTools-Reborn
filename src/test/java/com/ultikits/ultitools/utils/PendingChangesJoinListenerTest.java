@@ -5,7 +5,13 @@ import static com.ultikits.ultitools.utils.ModuleUpdateFixtures.moduleJar;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
@@ -14,8 +20,15 @@ import com.ultikits.ultitools.listeners.PendingChangesJoinListener;
 import com.ultikits.ultitools.scheduling.TaskContext;
 import java.io.File;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +40,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockito.ArgumentCaptor;
 
 @ExtendWith(CommandTestExtension.class)
 class PendingChangesJoinListenerTest {
@@ -44,6 +58,8 @@ class PendingChangesJoinListenerTest {
             server.getScheduler().runTaskLater(owner, invocation.getArgument(1, Runnable.class), 1);
             return null;
         });
+        when(CommandRuntime.scheduler().async().supply(any())).thenAnswer(call ->
+                CompletableFuture.completedFuture(call.getArgument(0, Supplier.class).get()));
         transactions = new ModuleFileTransactions(ModuleUpdateFixtures.dataFolderIn(root));
         listener = new PendingChangesJoinListener(transactions);
     }
@@ -51,6 +67,95 @@ class PendingChangesJoinListenerTest {
     @AfterEach
     void tearDown() {
         MockBukkit.unmock();
+    }
+
+    @Test
+    void joinDefersBothLockedReads() {
+        var journal = spy(transactions);
+        listener = new PendingChangesJoinListener(journal);
+        var op = player(true);
+        stage("1.0");
+        var workers = queueReads();
+        var other = player(true);
+        join(op);
+        join(other);
+        assertThat(workers).hasSize(1);
+        verify(journal, never()).pendingSnapshot();
+        verify(journal, never()).startOutcomes();
+        workers.remove().run();
+        other.setOp(false);
+        assertThat(other.nextMessage()).isNull();
+        assertThat(op.nextMessage()).isNull();
+        server.getScheduler().performOneTick();
+        assertThat(other.nextMessage()).isNull();
+        assertThat(op.nextMessage()).contains("1 module change(s) are waiting for a restart");
+    }
+
+    @Test
+    void joinAfterRevocationCannotReuseAnEarlierSnapshot() {
+        var journal = spy(transactions);
+        listener = new PendingChangesJoinListener(journal);
+        var first = player(true);
+        var later = player(true);
+        stage("1.0");
+        var workers = queueReads();
+        doAnswer(call -> {
+            var snapshot = call.callRealMethod();
+            new PendingChanges(transactions).revokeByModule("Demo");
+            listener.onPlayerJoin(new PlayerJoinEvent(later, "joined"));
+            return snapshot;
+        }).doCallRealMethod().when(journal).pendingSnapshot();
+
+        join(first);
+        workers.remove().run();
+        assertThat(new PendingChanges(transactions).list()).isEmpty();
+        if (!workers.isEmpty()) {
+            workers.remove().run();
+        }
+        server.getScheduler().performOneTick();
+        assertThat(later.nextMessage()).isNull();
+        verify(journal, times(2)).pendingSnapshot();
+    }
+
+    @Test
+    void failedBatchWarnsOnceAndTheNextJoinRetries() {
+        var journal = spy(transactions);
+        listener = new PendingChangesJoinListener(journal);
+        var failure = new IllegalStateException("Cannot read startup outcomes");
+        doThrow(failure).doCallRealMethod().when(journal).startOutcomes();
+        stage("1.0");
+        var workers = queueReads();
+        var op = player(true);
+        var logger = Logger.getLogger(PendingChangesJoinListener.class.getName());
+        var handler = mock(Handler.class);
+        logger.addHandler(handler);
+        try {
+            join(op);
+            join(player(true));
+            assertThat(workers).hasSize(1);
+            workers.remove().run();
+            server.getScheduler().performOneTick();
+            assertThat(op.nextMessage()).isNull();
+
+            join(op);
+            workers.remove().run();
+            server.getScheduler().performOneTick();
+            assertThat(op.nextMessage()).contains("1 module change(s) are waiting for a restart");
+            var warning = ArgumentCaptor.forClass(LogRecord.class);
+            verify(handler).publish(warning.capture());
+            assertThat(warning.getValue().getLevel()).isEqualTo(Level.WARNING);
+            assertThat(warning.getValue().getThrown()).hasRootCause(failure);
+        } finally {
+            logger.removeHandler(handler);
+        }
+    }
+
+    private ArrayDeque<Runnable> queueReads() {
+        var workers = new ArrayDeque<Runnable>();
+        var async = CommandRuntime.scheduler().async();
+        doAnswer(call -> CompletableFuture.supplyAsync(
+                call.getArgument(0, Supplier.class), workers::add)).when(async).supply(any());
+        return workers;
     }
 
     @Test
