@@ -48,6 +48,7 @@ final class HostAssembly {
         this.checkpoint = checkpoint;
         this.registrationScope = new HostRegistrationScope(host, ledger);
         if (context != null) {
+            // A separate JVM hook could destroy beans before Paper runs host cleanup.
             afterResources.push("close the container", context::close);
         }
     }
@@ -79,7 +80,6 @@ final class HostAssembly {
             context.setParent(parent);
             context.setClassLoader(host.classLoader());
             context.setDisplayName(host.name());
-            context.registerShutdownHook();
             checkpoint.accept(Step.CONTAINER);
             host.bindSelf(context);
             checkpoint.accept(Step.SELF_BINDINGS);

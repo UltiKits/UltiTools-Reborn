@@ -17,7 +17,7 @@ class ReconnectPolicyTest {
 
     @ParameterizedTest(name = "normal attempt {0} -> [{1}, {2}]")
     @CsvSource({
-            "0, 1000, 1000",
+            "0, 1000, 2000",
             "1, 1000, 2000",
             "2, 1000, 4000",
             "5, 1000, 32000",
@@ -25,7 +25,7 @@ class ReconnectPolicyTest {
             "7, 1000, 60000",
             "63, 1000, 60000",
             "2147483647, 1000, 60000",
-            "-1, 1000, 1000"
+            "-1, 1000, 2000"
     })
     void normalBounds(int attempt, long low, long high) {
         assertThat(new ReconnectPolicy(() -> LOW).delayMillis(attempt)).isEqualTo(low);

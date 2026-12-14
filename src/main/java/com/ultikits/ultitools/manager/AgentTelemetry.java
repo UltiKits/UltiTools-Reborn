@@ -35,7 +35,8 @@ import java.util.regex.Pattern;
  * {@link #onClose()} when the connection ends. All timing goes through the injected clock, so the
  * cadence is testable without a socket and without sleeping. {@code onWelcome} and {@code onClose}
  * may be called from any thread and hand their work to the injected main-thread executor;
- * {@code tick} must already run on the main thread.</p>
+ * {@code tick} runs on the main thread. The independent agent timer also calls
+ * {@link #tickStatus(CloudChannel)} so a stalled main thread cannot suppress a due status.</p>
  *
  * <p>Cadence follows the frozen contract's SEMANTICS item 6: {@code status} every
  * {@value #STATUS_INTERVAL_MS} ms; {@code players.snapshot}, {@code plugins.snapshot} and
@@ -45,7 +46,7 @@ import java.util.regex.Pattern;
  *
  * <p>Every value is mapped into the contract's field set and bounds, and no field the contract
  * does not define is sent (no addresses, no plugin authors). Bukkit state is read only through
- * {@link ServerMonitorManager}'s main-thread sample.</p>
+ * {@link ServerMonitorManager}'s published sample, apart from Paper's pause flag for live TPS.</p>
  *
  * @since 6.3.1
  */
@@ -115,7 +116,11 @@ final class AgentTelemetry implements CloudRequestHandler {
     private final Executor mainThread;
     private final Consumer<List<String>> snapshotRead;
 
-    private final Tracked statusTrack = new Tracked();
+    // Only status crosses threads. Publish the server metadata from the main-thread welcome.
+    private CloudChannel statusChannel;
+    private String serverName;
+    private String frameworkVersion;
+    private long lastStatusAt;
     private final Tracked playerTrack = new Tracked();
     private final Tracked pluginTrack = new Tracked();
     private final Tracked worldTrack = new Tracked();
@@ -144,7 +149,7 @@ final class AgentTelemetry implements CloudRequestHandler {
      * order. Nothing is sent while the telemetry capability is off or the channel is closed.
      *
      * <p><b>Thread rule:</b> a welcome arrives on the WebSocket thread, but the sample and the
-     * cadence bookkeeping belong to the Bukkit main thread, so the work is handed to the injected
+     * snapshot bookkeeping belong to the Bukkit main thread, so the work is handed to the injected
      * main-thread executor and every {@link Tracked} is only touched there. Callers may invoke
      * this from any thread; a welcome that ran on the socket thread would send the empty sample
      * (before the first main-thread sample) and race {@link #tick(CloudChannel)}.</p>
@@ -160,7 +165,11 @@ final class AgentTelemetry implements CloudRequestHandler {
             return;
         }
         long now = clock.getAsLong();
-        sendForced(channel, STATUS, this::statusPayload, statusTrack, now);
+        synchronized (this) {
+            statusChannel = channel;
+            lastStatusAt = 0;
+            sendStatus(channel, now);
+        }
         sendForced(channel, PLAYERS_SNAPSHOT, this::playersPayload, playerTrack, now);
         sendForced(channel, PLUGINS_SNAPSHOT, this::pluginsPayload, pluginTrack, now);
         sendForced(channel, WORLDS_SNAPSHOT, this::worldsPayload, worldTrack, now);
@@ -170,7 +179,7 @@ final class AgentTelemetry implements CloudRequestHandler {
      * Forgets what was last sent, so the next welcome sends every snapshot again. The next
      * connection may well be a different gateway with a different view.
      *
-     * <p><b>Thread rule:</b> the bookkeeping is only touched on the Bukkit main thread, so the
+     * <p><b>Thread rule:</b> snapshot bookkeeping belongs to the Bukkit main thread, so the
      * clear is handed to the injected main-thread executor, exactly like {@link
      * #onWelcome(CloudChannel)}. Callers may invoke this from any thread (a close arrives on the
      * WebSocket thread); going through the same executor keeps the clear ordered after any
@@ -181,7 +190,10 @@ final class AgentTelemetry implements CloudRequestHandler {
     }
 
     private void forgetSentState() {
-        statusTrack.clear();
+        synchronized (this) {
+            statusChannel = null;
+            lastStatusAt = 0;
+        }
         playerTrack.clear();
         pluginTrack.clear();
         worldTrack.clear();
@@ -201,12 +213,31 @@ final class AgentTelemetry implements CloudRequestHandler {
             return;
         }
         long now = clock.getAsLong();
-        if (now - statusTrack.lastAt >= STATUS_INTERVAL_MS) {
-            sendForced(channel, STATUS, this::statusPayload, statusTrack, now);
-        }
+        tickStatus(channel);
         sendChanged(channel, PLAYERS_SNAPSHOT, this::playersPayload, playerTrack, now);
         sendChanged(channel, PLUGINS_SNAPSHOT, this::pluginsPayload, pluginTrack, now);
         sendChanged(channel, WORLDS_SNAPSHOT, this::worldsPayload, worldTrack, now);
+    }
+
+    // Both timers may fire at the same deadline. Share one cadence with forced status sends.
+    synchronized void tickStatus(CloudChannel channel) {
+        long now = clock.getAsLong();
+        if (channel == statusChannel && now - lastStatusAt >= STATUS_INTERVAL_MS && enabled(channel)) {
+            sendStatus(channel, now);
+        }
+    }
+
+    private synchronized boolean sendStatus(CloudChannel channel, long now) {
+        // The first send is a welcome or an explicit request on the main thread.
+        if (frameworkVersion == null) {
+            serverName = Bukkit.getName();
+            frameworkVersion = ultitoolsVersion();
+        }
+        if (!send(channel, STATUS, statusPayload())) {
+            return false;
+        }
+        lastStatusAt = now;
+        return true;
     }
 
     /**
@@ -311,7 +342,9 @@ final class AgentTelemetry implements CloudRequestHandler {
         JsonArray sent = new JsonArray();
         for (String target : targets) {
             String type = STATUS.equals(target) ? STATUS : target + ".snapshot";
-            if (sendForced(channel, type, payloadSupplier(type), track(type), now)) {
+            boolean pushed = STATUS.equals(type) ? sendStatus(channel, now)
+                    : sendForced(channel, type, payloadSupplier(type), track(type), now);
+            if (pushed) {
                 sent.add(target);
             }
         }
@@ -323,8 +356,6 @@ final class AgentTelemetry implements CloudRequestHandler {
 
     private Supplier<JsonObject> payloadSupplier(String type) {
         switch (type) {
-            case STATUS:
-                return this::statusPayload;
             case PLAYERS_SNAPSHOT:
                 return this::playersPayload;
             case PLUGINS_SNAPSHOT:
@@ -338,8 +369,6 @@ final class AgentTelemetry implements CloudRequestHandler {
 
     private Tracked track(String type) {
         switch (type) {
-            case STATUS:
-                return statusTrack;
             case PLAYERS_SNAPSHOT:
                 return playerTrack;
             case PLUGINS_SNAPSHOT:
@@ -446,7 +475,7 @@ final class AgentTelemetry implements CloudRequestHandler {
         payload.addProperty("memUsedMb", clampLong(usedMb, 0L, MAX_MEMORY_MB));
         payload.addProperty("memMaxMb", clampLong(maxMb, 0L, MAX_MEMORY_MB));
         payload.addProperty("software", software(snapshot.serverVersion));
-        payload.addProperty("ultitoolsVersion", ultitoolsVersion());
+        payload.addProperty("ultitoolsVersion", frameworkVersion);
         payload.addProperty("uptimeSeconds", clampLong(uptimeSeconds, 0L, MAX_UPTIME_SECONDS));
         payload.addProperty("worldCount", clampInt(snapshot.worldCount, 0, MAX_WORLD_COUNT));
         return payload;
@@ -603,8 +632,8 @@ final class AgentTelemetry implements CloudRequestHandler {
     }
 
     /** @return the server name and version, cut to the contract's 128 code points */
-    private static String software(String serverVersion) {
-        String name = Bukkit.getName();
+    private String software(String serverVersion) {
+        String name = serverName;
         String version = nonEmpty(serverVersion);
         String text;
         if (nonEmpty(name) == null) {

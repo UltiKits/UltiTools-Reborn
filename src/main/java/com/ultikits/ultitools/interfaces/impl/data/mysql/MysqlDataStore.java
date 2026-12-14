@@ -23,6 +23,10 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /**
@@ -40,14 +44,19 @@ import java.util.logging.Level;
  */
 public class MysqlDataStore implements DataStore {
 
+    // Shutdown excludes cache updates, never table creation or backfill.
+    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private volatile boolean closed;
+
     /**
      * Operator cache, keyed by (requesting identity, entity class). Not static -- see class
      * javadoc. Deliberately not Lombok-{@code @Getter}'d -- it must stay encapsulated, unlike
      * {@link #dataSource} below which the framework already exposes.
      */
-    private final Map<OperatorKey, DataOperator<?>> dataOperatorMap = new ConcurrentHashMap<>();
+    private final Map<OperatorKey, AtomicReference<DataOperator<?>>> dataOperatorMap = new ConcurrentHashMap<>();
     @Getter
     private HikariDataSource dataSource;
+    private javax.sql.DataSource guardedPool;
 
     /**
      * {@link JdbcTransactionManager} cache, keyed by requesting identity -- one manager per
@@ -65,11 +74,13 @@ public class MysqlDataStore implements DataStore {
     private final Map<String, JdbcTransactionManager> transactionManagerMap = new ConcurrentHashMap<>();
 
     public MysqlDataStore() {
-        MysqlConfig mysqlConfig = new MysqlConfig(UltiTools.getInstance().getConfig());
+        var settings = UltiTools.getInstance().getConfig();
+        MysqlConfig mysqlConfig = new MysqlConfig(settings);
 
         HikariConfig config = buildConfig(mysqlConfig);
         try {
             dataSource = new HikariDataSource(config);
+            guardedPool = new MysqlAcquisitionGuard(dataSource, settings.getLong("mysql.failFastMillis", 5000), System::nanoTime);
         } catch (Exception e) {
             UltiTools.getInstance().getLogger().log(Level.SEVERE, FrameworkMessages.plain(DataKeys.DATA_MYSQL_CONNECTION_FAILED, Arg.string("error", String.valueOf(e.getMessage()))));
         }
@@ -85,6 +96,10 @@ public class MysqlDataStore implements DataStore {
         config.addDataSourceProperty("prepStmtCacheSize", String.valueOf(mysqlConfig.getPrepStmtCacheSize()));
         config.addDataSourceProperty("prepStmtCacheSqlLimit", String.valueOf(mysqlConfig.getPrepStmtCacheSqlLimit()));
         config.setConnectionTimeout(mysqlConfig.getConnectionTimeout());
+        // Hikari checks elapsed acquisition time only after validating a borrowed connection.
+        // Reserve half the wait for validation, respecting Hikari's 250 ms minimum.
+        config.setValidationTimeout(Math.min(config.getValidationTimeout(),
+                Math.max(250L, config.getConnectionTimeout() / 2)));
         config.setKeepaliveTime(mysqlConfig.getKeepaliveTime());
         config.setMaxLifetime(mysqlConfig.getMaxLifetime());
         config.setConnectionTestQuery(mysqlConfig.getConnectionTestQuery());
@@ -123,17 +138,61 @@ public class MysqlDataStore implements DataStore {
             // itself is misconfigured, not a runtime data-operation failure.
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID, "No Table annotation is presented!");
         }
-        return (DataOperator<T>) dataOperatorMap.computeIfAbsent(new OperatorKey(identity, dataEntity),
+        return (DataOperator<T>) getOrInitialize(new OperatorKey(identity, dataEntity),
                 key -> {
-                    MysqlDataOperator<T> operator = new MysqlDataOperator<>(dataSource, dataEntity);
+                    MysqlDataOperator<T> operator = new MysqlDataOperator<>(guardedPool, dataEntity);
                     operator.setTransactionManager(transactionManagerForIdentity(identity));
                     return operator;
                 });
     }
 
+    private <T> T whileOpen(Supplier<T> action) {
+        lifecycle.readLock().lock();
+        try {
+            if (closed) {
+                throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "MySQL store is closed.");
+            }
+            return action.get();
+        } finally {
+            lifecycle.readLock().unlock();
+        }
+    }
+
+    private DataOperator<?> getOrInitialize(OperatorKey key, Function<OperatorKey, DataOperator<?>> factory) {
+        var slot = whileOpen(() -> dataOperatorMap.get(key));
+        if (slot == null) {
+            var pending = new AtomicReference<DataOperator<?>>();
+            slot = whileOpen(() -> dataOperatorMap.putIfAbsent(key, pending));
+            if (slot == null) {
+                // Only the reservation owner runs DDL. Publish after transaction wiring.
+                try {
+                    DataOperator<?> operator = factory.apply(key);
+                    return whileOpen(() -> {
+                        pending.set(operator);
+                        return operator;
+                    });
+                } finally {
+                    if (pending.get() == null) {
+                        dataOperatorMap.remove(key, pending);
+                        // A late factory can have bound a manager to the already closed pool.
+                        if (closed) {
+                            transactionManagerMap.remove(key.identity);
+                        }
+                    }
+                }
+            }
+        }
+        DataOperator<?> ready = slot.get();
+        if (ready == null) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
+                    "Operator initialization in progress for " + key.entityClass.getName() + ". Retry later.");
+        }
+        return ready;
+    }
+
     @Override
     public javax.sql.DataSource getDataSource(DataScope scope) {
-        return dataSource;
+        return guardedPool;
     }
 
     /**
@@ -148,7 +207,7 @@ public class MysqlDataStore implements DataStore {
      * @return the shared manager for that scope's identity
      */
     public JdbcTransactionManager transactionManagerFor(DataScope scope) {
-        return transactionManagerForIdentity(identityFor(scope));
+        return whileOpen(() -> transactionManagerForIdentity(identityFor(scope)));
     }
 
     /**
@@ -171,7 +230,7 @@ public class MysqlDataStore implements DataStore {
      * Returns the manager for {@code identity}, building it on first touch.
      */
     private JdbcTransactionManager transactionManagerForIdentity(String identity) {
-        return transactionManagerMap.computeIfAbsent(identity, key -> new DataSourceTransactionManager(dataSource));
+        return transactionManagerMap.computeIfAbsent(identity, key -> new DataSourceTransactionManager(guardedPool));
     }
 
     private static String canonicalPath(File dataFolder) {
@@ -184,9 +243,18 @@ public class MysqlDataStore implements DataStore {
 
     @Override
     public void destroyAllOperators() {
+        lifecycle.writeLock().lock();
+        try {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            dataOperatorMap.clear();
+            transactionManagerMap.clear();
+        } finally {
+            lifecycle.writeLock().unlock();
+        }
         dataSource.close();
-        dataOperatorMap.clear();
-        transactionManagerMap.clear();
     }
 
     /**

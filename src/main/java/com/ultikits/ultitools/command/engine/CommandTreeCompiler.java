@@ -237,7 +237,7 @@ final class CommandTreeCompiler {
         List<Method> uses = methods(spec);
         ArgumentBuilder<CommandSourceStack, ?> builder = spec.argument == null
                 ? LiteralArgumentBuilder.<CommandSourceStack>literal(spec.name)
-                : argumentBuilder(spec.name, spec.argument.typeForNode(spec.children.isEmpty()), suggestions, uses);
+                : argumentBuilder(spec, spec.argument.typeForNode(spec.children.isEmpty()), suggestions, uses);
         if (spec.method != null) builder.executes(new MappingCommand(spec.method, path, null, invocation));
         for (Spec child : spec.children.values()) {
             builder.then(build(child, invocation, suggestions, owner, path, rootRequiresOp));
@@ -277,10 +277,10 @@ final class CommandTreeCompiler {
         return List.copyOf(methods);
     }
 
-    private static <T> RequiredArgumentBuilder<CommandSourceStack, T> argumentBuilder(String name, ArgumentType<T> type,
+    private static <T> RequiredArgumentBuilder<CommandSourceStack, T> argumentBuilder(Spec spec, ArgumentType<T> type,
             SuggestionBridge suggestions, List<Method> uses) {
-        return RequiredArgumentBuilder.<CommandSourceStack, T>argument(name, type)
-                .suggests(suggestions.provider(uses, name, type));
+        return RequiredArgumentBuilder.<CommandSourceStack, T>argument(spec.name, type)
+                .suggests(suggestions.provider(uses, spec.name, type, spec.argument));
     }
 
     private static int invoke(CommandContext<CommandSourceStack> context, Method method, List<Spec> path,

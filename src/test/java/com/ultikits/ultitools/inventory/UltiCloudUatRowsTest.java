@@ -268,6 +268,17 @@ class UltiCloudUatRowsTest {
     }
 
     @Test
+    void stagingNamingDistinguishesLoginFromPooledServers() throws IOException {
+        String text = read(CHECKLIST);
+        String staging = text.substring(text.indexOf("- `` Env: `staging`"), text.indexOf("- `` Env: `stub`"))
+                .replaceAll("\\s+", " ");
+        assertThat(staging).doesNotContain("every server it links");
+        assertThat(staging).contains("never the maintainer's own account", "starts with `uc-uat-`")
+                .containsSubsequence("`/ulticloud login`", "`uc-uat-<run id>`", "confirmation page")
+                .containsSubsequence("`--cloud-creds`", "keeps its pool name", "`uc-uat-` staging test account");
+    }
+
+    @Test
     void panelAuthenticationRowSeparatesDirectFramesFromIndirectOutputAndAvoidsAVacuousLoginCheck()
             throws IOException {
         List<Row> found = rows(CHECKLIST).get("ultitools.cloud.command.neg-cloud-auth");
