@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
 
@@ -18,6 +19,7 @@ import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
 import com.ultikits.ultitools.utils.ReflectionUtil;
 
 /**
@@ -345,7 +347,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     // === Internal Helpers ===
 
-    private static Field resolveField(Class<?> type, String column, boolean requireMapping) {
+    private Field resolveField(Class<?> type, String column, boolean requireMapping) {
         // Fields are subclass-first. Within each class a mapped column beats a Java name.
         Field fallback = null;
         for (Field field : ReflectionUtil.getFields(type)) {
@@ -356,7 +358,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             if (requireMapping && mapping == null) {
                 continue;
             }
-            if (mapping != null && mapping.value().equals(column)) {
+            if (mapping != null && matchesColumn(mapping.value(), column)) {
                 return field;
             }
             if (field.getName().equals(column)) {
@@ -368,6 +370,13 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         }
         throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                 "Unknown column '" + column + "' for entity " + type.getName());
+    }
+
+    private boolean matchesColumn(String mapped, String column) {
+        if (column == null || !(operator instanceof SimpleJsonDataOperator<?>)) {
+            return mapped.equals(column);
+        }
+        return mapped.toLowerCase(Locale.ROOT).equals(column.toLowerCase(Locale.ROOT));
     }
 
     private Object getFieldValue(T entity, String columnName) {
