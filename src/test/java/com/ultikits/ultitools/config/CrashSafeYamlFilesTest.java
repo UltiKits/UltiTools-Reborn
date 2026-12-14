@@ -41,6 +41,20 @@ class CrashSafeYamlFilesTest {
     }
 
     @Test
+    void writeAcceptsImmutablePathsAndRejectsNullKeys() throws Exception {
+        String before = "kits:\n  starter:\n    items: old\n";
+        Files.writeString(file, before);
+        OperatorFiles.Snapshot snapshot = OperatorFiles.read(file.toFile());
+
+        assertThatThrownBy(() -> CrashSafeYamlFiles.write(snapshot, Map.of(Arrays.asList("kits", null), "new")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A key path needs at least one key and no null key");
+        assertThat(CrashSafeYamlFiles.write(snapshot, Map.of(List.of("kits", "starter", "items"), "new")))
+                .isEqualTo(OperatorFiles.WriteResult.WRITTEN);
+        assertThat(Files.readString(file)).isEqualTo(before.replace("old", "new"));
+    }
+
+    @Test
     void explicitEditPreservesEveryUnownedByteIncludingBomAndCrLf() throws Exception {
         String before = "﻿# handwritten\r\nunknown: NOT_A_MATERIAL\r\nitems: old\r\n";
         Files.write(file, before.getBytes(StandardCharsets.UTF_8));

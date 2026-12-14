@@ -2,12 +2,15 @@ package com.ultikits.ultitools.manager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.PreDestroy;
+import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.utils.TestHelper;
 
 /**
@@ -67,6 +72,29 @@ class PluginManagerCloseFailureIsolationTest {
     }
 
     @Test
+    void consumerFinishesCleanupBeforeProviderCloses() {
+        List<String> events = new ArrayList<>();
+        UltiToolsPlugin provider = mock(UltiToolsPlugin.class);
+        when(provider.getPluginName()).thenReturn("Provider");
+        doAnswer(call -> events.add("provider closed")).when(provider).unregisterSelf();
+
+        UltiToolsPlugin consumer = mock(UltiToolsPlugin.class);
+        when(consumer.getPluginName()).thenReturn("Consumer");
+        doAnswer(call -> events.add("consumer unregistered")).when(consumer).unregisterSelf();
+        SimpleContainer context = new SimpleContainer();
+        context.registerSingleton("cleanup", new Object() {
+            @PreDestroy void destroy() { events.add("consumer destroyed"); }
+        });
+        when(consumer.getContext()).thenReturn(context);
+        PluginListSeeding.add(pluginManager, provider);
+        PluginListSeeding.add(pluginManager, consumer);
+
+        pluginManager.close();
+
+        assertThat(events).containsExactly("consumer unregistered", "consumer destroyed", "provider closed");
+    }
+
+    @Test
     @DisplayName("one module's unregister() throwing does not skip a later module's unregisterSelf(), pluginList.clear(), or taskManager.cancelAllCore()")
     void oneModuleThrowingDuringCloseDoesNotSkipSubsequentModulesOrCoreTeardown() throws Exception {
         UltiToolsPlugin throwing = mock(UltiToolsPlugin.class);
@@ -76,8 +104,8 @@ class PluginManagerCloseFailureIsolationTest {
         UltiToolsPlugin healthy = mock(UltiToolsPlugin.class);
         when(healthy.getPluginName()).thenReturn("Healthy");
 
-        PluginListSeeding.add(pluginManager, throwing);
         PluginListSeeding.add(pluginManager, healthy);
+        PluginListSeeding.add(pluginManager, throwing);
 
         TaskManager mockTaskManager = mock(TaskManager.class);
         injectMockTaskManager(mockTaskManager);

@@ -67,6 +67,7 @@ Evidence rules:
 Each line: trigger → decision → source. Do not report these again unless the PR changes the
 behaviour described. `COMPATIBILITY.md` links point to the section that documents the case.
 
+- A server crash during an expansion download leaves an incomplete JAR at the final path that UltiTools keeps after restart → known limitation documented in [FEATURES.md](FEATURES.md#boot-sequence-and-listeners), not a defect → [#1565](https://github.com/UltiKits/UltiTools-Reborn/pull/1565).
 - Server `/reload`, plugin-manager hot reload, or re-enabling UltiTools without a restart → unsupported, documented limitation → [Two-stage Paper startup and known limitations][C2].
 - A module refused after its early bootstrap hook ran keeps that start's enchantment, tag or data-pack contributions; a failed hook is not a class sandbox → documented limitation → [Two-stage Paper startup and known limitations][C2].
 - Code that relies on a server plugin it did not declare in `depend`/`softdepend` → not supported, by design → [Two-stage Paper startup and known limitations][C2].
@@ -96,7 +97,7 @@ behaviour described. `COMPATIBILITY.md` links point to the section that document
 - A custom logging formatter or log parameter that logs again while being rendered keeps the start-up replay from finishing → documented, author misuse → [#571](https://github.com/UltiKits/UltiTools-Reborn/issues/571).
 - Live module unload, reload or update waits on the server thread (bounded: about 10 seconds each for commands and UI storage, about 20 seconds combined) and triggers Paper watchdog warnings → by design, not a crash; a longer or unbounded wait is not covered → [Live-unload waits and Paper watchdog warnings][C13].
 - Behaviour on Paper or SnakeYAML versions other than Paper 26.3 build 258 → not promised, not planned → [Paper and Java baseline][C17], [#904](https://github.com/UltiKits/UltiTools-Reborn/issues/904).
-- Test state isolation under parallel test execution → not planned while Surefire runs tests sequentially → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
+- Test state isolation under parallel test execution → not planned while each Surefire JVM runs its test classes sequentially (forked JVMs share no static state; they do share the working directory and `target/`) → [#1086](https://github.com/UltiKits/UltiTools-Reborn/issues/1086).
 - Class-shaped status text or a bare tagged label followed directly by manually printed stack frames → `assertNoErrors()` groups transcript text without exception metadata; documented header and allow-list limitations → [Real-server test kit](COMPATIBILITY.md#real-server-test-kit-experimental).
 
 [C2]: COMPATIBILITY.md#two-stage-paper-startup-and-known-limitations-as-of-700

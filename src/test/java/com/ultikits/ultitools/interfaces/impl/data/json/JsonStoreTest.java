@@ -214,6 +214,27 @@ class JsonStoreTest {
         }
 
         @Test
+        void failedDerivedIdPreservesFileThroughCleanup() throws Exception {
+            Path table = Files.createDirectories(tempDir.resolve("TestPlugin/derived"));
+            Path file = table.resolve("00000000-0000-0000-0000-000000000001.json");
+            String contents = """
+                    {"uuid":"invalid"}
+                    """;
+            Files.writeString(file, contents);
+            var scope = newDataScope("TestPlugin", tempDir.toFile(), java.util.Set.of(UuidRow.class));
+
+            Throwable failure = org.assertj.core.api.Assertions.catchThrowable(
+                    () -> store.getOperator(scope, UuidRow.class));
+            store.flushAllCaches();
+            store.destroyAllOperators();
+
+            assertThat(file).hasContent(contents);
+            assertThat(store.getDataOperatorCount()).isZero();
+            assertThat(failure).isInstanceOf(DataAccessException.class)
+                    .hasMessageContaining(file.toString()).hasCauseInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
         @DisplayName("Should return DataOperator for annotated entity")
         void testGetOperator() {
             DataOperator<AnnotatedTestData> operator = store.getOperator(pluginScope(mockPlugin), AnnotatedTestData.class);
@@ -264,6 +285,32 @@ class JsonStoreTest {
             assertThat(retrieved).isNotNull();
             assertThat(retrieved.getName()).isEqualTo("test");
         }
+    }
+
+    @Test
+    void shutdownAttemptsEveryIdentityBeforeRethrowingVmError() {
+        JsonStore store = new JsonStore(tempDir.toString());
+        AssertionError first = new AssertionError("first");
+        InternalError fatal = new InternalError("fatal");
+        InternalError later = new InternalError("later");
+        java.util.List<String> calls = new java.util.ArrayList<>();
+        for (String name : java.util.List.of("one", "two", "three", "four")) {
+            var scope = newDataScope(name, tempDir.resolve(name).toFile(), java.util.Set.of());
+            SimpleJsonDataOperator<?> operator = mock(SimpleJsonDataOperator.class);
+            org.mockito.Mockito.doAnswer(invocation -> {
+                calls.add(name);
+                if (calls.size() < 3) {
+                    throw first;
+                }
+                throw calls.size() == 3 ? fatal : later;
+            }).when(operator).captureDirty(any());
+            store.transactionManagerFor(scope).journalIdentity().register(operator);
+        }
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(store::destroyAllOperators);
+        assertThat(calls).containsExactlyInAnyOrder("one", "two", "three", "four");
+        assertThat(thrown).isSameAs(fatal);
+        assertThat(fatal.getSuppressed()).containsExactly(first, later);
     }
 
     // ==================== destroyAllOperators Tests ====================
@@ -519,6 +566,16 @@ class JsonStoreTest {
 
     // ==================== Test Data Entities ====================
     
+    @Table("derived")
+    public static class UuidRow extends BaseDataEntity<String> {
+        private String uuid;
+
+        @Override
+        public String getId() {
+            return java.util.UUID.fromString(uuid).toString();
+        }
+    }
+
     @Table("test_table")
     public static class AnnotatedTestData extends BaseDataEntity<String> {
         private String name;

@@ -37,6 +37,42 @@ class TypeParserRegistryTest {
         assertThat(registry.hasParser(Value.class)).isFalse();
     }
 
+    @Test void unregistersOnlyTheExactInstance() {
+        record EqualParser() implements TypeParser<Value> {
+            @Override public Class<Value> getPrimaryType() { return Value.class; }
+            @Override public List<Class<?>> getSupportedTypes() { return List.of(Value.class, Alias.class); }
+            @Override public Value parse(String value) { return new Value(value); }
+        }
+        TypeParser<Value> first = register(new EqualParser());
+        TypeParser<Value> second = register(new EqualParser());
+        register(parser(Object.class, value -> value, 10));
+
+        registry.unregister(second);
+
+        assertThat(registry.getParser(Value.class)).isSameAs(first);
+        assertThat(registry.getParser(Alias.class)).isSameAs(first);
+        assertThat(registry.getAllParsers()).filteredOn(EqualParser.class::isInstance)
+                .singleElement().isSameAs(first);
+    }
+
+    @Test void restoresLatestEqualPriorityExactMatch() {
+        record NamedParser(String name) implements TypeParser<Value> {
+            @Override public Class<Value> getPrimaryType() { return Value.class; }
+            @Override public List<Class<?>> getSupportedTypes() { return List.of(Value.class, Alias.class); }
+            @Override public Value parse(String value) { return new Value(name); }
+        }
+        register(new NamedParser("A"));
+        TypeParser<Value> latest = register(new NamedParser("B"));
+        assertThat(registry.getParser(Value.class)).isSameAs(latest);
+        assertThat(registry.getParser(Alias.class)).isSameAs(latest);
+
+        TypeParser<Value> temporary = register(new NamedParser("A"));
+        registry.unregister(temporary);
+
+        assertThat(registry.getParser(Value.class)).isSameAs(latest);
+        assertThat(registry.getParser(Alias.class)).isSameAs(latest);
+    }
+
     @Test void explicitlyRegisteredParsersAlsoParseArrays() throws TypeParseException {
         register(parser(Value.class, Value::new, 0));
         assertThat(registry.parseArray(new String[]{"a", "b"}, Value.class))
@@ -64,6 +100,20 @@ class TypeParserRegistryTest {
         TypeParser<Value> high = register(parser(Value.class, value -> new Value("high"), 10));
         assertThat(registry.parse("value", Value.class)).isEqualTo(new Value("high"));
         assertThat(registry.getAllParsers()).containsSubsequence(high, low);
+    }
+
+    @Test void exactPrioritySurvivesLaterRegistrationsAndRemoval() throws TypeParseException {
+        List<Class<?>> types = List.of(Value.class, Alias.class);
+        TypeParser<Value> high = register(parser(Value.class, value -> new Value("high"), 10, types));
+        TypeParser<Value> first = register(parser(Value.class, Value::new, 0, types));
+        TypeParser<Value> last = register(parser(Value.class, Value::new, 0, types));
+        assertThat(registry.parse("low", Value.class)).isEqualTo(new Value("high"));
+        assertThat(registry.getParser(Alias.class)).isSameAs(high);
+        registry.unregister(high);
+        assertThat(registry.getParser(Value.class)).isSameAs(last);
+        assertThat(registry.getParser(Alias.class)).isSameAs(last);
+        registry.unregister(last);
+        assertThat(registry.getParser(Alias.class)).isSameAs(first);
     }
 
     @Test void supportedAliasesAreAvailableOnlyDuringRegistration() {
@@ -94,9 +144,14 @@ class TypeParserRegistryTest {
     }
 
     private static <T> TypeParser<T> parser(Class<T> type, Function<String, T> parse, int priority) {
+        return parser(type, parse, priority, List.of(type));
+    }
+
+    private static <T> TypeParser<T> parser(Class<T> type, Function<String, T> parse, int priority,
+            List<Class<?>> supportedTypes) {
         return new TypeParser<T>() {
             @Override public Class<T> getPrimaryType() { return type; }
-            @Override public List<Class<?>> getSupportedTypes() { return List.of(type); }
+            @Override public List<Class<?>> getSupportedTypes() { return supportedTypes; }
             @Override public T parse(String value) { return parse.apply(value); }
             @Override public int getPriority() { return priority; }
         };

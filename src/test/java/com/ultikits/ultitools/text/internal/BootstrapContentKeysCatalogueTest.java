@@ -40,6 +40,10 @@ class BootstrapContentKeysCatalogueTest {
                         .isEqualTo(language.equals("en")
                                 ? "Module '<blue>Test' added custom content at this start: 1 enchantment(s), 2 tag change(s), 1 data pack(s)."
                                 : "模块 '<blue>Test' 本次启动往游戏里加入了自定义内容：附魔 1 个，标签改动 2 处，数据包 1 个。");
+                assertThat(FrameworkMessages.plain(BootstrapContentKeys.WORLDGEN_REFUSED,
+                        Arg.string("module", "Test"), Arg.string("pack", "sample"), Arg.string("path", "data/demo/worldgen/")))
+                        .contains("Test", "sample", "data/demo/worldgen/", "UltiTools")
+                        .doesNotContainPattern("[0-9]+[.][0-9]+[.][0-9]+");
                 assertThat(FrameworkMessages.plain(BootstrapContentKeys.WORLDGEN_FILTER_REFUSED,
                         Arg.string("module", "Test"), Arg.string("pack", "sample")))
                         .contains("pack.mcmeta", "filter", "Bukkit.removeRecipe",

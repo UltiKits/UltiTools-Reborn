@@ -169,6 +169,7 @@ final class ModuleHost implements PluginHost {
         var configManager = UltiTools.getInstance().getConfigManager();
         var configMap = configManager == null ? null : configManager.getAllConfigEntities(plugin);
         configEntities = configMap == null ? List.of() : List.copyOf(configMap.values());
+        ConfigManager.extractUnboundConfigs(plugin, configEntities);
         ConfigManager.bindConfigTypes(context, configEntities);
     }
 

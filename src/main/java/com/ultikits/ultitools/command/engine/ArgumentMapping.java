@@ -5,6 +5,7 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import java.lang.reflect.Array;
 import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
+import java.util.regex.Pattern;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -19,17 +20,22 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 
 /** One declared Java parameter and its node's parse/result representation. */
-record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, NativeArgumentTypes nativeTypes) {
+record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, NativeArgumentTypes nativeTypes,
+        ArgumentType<?> elementSyntax) {
+    private static final Pattern STRING_SEPARATOR = Pattern.compile("\\s+");
+
     static ArgumentMapping of(Class<?> type, boolean greedy, boolean raw, NativeArgumentTypes nativeTypes) {
         if (greedy) {
             if (!type.isArray() && !type.equals(String.class)) {
                 throw new CommandCompilationException(ErrorCode.COMMAND_GREEDY_TYPE_INVALID,
                         "Java type " + type.getName() + ": greedy parameter type must be String or an array");
             }
-            if (type.isArray()) single(type.getComponentType(), false, nativeTypes);
-            return new ArgumentMapping(type, true, StringArgumentType.greedyString(), nativeTypes);
+            ArgumentType<?> syntax = type.isArray() ? single(type.getComponentType(), false, nativeTypes) : null;
+            // Only read token boundaries. Custom conversions belong to execution.
+            if (syntax instanceof TypeParserArgumentType<?> custom) syntax = custom.tokenType();
+            return new ArgumentMapping(type, true, StringArgumentType.greedyString(), nativeTypes, syntax);
         }
-        return new ArgumentMapping(type, false, single(type, raw, nativeTypes), nativeTypes);
+        return new ArgumentMapping(type, false, single(type, raw, nativeTypes), nativeTypes, null);
     }
 
     private static ArgumentType<?> single(Class<?> type, boolean raw, NativeArgumentTypes nativeTypes) {
@@ -71,6 +77,31 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         return null;
     }
 
+    int completionOffset(String text, CommandSourceStack source) {
+        if (elementSyntax == null) return 0;
+        Class<?> element = javaType.getComponentType();
+        if (element.equals(String.class)) {
+            var separators = STRING_SEPARATOR.matcher(text);
+            int start = 0;
+            while (separators.find()) start = separators.end();
+            return start;
+        }
+
+        StringReader reader = new StringReader(text);
+        reader.skipWhitespace();
+        while (reader.canRead()) {
+            int start = reader.getCursor();
+            try {
+                elementSyntax.parse(reader, source);
+            } catch (CommandSyntaxException incomplete) {
+                return start;
+            }
+            if (!reader.canRead() || reader.getCursor() == start) return start;
+            reader.skipWhitespace();
+        }
+        return reader.getCursor();
+    }
+
     Object value(CommandContext<CommandSourceStack> context, String name, boolean empty)
             throws CommandSyntaxException {
         Object raw = empty ? "" : context.getArgument(name, Object.class);
@@ -78,7 +109,7 @@ record ArgumentMapping(Class<?> javaType, boolean greedy, ArgumentType<?> type, 
         String text = (String) raw;
         if (javaType.equals(String.class)) return text;
         Class<?> element = javaType.getComponentType();
-        if (element.equals(String.class)) return text.isBlank() ? new String[0] : text.trim().split("\\s+");
+        if (element.equals(String.class)) return text.isBlank() ? new String[0] : STRING_SEPARATOR.split(text.trim());
         var values = new ArrayList<Object>();
         StringReader reader = new StringReader(text);
         reader.skipWhitespace();

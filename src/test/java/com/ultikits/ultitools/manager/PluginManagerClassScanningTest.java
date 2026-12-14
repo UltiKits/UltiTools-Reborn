@@ -15,6 +15,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.reflect.Field;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -547,18 +550,28 @@ class PluginManagerClassScanningTest {
     @Test
     @DisplayName("超过 1000 类上限只报告、不截断——扫描完整跑完并记录一条 WARNING")
     void shouldReportWithoutTruncatingWhenClassCountExceedsCap() throws Throwable {
+        // 1001 well-formed classes, then one @Table entity past the cap: finding that entity is what
+        // proves the scan was not truncated. The classes must be loadable: an empty entry makes every
+        // instrumenting agent on the test JVM (JaCoCo in `mvn verify`) fail on it and print a stack
+        // trace, about 110,000 lines for this jar, which under parallel forks took longer than the
+        // class's 30 s timeout to drain.
         File pluginJar = new File(tempDir, "oversized-plugin.jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(pluginJar.toPath()))) {
             for (int i = 0; i < 1001; i++) {
-                output.putNextEntry(new JarEntry(
-                        "com/ultikits/ultitools/manager/scanfixture/SyntheticClass" + i + ".class"));
+                String name = "com.ultikits.ultitools.manager.scanfixture.SyntheticClass" + i;
+                output.putNextEntry(new JarEntry(name.replace('.', '/') + ".class"));
+                output.write(ClassFile.of().build(ClassDesc.of(name),
+                        type -> type.withSuperclass(ConstantDescs.CD_Object)));
                 output.closeEntry();
             }
+            writeClassEntry(output, EntityA.class);
         }
 
-        Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar);
+        Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar, EntityA.class.getName());
 
-        assertThat(scanned).isNotNull();
+        assertThat(scanned).extracting(Class::getName)
+                .as("the entity after the 1000-class cap is still found")
+                .containsExactly(EntityA.class.getName());
         boolean warned = bukkitLogs.stream().anyMatch(record ->
                 Level.WARNING.equals(record.getLevel())
                         && record.getMessage() != null
