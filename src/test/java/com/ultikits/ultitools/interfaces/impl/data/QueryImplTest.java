@@ -80,6 +80,28 @@ class QueryImplTest {
         }
     }
 
+    @Test
+    void subclassWinsWithinEachMatchKind() {
+        class Child extends TestEntity {
+            @Column("player_name")
+            private String alias = "child";
+            @Column("display_name")
+            private String playerName = "fallback";
+            private String id = "unmapped";
+        }
+        Child row = new Child();
+        row.setPlayerName("parent");
+        row.setId("inherited");
+        assertEquals("child", row.alias);
+        assertEquals("fallback", row.playerName);
+        assertEquals("unmapped", row.id);
+        when(operator.getAll()).thenReturn(List.of(row));
+
+        assertEquals(List.of(row), query.where("player_name").in(List.of("child")).list());
+        assertEquals(List.of(row), new QueryImpl<>(operator).where("playerName").in(List.of("fallback")).list());
+        assertEquals(List.of(row), new QueryImpl<>(operator).where("id").in(List.of("inherited")).list());
+    }
+
     static class NumericRow extends BaseDataEntity<String> {
         @Column("amount")
         private final Number amount;

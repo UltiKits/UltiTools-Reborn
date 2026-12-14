@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
@@ -119,34 +120,22 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
     @Override
     public Query<T> gt(Object value) {
-        final String col = takeColumn(value);
-        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
-        filters.add(entity -> compareField(entity, col, value) > 0);
-        return this;
+        return range(value, comparison -> comparison > 0);
     }
 
     @Override
     public Query<T> lt(Object value) {
-        final String col = takeColumn(value);
-        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
-        filters.add(entity -> compareField(entity, col, value) < 0);
-        return this;
+        return range(value, comparison -> comparison < 0);
     }
 
     @Override
     public Query<T> gte(Object value) {
-        final String col = takeColumn(value);
-        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
-        filters.add(entity -> compareField(entity, col, value) >= 0);
-        return this;
+        return range(value, comparison -> comparison >= 0);
     }
 
     @Override
     public Query<T> lte(Object value) {
-        final String col = takeColumn(value);
-        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
-        filters.add(entity -> compareField(entity, col, value) <= 0);
-        return this;
+        return range(value, comparison -> comparison <= 0);
     }
 
     @Override
@@ -357,15 +346,25 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     // === Internal Helpers ===
 
     private static Field resolveField(Class<?> type, String column, boolean requireMapping) {
-        // Keep the first match in subclass-first order for both column and Java names.
+        // Fields are subclass-first. Within each class a mapped column beats a Java name.
+        Field fallback = null;
         for (Field field : ReflectionUtil.getFields(type)) {
+            if (fallback != null && field.getDeclaringClass() != fallback.getDeclaringClass()) {
+                return fallback;
+            }
             Column mapping = field.getAnnotation(Column.class);
             if (requireMapping && mapping == null) {
                 continue;
             }
-            if (field.getName().equals(column) || (mapping != null && mapping.value().equals(column))) {
+            if (mapping != null && mapping.value().equals(column)) {
                 return field;
             }
+            if (field.getName().equals(column)) {
+                fallback = field;
+            }
+        }
+        if (fallback != null) {
+            return fallback;
         }
         throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                 "Unknown column '" + column + "' for entity " + type.getName());
@@ -383,14 +382,15 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         return ReflectionUtil.getFieldValue(entity, resolveField(entity.getClass(), columnName, requireMapping));
     }
 
-    /**
-     * Compare an entity's field value against a reference value.
-     * Returns negative, zero, or positive.
-     */
-    @SuppressWarnings("unchecked")
-    private int compareField(T entity, String columnName, Object refValue) {
-        Object fieldValue = getFieldValue(entity, columnName);
-        return compareValues(fieldValue, refValue);
+    private Query<T> range(Object value, IntPredicate matches) {
+        final String col = takeColumn(value);
+        hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
+        filters.add(entity -> {
+            Object fieldValue = getFieldValue(entity, col);
+            // Null has a sort position but does not satisfy a range condition.
+            return fieldValue != null && matches.test(compareValues(fieldValue, value));
+        });
+        return this;
     }
 
     /**

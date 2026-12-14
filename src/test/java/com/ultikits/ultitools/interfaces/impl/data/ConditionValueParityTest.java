@@ -93,20 +93,20 @@ class ConditionValueParityTest {
         private Mode mode;
 
         @Column("label")
-        private String label;
+        private String note;
 
         @Column("score")
         private Double score;
 
         @Column("note")
-        private String note;
+        private String message;
 
         public String getLabel() {
-            return label;
+            return note;
         }
 
         public void setLabel(String label) {
-            this.label = label;
+            this.note = label;
         }
 
         public Double getScore() {
@@ -118,11 +118,11 @@ class ConditionValueParityTest {
         }
 
         public String getNote() {
-            return note;
+            return message;
         }
 
         public void setNote(String note) {
-            this.note = note;
+            this.message = note;
         }
     }
 
@@ -183,6 +183,46 @@ class ConditionValueParityTest {
                     .isInstanceOf(DataAccessException.class);
             assertThat(((DataAccessException) thrown).getErrorCode()).as(description)
                     .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
+        }
+
+        @Test
+        void rangeFiltersIgnoreNullMappedValues() {
+            insert("zzz", 1.0, null);
+            insert("low", 1.0, "alpha");
+            insert("high", 1.0, "zulu");
+
+            assertSoftly(softly -> {
+                softly.assertThat(operator().getAll(condition("note", Comparison.LESS, "middle")))
+                        .extracting(ValueRow::getLabel).containsExactly("low");
+                softly.assertThat(operator().query().where("note").lte("alpha").list())
+                        .extracting(ValueRow::getLabel).containsExactly("low");
+                softly.assertThat(operator().query().where("note").gt("middle").list())
+                        .extracting(ValueRow::getLabel).containsExactly("high");
+                softly.assertThat(operator().query().where("note").gte("zulu").list())
+                        .extracting(ValueRow::getLabel).containsExactly("high");
+                softly.assertThat(operator().query().orderBy("note").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zzz", "low", "high");
+                softly.assertThat(operator().query().where("note").lt("middle").delete()).isOne();
+                softly.assertThat(labels()).containsExactly("high", "zzz");
+            });
+        }
+
+        @Test
+        void mappedColumnWinsOverJavaName() {
+            // The Java field note stores the label, while the column note stores the message.
+            insert("alpha", 1.0, "zulu");
+            insert("zulu", 1.0, "alpha");
+
+            assertSoftly(softly -> {
+                softly.assertThat(operator().query().where("note").eq("alpha").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu");
+                softly.assertThat(operator().query().where("note").lt("middle").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu");
+                softly.assertThat(operator().query().orderBy("note").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu", "alpha");
+                softly.assertThat(operator().query().where("note").ne("zulu").delete()).isOne();
+                softly.assertThat(labels()).containsExactly("alpha");
+            });
         }
 
         @Test
@@ -336,9 +376,9 @@ class ConditionValueParityTest {
                     .hasSize(1);
             assertThat(operator().getAll(typed)).hasSize(1);
             assertThat(operator().exist(typed)).isTrue();
-            row.label = "changed";
+            row.setLabel("changed");
             assertThat(operator().updateIf(row, typed)).isTrue();
-            assertThat(operator().getById(row.owner).label).isEqualTo("changed");
+            assertThat(operator().getById(row.owner).getLabel()).isEqualTo("changed");
             operator().del(typed);
             assertThat(operator().getAll()).isEmpty();
         }
@@ -350,7 +390,7 @@ class ConditionValueParityTest {
             literal.setId(id.toString());
             ValueRow escaped = new ValueRow();
             escaped.setId("a\\u003db");
-            escaped.label = "untouched";
+            escaped.setLabel("untouched");
             operator().insert(literal);
             operator().insert(escaped);
 
@@ -358,10 +398,10 @@ class ConditionValueParityTest {
             assertThat(operator().getAll(WhereCondition.eq("id", id)))
                     .extracting(ValueRow::getId).containsExactly(literal.getId());
             operator().update("label", "changed", id);
-            assertThat(operator().getById(literal.getId()).label).isEqualTo("changed");
+            assertThat(operator().getById(literal.getId()).getLabel()).isEqualTo("changed");
             operator().delById(id);
             assertThat(operator().getById(literal.getId())).isNull();
-            assertThat(operator().getById(escaped.getId()).label).isEqualTo("untouched");
+            assertThat(operator().getById(escaped.getId()).getLabel()).isEqualTo("untouched");
         }
 
         @Test
@@ -381,7 +421,7 @@ class ConditionValueParityTest {
             operator().insert(row);
             assertThat(operator().getById(id).getId()).isEqualTo(row.getId());
             operator().update("label", "changed", id);
-            assertThat(operator().getById(row.getId()).label).isEqualTo("changed");
+            assertThat(operator().getById(row.getId()).getLabel()).isEqualTo("changed");
             operator().delById(id);
             assertThat(operator().getAll()).isEmpty();
         }
@@ -430,7 +470,7 @@ class ConditionValueParityTest {
             assertThat(row.owner).isEqualTo(owner);
             assertThat(row.at).isEqualTo(LocalDateTime.of(2027, 1, 1, 0, 0));
             assertThat(row.mode).isEqualTo(Mode.OPEN);
-            assertThat(row.label).isEqualTo("\"literal\"");
+            assertThat(row.getLabel()).isEqualTo("\"literal\"");
         }
 
         @Test
