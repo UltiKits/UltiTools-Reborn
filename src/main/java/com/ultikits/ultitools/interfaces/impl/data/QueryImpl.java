@@ -348,8 +348,6 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     // === Internal Helpers ===
 
     private Field resolveField(Class<?> type, String column, boolean requireMapping) {
-        String jsonColumn = operator instanceof SimpleJsonDataOperator<?> && column != null
-                ? column.toLowerCase(Locale.ROOT) : null;
         // Fields are subclass-first. Within each class a mapped column beats a Java name.
         Field fallback = null;
         for (Field field : ReflectionUtil.getFields(type)) {
@@ -360,10 +358,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             if (requireMapping && mapping == null) {
                 continue;
             }
-            boolean matchesColumn = mapping != null && (jsonColumn == null
-                    ? mapping.value().equals(column)
-                    : mapping.value().toLowerCase(Locale.ROOT).equals(jsonColumn));
-            if (matchesColumn) {
+            if (mapping != null && matchesColumn(mapping.value(), column)) {
                 return field;
             }
             if (field.getName().equals(column)) {
@@ -375,6 +370,13 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         }
         throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
                 "Unknown column '" + column + "' for entity " + type.getName());
+    }
+
+    private boolean matchesColumn(String mapped, String column) {
+        if (column == null || !(operator instanceof SimpleJsonDataOperator<?>)) {
+            return mapped.equals(column);
+        }
+        return mapped.toLowerCase(Locale.ROOT).equals(column.toLowerCase(Locale.ROOT));
     }
 
     private Object getFieldValue(T entity, String columnName) {
