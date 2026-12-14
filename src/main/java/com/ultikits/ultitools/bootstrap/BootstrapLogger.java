@@ -43,7 +43,7 @@ final class BootstrapLogger extends Logger {
             if (!isLoggable(record)) {
                 return;
             }
-            String message = messages.format(record);
+            String message = record.getMessage() == null ? "" : messages.format(record);
             String name = record.getLoggerName();
             if (name != null && name.startsWith("UltiTools/")) {
                 message = "[" + name + "] " + message;

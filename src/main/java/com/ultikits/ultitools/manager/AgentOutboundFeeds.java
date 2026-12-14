@@ -126,6 +126,13 @@ public final class AgentOutboundFeeds {
             }
 
             @Override
+            public void replay(long timestamp, Level level, String message) {
+                if (linesWanted() && logs.offerReplay(timestamp, level, message)) {
+                    requestFlush();
+                }
+            }
+
+            @Override
             public boolean accepting() {
                 return linesWanted();
             }
@@ -188,7 +195,7 @@ public final class AgentOutboundFeeds {
 
     public void established(CloudChannel channel, Executor agentThread, boolean logsAccepted, boolean errorsAccepted,
                             Object errorReportScope) {
-        logs.reset();
+        logs.reset(channel.limits());
         this.live = new LiveConnection(channel, agentThread, logsAccepted, errorsAccepted, errorReportScope);
         AgentTelemetry current = telemetry();
         if (current != null) {
@@ -267,7 +274,10 @@ public final class AgentOutboundFeeds {
                 monitor.observePause();
                 current.tickStatus(connection.channel());
             }
-            logs.flush(connection.channel());
+            if (logs.flush(connection.channel())) {
+                // Yield to other agent work between frames, including when replay fills many batches.
+                requestFlush();
+            }
             if (periodic && connection.errorsAccepted()) {
                 sendErrorReports(connection);
             }

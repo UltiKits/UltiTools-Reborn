@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.logging.Level;
+import java.util.logging.LogRecord;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,6 +26,22 @@ import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 
 class BootstrapLoggingTest {
     @TempDir Path server;
+
+    @Test
+    void bundledExceptionWithoutAMessageReachesPaper() {
+        ComponentLogger paper = mock(ComponentLogger.class);
+        var failure = new IllegalStateException("operation failed");
+        var record = new LogRecord(Level.SEVERE, null);
+        record.setResourceBundle(new java.util.ListResourceBundle() {
+            @Override
+            protected Object[][] getContents() {
+                return new Object[0][0];
+            }
+        });
+        record.setThrown(failure);
+        BootstrapLogger.paper(paper).log(record);
+        verify(paper).error("", failure);
+    }
 
     @Test
     void summaryFailureAndModuleJulMessagesReachPapersBootstrapLogger() throws Exception {

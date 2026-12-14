@@ -54,6 +54,21 @@ class SystemLogHandlerTest {
     }
 
     @Test
+    void bundledExceptionWithoutAMessageKeepsItsThrowable() {
+        var failure = new IllegalStateException("operation failed");
+        var record = new LogRecord(Level.SEVERE, null);
+        record.setResourceBundle(new java.util.ListResourceBundle() {
+            @Override
+            protected Object[][] getContents() {
+                return new Object[0][0];
+            }
+        });
+        record.setThrown(failure);
+        handler.publish(record);
+        verify(mockTransmitter).sendLog(eq("error"), eq(""), anyString(), eq(failure));
+    }
+
+    @Test
     void testPublishInfo() {
         LogRecord record = new LogRecord(Level.INFO, "Test message");
         // Use a logger name that triggers plugin detection
@@ -129,8 +144,7 @@ class SystemLogHandlerTest {
     
     @Test
     void testFormatMessageWithParams() {
-        // The implementation uses String.format, so we use %s
-        LogRecord record = new LogRecord(Level.INFO, "Hello %s");
+        LogRecord record = new LogRecord(Level.INFO, "Hello {0}");
         record.setParameters(new Object[]{"World"});
         record.setLoggerName("test");
         
@@ -139,6 +153,38 @@ class SystemLogHandlerTest {
         verify(mockTransmitter).sendLog(eq("info"), eq("Hello World"), anyString(), isNull());
     }
     
+    @Test
+    void formatsIndexedWarning() {
+        LogRecord record = new LogRecord(Level.WARNING, "Wait expired for {0}: {1} invocation(s)");
+        record.setParameters(new Object[]{"Example", 2});
+        handler.publish(record);
+        verify(mockTransmitter).sendLog(eq("warning"), eq("Wait expired for Example: 2 invocation(s)"),
+                anyString(), isNull());
+    }
+
+    @Test
+    void resolvesBundleDuringReplay() {
+        LogRecord record = new LogRecord(Level.INFO, "progress");
+        record.setResourceBundle(new java.util.ListResourceBundle() {
+            @Override
+            protected Object[][] getContents() {
+                return new Object[][]{{"progress", "{0}% complete"}};
+            }
+        });
+        record.setParameters(new Object[]{50});
+        handler.replayHandler().publish(record);
+        verify(mockTransmitter).replayLog(eq("info"), eq("50% complete"), anyString(), isNull(),
+                eq(record.getMillis()));
+    }
+
+    @Test
+    void leavesPercentConversionsLiteral() {
+        LogRecord record = new LogRecord(Level.INFO, "100% done %s");
+        record.setParameters(new Object[]{2, "unused"});
+        handler.publish(record);
+        verify(mockTransmitter).sendLog(eq("info"), eq("100% done %s"), anyString(), isNull());
+    }
+
     @Test
     void testFlushAndClose() {
         // These methods are empty or just call super, but calling them ensures coverage
@@ -188,28 +234,12 @@ class SystemLogHandlerTest {
         verify(mockTransmitter).sendLog(eq("info"), eq("Net msg"), eq("network"), isNull());
     }
     
-    @ParameterizedTest
-    @ValueSource(strings = {"en", "zh"})
-    void testFormatMessageExceptionFallback(String code) throws Exception {
-        try (var support = new CommandMessageTestSupport(code);
-                var scope = FrameworkMessages.overrideForTests(support.messages(), Locale.forLanguageTag(code))) {
-            assertFallbackMessage(code);
-        }
-    }
-
-    private void assertFallbackMessage(String code) {
-        // Force an exception in String.format by using invalid format specifier
-        // But String.format throws IllegalFormatException which is unchecked.
-        // The code catches Exception.
-        LogRecord record = new LogRecord(Level.INFO, "Hello %d"); // Expects integer
-        record.setParameters(new Object[]{"World"}); // String provided
-        record.setLoggerName("test");
-
+    @Test
+    void malformedPatternKeepsTheOriginalMessage() {
+        LogRecord record = new LogRecord(Level.INFO, "Hello {0");
+        record.setParameters(new Object[]{"World"});
         handler.publish(record);
-
-        // Expect fallback: "Hello %d [参数: World]"
-        verify(mockTransmitter).sendLog(eq("info"), eq("zh".equals(code)
-                ? "Hello %d [参数: World]" : "Hello %d [parameters: World]"), anyString(), isNull());
+        verify(mockTransmitter).sendLog(eq("info"), eq("Hello {0"), anyString(), isNull());
     }
 
     @ParameterizedTest
@@ -273,12 +303,17 @@ class SystemLogHandlerTest {
         var renderer = new MessageRenderer(namespace -> null, mock(LocaleResolver.class), logger);
         when(messages.render(any(), any(Locale.class)))
                 .thenAnswer(call -> renderer.render(call.getArgument(0), call.getArgument(1)));
-        LogRecord invalid = new LogRecord(Level.INFO, "value %d");
-        invalid.setParameters(new Object[]{"not a number"});
+        LogRecord record = new LogRecord(Level.INFO, "value {0}");
+        record.setParameters(new Object[]{new Object() {
+            @Override
+            public String toString() {
+                return FrameworkMessages.plain(HandlerKeys.PANEL_SYSLOG_PARAMETERS);
+            }
+        }});
         try (var scope = FrameworkMessages.overrideForTests(messages, Locale.forLanguageTag(code))) {
             assertDoesNotThrow(() -> {
-                handler.publish(invalid);
-                handler.publish(invalid);
+                handler.publish(record);
+                handler.publish(record);
             });
             assertThat(records).hasSize(1);
             assertThat(records.getFirst().getMessage()).isEqualTo("Missing message {0} for {1}");
