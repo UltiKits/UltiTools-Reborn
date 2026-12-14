@@ -348,8 +348,9 @@ class PluginManagerHostAssemblyTest {
             manager.close();
         }
 
-        assertThat(unloaded).containsExactly(targetFirst ? "target" : "caller",
-                targetFirst ? "caller" : "target", "returned");
+        boolean targetUnloadsFirst = supersede ? targetFirst : !targetFirst;
+        assertThat(unloaded).containsExactly(targetUnloadsFirst ? "target" : "caller",
+                targetUnloadsFirst ? "caller" : "target", "returned");
         assertThat(manager.getPluginList()).isEmpty();
     }
 
