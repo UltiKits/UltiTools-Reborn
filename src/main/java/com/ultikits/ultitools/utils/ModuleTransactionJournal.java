@@ -67,6 +67,7 @@ final class ModuleTransactionJournal {
         }
         writeRecord(record);
         generation.incrementAndGet();
+        PendingChanges.pendingChanged();
         if (record.supersedes != null) {
             try {
                 purgeSuperseded(record);
@@ -113,6 +114,7 @@ final class ModuleTransactionJournal {
             purgeSuperseded(record);
             // Unlink the authoritative journal first. A scratch directory left after that cannot apply.
             Files.delete(recordFileOf(record).toPath());
+            PendingChanges.pendingChanged();
         } catch (IOException | SecurityException failure) {
             return describe(failure);
         }
