@@ -74,6 +74,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -111,6 +112,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -323,6 +325,33 @@ class PluginManagerHostAssemblyTest {
         } finally {
             manager.close();
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void bulkUnloadCallsEachHookOnce(boolean supersede, boolean targetFirst) {
+        var caller = new AssemblyModule(folder);
+        var target = new AssemblyModule.SecondModule(folder);
+        var unloaded = new ArrayList<String>();
+        caller.deactivate = () -> {
+            unloaded.add("caller");
+            manager.unregister(target);
+            unloaded.add("returned");
+        };
+        target.deactivate = () -> unloaded.add("target");
+        assertThat(manager.register(targetFirst ? target : caller)).isTrue();
+        assertThat(manager.register(targetFirst ? caller : target)).isTrue();
+
+        if (supersede) {
+            manager.unregisterSupersededVersions(new AssemblyModule(folder, "2.0.0"));
+        } else {
+            manager.close();
+        }
+
+        boolean targetUnloadsFirst = supersede ? targetFirst : !targetFirst;
+        assertThat(unloaded).containsExactly(targetUnloadsFirst ? "target" : "caller",
+                targetUnloadsFirst ? "caller" : "target", "returned");
+        assertThat(manager.getPluginList()).isEmpty();
     }
 
     @Test
@@ -558,6 +587,59 @@ class PluginManagerHostAssemblyTest {
         return catchThrowable(() -> UltiToolsAPI.disconnect(plugin));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hostCleanupSavesLastChangeBeforeDestruction(boolean module) throws Exception {
+        var owner = module ? new AssemblyModule(folder) : null;
+        var adapter = module ? null : new ExternalPluginAdapter(MockBukkit.loadSimple(AssemblyPlugin.class));
+        if (module) {
+            assertThat(manager.register(owner)).isTrue();
+        } else {
+            manager.registerExternal(adapter);
+        }
+        var context = module ? owner.getContext() : adapter.getContext();
+        var saved = new ArrayList<Integer>();
+        int[] counter = {1};
+        var bean = new DestructionHook(() -> saved.add(counter[0]));
+        var available = new AtomicBoolean();
+        try {
+            context.registerSingleton("pending", bean);
+            Runnable finalChange = () -> {
+                available.set(context.getSingletonValues().contains(bean));
+                counter[0]++;
+            };
+            if (module) {
+                owner.deactivate = finalChange;
+            } else {
+                doAnswer(call -> {
+                    finalChange.run();
+                    return null;
+                }).when(tasks).cancelAll(adapter);
+            }
+
+            // Select the legal shutdown order in which a container hook finishes before Paper cleanup.
+            Field registeredHook = SimpleContainer.class.getDeclaredField("shutdownHook");
+            registeredHook.setAccessible(true);
+            var hook = (Thread) registeredHook.get(context);
+            if (hook != null) {
+                var failure = new AtomicReference<Throwable>();
+                hook.setUncaughtExceptionHandler((thread, error) -> failure.set(error));
+                hook.start();
+                assertThat(hook.join(Duration.ofSeconds(5))).as("shutdown hook finished").isTrue();
+                assertThat(failure.get()).as("shutdown hook failure").isNull();
+            }
+        } finally {
+            if (module) {
+                manager.unregister(owner);
+            } else {
+                manager.unregisterExternal(adapter);
+            }
+        }
+        assertThat(saved).as("final value saved once, bean available during cleanup: %s", available.get())
+                .containsExactly(2);
+        assertThat(available.get()).isTrue();
+    }
+
     @Test
     void eachExternalConnectionRemovesItsJvmHookEvenWhenCleanupFails() throws Exception {
         var plugin = MockBukkit.loadSimple(AssemblyPlugin.class);
@@ -569,6 +651,7 @@ class PluginManagerHostAssemblyTest {
             var adapter = new ExternalPluginAdapter(plugin);
             manager.registerExternal(adapter);
             var context = adapter.getContext();
+            context.registerShutdownHook();
             var hook = (Thread) registeredHook.get(context);
             assertThat(hook).isNotNull();
             try {
@@ -729,6 +812,40 @@ class PluginManagerHostAssemblyTest {
             } finally {
                 manager.unregister(module);
             }
+        }
+    }
+
+    @Test
+    void nestedUnloadPreservesIncomingRegistrations() {
+        var caller = new AssemblyModule.SecondModule(folder);
+        var old = new AssemblyModule(folder);
+        var incoming = new AssemblyModule(folder, "2.0.0");
+        var completions = TabCompletionManager.getInstance();
+        var received = new AtomicBoolean();
+        String type = "host-assembly.nested";
+        var nestedUnload = new AtomicBoolean();
+        caller.deactivate = () -> {
+            manager.unregister(old);
+            nestedUnload.set(manager.getPluginList().stream().noneMatch(listed -> listed == old));
+        };
+        incoming.activate = () -> {
+            completions.register(COMPLETER, context -> List.of("new"));
+            events.subscribe(CheckpointEvent.class, EventPriority.NORMAL, false,
+                    incoming.getPluginName(), event -> received.set(true));
+            responders.registerResponder(type, CompletableFuture::completedFuture, incoming.getPluginName());
+        };
+
+        assertThat(manager.register(caller)).isTrue();
+        assertThat(manager.register(old)).isTrue();
+        assertThat(manager.register(incoming)).isTrue();
+        try {
+            assertThat(nestedUnload).as("old copy removed during the caller's unload hook").isTrue();
+            assertThat(manager.getPluginList()).containsExactly(incoming);
+            events.publish(new CheckpointEvent());
+            assertThat(List.of(responders.hasResponder(type), received.get(), completions.getCompleter(COMPLETER) != null))
+                    .as("panel responder, event handler, tab completer").containsExactly(true, true, true);
+        } finally {
+            manager.unregister(incoming);
         }
     }
 

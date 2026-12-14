@@ -31,7 +31,7 @@ class ContributionWorldgenTest {
         var contributions = new ModuleContributions("Terrain", jar);
         assertThatThrownBy(() -> contributions.datapacks().embedded("land"))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Data pack 'land' in module 'Terrain' "
-                        + "contains world-generation data (" + path + "); UltiTools 7.0.0 does not load modules "
+                        + "contains world-generation data (" + path + "); UltiTools does not load modules "
                         + "whose data packs add biomes, structures or dimensions.");
     }
 

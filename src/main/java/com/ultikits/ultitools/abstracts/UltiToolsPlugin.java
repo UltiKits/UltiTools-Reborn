@@ -37,6 +37,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
+import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
@@ -55,6 +56,7 @@ import com.ultikits.ultitools.manager.CommandManager;
 import com.ultikits.ultitools.manager.ConfigManager;
 import com.ultikits.ultitools.manager.DataScope;
 import com.ultikits.ultitools.manager.ListenerManager;
+import com.ultikits.ultitools.manager.ModuleApiLevels;
 import com.ultikits.ultitools.manager.PluginManager;
 import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.DirectoryModuleDescriptor;
@@ -98,6 +100,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
     private String resourceFolderPath;
     private SimpleContainer context;
     private DataScope dataScope;
+    // Only needed between resource preparation and the constructor's override check.
+    private List<Path> stagedConfigs = new ArrayList<>();
 
     /**
      * Constructor for UltiToolsPlugin. For module development only.
@@ -123,7 +127,9 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
         pluginName = pluginConfig.getString("name");
         authors = pluginConfig.getStringList("authors");
         loadAfter = pluginConfig.getStringList("loadAfter");
-        minUltiToolsVersion = pluginConfig.getInt("api-version", 0);
+        Integer apiLevel = ModuleApiLevels.parse(pluginConfig.getString("api-version"));
+        // Direct registration skips JAR admission, so preserve its legacy numeric conversion.
+        minUltiToolsVersion = apiLevel != null ? apiLevel : pluginConfig.getInt("api-version", 0);
         mainClass = pluginConfig.getString("main", "unknown");
         identifyString = pluginConfig.getString("identify-string", null);
 
@@ -146,6 +152,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             initConfig();
         } catch (IOException e) {
             getLogger().error(e);
+        } finally {
+            stagedConfigs = null;
         }
     }
 
@@ -222,6 +230,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             // GATE-05 group two (08-21): routed to the typed plugin-module hierarchy -- this
             // constructor failing to complete means the whole connector plugin failed to load.
             throw PluginModuleException.loadFailed(pluginName, e);
+        } finally {
+            stagedConfigs = null;
         }
     }
 
@@ -397,11 +407,11 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * cases apart, so this refuses the module and names every missing entity instead of guessing.
      * <p>
      * A directory-backed entity is the exception to the path comparison. Auto-registration expands
-     * a {@code configFilePath} that names a directory under {@code getResourceFolderPath()} (the
-     * same {@code isDirectory()} test {@code ConfigManager#register} applies) into one registration
-     * per file inside it, and registers nothing for an empty directory, so the unexpanded path is
-     * never a registered key. Such an override entity counts as found when its class is among the
-     * config classes package-scan auto-registration selected - the same
+     * a {@code configFilePath} that names a directory on disk or in the staged configuration
+     * under {@code getResourceFolderPath()} into one registration
+     * per direct child file ending in {@code .yml}. An empty directory produces no registrations.
+     * The directory itself is never a registered key. An override counts as found only when its annotation names
+     * the same directory and the scan selected its class. This uses the same
      * {@link ConverterRegistry#prepareSelectedConfigs} selection over the same scan packages in
      * this module's code source that {@link #initConfig()} uses. An entity class
      * the scan did not select is still refused. This method only reads registrations, the selected
@@ -428,7 +438,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             if (registeredPaths.contains(path)) {
                 continue;
             }
-            if (namesConfigDirectory(path)) {
+            if (namesConfigDirectory(path, entity.getClass())) {
                 if (selectedByScan == null) {
                     selectedByScan = ConverterRegistry.prepareSelectedConfigs(this,
                             DependencyUtils.getPluginPackages(this), getClass().getClassLoader());
@@ -457,12 +467,21 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
 
     /**
      * @param configFilePath a {@code configFilePath} from a {@link #getAllConfigs()} override
-     * @return whether it names an existing directory under this module's resource folder, the
-     *         test {@code ConfigManager#register} uses to expand a directory-backed entity
+     * @param type the override entity class
+     * @return whether the override and annotation name the same on-disk or staged directory
      */
-    private boolean namesConfigDirectory(String configFilePath) {
+    private boolean namesConfigDirectory(String configFilePath, Class<?> type) {
         String folder = getResourceFolderPath();
-        return configFilePath != null && folder != null && new File(folder, configFilePath).isDirectory();
+        if (configFilePath == null || folder == null) { return false; }
+        File file = new File(folder, configFilePath);
+        Path directory = file.toPath().toAbsolutePath().normalize();
+        ConfigEntity annotation = type.getAnnotation(ConfigEntity.class);
+        if (annotation == null || !directory.equals(new File(folder, annotation.value()).toPath().toAbsolutePath().normalize())) {
+            return false;
+        }
+        if (file.isDirectory()) { return true; }
+        if (file.exists() || stagedConfigs == null) { return false; }
+        return stagedConfigs.stream().anyMatch(path -> !path.equals(directory) && path.startsWith(directory));
     }
 
     private InputStream getInputStream() throws IOException {
@@ -600,7 +619,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             while (entries.hasMoreElements()) {
                 JarEntry jarEntry = entries.nextElement();
                 String fileName = jarEntry.getName();
-                if (!isBundledResource(fileName)) {
+                if (jarEntry.isDirectory() || !isBundledResource(fileName)) {
                     continue;
                 }
                 try (InputStream inputStream = jarFile.getInputStream(jarEntry)) {
@@ -658,6 +677,7 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
             }
             if (fileName.startsWith("config") && ConfigManager.prepareBundledConfig(this, fileName,
                     new File(resourceFolderPath), outFile.toPath(), inputStream)) {
+                stagedConfigs.add(outFile.toPath().toAbsolutePath().normalize());
                 return;
             }
             if (directory) {
@@ -704,7 +724,8 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * @return the data operator
      * @throws com.ultikits.ultitools.exceptions.DataAccessException if {@code dataClazz} is not
      *         registered to this module, or this module was not loaded by the framework and so
-     *         holds no data scope
+     *         holds no data scope, or if another caller is initializing the same
+     *         MySQL or SQLite operator. In the latter case, retry after initialization finishes.
      * @throws IllegalStateException if this module has a data scope but UltiTools is not loaded
      */
     public final <T extends BaseDataEntity<String>> DataOperator<T> getDataOperator(Class<T> dataClazz) {

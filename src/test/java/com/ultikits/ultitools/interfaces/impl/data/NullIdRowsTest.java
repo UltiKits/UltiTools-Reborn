@@ -276,9 +276,8 @@ class NullIdRowsTest {
     }
 
     /**
-     * An entity whose {@code getId()} is derived from another column, the shape UltiEssentials'
-     * {@code UuidKeyedDataEntity} and UltiKits' {@code KitClaimData} use: the inherited
-     * {@code id} field is never set, and every {@code WHERE id = ?} binds {@code getId()}.
+     * Inserts derive the key from the mapped uuid field. Once loaded, the instance keeps
+     * its stored SQL key even when the getter reports a different uuid.
      */
     @Table("derived_id_entity")
     public static class DerivedIdEntity extends BaseDataEntity<String> {
@@ -328,6 +327,124 @@ class NullIdRowsTest {
             }
         }
         return rows;
+    }
+
+    @Nested
+    class StoredKey {
+        @BeforeEach
+        void dropTable() throws Exception {
+            execute("DROP TABLE IF EXISTS derived_id_entity");
+        }
+
+        private void seed(DataOperator<DerivedIdEntity> rows) {
+            rows.insert(new DerivedIdEntity("a", "selected"));
+            rows.insert(new DerivedIdEntity("b", "other"));
+            rows.update("uuid", "b", "a");
+        }
+
+        @Test
+        void deleteUsesSelectedKey() {
+            try (var pool = RelationalTestEngines.realSqlite(tempDir.toFile())) {
+                var rows = new SQLiteDataOperator<>(pool, DerivedIdEntity.class);
+                seed(rows);
+                var selected = rows.getById("a");
+                assertThat(rows.query().where("name").eq("selected").delete()).isOne();
+                assertThat(rows.getById("a")).isNull();
+                assertThat(rows.getById("b").getName()).isEqualTo("other");
+                assertThat(rows.exist(selected)).isFalse();
+            }
+        }
+
+        @Test
+        void loadedAndInsertedKeysAreScopedToTheDatabase() throws Exception {
+            var first = new MysqlDataOperator<>(dataSource, DerivedIdEntity.class);
+            first.insert(new DerivedIdEntity("a=b", "original"));
+            first.insert(new DerivedIdEntity("b", "other"));
+            var row = first.getById("a=b");
+            row.setId("b");
+            try (var pool = RelationalTestEngines.realSqlite(tempDir.toFile())) {
+                var second = new SQLiteDataOperator<>(pool, DerivedIdEntity.class);
+                second.insert(row);
+                row.setId("changed");
+                row.setName("updated");
+                second.updateAll(List.of(row));
+                assertThat(second.getById("b").getName()).isEqualTo("updated");
+                assertThat(first.updateCounted(row)).isOne();
+                first.update("name", "explicit", "b");
+                assertThat(first.getById("a=b").getName()).isEqualTo("updated");
+                assertThat(first.getById("b").getName()).isEqualTo("explicit");
+                assertThat(first.query().where("name").eq("updated").delete()).isOne();
+                assertThat(first.exist(row)).isFalse();
+                assertThat(second.exist(row)).isTrue();
+            }
+        }
+
+        @Test
+        void updatesKeepStoredKey() throws Exception {
+            var rows = new MysqlDataOperator<>(dataSource, DerivedIdEntity.class);
+            seed(rows);
+            var row = rows.getById("a");
+            assertThat(row.getId()).isEqualTo("b");
+            row.setName("changed");
+            assertThat(rows.updateCounted(row)).isOne();
+            assertThat(derivedRows()).containsExactly("a|b|changed", "b|b|other");
+            row.setName("conditional");
+            assertThat(rows.updateIf(row)).isTrue();
+            assertThat(derivedRows()).containsExactly("a|b|conditional", "b|b|other");
+            row.setName("batch");
+            new MysqlDataOperator<>(dataSource, DerivedIdEntity.class).updateAll(List.of(row));
+            assertThat(derivedRows()).containsExactly("a|b|batch", "b|b|other");
+        }
+
+        @Test
+        void insertRefusesToReuseLoadedInstanceForAnotherKey() throws Exception {
+            var rows = new MysqlDataOperator<>(dataSource, DerivedIdEntity.class);
+            rows.insert(new DerivedIdEntity("a", "original"));
+            var copy = rows.getById("a");
+            copy.setId("b");
+            copy.setName("copy");
+
+            assertThatThrownBy(() -> rows.insert(copy)).isInstanceOf(DataAccessException.class)
+                    .hasMessageContaining("new instance");
+            assertThat(derivedRows()).containsExactly("a|a|original");
+            rows.insert(new DerivedIdEntity("b", "copy"));
+            assertThat(derivedRows()).containsExactly("a|a|original", "b|b|copy");
+        }
+
+        @Test
+        void insertAllRefusesReusedInstanceBeforeWritingAnyRow() {
+            try (var pool = RelationalTestEngines.realSqlite(tempDir.toFile())) {
+                var rows = new SQLiteDataOperator<>(pool, DerivedIdEntity.class);
+                rows.insert(new DerivedIdEntity("a", "original"));
+                var copy = rows.getById("a");
+                copy.setId("b");
+                copy.setName("copy");
+
+                var batch = List.of(new DerivedIdEntity("c", "first"), copy);
+                assertThatThrownBy(() -> rows.insertAll(batch)).isInstanceOf(DataAccessException.class)
+                        .hasMessageContaining("new instance");
+                assertThat(rows.getAll()).hasSize(1);
+                assertThat(rows.getById("a").getName()).isEqualTo("original");
+            }
+        }
+
+        @Test
+        void missingStoredKeyRefusesWritesEvenWithNonNullGetter() throws Exception {
+            execute("CREATE TABLE derived_id_entity (`id` VARCHAR(255), `uuid` VARCHAR(255), `name` VARCHAR(255))");
+            execute("INSERT INTO derived_id_entity VALUES (NULL, 'b', 'selected'), ('b', 'b', 'other')");
+            var rows = new SQLiteDataOperator<>(dataSource, DerivedIdEntity.class);
+            var row = rows.query().where("name").eq("selected").first();
+            assertThatThrownBy(() -> rows.update(row)).isInstanceOf(DataAccessException.class);
+            var valid = rows.getById("b");
+            valid.setName("changed");
+            assertThatThrownBy(() -> rows.updateAll(List.of(valid, row))).isInstanceOf(DataAccessException.class);
+            assertThat(derivedRows()).containsExactly("null|b|selected", "b|b|other");
+
+            // "other" sorts before "selected", so a row-at-a-time delete would remove the valid row.
+            assertThatThrownBy(() -> rows.query().where("uuid").eq("b").orderBy("name").delete())
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("null id");
+            assertThat(derivedRows()).containsExactly("null|b|selected", "b|b|other");
+        }
     }
 
     @Nested

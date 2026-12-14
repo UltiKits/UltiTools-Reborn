@@ -30,6 +30,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @ExtendWith(CommandTestExtension.class)
@@ -58,6 +59,7 @@ class PendingChangesMessagesTest {
             return content;
         });
         var player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
         when(player.locale()).thenReturn(locale);
         var delivered = new ArrayList<Component>();
         doAnswer(call -> delivered.add(call.getArgument(0))).when(player).sendMessage(any(Component.class));
@@ -70,6 +72,7 @@ class PendingChangesMessagesTest {
         try (var tools = mockStatic(UltiTools.class); var installs = mockStatic(PluginInstallUtils.class);
              var bukkit = mockStatic(org.bukkit.Bukkit.class)) {
             bukkit.when(org.bukkit.Bukkit::isPrimaryThread).thenReturn(true);
+            bukkit.when(() -> org.bukkit.Bukkit.getPlayer(player.getUniqueId())).thenReturn(player);
             tools.when(UltiTools::getInstance).thenReturn(framework);
             installs.when(() -> PluginInstallUtils.requestUninstall("demo", player)).thenReturn(request);
             installs.when(PluginInstallUtils::pendingChanges).thenReturn(new PendingChanges(transactions));
@@ -77,8 +80,8 @@ class PendingChangesMessagesTest {
             commands.uninstallPlugin(player, "demo");
             boolean zh = locale.getLanguage().equals("zh");
             var expected = new ArrayList<>(List.of(zh
-                    ? "已加入待生效清单：Demo 将在下次重启时卸载，删除 demo-1.jar。重启前它照常运行。可用 /upm revoke Demo 撤销。如果云端目录中有与服务器兼容的当前运行版本，也可以用 /upm install [标识字符串] [版本] 指定该版本来撤销卸载。"
-                    : "Added to the pending changes: Demo will be uninstalled at the next restart, deleting demo-1.jar. It keeps running until then. Undo with /upm revoke Demo. If the catalogue offers the exact running version as compatible, /upm install [identify-string] [version] with that version also cancels the uninstall."));
+                    ? "已加入待生效清单：Demo 将在下次重启时卸载，删除 demo-1.jar。重启前它照常运行。可用 /upm revoke demo 撤销。如果云端目录中有与服务器兼容的当前运行版本，也可以用 /upm install [标识字符串] [版本] 指定该版本来撤销卸载。"
+                    : "Added to the pending changes: Demo will be uninstalled at the next restart, deleting demo-1.jar. It keeps running until then. Undo with /upm revoke demo. If the catalogue offers the exact running version as compatible, /upm install [identify-string] [version] with that version also cancels the uninstall."));
             expected.addAll(warnings);
             if (!warnings.isEmpty()) {
                 expected.add(zh ? "如果还需要这些内容，请在重启前运行 /upm revoke Demo 撤销卸载。"
@@ -123,20 +126,46 @@ class PendingChangesMessagesTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"en,pending change record", "zh,待生效变更记录"})
+    void unreadableRecordMessageCoversAnyPendingChange(String language, String label) {
+        try (var text = new CommandMessageTestSupport(language)) {
+            var message = text.messages().render(UpmKeys.REASON_RECORD_UNREADABLE, Locale.forLanguageTag(language),
+                    string("file", "remove-demo.json"), string("error", "denied"));
+            assertThat(CommandMessageTestSupport.plain(message)).contains(label, "remove-demo.json", "denied");
+        }
+    }
+
+    @ParameterizedTest
     @MethodSource("localizedReplies")
     void repliesRenderExactlyInBothLocales(MessageKey key, Arg[] args, String en, String zh) {
+        // The command supplies this extra placeholder when it sends a pending reply.
+        Arg[] renderArgs = key.equals(UpmKeys.INSTALL_QUEUED)
+                ? Stream.concat(Stream.of(args), Stream.of(string("revoke_module", "Demo"))).toArray(Arg[]::new)
+                : args;
         try (var text = new CommandMessageTestSupport("en")) {
-            assertThat(CommandMessageTestSupport.plain(text.messages().render(key, Locale.ENGLISH, args))).isEqualTo(en);
-            assertThat(CommandMessageTestSupport.plain(text.messages().render(key, Locale.CHINESE, args))).isEqualTo(zh);
+            assertThat(CommandMessageTestSupport.plain(text.messages().render(key, Locale.ENGLISH, renderArgs))).isEqualTo(en);
+            assertThat(CommandMessageTestSupport.plain(text.messages().render(key, Locale.CHINESE, renderArgs))).isEqualTo(zh);
         }
     }
 
     static Stream<Arguments> localizedReplies() {
         return Stream.of(
+                Arguments.of(UpmKeys.REASON_RECORD_UNREADABLE,
+                        new Arg[]{string("file", "remove-demo.json"), string("error", "denied")},
+                        "the module's pending change record remove-demo.json could not be read: denied",
+                        "该模块的待生效变更记录 remove-demo.json 无法读取：denied"),
                 Arguments.of(UpmKeys.INSTALL_QUEUED, new Arg[]{string("module", "Demo"), string("version", "2")},
                         "Added to the pending changes: Demo 2 will be installed at the next restart. Undo with /upm revoke Demo.",
                         "已加入待生效清单：Demo 2 将在下次重启时安装。可用 /upm revoke Demo 撤销。"),
                 Arguments.of(UpmKeys.PENDING_TRUNCATED, new Arg[]{number("count", 1234)}, "… and 1234 more.", "……另有 1234 项。"),
+                Arguments.of(UpmKeys.UPDATE_PENDING_UNINSTALL,
+                        new Arg[]{string("module", "Demo"), string("revoke_module", "Demo")},
+                        "Demo is waiting to be uninstalled at the next restart. Undo the uninstall first with /upm revoke Demo.",
+                        "Demo 正在等待下次重启时卸载。请先用 /upm revoke Demo 撤销卸载。"),
+                Arguments.of(UpmKeys.UNINSTALL_ALSO_CANCELLED_UPDATE,
+                        new Arg[]{string("module", "Demo"), string("version", "2.0.0")},
+                        "The pending update of Demo to 2.0.0 was cancelled and replaced by the uninstall.",
+                        "Demo 待生效的更新（版本 2.0.0）已取消，由卸载取代。"),
                 Arguments.of(UpmKeys.PENDING_EMPTY, new Arg[0], "No module changes are waiting for a restart.",
                         "没有等待重启生效的模块变更。"),
                 Arguments.of(UpmKeys.REVOKE_DONE_INSTALL, new Arg[]{string("module", "Demo"), string("to", "2")},

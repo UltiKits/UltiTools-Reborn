@@ -842,8 +842,6 @@ final class AgentConnection {
             if (id != generation || (state != State.CONNECTING && state != State.OPEN)) {
                 return;
             }
-            boolean wasOpen = state == State.OPEN;
-            long openFor = wasOpen ? clock.getAsLong() - openedAtMillis : 0;
             String reason = code == CLOSE_NEVER_CONNECTED ? "could not connect" : "closed " + code;
             switch (forClose(code)) {
                 case STOP_DELETE_CREDENTIAL:
@@ -857,7 +855,7 @@ final class AgentConnection {
                     break;
                 case RETRY_LONG:
                     if (code == CLOSE_SUPERSEDED) {
-                        superseded(wasOpen && openFor >= timing.supersededResetMs, out);
+                        superseded(out);
                     } else {
                         retryLong(reason, -1, out);
                     }
@@ -898,6 +896,7 @@ final class AgentConnection {
      * so one probe follows after the normal attempt-0 delay; its 402 sends the notice.
      */
     private void planLimitClose(String reason, Effects out) {
+        resetSupersessionAfterStableConnection();
         planEpisode = true;
         planNoticeSent = false;
         scheduleRetry(State.PLAN_LIMITED, policy.delayMillis(0), reason, Level.INFO, out);
@@ -909,7 +908,14 @@ final class AgentConnection {
         planNoticeSent = false;
     }
 
+    private void resetSupersessionAfterStableConnection() {
+        if (state == State.OPEN && clock.getAsLong() - openedAtMillis >= timing.supersededResetMs) {
+            consecutiveSuperseded = 0;
+        }
+    }
+
     private void retryNormal(String reason, Effects out) {
+        resetSupersessionAfterStableConnection();
         endPlanEpisode();
         long delay = policy.delayMillis(normalFailures);
         normalFailures = bump(normalFailures);
@@ -918,6 +924,7 @@ final class AgentConnection {
 
     /** Under the monitor: a long-class failure; a 429 waits at least its {@code Retry-After}. */
     private void retryLong(String reason, long retryAfterSeconds, Effects out) {
+        resetSupersessionAfterStableConnection();
         endPlanEpisode();
         long delay = policy.longDelayMillis(longFailures);
         longFailures = bump(longFailures);
@@ -932,9 +939,10 @@ final class AgentConnection {
      * {@code supersededResetMs} in between stop retrying (credential kept); the earlier ones back
      * off long with a warning instead of the retry line.
      */
-    private void superseded(boolean afterLongLivedConnection, Effects out) {
+    private void superseded(Effects out) {
+        resetSupersessionAfterStableConnection();
         endPlanEpisode();
-        consecutiveSuperseded = afterLongLivedConnection ? 1 : bump(consecutiveSuperseded);
+        consecutiveSuperseded = bump(consecutiveSuperseded);
         if (consecutiveSuperseded >= SUPERSEDED_STOP_AFTER) {
             terminal(State.SUPERSEDED, listener::onSuperseded, out);
             return;

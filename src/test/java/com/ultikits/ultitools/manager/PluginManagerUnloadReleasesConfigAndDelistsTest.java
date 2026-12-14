@@ -97,10 +97,10 @@ class PluginManagerUnloadReleasesConfigAndDelistsTest {
         InOrder order = inOrder(configManager);
         // 17-65: close() writes nothing up front; each module's never-saved changes are named before its release.
         verify(configManager, never()).saveAll();
-        order.verify(configManager).saveForShutdown(first);
-        order.verify(configManager).unregisterAll(first);
         order.verify(configManager).saveForShutdown(second);
         order.verify(configManager).unregisterAll(second);
+        order.verify(configManager).saveForShutdown(first);
+        order.verify(configManager).unregisterAll(first);
         assertThat(pluginManager.getPluginList()).isEmpty();
     }
 }

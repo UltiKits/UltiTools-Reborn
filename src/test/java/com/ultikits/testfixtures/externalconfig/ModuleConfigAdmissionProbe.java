@@ -25,6 +25,7 @@ public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
     public static class Settings extends AbstractConfigEntity {
         @ConfigEntry public int supplied = 1;
         @ConfigEntry public int defaulted = 7;
+        @ConfigEntry(path = "features.chat") public boolean chat = true;
 
         public Settings() { super("config/settings.yml"); }
     }
@@ -42,6 +43,20 @@ public class ModuleConfigAdmissionProbe extends UltiToolsPlugin {
         @ConfigEntry public boolean retained = true;
 
         public DefaultOnly() { super("config/default-only.yml"); }
+    }
+
+    @Service
+    public static class ResourceReader {
+        public static String edit;
+        public final String value;
+
+        public ResourceReader(UltiToolsPlugin plugin) throws IOException {
+            var module = (ModuleConfigAdmissionProbe) plugin;
+            var path = module.getConfigFile("config/unbound.yml").toPath();
+            value = java.nio.file.Files.readString(path);
+            if (edit != null) { java.nio.file.Files.writeString(path, edit); }
+            if (!value.contains("unused:")) { throw new IOException("Missing required setting"); }
+        }
     }
 
     @Service

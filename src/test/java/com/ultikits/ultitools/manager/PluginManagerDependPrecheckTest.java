@@ -34,6 +34,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -41,7 +43,10 @@ import com.ultikits.testfixtures.dependmissing.AbsentEconomyApi;
 import com.ultikits.testfixtures.dependprecheck.PrecheckModule;
 import com.ultikits.testfixtures.dependprecheck.PrecheckProbe;
 import com.ultikits.testfixtures.dependprecheck.PrecheckProviderService;
+import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.PluginDependency;
+import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -161,13 +166,17 @@ class PluginManagerDependPrecheckTest {
         out.closeEntry();
     }
 
-    @SuppressWarnings("unchecked")
     private Class<? extends UltiToolsPlugin> moduleClassRequiringAbsentPlugin() throws Exception {
+        return moduleClass("api-version: 700\ndepend: [" + REQUIRED_PLUGIN + "]\n");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Class<? extends UltiToolsPlugin> moduleClass(String declarations) throws Exception {
         File jar = new File(tempDir, "precheck-dependent.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar.toPath()))) {
             out.putNextEntry(new JarEntry("plugin.yml"));
             out.write(("name: " + MODULE_NAME + "\nversion: 1.0.0\nmain: " + PrecheckModule.class.getName()
-                    + "\ndepend: [" + REQUIRED_PLUGIN + "]\n").getBytes(StandardCharsets.UTF_8));
+                    + "\n" + declarations).getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
             out.putNextEntry(new JarEntry("config/precheck.yml"));
             out.write("enabled: true\n".getBytes(StandardCharsets.UTF_8));
@@ -219,6 +228,106 @@ class PluginManagerDependPrecheckTest {
         assertThat(warnings).hasSize(1);
         assertDiagnostic(warnings.get(0).getMessage(), ErrorCode.PLUGIN_DEPENDENCY_ERROR,
                 MODULE_NAME, REQUIRED_PLUGIN);
+    }
+
+    @PluginDependency(depends = MODULE_NAME)
+    static class Consumer extends UltiToolsPlugin {}
+
+    @PluginDependency(depends = "Consumer")
+    static class Transitive extends UltiToolsPlugin {}
+
+    @PluginDependency(softDepends = MODULE_NAME)
+    static class OptionalConsumer extends UltiToolsPlugin {}
+
+    static class Independent extends UltiToolsPlugin {}
+
+    @Test
+    void missingServerPluginBlocksOnlyHardDependents() throws Exception {
+        var provider = moduleClassRequiringAbsentPlugin();
+        PluginManager manager = Mockito.spy(new PluginManager());
+        manager.pluginClassList.addAll(List.of(Transitive.class, Consumer.class, OptionalConsumer.class,
+                Independent.class, provider));
+        for (var type : manager.pluginClassList) {
+            if (type != provider) {
+                Mockito.doReturn(true).when(manager).register(type);
+            }
+        }
+
+        manager.loadDiscoveredModules();
+
+        Mockito.verify(manager).register(provider);
+        Mockito.verify(manager, Mockito.never()).register(Consumer.class);
+        Mockito.verify(manager, Mockito.never()).register(Transitive.class);
+        Mockito.verify(manager).register(OptionalConsumer.class);
+        Mockito.verify(manager).register(Independent.class);
+        assertThat(warningsAndAbove()).extracting(LogRecord::getMessage)
+                .anySatisfy(line -> assertDiagnostic(line, ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+                        Consumer.class.getName(), MODULE_NAME, provider.getName()))
+                .anySatisfy(line -> assertDiagnostic(line, ErrorCode.PLUGIN_DEPENDENCY_ERROR,
+                        "Transitive", "Consumer"));
+        assertThat(distinctRecords()).extracting(LogRecord::getMessage)
+                .contains("[UltiTools-API] Succeeded loaded 2, Failed 3.");
+    }
+
+    @PluginDependency(depends = "CycleB")
+    static class CycleA extends UltiToolsPlugin {}
+
+    @PluginDependency(depends = "CycleA")
+    static class CycleB extends UltiToolsPlugin {}
+
+    @Test
+    void cycleDoesNotHideRegistrationFailureInSortedPrefix() throws Exception {
+        var provider = moduleClassRequiringAbsentPlugin();
+        PluginManager manager = Mockito.spy(new PluginManager());
+        manager.pluginClassList.addAll(List.of(CycleA.class, CycleB.class, Consumer.class, provider, Independent.class));
+        Mockito.doReturn(true).when(manager).register(Consumer.class);
+        Mockito.doReturn(true).when(manager).register(Independent.class);
+
+        manager.loadDiscoveredModules();
+
+        Mockito.verify(manager).register(provider);
+        Mockito.verify(manager).register(Independent.class);
+        Mockito.verify(manager, Mockito.never()).register(Consumer.class);
+        Mockito.verify(manager, Mockito.never()).register(CycleA.class);
+        Mockito.verify(manager, Mockito.never()).register(CycleB.class);
+        assertThat(distinctRecords()).extracting(LogRecord::getMessage)
+                .contains("[UltiTools-API] Succeeded loaded 1, Failed 4.");
+    }
+
+    @UltiToolsModule(scanBasePackages = "example.empty")
+    static class RefusingProvider extends UltiToolsPlugin {}
+
+    @PluginDependency(depends = "RefusingProvider")
+    static class RequiresRefusingProvider extends UltiToolsPlugin {}
+
+    @Test
+    void registrationRefusalBlocksConsumer() throws Exception {
+        ModuleRegistrationFixture.framework(UltiTools.getInstance(), dataFolder);
+        PluginManager manager = Mockito.spy(new PluginManager());
+        manager.pluginClassList.addAll(List.of(RequiresRefusingProvider.class, RefusingProvider.class));
+        var provider = Mockito.mock(RefusingProvider.class);
+        Mockito.when(provider.getPluginName()).thenReturn("RefusingProvider");
+        ModuleRegistrationFixture.configureContainer(provider, context -> { /* No extra beans. */ });
+        Mockito.when(provider.registerSelf()).thenReturn(false);
+        Mockito.doReturn(provider).when(manager).constructPlugin(RefusingProvider.class);
+        Mockito.doReturn(true).when(manager).register(RequiresRefusingProvider.class);
+
+        try (var core = Mockito.mockStatic(UltiTools.class, Mockito.CALLS_REAL_METHODS)) {
+            core.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
+            manager.loadDiscoveredModules();
+        }
+
+        Mockito.verify(provider).registerSelf();
+        Mockito.verify(manager, Mockito.never()).register(RequiresRefusingProvider.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "api-version: 699", "api-version: 700.5"})
+    void refusesInvalidApiBeforeInitializationAndExtraction(String declaration) throws Exception {
+        var type = moduleClass(declaration);
+        assertThat(new PluginManager().register(type)).isFalse();
+        assertThat(PrecheckProbe.INITIALIZED.get()).isZero();
+        assertThat(new File(dataFolder, "pluginConfig/" + MODULE_NAME)).doesNotExist();
     }
 
     @Test
