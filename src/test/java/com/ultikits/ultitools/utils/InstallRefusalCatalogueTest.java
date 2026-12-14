@@ -1,5 +1,8 @@
 package com.ultikits.ultitools.utils;
 
+import com.ultikits.ultitools.manager.PluginManager;
+import java.util.List;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import java.util.Locale;
 import com.ultikits.ultitools.text.Arg;
@@ -72,6 +75,95 @@ class InstallRefusalCatalogueTest {
         PluginInstallUtils.resetBaseUrl();
         catalogue.close();
         ultiTools.close();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "gone, , 404, not found, 没有找到",
+            "demo, 9.8.7, 404, not found, 没有找到",
+            "demo, , 404, not found, 没有找到",
+            "demo, , 500, could not read, 无法读取",
+            "demo, 9.8.7, 500, could not read, 无法读取"
+    })
+    void catalogueRefusalNamesTheMissingItem(String module, String version, int status, String en, String zh) {
+        String path = CatalogueClient.MODULES + "/" + module;
+        if (module.equals("demo")) {
+            path += "/versions" + (version == null ? "" : "/" + version);
+        }
+        catalogue.serveVendored(path, status, "{}");
+        var result = PluginInstallUtils.installReporting(module, version);
+        assertReason(result, module, version, en, zh);
+        assertThat(catalogue.paths()).doesNotHaveDuplicates().noneMatch(url -> url.endsWith("/download"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/versions", "/versions/1.1.0"})
+    void catalogueRefusalDuringUpdate(String suffix) throws IOException {
+        catalogue.serveVendored(CatalogueClient.MODULES + "/demo" + suffix, 404, "{}");
+        File data = UltiTools.getInstance().getDataFolder();
+        File jar = ModuleUpdateFixtures.moduleJar(new File(ModuleFileTransactions.modulesFolder(data),
+                "demo-1.0.jar"), "Demo", "1.0", "demo", "700");
+        var loaded = ModuleUpdateFixtures.loadedModule("Demo", "1.0", "demo");
+        var staging = new PluginInstallUtils.StagingCatalogue();
+        var stage = new ModuleFileTransactions(data).stageUpdate("demo", List.of(loaded), ignored -> jar, staging, staging);
+        assertReason(PluginInstallUtils.updateResult("Demo", stage), "demo",
+                suffix.endsWith("1.1.0") ? "1.1.0" : null, "not found", "没有找到");
+    }
+
+    @Test
+    void catalogueRefusalForMissingLocalModule() {
+        when(UltiTools.getInstance().getPluginManager()).thenReturn(mock(PluginManager.class));
+        assertReason(PluginInstallUtils.requestUninstall("gone", null), "gone", null, "not found", "没有找到");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StubCatalogue.Mode.class, names = {"FORBIDDEN", "SERVER_ERROR", "FOREIGN_URL"})
+    void catalogueRefusalDuringDownload(StubCatalogue.Mode mode) {
+        catalogue.mode(mode);
+        assertReason(PluginInstallUtils.installReporting("demo", StubCatalogue.VERSION),
+                "demo", StubCatalogue.VERSION, "download", "下载");
+    }
+
+    @Test
+    void catalogueRefusalForUnusableJarName() {
+        catalogue.serveVendored(CatalogueClient.MODULES + "/demo", 200,
+                StubCatalogue.moduleCardSample("bad..name", "Demo"));
+        assertReason(PluginInstallUtils.installReporting("demo", StubCatalogue.VERSION),
+                "demo", StubCatalogue.VERSION, "file name", "文件名");
+    }
+
+    @Test
+    void catalogueRefusalWhenFrameworkStops() {
+        ultiTools.when(UltiTools::getInstance).thenReturn(null);
+        assertReason(PluginInstallUtils.installReporting("demo", StubCatalogue.VERSION),
+                "demo", StubCatalogue.VERSION, "not running", "未运行");
+    }
+
+    @Test
+    void catalogueRefusalWhenSavingTheDownloadFails() throws IOException {
+        var version = CatalogueClient.version("demo", StubCatalogue.VERSION);
+        Files.createDirectory(serverRoot.toPath().resolve("occupied.jar"));
+        var result = PluginInstallUtils.moduleDownload().downloadAndAdmit(
+                CatalogueClient.absoluteDownloadUrl(version.downloadUrl()), version, "occupied.jar",
+                serverRoot, "demo", StubCatalogue.VERSION, 700);
+        assertReason(result, "demo", StubCatalogue.VERSION, "save", "保存");
+    }
+
+    private static void assertReason(PluginInstallUtils.PendingResult result, String module, String version,
+                                     String english, String chinese) {
+        assertThat(result.queued()).isFalse();
+        assertThat(result.replies()).hasSize(1);
+        var reply = result.replies().getFirst();
+        try (var text = new CommandMessageTestSupport("en")) {
+            for (Locale locale : List.of(Locale.ENGLISH, Locale.CHINESE)) {
+                String line = CommandMessageTestSupport.plain(text.messages().render(
+                        reply.key(), locale, reply.args().toArray(Arg[]::new)));
+                assertThat(line).contains(module).containsIgnoringCase(locale.equals(Locale.ENGLISH) ? english : chinese);
+                if (version != null) {
+                    assertThat(line).contains(version);
+                }
+            }
+        }
     }
 
     @ParameterizedTest

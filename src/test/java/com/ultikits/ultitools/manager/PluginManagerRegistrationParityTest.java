@@ -121,7 +121,7 @@ class PluginManagerRegistrationParityTest {
                 writeClassEntry(output, clazz);
             }
             output.putNextEntry(new JarEntry("plugin.yml"));
-            output.write(("name: " + pluginYmlName + "\nversion: 1.0.0\n").getBytes(StandardCharsets.UTF_8));
+            output.write(("name: " + pluginYmlName + "\nversion: 1.0.0\napi-version: 700\n").getBytes(StandardCharsets.UTF_8));
             output.closeEntry();
         }
         return jar;

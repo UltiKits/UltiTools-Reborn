@@ -159,13 +159,37 @@ final class CatalogueClient {
      * @return the module, or {@code null} when the catalogue does not know it or the answer is unusable
      */
     static PluginEntity module(String identifyString) {
+        return lookupModule(identifyString).value();
+    }
+
+    /** Keep a confirmed absence distinct from an unusable answer for change requests. */
+    record Detail<T>(T value, boolean missing) {
+        T require(String version) {
+            if (value == null) {
+                throw new LookupFailure(missing, version);
+            }
+            return value;
+        }
+    }
+
+    static final class LookupFailure extends RuntimeException {
+        final boolean missing;
+        final String version;
+
+        LookupFailure(boolean missing, String version) {
+            this.missing = missing;
+            this.version = version;
+        }
+    }
+
+    static Detail<PluginEntity> lookupModule(String identifyString) {
         String ref = moduleRef(identifyString);
         if (ref == null) {
-            return null;
+            return new Detail<>(null, false);
         }
         CatalogueHttp.Json answer = CatalogueHttp.getJson(MODULES + "/" + ref);
         JsonObject card = dataObject(answer);
-        return card == null ? null : toEntity(card);
+        return new Detail<>(card == null ? null : toEntity(card), isMissing(answer));
     }
 
     /**
@@ -233,13 +257,32 @@ final class CatalogueClient {
      * @return the version, or {@code null} when the catalogue does not offer it
      */
     static Version version(String identifyString, String version) {
+        return lookupVersion(identifyString, version).value();
+    }
+
+    static Detail<Version> lookupVersion(String identifyString, String version) {
         String ref = moduleRef(identifyString);
         if (ref == null || version == null || version.trim().isEmpty()) {
-            return null;
+            return new Detail<>(null, false);
         }
         String path = MODULES + "/" + ref + "/versions/" + encodeSegment(version.trim());
-        JsonObject object = dataObject(CatalogueHttp.getJson(path));
-        return object == null ? null : toVersion(object);
+        CatalogueHttp.Json answer = CatalogueHttp.getJson(path);
+        JsonObject object = dataObject(answer);
+        return new Detail<>(object == null ? null : toVersion(object), isMissing(answer));
+    }
+
+    private static boolean isMissing(CatalogueHttp.Json answer) {
+        return answer.kind() == CatalogueHttp.Kind.OK && answer.status() == 404;
+    }
+
+    /** A successful empty list alone means there is no compatible version. */
+    static Version newestForChange(String identifyString, int level) {
+        List<Version> versions = new ArrayList<>();
+        VersionLookup lookup = lookUpVersions(identifyString, level, versions);
+        if (lookup.getOutcome() != VersionLookup.Outcome.FOUND) {
+            throw new LookupFailure(lookup.getOutcome() == VersionLookup.Outcome.NONE, null);
+        }
+        return newest(versions);
     }
 
     /**

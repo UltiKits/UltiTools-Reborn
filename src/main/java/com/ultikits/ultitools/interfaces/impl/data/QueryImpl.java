@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -143,12 +144,10 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     public Query<T> like(String pattern) {
         final String col = takeColumn(pattern);
         // Convert SQL LIKE pattern to regex
-        final String regex = "(?i)" + pattern
-                .replace("%", ".*")
-                .replace("_", ".");
+        final Pattern regex = compileLike(pattern);
         filters.add(entity -> {
             Object fieldValue = getFieldValue(entity, col);
-            return fieldValue != null && fieldValue.toString().matches(regex);
+            return fieldValue != null && regex.matcher(fieldValue.toString()).matches();
         });
         return this;
     }
@@ -225,8 +224,8 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         if (orderByColumn != null) {
             final String sortCol = orderByColumn;
             results.sort((a, b) -> {
-                Object va = ReflectionUtil.getFieldValue(a, resolveField(a.getClass(), sortCol, false));
-                Object vb = ReflectionUtil.getFieldValue(b, resolveField(b.getClass(), sortCol, false));
+                Object va = getFieldValue(a, sortCol, false);
+                Object vb = getFieldValue(b, sortCol, false);
                 int result = compareValues(va, vb);
                 return orderDesc ? -result : result;
             });
@@ -347,7 +346,15 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     }
 
     private Object getFieldValue(T entity, String columnName) {
-        return ReflectionUtil.getFieldValue(entity, resolveField(entity.getClass(), columnName, true));
+        return getFieldValue(entity, columnName, true);
+    }
+
+    private Object getFieldValue(T entity, String columnName, boolean requireMapping) {
+        // A derived ID may leave the inherited field unset.
+        if ("id".equalsIgnoreCase(columnName)) {
+            return entity.getId();
+        }
+        return ReflectionUtil.getFieldValue(entity, resolveField(entity.getClass(), columnName, requireMapping));
     }
 
     /**
@@ -416,6 +423,21 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             }
         }
         return null;
+    }
+
+    private static Pattern compileLike(String pattern) {
+        StringBuilder regex = new StringBuilder();
+        int start = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '%' || c == '_') {
+                regex.append(Pattern.quote(pattern.substring(start, i)));
+                regex.append(c == '%' ? ".*" : ".");
+                start = i + 1;
+            }
+        }
+        regex.append(Pattern.quote(pattern.substring(start)));
+        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     }
 
     /**

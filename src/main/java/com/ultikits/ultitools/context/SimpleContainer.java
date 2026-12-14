@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
@@ -772,6 +773,24 @@ public class SimpleContainer implements BeanRegistry {
         return null;
     }
 
+    /** Reload reports individual components, even when a different scanned bean is assignable. */
+    boolean hasConstructedComponent(Class<?> type) {
+        // Assembly binds the declared class even for a proxy. Explicit registerType bindings count too.
+        if (type.isInstance(typeMappings.get(type))) {
+            return true;
+        }
+        Set<Object> otherComponents = Collections.newSetFromMap(new IdentityHashMap<>());
+        beanDefinitions.forEach((name, definition) -> {
+            if (definition instanceof ScannedDefinition && definition.getBeanClass() != type) {
+                otherComponents.add(singletonObjects.get(name));
+            }
+        });
+        // A scanned instance may also appear under aliases or its own type mapping.
+        Predicate<Object> matches = bean -> type.isInstance(bean) && !otherComponents.contains(bean);
+        return typeMappings.values().stream().anyMatch(matches) || singletonObjects.values().stream().anyMatch(matches)
+                || parent != null && parent.hasConstructedComponent(type);
+    }
+
     /**
      * Report whether a constructed instance assignable to {@code type} already exists in this
      * container or any parent, without constructing anything.
@@ -986,6 +1005,19 @@ public class SimpleContainer implements BeanRegistry {
         }
     }
 
+    static final class ScannedDefinition extends BeanDefinition {
+        ScannedDefinition(Class<?> type, String name) {
+            super(type, name);
+        }
+    }
+
+    static final class ComponentNameConflict extends ContainerException {
+        ComponentNameConflict(String name, Class<?> first, Class<?> second) {
+            super(ErrorCode.DUPLICATE_BEAN, "Scanned components " + first.getName() + " and " + second.getName()
+                    + " both use bean name '" + name + "'.");
+        }
+    }
+
     /**
      * Register bean definition.
      *
@@ -1001,6 +1033,13 @@ public class SimpleContainer implements BeanRegistry {
         Class<?> beanType = definition.getBeanClass();
         synchronized (singletonLock) {
             requireOpen(name, closeGeneration);
+            if (definition instanceof ScannedDefinition
+                    && beanDefinitions.get(name) instanceof ScannedDefinition previous) {
+                if (previous.getBeanClass() == beanType) {
+                    return;
+                }
+                throw new ComponentNameConflict(name, previous.getBeanClass(), beanType);
+            }
             unresolvableBeans.remove(name);
             beanDefinitions.put(name, definition);
             beanTypes.put(name, beanType);
