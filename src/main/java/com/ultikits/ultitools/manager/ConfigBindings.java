@@ -47,8 +47,11 @@ import com.ultikits.ultitools.utils.ReflectionUtil;
  * seconds -- {@code 0} does not mean "off" and does not mean "run once". A bound {@code @CmdCD}
  * cooldown may be 0 to {@link Integer#MAX_VALUE} seconds, where {@code 0} means "no cooldown"
  * (maintainer ruling, 2026-09-23). Out of range is refused at load; on reload the running value is
- * kept. A module that uses any binding must declare {@code api-version: }{@value #MIN_API_VERSION}
- * or higher.
+ * kept.
+ *
+ * <p>UltiTools 6.3.0 introduced the binding minimum of {@value #MIN_API_VERSION}. On 7.x,
+ * modules must declare at least {@code api-version: 700} in {@code plugin.yml}, up to the
+ * running framework's API level. External plugins do not declare a module API level.
  */
 final class ConfigBindings {
 
@@ -66,7 +69,7 @@ final class ConfigBindings {
     static final long MAX_TICKS = MAX_TICK_SECONDS * TICKS_PER_SECOND;
 
     /**
-     * The lowest {@code plugin.yml} {@code api-version} a module using a binding may declare. An
+     * The minimum for bindings alone. {@link ModuleApiLevels} sets the higher 7.x floor. An
      * older framework silently drops the binding elements, so this floor is what makes it refuse the
      * module instead (#531 gate-1 WR-03).
      */

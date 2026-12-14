@@ -356,6 +356,30 @@ class NullIdRowsTest {
         }
 
         @Test
+        void loadedAndInsertedKeysAreScopedToTheDatabase() throws Exception {
+            var first = new MysqlDataOperator<>(dataSource, DerivedIdEntity.class);
+            first.insert(new DerivedIdEntity("a=b", "original"));
+            first.insert(new DerivedIdEntity("b", "other"));
+            var row = first.getById("a=b");
+            row.setId("b");
+            try (var pool = RelationalTestEngines.realSqlite(tempDir.toFile())) {
+                var second = new SQLiteDataOperator<>(pool, DerivedIdEntity.class);
+                second.insert(row);
+                row.setId("changed");
+                row.setName("updated");
+                second.updateAll(List.of(row));
+                assertThat(second.getById("b").getName()).isEqualTo("updated");
+                assertThat(first.updateCounted(row)).isOne();
+                first.update("name", "explicit", "b");
+                assertThat(first.getById("a=b").getName()).isEqualTo("updated");
+                assertThat(first.getById("b").getName()).isEqualTo("explicit");
+                assertThat(first.query().where("name").eq("updated").delete()).isOne();
+                assertThat(first.exist(row)).isFalse();
+                assertThat(second.exist(row)).isTrue();
+            }
+        }
+
+        @Test
         void updatesKeepStoredKey() throws Exception {
             var rows = new MysqlDataOperator<>(dataSource, DerivedIdEntity.class);
             seed(rows);
@@ -417,7 +441,8 @@ class NullIdRowsTest {
             assertThat(derivedRows()).containsExactly("null|b|selected", "b|b|other");
 
             // "other" sorts before "selected", so a row-at-a-time delete would remove the valid row.
-            assertThatThrownBy(() -> rows.query().orderBy("name").delete()).isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> rows.query().where("uuid").eq("b").orderBy("name").delete())
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("null id");
             assertThat(derivedRows()).containsExactly("null|b|selected", "b|b|other");
         }
     }

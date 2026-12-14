@@ -40,6 +40,8 @@
         <!-- Default excluded test groups - override with -DexcludedGroups= to run isolated tests -->
         <excludedGroups>isolated</excludedGroups>
         <argLine></argLine>
+        <!-- Unit test JVMs: one per CPU core. Pass -Dsurefire.forkCount=1 to run them in a single JVM. -->
+        <surefire.forkCount>1C</surefire.forkCount>
         <mockito.version>5.24.0</mockito.version>
         <!-- Default API URL for production; override with -Dultitools.api.url=http://localhost:8787 for dev -->
         <ultitools.api.url>https://api.ultikits.com</ultitools.api.url>
@@ -265,6 +267,8 @@
                     <!-- Exclude tests tagged as 'isolated' - they must run separately -->
                     <!-- To run isolated tests: mvn test -Dtest=JsonStoreTest -DskipExcludedGroups=true -->
                     <excludedGroups>${excludedGroups}</excludedGroups>
+                    <forkCount>${surefire.forkCount}</forkCount>
+                    <reuseForks>true</reuseForks>
                 </configuration>
             </plugin>
             <!-- Inspect the primary artifact only after package has completed shading. -->

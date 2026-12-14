@@ -13,10 +13,12 @@ import com.ultikits.ultitools.interfaces.impl.data.QueryImpl;
 /**
  * Data operation interface.
  * <p>
- * On SQLite and MySQL, the effective id for updates, existence checks and query deletes
- * is the stored key for an instance loaded from SQL, even if its getter changes or returns
- * {@code null}. A missing stored key prevents updates and query deletes. Instances never
- * loaded from SQL use {@code getId()}. Methods with an explicit id use that argument.
+ * On SQLite and MySQL, entity updates and existence checks use the key read or inserted
+ * for this instance in the same data source and table. Query deletes use the key read
+ * before {@code onLoad()}. A stored null key prevents updates and query deletes even
+ * if the getter returns another key. Rolling back an insert through the framework restores
+ * the previous binding. Unbound instances use {@code getId()}. Explicit id arguments
+ * select the supplied key.
  *
  * @param <T> Data type inherited from BaseDataEntity
  */
@@ -154,11 +156,14 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
     void delById(Object id);
 
     /**
-     * Update one field of one record.
+     * Update one non-key field of one record. To change the primary key, choose an unused ID,
+     * insert the new row and confirm the insert succeeded before deleting the old one.
+     * JSON silently ignores duplicate IDs, so a normal return alone does not confirm success.
      *
      * @param column Column name
      * @param value  New value
      * @param id     Record ID
+     * @throws DataAccessException if the column targets the primary key
      */
     void update(String column, Object value, Object id);
 

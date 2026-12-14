@@ -39,6 +39,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -101,9 +103,9 @@ class JsonJournalTest {
                 Entry.put(USERS, "a", entity("a", 1)),
                 Entry.delete(ORDERS, "o1")));
 
-        Path committed = journalDir(root).resolve(String.format("%019d.commit", 42L));
+        Path committed = journalDir(root).resolve(commitName(42L));
         assertThat(committed).as("the committed record file").exists();
-        assertThat(recordNames(root)).containsExactly(String.format("%019d.commit", 42L));
+        assertThat(recordNames(root)).containsExactly(commitName(42L));
 
         String text = new String(Files.readAllBytes(committed), StandardCharsets.UTF_8);
         assertThat(text).endsWith("\n");
@@ -141,7 +143,7 @@ class JsonJournalTest {
         fresh.writeRecord(7L, Kind.COMMIT, Collections.singletonList(Entry.put(USERS, "a", entity("a", 1))));
         assertThat(journalAt(root).nextSequence()).isEqualTo(8L);
 
-        Files.write(journalDir(root).resolve(String.format("%019d.tmp", 12L)), new byte[] {'x'});
+        Files.write(journalDir(root).resolve(temporaryName(12L)), new byte[] {'x'});
         JsonJournal reopened = journalAt(root);
         assertThat(reopened.nextSequence()).isEqualTo(13L);
         assertThat(reopened.nextSequence()).isEqualTo(14L);
@@ -157,6 +159,7 @@ class JsonJournalTest {
         // Egyptian Arabic formats numbers with Arabic-Indic digits by default.
         Locale.setDefault(Locale.forLanguageTag("ar-EG"));
         try {
+            assertThat(commitName(42L)).isEqualTo("0000000000000000042.commit");
             JsonJournal journal = journalAt(root);
             journal.writeRecord(42L, Kind.COMMIT, Collections.singletonList(Entry.put(USERS, "x", entity("x", 1))));
 
@@ -187,7 +190,7 @@ class JsonJournalTest {
 
         journal.writeRecord(1L, Kind.COMMIT, Collections.singletonList(Entry.put(USERS, "a", entity("a", 1))));
         assertThat(journalDir(root)).isDirectory();
-        assertThat(recordNames(root)).containsExactly(String.format("%019d.commit", 1L));
+        assertThat(recordNames(root)).containsExactly(commitName(1L));
     }
 
     @Test
@@ -214,8 +217,8 @@ class JsonJournalTest {
     void recordStepsFollowTheRecordKind() throws Exception {
         Path root = tempDir.resolve("root");
         JsonJournal journal = journalAt(root);
-        String temporary = String.format("%019d.tmp", 1L);
-        String committed = String.format("%019d.commit", 1L);
+        String temporary = temporaryName(1L);
+        String committed = commitName(1L);
         List<String> steps = new CopyOnWriteArrayList<>();
         Map<String, List<String>> namesAtStep = new TreeMap<>();
         JsonJournal.installStepHook(step -> {
@@ -277,7 +280,7 @@ class JsonJournalTest {
         journal.writeRecord(2L, Kind.COMMIT, Collections.singletonList(Entry.put(USERS, "a", entity("a", 2))));
         assertThat(journal.listCommitted()).hasSize(2);
 
-        Path second = journalDir(root).resolve(String.format("%019d.commit", 2L));
+        Path second = journalDir(root).resolve(commitName(2L));
         tamperFirstLine(second);
 
         assertThatThrownBy(() -> journalAt(root).listCommitted())
@@ -300,7 +303,7 @@ class JsonJournalTest {
             JsonJournal.resetStepHook();
 
             assertCrashedAt(thrown, step, 1);
-            assertThat(recordNames(root)).as(step).containsExactly(String.format("%019d.tmp", 1L));
+            assertThat(recordNames(root)).as(step).containsExactly(temporaryName(1L));
 
             JsonJournal reopened = journalAt(root);
             assertThat(reopened.listCommitted()).as(step).isEmpty();
@@ -322,7 +325,7 @@ class JsonJournalTest {
             JsonJournal.resetStepHook();
 
             assertCrashedAt(thrown, step, 1);
-            assertThat(recordNames(root)).as(step).containsExactly(String.format("%019d.commit", 1L));
+            assertThat(recordNames(root)).as(step).containsExactly(commitName(1L));
 
             journalAt(root).recover();
             assertThat(recordNames(root)).as(step).isEmpty();
@@ -372,6 +375,107 @@ class JsonJournalTest {
             assertThat(recordNames(root)).as(step).isEmpty();
             assertThat(journal.listCommitted()).as(step).isEmpty();
         }
+    }
+
+    @Test
+    void deletesOnlyRegularRows() throws Exception {
+        Path table = Files.createDirectories(tempDir.resolve(USERS));
+        Path empty = Files.createDirectory(table.resolve("empty.json"));
+        Path saved = Files.writeString(Files.createDirectory(table.resolve("full.json")).resolve("saved"), "keep");
+        JsonJournal journal = journalAt(tempDir);
+        journal.writeRecord(1L, Kind.COMMIT, List.of(Entry.delete(USERS, "empty")));
+        journal.recover();
+        assertThat(empty).isDirectory();
+        journal.checkpoint(2L, List.of(Entry.delete(USERS, "full")));
+        assertThat(saved).hasContent("keep");
+    }
+
+    @Test
+    void leavesUnownedTemporaries() throws Exception {
+        Path tmp = Files.createDirectories(journalDir(tempDir).resolve("tmp"));
+        Path other = Files.writeString(tmp.resolve("entity-backup.part"), "keep");
+        Path owned = Files.createFile(tmp.resolve("entity-" + java.util.UUID.randomUUID() + ".part"));
+        journalAt(tempDir).recover();
+        assertThat(other).hasContent("keep");
+        assertThat(owned).doesNotExist();
+    }
+
+    @Test
+    void failedRecordOpenKeepsDirectory() throws Exception {
+        Path folder = Files.createDirectories(journalDir(tempDir).resolve(JsonJournal.recordFileName(1L, ".tmp")));
+        assertThatThrownBy(() -> journalAt(tempDir).writeRecord(1L, Kind.COMMIT, twoTableEntries()))
+                .isInstanceOf(IOException.class);
+        assertThat(folder).isDirectory();
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void preservesLinks() throws Exception {
+        Path target = Files.writeString(tempDir.resolve("saved"), "keep");
+        Path row = Files.createSymbolicLink(Files.createDirectories(tempDir.resolve(USERS)).resolve("a.json"), target);
+        Path record = Files.createSymbolicLink(Files.createDirectories(journalDir(tempDir))
+                .resolve(JsonJournal.recordFileName(2L, ".tmp")), target);
+        JsonJournal journal = journalAt(tempDir);
+        journal.writeRecord(1L, Kind.COMMIT, List.of(Entry.delete(USERS, "a")));
+        journal.recover();
+        assertThat(row).isSymbolicLink();
+        assertThat(record).isSymbolicLink();
+        assertThat(target).hasContent("keep");
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void leavesLinkedTemporaryDirectoryAlone() throws Exception {
+        Path other = Files.createDirectory(tempDir.resolve("other"));
+        Path file = Files.writeString(other.resolve("entity-" + java.util.UUID.randomUUID() + ".part"), "keep");
+        Files.createSymbolicLink(Files.createDirectories(journalDir(tempDir)).resolve("tmp"), other);
+        journalAt(tempDir).recover();
+        assertThat(file).hasContent("keep");
+    }
+
+    @Test
+    void keepsExistingFileOnRecordOpenFailure() throws Exception {
+        Path path = Files.createDirectories(journalDir(tempDir)).resolve(JsonJournal.recordFileName(1L, ".tmp"));
+        Files.writeString(path, "keep");
+        assertThatThrownBy(() -> journalAt(tempDir).writeRecord(1L, Kind.COMMIT, twoTableEntries()))
+                .isInstanceOf(IOException.class);
+        assertThat(path).hasContent("keep");
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void refusesToReplaceLinkedRow() throws Exception {
+        Path target = Files.writeString(tempDir.resolve("saved"), "keep");
+        Path row = Files.createSymbolicLink(Files.createDirectories(tempDir.resolve(USERS)).resolve("u1.json"), target);
+        JsonJournal journal = journalAt(tempDir);
+        journal.writeRecord(1L, Kind.COMMIT, twoTableEntries());
+        assertThatThrownBy(journal::recover).isInstanceOf(IOException.class);
+        assertThat(row).isSymbolicLink();
+        assertThat(target).hasContent("keep");
+        assertThat(journal.listCommitted()).hasSize(1);
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void refusesLinkedTableDuringReplay() throws Exception {
+        Path other = Files.createDirectory(tempDir.resolve("other"));
+        Path file = Files.writeString(other.resolve("a.json"), "keep");
+        Files.createSymbolicLink(tempDir.resolve(USERS), other);
+        JsonJournal journal = journalAt(tempDir);
+        journal.writeRecord(1L, Kind.COMMIT, List.of(Entry.delete(USERS, "a")));
+        assertThatThrownBy(journal::recover).isInstanceOf(IOException.class);
+        assertThat(file).hasContent("keep");
+        assertThat(journal.listCommitted()).hasSize(1);
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void refusesLinkedJournalDuringRecovery() throws Exception {
+        Path other = Files.createDirectory(tempDir.resolve("other"));
+        Path file = Files.writeString(other.resolve(JsonJournal.recordFileName(1L, ".tmp")), "keep");
+        Files.createSymbolicLink(journalDir(tempDir), other);
+        assertThatThrownBy(journalAt(tempDir)::recover).isInstanceOf(IOException.class);
+        assertThat(file).hasContent("keep");
     }
 
     // ===== Entity-file writer and temporary files =====
@@ -502,7 +606,7 @@ class JsonJournalTest {
         try {
             JsonJournal journal = journalAt(root);
             journal.writeRecord(1L, Kind.COMMIT, twoTableEntries());
-            assertThat(recordNames(root)).containsExactly(String.format("%019d.commit", 1L));
+            assertThat(recordNames(root)).containsExactly(commitName(1L));
             journal.recover();
             assertThat(tableFiles(root)).isEqualTo(twoTableFiles());
         } finally {
@@ -644,7 +748,7 @@ class JsonJournalTest {
             assertThat(tablesAtStep.get(step)).as("table files at " + step).isEqualTo(initialTables);
         }
         assertThat(recordsAtStep.get("checkpoint.recordWritten"))
-                .containsExactly(commitName(1), String.format("%019d.tmp", 2L));
+                .containsExactly(commitName(1), temporaryName(2L));
         assertThat(recordsAtStep.get("checkpoint.renamed")).containsExactly(commitName(1), commitName(2));
         assertThat(recordsAtStep.get("checkpoint.betweenTruncations")).containsExactly(commitName(2));
         assertThat(recordNames(root)).isEmpty();
@@ -663,8 +767,8 @@ class JsonJournalTest {
         journal.writeRecord(1L, Kind.COMMIT, Collections.singletonList(Entry.put(USERS, "x", entity("x", 1))));
         journal.writeRecord(3L, Kind.COMMIT, Collections.singletonList(Entry.put(USERS, "x", entity("x", 3))));
         journal.writeRecord(6L, Kind.COMMIT, Collections.singletonList(Entry.put(USERS, "y", entity("y", 6))));
-        Files.write(journalDir(root).resolve(String.format("%019d.tmp", 2L)), new byte[] {'x'});
-        Files.write(journalDir(root).resolve(String.format("%019d.tmp", 7L)), new byte[] {'x'});
+        Files.write(journalDir(root).resolve(temporaryName(2L)), new byte[] {'x'});
+        Files.write(journalDir(root).resolve(temporaryName(7L)), new byte[] {'x'});
 
         List<List<String>> recordsAtTruncation = new CopyOnWriteArrayList<>();
         JsonJournal.installStepHook(step -> {
@@ -675,8 +779,8 @@ class JsonJournalTest {
 
         journal.checkpoint(4L, Collections.singletonList(Entry.put(USERS, "x", entity("x", 4))));
 
-        String tmp2 = String.format("%019d.tmp", 2L);
-        String tmp7 = String.format("%019d.tmp", 7L);
+        String tmp2 = temporaryName(2L);
+        String tmp7 = temporaryName(7L);
         assertThat(recordsAtTruncation).containsExactly(
                 Arrays.asList(commitName(4), commitName(6), tmp2, commitName(3), tmp7).stream()
                         .sorted().collect(Collectors.toList()),
@@ -1039,7 +1143,11 @@ class JsonJournalTest {
     }
 
     static String commitName(long sequence) {
-        return String.format("%019d.commit", sequence);
+        return String.format(Locale.ROOT, "%019d.commit", sequence);
+    }
+
+    private static String temporaryName(long sequence) {
+        return String.format(Locale.ROOT, "%019d.tmp", sequence);
     }
 
     static JsonJournal.StepHook crashAt(String step, int occurrence) {

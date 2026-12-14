@@ -1,5 +1,7 @@
 package com.ultikits.ultitools.entities;
 
+import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Setter;
@@ -29,12 +31,29 @@ public class WhereCondition {
     /**
      * The query operator.
      * <p>
-     * Always non-null: {@code @Builder.Default} guarantees {@link Comparison#EQUAL} when the
-     * builder does not set it explicitly, so no relational WHERE builder has to null-check this
-     * field before mapping it to a SQL operator.
+     * Defaults to {@link Comparison#EQUAL} when omitted. An explicit null is invalid.
      */
     @Builder.Default
     private Comparison comparison = Comparison.EQUAL;
+
+    WhereCondition(boolean empty, String column, Object value, Comparison comparison) {
+        this.empty = empty;
+        this.column = column;
+        this.value = value;
+        this.comparison = requireComparison(comparison);
+    }
+
+    public void setComparison(Comparison comparison) {
+        this.comparison = requireComparison(comparison);
+    }
+
+    private static Comparison requireComparison(Comparison comparison) {
+        if (comparison == null) {
+            throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
+                    "A WhereCondition comparison cannot be null. Omit it to use EQUAL.");
+        }
+        return comparison;
+    }
 
     public static WhereCondition empty() {
         return WhereCondition.builder().empty(true).build();

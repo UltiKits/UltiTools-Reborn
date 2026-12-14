@@ -8,8 +8,9 @@ import java.util.function.DoubleSupplier;
  * Two classes of delay, both uniform over their whole range so that servers that lost the
  * gateway at the same moment do not come back at the same moment:
  * <ul>
- *   <li><b>normal</b> -- attempt {@code n} (0-based) waits a uniform delay in
- *       [1 s, min(60 s, 2^n s)]: network loss, gateway restarts, internal errors;</li>
+ *   <li><b>normal</b> -- network loss, gateway restarts and internal errors. The first two
+ *       retries each wait a uniform delay in [1 s, 2 s]. The ceiling then doubles per retry
+ *       up to 60 s while the minimum stays at 1 s.</li>
  *   <li><b>long</b> -- the {@code k}-th consecutive long-class failure (0-based) waits a uniform
  *       delay in [60 s, min(15 min, 60 s x 2^k)]: failures that a quick retry only repeats
  *       (superseded connection, abuse rate, an invalid hello, HTTP 429).</li>
@@ -19,7 +20,7 @@ import java.util.function.DoubleSupplier;
  */
 final class ReconnectPolicy {
 
-    /** Lower bound, and the attempt-0 ceiling, of a normal delay. */
+    /** Lower bound of a normal delay. */
     static final long MIN_DELAY_MS = 1000L;
     /** Upper bound of a normal delay. */
     static final long MAX_DELAY_MS = 60000L;
@@ -64,10 +65,10 @@ final class ReconnectPolicy {
      * The normal delay before the next attempt.
      *
      * @param attempt consecutive normal-class failures so far, 0-based; negative counts as 0
-     * @return a delay in [1 s, min(60 s, 2^attempt s)]
+     * @return a delay in [1 s, min(60 s, 2^max(1, attempt) s)]
      */
     long delayMillis(int attempt) {
-        return jitter(minDelayMs, ceiling(minDelayMs, maxDelayMs, attempt));
+        return jitter(minDelayMs, ceiling(minDelayMs, maxDelayMs, Math.max(1, attempt)));
     }
 
     /**

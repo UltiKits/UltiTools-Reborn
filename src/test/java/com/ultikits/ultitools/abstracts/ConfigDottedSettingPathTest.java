@@ -11,13 +11,17 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import com.google.gson.JsonObject;
@@ -141,15 +145,23 @@ class ConfigDottedSettingPathTest {
         assertThat(chatListenerRegistered()).isTrue();
     }
 
-    @Test void bothFormsWithDifferentValuesRefuseTheModuleNamingFileAndSetting() throws IOException {
+    private static String duplicateMessage(String... paths) {
+        String settings = Arrays.stream(paths)
+                .map(path -> "setting '" + path + "' is written in two forms (as a flat dotted key and as nested keys,"
+                        + " or in two splits of its dots)")
+                .collect(Collectors.joining("; "));
+        return "Module 'DottedSettingModule' refused to load: configuration file '" + PATH
+                + "' writes a setting in two forms: " + settings
+                + ". The file was not modified - delete one of the two forms and restart.";
+    }
+
+    @Test void conflictingFormsReportEveryPathWithoutValues() throws IOException {
         write("features.chat: false\nfeatures:\n  chat: true\nlimits:\n  max: 77\nlimits.max: 99\n");
         byte[] before = Files.readAllBytes(file());
         assertThatThrownBy(() -> new Features(PATH).init(plugin))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining(PATH).hasMessageContaining("'features.chat'").hasMessageContaining("'limits.max'")
-                .hasMessageContaining("two forms")
-                .satisfies(refusal -> assertThat(refusal.getMessage()).doesNotContain("77").doesNotContain("99")
-                        .doesNotContain("fix the value"));
+                .hasMessage(duplicateMessage("features.chat", "limits.max"))
+                .satisfies(error -> assertThat(error.getMessage()).doesNotContain("true", "false", "77", "99"));
         assertThat(Files.readAllBytes(file())).isEqualTo(before);
     }
 
@@ -158,18 +170,26 @@ class ConfigDottedSettingPathTest {
         byte[] before = Files.readAllBytes(file());
         assertThatThrownBy(() -> new Features(PATH).init(plugin))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining(PATH).hasMessageContaining("'features.chat'");
+                .hasMessage(duplicateMessage("features.chat"))
+                .hasMessageNotContaining("false");
         assertThat(Files.readAllBytes(file())).isEqualTo(before);
     }
 
-    @Test void aSecondFormAddedBeforeAReloadRefusesTheReloadAndKeepsTheRunningValue() throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void duplicateFormsRefuseReloadAndKeepRunningValues(boolean nested) throws IOException {
         write(COMPLETE_FLAT);
         Features config = new Features(PATH);
         config.init(plugin);
-        write(COMPLETE_FLAT + "features:\n  chat: true\n");
+        String edited = COMPLETE_FLAT.replace("limits.max: 7", "limits.max: 99")
+                + "features:\n  chat: " + nested + "\n";
+        write(edited);
         assertThatThrownBy(config::reload).isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("'features.chat'");
+                .hasMessage(duplicateMessage("features.chat"))
+                .satisfies(error -> assertThat(error.getMessage()).doesNotContain("true", "false", "99"));
         assertThat(config.chat).isFalse();
+        assertThat(config.max).isEqualTo(7);
+        assertThat(text()).isEqualTo(edited);
     }
 
     @Test void conditionalRefusesASettingWrittenInTwoForms() throws IOException {

@@ -21,6 +21,7 @@ import org.mockito.Mockito;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 
@@ -40,6 +41,20 @@ class QueryImplTest {
     void setUp() {
         operator = Mockito.mock(DataOperator.class);
         query = new QueryImpl<>(operator);
+    }
+
+    @Test
+    void rejectsNonFiniteOperandsBeforeReading() {
+        for (Query<TestEntity> invalid : List.of(
+                new QueryImpl<>(operator).where("score").gt(Float.NEGATIVE_INFINITY),
+                new QueryImpl<>(operator).where("score").gte(Double.NaN),
+                new QueryImpl<>(operator).where("score").lte(Float.POSITIVE_INFINITY),
+                new QueryImpl<>(operator).where("score").ne(Float.NaN).and("score").gt(0),
+                new QueryImpl<>(operator).where("score").eq(Double.POSITIVE_INFINITY),
+                new QueryImpl<>(operator).where("score").in(List.of(1, Double.NEGATIVE_INFINITY)))) {
+            assertThrows(DataAccessException.class, invalid::delete);
+        }
+        verifyNoInteractions(operator);
     }
 
     // === Test Entity ===
