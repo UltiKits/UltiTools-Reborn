@@ -41,6 +41,7 @@ import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
@@ -112,6 +113,37 @@ class QueryDeleteCountTest {
              Statement stmt = conn.createStatement()) {
             stmt.execute("DROP TABLE IF EXISTS query_delete_entity");
         }
+    }
+
+    @Test
+    void rejectsNonFiniteDeletes() {
+        for (DataOperator<DeleteEntity> operator : List.of(json(), new SQLiteDataOperator<>(dataSource, DeleteEntity.class))) {
+            seed(operator);
+            var query = operator.query().where("score").lt(Double.NaN);
+            assertThat(query.list()).hasSize(3);
+            assertThatThrownBy(query::delete)
+                    .isInstanceOfSatisfying(DataAccessException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.DATA_ENTITY_INVALID));
+            assertThat(operator.getAll()).hasSize(3);
+        }
+    }
+
+    @Test
+    void rechecksInValuesOnEveryDelete() {
+        var operator = json();
+        seed(operator);
+        List<Number> scores = new ArrayList<>(List.of(1, 2));
+        var query = operator.query().where("score").in(scores);
+
+        scores.add(Float.NaN);
+        assertThatThrownBy(query::delete)
+                .isInstanceOfSatisfying(DataAccessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.DATA_ENTITY_INVALID));
+        assertThat(operator.getAll()).hasSize(3);
+
+        scores.remove(Float.NaN);
+        assertThat(query.delete()).isEqualTo(2);
+        assertThat(operator.getAll()).extracting(DeleteEntity::getName).containsExactly("high");
     }
 
     private SimpleJsonDataOperator<DeleteEntity> json() {

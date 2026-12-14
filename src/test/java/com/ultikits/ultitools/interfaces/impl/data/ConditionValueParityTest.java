@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -59,7 +61,7 @@ import com.zaxxer.hikari.HikariDataSource;
  * finite value answers normally, and {@code updateIf}'s documented {@code null EQUAL} ({@code IS NULL},
  * #640) still works.
  */
-@DisplayName("Null and non-finite condition values are refused alike on every backend (#815, #696)")
+@DisplayName("Condition value validation and relational storage parity")
 @ExtendWith(MockBukkitHelper.ServerStateExtension.class)
 class ConditionValueParityTest {
 
@@ -70,23 +72,41 @@ class ConditionValueParityTest {
             Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
             Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY));
 
+    enum Mode {
+        OPEN, CLOSED;
+
+        @Override
+        public String toString() {
+            return "Mode " + name();
+        }
+    }
+
     @Table(TABLE)
     public static class ValueRow extends BaseDataEntity<String> {
+        @Column("owner_id")
+        private UUID owner;
+
+        @Column("event_time")
+        private LocalDateTime at;
+
+        @Column("mode")
+        private Mode mode;
+
         @Column("label")
-        private String label;
+        private String note;
 
         @Column("score")
         private Double score;
 
         @Column("note")
-        private String note;
+        private String message;
 
         public String getLabel() {
-            return label;
+            return note;
         }
 
         public void setLabel(String label) {
-            this.label = label;
+            this.note = label;
         }
 
         public Double getScore() {
@@ -98,11 +118,11 @@ class ConditionValueParityTest {
         }
 
         public String getNote() {
-            return note;
+            return message;
         }
 
         public void setNote(String note) {
-            this.note = note;
+            this.message = note;
         }
     }
 
@@ -163,6 +183,46 @@ class ConditionValueParityTest {
                     .isInstanceOf(DataAccessException.class);
             assertThat(((DataAccessException) thrown).getErrorCode()).as(description)
                     .isEqualTo(ErrorCode.DATA_ENTITY_INVALID);
+        }
+
+        @Test
+        void rangeFiltersIgnoreNullMappedValues() {
+            insert("zzz", 1.0, null);
+            insert("low", 1.0, "alpha");
+            insert("high", 1.0, "zulu");
+
+            assertSoftly(softly -> {
+                softly.assertThat(operator().getAll(condition("note", Comparison.LESS, "middle")))
+                        .extracting(ValueRow::getLabel).containsExactly("low");
+                softly.assertThat(operator().query().where("note").lte("alpha").list())
+                        .extracting(ValueRow::getLabel).containsExactly("low");
+                softly.assertThat(operator().query().where("note").gt("middle").list())
+                        .extracting(ValueRow::getLabel).containsExactly("high");
+                softly.assertThat(operator().query().where("note").gte("zulu").list())
+                        .extracting(ValueRow::getLabel).containsExactly("high");
+                softly.assertThat(operator().query().orderBy("note").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zzz", "low", "high");
+                softly.assertThat(operator().query().where("note").lt("middle").delete()).isOne();
+                softly.assertThat(labels()).containsExactly("high", "zzz");
+            });
+        }
+
+        @Test
+        void mappedColumnWinsOverJavaName() {
+            // The Java field note stores the label, while the column note stores the message.
+            insert("alpha", 1.0, "zulu");
+            insert("zulu", 1.0, "alpha");
+
+            assertSoftly(softly -> {
+                softly.assertThat(operator().query().where("note").eq("alpha").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu");
+                softly.assertThat(operator().query().where("note").lt("middle").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu");
+                softly.assertThat(operator().query().orderBy("note").list())
+                        .extracting(ValueRow::getLabel).containsExactly("zulu", "alpha");
+                softly.assertThat(operator().query().where("note").ne("zulu").delete()).isOne();
+                softly.assertThat(labels()).containsExactly("alpha");
+            });
         }
 
         @Test
@@ -294,13 +354,154 @@ class ConditionValueParityTest {
         }
     }
 
+    abstract class RelationalContract extends Contract {
+        HikariDataSource pool;
+
+        @Test
+        void typedConditionsMatchStoredValues() {
+            ValueRow row = new ValueRow();
+            row.owner = UUID.randomUUID();
+            row.setId(row.owner.toString());
+            row.mode = Mode.OPEN;
+            row.at = LocalDateTime.of(2026, 12, 12, 1, 2, 3);
+            operator().insert(row);
+
+            WhereCondition[] typed = {
+                    WhereCondition.eq("owner_id", row.owner),
+                    WhereCondition.eq("mode", row.mode),
+                    WhereCondition.eq("event_time", row.at)
+            };
+            assertThat(operator().getAll(WhereCondition.eq("owner_id", row.owner.toString()),
+                    WhereCondition.eq("mode", "OPEN"), WhereCondition.eq("event_time", row.at.toString())))
+                    .hasSize(1);
+            assertThat(operator().getAll(typed)).hasSize(1);
+            assertThat(operator().exist(typed)).isTrue();
+            row.setLabel("changed");
+            assertThat(operator().updateIf(row, typed)).isTrue();
+            assertThat(operator().getById(row.owner).getLabel()).isEqualTo("changed");
+            operator().del(typed);
+            assertThat(operator().getAll()).isEmpty();
+        }
+
+        @Test
+        void textIdArgumentsKeepDistinctKeys() {
+            StringBuilder id = new StringBuilder("a=b");
+            ValueRow literal = new ValueRow();
+            literal.setId(id.toString());
+            ValueRow escaped = new ValueRow();
+            escaped.setId("a\\u003db");
+            escaped.setLabel("untouched");
+            operator().insert(literal);
+            operator().insert(escaped);
+
+            assertThat(operator().getById(id).getId()).isEqualTo(literal.getId());
+            assertThat(operator().getAll(WhereCondition.eq("id", id)))
+                    .extracting(ValueRow::getId).containsExactly(literal.getId());
+            operator().update("label", "changed", id);
+            assertThat(operator().getById(literal.getId()).getLabel()).isEqualTo("changed");
+            operator().delById(id);
+            assertThat(operator().getById(literal.getId())).isNull();
+            assertThat(operator().getById(escaped.getId()).getLabel()).isEqualTo("untouched");
+        }
+
+        @Test
+        void dateIdMatchesLiteralText() {
+            LocalDate id = LocalDate.of(2026, 12, 12);
+            ValueRow row = new ValueRow();
+            row.setId(id.toString());
+            operator().insert(row);
+            assertThat(operator().getById(id).getId()).isEqualTo(row.getId());
+        }
+
+        @Test
+        void typedIdMatchesStringKey() {
+            UUID id = UUID.randomUUID();
+            ValueRow row = new ValueRow();
+            row.setId(id.toString());
+            operator().insert(row);
+            assertThat(operator().getById(id).getId()).isEqualTo(row.getId());
+            operator().update("label", "changed", id);
+            assertThat(operator().getById(row.getId()).getLabel()).isEqualTo("changed");
+            operator().delById(id);
+            assertThat(operator().getAll()).isEmpty();
+        }
+
+        @Test
+        void columnUpdatesRoundTrip() throws SQLException {
+            ValueRow row = insert("label", 1.0, null);
+            UUID owner = UUID.randomUUID();
+            LocalDateTime at = LocalDateTime.of(2027, 1, 1, 0, 0);
+            operator().update("mode", Mode.CLOSED, row.getId());
+            assertStoredScalar("mode", Mode.CLOSED, "CLOSED");
+            assertThat(operator().getById(row.getId()).mode).isEqualTo(Mode.CLOSED);
+            operator().update("event_time", at, row.getId());
+            assertStoredScalar("event_time", at, at.toString());
+            assertThat(operator().getById(row.getId()).at).isEqualTo(at);
+            operator().update("owner_id", owner, row.getId());
+            assertStoredScalar("owner_id", owner, owner.toString());
+            assertThat(operator().getById(row.getId()).owner).isEqualTo(owner);
+        }
+
+        private void assertStoredScalar(String column, Object value, String expected) throws SQLException {
+            // The compatibility reader also accepts quoted values, so inspect the stored text directly.
+            try (var connection = pool.getConnection();
+                 var statement = connection.createStatement();
+                 var rows = statement.executeQuery("SELECT * FROM " + TABLE)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(column)).isEqualTo(expected);
+            }
+            assertThat(operator().getAll(WhereCondition.eq(column, value))).hasSize(1);
+        }
+
+        @Test
+        void legacyQuotedColumnsRoundTrip() throws SQLException {
+            UUID owner = UUID.randomUUID();
+            try (var connection = pool.getConnection();
+                 var statement = connection.prepareStatement("INSERT INTO " + TABLE
+                         + " (id, owner_id, event_time, mode, label) VALUES (?, ?, ?, ?, ?)")) {
+                statement.setString(1, "legacy");
+                statement.setString(2, "\"" + owner + "\"");
+                statement.setString(3, "\"2027-01-01T00:00\"");
+                statement.setString(4, "\"OPEN\"");
+                statement.setString(5, "\"literal\"");
+                statement.executeUpdate();
+            }
+            ValueRow row = operator().getById("legacy");
+            assertThat(row.owner).isEqualTo(owner);
+            assertThat(row.at).isEqualTo(LocalDateTime.of(2027, 1, 1, 0, 0));
+            assertThat(row.mode).isEqualTo(Mode.OPEN);
+            assertThat(row.getLabel()).isEqualTo("\"literal\"");
+        }
+
+        @Test
+        void stringIdsStayLiteral() throws Exception {
+            String id = "bob's=a&b<>\"\\u0027";
+            ValueRow row = new ValueRow();
+            row.setId(id);
+            operator().insert(row);
+            try (var connection = pool.getConnection();
+                 var statement = connection.createStatement();
+                 var rows = statement.executeQuery("SELECT id FROM " + TABLE)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isEqualTo(id);
+            }
+            assertThat(operator().exist(row)).isTrue();
+            operator().update(operator().getById(id));
+            operator().updateAll(operator().getAll());
+            assertThat(operator().getById(id).getId()).isEqualTo(id);
+            operator().delById(id);
+            assertThat(operator().getAll()).isEmpty();
+            operator().insertAll(Collections.singletonList(row));
+            assertThat(operator().getById(id).getId()).isEqualTo(id);
+        }
+    }
+
     @Nested
     @DisplayName("Real SQLite (the driver Paper bundles)")
-    class RealSqlite extends Contract {
+    class RealSqlite extends RelationalContract {
         @TempDir
         Path tempDir;
 
-        private HikariDataSource pool;
         private SQLiteDataOperator<ValueRow> operator;
 
         @BeforeEach
@@ -322,8 +523,7 @@ class ConditionValueParityTest {
 
     @Nested
     @DisplayName("SQLiteDataOperator over H2 in MySQL mode")
-    class H2SqliteOperator extends Contract {
-        private HikariDataSource pool;
+    class H2SqliteOperator extends RelationalContract {
         private SQLiteDataOperator<ValueRow> operator;
 
         @BeforeEach
@@ -346,8 +546,7 @@ class ConditionValueParityTest {
 
     @Nested
     @DisplayName("MysqlDataOperator over H2 in MySQL mode")
-    class H2MysqlOperator extends Contract {
-        private HikariDataSource pool;
+    class H2MysqlOperator extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
 
         @BeforeEach
@@ -371,8 +570,7 @@ class ConditionValueParityTest {
     @Nested
     @DisplayName("Real MySQL (throwaway local database)")
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
-    class RealMysql extends Contract {
-        private HikariDataSource pool;
+    class RealMysql extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
 
         @BeforeEach
@@ -380,6 +578,20 @@ class ConditionValueParityTest {
             pool = RelationalTestEngines.realMysql();
             RelationalTestEngines.dropTableIfExists(pool, TABLE);
             operator = new MysqlDataOperator<>(pool, ValueRow.class);
+        }
+
+        @Test
+        void realMysqlUpgrade() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
+            assertThat(RelationalSchemaUpgradeTest.upgradeAndReadLegacyValue(pool,
+                    () -> new MysqlDataOperator<>(pool, RelationalSchemaUpgradeTest.Row.class)))
+                    .isEqualTo("keep");
+        }
+
+        @Test
+        void invisibleColumnSurvivesReopen() throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "upgrade_row");
+            assertThat(RelationalSchemaUpgradeTest.reopenAndReadInvisibleWorld(pool)).isEqualTo("nether");
         }
 
         @Test

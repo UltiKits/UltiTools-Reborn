@@ -204,12 +204,29 @@ public class PluginDependencyResolver {
             List<Class<? extends UltiToolsPlugin>> pluginClasses)
             throws CircularDependencyException, MissingDependencyException {
 
+        return resolve(pluginClasses, new RegistrationGraph());
+    }
+
+    // Keep the original descriptors and hard edges even when only a sorted prefix survives.
+    static final class RegistrationGraph {
+        private final Map<String, PluginNode> nodes = new LinkedHashMap<>();
+        final Map<String, Set<String>> hardDependents = new HashMap<>();
+
+        String diagnosticName(String id) {
+            String name = nodes.get(id).getPluginYmlName();
+            return name == null || name.isBlank() ? id : name + " (" + id + ")";
+        }
+    }
+
+    List<Class<? extends UltiToolsPlugin>> resolve(List<Class<? extends UltiToolsPlugin>> pluginClasses,
+            RegistrationGraph graph)
+            throws CircularDependencyException, MissingDependencyException {
         if (pluginClasses == null || pluginClasses.isEmpty()) {
             return new ArrayList<>();
         }
 
         // #752: aliases are not identities. Keep every distinct main class in the one graph.
-        Map<String, PluginNode> nodes = new LinkedHashMap<>();
+        Map<String, PluginNode> nodes = graph.nodes;
         for (Class<? extends UltiToolsPlugin> pluginClass : pluginClasses) {
             PluginNode node = new PluginNode(pluginClass);
             nodes.put(node.getId(), node);
@@ -241,9 +258,9 @@ public class PluginDependencyResolver {
         // holds (and a cycle among them is refused by the cycle rule, see below).
         Map<String, List<String>> missingDependenciesByNode =
             collectMissingHardDependencies(nodes, availablePlugins, aliasMap);
+        buildHardAdjacencyList(nodes, aliasMap, graph.hardDependents);
         if (!missingDependenciesByNode.isEmpty()) {
-            Map<String, Set<String>> hardAdjacency = buildHardAdjacencyList(nodes, aliasMap);
-            Set<String> refused = expandForward(missingDependenciesByNode.keySet(), hardAdjacency);
+            Set<String> refused = expandForward(missingDependenciesByNode.keySet(), graph.hardDependents);
             Set<String> survivorNames = new LinkedHashSet<>(nodes.keySet());
             survivorNames.removeAll(refused);
 
@@ -660,9 +677,8 @@ public class PluginDependencyResolver {
      * present and never carry a missing-dependency refusal. (A cycle is refused by Kahn's
      * partition over the full adjacency instead, which does follow every edge kind.)
      */
-    private Map<String, Set<String>> buildHardAdjacencyList(
-            Map<String, PluginNode> nodes, Map<String, String> aliasMap) {
-        Map<String, Set<String>> hardAdjacency = new HashMap<>();
+    private void buildHardAdjacencyList(Map<String, PluginNode> nodes, Map<String, String> aliasMap,
+            Map<String, Set<String>> hardAdjacency) {
         for (String name : nodes.keySet()) {
             hardAdjacency.put(name, new HashSet<>());
         }
@@ -674,7 +690,6 @@ public class PluginDependencyResolver {
                 }
             }
         }
-        return hardAdjacency;
     }
 
     /**

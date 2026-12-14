@@ -243,7 +243,7 @@ class AgentProtocolTest {
         assertThat(protocol.isEstablished()).isFalse();
         assertThat(protocol.channel().isOpen()).isFalse();
         assertThat(connection.state()).isEqualTo(AgentConnection.State.BACKOFF);
-        assertThat(pendingDelay()).as("normal backoff, attempt 0").isEqualTo(1000);
+        assertThat(pendingDelay()).as("normal backoff, attempt 0").isEqualTo(2000);
         assertThat(mismatches.get()).isZero();
     }
 

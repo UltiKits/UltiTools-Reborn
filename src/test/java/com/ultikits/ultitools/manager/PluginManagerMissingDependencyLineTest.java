@@ -130,7 +130,7 @@ class PluginManagerMissingDependencyLineTest {
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar.toPath()));
              InputStream classBytes = EconomyDependentModule.class.getClassLoader().getResourceAsStream(entry)) {
             out.putNextEntry(new JarEntry("plugin.yml"));
-            out.write(("name: " + MODULE_NAME + "\nversion: 1.0.0\nmain: " + EconomyDependentModule.class.getName()
+            out.write(("name: " + MODULE_NAME + "\nversion: 1.0.0\napi-version: 700\nmain: " + EconomyDependentModule.class.getName()
                     + "\ndepend: [" + requiredPlugin + "]\n").getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
             out.putNextEntry(new JarEntry(entry));
