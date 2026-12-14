@@ -7,4 +7,10 @@ import com.ultikits.ultitools.annotations.Service;
 @Service
 @ConditionalOnConfig(value = "config/twoforms.yml", path = "features.chat")
 public class TwoFormsConditionalService {
+    public static class ChildService extends TwoFormsConditionalService {}
+
+    public static class GrandchildService extends ChildService {}
+
+    @Service
+    public static class IndependentService extends ChildService {}
 }

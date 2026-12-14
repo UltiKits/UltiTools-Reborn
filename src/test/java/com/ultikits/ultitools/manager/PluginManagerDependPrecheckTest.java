@@ -34,6 +34,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.Mockito;
 
@@ -164,13 +166,17 @@ class PluginManagerDependPrecheckTest {
         out.closeEntry();
     }
 
-    @SuppressWarnings("unchecked")
     private Class<? extends UltiToolsPlugin> moduleClassRequiringAbsentPlugin() throws Exception {
+        return moduleClass("api-version: 700\ndepend: [" + REQUIRED_PLUGIN + "]\n");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Class<? extends UltiToolsPlugin> moduleClass(String declarations) throws Exception {
         File jar = new File(tempDir, "precheck-dependent.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar.toPath()))) {
             out.putNextEntry(new JarEntry("plugin.yml"));
             out.write(("name: " + MODULE_NAME + "\nversion: 1.0.0\nmain: " + PrecheckModule.class.getName()
-                    + "\ndepend: [" + REQUIRED_PLUGIN + "]\n").getBytes(StandardCharsets.UTF_8));
+                    + "\n" + declarations).getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
             out.putNextEntry(new JarEntry("config/precheck.yml"));
             out.write("enabled: true\n".getBytes(StandardCharsets.UTF_8));
@@ -313,6 +319,15 @@ class PluginManagerDependPrecheckTest {
 
         Mockito.verify(provider).registerSelf();
         Mockito.verify(manager, Mockito.never()).register(RequiresRefusingProvider.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "api-version: 699", "api-version: 700.5"})
+    void refusesInvalidApiBeforeInitializationAndExtraction(String declaration) throws Exception {
+        var type = moduleClass(declaration);
+        assertThat(new PluginManager().register(type)).isFalse();
+        assertThat(PrecheckProbe.INITIALIZED.get()).isZero();
+        assertThat(new File(dataFolder, "pluginConfig/" + MODULE_NAME)).doesNotExist();
     }
 
     @Test

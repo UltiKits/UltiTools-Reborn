@@ -49,7 +49,8 @@ public interface DataStore {
      * @param <T>        Must inherit {@link BaseDataEntity}
      * @return data operator for that entity
      * @throws com.ultikits.ultitools.exceptions.DataAccessException if {@code scope} does not own
-     *         {@code dataEntity}
+     *         {@code dataEntity}, or if another caller is initializing the same
+     *         MySQL or SQLite operator. In the latter case, retry after initialization finishes.
      * @since 6.3.0
      */
     default <T extends BaseDataEntity<String>> DataOperator<T> getOperator(DataScope scope, Class<T> dataEntity) {

@@ -32,6 +32,7 @@ import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.stream.Stream;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
@@ -89,6 +90,9 @@ public class PluginManager {
      * iterates cannot fail (#507).
      */
     final List<UltiToolsPlugin> pluginList = new CopyOnWriteArrayList<>();
+
+    // Unload hooks can unregister another copy before the incoming module is listed.
+    final ScopedValue<List<UltiToolsPlugin>> incomingModules = ScopedValue.newInstance();
 
     /** Weak class keys and string-only values for the current loaded-module set, including misses. */
     final Map<Class<?>, ErrorReportOrigin> errorReportOrigins = new WeakHashMap<>();
@@ -156,6 +160,8 @@ public class PluginManager {
      * resolve its caller back to a scope, D-18.)
      */
     final Map<String, List<DataScope>> externalScopesByFolder = new ConcurrentHashMap<>();
+
+    final ScopedValue<Set<UltiToolsPlugin>> unloadingModules = ScopedValue.newInstance();
 
     final Map<UltiToolsPlugin, HostAssembly> attachedModules =
             Collections.synchronizedMap(new IdentityHashMap<>());
@@ -372,10 +378,10 @@ public class PluginManager {
     }
 
     final boolean registerModule(UltiToolsPlugin plugin, Class<? extends UltiToolsPlugin> type, ClassLoader loader,
-            boolean constructedHere) {
+            boolean constructedHere, Integer declared) {
         var assembly = new HostAssembly(new ModuleHost(this, plugin, type, loader), new SimpleContainer());
         try {
-            if (!moduleRegistration().passesCompatibilityGates(this, plugin)) {
+            if (!moduleRegistration().passesCompatibilityGates(this, plugin, declared)) {
                 moduleRegistration().releaseConfigEntities(plugin);
                 return false;
             }
@@ -494,19 +500,15 @@ public class PluginManager {
     }
 
     /**
-     * Whether a loaded module other than {@code plugin} itself carries {@code plugin}'s name.
+     * Whether a listed or incoming module other than {@code plugin} itself carries {@code plugin}'s name.
      *
      * @param plugin the module about to be unloaded
      * @return {@code true} if releasing by name would also release another loaded copy's registrations
      */
     final boolean isNameInUseByAnotherLoadedCopy(UltiToolsPlugin plugin) {
         String name = plugin.getPluginName();
-        for (UltiToolsPlugin listed : pluginList) {
-            if (listed != plugin && name != null && name.equals(listed.getPluginName())) {
-                return true;
-            }
-        }
-        return false;
+        return name != null && Stream.concat(pluginList.stream(), incomingModules.orElse(List.of()).stream())
+                .anyMatch(copy -> copy != plugin && name.equals(copy.getPluginName()));
     }
 
     void recordModuleRegistryCleanup(UltiToolsPlugin plugin, BooleanSupplier nameStillInUse, RegistrationLedger ledger) {
@@ -529,7 +531,15 @@ public class PluginManager {
      * Unregister all plugins, logging each host's teardown failure without skipping other hosts.
      */
     public void close() {
-        moduleLifecycle().close(this);
+        runBulkUnload(() -> moduleLifecycle().close(this));
+    }
+
+    private void runBulkUnload(Runnable unload) {
+        if (unloadingModules.isBound()) {
+            unload.run();
+        } else {
+            ScopedValue.where(unloadingModules, Collections.newSetFromMap(new IdentityHashMap<>())).run(unload);
+        }
     }
 
     /**
@@ -920,7 +930,7 @@ public class PluginManager {
     }
 
     void unregisterSupersededVersions(UltiToolsPlugin plugin) {
-        moduleRegistration().unregisterSupersededVersions(this, plugin);
+        runBulkUnload(() -> moduleRegistration().unregisterSupersededVersions(this, plugin));
     }
 
     void releaseSupersededRegistrations(UltiToolsPlugin incoming) {
