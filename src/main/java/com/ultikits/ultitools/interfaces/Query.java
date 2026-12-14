@@ -181,10 +181,14 @@ public interface Query<T extends BaseDataEntity<String>> {
      * Delete matching results. At least one complete predicate is required.
      * Ordering, limits and offsets alone do not qualify.
      *
-     * @throws com.ultikits.ultitools.exceptions.DataAccessException if the filter is missing
-     *         or incomplete, or a matched row has a null id
+     * Each delete checks the current elements of {@link #in(Collection)} along with
+     * the other comparison values. In-memory reads and sorting keep their usual numeric order.
      *
      * @return the count of deleted rows
+     * @throws com.ultikits.ultitools.exceptions.DataAccessException with {@code DATA_ENTITY_INVALID}
+     *         before reading any rows if a comparison value is a non-finite {@link Float} or
+     *         {@link Double} (NaN or either infinity), or if the filter is missing or incomplete.
+     *         A matched row with a null id is rejected before deletion.
      */
     int delete();
 }
