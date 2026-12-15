@@ -1,6 +1,17 @@
 {
   "7.7": [
+    "SQLite and MySQL string IDs (#1441)",
+    "JSON conditions and row identity",
+    "Relational existence checks",
+    "Stored nulls in mapped entities (#1456)",
+    "Declarative GUI render nodes (experimental)",
+    "Concurrent data operator lookups",
+    "Adding mapped SQL columns (#1447)",
+    "Storage returns and item delivery",
+    "Scanned components",
+    "Gson tree fields in SQL text columns (#1602)",
     "Bean registry lifetime and instantiation extensions",
+    "Render node ownership (experimental)",
     "Framework diagnostics",
     "Embedded data packs",
     "Pending module changes",
