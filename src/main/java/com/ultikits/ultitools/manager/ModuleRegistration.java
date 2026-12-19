@@ -104,7 +104,7 @@ final class ModuleRegistration {
             // The constructor already registered this instance's configuration entities; like
             // every other refusal of a constructed instance, release them (framework cleanup only,
             // no module code runs).
-            releaseConfigEntities(plugin);
+            releaseRejectedConfigs(manager, plugin);
             return false;
         }
         return manager.registerModule(plugin, plugin.getClass(), manager.classLoader, false, declared);
@@ -253,40 +253,54 @@ final class ModuleRegistration {
      * the generic catch block as a plain initialization failure -- so the friendly "UltiTools
      * version too old" message never got the chance to be said. See issue #184.
      * <p>
-     * The gates only read metadata sourced from {@code plugin.yml} ({@code api-version} /
-     * {@code main} / {@code version}), which is already in place once the instance is constructed
-     * and needs no container.
+     * The API level, version and main class (or its implementation class fallback) are all
+     * available once the instance is constructed and need no container.
      *
      * @param plugin freshly constructed plugin instance, context not yet attached
      * @return true if the module may proceed to context construction
      */
     boolean passesCompatibilityGates(PluginManager manager, UltiToolsPlugin plugin, Integer declared) {
-        return !hasNewerVersionLoaded(manager, plugin) && isUltiToolsVersionCompatible(declared, plugin);
+        return passesVersionCheck(manager, plugin) && isUltiToolsVersionCompatible(declared, plugin);
+    }
+
+    // A missing descriptor main is exposed as "unknown", and a connector can supply null.
+    // Neither denotes a shared module. Keep the public metadata intact for callers.
+    private static String registrationMainClass(UltiToolsPlugin plugin) {
+        String main = plugin.getMainClass();
+        return main == null || "unknown".equals(main) ? plugin.getClass().getName() : main;
     }
 
     /**
-     * Determines whether a newer version of the same module is already loaded. **Determination
-     * only -- never modifies an already-loaded module.**
+     * A replacement must supersede every loaded copy of the same main class. Use the same
+     * strict comparison as handover and unload, including when either version is missing.
      * <p>
      * Unloading the old version this load supersedes is a separate concern, see {@link
      * #unregisterSupersededVersions}. The two are split apart because the determination must
      * happen ahead of bean construction, while the unload cannot -- unloading early would turn
      * "the new version failed to initialize" into "the server is left with neither version".
      */
-    private boolean hasNewerVersionLoaded(PluginManager manager, UltiToolsPlugin plugin) {
+    private boolean passesVersionCheck(PluginManager manager, UltiToolsPlugin plugin) {
+        String main = registrationMainClass(plugin);
         for (UltiToolsPlugin existing : manager.pluginList) {
-            if (!existing.getMainClass().equals(plugin.getMainClass())) {
+            if (!main.equals(registrationMainClass(existing)) || plugin.isNewerVersionThan(existing)) {
                 continue;
             }
-            if (existing.isNewerVersionThan(plugin)) {
-                logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
-                        "Cannot load module '" + plugin.getPluginName() + "' (version " + plugin.getVersion()
-                                + "): a newer copy of " + plugin.getMainClass() + " is already registered (version "
-                                + existing.getVersion() + ").").render());
-                return true;
+            String prefix = "Cannot load module '" + plugin.getPluginName() + "' (version " + plugin.getVersion() + "): ";
+            String registered = main + " is already registered (version " + existing.getVersion() + ").";
+            String reason;
+            if (plugin.getVersion() == null || existing.getVersion() == null) {
+                reason = "a missing version prevents comparison. ";
+            } else if (existing.isNewerVersionThan(plugin)) {
+                reason = "a newer copy of ";
+            } else {
+                reason = "the same version of ";
             }
+            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
+                    prefix + reason + registered).renderWithFix(
+                    "The replacement version must be strictly higher than the registered version."));
+            return false;
         }
-        return false;
+        return true;
     }
 
     /**
@@ -331,8 +345,9 @@ final class ModuleRegistration {
     }
 
     private void unloadOlderCopies(PluginManager manager, UltiToolsPlugin plugin) {
+        String main = registrationMainClass(plugin);
         for (UltiToolsPlugin existing : manager.pluginList) {
-            if (!existing.getMainClass().equals(plugin.getMainClass())) {
+            if (!main.equals(registrationMainClass(existing))) {
                 continue;
             }
             if (plugin.isNewerVersionThan(existing) && ModuleLifecycle.isStillListed(manager, existing)) {
@@ -371,8 +386,9 @@ final class ModuleRegistration {
      */
     private static List<UltiToolsPlugin> copiesSupersededBy(PluginManager manager, UltiToolsPlugin plugin) {
         List<UltiToolsPlugin> superseded = new ArrayList<>();
+        String main = registrationMainClass(plugin);
         for (UltiToolsPlugin existing : manager.pluginList) {
-            if (existing.getMainClass().equals(plugin.getMainClass()) && plugin.isNewerVersionThan(existing)) {
+            if (main.equals(registrationMainClass(existing)) && plugin.isNewerVersionThan(existing)) {
                 superseded.add(existing);
             }
         }
@@ -475,6 +491,13 @@ final class ModuleRegistration {
         synchronized (manager.errorReportOrigins) {
             manager.pluginList.add(plugin);
             manager.errorReportOrigins.clear();
+        }
+    }
+
+    void releaseRejectedConfigs(PluginManager manager, UltiToolsPlugin plugin) {
+        // A caller can pass the live instance itself. Its configuration still belongs to it.
+        if (!ModuleLifecycle.isStillListed(manager, plugin)) {
+            releaseConfigEntities(plugin);
         }
     }
 

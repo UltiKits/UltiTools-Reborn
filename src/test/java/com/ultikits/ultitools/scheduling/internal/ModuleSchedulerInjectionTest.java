@@ -137,8 +137,8 @@ class ModuleSchedulerInjectionTest {
             Field tasks = PluginManager.class.getDeclaredField("taskManager");
             tasks.setAccessible(true);
             tasks.set(manager, new TaskManager(paperPlugin));
-            Module old = assemble(manager, "same-name");
-            Module replacement = assemble(manager, "same-name");
+            Module old = assemble(manager, "same-name", "example.first.Main");
+            Module replacement = assemble(manager, "same-name", "example.second.Main");
             assertThat(old.scheduler.owner()).isEqualTo("same-name");
             assertThat(old.scheduler).isNotSameAs(framework).isNotSameAs(replacement.scheduler);
             AtomicInteger oldRuns = new AtomicInteger();
@@ -159,10 +159,10 @@ class ModuleSchedulerInjectionTest {
         }
     }
 
-    private Module assemble(PluginManager manager, String name) throws Exception {
+    private Module assemble(PluginManager manager, String name, String mainClass) throws Exception {
         Module module = mock(Module.class);
         when(module.getPluginName()).thenReturn(name);
-        when(module.getMainClass()).thenReturn(Module.class.getName());
+        when(module.getMainClass()).thenReturn(mainClass);
         when(module.registerSelf()).thenReturn(true);
         doCallRealMethod().when(module).setContext(any(SimpleContainer.class));
         when(module.getContext()).thenCallRealMethod();

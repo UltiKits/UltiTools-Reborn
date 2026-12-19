@@ -43,7 +43,15 @@ class ErrorCodeDocumentationTest {
         assertThat(description[0]).doesNotContain("## Typical causes");
         String[] meaningAndCauses = description[1].split("\\R## Typical causes\\R", -1);
         assertThat(meaningAndCauses).hasSize(2).allSatisfy(body -> assertThat(body).isNotBlank());
-        assertThat(sections[1].strip()).isEqualTo(code.getFixText());
+        if (code == ErrorCode.MODULE_DUPLICATE_COPY) {
+            // Discovery uses the default fix. Live registration supplies a different one via renderWithFix.
+            assertThat(sections[1].strip().split("\\R\\R")).containsExactly(
+                    "### Duplicate JARs at startup", code.getFixText(),
+                    "### Live registration through `PluginManager.register(...)`",
+                    "The replacement version must be strictly higher than the registered version.");
+        } else {
+            assertThat(sections[1].strip()).isEqualTo(code.getFixText());
+        }
     }
 
     @Test
