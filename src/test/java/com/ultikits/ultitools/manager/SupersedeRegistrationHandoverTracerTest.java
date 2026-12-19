@@ -3,7 +3,10 @@ package com.ultikits.ultitools.manager;
 import static com.ultikits.ultitools.exceptions.DiagnosticAssertions.assertDiagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -35,6 +38,9 @@ import org.mockito.MockedStatic;
 import com.google.gson.JsonObject;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.ComponentScan;
+import com.ultikits.ultitools.annotations.EnableAutoRegister;
+import com.ultikits.ultitools.command.BrigadierCommand;
 import com.ultikits.ultitools.commands.tabcomplete.TabCompletionManager;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.events.EventBus;
@@ -44,21 +50,23 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataStore;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 
+import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
+
 /**
  * UltiTools-Reborn#562 item 2, the tracer of follow-up 3 batch 5: when a newer copy of a loaded module
  * supersedes the older one through {@link PluginManager#register(UltiToolsPlugin)}, the framework
  * releases every registration recorded against the older copy -- panel responders, EventBus
  * subscriptions, tab completers -- before the newer copy's container refresh and {@code
- * registerSelf()}, so the newer copy can claim the panel message types the older copy held. When the
- * newer copy then fails to load, the released registrations go back to the older copy, which keeps
- * running exactly as before, and nothing the failed copy registered stays behind.
+ * registerSelf()}, so the newer copy can claim the panel message types the older copy held. The
+ * older copy gets those registrations back only if loading fails before {@code registerSelf()}
+ * returns true. A later command registration failure can leave both copies unloaded.
  * <p>
  * Before the fix the newer copy's {@code registerSelf()} ran while the older copy still held its
  * responder type, so the newer copy was refused with "already owned by module" and did not load; and
  * a newer copy that failed after registering a subscription or a completer left them registered,
  * answering from a closed container.
  */
-@DisplayName("A newer copy takes over its older copy's registrations; a failed newer copy gives them back (#562)")
+@DisplayName("A newer copy takes over the older copy's registrations on successful activation (#562)")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class SupersedeRegistrationHandoverTracerTest {
 
@@ -131,7 +139,11 @@ class SupersedeRegistrationHandoverTracerTest {
     }
 
     private static UltiToolsPlugin module(String version) {
-        UltiToolsPlugin plugin = mock(UltiToolsPlugin.class);
+        return module(UltiToolsPlugin.class, version);
+    }
+
+    private static UltiToolsPlugin module(Class<? extends UltiToolsPlugin> type, String version) {
+        UltiToolsPlugin plugin = mock(type);
         lenient().when(plugin.getPluginName()).thenReturn("M");
         lenient().when(plugin.getMainClass()).thenReturn("com.example.M");
         lenient().when(plugin.getVersion()).thenReturn(version);
@@ -220,6 +232,50 @@ class SupersedeRegistrationHandoverTracerTest {
         assertThat(newerCalls.get()).isEqualTo(1);
         assertThat(warnings()).noneSatisfy(message -> assertThat(message)
                 .startsWith("[" + ErrorCode.PLUGIN_LOAD_FAILED.getFormattedCode() + "]"));
+    }
+
+    @EnableAutoRegister(eventListener = false)
+    @ComponentScan(basePackages = "com.ultikits.testfixtures.handoverempty")
+    static final class CommandModule extends UltiToolsPlugin {
+    }
+
+    @Test
+    @DisplayName("a command failure after successful activation leaves both copies unloaded (#1483)")
+    @SuppressWarnings("removal")
+    void commandFailureAfterActivationLeavesBothCopiesUnloaded() throws Exception {
+        AtomicInteger olderCalls = new AtomicInteger();
+        AtomicInteger newerCalls = new AtomicInteger();
+        UltiToolsPlugin older = loadOlderCopy(olderCalls);
+        UltiToolsPlugin newer = module(CommandModule.class, "2.0.0");
+        when(newer.isNewerVersionThan(older)).thenReturn(true);
+        doCallRealMethod().when(newer).setContext(any());
+        when(newer.getContext()).thenCallRealMethod();
+        when(newer.getBeanRegistry()).thenCallRealMethod();
+
+        var framework = UltiTools.getInstance();
+        when(framework.getCommandManager()).thenReturn(new CommandManager());
+        doReturn(mock(LifecycleEventManager.class)).when(framework).getLifecycleManager();
+        BrigadierCommand broken = mock(BrigadierCommand.class);
+        when(broken.node()).thenThrow(new IllegalStateException("command tree failed"));
+        when(newer.registerSelf()).thenAnswer(invocation -> {
+            registerAs("v2", newerCalls);
+            newer.getBeanRegistry().registerSingleton("broken", broken);
+            return true;
+        });
+
+        assertThat(pluginManager.register(newer)).isFalse();
+
+        var order = inOrder(older, newer, broken);
+        order.verify(newer).registerSelf();
+        order.verify(older).unregisterSelf();
+        order.verify(broken).node();
+        order.verify(newer).unregisterSelf();
+        assertThat(pluginManager.getPluginList()).isEmpty();
+        assertThat(responders.hasResponder(TYPE)).isFalse();
+        assertThat(TabCompletionManager.getInstance().getCompleter(COMPLETER)).isNull();
+        eventBus.publish(new HandoverEvent());
+        assertThat(olderCalls.get()).isZero();
+        assertThat(newerCalls.get()).isZero();
     }
 
     @Test
