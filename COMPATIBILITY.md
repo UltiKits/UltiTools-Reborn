@@ -898,6 +898,13 @@ collisions with existing keys and among proposed replacements under the database
 Resolve conflicts before renaming confirmed keys and their references in a transaction.
 Verify lookups by the original IDs before committing. Roll back on any mismatch.
 
+As of 7.7.3, SQLite and MySQL bind a `java.util.UUID` argument to a mapped
+Java `String` field as `uuid.toString()` in `update(column, value, id)` and
+`WhereCondition` comparisons (#1636). MySQL could previously reject writes
+and lookups because Connector/J serialized the UUID. Other argument types
+retain their 7.7.2 behavior. Upgrading does not retry failed writes or
+repair damaged rows.
+
 ### JSON conditions and row identity
 
 - For modules and external plugins, JSON string equality now preserves spelling (#1453).

@@ -1,20 +1,25 @@
 package com.ultikits.ultitools.interfaces.impl.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -32,6 +37,9 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSyntaxException;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -163,6 +171,46 @@ class ConditionValueParityTest {
             }
             Collections.sort(labels);
             return labels;
+        }
+
+        @Test
+        void uuidConditionsMatchStringField() {
+            UUID value = UUID.randomUUID();
+            insert(value.toString(), 1.0, null);
+            insert("prefix-" + value, 2.0, null);
+            insert("unrelated", 3.0, null);
+
+            assertThat(operator().getAll(WhereCondition.eq("label", value)))
+                    .extracting(ValueRow::getLabel).containsExactly(value.toString());
+            assertThat(operator().getAll(condition("label", Comparison.INCLUDE, value)))
+                    .extracting(ValueRow::getLabel).containsExactlyInAnyOrder(value.toString(), "prefix-" + value);
+        }
+
+        void seedNumericLabels() {
+            for (String label : List.of("7", "007", "7.0", "10", "9", "1", "true", "abc")) {
+                insert(label, 1.0, null);
+            }
+        }
+
+        void assertMatches(WhereCondition condition, String... expected) {
+            assertThat(operator().getAll(condition)).extracting(ValueRow::getLabel)
+                    .containsExactlyInAnyOrder(expected);
+        }
+
+        void assertTextComparisons(String booleanMatch) {
+            seedNumericLabels();
+            assertMatches(WhereCondition.gt("label", 9), "abc", "true");
+            assertMatches(WhereCondition.lt("label", 10), "007", "1");
+            assertMatches(WhereCondition.eq("label", 7.0), "7.0");
+            assertMatches(WhereCondition.eq("label", true), booleanMatch);
+            operator().del(WhereCondition.lt("label", 10));
+            assertThat(labels()).containsExactly("10", "7", "7.0", "9", "abc", "true");
+        }
+
+        void assertLabelUpdate(String id, Object value, String expected) {
+            operator().update("label", value, id);
+            assertThat(operator().getById(id).getLabel()).isEqualTo(expected);
+            assertMatches(WhereCondition.eq("label", value), expected);
         }
 
         /** Every way a condition reaches a backend: the reads, the delete and the conditional write. */
@@ -358,6 +406,34 @@ class ConditionValueParityTest {
         HikariDataSource pool;
 
         @Test
+        void uuidUpdateStoresTextInStringField() throws SQLException {
+            ValueRow row = insert("before", 1.0, null);
+            UUID value = UUID.randomUUID();
+
+            operator().update("label", value, row.getId());
+
+            assertThat(operator().getById(row.getId()).getLabel()).isEqualTo(value.toString());
+            assertStoredScalar("label", value, value.toString());
+        }
+
+        @Test
+        void stringFieldPreservesLiteralTreeAndNullValues() throws SQLException {
+            String id = insert("before", 1.0, null).getId();
+
+            operator().update("label", "true", id);
+            assertStoredScalar("label", "true", "true");
+            JsonPrimitive ambiguous = new JsonPrimitive("true");
+            operator().update("label", ambiguous, id);
+            assertStoredScalar("label", ambiguous, "\"true\"");
+            JsonPrimitive plain = new JsonPrimitive("plain");
+            operator().update("label", plain, id);
+            assertStoredScalar("label", plain, "plain");
+
+            operator().update("label", null, id);
+            assertThat(operator().getById(id).getLabel()).isNull();
+        }
+
+        @Test
         void typedConditionsMatchStoredValues() {
             ValueRow row = new ValueRow();
             row.owner = UUID.randomUUID();
@@ -504,6 +580,38 @@ class ConditionValueParityTest {
 
         private SQLiteDataOperator<ValueRow> operator;
 
+        @Test
+        void numericConditionsKeepSqliteTextSemantics() {
+            assertTextComparisons("1");
+        }
+
+        @Test
+        void sqliteKeepsExistingStringBindings() {
+            String id = insert("before", 1.0, null).getId();
+            assertLabelUpdate(id, true, "1");
+            assertLabelUpdate(id, 0.1f, "0.100000001490116");
+            assertLabelUpdate(id, 0.1 + 0.2, "0.3");
+            assertLabelUpdate(id, new Date(0), "0");
+            assertLabelUpdate(id, LocalDateTime.of(2027, 1, 1, 0, 0), "2027-01-01T00:00");
+            assertLabelUpdate(id, Mode.OPEN, "Mode OPEN");
+            assertLabelUpdate(id, new ArrayList<>(List.of("a", "b")), "[a, b]");
+        }
+
+        @Test
+        void sqliteKeepsByteArrayAsBlob() throws SQLException {
+            String id = insert("before", 1.0, null).getId();
+            byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
+            operator().update("label", bytes, id);
+            try (var connection = pool.getConnection();
+                 var statement = connection.createStatement();
+                 var rows = statement.executeQuery("SELECT typeof(label), label FROM " + TABLE)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isEqualTo("blob");
+                assertThat(rows.getBytes(2)).isEqualTo(bytes);
+            }
+            assertThatThrownBy(() -> operator().getById(id)).isInstanceOf(JsonSyntaxException.class);
+        }
+
         @BeforeEach
         void open() {
             pool = RelationalTestEngines.realSqlite(tempDir.toFile());
@@ -573,6 +681,47 @@ class ConditionValueParityTest {
     class RealMysql extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
 
+        @Test
+        void numericConditionsKeepMysqlNumericSemantics() {
+            seedNumericLabels();
+            assertMatches(WhereCondition.gt("label", 9), "10");
+            assertMatches(WhereCondition.lt("label", 10), "007", "1", "7", "7.0", "9", "abc", "true");
+            assertMatches(WhereCondition.eq("label", 7.0), "007", "7", "7.0");
+            assertMatches(WhereCondition.eq("label", true), "1");
+        }
+
+        @Test
+        void mysqlNumericDeleteStillRejectsNonNumericLabels() {
+            seedNumericLabels();
+            assertThatThrownBy(() -> operator().del(WhereCondition.lt("label", 10)))
+                    .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class);
+            assertThat(labels()).containsExactly("007", "1", "10", "7", "7.0", "9", "abc", "true");
+        }
+
+        @Test
+        void mysqlKeepsExistingStringBindings() {
+            String id = insert("before", 1.0, null).getId();
+            assertLabelUpdate(id, true, "1");
+            assertLabelUpdate(id, 0.1f, "0.1");
+            assertLabelUpdate(id, 0.1 + 0.2, "0.30000000000000004");
+            Date epoch = new Date(0);
+            String localTimestamp = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
+                    .withZone(ZoneId.systemDefault()).format(epoch.toInstant());
+            assertLabelUpdate(id, epoch, localTimestamp);
+            assertLabelUpdate(id, LocalDateTime.of(2027, 1, 1, 0, 0), "2027-01-01 00:00:00");
+            assertLabelUpdate(id, "hello".getBytes(StandardCharsets.UTF_8), "hello");
+        }
+
+        @Test
+        void mysqlStillRejectsSerializedObjectsInTextColumns() {
+            String id = insert("before", 1.0, null).getId();
+            for (Object value : List.of(Mode.OPEN, new ArrayList<>(List.of("a", "b")), 'x')) {
+                assertThatThrownBy(() -> operator().update("label", value, id))
+                        .isInstanceOf(DataAccessException.class).hasCauseInstanceOf(SQLException.class);
+                assertThat(operator().getById(id).getLabel()).isEqualTo("before");
+            }
+        }
+
         @BeforeEach
         void open() throws SQLException {
             pool = RelationalTestEngines.realMysql();
@@ -625,6 +774,34 @@ class ConditionValueParityTest {
         Path tempDir;
 
         private SimpleJsonDataOperator<ValueRow> operator;
+
+        @Test
+        void uuidUpdateStoresTextInStringField() {
+            UUID value = UUID.randomUUID();
+            assertLabelUpdate(insert("before", 1.0, null).getId(), value, value.toString());
+        }
+
+        @Test
+        void numericConditionsKeepJsonTextSemantics() {
+            assertTextComparisons("true");
+        }
+
+        @Test
+        void jsonKeepsExistingStringBindings() {
+            String id = insert("before", 1.0, null).getId();
+            assertLabelUpdate(id, true, "true");
+            assertLabelUpdate(id, 0.1f, "0.1");
+            assertLabelUpdate(id, 0.1 + 0.2, "0.30000000000000004");
+            Date epoch = new Date(0);
+            assertLabelUpdate(id, epoch, new Gson().toJsonTree(epoch).getAsString());
+            assertLabelUpdate(id, LocalDateTime.of(2027, 1, 1, 0, 0), "2027-01-01T00:00");
+            assertLabelUpdate(id, Mode.OPEN, "OPEN");
+            for (Object value : List.of("hello".getBytes(StandardCharsets.UTF_8), new ArrayList<>(List.of("a", "b")))) {
+                assertThatThrownBy(() -> operator().update("label", value, id))
+                        .isInstanceOf(JsonSyntaxException.class);
+                assertThat(operator().getById(id).getLabel()).isEqualTo("OPEN");
+            }
+        }
 
         @BeforeEach
         void open() throws IOException {
