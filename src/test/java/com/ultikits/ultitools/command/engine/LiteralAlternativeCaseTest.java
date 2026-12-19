@@ -30,8 +30,11 @@ import com.ultikits.ultitools.manager.CommandManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -76,6 +79,8 @@ class LiteralAlternativeCaseTest {
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("run").redirect(dispatcher.getRoot())));
         dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short")
                 .redirect(dispatcher.getRoot().getChild("test")));
+        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("/short")
+                .redirect(dispatcher.getRoot().getChild("test")));
     }
 
     @Test void redirectedLiteralRunsOnceWithLocalArguments() throws Exception {
@@ -85,6 +90,13 @@ class LiteralAlternativeCaseTest {
         assertThat(executor.bodies).isOne();
         assertThat(executor.context.getAlias()).isEqualTo("test");
         assertThat(executor.context.getRawArgs()).containsExactly("info", "all");
+    }
+
+    @Test void executionPreservesASlashThatBelongsToTheAlias() throws Exception {
+        registerRedirects();
+        // The client already removed the command slash from "//short info all".
+        dispatcher.execute("/short info all", source);
+        assertThat(executor.context.getAlias()).isEqualTo("/short");
     }
 
     @Test void redirectedAliasKeepsRootGreedyArgumentAndLiteralPriority() throws Exception {
@@ -112,16 +124,50 @@ class LiteralAlternativeCaseTest {
                 .anyMatch(sender -> sender == second.getSender());
     }
 
-    @Test void redirectedSuggestionsReplaceOnlyThePartialArgument() {
+    @ParameterizedTest
+    @CsvSource({
+            "short, short, 0",
+            "/short, short, 0",
+            "//short, /short, 0",
+            "execute run test, test, 12",
+            "execute run short, short, 12",
+            "/execute run short, short, 13"
+    })
+    void aliasCompletionKeepsTheInputOffsets(String prefix, String label, int start) {
         registerRedirects();
-        for (String label : List.of("test", "short")) {
-            String input = "execute run " + label + " info ch";
-            var suggestions = dispatcher.getCompletionSuggestions(dispatcher.parse(input, source)).join();
-            assertThat(suggestions.getList()).extracting(s -> s.apply(input))
-                    .containsExactly("execute run " + label + " info choice");
-            assertThat(executor.completionLabel).isEqualTo(label);
-            assertThat(executor.completionArgs).containsExactly("info", "ch");
-        }
+        String input = prefix + " info ch";
+        var reader = new StringReader(input);
+        if (reader.peek() == '/') reader.skip();
+        var parsed = dispatcher.parse(reader, source);
+        var local = CommandInput.from(parsed.getContext().build(input));
+        assertThat(local.start()).isEqualTo(start);
+        assertThat(local.text()).isEqualTo(input.substring(start));
+        assertThat(local.rawArgs()).containsExactly("info", "ch");
+
+        var suggestions = dispatcher.getCompletionSuggestions(parsed).join();
+        assertThat(suggestions.getList()).singleElement().satisfies(suggestion -> {
+            assertThat(suggestion.getRange().getStart()).isEqualTo(input.indexOf("ch"));
+            assertThat(suggestion.apply(input)).isEqualTo(prefix + " info choice");
+        });
+        assertThat(executor.completionArgs).containsExactly("info", "ch");
+        assertThat(executor.completionLabel).isEqualTo(label);
+        assertThat(local.label()).isEqualTo(label);
+    }
+
+    @Test void aliasInputPreservesEmptyAndRepeatedSeparators() {
+        registerRedirects();
+        assertThat(aliasInput("/short", 1).rawArgs()).isEmpty();
+        assertThat(aliasInput("/short ", 0).rawArgs()).containsExactly("");
+        assertThat(aliasInput("/short   info  ch ", 0).rawArgs()).containsExactly("", "info", "ch", "");
+    }
+
+    private CommandInput aliasInput(String input, int start) {
+        var reader = new StringReader(input);
+        reader.skip();
+        var local = CommandInput.from(dispatcher.parse(reader, source).getContext().build(input));
+        assertThat(local.start()).isEqualTo(start);
+        assertThat(local.label()).isEqualTo("short");
+        return local;
     }
 
     @Test void uppercaseLiteralWinsOverAnOtherwiseValidStringArgument() throws Exception {

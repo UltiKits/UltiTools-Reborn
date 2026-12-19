@@ -13,6 +13,7 @@
     "Bean registry lifetime and instantiation extensions",
     "Render node ownership (experimental)",
     "Framework diagnostics",
+    "Command alias completion",
     "Embedded data packs",
     "Pending module changes",
     "Selection and UI lifecycle",

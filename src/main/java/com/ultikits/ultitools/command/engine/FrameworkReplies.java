@@ -146,7 +146,7 @@ final class FrameworkReplies {
                 .forEach(child -> root.addChild(visibleCopy(child, context.getSource())));
         dispatcher.getRoot().addChild(root);
         var reader = new StringReader(builder.getInput());
-        reader.setCursor(input.start());
+        reader.setCursor(input.labelStart());
         return dispatcher.getCompletionSuggestions(dispatcher.parse(reader, context.getSource()));
     }
 

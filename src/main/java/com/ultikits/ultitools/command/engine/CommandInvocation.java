@@ -50,13 +50,13 @@ final class CommandInvocation {
     com.ultikits.ultitools.abstracts.command.CommandContext context(CommandContext<CommandSourceStack> context) {
         var input = CommandInput.from(context);
         return com.ultikits.ultitools.abstracts.command.CommandContext.builder()
-                .sender(context.getSource().getSender()).commandName(rootName(input)).alias(input.label())
+                .sender(context.getSource().getSender()).commandName(rootName(input)).alias(input.executionLabel())
                 .rawArgs(input.rawArgs()).executorClass(executor.getClass()).executor(executor).build();
     }
 
     private String rootName(CommandInput input) {
         if (commandName != null) return commandName;
         CmdExecutor annotation = MergedAnnotationResolver.find(executor.getClass(), CmdExecutor.class);
-        return annotation == null ? input.label() : annotation.alias()[0].toLowerCase(Locale.ROOT);
+        return annotation == null ? input.executionLabel() : annotation.alias()[0].toLowerCase(Locale.ROOT);
     }
 }

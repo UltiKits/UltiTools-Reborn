@@ -1037,6 +1037,14 @@ current parent before adding it to the new one.
   The error-report collector retries attribution after transient JAR lookup failures and reports
   pending queue drops at an eligible deduplication reset, even without a panel drain.
 
+### Command alias completion
+
+As of 7.7.3, when a Brigadier alias redirects directly to a module or connected external
+plugin command, completion hooks receive the alias without the command slash (#1551).
+For `/short info ch`, the executor's `suggest` label and a named provider's
+`TabCompletionContext.getCommandName()` are both `short`. The arguments remain `info` and
+`ch`, and accepting `choice` replaces only `ch`.
+
 ### Embedded data packs
 
 - As of 7.7.0, UltiTools refuses the whole module if a declared embedded pack's root
