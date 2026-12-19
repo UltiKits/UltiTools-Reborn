@@ -123,6 +123,34 @@ class ConnectorPathRegistrationTest {
         }
     }
 
+    @UltiToolsModule(scanBasePackages = "example.connector.empty", config = false)
+    static class ConnectorModule extends UltiToolsPlugin {
+        ConnectorModule(String main, File folder) {
+            super("Connector", "1.0.0", List.of(), List.of(), 760, main, folder.getPath());
+        }
+    }
+
+    @Test void declaredMainTakesPrecedenceOverDifferentImplementationClasses(@TempDir File folder) {
+        when(UltiTools.getInstance().getConfigManager()).thenReturn(mock(ConfigManager.class));
+        var live = new VersionedModule("1.0.0", folder);
+        register(live);
+        var incoming = new ConnectorModule(live.getMainClass(), folder);
+        assertThat(ModuleRegistrationFixture.register(pluginManager, incoming)).isFalse();
+        assertThat(incoming.getBeanRegistry()).isNull();
+        assertThat(pluginManager.getPluginList()).containsExactly(live);
+    }
+
+    @Test void nullConnectorMainDoesNotBlockUnrelatedRegistrations(@TempDir File folder) {
+        when(UltiTools.getInstance().getConfigManager()).thenReturn(mock(ConfigManager.class));
+        var first = new ConnectorModule(null, folder);
+        var other = new VersionedModule("1.0.0", folder);
+        register(first);
+        assertThat(first.getMainClass()).isNull();
+        register(other);
+        assertThat(ModuleRegistrationFixture.register(pluginManager, new ConnectorModule(null, folder))).isFalse();
+        assertThat(pluginManager.getPluginList()).containsExactly(first, other);
+    }
+
     @Test void refusingTheLiveInstanceDoesNotReleaseItsConfiguration(@TempDir File folder) {
         var configs = mock(ConfigManager.class);
         when(UltiTools.getInstance().getConfigManager()).thenReturn(configs);
@@ -135,6 +163,7 @@ class ConnectorPathRegistrationTest {
 
     @ParameterizedTest
     @CsvSource(nullValues = "null", value = {
+            "2.0.0, 1.0.0, a newer copy",
             "1.0.0, 1.0.0, the same version",
             "1.0.0, v1.0, the same version",
             "1.0.0, null, missing version",

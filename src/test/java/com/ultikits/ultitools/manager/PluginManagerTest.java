@@ -986,6 +986,17 @@ class PluginManagerTest {
         }
 
         @Test
+        void duplicateWithoutDeclaredMainNamesTheImplementationInTheWarning() {
+            UltiToolsPlugin loaded = modules("Dup", "unknown", "1.0.0", CURRENT_API_VERSION);
+            UltiToolsPlugin incoming = modules("Dup", "unknown", "1.0.0", CURRENT_API_VERSION);
+            PluginListSeeding.add(pluginManager, loaded);
+
+            assertThat(pluginManager.register(incoming)).isFalse();
+            assertThat(warnings()).contains("the same version of " + loaded.getClass().getName()
+                    + " is already registered (version 1.0.0).");
+        }
+
+        @Test
         @DisplayName("已经加载了更新版本时也应该在建容器之前拒绝")
         void supersededModuleShouldBeRejectedBeforeContextConstruction() {
             // Arrange
@@ -999,7 +1010,10 @@ class PluginManagerTest {
 
             // Assert
             assertThat(result).isFalse();
-            assertDiagnostic(warnings(), ErrorCode.MODULE_DUPLICATE_COPY, "Dup", "a newer copy", "2.0.0");
+            assertThat(warnings()).contains("[ULTI-6021] What happened: Cannot load module 'Dup' (version 1.0.0): "
+                    + "a newer copy of com.example.Dup is already registered (version 2.0.0).\n"
+                    + "How to fix: The replacement version must be strictly higher than the registered version.\n"
+                    + "Where to read: META-INF/ultitools-docs/errors/ULTI-6021.md in the UltiTools-API JAR");
             assertThat(pluginManager.getPluginList()).containsExactly(loaded);
             verify(older, never()).setContext(any());
         }

@@ -253,15 +253,21 @@ final class ModuleRegistration {
      * the generic catch block as a plain initialization failure -- so the friendly "UltiTools
      * version too old" message never got the chance to be said. See issue #184.
      * <p>
-     * The gates only read metadata sourced from {@code plugin.yml} ({@code api-version} /
-     * {@code main} / {@code version}), which is already in place once the instance is constructed
-     * and needs no container.
+     * The API level, version and main class (or its implementation class fallback) are all
+     * available once the instance is constructed and need no container.
      *
      * @param plugin freshly constructed plugin instance, context not yet attached
      * @return true if the module may proceed to context construction
      */
     boolean passesCompatibilityGates(PluginManager manager, UltiToolsPlugin plugin, Integer declared) {
         return passesVersionCheck(manager, plugin) && isUltiToolsVersionCompatible(declared, plugin);
+    }
+
+    // A missing descriptor main is exposed as "unknown", and a connector can supply null.
+    // Neither denotes a shared module. Keep the public metadata intact for callers.
+    private static String registrationMainClass(UltiToolsPlugin plugin) {
+        String main = plugin.getMainClass();
+        return main == null || "unknown".equals(main) ? plugin.getClass().getName() : main;
     }
 
     /**
@@ -274,22 +280,24 @@ final class ModuleRegistration {
      * "the new version failed to initialize" into "the server is left with neither version".
      */
     private boolean passesVersionCheck(PluginManager manager, UltiToolsPlugin plugin) {
+        String main = registrationMainClass(plugin);
         for (UltiToolsPlugin existing : manager.pluginList) {
-            if (!existing.getMainClass().equals(plugin.getMainClass()) || plugin.isNewerVersionThan(existing)) {
+            if (!main.equals(registrationMainClass(existing)) || plugin.isNewerVersionThan(existing)) {
                 continue;
             }
             String prefix = "Cannot load module '" + plugin.getPluginName() + "' (version " + plugin.getVersion() + "): ";
-            String registered = plugin.getMainClass() + " is already registered (version " + existing.getVersion() + ").";
-            if (existing.isNewerVersionThan(plugin)) {
-                logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
-                        prefix + "a newer copy of " + registered).render());
+            String registered = main + " is already registered (version " + existing.getVersion() + ").";
+            String reason;
+            if (plugin.getVersion() == null || existing.getVersion() == null) {
+                reason = "a missing version prevents comparison. ";
+            } else if (existing.isNewerVersionThan(plugin)) {
+                reason = "a newer copy of ";
             } else {
-                String reason = plugin.getVersion() == null || existing.getVersion() == null
-                        ? "a missing version prevents comparison. " : "the same version of ";
-                logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
-                        prefix + reason + registered).renderWithFix(
-                        "The replacement version must be strictly higher than the registered version."));
+                reason = "the same version of ";
             }
+            logger.get().log(Level.WARNING, new Diagnostic(ErrorCode.MODULE_DUPLICATE_COPY,
+                    prefix + reason + registered).renderWithFix(
+                    "The replacement version must be strictly higher than the registered version."));
             return false;
         }
         return true;
@@ -337,8 +345,9 @@ final class ModuleRegistration {
     }
 
     private void unloadOlderCopies(PluginManager manager, UltiToolsPlugin plugin) {
+        String main = registrationMainClass(plugin);
         for (UltiToolsPlugin existing : manager.pluginList) {
-            if (!existing.getMainClass().equals(plugin.getMainClass())) {
+            if (!main.equals(registrationMainClass(existing))) {
                 continue;
             }
             if (plugin.isNewerVersionThan(existing) && ModuleLifecycle.isStillListed(manager, existing)) {
@@ -377,8 +386,9 @@ final class ModuleRegistration {
      */
     private static List<UltiToolsPlugin> copiesSupersededBy(PluginManager manager, UltiToolsPlugin plugin) {
         List<UltiToolsPlugin> superseded = new ArrayList<>();
+        String main = registrationMainClass(plugin);
         for (UltiToolsPlugin existing : manager.pluginList) {
-            if (existing.getMainClass().equals(plugin.getMainClass()) && plugin.isNewerVersionThan(existing)) {
+            if (main.equals(registrationMainClass(existing)) && plugin.isNewerVersionThan(existing)) {
                 superseded.add(existing);
             }
         }

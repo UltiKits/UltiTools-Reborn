@@ -5,6 +5,7 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -35,11 +36,17 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.events.EventBus;
+import com.ultikits.ultitools.events.EventPriority;
+import com.ultikits.ultitools.events.ModuleEvent;
 
 /**
  * UAT-03 / UAT-04 backstop: module assembly is isolated per module.
@@ -130,6 +137,10 @@ class PluginManagerContainerIsolationTest {
     }
 
     private File buildFixtureJar(String jarName, String pluginYmlName, Class<?>... classes) throws Exception {
+        return buildFixtureJar(jarName, pluginYmlName, "1.0.0", classes);
+    }
+
+    private File buildFixtureJar(String jarName, String pluginYmlName, String version, Class<?>... classes) throws Exception {
         File jar = new File(tempDir, jarName);
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar.toPath()))) {
             for (Class<?> clazz : classes) {
@@ -146,8 +157,8 @@ class PluginManagerContainerIsolationTest {
                 output.closeEntry();
             }
             output.putNextEntry(new JarEntry("plugin.yml"));
-            output.write(("name: " + pluginYmlName + "\nmain: " + classes[0].getName()
-                    + "\nversion: 1.0.0\napi-version: 700\n").getBytes(StandardCharsets.UTF_8));
+            output.write(("name: " + pluginYmlName + "\nversion: " + version + "\napi-version: 700\n")
+                    .getBytes(StandardCharsets.UTF_8));
             output.closeEntry();
         }
         return jar;
@@ -196,12 +207,13 @@ class PluginManagerContainerIsolationTest {
         return Arrays.asList(container.getBeanDefinitionNames());
     }
 
-    @Test
-    void sameSimpleNameModulesResolveAndAssembleInIndependentContainers() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"1.0.0", "2.0.0"})
+    void sameSimpleNameModulesResolveAndAssembleInIndependentContainers(String betaVersion) throws Exception {
         Class<?> alphaFixture = com.ultikits.testfixtures.sameclassname.alpha.Main.class;
         Class<?> betaFixture = com.ultikits.testfixtures.sameclassname.beta.Main.class;
         File alphaJar = buildFixtureJar("same-alpha.jar", "AlphaModule", alphaFixture);
-        File betaJar = buildFixtureJar("same-beta.jar", "BetaModule", betaFixture);
+        File betaJar = buildFixtureJar("same-beta.jar", "BetaModule", betaVersion, betaFixture);
         try (FixtureJarClassLoader loader = new FixtureJarClassLoader(
                 new URL[]{alphaJar.toURI().toURL(), betaJar.toURI().toURL()},
                 getClass().getClassLoader(), "com.ultikits.testfixtures.sameclassname.")) {
@@ -213,15 +225,21 @@ class PluginManagerContainerIsolationTest {
                     Logger.getLogger("sameSimpleNameAssembly")).resolve(Arrays.asList(beta, alpha));
             assertThat(sorted).containsExactly(alpha, beta);
             UltiTools mockUltiTools = newMockUltiTools();
+            var events = new EventBus();
+            when(mockUltiTools.getEventBus()).thenReturn(events);
             try (MockedStatic<UltiTools> statics = mockStatic(UltiTools.class, CALLS_REAL_METHODS)) {
                 statics.when(UltiTools::getInstance).thenReturn(mockUltiTools);
                 statics.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
                 PluginManager manager = newPluginManagerWithLoader(loader);
                 UltiToolsPlugin first = (UltiToolsPlugin) registerFixture(manager, sorted.get(0));
+                var subscription = events.subscribe(ModuleEvent.class, EventPriority.NORMAL,
+                        false, first.getPluginName(), first, event -> { });
                 UltiToolsPlugin second = (UltiToolsPlugin) registerFixture(manager, sorted.get(1));
-                assertThat(first).isNotNull();
-                assertThat(second).isNotNull();
                 try {
+                    assertThat(first.getMainClass()).isEqualTo("unknown");
+                    assertThat(second.getMainClass()).isEqualTo("unknown");
+                    assertThat(manager.getPluginList()).containsExactly(first, second);
+                    assertThat(subscription.isActive()).isTrue();
                     assertThat(first.getContext()).isNotSameAs(second.getContext());
                     assertThat(first.getContext().getBean("Main")).isSameAs(first);
                     assertThat(second.getContext().getBean("Main")).isSameAs(second);
@@ -231,6 +249,36 @@ class PluginManagerContainerIsolationTest {
                     first.getContext().close();
                     second.getContext().close();
                 }
+            } finally {
+                events.shutdown();
+            }
+        }
+    }
+
+    @Test
+    void registeringSameClassWithoutMainTwiceReleasesOnlyRejectedInstanceBeforeAssembly() throws Exception {
+        Class<?> fixture = com.ultikits.testfixtures.sameclassname.alpha.Main.class;
+        File jar = buildFixtureJar("retry.jar", "AlphaModule", fixture);
+        UltiTools framework = newMockUltiTools();
+        try (var loader = new FixtureJarClassLoader(jar.toURI().toURL(), getClass().getClassLoader(),
+                fixture.getPackageName());
+             var statics = mockStatic(UltiTools.class, CALLS_REAL_METHODS)) {
+            statics.when(UltiTools::getInstance).thenReturn(framework);
+            statics.when(UltiTools::getPluginVersion).thenReturn(Integer.MAX_VALUE);
+            PluginManager manager = newPluginManagerWithLoader(loader);
+            var type = loader.loadClass(fixture.getName()).asSubclass(UltiToolsPlugin.class);
+            assertThat(manager.register(type)).isTrue();
+            var first = manager.getPluginList().getFirst();
+            try {
+                assertThat(manager.register(type)).isFalse();
+                assertThat(manager.getPluginList()).containsExactly(first);
+                var rejected = ArgumentCaptor.forClass(UltiToolsPlugin.class);
+                verify(framework.getConfigManager()).unregisterAll(rejected.capture());
+                assertThat(rejected.getValue()).isExactlyInstanceOf(type).isNotSameAs(first);
+                assertThat(rejected.getValue().getBeanRegistry()).isNull();
+                assertThat(first.getBeanRegistry()).isNotNull();
+            } finally {
+                manager.close();
             }
         }
     }
