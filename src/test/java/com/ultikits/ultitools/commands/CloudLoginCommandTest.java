@@ -31,11 +31,11 @@ class CloudLoginCommandTest {
                 "========================================",
                 zh ? " 要将此服务器绑定到 UltiCloud，请打开：" : " To link this server to UltiCloud, open:",
                 " " + uri,
-                zh ? " 然后输入以下代码：" : " and enter the code:",
+                zh ? " 然后输入以下设备码：" : " and enter the code:",
                 " " + code,
                 (zh ? " 或直接打开此链接：" : " Or open this link directly: ") + link,
                 "========================================",
-                zh ? "代码将在 " + minutes + " 分钟后过期。正在等待确认..."
+                zh ? "设备码将在 " + minutes + " 分钟后过期。正在等待确认……"
                         : "The code expires in " + minutes + " minutes. Waiting for confirmation..."
         };
     }
@@ -137,9 +137,9 @@ class CloudLoginCommandTest {
                     String local;
                     String notice;
                     if ("zh".equals(language)) {
-                        local = withCode ? "正在使用重新配对代码绑定 UltiCloud..." : "正在向 UltiCloud 请求设备代码...";
-                        notice = withCode ? "正在使用重新配对代码绑定 UltiCloud。结果将显示在服务器控制台。"
-                                : "正在向 UltiCloud 请求设备代码。代码和链接将显示在服务器控制台。";
+                        local = withCode ? "正在向 UltiCloud 兑换重新配对代码……" : "正在向 UltiCloud 请求设备码……";
+                        notice = withCode ? "正在向 UltiCloud 兑换重新配对代码。结果将显示在服务器控制台。"
+                                : "正在向 UltiCloud 请求设备码。设备码和链接将显示在服务器控制台。";
                     } else {
                         local = withCode ? "Redeeming the re-pair code with UltiCloud..."
                                 : "Requesting a device code from UltiCloud...";
@@ -200,7 +200,7 @@ class CloudLoginCommandTest {
                     clearInvocations(sender, fixture.logger);
                     login(sender, withCode, listener -> listener.onRequestFailed("<red>UltiCloud could not be reached"));
                     String prefix = "zh".equals(language)
-                            ? (withCode ? "无法使用重新配对代码：" : "无法获取设备代码：")
+                            ? (withCode ? "无法兑换重新配对代码：" : "无法获取设备码：")
                             : (withCode ? "Could not use the re-pair code: " : "Failed to get a device code: ");
                     String expected = prefix + "<red>UltiCloud could not be reached";
                     assertColour(assertLines(sender, expected).getFirst(), NamedTextColor.RED);

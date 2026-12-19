@@ -24,7 +24,7 @@ class CloudCommandMessagesTest {
             var lines = "zh".equals(language)
                     ? assertLines(sender, "=== UltiCloud 命令列表 ===",
                             "/ulticloud login - 将此服务器绑定到 UltiCloud",
-                            "/ulticloud login <code> - 使用面板提供的重新配对代码重新绑定此服务器",
+                            "/ulticloud login <代码> - 兑换面板提供的重新配对代码，重新绑定此服务器",
                             "/ulticloud logout - 解除此服务器的绑定并吊销其凭据",
                             "/ulticloud status - 查看绑定和连接状态",
                             "/ulticloud reconnect - 立即重试连接 UltiCloud")

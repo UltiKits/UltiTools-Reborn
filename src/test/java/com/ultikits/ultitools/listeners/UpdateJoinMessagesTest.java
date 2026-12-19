@@ -50,6 +50,8 @@ class UpdateJoinMessagesTest {
             var captor = ArgumentCaptor.forClass(Component.class);
             verify(player).sendMessage(captor.capture());
             String expected = CommandMessageTestSupport.bundledJoinNotice(ManagerKeys.UPDATE_JOIN_NOTICE, locale, 2);
+            assertThat(expected).isNotEqualTo(
+                    CommandMessageTestSupport.bundledJoinNotice(ManagerKeys.UPDATE_JOIN_NOTICE, fallback, 2));
             assertThat(expected).startsWith("[UltiTools] ").contains("2", "/upm check");
             assertThat(CommandMessageTestSupport.plain(captor.getValue())).isEqualTo(expected);
             assertThat(LegacyComponentSerializer.legacySection().serialize(captor.getValue()))

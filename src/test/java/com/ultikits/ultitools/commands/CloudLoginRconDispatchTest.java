@@ -60,7 +60,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudLoginRconDispatchTest {
 
-    private static final String CONSOLE_NOTICE = "正在向 UltiCloud 请求设备代码。代码和链接将显示在服务器控制台。";
+    private static final String CONSOLE_NOTICE = "正在向 UltiCloud 请求设备码。设备码和链接将显示在服务器控制台。";
 
     @TempDir
     Path tempDir;
