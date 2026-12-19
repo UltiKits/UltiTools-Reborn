@@ -4,16 +4,19 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.spy;
 
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.text.internal.CatalogueLoader;
 import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
 import com.ultikits.ultitools.text.internal.TextEngine;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.entity.Player;
 
@@ -43,6 +46,14 @@ public final class CommandMessageTestSupport implements AutoCloseable {
     }
 
     public Messages messages() { return messages; }
+
+    /** Look up the expected join text in exactly one shipped language, without the player resolver or fallback. */
+    public static String bundledJoinNotice(MessageKey key, Locale locale, int count) {
+        var catalogue = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
+                CommandKeys.class.getProtectionDomain().getCodeSource().getLocation()).catalogue();
+        String template = catalogue.lookup(key.path(), List.of(Locale.of(locale.getLanguage()))).orElseThrow();
+        return plain(MiniMessage.miniMessage().deserialize(template.replace("<count:'0'>", Integer.toString(count))));
+    }
 
     public static String plain(Component component) {
         return PlainTextComponentSerializer.plainText().serialize(component);

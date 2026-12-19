@@ -14,6 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport;
 import com.ultikits.ultitools.abstracts.command.CommandRuntime;
 import com.ultikits.ultitools.abstracts.command.CommandTestExtension;
 import com.ultikits.ultitools.listeners.PendingChangesJoinListener;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -67,6 +69,27 @@ class PendingChangesJoinListenerTest {
     @AfterEach
     void tearDown() {
         MockBukkit.unmock();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"zh-CN, zh-CN", "en-US, en-US", "en-US, zh-CN", "zh-CN, en-US"})
+    void pendingNoticeUsesTheLocaleAtDelivery(String atJoin, String atDelivery) {
+        var op = player(true);
+        stage("1.0");
+        var workers = queueReads();
+        op.setLocale(Locale.forLanguageTag(atJoin));
+        listener.onPlayerJoin(new PlayerJoinEvent(op, "joined"));
+        workers.remove().run();
+        assertThat(op.nextMessage()).isNull();
+
+        // The snapshot is ready and the entity task is queued. Only delivery is left.
+        Locale locale = Locale.forLanguageTag(atDelivery);
+        op.setLocale(locale);
+        server.getScheduler().performOneTick();
+        String expected = CommandMessageTestSupport.bundledJoinNotice(UpmKeys.PENDING_NOTICE_WAITING, locale, 1);
+        assertThat(expected).contains("1", "/upm pending");
+        assertThat(CommandMessageTestSupport.plain(op.nextComponentMessage())).isEqualTo(expected);
+        assertThat(op.nextMessage()).isNull();
     }
 
     @Test

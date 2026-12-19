@@ -31,24 +31,29 @@ import org.mockito.ArgumentCaptor;
 
 class UpdateJoinMessagesTest {
     @ParameterizedTest
-    @ValueSource(strings = {"en", "zh"})
+    @ValueSource(strings = {"en-US", "zh-CN"})
     void noticeUsesPlayerLocaleAndRetainsColors(String code) throws Exception {
+        Locale locale = Locale.forLanguageTag(code);
         var player = mock(Player.class);
         when(player.isOp()).thenReturn(true);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
-        when(player.locale()).thenReturn(Locale.forLanguageTag(code));
+        when(player.locale()).thenReturn(locale);
         var updates = mock(UpdateManager.class);
         when(updates.isCheckComplete()).thenReturn(true);
         when(updates.hasAnyUpdates()).thenReturn(true);
         when(updates.getModuleUpdates()).thenReturn(Map.of("Probe", new UpdateInfo()));
         when(updates.getFrameworkUpdate()).thenReturn(new UpdateInfo());
-        try (var support = new CommandMessageTestSupport(code);
-             var scope = FrameworkMessages.overrideForTests(support.messages(), Locale.ENGLISH)) {
+        Locale fallback = locale.equals(Locale.US) ? Locale.CHINESE : Locale.ENGLISH;
+        try (var support = new CommandMessageTestSupport(fallback.getLanguage());
+             var scope = FrameworkMessages.overrideForTests(support.messages(), fallback)) {
             new UpdateJoinListener(updates).onPlayerJoin(new PlayerJoinEvent(player, Component.empty()));
             var captor = ArgumentCaptor.forClass(Component.class);
             verify(player).sendMessage(captor.capture());
-            assertThat(CommandMessageTestSupport.plain(captor.getValue())).isEqualTo("[UltiTools] 2 update(s) available. Run /upm check for details.");
-            assertThat(LegacyComponentSerializer.legacySection().serialize(captor.getValue())).isEqualTo("§a[UltiTools] §e2 update(s) available. Run /upm check for details.");
+            String expected = CommandMessageTestSupport.bundledJoinNotice(ManagerKeys.UPDATE_JOIN_NOTICE, locale, 2);
+            assertThat(expected).startsWith("[UltiTools] ").contains("2", "/upm check");
+            assertThat(CommandMessageTestSupport.plain(captor.getValue())).isEqualTo(expected);
+            assertThat(LegacyComponentSerializer.legacySection().serialize(captor.getValue()))
+                    .isEqualTo("§a[UltiTools] §e" + expected.substring("[UltiTools] ".length()));
             verify(updates).markPlayerNotified(player.getUniqueId());
         }
     }

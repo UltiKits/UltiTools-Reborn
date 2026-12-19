@@ -25,16 +25,21 @@ import org.junit.jupiter.params.provider.ValueSource;
 @Timeout(30)
 class CloudLoginCommandTest {
     private static final String REPAIR_CODE = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE";
-    private static final String[] CODE_BLOCK = {
-        "========================================",
-        " To link this server to UltiCloud, open:",
-        " https://panel.ultikits.com/device",
-        " and enter the code:",
-        " BCDF-GHJK",
-        " Or open this link directly: https://panel.ultikits.com/device?code=BCDF-GHJK",
-        "========================================",
-        "The code expires in 10 minutes. Waiting for confirmation..."
-    };
+    private static String[] codeBlock(String language, String uri, String code, String link, String minutes) {
+        boolean zh = "zh".equals(language);
+        return new String[]{
+                "========================================",
+                zh ? " 要将此服务器绑定到 UltiCloud，请打开：" : " To link this server to UltiCloud, open:",
+                " " + uri,
+                zh ? " 然后输入以下代码：" : " and enter the code:",
+                " " + code,
+                (zh ? " 或直接打开此链接：" : " Or open this link directly: ") + link,
+                "========================================",
+                zh ? "代码将在 " + minutes + " 分钟后过期。正在等待确认..."
+                        : "The code expires in " + minutes + " minutes. Waiting for confirmation..."
+        };
+    }
+
     private static final NamedTextColor[] CODE_COLOURS = {
         NamedTextColor.GREEN, NamedTextColor.GREEN, NamedTextColor.AQUA, NamedTextColor.GREEN,
         NamedTextColor.AQUA, NamedTextColor.GRAY, NamedTextColor.GREEN, NamedTextColor.GRAY
@@ -95,7 +100,9 @@ class CloudLoginCommandTest {
                 for (boolean withCode : new boolean[]{false, true}) {
                     clearInvocations(sender, fixture.logger);
                     login(sender, withCode, listener -> listener.onAlreadyLinked("<red>Survival"));
-                    String expected = "This server is already linked to UltiCloud as <red>Survival. Use /ulticloud logout first to link it again.";
+                    String expected = "zh".equals(language)
+                            ? "此服务器已绑定 UltiCloud，名称为 <red>Survival。如需重新绑定，请先执行 /ulticloud logout。"
+                            : "This server is already linked to UltiCloud as <red>Survival. Use /ulticloud logout first to link it again.";
                     assertColour(assertLines(sender, expected).getFirst(), NamedTextColor.YELLOW);
                     assertLogged(fixture, sender, expected);
                 }
@@ -127,11 +134,19 @@ class CloudLoginCommandTest {
                 for (boolean withCode : new boolean[]{false, true}) {
                     clearInvocations(sender, fixture.logger);
                     login(sender, withCode, CloudAuthManager.DeviceLoginListener::onRequesting);
-                    String local = withCode ? "Redeeming the re-pair code with UltiCloud..."
-                            : "Requesting a device code from UltiCloud...";
-                    String notice = withCode
-                            ? "Redeeming the re-pair code with UltiCloud. The result will be printed in the server console."
-                            : "Requesting a device code from UltiCloud. The code and the link will be printed in the server console.";
+                    String local;
+                    String notice;
+                    if ("zh".equals(language)) {
+                        local = withCode ? "正在使用重新配对代码绑定 UltiCloud..." : "正在向 UltiCloud 请求设备代码...";
+                        notice = withCode ? "正在使用重新配对代码绑定 UltiCloud。结果将显示在服务器控制台。"
+                                : "正在向 UltiCloud 请求设备代码。代码和链接将显示在服务器控制台。";
+                    } else {
+                        local = withCode ? "Redeeming the re-pair code with UltiCloud..."
+                                : "Requesting a device code from UltiCloud...";
+                        notice = withCode
+                                ? "Redeeming the re-pair code with UltiCloud. The result will be printed in the server console."
+                                : "Requesting a device code from UltiCloud. The code and the link will be printed in the server console.";
+                    }
                     assertColour(assertLines(sender, remote(sender) ? notice : local).getFirst(), NamedTextColor.AQUA);
                     assertLogged(fixture, sender, local);
                 }
@@ -147,11 +162,13 @@ class CloudLoginCommandTest {
                 clearInvocations(fixture.logger);
                 login(sender, false, listener -> listener.onCode("https://panel.ultikits.com/device", "BCDF-GHJK",
                         "https://panel.ultikits.com/device?code=BCDF-GHJK", 600));
-                var lines = assertLines(sender, CODE_BLOCK);
+                var expected = codeBlock(language, "https://panel.ultikits.com/device", "BCDF-GHJK",
+                        "https://panel.ultikits.com/device?code=BCDF-GHJK", "10");
+                var lines = assertLines(sender, expected);
                 for (int i = 0; i < lines.size(); i++) {
                     assertColour(lines.get(i), CODE_COLOURS[i]);
                 }
-                assertLogged(fixture, sender, CODE_BLOCK);
+                assertLogged(fixture, sender, expected);
             }
         }
     }
@@ -168,11 +185,8 @@ class CloudLoginCommandTest {
                 long expires = seconds[i];
                 login(sender, false, listener -> listener.onCode("https://example.invalid/<red>", "<red>CODE",
                         "https://example.invalid/?code=<red>", expires));
-                assertLines(sender, "========================================", " To link this server to UltiCloud, open:",
-                        " https://example.invalid/<red>", " and enter the code:", " <red>CODE",
-                        " Or open this link directly: https://example.invalid/?code=<red>",
-                        "========================================", "The code expires in " + minutes[i]
-                                + " minutes. Waiting for confirmation...");
+                assertLines(sender, codeBlock(language, "https://example.invalid/<red>", "<red>CODE",
+                        "https://example.invalid/?code=<red>", minutes[i]));
             }
         }
     }
@@ -185,8 +199,10 @@ class CloudLoginCommandTest {
                 for (boolean withCode : new boolean[]{false, true}) {
                     clearInvocations(sender, fixture.logger);
                     login(sender, withCode, listener -> listener.onRequestFailed("<red>UltiCloud could not be reached"));
-                    String expected = (withCode ? "Could not use the re-pair code: " : "Failed to get a device code: ")
-                            + "<red>UltiCloud could not be reached";
+                    String prefix = "zh".equals(language)
+                            ? (withCode ? "无法使用重新配对代码：" : "无法获取设备代码：")
+                            : (withCode ? "Could not use the re-pair code: " : "Failed to get a device code: ");
+                    String expected = prefix + "<red>UltiCloud could not be reached";
                     assertColour(assertLines(sender, expected).getFirst(), NamedTextColor.RED);
                     assertLogged(fixture, sender, expected);
                 }

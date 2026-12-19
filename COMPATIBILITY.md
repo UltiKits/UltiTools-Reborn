@@ -1022,6 +1022,8 @@ current parent before adding it to the new one.
 
 ### Framework diagnostics
 
+- As of 7.7.3, the bundled Chinese catalogue translates the update notice shown to operators
+  on join and 23 previously English UltiCloud messages for login, status, help and panel refusals.
 - As of 7.7.1, a module that loads without `@UltiToolsModule` or `@EnableAutoRegister`
   logs one `ULTI-6000` warning. The module still loads and scans beans; commands, listeners,
   and `@ConfigEntity` classes are not registered automatically. To keep intentional manual

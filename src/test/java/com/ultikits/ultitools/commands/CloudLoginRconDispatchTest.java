@@ -60,7 +60,7 @@ import com.ultikits.ultitools.utils.TestHelper;
 @ExtendWith(TestHelper.UltiToolsStateExtension.class)
 class CloudLoginRconDispatchTest {
 
-    private static final String CONSOLE_NOTICE = "Requesting a device code from UltiCloud. The code and the link will be printed in the server console.";
+    private static final String CONSOLE_NOTICE = "正在向 UltiCloud 请求设备代码。代码和链接将显示在服务器控制台。";
 
     @TempDir
     Path tempDir;
@@ -152,7 +152,7 @@ class CloudLoginRconDispatchTest {
 
         List<String> atReturn = dispatchLogin();
 
-        assertThat(atReturn).containsExactly("This server is already linked to UltiCloud as Survival. Use /ulticloud logout first to link it again.");
+        assertThat(atReturn).containsExactly("此服务器已绑定 UltiCloud，名称为 Survival。如需重新绑定，请先执行 /ulticloud logout。");
     }
 
     @Test
