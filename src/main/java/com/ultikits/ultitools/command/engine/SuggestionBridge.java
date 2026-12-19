@@ -48,7 +48,7 @@ final class SuggestionBridge {
         var input = CommandInput.from(context);
         String[] args = input.rawArgs();
         var completion = TabCompletionContext.builder().sender(context.getSource().getSender())
-                .commandName(input.label()).args(args).currentArgIndex(Math.max(0, args.length - 1))
+                .commandName(input.completionLabel()).args(args).currentArgIndex(Math.max(0, args.length - 1))
                 .matchedMethod(method).parameterName(parameter).executorInstance(executor);
         var manager = TabCompletionManager.getInstance();
         // Preserve named providers that filter full replacements before returning candidates.
@@ -62,7 +62,7 @@ final class SuggestionBridge {
     private CompletableFuture<Suggestions> fallback(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,
             int start, Predicate<String> singleElement, ArgumentType<?> nativeType) {
         var input = CommandInput.from(context);
-        List<String> custom = executor.suggestions(context.getSource().getSender(), input.label(), input.rawArgs());
+        List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), input.rawArgs());
         return custom == null ? nativeType.listSuggestions(context, builder) : complete(custom, builder, start, singleElement);
     }
 

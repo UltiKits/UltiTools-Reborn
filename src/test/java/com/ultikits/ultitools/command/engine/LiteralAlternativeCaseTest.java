@@ -126,19 +126,22 @@ class LiteralAlternativeCaseTest {
 
     @ParameterizedTest
     @CsvSource({
-            "short, short, 0",
-            "/short, short, 0",
-            "//short, /short, 0",
-            "execute run test, test, 12",
-            "execute run short, short, 12",
-            "/execute run short, short, 13"
+            "short, 0, short, short, 0",
+            "/short, 1, short, short, 0",
+            "//short, 1, /short, /short, 0",
+            // Known limitation (#1654): at cursor zero the hook loses the alias's literal slash.
+            "/short, 0, /short, short, 0",
+            "execute run test, 0, execute, test, 12",
+            "execute run short, 0, execute, short, 12",
+            "/execute run short, 1, execute, short, 13"
     })
-    void aliasCompletionKeepsTheInputOffsets(String prefix, String label, int start) {
+    void aliasCompletionKeepsTheInputOffsets(String prefix, int cursor, String parsedRoot, String label, int start) {
         registerRedirects();
         String input = prefix + " info ch";
         var reader = new StringReader(input);
-        if (reader.peek() == '/') reader.skip();
+        reader.setCursor(cursor);
         var parsed = dispatcher.parse(reader, source);
+        assertThat(parsed.getContext().getNodes().getFirst().getNode().getName()).isEqualTo(parsedRoot);
         var local = CommandInput.from(parsed.getContext().build(input));
         assertThat(local.start()).isEqualTo(start);
         assertThat(local.text()).isEqualTo(input.substring(start));
@@ -147,11 +150,12 @@ class LiteralAlternativeCaseTest {
         var suggestions = dispatcher.getCompletionSuggestions(parsed).join();
         assertThat(suggestions.getList()).singleElement().satisfies(suggestion -> {
             assertThat(suggestion.getRange().getStart()).isEqualTo(input.indexOf("ch"));
+            assertThat(suggestion.getRange().getEnd()).isEqualTo(input.length());
             assertThat(suggestion.apply(input)).isEqualTo(prefix + " info choice");
         });
         assertThat(executor.completionArgs).containsExactly("info", "ch");
         assertThat(executor.completionLabel).isEqualTo(label);
-        assertThat(local.label()).isEqualTo(label);
+        assertThat(local.completionLabel()).isEqualTo(label);
     }
 
     @Test void aliasInputPreservesEmptyAndRepeatedSeparators() {
@@ -166,7 +170,7 @@ class LiteralAlternativeCaseTest {
         reader.skip();
         var local = CommandInput.from(dispatcher.parse(reader, source).getContext().build(input));
         assertThat(local.start()).isEqualTo(start);
-        assertThat(local.label()).isEqualTo("short");
+        assertThat(local.completionLabel()).isEqualTo("short");
         return local;
     }
 

@@ -1040,10 +1040,16 @@ current parent before adding it to the new one.
 ### Command alias completion
 
 As of 7.7.3, when a Brigadier alias redirects directly to a module or connected external
-plugin command, completion hooks receive the alias without the command slash (#1551).
+plugin command, player completion hooks receive the alias without the command slash (#1551).
 For `/short info ch`, the executor's `suggest` label and a named provider's
 `TabCompletionContext.getCommandName()` are both `short`. The arguments remain `info` and
-`ch`, and accepting `choice` replaces only `ch`.
+`ch`, and accepting `choice` replaces only `ch`. Paper copies the command tree for aliases
+declared with `@CmdExecutor(alias = …)`, so their completion behavior is unchanged.
+
+Known limitation (#1654). If an explicit redirect's alias itself starts with `/` and
+completion parses from cursor zero (for example, the console or `Command#tabComplete`),
+the hook loses one literal slash. For the alias `/short` it receives `short`. The
+replacement range is unchanged. Use an alias without a leading slash for these entry points.
 
 ### Embedded data packs
 

@@ -14,13 +14,14 @@ record CommandInput(String text, int start, int labelStart) {
         // in the preceding context and only the arguments in this one.
         if (start > 0 && command.getRootNode() instanceof LiteralCommandNode<?>) {
             start = input.lastIndexOf(' ', start - 2) + 1;
-            // Paper skips the command slash but retains it in the suggestion input.
+            // Player requests retain the slash that Paper skipped. The child context
+            // cannot distinguish a literal slash parsed at cursor zero (see #1654).
             if (start == 0 && input.startsWith("/")) return new CommandInput(input, start, 1);
         }
         return new CommandInput(input.substring(start), start, start);
     }
 
-    String label() {
+    String completionLabel() {
         return executionLabel().substring(labelStart - start);
     }
 
