@@ -382,7 +382,7 @@ public class PluginManager {
         var assembly = new HostAssembly(new ModuleHost(this, plugin, type, loader), new SimpleContainer());
         try {
             if (!moduleRegistration().passesCompatibilityGates(this, plugin, declared)) {
-                moduleRegistration().releaseConfigEntities(plugin);
+                moduleRegistration().releaseRejectedConfigs(this, plugin);
                 return false;
             }
             boolean registered = moduleRegistration().logModuleRefusal(plugin, assembly.attach());

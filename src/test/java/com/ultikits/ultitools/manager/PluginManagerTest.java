@@ -999,7 +999,7 @@ class PluginManagerTest {
 
             // Assert
             assertThat(result).isFalse();
-            assertDiagnostic(warnings(), ErrorCode.MODULE_DUPLICATE_COPY, "Dup");
+            assertDiagnostic(warnings(), ErrorCode.MODULE_DUPLICATE_COPY, "Dup", "a newer copy", "2.0.0");
             assertThat(pluginManager.getPluginList()).containsExactly(loaded);
             verify(older, never()).setContext(any());
         }
