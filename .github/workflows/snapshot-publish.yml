@@ -49,8 +49,8 @@ jobs:
         # MAJOR.MINOR.PATCH version on main; that push must finish green WITHOUT publishing anything,
         # because a formal release is published only from retained, accepted bytes after an explicit
         # maintainer instruction (see publish-packages.yml). So the version is classified here and only
-        # a well-formed -SNAPSHOT reaches the deploy step below:
-        #   kind=snapshot  MAJOR.MINOR.PATCH-SNAPSHOT -> deploy the snapshot
+        # a publishable -SNAPSHOT reaches the deploy step below:
+        #   kind=snapshot  MAJOR.MINOR.PATCH-SNAPSHOT -> deploy only with single-digit minor and patch (otherwise fail, #1462)
         #   kind=formal    MAJOR.MINOR.PATCH          -> notice, no publication, success
         #   anything else (empty, malformed, a pre-release suffix) -> error, the job fails
         id: version
@@ -59,6 +59,7 @@ jobs:
           VERSION="$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)"
           NUMBER='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
           if [[ "${VERSION}" =~ ^${NUMBER}-SNAPSHOT$ ]]; then
+            python3 -I .github/scripts/release_artifacts.py check-version --snapshot --version="$VERSION"
             echo "Project version: ${VERSION} (snapshot; the deploy step runs)"
             echo "kind=snapshot" >> "$GITHUB_OUTPUT"
           elif [[ "${VERSION}" =~ ^${NUMBER}$ ]]; then
@@ -86,10 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)"
-          if ! [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-SNAPSHOT$ ]]; then
-            echo "::error::project.version [${VERSION}] is not a -SNAPSHOT version -- refusing to publish. This workflow only ever publishes snapshots; releases require an explicit maintainer instruction."
-            exit 1
-          fi
+          python3 -I .github/scripts/release_artifacts.py check-version --snapshot --version="$VERSION"
           mvn -B -Pcentral-publishing deploy -DskipTests
 
       - name: Deploy test kit snapshot to Central
@@ -102,8 +100,5 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(mvn -B -f testkit/pom.xml -q help:evaluate -Dexpression=project.version -DforceStdout)"
-          if ! [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-SNAPSHOT$ ]]; then
-            echo "::error::testkit project.version [${VERSION}] is not a -SNAPSHOT version -- refusing to publish."
-            exit 1
-          fi
+          python3 -I .github/scripts/release_artifacts.py check-version --snapshot --version="$VERSION"
           mvn -B -f testkit/pom.xml deploy -DskipTests

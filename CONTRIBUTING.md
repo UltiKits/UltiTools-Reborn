@@ -65,6 +65,11 @@ See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility and
 deprecation contract. That commitment does not extend to the modules or
 integrations that use those APIs.
 
+When you add, rename, remove or reorder `###` headings under the current
+`## X.Y` in [COMPATIBILITY.md](COMPATIBILITY.md), update the matching list in
+[`compatibility/section-order.json`](compatibility/section-order.json) in the
+same commit. CI allows a new `X.Y.0-SNAPSHOT` to start without either entry.
+
 ## Unmaintained community modules
 
 The same policy applies to every community-maintained module repository in

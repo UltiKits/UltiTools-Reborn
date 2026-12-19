@@ -1320,6 +1320,8 @@ class TracerHandoffTests(HandoffTestCase):
 
 
 class ReleaseDocumentationTests(unittest.TestCase):
+    # Valid Maven project versions can still be unsafe to publish as module API levels.
+    PUBLICATION_CASES = {"7.7.10": False, "7.10.0": False, "7.7.9": True, "10.0.0": True}
 
     def test_framework_only_confirmation_names_the_excluded_artifact(self):
         confirm = re.search(r"(?ms)^confirm\(\) \{.*?^\}", RELEASE_SH.read_text())[0] + "\n"
@@ -1334,25 +1336,39 @@ class ReleaseDocumentationTests(unittest.TestCase):
                        "MAVEN_GPG_PASSPHRASE", "MAVEN_GPG_KEY_FINGERPRINT", "Test kit not published"):
             self.assertIn(detail, result.stdout)
 
+    def test_manifest_api_level_boundaries(self):
+        helper = runpy.run_path(str(HELPER))
+        for version, allowed in self.PUBLICATION_CASES.items():
+            with self.subTest(version=version):
+                problems = helper["Problems"]()
+                helper["check_manifest_version"]({"version": version, "prior_served_version": "7.7.8"}, problems)
+                if allowed:
+                    self.assertEqual(problems.items, [])
+                else:
+                    self.assertIn("#1462", str(problems.items))
+
     def test_formal_version_gate_uses_the_shared_version_cases(self):
         gate = shell_function(RELEASE_SH.read_text(), "check_formal_version")
         command = ('die() { printf "%s\\n" "$1" >&2; exit 1; }\n' + gate
-                   + 'VERSION="$1"\ncheck_formal_version\nprintf "%s\\n" "$TAG"\n')
+                   + 'helper() { python3 -I "$HELPER" "$@"; }\n'
+                   + 'VERSION="$1"\nHELPER="$2"\ncheck_formal_version\nprintf "%s\\n" "$TAG"\n')
         with (REPO_ROOT / "src/test/resources/buildtools/project-version-cases.csv").open(
                 encoding="utf-8", newline="") as source:
-            for row in csv.DictReader(source):
-                version = row["version"]
-                with self.subTest(version=version):
-                    result = subprocess.run([cast(str, BASH), "-ec", command, "version-gate", version],
-                                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                            stderr=subprocess.PIPE, timeout=30)
-                    formal = row["valid"] == "true" and not version.endswith("-SNAPSHOT")
-                    if formal:
-                        self.assertEqual(result.returncode, 0, result.stderr.decode())
-                        self.assertEqual(result.stdout.decode().strip(), "v" + version)
-                    else:
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertIn("version", result.stderr.decode().lower())
+            cases = {row["version"]: row["valid"] == "true" and not row["version"].endswith("-SNAPSHOT")
+                     for row in csv.DictReader(source)}
+        cases.update(self.PUBLICATION_CASES)
+        for version, allowed in cases.items():
+            with self.subTest(version=version):
+                result = subprocess.run([cast(str, BASH), "-ec", command, "version-gate", version, str(HELPER)],
+                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+                if allowed:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), "v" + version)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("version", result.stderr.lower())
+                    if version in self.PUBLICATION_CASES:
+                        self.assertIn("#1462", result.stderr)
 
     def test_help_explains_prerelease_does_not_prevent_permanent_central_publication(self):
         result = subprocess.run([cast(str, BASH), str(RELEASE_SH), "--help"], stdin=subprocess.DEVNULL,

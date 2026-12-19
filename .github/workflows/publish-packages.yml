@@ -20,8 +20,8 @@ jobs:
       run: |
         set -euo pipefail
         VERSION="${GITHUB_REF_NAME#v}"
-        if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "::error::the version parsed from tag ${GITHUB_REF_NAME} does not match MAJOR.MINOR.PATCH; the release has been aborted."
+        if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.[0-9]\.[0-9]$ ]]; then
+          echo "::error::the version parsed from tag ${GITHUB_REF_NAME} must match MAJOR.MINOR.PATCH with no leading zeros and a single digit each for minor and patch to preserve module API level ordering (#1462)."
           echo "::error::parsed result was [${VERSION}]. Delete this release and tag, then re-publish with the correct version number."
           exit 1
         fi

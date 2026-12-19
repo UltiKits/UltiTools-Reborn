@@ -145,8 +145,21 @@ def is_int(value):
 
 
 def version_tuple(value):
-    match = FORMAL_VERSION.match(value) if isinstance(value, str) else None
+    match = FORMAL_VERSION.fullmatch(value) if isinstance(value, str) else None
     return tuple(int(part) for part in match.groups()) if match else None
+
+
+def check_release_version(value, problems):
+    """Limit publication only. Historical tags and Maven plugin versions use the general parser."""
+    version = version_tuple(value)
+    if version is None:
+        problems.add("version_format", "%r is not a formal MAJOR.MINOR.PATCH version" % value)
+    elif version[1] > 9 or version[2] > 9:
+        problems.add("module_api_level", f"Cannot publish version {value}. Minor and patch must each be one "
+                     "digit (0-9) because UltiTools removes dots and would misorder module API levels (#1462).")
+    else:
+        return version
+    return None
 
 
 def read_regular(path, problems, label):
@@ -239,18 +252,11 @@ def check_release_readmes(checkout, problems):
                              % (filename, number))
 
 
-def check_release_compatibility(checkout, version, problems):
+def check_release_compatibility(checkout, version, problems, *, opening_minor=False):
     """Check the release's minor-version section against its recorded heading order."""
     section = version.rsplit(".", 1)[0]
     order_path = "compatibility/section-order.json"
     order, _ = load_json_record(checkout / order_path, problems, order_path)
-    expected = order.get(section) if isinstance(order, dict) else None
-    if not isinstance(expected, list) or not expected or not all(
-            isinstance(heading, str) and heading.strip() for heading in expected
-    ) or len(expected) != len(set(expected)):
-        problems.add("compatibility_section_order", f"{order_path} must list unique subsection titles for {section}")
-        return
-
     filename = "COMPATIBILITY.md"
     raw = read_regular(checkout / filename, problems, filename)
     if raw is None:
@@ -293,11 +299,20 @@ def check_release_compatibility(checkout, version, problems):
         plain = entry_title.sub("", plain).strip(" \t*_`-")
         if draft_marker.fullmatch(plain):
             problems.add("compatibility_placeholder", f"{filename}:{number}: placeholder in the {section} section")
-    if section_count != 1:
+    # A version bump may precede the first entry. Once either side exists, require both.
+    if opening_minor and order is not None and section not in order and section_count == 0:
+        return
+    expected = order.get(section) if order is not None else None
+    if not isinstance(expected, list) or not expected or not all(
+            isinstance(heading, str) and heading.strip() for heading in expected
+    ) or len(expected) != len(set(expected)):
+        problems.add("compatibility_section_order", f"{order_path} must list unique subsection titles for {section}")
+    elif section_count != 1:
         problems.add("compatibility_release_section", f"{filename} must contain exactly one '## {section}' heading")
     elif headings != expected:
         problems.add("compatibility_section_order",
-                     f"{filename} ({section}): expected subsections {expected!r}, found {headings!r}")
+                     f"{filename} ({section}): expected subsections {expected!r}, found {headings!r}. "
+                     f"If the change is intentional, update {order_path} in the same commit.")
 
 
 def open_zip(data, problems, label):
@@ -575,10 +590,8 @@ def inspect_payloads(contents, version, pom, problems):
 # ------------------------------------------------------------------------ manifest
 
 def check_manifest_version(manifest, problems):
-    version = version_tuple(manifest["version"])
+    version = check_release_version(manifest["version"], problems)
     prior = version_tuple(manifest["prior_served_version"])
-    if version is None:
-        problems.add("version_format", "%r is not a formal MAJOR.MINOR.PATCH" % manifest["version"])
     if prior is None:
         problems.add("prior_served_version_format", repr(manifest["prior_served_version"]))
     if version is not None and prior is not None:
@@ -868,12 +881,42 @@ def plan_projects(args, problems):
     return RELEASE_PROJECTS
 
 
+def cmd_check_version(args):
+    problems = Problems()
+    if args.snapshot and not args.version.endswith("-SNAPSHOT"):
+        problems.add("version_format", f"{args.version!r} is not a -SNAPSHOT version")
+    else:
+        check_release_version(args.version.removesuffix("-SNAPSHOT") if args.snapshot else args.version, problems)
+    if args.snapshot and problems:
+        print("::error::This workflow publishes snapshots only. Formal releases require an explicit "
+              "maintainer instruction.", file=sys.stderr)
+    problems.emit()
+    return int(bool(problems))
+
+
+def cmd_check_compatibility(args):
+    """Run the release check on the working tree, including a development POM."""
+    checkout = Path.cwd()
+    problems = Problems()
+    try:
+        project = parse_release_xml((checkout / FRAMEWORK_POM).read_bytes())
+        declared = child_text(project, "version")
+        version = declared.removesuffix("-SNAPSHOT")
+        if check_release_version(version, problems) is not None:
+            check_release_compatibility(checkout, version, problems, opening_minor=declared.endswith(".0-SNAPSHOT"))
+    except (OSError, element_tree.ParseError) as exc:
+        problems.add("pom_unreadable", exc)
+    problems.emit()
+    return int(bool(problems))
+
+
 def cmd_plan(args):
     """Plan the default pair unless the caller explicitly selects the framework alone."""
     problems = Problems()
     projects = plan_projects(args, problems)
-    if not HEX40.fullmatch(args.source_head) or version_tuple(args.version) is None:
-        problems.add("release_identity", "the release needs a source commit and a formal MAJOR.MINOR.PATCH version")
+    version = check_release_version(args.version, problems)
+    if not HEX40.fullmatch(args.source_head) or version is None:
+        problems.add("release_identity", "the release needs a source commit and a publishable MAJOR.MINOR.PATCH version")
     elif git_text(args.source_checkout, "rev-parse", "HEAD") != args.source_head:
         problems.add("source_head_mismatch", "checkout HEAD is not %s" % args.source_head)
     else:
@@ -1218,8 +1261,7 @@ def check_retain_mode(args, problems):
 def check_retain_arguments(args, problems):
     if not HEX40.fullmatch(args.source_head or ""):
         problems.add("source_head_format", repr(args.source_head))
-    if version_tuple(args.version) is None:
-        problems.add("version_format", "%r is not a formal MAJOR.MINOR.PATCH" % args.version)
+    check_release_version(args.version, problems)
     check_retain_mode(args, problems)
     if args.dry_run == bool(args.retain_dir):
         problems.add("retain_destination", "choose either --dry-run or --retain-dir")
@@ -1674,9 +1716,7 @@ def central_backfill_probe(pom, version, suffix):
 def cmd_backfill_state(args):
     problems = Problems()
     version = args.version
-    if version_tuple(version) is None:
-        problems.add("version_format", "backfill requires a formal MAJOR.MINOR.PATCH version")
-    else:
+    if check_release_version(version, problems) is not None:
         try:
             if not all(central_backfill_probe(FRAMEWORK_POM, version, suffix) for suffix in ("pom", "jar")):
                 problems.add("framework_not_published", "UltiTools-API:%s is not served on Maven Central" % version)
@@ -2055,6 +2095,10 @@ def emit_kv(pairs):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="release_artifacts.py", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command")
+    sub.add_parser("check-compatibility", help="check compatibility notes for the current project version")
+    version = sub.add_parser("check-version", help="check a framework version before publication")
+    version.add_argument("--version", required=True)
+    version.add_argument("--snapshot", action="store_true", help="require the -SNAPSHOT suffix")
     skip_reason = sub.add_parser("check-skip-reason", help="check the public framework-only skip reason")
     skip_reason.add_argument("--reason", required=True)
     plan = sub.add_parser("plan", help="list validated release projects as tab-separated records")
@@ -2127,6 +2171,7 @@ def main(argv=None):
         command.add_argument("--release-set", action="store_true", help="require both manifests unless the framework manifest explicitly skips the test kit")
     args = parser.parse_args(argv)
     handlers = {"plan": cmd_plan, "framework-mode": cmd_framework_mode, "backfill-state": cmd_backfill_state,
+                "check-compatibility": cmd_check_compatibility, "check-version": cmd_check_version,
                 "check-skip-reason": cmd_check_skip_reason,
                 "retain": cmd_retain, "validate": cmd_validate, "stage": cmd_stage, "compare": cmd_compare,
                 "repository-state": cmd_repository_state, "central-inputs": cmd_central_inputs,

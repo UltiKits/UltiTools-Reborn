@@ -530,6 +530,9 @@ jobs:
       if: steps.changes.outputs.tooling == 'true'
       run: bash .github/scripts/setup-pinned-maven.sh
 
+    - name: Check current compatibility section
+      run: python3 -I .github/scripts/release_artifacts.py check-compatibility
+
     - name: Cache Maven repository
       if: steps.changes.outputs.tooling == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
