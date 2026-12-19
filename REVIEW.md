@@ -67,6 +67,7 @@ Evidence rules:
 Each line: trigger → decision → source. Do not report these again unless the PR changes the
 behaviour described. `COMPATIBILITY.md` links point to the section that documents the case.
 
+- A direct redirect alias starts with a literal `/` and completion parses from cursor zero → documented loss of one slash in the completion label, with the replacement range preserved → [#1654](https://github.com/UltiKits/UltiTools-Reborn/pull/1654).
 - A server crash during an expansion download leaves an incomplete JAR at the final path that UltiTools keeps after restart → known limitation documented in [FEATURES.md](FEATURES.md#boot-sequence-and-listeners), not a defect → [#1565](https://github.com/UltiKits/UltiTools-Reborn/pull/1565).
 - Server `/reload`, plugin-manager hot reload, or re-enabling UltiTools without a restart → unsupported, documented limitation → [Two-stage Paper startup and known limitations][C2].
 - A module refused after its early bootstrap hook ran keeps that start's enchantment, tag or data-pack contributions; a failed hook is not a class sandbox → documented limitation → [Two-stage Paper startup and known limitations][C2].

@@ -2,6 +2,7 @@ package com.ultikits.ultitools.command.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.suggestion.Suggestion;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +13,8 @@ import java.util.logging.Logger;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.command.CmdExecutor;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
@@ -24,7 +27,9 @@ class SuggestionBridgeTest {
         TabCompletionManager.getInstance().register("@cmd1-test", context -> List.of("alpha", "beta"));
         assertThat(complete(new Fixture(), "test named a")).containsExactly("alpha");
     }
-    @Test void redirectedNamedProviderReceivesLocalArgumentsAndReplacesThePartialToken() {
+    @ParameterizedTest
+    @ValueSource(strings = {"run short", "/short"})
+    void redirectedNamedProviderReceivesLocalArgumentsAndReplacesThePartialToken(String prefix) {
         var calls = new ArrayList<TabCompletionContext>();
         TabCompletionManager.getInstance().register("@cmd1-test", context -> {
             calls.add(context);
@@ -34,13 +39,15 @@ class SuggestionBridgeTest {
         dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("run").redirect(dispatcher.getRoot()));
         dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("short")
                 .redirect(dispatcher.getRoot().getChild("test")));
-        String input = "run short named ch";
-        var parsed = dispatcher.parse(input, CommandTestSupport.source(mock(CommandSender.class)));
+        String input = prefix + " named ch";
+        var reader = new StringReader(input);
+        if (reader.peek() == '/') reader.skip();
+        var parsed = dispatcher.parse(reader, CommandTestSupport.source(mock(CommandSender.class)));
         var suggestions = dispatcher.getCompletionSuggestions(parsed).join();
 
         assertThat(suggestions.getList()).singleElement().satisfies(suggestion -> {
             assertThat(suggestion.getRange().getStart()).isEqualTo(input.indexOf("ch"));
-            assertThat(suggestion.apply(input)).isEqualTo("run short named choice");
+            assertThat(suggestion.apply(input)).isEqualTo(prefix + " named choice");
         });
         assertThat(calls).singleElement().satisfies(context -> {
             assertThat(context.getCommandName()).isEqualTo("short");

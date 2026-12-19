@@ -1037,6 +1037,20 @@ current parent before adding it to the new one.
   The error-report collector retries attribution after transient JAR lookup failures and reports
   pending queue drops at an eligible deduplication reset, even without a panel drain.
 
+### Command alias completion
+
+As of 7.7.3, when a Brigadier alias redirects directly to a module or connected external
+plugin command, player completion hooks receive the alias without the command slash (#1551).
+For `/short info ch`, the executor's `suggest` label and a named provider's
+`TabCompletionContext.getCommandName()` are both `short`. The arguments remain `info` and
+`ch`, and accepting `choice` replaces only `ch`. Paper copies the command tree for aliases
+declared with `@CmdExecutor(alias = …)`, so their completion behavior is unchanged.
+
+Known limitation (#1654). If an explicit redirect's alias itself starts with `/` and
+completion parses from cursor zero (for example, the console or `Command#tabComplete`),
+the hook loses one literal slash. For the alias `/short` it receives `short`. The
+replacement range is unchanged. Use an alias without a leading slash for these entry points.
+
 ### Embedded data packs
 
 - As of 7.7.0, UltiTools refuses the whole module if a declared embedded pack's root

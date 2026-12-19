@@ -140,13 +140,13 @@ final class FrameworkReplies {
         if (!original.canUse(context.getSource())) return builder.buildFuture();
         var input = CommandInput.from(context);
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
-        var root = new LiteralCommandNode<CommandSourceStack>(input.label(), original.getCommand(), original.getRequirement(),
+        var root = new LiteralCommandNode<CommandSourceStack>(input.completionLabel(), original.getCommand(), original.getRequirement(),
                 original.getRedirect(), original.getRedirectModifier(), original.isFork());
         original.getChildren().stream().filter(child -> child.canUse(context.getSource()))
                 .forEach(child -> root.addChild(visibleCopy(child, context.getSource())));
         dispatcher.getRoot().addChild(root);
         var reader = new StringReader(builder.getInput());
-        reader.setCursor(input.start());
+        reader.setCursor(input.labelStart());
         return dispatcher.getCompletionSuggestions(dispatcher.parse(reader, context.getSource()));
     }
 
