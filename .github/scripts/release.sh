@@ -30,9 +30,10 @@
 #   --prepare <dir>           Build the framework and the standalone test kit once with tests.
 #                             Before building, reject pre-release references in either README and
 #                             placeholders or misordered subsections in COMPATIBILITY.md.
-#                             Before the first --prepare for each new minor, record its X.Y key
-#                             and intended subsection order in compatibility/section-order.json
-#                             in the same commit that adds the COMPATIBILITY.md ## X.Y skeleton.
+#                             CI allows X.Y.0-SNAPSHOT to start without a compatibility entry.
+#                             Add the COMPATIBILITY.md ## X.Y section and its subsection order
+#                             in compatibility/section-order.json in the same commit.
+#                             Before the first --prepare, both must be present and match.
 #                             Retain both JARs, publication POMs, sources and javadoc JARs, plus
 #                             the framework's GitHub Packages POM, in a new directory with one
 #                             public manifest per project. Creates no tag and no release.

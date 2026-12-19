@@ -252,18 +252,11 @@ def check_release_readmes(checkout, problems):
                              % (filename, number))
 
 
-def check_release_compatibility(checkout, version, problems):
+def check_release_compatibility(checkout, version, problems, *, opening_minor=False):
     """Check the release's minor-version section against its recorded heading order."""
     section = version.rsplit(".", 1)[0]
     order_path = "compatibility/section-order.json"
     order, _ = load_json_record(checkout / order_path, problems, order_path)
-    expected = order.get(section) if isinstance(order, dict) else None
-    if not isinstance(expected, list) or not expected or not all(
-            isinstance(heading, str) and heading.strip() for heading in expected
-    ) or len(expected) != len(set(expected)):
-        problems.add("compatibility_section_order", f"{order_path} must list unique subsection titles for {section}")
-        return
-
     filename = "COMPATIBILITY.md"
     raw = read_regular(checkout / filename, problems, filename)
     if raw is None:
@@ -306,11 +299,20 @@ def check_release_compatibility(checkout, version, problems):
         plain = entry_title.sub("", plain).strip(" \t*_`-")
         if draft_marker.fullmatch(plain):
             problems.add("compatibility_placeholder", f"{filename}:{number}: placeholder in the {section} section")
-    if section_count != 1:
+    # A version bump may precede the first entry. Once either side exists, require both.
+    if opening_minor and order is not None and section not in order and section_count == 0:
+        return
+    expected = order.get(section) if order is not None else None
+    if not isinstance(expected, list) or not expected or not all(
+            isinstance(heading, str) and heading.strip() for heading in expected
+    ) or len(expected) != len(set(expected)):
+        problems.add("compatibility_section_order", f"{order_path} must list unique subsection titles for {section}")
+    elif section_count != 1:
         problems.add("compatibility_release_section", f"{filename} must contain exactly one '## {section}' heading")
     elif headings != expected:
         problems.add("compatibility_section_order",
-                     f"{filename} ({section}): expected subsections {expected!r}, found {headings!r}")
+                     f"{filename} ({section}): expected subsections {expected!r}, found {headings!r}. "
+                     f"If the change is intentional, update {order_path} in the same commit.")
 
 
 def open_zip(data, problems, label):
@@ -885,6 +887,9 @@ def cmd_check_version(args):
         problems.add("version_format", f"{args.version!r} is not a -SNAPSHOT version")
     else:
         check_release_version(args.version.removesuffix("-SNAPSHOT") if args.snapshot else args.version, problems)
+    if args.snapshot and problems:
+        print("::error::This workflow publishes snapshots only. Formal releases require an explicit "
+              "maintainer instruction.", file=sys.stderr)
     problems.emit()
     return int(bool(problems))
 
@@ -895,11 +900,10 @@ def cmd_check_compatibility(args):
     problems = Problems()
     try:
         project = parse_release_xml((checkout / FRAMEWORK_POM).read_bytes())
-        version = child_text(project, "version").removesuffix("-SNAPSHOT")
-        if not FORMAL_VERSION.fullmatch(version):
-            problems.add("version_format", "pom.xml must declare MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-SNAPSHOT")
-        else:
-            check_release_compatibility(checkout, version, problems)
+        declared = child_text(project, "version")
+        version = declared.removesuffix("-SNAPSHOT")
+        if check_release_version(version, problems) is not None:
+            check_release_compatibility(checkout, version, problems, opening_minor=declared.endswith(".0-SNAPSHOT"))
     except (OSError, element_tree.ParseError) as exc:
         problems.add("pom_unreadable", exc)
     problems.emit()
