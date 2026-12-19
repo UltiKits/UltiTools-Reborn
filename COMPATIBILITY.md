@@ -2693,22 +2693,27 @@ a module transaction API.
 
 ### Superseded-copy configuration ordering
 
-This ordering concerns registration of a superseding instance, not a managed JAR update (see
-[Module changes wait for a restart (as of 7.0.0)](#module-changes-wait-for-a-restart-as-of-700)).
+This applies when module authors or integrators call `PluginManager.register(UltiToolsPlugin)` with a higher version
+of the same main class as a running module. External plugins calling `UltiToolsAPI.connect(this)` do not trigger
+this replacement. Managed [`/upm` updates take effect at restart](#module-changes-wait-for-a-restart-as-of-700).
 
 No configuration of a loaded older module copy is saved before, during or after a newer copy replaces it
 (maintainer decision of 2026-10-04, "what code may write, by file type": no replacement save of whole entities, because a
 module update is not an operator's request to write). The newer copy is constructed and reads the files as they are; the old
-copy's unsaved changes or a protected (unreadable or unparseable) old file do not block the replacement. The old copy is
-not unloaded before incoming activation succeeds; once it does, one warning names the dropped file/entry keys (never values)
-and the old configuration entities are released. Failed incoming construction, compatibility, assembly or activation
-releases only refused incoming configuration owners; existing owners remain registered.
+copy's unsaved changes or a protected (unreadable or unparseable) old file do not block the replacement.
 
-Registrations follow the same rule, with one step earlier (#562): every panel responder, EventBus handler and tab
-completer recorded against the old copy is released after the incoming copy passes its compatibility gates and before its
-container refresh and `registerSelf()`, so the incoming copy can claim the panel message types and completer keys the old
-copy held. When incoming assembly or activation fails, what the incoming copy registered is released and the old copy's
-registrations are put back, unchanged; the old copy keeps running. When it succeeds, the old copy is unloaded.
+After compatibility checks and before the new copy's container refresh, the framework releases the old copy's
+panel responders, EventBus handlers and tab completers so the new copy can claim the same message types and
+completer keys (#562). If loading fails before the new copy's `registerSelf()` returns `true`, including when it
+returns `false` or throws, the framework releases the new copy's registrations and configuration entities.
+The old copy keeps running, its configuration entities stay registered and the framework restores any registrations
+it released from that copy.
+
+As of 7.7.3, the documented recovery guarantee ends when `registerSelf()` returns `true`. The framework then
+warns once about any dropped changes, naming the file and keys but never the values, and unloads the old copy,
+releasing its configuration entities. An exception during subsequent resource, command or listener registration
+can leave both copies unloaded. For example, if an automatically registered `BrigadierCommand` throws from
+`node()`, the framework tears down the new copy without restoring the old one.
 
 ### Configuration registry server-thread confinement
 
