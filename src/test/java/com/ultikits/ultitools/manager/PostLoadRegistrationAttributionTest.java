@@ -186,7 +186,10 @@ class PostLoadRegistrationAttributionTest {
     @DisplayName("with two copies listed under one name, a late registration belongs to the first listed and leaves with it")
     void twoListedCopiesAttributeToTheFirstListed() throws Exception {
         UltiToolsPlugin first = loaded("1.0.0");
-        UltiToolsPlugin second = loaded("1.0.0");
+        UltiToolsPlugin second = module("1.0.0");
+        when(second.getMainClass()).thenReturn("com.example.Other");
+        when(second.registerSelf()).thenReturn(true);
+        assertThat(pluginManager.register(second)).isTrue();
         assertThat(pluginManager.getPluginList()).containsExactly(first, second);
         onAnotherThread(() -> responders.registerResponder("m.late", responder(), "M"));
 
