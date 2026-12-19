@@ -898,6 +898,13 @@ collisions with existing keys and among proposed replacements under the database
 Resolve conflicts before renaming confirmed keys and their references in a transaction.
 Verify lookups by the original IDs before committing. Roll back on any mismatch.
 
+As of 7.7.3, SQLite and MySQL bind non-string arguments such as UUIDs, enums and
+numbers to mapped Java `String` fields using `toString()` in single-column updates
+and `WhereCondition` comparisons (#1636). Strings, null handling and Gson tree
+encoding are unchanged. On MySQL, a UUID could previously cause a write error
+when the driver sent serialized bytes, and a numeric condition of `7` could also
+match `"007"` in a text column. Upgrading does not repair previously damaged rows.
+
 ### JSON conditions and row identity
 
 - For modules and external plugins, JSON string equality now preserves spelling (#1453).

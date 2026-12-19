@@ -967,7 +967,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     }
 
     /**
-     * Converts the condition to its stored value before applying any pattern escaping.
+     * Applies pattern escaping to the stored value supplied by the caller.
      * For literal text comparisons every escape character {@code '!'}, {@code %} and {@code _}
      * in it is prefixed with {@code '!'} -- the escape character first, so the prefixes added for
      * the other two are not escaped again -- and only then are the wildcards added that the
@@ -1824,6 +1824,10 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     private Object encodeValue(Class<?> fieldType, Object value) {
         if (value instanceof JsonElement tree) {
             return treeText(tree);
+        }
+        // Bind text explicitly so drivers cannot serialize objects or compare strings numerically.
+        if (fieldType == String.class && value != null) {
+            return value.toString();
         }
         if (value != null && !BasicTypeUtil.isBasicType(fieldType)) {
             String json = GSON.toJson(value);

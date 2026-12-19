@@ -32,6 +32,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import com.google.gson.JsonPrimitive;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
@@ -356,6 +357,63 @@ class ConditionValueParityTest {
 
     abstract class RelationalContract extends Contract {
         HikariDataSource pool;
+
+        @Test
+        void uuidUpdateStoresTextInStringField() throws SQLException {
+            ValueRow row = insert("before", 1.0, null);
+            UUID value = UUID.randomUUID();
+
+            operator().update("label", value, row.getId());
+
+            assertThat(operator().getById(row.getId()).getLabel()).isEqualTo(value.toString());
+            assertStoredScalar("label", value, value.toString());
+        }
+
+        @Test
+        void uuidConditionsMatchStringField() {
+            UUID value = UUID.randomUUID();
+            insert(value.toString(), 1.0, null);
+            insert("prefix-" + value, 2.0, null);
+            insert("unrelated", 3.0, null);
+
+            assertThat(operator().getAll(WhereCondition.eq("label", value)))
+                    .extracting(ValueRow::getLabel).containsExactly(value.toString());
+            assertThat(operator().getAll(condition("label", Comparison.INCLUDE, value)))
+                    .extracting(ValueRow::getLabel).containsExactlyInAnyOrder(value.toString(), "prefix-" + value);
+        }
+
+        @Test
+        void stringFieldUsesEnumTextAndPreservesLiteralTreeAndNullValues() throws SQLException {
+            String id = insert("before", 1.0, null).getId();
+            operator().update("label", Mode.OPEN, id);
+            assertStoredScalar("label", Mode.OPEN, "Mode OPEN");
+
+            operator().update("label", "true", id);
+            assertStoredScalar("label", "true", "true");
+            JsonPrimitive ambiguous = new JsonPrimitive("true");
+            operator().update("label", ambiguous, id);
+            assertStoredScalar("label", ambiguous, "\"true\"");
+            JsonPrimitive plain = new JsonPrimitive("plain");
+            operator().update("label", plain, id);
+            assertStoredScalar("label", plain, "plain");
+
+            operator().update("label", null, id);
+            assertThat(operator().getById(id).getLabel()).isNull();
+        }
+
+        @Test
+        void numericConditionOnStringFieldKeepsLeadingZerosDistinct() {
+            ValueRow row = insert("before", 1.0, null);
+            insert("007", 2.0, null);
+            insert("10", 3.0, null);
+            operator().update("label", 7, row.getId());
+
+            assertThat(operator().getById(row.getId()).getLabel()).isEqualTo("7");
+            assertThat(operator().getAll(WhereCondition.eq("label", 7)))
+                    .extracting(ValueRow::getLabel).containsExactly("7");
+            assertThat(operator().getAll(WhereCondition.lt("label", 7)))
+                    .extracting(ValueRow::getLabel).containsExactlyInAnyOrder("007", "10");
+        }
 
         @Test
         void typedConditionsMatchStoredValues() {
