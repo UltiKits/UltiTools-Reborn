@@ -479,6 +479,33 @@ class ReleaseValidationTests(unittest.TestCase):
         signing = step_named(job, "✍️ Sign the retained files")
         self.assertIn("--pinentry-mode loopback --passphrase-fd 0", signing["run"])
 
+    def test_ci_checks_current_compatibility_section_order(self):
+        job = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]["release-tooling"]
+        step = step_named(job, "Check current compatibility section")
+        self.assertNotIn("if", step)
+        self.assertNotIn("continue-on-error", step)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".github/scripts").mkdir(parents=True)
+            shutil.copy2(HELPER, root / ".github/scripts")
+            (root / "compatibility").mkdir()
+            (root / "compatibility/section-order.json").write_text('{"8.2": ["API", "Config"]}')
+            for version in ("8.2.1-SNAPSHOT", "8.2.1"):
+                (root / "pom.xml").write_text(
+                    f'<project xmlns="{POM_NS["m"]}"><parent><version>1.0</version></parent>'
+                    f'<version>{version}</version></project>')
+                for headings in (["API", "Config"], ["API"], ["Config", "API"], ["API", "Config", "New"]):
+                    with self.subTest(version=version, headings=headings):
+                        (root / "COMPATIBILITY.md").write_text(
+                            "## 8.2\n" + "".join(f"### {title}\n" for title in headings))
+                        result = subprocess.run([BASH, "-ec", step["run"]], cwd=root,
+                                                capture_output=True, text=True, timeout=30)
+                        if headings == ["API", "Config"]:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                        else:
+                            self.assertEqual(result.returncode, 1, result.stderr)
+                            self.assertIn("compatibility_section_order: COMPATIBILITY.md (8.2)", result.stderr)
+
     def test_parallel_ci_runs_all_release_suites_with_the_pinned_maven(self):
         workflow = load_workflow(WORKFLOWS / "maven-ci.yml")
         job = workflow["jobs"]["release-tooling"]
@@ -1175,7 +1202,7 @@ class SnapshotFixture(object):
         workspace = self.root / "workspace"
         scripts = workspace / ".github" / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("ci_changed_paths.py", "check-testkit-version.sh"):
+        for name in ("ci_changed_paths.py", "check-testkit-version.sh", "release_artifacts.py"):
             shutil.copy2(SCRIPTS / name, scripts / name)
         for path in ("testkit/pom.xml", "src/main/resources/ultitools-libraries.txt", *CONSUMER_POMS):
             (workspace / path).parent.mkdir(parents=True, exist_ok=True)
@@ -1360,6 +1387,20 @@ class SnapshotPublishTests(unittest.TestCase):
                 self.assertEqual(result.status, "failure", result.log)
                 self.assertEqual(self.fixture.deploy_calls(), [], result.log)
 
+    def test_snapshot_api_level_boundaries(self):
+        for version, allowed in (("7.7.10", False), ("7.10.0", False), ("7.7.9", True), ("10.0.0", True)):
+            with self.subTest(version=version):
+                self.fixture.log.unlink(missing_ok=True)
+                result = self.fixture.run(version + "-SNAPSHOT")
+                if allowed:
+                    self.assertEqual(result.status, "success", result.log)
+                    self.assertEqual(len(self.fixture.deploy_calls()), 2)
+                else:
+                    self.assertEqual(result.status, "failure", result.log)
+                    self.assertEqual(result.outcome("Classify the project version"), "failure")
+                    self.assertIn("#1462", result.log)
+                    self.assertEqual(self.fixture.deploy_calls(), [])
+
     def test_unevaluable_version_fails_without_deploy(self):
         result = self.fixture.run("6.3.1-SNAPSHOT", eval_fail=True)
         self.assertEqual(result.status, "failure", result.log)
@@ -1373,7 +1414,7 @@ class SnapshotPublishTests(unittest.TestCase):
         for name, argv in SNAPSHOT_DEPLOYS.items():
             deploy = dict(step_named(job, name))
             deploy.pop("if", None)
-            for version in ("6.3.0", "", "x-SNAPSHOT"):
+            for version in ("6.3.0", "", "x-SNAPSHOT", "7.7.10-SNAPSHOT", "7.10.0-SNAPSHOT"):
                 with self.subTest(deploy=name, version=version):
                     self.fixture.log.unlink(missing_ok=True)
                     env = (self.fixture.env(valid, testkit_version=version) if "-f" in argv

@@ -59,6 +59,7 @@ jobs:
           VERSION="$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)"
           NUMBER='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
           if [[ "${VERSION}" =~ ^${NUMBER}-SNAPSHOT$ ]]; then
+            python3 -I .github/scripts/release_artifacts.py check-version --snapshot --version="$VERSION"
             echo "Project version: ${VERSION} (snapshot; the deploy step runs)"
             echo "kind=snapshot" >> "$GITHUB_OUTPUT"
           elif [[ "${VERSION}" =~ ^${NUMBER}$ ]]; then
@@ -86,10 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)"
-          if ! [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-SNAPSHOT$ ]]; then
-            echo "::error::project.version [${VERSION}] is not a -SNAPSHOT version -- refusing to publish. This workflow only ever publishes snapshots; releases require an explicit maintainer instruction."
-            exit 1
-          fi
+          python3 -I .github/scripts/release_artifacts.py check-version --snapshot --version="$VERSION"
           mvn -B -Pcentral-publishing deploy -DskipTests
 
       - name: Deploy test kit snapshot to Central
@@ -102,8 +100,5 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(mvn -B -f testkit/pom.xml -q help:evaluate -Dexpression=project.version -DforceStdout)"
-          if ! [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-SNAPSHOT$ ]]; then
-            echo "::error::testkit project.version [${VERSION}] is not a -SNAPSHOT version -- refusing to publish."
-            exit 1
-          fi
+          python3 -I .github/scripts/release_artifacts.py check-version --snapshot --version="$VERSION"
           mvn -B -f testkit/pom.xml deploy -DskipTests

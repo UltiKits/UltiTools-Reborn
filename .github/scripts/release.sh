@@ -327,19 +327,14 @@ read_pom_version() {
     note "pom.xml: ${VERSION}"
 }
 
-# 这一条同时挡掉 SNAPSHOT、带后缀的版本号、以及打错的字符串。
-# 放在这里而不是构建之后：越早失败，浪费的时间越少，且离打 tag 越远。
-# 用 bash 内建的 [[ =~ ]] 和 case，不走管道 —— `producer | grep -q` 在
-# set -o pipefail 下会因为「匹配得太早」而假失败。
+# Explain the development-version case before applying the shared publication rules.
 check_formal_version() {
-    if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        if [[ "$VERSION" == *SNAPSHOT* ]]; then
-            die "The version is ${VERSION}, still a SNAPSHOT.
+    if [[ "$VERSION" == *SNAPSHOT* ]]; then
+        die "The version is ${VERSION}, still a SNAPSHOT.
         Change pom.xml's <version> to the formal version before releasing.
         A -SNAPSHOT in pom.xml means work toward the next version, not that a release is due."
-        fi
-        die "Version ${VERSION} is not MAJOR.MINOR.PATCH."
     fi
+    helper check-version --version="$VERSION" || exit 1
     TAG="v${VERSION}"
 }
 

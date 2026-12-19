@@ -50,7 +50,8 @@ case "$name $*" in
         [[ -f $(opt --manifest "$@") && -f $(opt --authority-receipt "$@") ]] ;;
     'python3 -I '*'/release_artifacts.py '*)
         export HELPER_SCRIPT=$2
-        if [[ ${REAL_HANDOFF:-0} = 1 && $3 =~ ^(plan|retain|validate|central-inputs|central-recheck)$ ]]; then
+        if [[ $3 = check-version ]] ||
+           [[ ${REAL_HANDOFF:-0} = 1 && $3 =~ ^(plan|retain|validate|central-inputs|central-recheck)$ ]]; then
             exec "$FIXTURE_PYTHON" -I "${@:2}"
         fi
         exec fixture helper "${@:3}" ;;
