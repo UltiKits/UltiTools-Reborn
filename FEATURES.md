@@ -295,6 +295,7 @@ session.
 | ultitools.boot.update-check | Check for a newer framework version and newer module versions once, asynchronously, shortly after startup. As of v6.3.0 the check reports `All plugins are up to date!` only when every lookup was answered; when a lookup fails (the catalogue unreachable, an error status, an unreadable body) it ends with `Update check incomplete: could not confirm the latest version of <names>.` instead, and `/upm check` and `/upm update` repeat that sentence rather than `No updates available.` (before 6.3.0 a failed lookup was reported as up to date). The check stops when UltiTools disables: no further lookup and nothing logged at INFO or above after `Disabling UltiTools` (before 6.3.0 a server stopped during the check logged `Failed to check …` WARNINGs and then the up-to-date line during shutdown) | event | console log during server startup | n/a | n/a | admin | none | UpdateManager#checkUpdatesSync, UpdateManager#stop, UltiTools#onDisable |
 | ultitools.listener.placeholderapi-bridge | On join, share verified eCloud downloads for missing expansions and leave existing JARs alone. Allow up to three attempts per expansion per start. Run `papi reload` once per batch only if a new readable expansion JAR still needs registration. PlaceholderAPI writes directly to the final path, so a server crash or shutdown during a download can leave a broken JAR that UltiTools keeps after restart. If the expansion fails to load, an administrator must delete the broken expansion JAR, then have a player join to trigger a new download. | event | join the server as any player while PlaceholderAPI is installed | n/a | n/a | internal | none | PlayerJoinListener#onPlayerJoin |
 | ultitools.listener.update-notify | Notify an OP player once per server session, on join, if a framework or module update is available. Fixed in 6.3.0 (UltiKits/UltiTools-Reborn#431): `notifiedPlayers` is no longer `@PlayerCache`-annotated, so `PlayerCacheManager#onPlayerQuit` does not clear it, and a quit-and-rejoin within the same server run does not re-send the notification — matching `UpdateJoinListener`'s own javadoc claim. A restart (a new `UpdateManager` instance) does notify again | event | join the server as an OP player after ultitools.boot.update-check has found an update | n/a | n/a | admin | none | UpdateJoinListener#onPlayerJoin |
+| ultitools.listener.join-notices-zh | An operator using Simplified Chinese sees both the available-update notice and the pending-restart reminder in Chinese | event | With `language: auto`, join from a vanilla Java client set to `zh_cn` after the update check finds an update and a module removal is queued for restart | n/a | n/a | admin | none | UpdateJoinListener#onPlayerJoin, PendingChangesJoinListener#sendNotice |
 | ultitools.testkit.cleanup-warning | In-process teardown reports `ULTI-TEST-INPROC-008` with the temporary root path if MockBukkit fails to remove it. This warning alone does not fail the test. | event | Shut down an `@UltiToolsTest` whose temporary root remains | n/a | n/a | internal | none | FrameworkBoot#close |
 | ultitools.testkit.inprocess-data-folder | In-process boot fails with `ULTI-TEST-INPROC-003` if MockBukkit uses a different data directory than the one prepared for the framework, even inside the temporary server root. | gate | Boot an `@UltiToolsTest` with a mismatched MockBukkit data directory | n/a | n/a | internal | brief | FrameworkBoot#start |
 | ultitools.testkit.inprocess-bean-resolution | Failure resolving a module bean for an injected test field reports `ULTI-TEST-INPROC-006`, the field and module, and retains the container exception as its cause. | gate | Resolve an `@Autowired` test field from listed modules | n/a | n/a | internal | brief | InProcessExtension.Session#inject |
@@ -311,14 +312,14 @@ session.
 | ultitools.testkit.server-duplicate-descriptor-keys | When a preflighted plugin descriptor repeats a key, the final value wins, matching Paper 26.3. | gate | Read a JAR descriptor during real-server artifact preflight | n/a | n/a | internal | none | ServerArtifacts#readDescriptor |
 
 **Reconciliation note (D-07):** the line-start form of the canonical command reports exactly one
-`@EventListener` site in this repository (`PlayerJoinListener`) against eleven `event`-Kind rows
-above. This is a deliberate, explained mismatch, not an omission. Two of the eleven
-(`ultitools.listener.placeholderapi-bridge`, `ultitools.listener.update-notify`) are Bukkit join
-listeners: `PlayerJoinListener` carries `@EventListener`, but the core framework's own bootstrap
+`@EventListener` site in this repository (`PlayerJoinListener`) against twelve `event`-Kind rows
+above. This is a deliberate, explained mismatch, not an omission. Three rows cover Bukkit join listeners
+(`ultitools.listener.placeholderapi-bridge`, `ultitools.listener.update-notify` and
+`ultitools.listener.join-notices-zh`). `PlayerJoinListener` carries `@EventListener`, but the core framework's own bootstrap
 never runs `ComponentScanner`/`ListenerManager` over itself — only a per-plugin
 `@UltiToolsModule`'s declared `scanBasePackages` are scanned — so the annotation is not what
-causes registration here. Both join listeners above are registered via direct Bukkit event
-registration; boot also directly registers the pending-changes and cloud-outbox listeners.
+causes registration here. Bootstrap registers these three join listeners and the
+cloud-outbox listener directly with Bukkit.
 See `UltiTools#onEnable` and `UltiTools#scheduleStartupMessages`. Five more
 (`ultitools.boot.duplicate-module-jars`, `ultitools.boot.load-summary`, `ultitools.boot.plugin-load-order`,
 `ultitools.boot.plugin-load-order-legacy`, `ultitools.boot.update-check`) are not driven by any

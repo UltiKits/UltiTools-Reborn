@@ -16,11 +16,14 @@ import com.ultikits.ultitools.text.FixedLocaleResolver;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Text;
 import java.io.IOException;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -35,6 +38,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.ScalarNode;
 
 class FrameworkCatalogueParityTest {
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
@@ -236,66 +242,90 @@ class FrameworkCatalogueParityTest {
                 List.of()),
         new Row(CoreCommandKeys.ULTICLOUD_RECONNECT_SERVER_ID_MISMATCH, "Reconnecting stays stopped: UltiCloud answered with a different server ID than this server is linked to. Contact UltiCloud support, or run /ulticloud logout and then /ulticloud login.", null, "§e",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_PANEL_REFUSED, null, "§cUltiCloud login/logout must be run from the server console, not the panel.", "",
+        new Row(CoreCommandKeys.ULTICLOUD_PANEL_REFUSED, "§cUltiCloud login/logout must be run from the server console, not the panel.",
+                "§c请在服务器控制台执行 /ulticloud login 或 /ulticloud logout，面板不支持这两个命令。",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_STATUS_LINKED, null, "§aUltiCloud: Linked as %s (server ID %s)", "",
+        new Row(CoreCommandKeys.ULTICLOUD_STATUS_LINKED, "§aUltiCloud: Linked as %s (server ID %s)",
+                "§aUltiCloud：已绑定为 %s（服务器 ID：%s）",
                 List.of(Arg.string("name", "s1"), Arg.string("server_id", "s2"))),
-        new Row(CoreCommandKeys.ULTICLOUD_STATUS_UNNAMED, null, "an unnamed server", "",
+        new Row(CoreCommandKeys.ULTICLOUD_STATUS_UNNAMED, "an unnamed server",
+                "未命名服务器",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_STATUS_CONNECTION, null, "§7Connection: %s", "",
+        new Row(CoreCommandKeys.ULTICLOUD_STATUS_CONNECTION, "§7Connection: %s",
+                "§7连接状态：%s",
                 List.of(Arg.string("connection", "s1"))),
-        new Row(CoreCommandKeys.ULTICLOUD_STATUS_NOT_LINKED, null, "§eUltiCloud: Not linked", "",
+        new Row(CoreCommandKeys.ULTICLOUD_STATUS_NOT_LINKED, "§eUltiCloud: Not linked",
+                "§eUltiCloud：尚未绑定",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_STATUS_LOGIN_HINT, null, "§7Use /ulticloud login to link this server.", "",
+        new Row(CoreCommandKeys.ULTICLOUD_STATUS_LOGIN_HINT, "§7Use /ulticloud login to link this server.",
+                "§7使用 /ulticloud login 绑定此服务器。",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_HELP_HEADER, null, "§b=== UltiCloud Commands ===", "",
+        new Row(CoreCommandKeys.ULTICLOUD_HELP_HEADER, "§b=== UltiCloud Commands ===",
+                "§b=== UltiCloud 命令列表 ===",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_HELP_LOGIN, null, "§f/ulticloud login§7 - Link this server to UltiCloud", "",
+        new Row(CoreCommandKeys.ULTICLOUD_HELP_LOGIN, "§f/ulticloud login§7 - Link this server to UltiCloud",
+                "§f/ulticloud login§7 - 将此服务器绑定到 UltiCloud",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_HELP_LOGIN_CODE, null, "§f/ulticloud login <code>§7 - Reattach this server with the re-pair code from the panel", "",
+        new Row(CoreCommandKeys.ULTICLOUD_HELP_LOGIN_CODE, "§f/ulticloud login <code>§7 - Reattach this server with the re-pair code from the panel",
+                "§f/ulticloud login <代码>§7 - 兑换面板提供的重新配对代码，重新绑定此服务器",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_HELP_LOGOUT, null, "§f/ulticloud logout§7 - Unlink this server and revoke its credential", "",
+        new Row(CoreCommandKeys.ULTICLOUD_HELP_LOGOUT, "§f/ulticloud logout§7 - Unlink this server and revoke its credential",
+                "§f/ulticloud logout§7 - 解除此服务器的绑定并吊销其凭据",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_HELP_STATUS, null, "§f/ulticloud status§7 - Show link and connection status", "",
+        new Row(CoreCommandKeys.ULTICLOUD_HELP_STATUS, "§f/ulticloud status§7 - Show link and connection status",
+                "§f/ulticloud status§7 - 查看绑定和连接状态",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_HELP_RECONNECT, null, "§f/ulticloud reconnect§7 - Retry the UltiCloud connection now", "",
+        new Row(CoreCommandKeys.ULTICLOUD_HELP_RECONNECT, "§f/ulticloud reconnect§7 - Retry the UltiCloud connection now",
+                "§f/ulticloud reconnect§7 - 立即重试连接 UltiCloud",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REQUESTING, null, "§bRequesting a device code from UltiCloud...", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REQUESTING, "§bRequesting a device code from UltiCloud...",
+                "§b正在向 UltiCloud 请求设备码……",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REQUESTING_REMOTE, null, "§bRequesting a device code from UltiCloud. The code and the link will be printed in the server console.", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REQUESTING_REMOTE, "§bRequesting a device code from UltiCloud. The code and the link will be printed in the server console.",
+                "§b正在向 UltiCloud 请求设备码。设备码和链接将显示在服务器控制台。",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REDEEMING, null, "§bRedeeming the re-pair code with UltiCloud...", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REDEEMING, "§bRedeeming the re-pair code with UltiCloud...",
+                "§b正在向 UltiCloud 兑换重新配对代码……",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REDEEMING_REMOTE, null, "§bRedeeming the re-pair code with UltiCloud. The result will be printed in the server console.", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REDEEMING_REMOTE, "§bRedeeming the re-pair code with UltiCloud. The result will be printed in the server console.",
+                "§b正在向 UltiCloud 兑换重新配对代码。结果将显示在服务器控制台。",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_ALREADY_LINKED, null, "§eThis server is already linked to UltiCloud as %s. Use /ulticloud logout first to link it again.", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_ALREADY_LINKED, "§eThis server is already linked to UltiCloud as %s. Use /ulticloud logout first to link it again.",
+                "§e此服务器已绑定 UltiCloud，名称为 %s。如需重新绑定，请先执行 /ulticloud logout。",
                 List.of(Arg.string("server", "s1"))),
         new Row(CoreCommandKeys.ULTICLOUD_LOGIN_SEPARATOR, null, "§a========================================", "",
                 List.of()),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_OPEN, null, "§a To link this server to UltiCloud, open:", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_OPEN, "§a To link this server to UltiCloud, open:",
+                "§a 要将此服务器绑定到 UltiCloud，请打开：",
                 List.of()),
         new Row(CoreCommandKeys.ULTICLOUD_LOGIN_URI, null, "§b %s", "",
                 List.of(Arg.string("uri", "s1"))),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_ENTER_CODE, null, "§a and enter the code:", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_ENTER_CODE, "§a and enter the code:",
+                "§a 然后输入以下设备码：",
                 List.of()),
         new Row(CoreCommandKeys.ULTICLOUD_LOGIN_CODE, null, "§b %s", "",
                 List.of(Arg.string("code", "s1"))),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_DIRECT_LINK, null, "§7 Or open this link directly: %s", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_DIRECT_LINK, "§7 Or open this link directly: %s",
+                "§7 或直接打开此链接：%s",
                 List.of(Arg.string("uri", "s1"))),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_EXPIRES, null, "§7The code expires in %d minutes. Waiting for confirmation...", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_EXPIRES, "§7The code expires in %d minutes. Waiting for confirmation...",
+                "§7设备码将在 %d 分钟后过期。正在等待确认……",
                 List.of(Arg.number("minutes", 1234))),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_CODE_FAILED, null, "§cCould not use the re-pair code: %s", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_CODE_FAILED, "§cCould not use the re-pair code: %s",
+                "§c无法兑换重新配对代码：%s",
                 List.of(Arg.string("reason", "s1"))),
-        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REQUEST_FAILED, null, "§cFailed to get a device code: %s", "",
+        new Row(CoreCommandKeys.ULTICLOUD_LOGIN_REQUEST_FAILED, "§cFailed to get a device code: %s",
+                "§c无法获取设备码：%s",
                 List.of(Arg.string("reason", "s1"))),
-        new Row(ManagerKeys.UPDATE_JOIN_NOTICE, null, "§a[UltiTools] §e%d update(s) available. Run /upm check for details.", "",
+        new Row(ManagerKeys.UPDATE_JOIN_NOTICE, "§a[UltiTools] §e%d update(s) available. Run /upm check for details.",
+                "§a[UltiTools] §e有 %d 项可用更新。请执行 /upm check 查看详情。",
                 List.of(Arg.number("count", 1234))));
 
     @ParameterizedTest(name = "{0}: {1}")
     @MethodSource("translations")
     void everyMigratedKey_preservesTextAndColoursExceptDocumentedChanges(Locale locale, Row row) throws IOException {
         JsonObject legacy = LegacyTextBaseline.read(locale);
-        String template = row.legacyKey() == null ? row.hardCodedEnglish()
+        String template = row.legacyKey() == null ? row.literal(locale)
                 : legacy.has(row.legacyKey()) ? legacy.get(row.legacyKey()).getAsString() : row.legacyKey();
         Object[] samples = row.args().stream().map(FrameworkCatalogueParityTest::sample).toArray();
         String expected = row.colourPrefix() + String.format(Locale.ROOT, expectedTemplate(row.key(), locale, template), samples);
@@ -350,6 +380,43 @@ class FrameworkCatalogueParityTest {
     }
 
     @Test
+    void onlyLanguageNeutralTemplatesAreIdentical() {
+        var shipped = new CatalogueLoader().load(MessageKey.FRAMEWORK_NAMESPACE, Locale.ENGLISH,
+                FrameworkKeys.class.getProtectionDomain().getCodeSource().getLocation());
+        assertThat(shipped.diagnostics()).isEmpty();
+        var en = templates(shipped.shippedFiles().get("en.yml"));
+        var zh = templates(shipped.shippedFiles().get("zh.yml"));
+        assertThat(zh.keySet()).containsExactlyElementsOf(en.keySet());
+        assertThat(en.keySet().stream().filter(key -> en.get(key).equals(zh.get(key))).toList())
+                .containsExactlyInAnyOrder(
+                        "command.reply.argument_error", // The supplied error already contains the wording.
+                        "ulticloud.login.separator",    // The divider consists of equals signs.
+                        "ulticloud.login.uri",          // The verification URI is printed verbatim.
+                        "ulticloud.login.code",         // The device code must be copied verbatim.
+                        "upm.pending.requester.player", // A player name is an identifier.
+                        "upm.check.framework",          // Only the product name and version numbers appear.
+                        "upm.check.module");            // Only the module name and version numbers appear.
+    }
+
+    private static Map<String, String> templates(String yaml) {
+        var result = new TreeMap<String, String>();
+        // Read scalar text as CatalogueLoader does, including numbers, booleans and nulls.
+        collectTemplates((MappingNode) new Yaml().compose(new StringReader(yaml)), "", result);
+        return result;
+    }
+
+    private static void collectTemplates(MappingNode mapping, String prefix, Map<String, String> result) {
+        for (var entry : mapping.getValue()) {
+            String key = prefix + ((ScalarNode) entry.getKeyNode()).getValue();
+            if (entry.getValueNode() instanceof MappingNode section) {
+                collectTemplates(section, key + ".", result);
+            } else {
+                result.put(key, ((ScalarNode) entry.getValueNode()).getValue());
+            }
+        }
+    }
+
+    @Test
     void inventory_coversExactly125DistinctKeys() {
         assertThat(ROWS).hasSize(125);
         assertThat(new HashSet<>(ROWS.stream().map(Row::key).toList())).hasSize(125);
@@ -380,8 +447,20 @@ class FrameworkCatalogueParityTest {
         };
     }
 
-    private record Row(MessageKey key, String legacyKey, String hardCodedEnglish,
+    private record Row(MessageKey key, String legacyKey, String english, String chinese,
             String colourPrefix, List<Arg> args) {
+        Row(MessageKey key, String legacyKey, String literal, String colourPrefix, List<Arg> args) {
+            this(key, legacyKey, literal, literal, colourPrefix, args);
+        }
+
+        Row(MessageKey key, String english, String chinese, List<Arg> args) {
+            this(key, null, english, chinese, "", args);
+        }
+
+        String literal(Locale locale) {
+            return Locale.CHINESE.equals(locale) ? chinese : english;
+        }
+
         @Override public String toString() { return key.path(); }
     }
 }

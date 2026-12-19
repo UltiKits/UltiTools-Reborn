@@ -159,7 +159,8 @@ class PanelDispatchHardeningTest {
         mainThread.remove().run();
 
         assertThat(channel.frames()).hasSize(2);
-        assertThat(channel.frames().get(1).toString()).contains("not the panel");
+        assertThat(channel.frames().get(1).toString())
+                .contains("请在服务器控制台执行 /ulticloud login 或 /ulticloud logout，面板不支持这两个命令。");
         assertThat(CommandExecutionManager.isPanelDispatch()).isFalse();
     }
 
