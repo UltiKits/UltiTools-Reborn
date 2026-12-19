@@ -151,8 +151,8 @@ class ConnectorPathRegistrationTest {
         var messages = new ArrayList<String>();
         Handler capture = new Handler() {
             @Override public void publish(LogRecord record) { messages.add(record.getMessage()); }
-            @Override public void flush() { }
-            @Override public void close() { }
+            @Override public void flush() { /* Messages are captured immediately. */ }
+            @Override public void close() { /* No external resources to release. */ }
         };
         Bukkit.getLogger().addHandler(capture);
         try {
