@@ -1825,9 +1825,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         if (value instanceof JsonElement tree) {
             return treeText(tree);
         }
-        // Bind text explicitly so drivers cannot serialize objects or compare strings numerically.
-        if (fieldType == String.class && value != null) {
-            return value.toString();
+        // Connector/J serializes UUIDs by default. Leave other JDBC bindings unchanged.
+        if (fieldType == String.class && value instanceof UUID uuid) {
+            return uuid.toString();
         }
         if (value != null && !BasicTypeUtil.isBasicType(fieldType)) {
             String json = GSON.toJson(value);
