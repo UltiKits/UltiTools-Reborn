@@ -8,21 +8,36 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import com.ultikits.ultitools.command.engine.CommandTestSupport.CommandsEvent;
 import com.ultikits.ultitools.command.engine.CommandTestSupport.PluginLifecycle;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.command.engine.CommandTestSupport;
+import com.ultikits.ultitools.events.EventBus;
+import com.ultikits.ultitools.events.EventPriority;
+import com.ultikits.ultitools.events.ModuleEvent;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
@@ -91,6 +106,112 @@ class ConnectorPathRegistrationTest {
     @Test void anEmptyContainerRegistersNothingWithoutThrowing() {
         assertDoesNotThrow(() -> register(module()));
         assertThat(handler.get()).isNull();
+    }
+
+    @UltiToolsModule(scanBasePackages = "example.connector.empty", config = false)
+    static class VersionedModule extends UltiToolsPlugin {
+        private boolean activated;
+
+        VersionedModule(String version, File folder) {
+            super("Versioned", version, List.of(), List.of(), 760, VersionedModule.class.getName(), folder.getPath());
+        }
+
+        @Override public boolean registerSelf() {
+            activated = true;
+            getBeanRegistry().registerSingleton("command", new BaseCommandFixture());
+            return true;
+        }
+    }
+
+    @UltiToolsModule(scanBasePackages = "example.connector.empty", config = false)
+    static class ConnectorModule extends UltiToolsPlugin {
+        ConnectorModule(String main, File folder) {
+            super("Connector", "1.0.0", List.of(), List.of(), 760, main, folder.getPath());
+        }
+    }
+
+    @Test void declaredMainTakesPrecedenceOverDifferentImplementationClasses(@TempDir File folder) {
+        when(UltiTools.getInstance().getConfigManager()).thenReturn(mock(ConfigManager.class));
+        var live = new VersionedModule("1.0.0", folder);
+        register(live);
+        var incoming = new ConnectorModule(live.getMainClass(), folder);
+        assertThat(ModuleRegistrationFixture.register(pluginManager, incoming)).isFalse();
+        assertThat(incoming.getBeanRegistry()).isNull();
+        assertThat(pluginManager.getPluginList()).containsExactly(live);
+    }
+
+    @Test void nullConnectorMainDoesNotBlockUnrelatedRegistrations(@TempDir File folder) {
+        when(UltiTools.getInstance().getConfigManager()).thenReturn(mock(ConfigManager.class));
+        var first = new ConnectorModule(null, folder);
+        var other = new VersionedModule("1.0.0", folder);
+        register(first);
+        assertThat(first.getMainClass()).isNull();
+        register(other);
+        assertThat(ModuleRegistrationFixture.register(pluginManager, new ConnectorModule(null, folder))).isFalse();
+        assertThat(pluginManager.getPluginList()).containsExactly(first, other);
+    }
+
+    @Test void refusingTheLiveInstanceDoesNotReleaseItsConfiguration(@TempDir File folder) {
+        var configs = mock(ConfigManager.class);
+        when(UltiTools.getInstance().getConfigManager()).thenReturn(configs);
+        var live = new VersionedModule("1.0.0", folder);
+        register(live);
+        assertThat(ModuleRegistrationFixture.register(pluginManager, live)).isFalse();
+        assertThat(pluginManager.getPluginList()).containsExactly(live);
+        verify(configs, never()).unregisterAll(live);
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {
+            "2.0.0, 1.0.0, a newer copy",
+            "1.0.0, 1.0.0, the same version",
+            "1.0.0, v1.0, the same version",
+            "1.0.0, null, missing version",
+            "null, 1.0.0, missing version",
+            "null, null, missing version"
+    })
+    void refusesReplacementBeforeAssemblyAndKeepsLiveRegistrations(
+            String current, String candidate, String reason, @TempDir File folder) throws Exception {
+        var framework = UltiTools.getInstance();
+        var events = new EventBus();
+        when(framework.getEventBus()).thenReturn(events);
+        when(framework.getConfigManager()).thenReturn(mock(ConfigManager.class));
+        var original = new VersionedModule(current, folder);
+        var messages = new ArrayList<String>();
+        Handler capture = new Handler() {
+            @Override public void publish(LogRecord record) { messages.add(record.getMessage()); }
+            @Override public void flush() { /* Messages are captured immediately. */ }
+            @Override public void close() { /* No external resources to release. */ }
+        };
+        Bukkit.getLogger().addHandler(capture);
+        try {
+            register(original);
+            var dispatcher = fireCommands().getDispatcher();
+            var subscription = events.subscribe(ModuleEvent.class, EventPriority.NORMAL,
+                    false, original.getPluginName(), original, event -> { });
+            var incoming = new VersionedModule(candidate, folder);
+            messages.clear();
+            assertThat(ModuleRegistrationFixture.register(pluginManager, incoming)).as(messages.toString()).isFalse();
+            assertThat(incoming.getBeanRegistry()).isNull();
+            assertThat(incoming.activated).isFalse();
+            assertThat(pluginManager.getPluginList()).containsExactly(original);
+            verify(framework.getConfigManager()).unregisterAll(incoming);
+            verify(framework.getConfigManager(), never()).unregisterAll(original);
+            assertThat(original.activated).isTrue();
+            assertThat(subscription.isActive()).isTrue();
+            assertThat(framework.getCommandManager().getPluginByLabel(LABEL)).isSameAs(original);
+            var sender = mock(CommandSender.class);
+            when(sender.hasPermission("test.connectorpath.base")).thenReturn(true);
+            assertThat(dispatcher.execute(LABEL + " help", CommandTestSupport.source(sender))).isEqualTo(1);
+            verify(sender).sendMessage("base command help");
+            assertThat(messages).noneMatch(message -> message.contains("ULTI-4017"));
+            assertThat(messages).filteredOn(message -> message.contains("ULTI-6021"))
+                    .singleElement().asString().contains("Versioned", reason, "strictly higher");
+        } finally {
+            Bukkit.getLogger().removeHandler(capture);
+            events.shutdown();
+            framework.getCommandManager().close();
+        }
     }
 
     private UltiToolsPlugin module() throws java.io.IOException {

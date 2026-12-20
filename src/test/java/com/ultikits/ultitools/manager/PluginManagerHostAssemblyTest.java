@@ -194,6 +194,15 @@ class PluginManagerHostAssemblyTest {
         MockBukkitHelper.safeUnmock();
     }
 
+    // Exercise teardown of two copies left by the old loader. Public registration now refuses
+    // the second copy before assembly, so arrange that pre-existing state at the host layer.
+    private void attachLegacyPair(AssemblyModule first, AssemblyModule second) {
+        assertThat(manager.register(first)).isTrue();
+        var host = new ModuleHost(manager, second, second.getClass(), manager.classLoader);
+        assertThat(new HostAssembly(host, new SimpleContainer()).attach()).isTrue();
+        assertThat(manager.getPluginList()).containsExactly(first, second);
+    }
+
     @Test
     void closeContinuesAfterAnExternalFailureAcrossBothHostKinds() {
         var failing = MockBukkit.loadSimple(AssemblyPlugin.class);
@@ -203,8 +212,7 @@ class PluginManagerHostAssemblyTest {
         var unloaded = new ArrayList<String>();
         first.deactivate = () -> unloaded.add(first.getPluginName());
         second.deactivate = () -> unloaded.add(second.getPluginName());
-        assertThat(manager.register(first)).isTrue();
-        assertThat(manager.register(second)).isTrue();
+        attachLegacyPair(first, second);
         UltiToolsAPI.connect(failing);
         UltiToolsAPI.connect(healthy);
         var disconnectAttempts = new ArrayList<String>();
@@ -339,8 +347,7 @@ class PluginManagerHostAssemblyTest {
             unloaded.add("returned");
         };
         target.deactivate = () -> unloaded.add("target");
-        assertThat(manager.register(targetFirst ? target : caller)).isTrue();
-        assertThat(manager.register(targetFirst ? caller : target)).isTrue();
+        attachLegacyPair(targetFirst ? target : caller, targetFirst ? caller : target);
 
         if (supersede) {
             manager.unregisterSupersededVersions(new AssemblyModule(folder, "2.0.0"));
@@ -835,8 +842,7 @@ class PluginManagerHostAssemblyTest {
             responders.registerResponder(type, CompletableFuture::completedFuture, incoming.getPluginName());
         };
 
-        assertThat(manager.register(caller)).isTrue();
-        assertThat(manager.register(old)).isTrue();
+        attachLegacyPair(caller, old);
         assertThat(manager.register(incoming)).isTrue();
         try {
             assertThat(nestedUnload).as("old copy removed during the caller's unload hook").isTrue();

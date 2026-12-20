@@ -359,6 +359,26 @@ class PluginManagerClassScanningTest {
     }
 
     @Test
+    void identicalJarsOfferOnlyOneClassForRegistrationAtStartup() throws Exception {
+        String main = ConcretePlugin.class.getName();
+        File a = moduleJarIn(tempDir, "A.jar", "name: Fixture\nversion: 1.0.0\nmain: " + main + "\n",
+                ConcretePlugin.class);
+        File b = Files.copy(a.toPath(), tempDir.toPath().resolve("B.jar")).toFile();
+        try (var loader = new ChildFirstClassLoader(new URL[]{a.toURI().toURL(), b.toURI().toURL()},
+                getClass().getClassLoader(), main)) {
+            injectUltiToolsClassLoader(loader);
+            assertThat(pluginManager.discoverModuleClasses(tempDir)).isTrue();
+            assertThat(pluginManager.pluginClassList).containsExactly(loader.loadClass(main).asSubclass(UltiToolsPlugin.class));
+            assertThat(pluginManager.discoveryRefusals).isZero();
+        } finally {
+            injectUltiToolsClassLoader(null);
+        }
+        assertThat(logsNaming(Level.WARNING, "ULTI-6021")).singleElement().satisfies(record ->
+                assertDiagnostic(record.getMessage(), ErrorCode.MODULE_DUPLICATE_COPY,
+                        String.format(DUPLICATE_MAIN_CLASS, main, "A.jar, B.jar", "A.jar")));
+    }
+
+    @Test
     @DisplayName("UltiTools-Dev-Doc#96: without a duplicate main class there is no duplicate warning")
     void noDuplicateMainClass_logsNoDuplicateWarning() throws Exception {
         File modules = new File(tempDir, "modules");

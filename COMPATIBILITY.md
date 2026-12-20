@@ -141,10 +141,10 @@ version number is used for:
   artifact, and already-compiled downstream plugins link against its classes at runtime. Both are
   compatibility questions.
 - A module's version number is also machine-read, but **only for ordering**.
-  `PluginManager.hasNewerVersionLoaded` and `unregisterSupersededVersions` compare versions to decide
-  which JAR wins when two exist for the same module, and `UpdateManager.checkModuleUpdates` compares
-  versions to report available updates. All three go through `VersionComparatorUtil.compare`, which
-  only asks whether A is greater than B. **None of them inspects whether the difference is MAJOR,
+  `PluginManager.register(...)` compares versions for live replacement of a loaded module.
+  At startup, file-name order determines which admitted JAR supplies a duplicate main class.
+  `UpdateManager.checkModuleUpdates` compares versions to report available updates. Both version
+  checks use `VersionComparatorUtil.compare`. **Neither inspects whether the difference is MAJOR,
   MINOR or PATCH.** Modules are also not published to Maven and are not linked against by anything.
 
 So: the *ordering* of module version numbers is consumed by machines, while the *meaning* of
@@ -1031,6 +1031,18 @@ current parent before adding it to the new one.
 
 - As of 7.7.3, the bundled Chinese catalogue translates the update notice shown to operators
   on join and 23 previously English UltiCloud messages for login, status, help and panel refusals.
+- As of 7.7.3, both overloads of `PluginManager.register(...)` reject a replacement
+  with the same main class if the versions compare equal (including `1.0` and `1.0.0`)
+  or either version is `null`. Lower versions were already rejected. Only a strictly
+  higher version can replace the running module. On refusal, registration returns
+  `false` with `ULTI-6021` before building the incoming beans. The original module keeps
+  its commands and registrations. The class overload constructs the candidate before
+  this check, so resource extraction and configuration loading may already have run.
+  The framework releases the rejected candidate's configuration registrations.
+- As of 7.7.3, live registration uses the instance's fully qualified class name when
+  `getMainClass()` returns `"unknown"` or `null`. A higher version of an unrelated
+  module without a declared main class no longer unloads the first module. The public
+  getter, startup JAR selection, `/upm update` and `UltiToolsAPI.connect(this)` are unchanged.
 - As of 7.7.1, a module that loads without `@UltiToolsModule` or `@EnableAutoRegister`
   logs one `ULTI-6000` warning. The module still loads and scans beans; commands, listeners,
   and `@ConfigEntity` classes are not registered automatically. To keep intentional manual
