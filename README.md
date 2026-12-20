@@ -47,7 +47,7 @@ Declare commands, data, and services instead of wiring them by hand.
 
 ² The operator selects the backend server-wide; switching does not migrate data, and authors must avoid MySQL table-name collisions.
 
-If SQLite startup reports a legacy row whose derived ID is already held by another row, the legacy row has no stored ID. For that row, `update(entity)`, `updateIf`, `updateAll` and query builder deletion throw `DataAccessException` without changing any rows. Passing the derived ID to `update(column, value, id)` or `delById(id)` targets the row that holds it.
+If SQLite startup reports that another row holds a legacy row’s derived ID, the legacy row has no stored ID. For an entity loaded from that row, `update(entity)`, `updateIf` and `updateAll` throw `DataAccessException` without changing any rows. The same applies to query builder deletion matching that row. Passing the derived ID to `update(column, value, id)` or `delById(id)` targets the row that holds it. So does calling `update(entity)` on a new instance whose `getId()` returns that ID.
 Before cleanup, back up the database and check the backup for a condition that matches only the intended row. Use that condition directly with `del(WhereCondition...)` to remove the row.
 
 ³ Only operations joining the same module’s or plugin’s transaction on the same thread commit or roll back together; messages and other side effects are excluded, and concurrent read-modify-write still needs conditional updates or locks.
@@ -56,7 +56,7 @@ Before cleanup, back up the database and check the backup for a condition that m
 Components can inject those settings, and files live in the plugin’s data folder. See [configuration ownership](COMPATIBILITY.md#configuration-ownership).
 If settings fail constraint validation, the module cannot load or the plugin cannot connect. UltiTools reports the reasons for each affected field. UltiTools fills missing keys only when safe.
 
-⁵ At `connect`, invalid typed settings or configuration bindings (see ⁴), duplicate command paths or unknown completion providers stop the connection. External plugins have no module API level to check. Root command label conflicts are logged and reject that command, but the connection still succeeds.
+⁵ At `connect`, invalid typed settings or configuration bindings (see ¹, ⁴ and ⁷), duplicate command paths or unknown completion providers stop the connection. External plugins have no module API level to check. Root command label conflicts are logged and reject that command, but the connection still succeeds.
 
 ⁶ Plugins scan only the main class’s package and subpackages and keep the `JavaPlugin` lifecycle instead of module hooks.
 
