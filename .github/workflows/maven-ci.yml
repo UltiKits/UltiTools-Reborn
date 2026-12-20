@@ -57,6 +57,7 @@ jobs:
       with:
         path: ~/.m2/repository
         key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
     - name: Report runner CPU and memory
       if: steps.changes.outputs.build == 'true'
@@ -199,6 +200,7 @@ jobs:
       with:
         path: ~/.m2/repository
         key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
     - name: Run real MySQL comparison contracts with fresh reports
       run: mvn -B clean test -Dtest=RelationalLiteralMatchTest,RelationalOrderingContractTest,ConditionValueParityTest -Dultitools.test.mysql.url='jdbc:mysql://127.0.0.1:3306/ultitools_it_ci?allowPublicKeyRetrieval=true&useSSL=false' -Dultitools.test.mysql.user=ultitools_it
     - name: Require every real MySQL lane to execute without skips
@@ -539,6 +541,7 @@ jobs:
       with:
         path: ~/.m2/repository
         key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+        restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
     - name: Resolve release probe dependencies
       # Run flatten online to populate its runtime realm, then resolve the offline Central probe dependencies.
