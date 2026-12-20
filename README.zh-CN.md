@@ -45,7 +45,7 @@
 
 ² 存储后端由服主统一选择；切换后端不会迁移数据，使用 MySQL 时作者须避免表名冲突。
 
-如果 SQLite 启动时报告旧数据行推导出的 ID 已被另一行占用，更新该旧实体或通过查询构建器删除它，可能会修改或删除实际持有该 ID 的行。
+如果 SQLite 启动时报告旧数据行推导出的 ID 已被另一行占用，则该旧数据行没有已存储的 ID。对该行调用 `update(实体)`、`updateIf`、`updateAll` 或通过查询构建器删除它，都会抛出 `DataAccessException`，不改变任何行。将推导出的 ID 传给 `update(column, value, id)` 或 `delById(id)` 时，操作针对实际持有该 ID 的行。
 清理前请备份数据库，并在备份中确认筛选条件只匹配要清理的行。删除时，将该条件直接传给 `del(WhereCondition...)`。
 
 ³ 只有同一线程上加入同一模块或插件事务的操作才会一起提交或回滚；发送消息等副作用不在事务内，并发读改写仍需条件更新或加锁。
@@ -54,7 +54,7 @@
 组件可以注入这些配置，文件保存在插件的数据目录中。参见[配置归属](COMPATIBILITY.md#configuration-ownership)。
 配置未通过约束校验时，模块无法加载或插件无法接入。UltiTools 会报告各个相关字段的原因。UltiTools 只在安全时补齐缺失的键。
 
-⁵ 调用 `connect` 时，重复命令路径或补全提供者不存在会导致接入失败，但不检查模块配置和 API 级别。根命令标签冲突时，该命令被拒绝并记日志，接入本身仍成功。
+⁵ 调用 `connect` 时，类型化配置或配置绑定未通过校验（见 ⁴）、命令路径重复或补全提供者不存在，都会导致接入失败。外部插件无须声明模块 API 级别，因此不检查这一项。根命令标签冲突时，该命令被拒绝并记日志，接入本身仍成功。
 
 ⁶ 外部插件只扫描主类所在包及其子包，沿用 `JavaPlugin` 生命周期，不使用模块钩子。
 
@@ -265,9 +265,9 @@ UltiTools-API 7.7.3 为模块作者和外部插件开发者提供以下工具。
 
 ## 探索 API
 
-- [配置文件](https://dev.ultikits.com/zh/guide/essentials/config-file)（仅限模块） · [消息与语言](https://dev.ultikits.com/zh/guide/essentials/messages)
+- [配置文件](https://dev.ultikits.com/zh/guide/essentials/config-file) · [消息与语言](https://dev.ultikits.com/zh/guide/essentials/messages)
 - [定时任务](https://dev.ultikits.com/zh/guide/advanced/scheduled-tasks) · [模块事件总线](https://dev.ultikits.com/zh/guide/advanced/module-eventbus)
-- [声明式 GUI](https://dev.ultikits.com/zh/guide/advanced/declarative-gui)（实验性模块功能） · [7.7.3 Javadoc](https://dev.ultikits.com/api/7.7.3/index.html)
+- [声明式 GUI](https://dev.ultikits.com/zh/guide/advanced/declarative-gui)（实验性） · [7.7.3 Javadoc](https://dev.ultikits.com/api/7.7.3/index.html)
 
 ## 兼容性与升级
 
