@@ -262,6 +262,9 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_maven_cache_identity_includes_the_maven_pin(self):
         checked = 0
+        pending = {("maven-ci.yml", "testkit"), ("snapshot-publish.yml", "snapshot-publish")}
+        prefix = "maven-${{ runner.os }}-${{ runner.arch }}-"
+        job_prefix = prefix + "${{ github.job }}-"
         for path in workflow_files(WORKFLOWS):
             jobs = path.read_text(encoding="utf-8").split("\njobs:", 1)[1]
             workflow = WorkflowParser("jobs:" + jobs).parse()
@@ -277,8 +280,15 @@ class ReleaseValidationTests(unittest.TestCase):
                         elif (step.get("uses", "").startswith("actions/cache@")
                               and config.get("path") == "~/.m2/repository"):
                             checked += 1
-                            self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
-                                          config["key"])
+                            if (path.name, name) in pending:
+                                pending.remove((path.name, name))
+                                self.assertEqual(config["key"], job_prefix + "${{ hashFiles('pom.xml', "
+                                                 "'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
+                                self.assertEqual(config["restore-keys"].splitlines(), [job_prefix, prefix + "test-"])
+                            else:
+                                self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
+                                              config["key"])
+        self.assertFalse(pending, f"Missing explicit Maven cache steps: {pending}")
         self.assertEqual(checked, 6)
 
     def test_random_order_retries_provider_resolution_without_running_tests(self):
@@ -1125,7 +1135,7 @@ def parse_output_file(path):
 def simulate_uses(step, uses_handler):
     if uses_handler is not None:
         return uses_handler(step)
-    elif str(step["uses"]).split("@")[0] not in ("actions/checkout", "actions/setup-java"):
+    elif str(step["uses"]).split("@")[0] not in ("actions/checkout", "actions/setup-java", "actions/cache"):
         raise UnsupportedExpression("no simulation for %r" % step["uses"])
 
 
