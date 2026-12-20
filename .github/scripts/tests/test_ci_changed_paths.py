@@ -267,6 +267,7 @@ class MainOnlyWorkflowTests(unittest.TestCase):
 
     def test_maven_cache_keys_are_scoped_to_each_job(self):
         jobs = load_workflow(WORKFLOWS / "maven-ci.yml")["jobs"]
+        prefix = "maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-"
         for name in ("test", "real-mysql", "release-tooling"):
             with self.subTest(job=name):
                 job = jobs[name]
@@ -279,8 +280,8 @@ class MainOnlyWorkflowTests(unittest.TestCase):
                 self.assertTrue(cache["uses"].startswith("actions/cache@"))
                 self.assertEqual(cache["with"]["path"], "~/.m2/repository")
                 self.assertEqual(cache["with"]["key"],
-                                 "maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-"
-                                 "${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
+                                 prefix + "${{ hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
+                self.assertEqual(cache["with"].get("restore-keys"), prefix)
                 self.assertEqual(cache.get("if"), setup.get("if"))
 
     def test_root_integration_report_check_runs_after_verify_before_coverage_gate(self):
