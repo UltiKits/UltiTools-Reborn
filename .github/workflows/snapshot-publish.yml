@@ -33,15 +33,20 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
-          # Include the pinned Maven version in setup-java's dependency hash.
-          cache-dependency-path: |
-            pom.xml
-            testkit/pom.xml
-            .github/scripts/setup-pinned-maven.sh
           server-id: ultikits-sonatype
           server-username-env-var: SONATYPE_USERNAME
           server-password-env-var: SONATYPE_PASSWORD
+
+      - name: Cache Maven repository
+        if: steps.changes.outputs.product == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          # Include the pinned Maven version in the dependency hash.
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pom.xml', 'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+            maven-${{ runner.os }}-${{ runner.arch }}-test-
 
       - name: Classify the project version
         if: steps.changes.outputs.product == 'true'

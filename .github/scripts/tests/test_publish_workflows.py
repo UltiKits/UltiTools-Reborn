@@ -262,6 +262,12 @@ class ReleaseValidationTests(unittest.TestCase):
 
     def test_maven_cache_identity_includes_the_maven_pin(self):
         checked = 0
+        pending = {
+            ("maven-ci.yml", "testkit"): "steps.changes.outputs.build == 'true'",
+            ("snapshot-publish.yml", "snapshot-publish"): "steps.changes.outputs.product == 'true'",
+        }
+        prefix = "maven-${{ runner.os }}-${{ runner.arch }}-"
+        job_prefix = prefix + "${{ github.job }}-"
         for path in workflow_files(WORKFLOWS):
             jobs = path.read_text(encoding="utf-8").split("\njobs:", 1)[1]
             workflow = WorkflowParser("jobs:" + jobs).parse()
@@ -277,8 +283,15 @@ class ReleaseValidationTests(unittest.TestCase):
                         elif (step.get("uses", "").startswith("actions/cache@")
                               and config.get("path") == "~/.m2/repository"):
                             checked += 1
-                            self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
-                                          config["key"])
+                            if (path.name, name) in pending:
+                                self.assertEqual(step.get("if"), pending.pop((path.name, name)))
+                                self.assertEqual(config["key"], job_prefix + "${{ hashFiles('pom.xml', "
+                                                 "'testkit/pom.xml', '.github/scripts/setup-pinned-maven.sh') }}")
+                                self.assertEqual(config["restore-keys"].splitlines(), [job_prefix, prefix + "test-"])
+                            else:
+                                self.assertIn("hashFiles('pom.xml', '.github/scripts/setup-pinned-maven.sh')",
+                                              config["key"])
+        self.assertFalse(pending, f"Missing explicit Maven cache steps: {pending}")
         self.assertEqual(checked, 6)
 
     def test_random_order_retries_provider_resolution_without_running_tests(self):
@@ -1331,11 +1344,16 @@ class SnapshotFixture(object):
         return {"secrets": {"SONATYPE_USERNAME": "fixture-user", "SONATYPE_PASSWORD": "fixture-password"},
                 "github": {"ref": "refs/heads/main", "event_name": "push"}, "vars": {}}
 
+    @staticmethod
+    def simulate_uses(step):
+        if not step["uses"].startswith("actions/cache@"):
+            return simulate_uses(step, None)
+
     def run(self, version, eval_fail=False, testkit_version=None):
         workflow = load_workflow(SNAPSHOT_WORKFLOW)
         job = workflow["jobs"]["snapshot-publish"]
         return run_job(job, self.root / "workspace", self.env(version, eval_fail, testkit_version), self.context(),
-                       self.root / "runner")
+                       self.root / "runner", uses_handler=self.simulate_uses)
 
     def deploy_calls(self):
         return [e for e in read_log(self.log) if e["tool"] == "mvn" and "deploy" in e["argv"]]
@@ -1388,6 +1406,11 @@ class SnapshotPublishTests(unittest.TestCase):
         self.assertEqual(read_log(self.fixture.log)[0]["credentials"],
                          {"SONATYPE_USERNAME": False, "SONATYPE_PASSWORD": False})
 
+    def test_default_simulator_rejects_the_snapshot_cache(self):
+        job = load_workflow(SNAPSHOT_WORKFLOW)["jobs"]["snapshot-publish"]
+        with self.assertRaises(UnsupportedExpression):
+            simulate_uses(step_named(job, "Cache Maven repository"), None)
+
     def test_formal_version_is_a_successful_nonpublication(self):
         result = self.fixture.run("6.3.0")
         self.assertEqual(result.status, "success", result.log)
@@ -1421,7 +1444,8 @@ class SnapshotPublishTests(unittest.TestCase):
                 context["github"].update(ref=ref, event_name="workflow_dispatch")
                 env = self.fixture.env(version)
                 env.update(GITHUB_REF=ref, GITHUB_EVENT_NAME="workflow_dispatch")
-                result = run_job(job, self.fixture.root / "workspace", env, context, self.fixture.root / "runner")
+                result = run_job(job, self.fixture.root / "workspace", env, context, self.fixture.root / "runner",
+                                 uses_handler=self.fixture.simulate_uses)
                 self.assertEqual(result.status, status, result.log)
                 self.assertEqual([call["argv"] for call in self.fixture.deploy_calls()], deploys, result.log)
 

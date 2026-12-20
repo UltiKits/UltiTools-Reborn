@@ -104,6 +104,10 @@ The standalone test kit uses its own publication model.
   `snapshot-publish.yml` on `main` (`gh workflow run snapshot-publish.yml --ref main`). The dispatch
   checks the current `main` version: it publishes only a well-formed `-SNAPSHOT`, never a formal release.
   Do not add a plain concurrency group: replacing pending runs can discard product-change ranges.
+- If both Maven cache prefixes miss on a formal version push, `snapshot-publish` can save a cache
+  containing only the dependencies for `help:evaluate`. The next SNAPSHOT build tries that job's
+  cache before the `test` cache and stops at the first match. If a repository outage then blocks
+  a missing dependency, wait for the repository to recover and dispatch the workflow as above.
 - Do not force-push `main`; preserve its history and keep branch protection enabled. If the push's
   `before` commit is unreadable, changed-path classification fails closed and both main-push workflows
   fail rather than guessing which checks or publication to skip.
