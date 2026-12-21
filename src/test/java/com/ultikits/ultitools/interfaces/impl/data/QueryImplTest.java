@@ -27,6 +27,7 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -103,6 +104,47 @@ class QueryImplTest {
         assertEquals(List.of(row), query.where("player_name").in(List.of("child")).list());
         assertEquals(List.of(row), new QueryImpl<>(operator).where("playerName").in(List.of("fallback")).list());
         assertEquals(List.of(row), new QueryImpl<>(operator).where("id").in(List.of("inherited")).list());
+    }
+
+    @Test
+    void resolvesOncePerConcreteClassAndQuery() {
+        class Child extends TestEntity {
+            @Column("score") int rank = 3;
+        }
+        TestEntity parent = TestEntity.of("a", "parent", 2, 1.0);
+        TestEntity child = new Child();
+        when(operator.getAll()).thenReturn(List.of(parent, child, parent, child));
+        try (var scans = mockStatic(ReflectionUtil.class, CALLS_REAL_METHODS)) {
+            assertEquals(List.of(child, child), query.where("score").gt(2).orderBy("score").list());
+            assertEquals(List.of(child, child), query.list());
+            scans.verify(() -> ReflectionUtil.getFields(Child.class));
+            scans.verify(() -> ReflectionUtil.getFields(TestEntity.class));
+            assertEquals(List.of(parent, parent), new QueryImpl<>(operator).where("score").lt(3).list());
+            scans.verify(() -> ReflectionUtil.getFields(Child.class), times(2));
+        }
+    }
+
+    @Test
+    void readsOneSortKeyPerRowAndPreservesTies() {
+        AtomicInteger reads = new AtomicInteger();
+        class Derived extends TestEntity {
+            Derived(String id) {
+                setId(id);
+            }
+            @Override public String getId() {
+                reads.incrementAndGet();
+                return super.getId();
+            }
+        }
+        var first = new Derived("b");
+        var second = new Derived("b");
+        var third = new Derived("a");
+        when(operator.getAll()).thenReturn(List.of(first, second, third));
+        var sorted = query.orderBy("id").list();
+        assertEquals(3, reads.get());
+        assertSame(third, sorted.get(0));
+        assertSame(first, sorted.get(1));
+        assertSame(second, sorted.get(2));
     }
 
     static class NumericRow extends BaseDataEntity<String> {
