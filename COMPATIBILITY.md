@@ -1030,6 +1030,10 @@ current parent before adding it to the new one.
 
 ### Framework diagnostics
 
+- As of 7.7.4, `@Transactional(readOnly = true)` on SQLite skips the unsupported JDBC
+  read-only hint and no longer logs `Failed to set read-only mode` for each transaction
+  (#1689). SQLite still permits writes. MySQL still receives the hint and JSON still
+  rejects writes.
 - As of 7.7.3, the bundled Chinese catalogue translates the update notice shown to operators
   on join and 23 previously English UltiCloud messages for login, status, help and panel refusals.
 - As of 7.7.3, both overloads of `PluginManager.register(...)` reject a replacement

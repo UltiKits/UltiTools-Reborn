@@ -422,6 +422,41 @@ class DataSourceTransactionManagerTest {
     class SetReadOnlyTests {
 
         @Test
+        void sqliteSkipsReadOnlyHintAndStillCommitsWrites() throws SQLException {
+            HikariConfig config = new HikariConfig();
+            config.setJdbcUrl("jdbc:sqlite::memory:");
+            config.setMaximumPoolSize(1);
+            try (HikariDataSource pool = new HikariDataSource(config);
+                 CleanupWarnings warnings = new CleanupWarnings()) {
+                Connection connection = spy(pool.getConnection());
+                when(mockDataSource.getConnection()).thenReturn(connection);
+                transactionManager.begin();
+                transactionManager.setReadOnly(true);
+                try (Statement statement = transactionManager.getConnection().createStatement()) {
+                    statement.execute("CREATE TABLE writes (id INTEGER)");
+                    statement.executeUpdate("INSERT INTO writes VALUES (42)");
+                }
+                transactionManager.commit();
+                try (Connection next = pool.getConnection();
+                     Statement statement = next.createStatement();
+                     ResultSet result = statement.executeQuery("SELECT id FROM writes")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getInt(1)).isEqualTo(42);
+                }
+                assertAll(() -> assertThat(warnings.records).isEmpty(),
+                        () -> verify(connection, never()).setReadOnly(anyBoolean()));
+            }
+        }
+
+        @Test
+        void stillForwardsReadOnlyWhenDriverCannotIdentifyItsDelegate() throws SQLException {
+            when(mockConnection.isWrapperFor(any())).thenThrow(new SQLException("unsupported"));
+            transactionManager.begin();
+            transactionManager.setReadOnly(true);
+            verify(mockConnection).setReadOnly(true);
+        }
+
+        @Test
         @DisplayName("没有活动事务时不应该设置只读模式")
         void shouldNotSetReadOnlyWithoutTransaction() throws Exception {
             transactionManager.setReadOnly(true);
@@ -453,13 +488,12 @@ class DataSourceTransactionManagerTest {
         @DisplayName("设置只读模式失败时不应该抛出异常")
         void shouldNotThrowWhenSetReadOnlyFails() throws Exception {
             transactionManager.begin();
-            doThrow(new SQLException("Set read-only failed"))
-                .when(mockConnection).setReadOnly(anyBoolean());
-
-            // 不应该抛出异常
-            transactionManager.setReadOnly(true);
-            // If we reach here, test passes
-            assertThat(true).isTrue();
+            SQLException failure = new SQLException("Set read-only failed");
+            doThrow(failure).when(mockConnection).setReadOnly(anyBoolean());
+            try (CleanupWarnings warnings = new CleanupWarnings()) {
+                transactionManager.setReadOnly(true);
+                assertThat(warnings.failures()).contains(failure);
+            }
         }
     }
 

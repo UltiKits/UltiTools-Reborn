@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.ApiStatus;
+import org.sqlite.SQLiteConnection;
 
 /**
  * DataSource-based implementation of {@link TransactionManager}, and its JDBC-specific
@@ -279,12 +280,22 @@ public class DataSourceTransactionManager implements JdbcTransactionManager {
     @Override
     public void setReadOnly(boolean readOnly) {
         TransactionContext ctx = contextHolder.get();
-        if (ctx != null && ctx.connection != null) {
+        if (ctx != null && ctx.connection != null && !isSQLite(ctx.connection)) {
             try {
                 ctx.connection.setReadOnly(readOnly);
             } catch (SQLException e) {
                 LOGGER.log(Level.WARNING, "Failed to set read-only mode", e);
             }
+        }
+    }
+
+    // sqlite-jdbc rejects changing the flag on an open connection. Hikari wraps the driver.
+    private static boolean isSQLite(Connection connection) {
+        try {
+            return connection instanceof SQLiteConnection || connection.isWrapperFor(SQLiteConnection.class);
+        } catch (SQLException ignored) {
+            // Keep passing the hint to drivers that cannot identify their delegate.
+            return false;
         }
     }
 
