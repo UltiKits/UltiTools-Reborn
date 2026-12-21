@@ -362,18 +362,21 @@ final class ConfigEntityWrites {
         }
     }
 
+    private boolean startedFromFile(ModuleChange change, Object base, boolean shared) {
+        var raw = entity.acknowledgedRaw.get(change.field);
+        if (raw == null || !raw.present) { return false; }
+        if (change.leaf.isEmpty()) { return roundTrips(change.field, raw.value, base); }
+        return raw.value instanceof Map && base instanceof Map && mapEntryStartedFromFile(change, base, shared);
+    }
+
     /**
      * Replacing a canonical leaf with its last-read value gives exactly the same probe for every change.
      * Noncanonical input (for example quoted numbers) needs only that branch under ordinary map converters.
      * A custom map converter can depend on siblings, so preserve its complete input for distinct probes.
      */
-    private boolean startedFromFile(ModuleChange change, Object base, boolean shared) {
+    private boolean mapEntryStartedFromFile(ModuleChange change, Object base, boolean shared) {
         Field field = change.field;
         List<String> leaf = change.leaf;
-        var raw = entity.acknowledgedRaw.get(field);
-        if (raw == null || !raw.present) { return false; }
-        if (leaf.isEmpty()) { return roundTrips(field, raw.value, base); }
-        if (!(raw.value instanceof Map) || !(base instanceof Map)) { return false; }
         boolean present = ConfigEntitySettings.mapContains(base, leaf);
         Object previous = ConfigEntitySettings.mapLeaf(base, leaf);
         if (change.readPresent == present && java.util.Objects.equals(previous, change.readValue)

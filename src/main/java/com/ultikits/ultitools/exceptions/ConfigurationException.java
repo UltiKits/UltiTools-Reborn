@@ -167,8 +167,8 @@ public class ConfigurationException extends UltiToolsException {
      */
     public static ConfigurationException unconstructable(String className, Throwable cause) {
         String reason = switch (cause) {
-            case NoSuchMethodException missing -> "it declares no (String) or no-arg constructor";
-            case IllegalAccessException denied -> "the selected constructor is not accessible";
+            case NoSuchMethodException _ -> "it declares no (String) or no-arg constructor";
+            case IllegalAccessException _ -> "the selected constructor is not accessible";
             case InvocationTargetException invocation when invocation.getCause() != null ->
                     "the selected constructor threw " + invocation.getCause().getClass().getName();
             case null, default -> "the class could not be instantiated";

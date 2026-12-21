@@ -212,7 +212,7 @@ class ConfigWriteScalingTest {
 
     @ConfigEntity("invalid.yml")
     public static class Missing extends AbstractConfigEntity {
-        public Missing(int unused) { super("invalid.yml"); }
+        public Missing(Path path) { super(path.toString()); }
     }
 
     @Test
