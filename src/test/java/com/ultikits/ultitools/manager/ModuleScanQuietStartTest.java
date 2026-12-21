@@ -92,6 +92,7 @@ class ModuleScanQuietStartTest {
     public static class MissingParent {
     }
 
+    @com.ultikits.ultitools.annotations.Table("broken")
     public static class BrokenScannedClass extends MissingParent {
     }
 
@@ -363,7 +364,7 @@ class ModuleScanQuietStartTest {
                     public boolean registerSelf() { return true; }
                     @Service @Table("rows") public static class Row extends BaseDataEntity<String> {}
                     public static class MissingParent {}
-                    public static class Broken extends MissingParent {}
+                    @Table("broken") public static class Broken extends MissingParent {}
                 }
                 """);
         Path descriptor = Files.writeString(temp.resolve("package-info.java"), "@Deprecated package fixture.pkgscan;");

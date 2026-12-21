@@ -14,7 +14,6 @@ import java.util.function.Function;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
-import com.ultikits.ultitools.annotations.Bean;
 import com.ultikits.ultitools.annotations.Configuration;
 
 /** A single module's replacement plan, created only by the in-process boot's scanner. */
@@ -77,8 +76,9 @@ final class TestBeanReplacements {
     /** Reads factory metadata only for an in-process replacement request, not for a server scan. */
     private void recordFactories(Class<?> configuration, Function<Method, String[]> factoryNames) {
         try {
-            for (Method method : configuration.getDeclaredMethods()) {
-                if (method.isAnnotationPresent(Bean.class) && method.getParameterCount() == 0
+            Method[] declared = configuration.getDeclaredMethods();
+            for (Method method : declared) {
+                if (ComponentScanner.isBeanFactory(method, declared) && method.getParameterCount() == 0
                         && method.getReturnType() != void.class) {
                     Class<?> type = MethodType.methodType(method.getReturnType()).wrap().returnType();
                     definitions.add(new Definition(type, List.of(factoryNames.apply(method)), method));

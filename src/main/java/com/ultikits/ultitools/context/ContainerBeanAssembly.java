@@ -97,7 +97,6 @@ final class ContainerBeanAssembly {
         container.unresolvableBeans.remove(name);
         container.bindOwnedSingleton(name, bean);
         container.rememberSingletonReplacement(original, bean);
-        container.invalidateResolvedTypeCache();
         return bean;
     }
 

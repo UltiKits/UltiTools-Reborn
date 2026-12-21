@@ -48,6 +48,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import com.ultikits.ultitools.ModuleClassLoader;
@@ -568,8 +570,48 @@ class PluginManagerClassScanningTest {
     }
 
     @Test
-    @DisplayName("超过 1000 类上限只报告、不截断——扫描完整跑完并记录一条 WARNING")
-    void shouldReportWithoutTruncatingWhenClassCountExceedsCap() throws Throwable {
+    void onlyDescriptorCandidatesAndUnreadableEntriesReachTheOwner() throws Exception {
+        var jar = createJar("mixed.jar", PlainPlugin.class, EntityA.class, "fixture.Truncated");
+        for (String external : new String[]{null, "Connected"}) {
+            List<String> attempts = new ArrayList<>();
+            ClassLoader owner = new ClassLoader(getClass().getClassLoader()) {
+                @Override public Class<?> loadClass(String name) throws ClassNotFoundException {
+                    attempts.add(name);
+                    return super.loadClass(name);
+                }
+            };
+            var entities = PluginManager.moduleEntityDiscovery().scanEntitiesInJar(
+                    PluginCodeSource.fromPath(jar.toPath()), owner, external);
+            assertThat(entities).as("parent-loaded entity is shadowed").isEmpty();
+            assertThat(attempts).containsExactly(EntityA.class.getName(), "fixture.Truncated");
+        }
+    }
+
+    @Test
+    void multiReleaseArchiveFiltersTheRuntimeClass() throws Throwable {
+        var jar = new File(tempDir, "multi-release.jar");
+        var manifest = new java.util.jar.Manifest();
+        manifest.getMainAttributes().putValue("Manifest-Version", "1.0");
+        manifest.getMainAttributes().putValue("Multi-Release", "true");
+        String name = EntityA.class.getName();
+        String entry = name.replace('.', '/') + ".class";
+        try (var out = new JarOutputStream(Files.newOutputStream(jar.toPath()), manifest)) {
+            out.putNextEntry(new JarEntry(entry));
+            out.write(ClassFile.of().build(ClassDesc.of(name), type -> type.withSuperclass(ConstantDescs.CD_Object)));
+            out.closeEntry();
+            out.putNextEntry(new JarEntry("META-INF/versions/25/" + entry));
+            try (var input = EntityA.class.getResourceAsStream("/" + entry)) {
+                assertThat(input).isNotNull();
+                input.transferTo(out);
+            }
+            out.closeEntry();
+        }
+        assertThat(invokeScanEntitiesInJar(jar, name)).extracting(Class::getName).containsExactly(name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyCandidatesCountTowardTheWarningAndLaterEntitiesAreFound(boolean candidate) throws Throwable {
         // 1001 well-formed classes, then one @Table entity past the cap: finding that entity is what
         // proves the scan was not truncated. The classes must be loadable: an empty entry makes every
         // instrumenting agent on the test JVM (JaCoCo in `mvn verify`) fail on it and print a stack
@@ -580,8 +622,13 @@ class PluginManagerClassScanningTest {
             for (int i = 0; i < 1001; i++) {
                 String name = "com.ultikits.ultitools.manager.scanfixture.SyntheticClass" + i;
                 output.putNextEntry(new JarEntry(name.replace('.', '/') + ".class"));
-                output.write(ClassFile.of().build(ClassDesc.of(name),
-                        type -> type.withSuperclass(ConstantDescs.CD_Object)));
+                output.write(ClassFile.of().build(ClassDesc.of(name), type -> {
+                    type.withSuperclass(ConstantDescs.CD_Object);
+                    if (candidate) {
+                        // The descriptor alone permits loading but cannot make a class an entity.
+                        type.constantPool().utf8Entry(Table.class.descriptorString());
+                    }
+                }));
                 output.closeEntry();
             }
             writeClassEntry(output, EntityA.class);
@@ -592,13 +639,12 @@ class PluginManagerClassScanningTest {
         assertThat(scanned).extracting(Class::getName)
                 .as("the entity after the 1000-class cap is still found")
                 .containsExactly(EntityA.class.getName());
-        boolean warned = bukkitLogs.stream().anyMatch(record ->
+        long warnings = bukkitLogs.stream().filter(record ->
                 Level.WARNING.equals(record.getLevel())
                         && record.getMessage() != null
                         && record.getMessage().contains(pluginJar.getName())
-                        && record.getMessage().contains("1000"));
-        assertThat(warned).as("expected a WARNING naming the jar and the 1000-class cap, got: %s", bukkitLogs)
-                .isTrue();
+                        && record.getMessage().contains("1000")).count();
+        assertThat(warnings).isEqualTo(candidate ? 1 : 0);
     }
 
     @Test

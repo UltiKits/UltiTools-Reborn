@@ -1138,6 +1138,38 @@ while the framework is enabled. Immediate teleports remain synchronous.
 
 ### Module loading (7.8)
 
+As of 7.8.0, entity discovery still covers the whole JAR of a module or connected external
+plugin. Previously it tried to load every class. It now skips classes whose constant pool
+rules out `@Table` and still tries to load classes it cannot inspect. Only candidates count
+toward the warning above 1,000 classes or contribute to `ULTI-6017` during entity discovery.
+Check optional integrations separately if you relied on this scan to report linkage errors.
+
+As of 7.8.0, two `@Bean` methods with the same primary name in one module or connected
+external plugin produce a warning naming the bean and both methods. The later registration
+still wins. Previously the replacement was silent. Aliases do not trigger the warning.
+Remove the replaced method if unused. If you need both, give them distinct primary names
+and update named lookups. For a shared type, give the preferred implementation a higher
+`@Service(priority = ...)` or look up beans by name. Otherwise injection by type can be
+ambiguous. The next minor release will refuse to start the affected module or connect the
+affected plugin if the primary names still collide.
+
+As of 7.8.0, a generic or covariant `@Bean` factory and its compiler-generated bridge in
+the same configuration class count as one declaration. Previously the factory ran twice.
+It now runs once in modules and connected external plugins. Remove any workaround that
+discards the first result. A bridge that alone exposes an inherited factory still runs.
+
+As of 7.8.0, `@EnableAutoRegister.scanPackage` is deprecated. Existing modules keep their
+scan scope. To scan the same packages for components, configuration entities and converters,
+list all required roots, including the main package if needed, in
+`@UltiToolsModule(scanBasePackages = {...})`. Keep the old declaration if only configuration
+entities and converters should use the extra package.
+
+As of 7.8.0, a type lookup in a module or connected external plugin considers newly published
+singletons even when their runtime types expose extra interfaces. Previously a cached result
+could hide a supplier's first product or a post-processed bean. A higher-priority candidate
+can now win and a tie can raise an ambiguity error. Use distinct priorities or look up the
+intended bean by name.
+
 ## 7.7
 
 If your module depends on 7.7.2 behavior, declare at least `api-version: 772`.
