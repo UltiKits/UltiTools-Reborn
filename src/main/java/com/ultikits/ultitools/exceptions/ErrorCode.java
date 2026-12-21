@@ -80,7 +80,8 @@ public enum ErrorCode {
             "Use a writable transaction for writes, and fix the reported database, lock, deadline, or JSON "
                     + "journal failure. If a SQLite or MySQL commit fails, the outcome is unknown. The database "
                     + "may have applied the commit. To avoid duplicate writes, re-read the affected data or switch "
-                    + "to a conditional write before retrying."),
+                    + "to a conditional write before retrying. If a retry is safe and still needed, "
+                    + "retry the whole unit of work in a new transaction."),
     DATA_ENTITY_INVALID(3007, "Data entity invalid",
             "Correct the reported entity mapping, identifier, or condition; use mapped columns, valid IDs, "
                     + "and an explicit condition for deletes."),
@@ -140,8 +141,9 @@ public enum ErrorCode {
                     + "reload."),
     CONFIG_VALIDATION_FAILED(5004, "Configuration validation failed",
             "Correct the named value or invalid constraint declaration; if a key is written in two forms, "
-                    + "keep only one representation. If construction failed, supply a working (String) constructor "
-                    + "or an accessible no-arg constructor that sets the path."),
+                    + "keep only one representation. If construction failed and the class declares a (String) constructor, "
+                    + "fix its accessibility or the exception it throws. If the class has no (String) constructor, provide an accessible "
+                    + "no-arg constructor that sets the path."),
 
     // ===== Plugin Errors (6000-6999) =====
     PLUGIN_ERROR(6000, "Plugin error",
