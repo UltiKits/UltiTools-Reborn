@@ -15,14 +15,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 class ContainerLocalMissTest {
+    private final SimpleContainer root = new SimpleContainer();
+    private final SimpleContainer child = new SimpleContainer(root);
+    private final Preferred preferred = new Preferred();
+
     interface Message {}
     static class Local implements Message {}
     @Service(priority = 5)
     static class Preferred implements Message {}
-
-    private final SimpleContainer root = new SimpleContainer();
-    private final SimpleContainer child = new SimpleContainer(root);
-    private final Preferred preferred = new Preferred();
 
     @Test
     void repeatedParentLookupsScanChildOnceAndFollowLiveParent() {
