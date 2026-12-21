@@ -13,6 +13,7 @@ public final class CommandKeys {
     public static final MessageKey SENDER_LOCKED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.sender_locked");
     public static final MessageKey SERVER_LOCKED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.server_locked");
     public static final MessageKey COOLDOWN = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.cooldown");
+    static final MessageKey PLAYER_NOT_FOUND = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.player_not_found");
     public static final MessageKey EXECUTION_FAILED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.error.execution_failed");
     public static final MessageKey PROCESSING = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.async.processing");
     public static final MessageKey TIMEOUT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "command.async.timeout");

@@ -37,7 +37,10 @@ final class SuggestionBridge {
                             singleElement, method, parameter, suggest));
                 }
             }
-            if (results.isEmpty()) return fallback(context, builder, start, singleElement, nativeType);
+            if (results.isEmpty()) {
+                var fallbackType = mapping.elementSyntax() instanceof OfflinePlayerArgumentType players ? players : nativeType;
+                return fallback(context, builder, start, singleElement, fallbackType);
+            }
             return CompletableFuture.allOf(results.toArray(CompletableFuture[]::new)).thenApply(ignored ->
                     Suggestions.merge(builder.getInput(), results.stream().map(CompletableFuture::join).toList()));
         };
@@ -63,7 +66,9 @@ final class SuggestionBridge {
             int start, Predicate<String> singleElement, ArgumentType<?> nativeType) {
         var input = CommandInput.from(context);
         List<String> custom = executor.suggestions(context.getSource().getSender(), input.completionLabel(), input.rawArgs());
-        return custom == null ? nativeType.listSuggestions(context, builder) : complete(custom, builder, start, singleElement);
+        if (custom != null) return complete(custom, builder, start, singleElement);
+        return nativeType.listSuggestions(context, nativeType instanceof OfflinePlayerArgumentType
+                ? builder.createOffset(start) : builder);
     }
 
     private static CompletableFuture<Suggestions> complete(List<String> suggestions, SuggestionsBuilder builder,
