@@ -10,12 +10,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExpEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.RegisteredListener;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +65,44 @@ class TempListenerTest {
             }
         } finally {
             MockBukkitHelper.safeUnmock();
+        }
+    }
+
+    static class MissingList extends Event {
+        private static final HandlerList HANDLERS = new HandlerList();
+        @Override public HandlerList getHandlers() { return HANDLERS; }
+    }
+
+    static class PackageEvent extends MissingList {
+        static HandlerList getHandlerList() { return MissingList.HANDLERS; }
+    }
+
+    static class ParentEvent extends MissingList {
+        protected static HandlerList getHandlerList() { return MissingList.HANDLERS; }
+    }
+
+    static class ChildEvent extends ParentEvent {}
+
+    @Test
+    void missingHandlerListKeepsBukkitException() {
+        var listener = TempListener.common(MissingList.class).eventHandler(event -> true).build();
+        assertThatThrownBy(listener::register).isInstanceOf(IllegalPluginAccessException.class);
+    }
+
+    @Test
+    void nonPublicHandlerListsSupportRegistrationAndRemoval() {
+        for (Event event : new Event[]{new PackageEvent(), new ChildEvent()}) {
+            var hits = new AtomicInteger();
+            var listener = TempListener.common(event.getClass()).eventHandler(e -> hits.incrementAndGet() > 1).build();
+            listener.register();
+            server.getPluginManager().callEvent(event);
+            assertThat(hits.get()).isOne();
+            listener.unregister();
+            server.getPluginManager().callEvent(event);
+            assertThat(hits.get()).isOne();
+            listener.register();
+            server.getPluginManager().callEvent(event);
+            assertThat(hits.get()).isEqualTo(2);
         }
     }
 

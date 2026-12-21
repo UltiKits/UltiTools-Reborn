@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.command.engine;
 
+import com.google.common.base.Equivalence;
 import com.ultikits.ultitools.command.BrigadierCommand;
 import com.ultikits.ultitools.exceptions.Diagnostic;
 import com.ultikits.ultitools.exceptions.ErrorCode;
@@ -93,7 +94,7 @@ final class CommandBindings {
 
     // Name tokens compare by value. Host instances are distinct even if their equals methods agree.
     private static boolean sameOwner(Object owner, Object other) {
-        return owner == other || owner instanceof String name && name.equals(other);
+        return owner instanceof String name ? name.equals(other) : Equivalence.identity().equivalent(owner, other);
     }
 
     synchronized void unbind(Object owner) {

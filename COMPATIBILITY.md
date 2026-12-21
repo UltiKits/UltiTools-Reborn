@@ -1030,12 +1030,19 @@ current parent before adding it to the new one.
 
 ### Framework diagnostics
 
-- As of 7.7.4, if a module's `registerSelf()` returns `false` or throws, the framework
+- As of 7.7.4, if module assembly fails or `registerSelf()` returns `false` or throws, the framework
   releases commands, aliases and Bukkit listeners registered for that instance through
   `CommandManager` and `ListenerManager`. Other owners keep their registrations. The
   failed module's `onUnregister()` does not run. Clean up direct Bukkit registrations
   and temporary listeners yourself on failure. External plugins using
   `UltiToolsAPI.connect(this)` have no module activation hook.
+- As of 7.7.4, when two hosts register the same listener instance through
+  `ListenerManager`, Bukkit delivers each matching event once instead of twice.
+  The shared registration stays active until the last host unloads.
+- As of 7.7.4, if an external plugin also registers that listener directly with
+  Bukkit under its own `JavaPlugin`, `UltiToolsAPI.disconnect(plugin)` removes
+  only the framework's registration. Unregister the plugin's own entry separately
+  if it should stop receiving events before the plugin is disabled.
 - As of 7.7.4, temporary listeners created with `TempListener.common(...)` or
   `SimpleTempListener` ignore unrelated events on a shared Bukkit handler list before
   invoking the filter or handler. Explicit and automatic unregistration affect only

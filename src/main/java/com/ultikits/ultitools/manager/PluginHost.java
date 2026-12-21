@@ -50,7 +50,7 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     default void recordHostSpecificCleanup(RegistrationLedger ledger) {
         // Only modules own conditional registration decisions and player-link handlers.
     }
-    default void prepare(RegistrationLedger lifetime) {
+    default void prepare(RegistrationLedger lifetime, RegistrationLedger activation) {
         // Only modules can replace an already loaded copy.
     }
     DataScope createDataScope(PluginCodeSource source);
@@ -62,7 +62,7 @@ sealed interface PluginHost permits ModuleHost, ExternalHost {
     void afterScan(SimpleContainer context, RegistrationLedger ledger);
     void afterRefresh(SimpleContainer context, RegistrationLedger lifetime);
     void validateConfig(SimpleContainer context);
-    default boolean activate(RegistrationLedger activation) throws IOException { return true; }
+    default boolean activate() throws IOException { return true; }
     default void recordActivationCleanup(RegistrationLedger activation, RegistrationLedger lifetime) {
         // The framework does not run the Bukkit plugin's disable lifecycle.
     }
@@ -125,7 +125,14 @@ final class ModuleHost implements PluginHost {
     }
 
     @Override
-    public void prepare(RegistrationLedger lifetime) {
+    public void prepare(RegistrationLedger lifetime, RegistrationLedger activation) {
+        // Assembly callbacks can register before registerSelf. Keep the inverses separate
+        // so a failed command release cannot skip listener cleanup.
+        var framework = UltiTools.getInstance();
+        var listeners = framework.getListenerManager();
+        var commands = framework.getCommandManager();
+        if (listeners != null) activation.pushForRollback(() -> listeners.unregisterAll(plugin));
+        if (commands != null) activation.pushForRollback(() -> commands.unregisterAll(plugin));
         lifetime.push("delist the module", () -> manager.delistModule(plugin));
         lifetime.push("release configuration entities", () -> PluginManager.releaseConfigEntities(plugin));
         lifetime.pushForRollback(() -> manager.restoreSupersededRegistrations(plugin));
@@ -204,14 +211,7 @@ final class ModuleHost implements PluginHost {
     @Override public void validateConfig(SimpleContainer context) { PluginManager.validateConfigBindings(plugin, context); }
 
     @Override
-    public boolean activate(RegistrationLedger activation) throws IOException {
-        // Before registerSelf returns true only framework cleanup is safe. Keep the two
-        // inverses separate so a failed command release cannot skip listener cleanup.
-        var framework = UltiTools.getInstance();
-        var listeners = framework.getListenerManager();
-        var commands = framework.getCommandManager();
-        if (listeners != null) activation.pushForRollback(() -> listeners.unregisterAll(plugin));
-        if (commands != null) activation.pushForRollback(() -> commands.unregisterAll(plugin));
+    public boolean activate() throws IOException {
         return plugin.registerSelf();
     }
 

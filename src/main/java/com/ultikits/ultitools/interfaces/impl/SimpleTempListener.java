@@ -3,12 +3,15 @@ package com.ultikits.ultitools.interfaces.impl;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.interfaces.TempEventHandler;
 import com.ultikits.ultitools.interfaces.TempListener;
+import com.ultikits.ultitools.utils.ReflectionUtil;
 import lombok.*;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.IllegalPluginAccessException;
 
+import java.lang.reflect.Modifier;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -37,17 +40,20 @@ public class SimpleTempListener<E extends Event> implements TempListener {
     private static final Map<SimpleTempListener<?>, HandlerList> REGISTERED =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    // Bukkit exposes the handler list through a static method, inherited for shared lists.
+    // Bukkit uses the first declaration in the event hierarchy, including non-public methods.
     private static HandlerList handlersFor(Class<? extends Event> type) {
-        try {
-            var method = type.getMethod("getHandlerList");
-            if (!method.canAccess(null)) {
-                method.trySetAccessible();
+        for (Class<?> current = type; current != Event.class; current = current.getSuperclass()) {
+            try {
+                var method = current.getDeclaredMethod("getHandlerList");
+                if (!Modifier.isStatic(method.getModifiers())) {
+                    throw new IllegalPluginAccessException(current.getName() + ".getHandlerList must be static");
+                }
+                return ReflectionUtil.invoke(null, method);
+            } catch (NoSuchMethodException missing) {
+                // A subclass can share the handler list declared by its parent.
             }
-            return (HandlerList) method.invoke(null);
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("Cannot get the handler list for " + type.getName(), failure);
         }
+        throw new IllegalPluginAccessException("No static getHandlerList found for " + type.getName());
     }
 
     /**

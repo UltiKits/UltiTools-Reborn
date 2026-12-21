@@ -141,7 +141,7 @@ class ConnectorPathRegistrationTest {
 
     @UltiToolsModule(scanBasePackages = "example.connector.empty", config = false,
             cmdExecutor = false, eventListener = false)
-    static final class ManualModule extends UltiToolsPlugin {
+    static class ManualModule extends UltiToolsPlugin {
         final ManualListener listener = new ManualListener();
         final String label;
         final boolean failByThrowing;
@@ -154,13 +154,17 @@ class ConnectorPathRegistrationTest {
             this.failByThrowing = failByThrowing;
         }
 
-        @Override public boolean registerSelf() {
+        void registerBindings() {
             getBeanRegistry().registerSingleton("command", new BaseCommandFixture());
             getBeanRegistry().registerSingleton("listener", listener);
             getCommandManager().register(this, BaseCommandFixture.class, "test.manual", "Probe", label, label + "alias");
             getListenerManager().register(this, ManualListener.class);
             registered = getCommandManager().getPluginByLabel(label) == this
                     && getCommandManager().getPluginByLabel(label + "alias") == this && listening();
+        }
+
+        @Override public boolean registerSelf() {
+            registerBindings();
             if (!label.equals("live") && getCommandManager().getPluginByLabel("live") != null) {
                 getCommandManager().register(this, BaseCommandFixture.class, "test.manual", "Conflict", "live");
             }
@@ -176,6 +180,34 @@ class ConnectorPathRegistrationTest {
         @Override protected void onUnregister() { unloads++; }
         @Override public boolean equals(Object other) { return other instanceof ManualModule; }
         @Override public int hashCode() { return ManualModule.class.hashCode(); }
+    }
+
+    @Test
+    void assemblyFailureReleasesManualRegistrationsBeforeActivation(@TempDir File folder) {
+        var framework = UltiTools.getInstance();
+        var loader = MockBukkit.createMockPlugin().getPluginLoader();
+        when(framework.getPluginLoader()).thenReturn(loader);
+        when(framework.getListenerManager()).thenReturn(new ListenerManager());
+        var commands = framework.getCommandManager();
+        var incoming = new ManualModule("1.0.0", "early", false, folder) {
+            @Override public void setContext(SimpleContainer context) {
+                super.setContext(context);
+                if (context == null) return;
+                registerBindings();
+                throw new IllegalStateException("assembly failed");
+            }
+        };
+        try {
+            assertThat(ModuleRegistrationFixture.register(pluginManager, incoming)).isFalse();
+            assertThat(incoming.registered).isTrue();
+            assertAll(() -> assertThat(incoming.unloads).isZero(),
+                    () -> assertThat(commands.getPluginByLabel("early")).isNull(),
+                    () -> assertThat(commands.getPluginByLabel("earlyalias")).isNull(),
+                    () -> assertThat(incoming.listening()).isFalse());
+        } finally {
+            BlockExpEvent.getHandlerList().unregister(incoming.listener);
+            commands.close();
+        }
     }
 
     @ParameterizedTest

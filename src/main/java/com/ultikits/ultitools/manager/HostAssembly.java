@@ -73,7 +73,7 @@ final class HostAssembly {
     void assemble() {
         try (var startup = host instanceof ExternalHost
                 ? ConfigManager.beginExternalInitialization(host.ownerToken()) : null) {
-            host.prepare(lifetime);
+            host.prepare(lifetime, activation);
             var framework = UltiTools.getInstance();
             var parent = framework.getDependenceManagers().getContext();
             context.setParent(parent);
@@ -129,11 +129,7 @@ final class HostAssembly {
     @SneakyThrows
     boolean activate() {
         try {
-            if (host instanceof ModuleHost) {
-                // Even a refused hook can have exposed commands backed by this container.
-                hostServices.pushForRollback(this::drainCommands);
-            }
-            if (!registrationScope.call(() -> host.activate(activation))) {
+            if (!registrationScope.call(host::activate)) {
                 var refusal = new IllegalStateException("registerSelf() returned false");
                 unwind(refusal);
                 if (refusal.getSuppressed().length != 0) {
@@ -234,6 +230,10 @@ final class HostAssembly {
 
     /** Release registrations, then destroy beans while their data and messages are still available. */
     private void unwind(Throwable failure) {
+        // Module callbacks can publish commands as soon as the container is bound.
+        if (host instanceof ModuleHost) {
+            RegistrationLedger.attempt(failure, this::drainCommands);
+        }
         hostServices.unwind(failure);
         ledger.unwind(failure);
         activation.unwind(failure);

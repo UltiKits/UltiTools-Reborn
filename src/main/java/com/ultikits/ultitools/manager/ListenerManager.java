@@ -83,8 +83,11 @@ public class ListenerManager {
         if (listeners.stream().noneMatch(existing -> existing == listener)) {
             listeners.add(listener);
         }
-        if (!shared) {
-            Bukkit.getServer().getPluginManager().registerEvents(listener, UltiTools.getInstance());
+        var framework = UltiTools.getInstance();
+        // Explicit unregistration can leave an owner in the map without a live Bukkit entry.
+        if (!shared || HandlerList.getRegisteredListeners(framework).stream()
+                .noneMatch(entry -> entry.getListener() == listener)) {
+            Bukkit.getServer().getPluginManager().registerEvents(listener, framework);
         }
     }
 
