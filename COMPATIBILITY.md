@@ -917,6 +917,50 @@ JDBC batching wrapped it in `BatchUpdateException`. Catch `DataAccessException` 
 the SQL state and vendor error code on the `SQLException` cause. The whole batch still
 rolls back. Non-strict sessions retain JDBC batching to preserve constraint errors.
 
+As of 7.8.0, registering a module or connecting an external plugin no longer opens its
+SQLite pool or creates a database file. The first operator lookup, transaction or direct
+data source request opens the pool. Check for a successful read or write to verify storage
+access. Pool initialization errors such as an unwritable folder now surface at first use
+as `DataAccessException` with code `CONNECTION_FAILED` and the original cause. Correct
+the problem and retry. Each file's pool now keeps a minimum of one idle connection
+instead of ten. The maximum remains ten. A suspended transaction holds its connection.
+Work under `REQUIRES_NEW` or `NOT_SUPPORTED` can need a second connection and wait
+up to 30 seconds for a free slot. Keep transactions short and limit concurrent work.
+
+As of 7.8.0, SQLite defaults to `sqlite.synchronous: NORMAL` in WAL mode. Previously
+each commit used `FULL`. Committed writes survive a process crash. Power loss or an
+operating system crash can lose the last few commits without corrupting the database.
+To restore per-commit synchronization, set `sqlite.synchronous` to `FULL` and restart.
+If WAL is unavailable or the configured value is unrecognized, the framework uses `FULL`.
+An invalid setting also triggers one warning per database when its pool opens.
+
+As of 7.8.0, retryable SQLite lock waits start at 1 ms, double to 2, 4 and 8 ms, then
+use the previous 10 ms interval. The elapsed-time budget remains 3 seconds. Writes
+blocked by a suspended transaction on the same thread still fail immediately. End
+the blocking transaction before attempting an independent write.
+
+As of 7.8.0, `mysql.connectTimeout` (3000 ms) can shorten individual TCP connection
+attempts. Hikari already used the pool acquisition timeout, `mysql.connectionTimeout`,
+to set a JDBC login timeout rounded to whole seconds. Connector/J uses the shorter
+of the remaining login time and the positive TCP limit. With the default 3-second
+login timeout, setting the TCP limit to 1000 ms shortens the attempt. Setting it to
+10000 ms or 0 still leaves the login timeout in force. Raise both to allow longer
+attempts. Restart after changing these settings.
+
+As of 7.8.0, `mysql.socketTimeout` limits each socket read to 30000 ms by default.
+Previously the driver allowed unlimited reads. Even a valid query can time out after
+30 seconds of silence. This includes framework table creation and column additions
+on large tables or while waiting for a metadata lock. MySQL can still complete the
+work after the client times out. Wait for it to finish and check the schema before
+retrying operator creation or restarting. Verify timed-out writes before retrying.
+For longer waits, increase `mysql.socketTimeout` or set it to `0` for unlimited reads
+and restart.
+
+As of 7.8.0, SQLite, MySQL and JSON reuse the data location resolved for a module or
+external plugin registration. Previously each operator lookup resolved it again. Stop
+the server before moving folders or changing symbolic links. An upgrade uses the above
+defaults in memory for missing settings and preserves existing values in `config.yml`.
+
 ### Commands (7.8)
 
 As of 7.8.0, synchronous annotation mappings in modules and connected external plugins

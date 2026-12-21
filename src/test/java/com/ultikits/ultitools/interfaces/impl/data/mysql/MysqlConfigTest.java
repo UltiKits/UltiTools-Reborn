@@ -23,6 +23,12 @@ class MysqlConfigTest {
     @Mock
     private FileConfiguration mockConfig;
 
+    @BeforeEach
+    void driverTimeouts() {
+        when(mockConfig.getInt("mysql.connectTimeout", 3000)).thenReturn(3000);
+        when(mockConfig.getInt("mysql.socketTimeout", 30000)).thenReturn(30000);
+    }
+
     @Nested
     @DisplayName("构造函数测试")
     class ConstructorTests {

@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 import com.google.common.base.Equivalence;
+import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
 
@@ -52,6 +53,15 @@ public class JsonStore implements DataStore {
     private static boolean negativeFlushRateWarned;
 
     private final String storeLocation;
+
+    // Keep no reference from a value back to a host. A replacement has its own weak identity key.
+    private final Map<DataScope, Location> locations = new MapMaker().weakKeys().makeMap();
+
+    private record Location(String identity, Path root) {
+        String table(Class<?> entity) {
+            return root + File.separator + ReflectionUtil.getAnnotation(entity, Table.class).value();
+        }
+    }
 
     /**
      * Per-identity {@link JsonTransactionManager}, one per requesting identity -- the same
@@ -182,28 +192,11 @@ public class JsonStore implements DataStore {
         this.storeLocation = storeLocation;
     }
 
-    /**
-     * Internal, unchecked construction path (CR-01/CR-03, 02-13): {@link
-     * com.ultikits.ultitools.interfaces.DataStore#getOperator(DataScope, Class)}'s default body
-     * calls this only after its own {@code scope.owns(...)} check has already passed. Branches
-     * internal/external exactly like {@link #identityOf(DataScope)} already does for {@link
-     * #transactionManagerFor(DataScope)} -- an internal scope resolves to {@link
-     * #internalLocation(String, Class)} keyed on the plugin's own name (never the framework's
-     * shared core folder, the collapse regression 02-07 guarded against and CR-01 found reopened
-     * as a bypass), an external scope to {@link #externalLocation(File, Class)}.
-     */
+    /** Operator and transaction wiring must agree on the identity and its journal root. */
     @Override
     public <T extends BaseDataEntity<String>> DataOperator<T> getOperatorUnchecked(DataScope scope, Class<T> dataEntity) {
         ensureTableAnnotation(dataEntity);
-        if (isInternalScope(scope)) {
-            String identity = scope.getPluginName();
-            return getOperatorForIdentity(identity, internalRoot(identity), internalLocation(identity, dataEntity),
-                    dataEntity);
-        }
-        File dataFolder = scope.getDataFolder();
-        String identity = canonicalPath(dataFolder);
-        return getOperatorForIdentity(identity, externalRoot(dataFolder), externalLocation(dataFolder, dataEntity),
-                dataEntity);
+        return getOperatorForIdentity(locationFor(scope), dataEntity);
     }
 
     /**
@@ -218,11 +211,11 @@ public class JsonStore implements DataStore {
      */
     @SuppressWarnings("unchecked")
     private <T extends BaseDataEntity<String>> DataOperator<T> getOperatorForIdentity(
-            String identity, Path root, String location, Class<T> dataEntity) {
-        JsonTransactionManager manager = transactionManagerFor(identity, root);
+            Location location, Class<T> dataEntity) {
+        JsonTransactionManager manager = transactionManagerFor(location.identity(), location.root());
         manager.journalIdentity().recoverOnce();
-        Cached cached = dataOperatorMap.computeIfAbsent(new OperatorKey(identity, dataEntity),
-                key -> new SimpleJsonDataOperator<>(location, dataEntity, manager, lockTable));
+        Cached cached = dataOperatorMap.computeIfAbsent(new OperatorKey(location.identity(), dataEntity),
+                key -> new SimpleJsonDataOperator<>(location.table(dataEntity), dataEntity, manager, lockTable));
         return (SimpleJsonDataOperator<T>) cached;
     }
 
@@ -232,47 +225,18 @@ public class JsonStore implements DataStore {
         }
     }
 
-    /** The identity root of an internal plugin: {@code <store location>/<plugin name>}. */
-    private Path internalRoot(String identity) {
-        return Paths.get(storeLocation, identity);
-    }
-
-    /** The identity root of an external plugin: {@code <plugin's own data folder>/data}. */
-    private static Path externalRoot(File dataFolder) {
-        return Paths.get(dataFolder.getAbsolutePath(), "data");
-    }
-
-    /**
-     * The internal-plugin storage location shape: {@code <store location>/<plugin name>/<@Table
-     * value>}. Used by {@link #getOperatorUnchecked(DataScope, Class)}'s internal branch.
-     */
-    private String internalLocation(String identity, Class<?> dataEntity) {
-        return storeLocation + File.separator + identity + File.separator
-                + ReflectionUtil.getAnnotation(dataEntity, Table.class).value();
-    }
-
-    /**
-     * The external-plugin storage location shape: {@code <plugin's own data folder>/data/<@Table
-     * value>}. Used by {@link #getOperatorUnchecked(DataScope, Class)}'s external branch.
-     */
-    private static String externalLocation(File dataFolder, Class<?> dataEntity) {
-        return dataFolder.getAbsolutePath() + File.separator + "data" + File.separator
-                + ReflectionUtil.getAnnotation(dataEntity, Table.class).value();
-    }
-
-    /**
-     * Whether {@code scope} is an internal plugin's own scope -- its {@code dataFolder} is exactly
-     * the core framework's own data folder ({@code DataScope.forPlugin}'s construction). The same
-     * disambiguation {@link #identityOf(DataScope)} already uses for {@link
-     * #transactionManagerFor(DataScope)} (02-05), extracted so {@link
-     * #getOperatorUnchecked(DataScope, Class)} can also pick the matching location-construction
-     * formula, not just the matching identity string.
-     */
-    private static boolean isInternalScope(DataScope scope) {
-        UltiTools instance = UltiTools.getInstance();
-        File coreDataFolder = instance == null ? null : instance.getDataFolder();
-        return coreDataFolder != null
-                && Objects.equals(canonicalPath(scope.getDataFolder()), canonicalPath(coreDataFolder));
+    private Location locationFor(DataScope scope) {
+        return locations.computeIfAbsent(scope, token -> {
+            UltiTools instance = UltiTools.getInstance();
+            File core = instance == null ? null : instance.getDataFolder();
+            File folder = token.getDataFolder();
+            String canonical = canonicalPath(folder);
+            if (core != null && Objects.equals(canonical, canonicalPath(core))) {
+                String name = token.getPluginName();
+                return new Location(name, Paths.get(storeLocation, name));
+            }
+            return new Location(canonical, Paths.get(folder.getAbsolutePath(), "data"));
+        });
     }
 
     /**
@@ -298,29 +262,13 @@ public class JsonStore implements DataStore {
      * @return this store's manager for that caller's identity
      */
     public JsonTransactionManager transactionManagerFor(DataScope scope) {
-        Path root = isInternalScope(scope) ? internalRoot(scope.getPluginName()) : externalRoot(scope.getDataFolder());
-        return transactionManagerFor(identityOf(scope), root);
+        Location location = locationFor(scope);
+        return transactionManagerFor(location.identity(), location.root());
     }
 
     private JsonTransactionManager transactionManagerFor(String identity, Path root) {
         return transactionManagers.computeIfAbsent(identity,
                 key -> new JsonTransactionManager(JsonIdentity.atRoot(key, root)));
-    }
-
-    /**
-     * Derives the identity {@link #getOperatorUnchecked(DataScope, Class)} resolves for {@link
-     * OperatorKey}, from a {@link DataScope}.
-     * <p>
-     * {@link DataScope} carries both a plugin name and a data folder but no explicit
-     * internal-vs-external discriminator, so this disambiguates the same way {@link
-     * DataScope#forPlugin} itself is built: an internal scope's data folder is always the core
-     * UltiTools plugin's own folder (shared by every internal plugin), which no external plugin's
-     * own folder can equal. When it matches, the plugin-path identity ({@link
-     * DataScope#getPluginName()}) is used; otherwise the external-path identity ({@link
-     * #canonicalPath}) is used.
-     */
-    private static String identityOf(DataScope scope) {
-        return isInternalScope(scope) ? scope.getPluginName() : canonicalPath(scope.getDataFolder());
     }
 
     private static String canonicalPath(File dataFolder) {
@@ -341,6 +289,7 @@ public class JsonStore implements DataStore {
      */
     @Override
     public void destroyAllOperators() {
+        locations.clear();
         checkpointEveryIdentity();
     }
 
