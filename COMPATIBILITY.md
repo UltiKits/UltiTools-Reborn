@@ -3,6 +3,9 @@
 This guide covers the UltiTools-API 7.x line. For compatibility between earlier releases, see
 [COMPATIBILITY.md on the `6.x` branch](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
+Read the notes for each version you cross, oldest first. Include [7.0](#70) when upgrading from 6.x.
+Continue with [7.1](#71), [7.2](#72), [7.3](#73), [7.4](#74), [7.5](#75), [7.6](#76) and [7.7](#77).
+
 Upgrading from 6.x? Start with the [Paper and Java baseline](#paper-and-java-baseline-as-of-700)
 and [module API floor](#module-api-floor-700-and-plain-module-loading-as-of-700), then check the migrations for
 [commands](#command-engine-as-of-700), [messages](#legacy-text-system-removed-as-of-700),
@@ -68,6 +71,7 @@ so an internal-only removal still needs an exclusion entry to keep the binary-co
 green, but it was never public API and its removal is not a compatibility event.
 
 APIs marked `@ApiStatus.Experimental` may change or be removed in any 7.x minor release.
+A patch may correct experimental behavior under the [behavioral exceptions](#behavioral-changes-that-need-no-migration-period) without removing the API or changing its signature.
 Each change is listed in that release's compatibility notes. Japicmp still checks these APIs,
 and every breaking change must be declared individually; the annotation is not an exclusion.
 
@@ -123,10 +127,8 @@ Two of ours differ from the specification, and we name them here:
 - **Timing of removal.** Semver waits for the next MAJOR after deprecation; this project removes in
   a MINOR once one MINOR has passed. If you need a strict binary compatibility guarantee, pin an
   exact PATCH version.
-- **We do not adopt the permissive reading of semver clause 6.** That clause allows "correcting
-  incorrect behaviour" to ship as a PATCH bug fix. This project does not: any change that alters
-  downstream runtime behaviour goes through the [Behavioral changes](#behavioral-changes) section
-  below, and does not skip the migration period on the grounds of being a bug fix.
+- **Runtime changes.** A bug fix alone does not justify skipping the migration period.
+  The [behavioral policy](#behavioral-changes-that-need-no-migration-period) lists the exceptions.
 
 ### This section covers the framework's own version number only
 
@@ -160,7 +162,8 @@ the framework moves it.
 
 ## Declaring the dependency
 
-The examples target `7.0.0`, the latest release on Maven Central.
+Replace `VERSION` in either example with the exact [Maven Central release](https://central.sonatype.com/artifact/com.ultikits/UltiTools-API)
+you build against. Check the [Paper and Java baseline](#paper-and-java-baseline-as-of-700).
 For the earlier `6.5.0` release, use the [6.x compatibility guide](https://github.com/UltiKits/UltiTools-Reborn/blob/6.x/COMPATIBILITY.md).
 
 Maven:
@@ -169,7 +172,7 @@ Maven:
 <dependency>
     <groupId>com.ultikits</groupId>
     <artifactId>UltiTools-API</artifactId>
-    <version>7.0.0</version>
+    <version>VERSION</version>
     <scope>provided</scope>
 </dependency>
 ```
@@ -177,7 +180,7 @@ Maven:
 Gradle:
 
 ```groovy
-compileOnly 'com.ultikits:UltiTools-API:7.0.0'
+compileOnly 'com.ultikits:UltiTools-API:VERSION'
 ```
 
 **Use `provided` / `compileOnly`.** The POM published to Maven Central is processed by
@@ -386,8 +389,8 @@ Additional 6.x migration differences:
   a module hides its proxies and rejects execution. A genuinely registered replacement with the
   same signature rebinds the existing shape. A different owner claiming the same root is refused
   and logged with both owners/classes; the owner's other commands may continue registering.
-- When a module or external plugin reconnects, a handwritten command can rebind immediately
-  if its signature still matches and all arguments use Brigadier's `BoolArgumentType`,
+- As of 7.7.2, when a module or external plugin reconnects, a handwritten command can rebind immediately
+  only if its signature still matches and all arguments use Brigadier's `BoolArgumentType`,
   `IntegerArgumentType`, `LongArgumentType`, `FloatArgumentType`, `DoubleArgumentType` or
   `StringArgumentType`. Numeric bounds and string parsing modes must match. Any other parser
   requires the next Paper commands event (`/minecraft:reload`) or a restart, even if the
@@ -890,9 +893,43 @@ publish a catalogue cannot replace an external catalogue either.
 
 ## 7.7
 
+If your module depends on 7.7.2 behavior, declare at least `api-version: 772`.
+An external plugin using `UltiToolsAPI.connect(this)` should document the minimum
+UltiTools release separately. Its Paper `api-version` does not enforce this floor.
+
+### Additional changes in 7.7.2
+
+As of 7.7.2, module authors and external plugin developers using `Query` must complete
+each `where` or `and` with a comparison before calling `list()`, `first()`, `exists()`
+or `count()`. An unfinished condition throws `DataAccessException` (`ULTI-3007`).
+SQLite and MySQL reject unknown columns immediately at `where` or `and` with the same error.
+For JSON, an in-memory filter such as `in` reports an unknown column only when a row
+reaches that filter. Use mapped columns. Supply a non-null operand to each comparison.
+Passing `null` to `ne`, `gt`, `gte`, `lt`, `lte` or `in` also throws `ULTI-3007`.
+A stored null no longer satisfies `lt` or `lte`.
+No migration period, because an incomplete or invalid filter could silently select more rows than intended.
+
+As of 7.7.2, the default `mysql.connectionTimeout` drops from 30000 to 3000 ms.
+Upgrading preserves the value in `config.yml`, even if nobody edited it. To use the shorter
+timeout, manually change `mysql.connectionTimeout` from `30000` to `3000` in that file.
+If `mysql.failFastMillis` is absent, the framework uses 5000 ms.
+After two consecutive connection failures, acquisition fails immediately
+during that interval, then one caller probes for recovery. Set it to zero to disable
+the cooldown. Both settings apply to modules and connected external plugins.
+No migration period, because each synchronous call during an outage could stall its caller for another 30 seconds.
+
+The following 7.7.2 changes have detailed recovery instructions alongside the older contracts.
+
+- [Primary-key updates, query deletion, stored SQL keys and MySQL Unicode](#behavioral-changes-that-need-no-migration-period)
+- [Unreadable JSON files and suspended transactions](#json-transactions-630--staged-atomic-and-durable)
+- [SQLite write-ahead logging and conflicting writes](#sqlite-lock-waits-under-native-profiling-planned-for-632)
+- [Custom command parsers after reconnection](#replies-ownership-and-lifecycle)
+- [Parent and child assignments](#writing-operator-files-a-module-manages) and [strict YAML writes](#strict-single-file-module-yaml-publication-640-opt-in)
+- [Duplicate YAML locations](#declared-types-whole-map-keys-and-persistence) and [panel editor refusals](#known-limitations-631)
+
 ### SQLite and MySQL string IDs (#1441)
 
-String IDs are now written literally. Existing IDs are left unchanged because an escape
+As of 7.7.2, string IDs are written literally. Existing IDs are left unchanged because an escape
 sequence can also be a literal key. Before resuming writes, stop all writers and back up
 the database. Compare stored IDs with the original keys from a trusted source. Check for
 collisions with existing keys and among proposed replacements under the database collation.
@@ -908,16 +945,19 @@ repair damaged rows.
 
 ### JSON conditions and row identity
 
-- For modules and external plugins, JSON string equality now preserves spelling (#1453).
+- As of 7.7.2, JSON string equality for modules and external plugins preserves spelling (#1453).
   If you relied on `"007"` matching `"7"`, use a numeric field for numeric comparisons or
   normalize text before storing and querying it. String ranges use text order, so `"10"`
   sorts before `"2"`. Literal text conditions compare decoded characters.
-- Each row must satisfy every condition independently of entity equality (#1458).
-- JSON `WhereCondition` filters and `getLike` use the storage key for `id` (#1459).
+- As of 7.7.2, each row must satisfy every condition independently of entity equality (#1458).
+- As of 7.7.2, JSON `WhereCondition` filters and `getLike` use the storage key for `id` (#1459).
   In-memory `Query` filters and ordering use `getId()`, including derived IDs.
   Keep that value stable across serialization and lifecycle hooks. JSON rejects a field
   update that changes the effective ID. A non-null ID that differs from the filename
-  prevents the table from opening (#1457). If a load hook returns a different non-null ID,
+  prevents the table from opening (#1457).
+  No migration period, because conflicting row identities could make a later query delete the wrong row.
+  Repair the ID or filename from a trusted backup before reopening the table.
+  If a load hook returns a different non-null ID,
   `getAll`, `page` and `getLike` throw `DataAccessException` before returning the row.
   Legacy rows with null IDs remain readable. `Query.delete()` still refuses to delete them.
 
@@ -929,10 +969,11 @@ A successful query with no match still returns `false`, as does `exist(entity)` 
 null ID, which skips the query. Modules and external plugins that need to recover should
 catch `DataAccessException` and defer any dependent write or one-time action until a
 retry confirms the row is absent.
+No migration period, because a false negative could trigger a duplicate insert or repeat a one-time grant.
 
 ### Stored nulls in mapped entities (#1456)
 
-JSON, SQLite and MySQL now return an explicitly stored null as `null` for reference fields,
+As of 7.7.2, JSON, SQLite and MySQL return an explicitly stored null as `null` for reference fields,
 even when the field has an initializer. A missing property in an older JSON document or a
 null for a primitive field leaves the field as Gson constructed it. Give the entity a no-argument
 constructor if you rely on field initializers. Otherwise Gson may bypass initialization, leaving
@@ -944,10 +985,11 @@ rows, backfill the intended values when adding the column.
 
 ### Declarative GUI render nodes (experimental)
 
-As of 7.7.2, keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
-A keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` explicitly
+Keyed `RenderNode`s compare by key and unkeyed nodes compare by slot.
+As of 7.7.2, a keyed node never equals an unkeyed node (#1502). Compare `getSlotIndex()` explicitly
 when matching positions. Pass the actual child instance to `removeChild`. An equal
 but distinct node leaves the tree unchanged.
+No migration period, because equal nodes could have different hash codes and removing a child could detach its sibling.
 
 ### Concurrent data operator lookups
 
@@ -957,10 +999,11 @@ even when the database is healthy. Previously it waited. This applies to both
 `UltiToolsPlugin.getDataOperator` and `UltiToolsAPI.getDataOperator`. Retry the lookup after
 the first attempt finishes. A successful attempt supplies the shared operator. After a
 failure, the next lookup starts a new attempt.
+No migration period, because a stalled table creation operation could block every caller waiting for that operator.
 
 ### Adding mapped SQL columns (#1447)
 
-For both modules and external plugins, opening a SQLite or MySQL operator now checks the
+As of 7.7.2, opening a SQLite or MySQL operator for a module or external plugin checks the
 table and adds missing mapped columns. Existing columns are never renamed, changed or
 dropped. The database must allow schema changes when a column is missing. On MySQL, grant
 the account the necessary `ALTER` privileges or add the column before upgrading.
@@ -999,11 +1042,12 @@ like an edit. Call `reload()` on the retained instance or run `/ul reload` to re
 
 ### Scanned components
 
-- A module or connected external plugin now fails to start if two different scanned components
+- As of 7.7.2, a module or connected external plugin fails to start if two different scanned components
   resolve to the same bean name. Give them distinct names with `@Service` or `@Component` and
   update named injections accordingly. Repeated scans of one class and explicit programmatic
   replacement remain supported.
-- A subclass that inherits component status also inherits the declaring component's
+  No migration period, because the later scan could silently replace a service, command or listener.
+- As of 7.7.2, a subclass that inherits component status also inherits the declaring component's
   `@ConditionalOnConfig` unless it defines its own condition. Declare a separate component
   stereotype on the subclass if it should register independently.
   To resolve a default name collision while keeping the inherited condition, rename the subclass
@@ -1011,7 +1055,7 @@ like an edit. Call `reload()` on the retained instance or run `/ul reload` to re
 
 ### Gson tree fields in SQL text columns (#1602)
 
-SQLite and MySQL now read Gson tree fields from JSON text. SQL NULL remains Java
+As of 7.7.2, SQLite and MySQL read Gson tree fields from JSON text. SQL NULL remains Java
 `null`. For `JsonElement` and `JsonPrimitive`, an older bare string such as `true`
 is indistinguishable from a stored boolean. The reader uses the JSON type when it
 fits the field. Check such rows against the intended type before resaving them.
@@ -1045,6 +1089,7 @@ long values and widen existing columns separately where needed.
 As of 7.7.2, `RenderNode.addChild` throws `IllegalStateException` if the child already
 has a parent, even the same parent (#1537). To move a child, call `removeChild` on its
 current parent before adding it to the new one.
+No migration period, because a child in two lists could lose its parent link when either list was cleared.
 
 ### Framework diagnostics
 
@@ -1057,6 +1102,25 @@ current parent before adding it to the new one.
   read-only hint and no longer logs `Failed to set read-only mode` for each transaction
   (#1689). SQLite still permits writes. MySQL still receives the hint and JSON still
   rejects writes.
+- As of 7.7.3, the bundled Chinese catalogue translates the update notice shown to operators
+  on join and 23 previously English UltiCloud messages for login, status, help and panel refusals.
+- As of 7.7.1, a module that loads without `@UltiToolsModule` or `@EnableAutoRegister`
+  logs one `ULTI-6000` warning. The module still loads and scans beans; commands, listeners,
+  and `@ConfigEntity` classes are not registered automatically. To keep intentional manual
+  registration without the warning, declare
+  `@EnableAutoRegister(cmdExecutor = false, eventListener = false, config = false)` on the
+  module's main class. Plugins using `UltiToolsAPI.connect(this)` are unaffected.
+- Module authors and external plugin developers see parameter types in `ULTI-4021`, so warnings
+  about invalid async processing message keys identify the affected overload.
+- Scanned executors with composed class-level `@CmdExecutor` and `@CmdTarget`, including inherited
+  class-level declarations, now follow the same composition checks and default validators as directly
+  annotated executors. On mappings, narrow the sender target rather than widening or switching it.
+- Startup scan warnings use a specific diagnostic carried by the cause when one is available.
+  The error-report collector retries attribution after transient JAR lookup failures and reports
+  pending queue drops at an eligible deduplication reset, even without a panel drain.
+
+### Module activation and listener ownership
+
 - As of 7.7.4, if module assembly fails or `registerSelf()` returns `false` or throws, the framework
   releases commands, aliases and Bukkit listeners registered for that instance through
   `CommandManager` and `ListenerManager`. Other owners keep their registrations. The
@@ -1074,8 +1138,9 @@ current parent before adding it to the new one.
   `SimpleTempListener` ignore unrelated events on a shared Bukkit handler list before
   invoking the filter or handler. Explicit and automatic unregistration affect only
   that list. This applies to modules and external plugins.
-- As of 7.7.3, the bundled Chinese catalogue translates the update notice shown to operators
-  on join and 23 previously English UltiCloud messages for login, status, help and panel refusals.
+
+### Live module registration
+
 - As of 7.7.3, both overloads of `PluginManager.register(...)` reject a replacement
   with the same main class if the versions compare equal (including `1.0` and `1.0.0`)
   or either version is `null`. Lower versions were already rejected. Only a strictly
@@ -1084,24 +1149,11 @@ current parent before adding it to the new one.
   its commands and registrations. The class overload constructs the candidate before
   this check, so resource extraction and configuration loading may already have run.
   The framework releases the rejected candidate's configuration registrations.
+  No migration period, because equal versions could leave two copies active with conflicting commands.
 - As of 7.7.3, live registration uses the instance's fully qualified class name when
   `getMainClass()` returns `"unknown"` or `null`. A higher version of an unrelated
   module without a declared main class no longer unloads the first module. The public
   getter, startup JAR selection, `/upm update` and `UltiToolsAPI.connect(this)` are unchanged.
-- As of 7.7.1, a module that loads without `@UltiToolsModule` or `@EnableAutoRegister`
-  logs one `ULTI-6000` warning. The module still loads and scans beans; commands, listeners,
-  and `@ConfigEntity` classes are not registered automatically. To keep intentional manual
-  registration without the warning, declare
-  `@EnableAutoRegister(cmdExecutor = false, eventListener = false, config = false)` on the
-  module's main class. Plugins using `UltiToolsAPI.connect(this)` are unaffected.
-- Module authors and external plugin developers see parameter types in `ULTI-4021`, so warnings
-  about invalid async processing message keys identify the affected overload.
-- Scanned executors with composed class-level `@CmdExecutor` and `@CmdTarget`, including inherited
-  class-level declarations, now follow the same composition checks and default validators as directly
-  annotated executors. On mappings, narrow the sender target rather than widening or switching it.
-- Startup scan warnings use a specific diagnostic carried by the cause when one is available.
-  The error-report collector retries attribution after transient JAR lookup failures and reports
-  pending queue drops at an eligible deduplication reset, even without a panel drain.
 
 ### Command alias completion
 
@@ -1273,6 +1325,7 @@ Redelivery replays a retained receipt without calling the handler; across a rest
 have reached disk. Without a receipt, only a handler registered at delivery can be called. If none is
 registered, the framework records and replies with a no-handler result. Once the gateway receives
 that result it stops redelivering, and a handler registered later does not receive the completion.
+See [7.7](#77) for deferral of handlerless completions during startup.
 
 A shutdown that prevents the result from being saved can cause another call for the same completion.
 Module and connected external plugin handlers should deduplicate side effects by
@@ -1332,6 +1385,12 @@ Module and connected external plugin handlers should deduplicate side effects by
   binds an alias to the ancestor's published instance. Only the ancestor destroys it.
 
 ## 7.5
+
+See also [error-report ownership caching](#error-report-ownership-and-text-bounds-as-of-650).
+
+### Shutdown errors
+
+- As of 7.5.0, if a `VirtualMachineError` (including `InternalError`, `OutOfMemoryError`, `StackOverflowError`, and `UnknownError`) escapes a framework teardown step, UltiTools rethrows the first such error to Paper after attempting the remaining steps in order. Paper logs it at `SEVERE` and continues its own cleanup. Other teardown failures still only log. During this shutdown, failures inside a module's `onUnregister()` or a module or external plugin's framework-managed `@PreDestroy` callback are still caught and logged by the framework, not forwarded to Paper.
 
 ### Bean instantiation extensions
 
@@ -1503,7 +1562,7 @@ and expiries are dropped with a warning and no reply.
 
 - Each container calls `@PreDestroy` in reverse singleton creation order, once per managed instance even when it has aliases.
 - Framework shutdown logs a failed teardown step and continues with the remaining steps in their existing order.
-- As of v7.5.0, if a `VirtualMachineError` (including `InternalError`, `OutOfMemoryError`, `StackOverflowError`, and `UnknownError`) escapes a framework teardown step, UltiTools rethrows the first such error to Paper after attempting the remaining steps in order. Paper logs it at `SEVERE` and continues its own cleanup. Other teardown failures still only log. During this shutdown, failures inside a module's `onUnregister()` or a module or external plugin's framework-managed `@PreDestroy` callback are still caught and logged by the framework, not forwarded to Paper.
+  See [7.5](#75) for the later exception for virtual machine errors.
 - Command scheduler submission failures, including an `Error`, release the sender's usage lock before propagating.
 - Instant and delayed teleports record the player's previous position and give success feedback only when Paper reports success. A refused teleport shows a generic failure title and leaves the last successful teleport record unchanged. `TeleportService` signatures are unchanged.
 
@@ -1801,6 +1860,7 @@ explicitly, e.g. `Bukkit.getPluginManager().getPlugin("UltiTools")`. In 7.1, `Co
 component wins; without one you receive UltiTools. For your own command handler, declare a component that
 implements the required interface. Paper marks `LifecycleEventOwner` non-extendable; to get your plugin
 as the lifecycle owner, inject `Plugin` or your main class instead.
+See [7.2](#72) for the change to external plugin injection when a lookup would return UltiTools.
 
 **External plugins: scan-time services.** From 7.1.0 the data scope and AOP are ready before component
 scanning. A service first created during the scan (for example, by injection into `@Configuration`) now
@@ -2581,7 +2641,7 @@ the module binds, before and after a start-up insert; only a boolean value count
 path the same way (a flat dotted key counts as present). A setting written in two forms in one file, such as
 `features.chat: false` and `features:` / `chat: true`, is refused before module code runs: the module does not load
 (a reload is refused and keeps the running values), and the message says the setting is written in two forms and names
-the file, the setting path and the actual YAML locations (`features.chat:` and `chat:` below `features:`), never a value.
+the file and the setting path. As of 7.7.2, it also lists the actual YAML locations (`features.chat:` and `chat:` below `features:`), never a value.
 The same holds for a path `@ConditionalOnConfig` reads that no config entity
 declares: the module's component scan is refused.
 Two forms holding the same value are refused too; accepting equal copies would let a later write change one copy and
@@ -2924,7 +2984,7 @@ the file is touched. It never creates, deletes or renames a file and is not for 
 their own save rules. Its publication, live-link handling and backed in-place fallback are unchanged by the separate
 opt-in API below.
 
-When a batch assigns both a parent and a child path, the complete parent value must contain the child
+As of 7.7.2, when a batch assigns both a parent and a child path, the complete parent value must contain the child
 with the requested value (#1470). A missing child differs from an explicit `null`. Both module authors and
 external plugins can keep submitting consistent assignments in either order. Remove conflicting assignments
 before calling `OperatorFiles.write`, which now throws `IllegalArgumentException` before I/O for such batches.
@@ -2951,8 +3011,8 @@ OperatorFiles.WriteResult created = CrashSafeYamlFiles.create(newKitFile,
   exact unowned-byte protection (comments, unknown keys, BOM and line endings included). A later operator save is
   `FILE_CHANGED`; malformed, anchored or unpreservable YAML is `REFUSED`, never repaired. A missing target is
   `FILE_CHANGED`, not recreated. An empty edit and a semantic no-op are `UNCHANGED` without staging or metadata changes.
-  As with `OperatorFiles.write`, consistent parent and child assignments are valid in either order (#1470).
-  If the requested child is missing from the assigned parent or has a different value, `CrashSafeYamlFiles.write`
+  Both write APIs still accept consistent parent and child assignments in either order (#1470).
+  As of 7.7.2, if the requested child is missing from the assigned parent or has a different value, `CrashSafeYamlFiles.write`
   throws `IllegalArgumentException` before I/O. An explicit `null` requires a present child with a null value.
 - `create(File, Map<String, Object>) throws IOException` validates and copies the complete plain-data root map.
   Keys containing dots are literal keys, null values are valid, and an empty map is a valid creation. Any existing
@@ -3142,7 +3202,7 @@ leave the file unchanged. Add the missing key by hand when a write is refused.
 - Command and `@ExceptionCatch` failures identify the loaded module by the concrete executor or
   bean class's JAR, including proxied beans and modules sharing a package and class loader. Missing,
   ambiguous or unmatched JAR sources remain unattributed (`moduleName: null`); packages and descriptions
-  are never used to guess ownership. As of v7.5.0, resolved ownership (including no match) is reused
+  are never used to guess ownership. As of 7.5.0, resolved ownership (including no match) is reused
   until the loaded module set changes. Removing or moving a JAR by hand while the server is running
   can leave stale or missing attribution. Stop the server before changing module JARs.
 - A missing or invalid module `identify-string` falls back to a valid, trimmed, lower-case `plugin.yml`
@@ -3191,6 +3251,10 @@ The versioning rules govern the *intentional* part of the first two kinds.
 This section governs the third kind.
 
 ### Behavioral changes that need no migration period
+
+A patch may reject a previously accepted operation or change a default without a migration period when keeping the old behavior could compromise security, corrupt data or act on the wrong rows, repeat a one-time action, silently lose or duplicate registrations, or stall the calling thread for a long time or indefinitely.
+For experimental APIs this also covers broken equality contracts and inconsistent ownership of tree nodes.
+Each such change must identify the affected version, explain the risk and tell callers how to adapt.
 
 - Correcting behaviour that plainly contradicts the documentation (the docs say it returns
   `Optional.empty()`, the code throws an NPE).
@@ -3327,7 +3391,7 @@ This section governs the third kind.
 - The modules folder is computed in one place, `<plugin data folder>/plugins` (#517). The data folder follows Bukkit's own plugin
   directory.
 
-- Column updates cannot change the primary key (#1457). JSON, SQLite and MySQL throw
+- As of 7.7.2, column updates cannot change the primary key (#1457). JSON, SQLite and MySQL throw
   `DataAccessException` before writing if `update(column, value, id)` targets `id`. SQL callers
   must use a mapped non-key column. To change an id, choose an unused id and insert the new row.
   JSON silently ignores duplicate ids. Confirm that your insert succeeded before deleting the old
@@ -3342,7 +3406,7 @@ This section governs the third kind.
   show on the caller's instance on the JSON backend, and `exist(entity)` looks the entry
   up by the entity's id, as the relational backends do. The cost is one Gson round trip per entity returned, the same materialisation the
   relational backends already pay (see `ultitools.storage.detached-reads` in `FEATURES.md`).
-- `Query#delete()` now throws `DataAccessException` before deleting anything without a complete predicate (#1439).
+- As of 7.7.2, `Query#delete()` throws `DataAccessException` before deleting anything without a complete predicate (#1439).
   Give each comparison its own `where(column)` or `and(column)`, a mapped column and a non-null operand.
   Unfiltered reads still return all rows. To clear a table intentionally, fetch the rows once with `getAll()`.
   Check every id first and stop without deleting anything if any id is null. Otherwise, call
@@ -3365,7 +3429,7 @@ This section governs the third kind.
   column is written, all rows in one transaction, so the repair writes user data at startup — and one INFO line names the table, the count and how many rows
   took the entity's own id. A second start writes nothing and logs no INFO line; rows that were left without an id
   are counted again, in the same WARNING, at every start. The reported id comes
-  first so callers can look up the repaired row by its computed id. SQL inserts use the
+  first so callers can look up the repaired row by its computed id. As of 7.7.2, SQL inserts use the
   literal id from `getId()`. Entity updates and existence checks use the key read or inserted
   for that instance in the same data source and table (#1601, #1619). A framework rollback
   restores the previous insert binding. To insert a copy of a loaded row under another key,
@@ -3437,7 +3501,7 @@ This section governs the third kind.
   matches the application's rollback requirements, and verify its behaviour before relying on it.
   A failed commit still has an unknown outcome as described above; closing cannot undo an applied commit.
 
-- New MySQL tables use `utf8mb4_unicode_520_ci` for four-byte Unicode (#1450). Existing tables
+- As of 7.7.2, new MySQL tables use `utf8mb4_unicode_520_ci` for four-byte Unicode (#1450). Existing tables
   stay unchanged. The framework warns once per table per startup for a non-`utf8mb4` default.
   Before creating or converting a table, check custom column widths and total row size.
   MySQL budgets four bytes per character for `utf8mb4`. A custom `VARCHAR(20000)` exceeds
@@ -3710,6 +3774,8 @@ This section governs the third kind.
   `initState`; catch the failure there and render an error state instead.
 
 ### Behavioral changes that do need one
+
+Outside the exceptions above, these changes require a two-step migration period.
 
 - A documented default value flipping.
 - Moving from silent degradation to failure (for example, a missing optional dependency was
@@ -4012,7 +4078,7 @@ For a transaction opened by `DataOperator#transaction(...)` or by `@Transactiona
   including its staged writes and table locks, and resume it afterwards. One difference: such a method runs on the
   same thread as the caller it suspended, and table locks belong to the thread, so it does not wait for the locks
   its caller holds. If it writes a key its caller already staged, the caller's later commit is the value that
-  stays. On MySQL the inner call can wait for the caller's row lock until the lock-wait timeout. On SQLite
+  stays. On MySQL the inner call can wait for the caller's row lock until the lock-wait timeout. As of 7.7.2, on SQLite
   an independent write blocked by the suspended caller fails immediately, even across tables. JSON retains
   thread-owned locking (#694). Avoid writing the same key in both scopes when the inner value must survive
   the outer commit.
@@ -4023,7 +4089,7 @@ For a transaction opened by `DataOperator#transaction(...)` or by `@Transactiona
   transaction committable. See [A failing joined `@Transactional` method rolls back the whole transaction](#a-failing-joined-transactional-method-rolls-back-the-whole-transaction-630--changed-without-a-migration-period).
 - **Hooks.** `onCreate`, `onUpdate` and `onDelete` fire when the call is made, not at commit.
 - **Unreadable entity files (#1440).** If a JSON file fails to load, the server logs its path once per load.
-  Periodic and shutdown checkpoints leave unreadable and unrecognized files in place. Only a recorded delete
+  As of 7.7.2, periodic and shutdown checkpoints leave unreadable and unrecognized files in place. Only a recorded delete
   removes an entity file. Calling `Cached.gc()` on a JSON operator now does nothing.
   An `insert` or update that would write to an unreadable file throws `DataAccessException`
   (`DATA_PERSISTENCE_FAILED`) before staging the write, inside or outside a transaction. An update that finds
@@ -4318,12 +4384,12 @@ retains its already-initialized running cooldown instead.
 
 The fix for [#645](https://github.com/UltiKits/UltiTools-Reborn/issues/645) measures SQLite busy waits with a monotonic elapsed-time budget. It preserves the 3000 ms default, DEFERRED transactions, and JDBC statement timeout selection; native profiler signals do not consume the budget merely by interrupting requested sleeps.
 
-For [#1448](https://github.com/UltiKits/UltiTools-Reborn/issues/1448), each SQLite pool requests write-ahead
-logging (WAL). With WAL, an independent writer can commit while the suspended caller holds a read snapshot.
+As of 7.7.2, each SQLite pool requests write-ahead logging (WAL) (#1448).
+With WAL, an independent writer can commit while the suspended caller holds a read snapshot.
 If that snapshot is now stale, the caller must end its transaction and start a new one before writing.
 If SQLite refuses WAL, the pool logs a warning and continues with the existing journal mode.
 
-On the same thread, a `REQUIRES_NEW` or `NOT_SUPPORTED` write fails immediately if its suspended caller
+As of 7.7.2, on the same thread, a `REQUIRES_NEW` or `NOT_SUPPORTED` write fails immediately if its suspended caller
 holds a conflicting lock on the same database. A writer blocks other writers even across tables. Without
 WAL, a reader can also block an independent commit. Use `REQUIRED` when both operations should share
 one commit or rollback.
@@ -4703,7 +4769,7 @@ take.
   15-second read timeout after a 10-second connect timeout (25 seconds at most); during it `/ulticloud status`
   shows the link and `/ulticloud login` answers that the server is already linked. Wait for the logout outcome
   line before logging in again.
-- **A duplicate setting blocks the entire settings editor for that file.** If a declared setting appears in
+- **A duplicate setting blocks the entire settings editor for that file.** As of 7.7.2, if a declared setting appears in
   both dotted and nested form, even with equal values, `config.entries` returns `config_invalid` without
   entries or a version. The message identifies the YAML keys and their parent sections within the reply
   limit, without values. Remove one form of each duplicate in the file, then reopen the editor.
