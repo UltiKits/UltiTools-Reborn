@@ -70,6 +70,7 @@ RELEASE_READMES = ("README.md", "README.zh-CN.md")
 RELEASE_README_ALLOWLIST = {}
 # Match version-bearing references, leaving historical prose and third-party dependencies alone.
 README_ARTIFACT = "(?:" + "|".join(re.escape(name) for _, name in RELEASE_PROJECTS.values()) + ")"
+# For intentional links to older release notes, add the exact line to RELEASE_README_ALLOWLIST for that file.
 README_VERSION = re.compile(
     rf"(?:<groupId>\s*com\.ultikits\s*</groupId>\s*<artifactId>\s*{README_ARTIFACT}\s*</artifactId>\s*<version>\s*"
     rf"|(?<![\w.-])com\.ultikits:{README_ARTIFACT}:"
@@ -77,6 +78,7 @@ README_VERSION = re.compile(
     r"|github\.com/UltiKits/UltiTools-Reborn/releases/(?:tag|download)/v?"
     r"|dev\.ultikits\.com/(?:zh/)?(?:api|guide/release-notes)/)"
     r"(\d+\.\d+\.\d+(?:[.+-][a-z0-9_-]+)*)"
+    r"|(?<![\w.-])UltiTools-API-(\d+\.\d+\.\d+)\.jar\b"
     r"|img\.shields\.io/badge/Maven_Central-(\d+\.\d+\.\d+)", re.IGNORECASE
 )
 SNAPSHOT_SUFFIX = re.compile(r"-snapshot\b", re.IGNORECASE)

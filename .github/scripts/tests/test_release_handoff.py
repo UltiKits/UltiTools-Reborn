@@ -830,6 +830,16 @@ class ReleaseReadmeTests(HandoffTestCase):
                              "README.zh-CN.md:4")
         ])
 
+    def test_framework_jar_filename_must_match_even_when_link_is_current(self):
+        self.write_readmes(
+            english="https://github.com/UltiKits/UltiTools-Reborn/releases/tag/v7.7.4\n"
+                    "Download `UltiTools-API-7.7.3.jar`.\n",
+            chinese="`target/UltiTools-API-7.7.4.jar` 和 `other-UltiTools-API-7.0.0.jar`\n",
+        )
+        self.assertEqual(self.check_readmes("7.7.4").items, [
+            ("readme_version", "README.md:2: expected 7.7.4, found 7.7.3")
+        ])
+
     def test_same_numeric_prefix_is_not_a_matching_release(self):
         self.write_readmes(english="com.ultikits:UltiTools-API:7.7.4-rc1\n")
         self.assertEqual(self.check_readmes("7.7.4").items, [
