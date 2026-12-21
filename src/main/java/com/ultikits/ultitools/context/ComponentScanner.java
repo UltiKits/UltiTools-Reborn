@@ -618,9 +618,9 @@ public class ComponentScanner {
                 return;
             }
 
-            // Process @Bean methods
-            for (Method method : clazz.getDeclaredMethods()) {
-                if (method.isAnnotationPresent(Bean.class) && (testReplacements == null || !testReplacements.replaces(method))) {
+            Method[] declared = clazz.getDeclaredMethods();
+            for (Method method : declared) {
+                if (isBeanFactory(method, declared) && (testReplacements == null || !testReplacements.replaces(method))) {
                     processBeanMethod(configInstance, method);
                 }
             }
@@ -636,6 +636,24 @@ public class ComponentScanner {
             Diagnostic.fromCause(ErrorCode.BEAN_CONFIGURATION_CREATION_FAILED,
                     "Failed to register configuration: " + clazz.getName(), e).log(LOGGER, Level.SEVERE, e);
         }
+    }
+
+    /**
+     * A generic or covariant factory can have an annotated bridge in the same class.
+     * Keep a visibility bridge when it alone exposes a factory inherited from a non-public base.
+     */
+    static boolean isBeanFactory(Method method, Method[] declared) {
+        if (!method.isAnnotationPresent(Bean.class)) {
+            return false;
+        }
+        if (!method.isBridge()) {
+            return true;
+        }
+        return Arrays.stream(declared).noneMatch(target -> !target.isBridge()
+                && target.getName().equals(method.getName())
+                && Arrays.equals(target.getParameterTypes(), method.getParameterTypes())
+                && method.getReturnType().isAssignableFrom(target.getReturnType())
+                && target.isAnnotationPresent(Bean.class));
     }
 
     /**
@@ -657,6 +675,15 @@ public class ComponentScanner {
             String[] beanNames = resolveBeanNames(method);
             String primaryName = beanNames[0];
             container.registerSingleton(primaryName, bean);
+            Method previous = container.beanFactories.put(primaryName, method);
+            if (previous != null && !previous.equals(method)) {
+                LOGGER.warning(() -> diagnosticPrefix() + "Duplicate @Bean name '" + primaryName + "'. "
+                        + previous.getDeclaringClass().getName() + "#" + previous.getName()
+                        + "() was replaced by " + method.getDeclaringClass().getName() + "#" + method.getName()
+                        + "(). Remove the replaced method if unused. If you need both, give them distinct names"
+                        + " and set a higher @Service priority on the preferred implementation or look up by name."
+                        + " Otherwise injection by type can be ambiguous.");
+            }
             if (beanNames.length > 1) {
                 Object assembled = container.getBean(primaryName);
                 for (int i = 1; i < beanNames.length; i++) {

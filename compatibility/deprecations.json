@@ -10,6 +10,16 @@
     "status": "ANNOUNCED"
   },
   {
+    "key": "com.ultikits.ultitools.annotations.EnableAutoRegister#scanPackage()",
+    "className": "com.ultikits.ultitools.annotations.EnableAutoRegister",
+    "memberName": "scanPackage",
+    "kind": "METHOD",
+    "since": "7.8.0",
+    "forRemoval": false,
+    "replacement": "As of 7.8.0, use UltiToolsModule#scanBasePackages() to select common roots for components, configuration entities and converters. Existing declarations retain their original scope.",
+    "status": "DEPRECATED"
+  },
+  {
     "key": "com.ultikits.ultitools.api.ExternalPluginAdapter#getContext()",
     "className": "com.ultikits.ultitools.api.ExternalPluginAdapter",
     "memberName": "getContext",

@@ -17,6 +17,7 @@ None.
 
 | Member | Since | Scheduled removal | Replacement |
 |---|---|---|---|
+| `com.ultikits.ultitools.annotations.EnableAutoRegister#scanPackage()` | 7.8.0 | - | As of 7.8.0, use UltiToolsModule#scanBasePackages() to select common roots for components, configuration entities and converters. Existing declarations retain their original scope. |
 | `com.ultikits.ultitools.manager.ConfigManager#saveAll()` | 6.3.0 | - | as of 6.3.0 this writes nothing; persist changes with AbstractConfigEntity#save() or AbstractConfigEntity#saveOperatorChange(String...) when they are made |
 | `com.ultikits.ultitools.utils.PackageScanUtils` | 7.2.0 | - | No public replacement. The framework discovers configuration from the module's own JAR automatically. |
 

@@ -48,6 +48,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.PluginDependency;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.utils.MockBukkitHelper;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.TestHelper;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 
@@ -240,6 +241,42 @@ class PluginManagerDependPrecheckTest {
     static class OptionalConsumer extends UltiToolsPlugin {}
 
     static class Independent extends UltiToolsPlugin {}
+
+    @Test
+    void startupReadsOneDescriptorThroughSortingConstructionAndEntityDiscovery() throws Exception {
+        var type = moduleClass("api-version: 700\nauthors: [A, B]\nloadAfter: [Other]\nidentify-string: id\n");
+        File file = new File(tempDir, "precheck-dependent.jar");
+        var manager = Mockito.spy(new PluginManager());
+        manager.classLoader = moduleLoader;
+        manager.pluginClassList.add(type);
+        List<UltiToolsPlugin> constructed = new ArrayList<>();
+        Mockito.doAnswer(call -> {
+            constructed.add(call.getArgument(0));
+            manager.scanPluginEntities(MODULE_NAME, type);
+            return true;
+        }).when(manager).registerModule(Mockito.any(), Mockito.eq(type), Mockito.eq(moduleLoader),
+                Mockito.eq(true), Mockito.eq(700));
+        try (var descriptors = Mockito.mockStatic(PluginYmlReader.class, Mockito.CALLS_REAL_METHODS);
+             var yaml = Mockito.mockStatic(YamlConfiguration.class, Mockito.CALLS_REAL_METHODS)) {
+            manager.moduleJarAdmission.inspect(file);
+            manager.loadDiscoveredModules();
+            assertThat(constructed).singleElement().satisfies(module -> {
+                assertThat(module.getPluginName()).isEqualTo(MODULE_NAME);
+                assertThat(module.getMainClass()).isEqualTo(type.getName());
+                assertThat(module.getVersion()).isEqualTo("1.0.0");
+                assertThat(module.getAuthors()).containsExactly("A", "B");
+                assertThat(module.getLoadAfter()).containsExactly("Other");
+                assertThat(module.getIdentifyString()).isEqualTo("id");
+                assertThat(module.getMinUltiToolsVersion()).isEqualTo(700);
+            });
+            descriptors.verify(() -> PluginYmlReader.readFromJarFile(file), Mockito.times(1));
+            descriptors.verify(() -> PluginYmlReader.read(type), Mockito.never());
+            yaml.verify(() -> YamlConfiguration.loadConfiguration(Mockito.any(java.io.Reader.class)), Mockito.never());
+            assertThat(PluginYmlReader.Startup.configuration(type)).isNull();
+            new ModuleJarAdmission().inspect(file);
+            descriptors.verify(() -> PluginYmlReader.readFromJarFile(file), Mockito.times(2));
+        }
+    }
 
     @Test
     void missingServerPluginBlocksOnlyHardDependents() throws Exception {

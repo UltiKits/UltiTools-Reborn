@@ -5,6 +5,7 @@ import com.ultikits.ultitools.manager.PluginManager.ModuleMessages;
 import com.ultikits.ultitools.text.Arg;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -76,6 +77,12 @@ final class ModuleDiscovery {
      * no module JAR at all.
      */
     void loadDiscoveredModules(PluginManager manager) {
+        Map<Path, PluginYmlReader.PluginYmlInfo> descriptors = new HashMap<>();
+        manager.moduleJarAdmission.entries().forEach((path, entry) -> descriptors.put(path, entry.getMetadata()));
+        PluginYmlReader.Startup.run(descriptors, () -> registerDiscoveredModules(manager));
+    }
+
+    private void registerDiscoveredModules(PluginManager manager) {
         int success = 0;
         if (manager.pluginClassList.isEmpty() && manager.discoveryRefusals == 0) {
             logger.get().log(Level.INFO, "[UltiTools-API] No UltiTools plugin found.");

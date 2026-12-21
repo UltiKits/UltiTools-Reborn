@@ -47,12 +47,12 @@ import com.ultikits.ultitools.utils.TestHelper;
  * must not log a SEVERE "skipped class...built against an older API" line for a class that fails
  * to load only because it references a type belonging to a plugin the module's own {@code
  * plugin.yml} declares under {@code softdepend:}, when that plugin is absent or disabled -- while
- * every other load failure (an undeclared dependency, or the module's own broken reference) must
+ * every other candidate load failure (undeclared dependency or broken reference) must
  * still produce that SEVERE line exactly as before.
  * <br>
  * UltiEconomy#20 / UltiTools-Reborn#550：{@code PluginManager.scanEntitiesInJar} 的实体扫描不应该为
  * “仅仅因为引用了模块自身 {@code plugin.yml} 中 {@code softdepend:} 声明的插件、而该插件当前缺失或未启用”
- * 而记一条 SEVERE；但除此之外的任何加载失败（未声明的依赖、模块自身的坏引用）仍然必须保留原有的 SEVERE。
+ * 而记一条 SEVERE；但除此之外的候选类加载失败（未声明的依赖、模块自身的坏引用）仍然必须保留原有的 SEVERE。
  */
 @DisplayName("PluginManager 实体扫描 softdepend 缺失日志级别测试（UltiEconomy#20 / #550）")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
@@ -191,8 +191,8 @@ class PluginManagerEntityScanSoftDependTest {
     }
 
     @Test
-    @DisplayName("场景 3：模块自身的坏引用（与任何可选插件无关）——仍然记 SEVERE")
-    void modulesOwnBrokenReferenceUnrelatedToAnyOptionalPluginStaysSevere() throws Throwable {
+    @DisplayName("场景 3：实体扫描不加载不含 @Table 描述符的类")
+    void unrelatedBrokenNonEntityDoesNotProduceASummary() throws Throwable {
         File pluginJar = createModuleJarWithSoftDepend(
                 "own-broken-reference.jar",
                 Collections.emptyList(),
@@ -205,10 +205,8 @@ class PluginManagerEntityScanSoftDependTest {
             Set<Class<?>> scanned = invokeScanEntitiesInJar(pluginJar, loader);
 
             assertThat(scanned).containsExactly(loader.loadClass(WorkingEntity.class.getName()));
-            assertThat(diagnosticsLogs).anyMatch(r -> Level.SEVERE.equals(r.getLevel())
-                    && r.getMessage() != null
-                    && r.getMessage().contains(pluginJar.getName())
-                    && r.getMessage().contains(ModuleOwnBrokenReferenceStandIn.class.getName()));
+            assertThat(diagnosticsLogs).noneMatch(r -> r.getMessage().contains(pluginJar.getName()));
+            assertThat(bukkitLogs).noneMatch(r -> r.getMessage().contains(ModuleOwnBrokenReferenceStandIn.class.getName()));
         }
     }
 
@@ -363,6 +361,7 @@ class PluginManagerEntityScanSoftDependTest {
     }
 
     /** Stands in for {@code EconomyPlaceholderExpansion extends PlaceholderExpansion}. */
+    @Table("optional_entity")
     static class EntityScanExpansionStandIn extends AbsentPluginApiType {
     }
 

@@ -62,6 +62,7 @@ import com.ultikits.ultitools.utils.CodeSourceLocations;
 import com.ultikits.ultitools.utils.DirectoryModuleDescriptor;
 import com.ultikits.ultitools.utils.DependencyUtils;
 import com.ultikits.ultitools.utils.FileUtils;
+import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.ResourceHashSidecar;
 import com.ultikits.ultitools.utils.VersionComparatorUtil;
 
@@ -183,6 +184,10 @@ public abstract class UltiToolsPlugin implements IPlugin, Configurable {
      * @return YamlConfiguration object with default values if loading fails
      */
     private YamlConfiguration loadPluginConfiguration() {
+        YamlConfiguration admitted = PluginYmlReader.Startup.configuration(getClass());
+        if (admitted != null) {
+            return admitted;
+        }
         try (InputStream inputStream = getInputStream()) {
             if (inputStream == null) {
                 getLogger().error("Cannot find plugin.yml in the plugin jar");

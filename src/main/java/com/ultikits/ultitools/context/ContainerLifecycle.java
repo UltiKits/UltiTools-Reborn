@@ -139,6 +139,7 @@ final class ContainerLifecycle {
             container.suppliedPrototypes.clear();
             container.retiredPrototypes = new ReferenceQueue<>();
             container.assembledConfigurations.clear();
+            container.beanFactories.clear();
             container.isStarted = false;
         }
 

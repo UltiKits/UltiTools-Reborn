@@ -25,6 +25,7 @@ import org.bukkit.command.TabExecutor;
 import org.bukkit.plugin.Plugin;
 
 final class ContainerBeanLookup {
+    private static final Object LOCAL_MISS = new Object();
     private final SimpleContainer container;
 
     ContainerBeanLookup(SimpleContainer container) {
@@ -174,9 +175,14 @@ final class ContainerBeanLookup {
     private <T> Object resolveAssignableBean(Class<T> type) {
         Map<Class<?>, Object> resolutionCache = container.resolvedTypeCache;
         Map<String, Object> singletons = container.visibleSingletons();
-        // A creator-local candidate set must neither read nor populate the shared cache.
-        if (singletons == container.singletonObjects) {
+        // Creator-local candidates and callbacks filtered by the current host binding can vary
+        // independently of singleton publication. Neither may use the shared cache.
+        boolean commandCallback = type == CommandExecutor.class || type == TabCompleter.class || type == TabExecutor.class;
+        if (!commandCallback && singletons == container.singletonObjects) {
             Object cached = resolutionCache.get(type);
+            if (cached == LOCAL_MISS) {
+                return lookupParentOnMiss(type, null);
+            }
             if (cached != null) {
                 return cached;
             }
@@ -193,7 +199,6 @@ final class ContainerBeanLookup {
         // its own creation until the stack overflowed. Spring does the same:
         // DefaultListableBeanFactory.findAutowireCandidates records a not-yet-created candidate's
         // type and instantiates only the one it selects.
-        boolean commandCallback = type == CommandExecutor.class || type == TabCompleter.class || type == TabExecutor.class;
         Object host = commandCallback ? container.typeMappings.getOrDefault(UltiToolsPlugin.class, container.typeMappings.get(Plugin.class)) : null;
         List<ByTypeCandidate> candidates = describeCandidates(type, singletons);
         if (host != null) {
@@ -201,6 +206,11 @@ final class ContainerBeanLookup {
         }
 
         if (candidates.isEmpty()) {
+            // Cache only a local absence. The parent may be replaced or publish a new service
+            // at any time. A root must not retain classes from a child that missed here.
+            if (resolutionCache != null && container.parent != null) {
+                resolutionCache.put(type, LOCAL_MISS);
+            }
             return lookupParentOnMiss(type, host);
         }
 

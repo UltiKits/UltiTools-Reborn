@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -25,6 +26,7 @@ import java.util.logging.Logger;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Reads a module's own {@code plugin.yml} from its code source or matching resource directory, given only a
@@ -48,6 +50,64 @@ public final class PluginYmlReader {
 
     private PluginYmlReader() {
         // Utility class - not instantiable.
+    }
+
+    /**
+     * Reuses admission metadata only while sorting and registering this start's modules.
+     * A replacement or a later direct registration must read its own descriptor, even at
+     * the same path. No module class or loader is retained by the scope.
+     */
+    @ApiStatus.Internal
+    public static final class Startup {
+        private static final ScopedValue<Map<Path, PluginYmlInfo>> DESCRIPTORS = ScopedValue.newInstance();
+
+        private Startup() {
+        }
+
+        public static void run(Map<Path, PluginYmlInfo> descriptors, Runnable registration) {
+            ScopedValue.where(DESCRIPTORS, Map.copyOf(descriptors)).run(registration);
+        }
+
+        private static @Nullable PluginYmlInfo lookup(Class<?> type) {
+            if (!DESCRIPTORS.isBound()) {
+                return null;
+            }
+            CodeSource source = type.getProtectionDomain().getCodeSource();
+            if (source == null || source.getLocation() == null) {
+                return null;
+            }
+            File file = CodeSourceLocations.toFile(source.getLocation());
+            return DESCRIPTORS.get().get(file.toPath().toAbsolutePath().normalize());
+        }
+
+        public static PluginYmlInfo read(Class<?> type) {
+            PluginYmlInfo admitted = lookup(type);
+            return admitted != null ? admitted : PluginYmlReader.read(type);
+        }
+
+        public static PluginYmlInfo read(File jar) {
+            PluginYmlInfo admitted = DESCRIPTORS.isBound()
+                    ? DESCRIPTORS.get().get(jar.toPath().toAbsolutePath().normalize()) : null;
+            return admitted != null ? admitted : readFromJarFile(jar);
+        }
+
+        /** A private copy for the module constructor. Direct registrations keep their own resource lookup. */
+        public static @Nullable YamlConfiguration configuration(Class<?> type) {
+            PluginYmlInfo info = lookup(type);
+            if (info == null) {
+                return null;
+            }
+            YamlConfiguration copy = new YamlConfiguration();
+            copy.set("name", info.name);
+            copy.set("main", info.main);
+            copy.set("version", info.version);
+            copy.set("api-version", info.apiVersion);
+            copy.set("loadAfter", info.loadAfter);
+            copy.set("authors", info.authors);
+            copy.set("identify-string", info.identifyString);
+            copy.set("source-language", info.sourceLanguage);
+            return copy;
+        }
     }
 
     /**
@@ -216,7 +276,7 @@ public final class PluginYmlReader {
         String version = config.getString("version");
         String apiVersion = config.getString("api-version");
         return new PluginYmlInfo(name, main, loadAfter, softDepend, depend, version, apiVersion,
-                config.getString("bootstrapper"));
+                config.getString("bootstrapper"), config);
     }
 
     private static void logDescriptorWarning(String action, String moduleJar, Exception failure) {
@@ -263,6 +323,9 @@ public final class PluginYmlReader {
         private final String version;
         private final String apiVersion;
         private final String bootstrapper;
+        private final List<String> authors;
+        private final String identifyString;
+        private final String sourceLanguage;
 
         PluginYmlInfo(String name, String main, List<String> loadAfter, List<String> softDepend,
                 List<String> depend) {
@@ -276,6 +339,14 @@ public final class PluginYmlReader {
 
         PluginYmlInfo(String name, String main, List<String> loadAfter, List<String> softDepend,
                 List<String> depend, String version, String apiVersion, String bootstrapper) {
+            this(name, main, loadAfter, softDepend, depend, version, apiVersion, bootstrapper, null);
+        }
+
+        private PluginYmlInfo(String name, String main, List<String> loadAfter, List<String> softDepend,
+                List<String> depend, String version, String apiVersion, String bootstrapper, YamlConfiguration config) {
+            this.authors = config == null ? List.of() : List.copyOf(config.getStringList("authors"));
+            this.identifyString = config == null ? null : config.getString("identify-string");
+            this.sourceLanguage = config == null ? null : config.getString("source-language");
             this.bootstrapper = bootstrapper;
             this.name = name;
             this.main = main;
