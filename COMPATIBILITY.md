@@ -968,6 +968,19 @@ during delivery and use separate calls when the text varies by recipient.
 
 ### Configuration (7.8)
 
+As of 7.8.0, modules and connected plugins can save a nested key directly into
+`rules: {}`. Earlier versions refused `saveOperatorMapEntry("rules", "a", "k1")`
+when `a` was missing. The call now creates every missing parent under the empty
+map and saves only `k1`. Use this call to leave sibling edits in memory.
+The call still refuses a write if a parent map is explicitly `null` or if the line
+is shared with another entry. It replaces a `null` at the named key itself.
+
+As of 7.8.0, a configuration discovery failure identifies missing constructors,
+denied access or the exception type thrown by the selected constructor. Previously
+all three messages suggested a missing constructor. If the class declares a
+`(String)` constructor, make it accessible and fix any exception it throws.
+The framework tries the no-argument constructor only when `(String)` is absent.
+
 ### Events and panel (7.8)
 
 As of 7.8.0, the connection executor encodes and sends responder results. Previously this

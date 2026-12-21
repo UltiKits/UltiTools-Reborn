@@ -302,7 +302,8 @@ public abstract class AbstractConfigEntity {
      * only that entry's key at the configuration write gate, which refuses any change to another byte of the file and
      * then throws {@link ConfigWriteRefusedException} naming the reason, leaving the file and the in-memory value as
      * they are. A map that is empty in the file ({@code {}}), or that the change empties, is owned as a whole, since its
-     * key line changes with its first or last entry.
+     * key line changes with its first or last entry. As of 7.8.0, a nested write can also expand an empty map
+     * when it creates every missing map down to the named key. No sibling from memory is included.
      *
      * @param entryPath the {@link ConfigEntry#path()} of a setting declared as a {@link Map}
      * @param mapKeys   the keys from that map down to the entry, one whole key each; usually just the entry's key
@@ -595,7 +596,8 @@ public abstract class AbstractConfigEntity {
      * the module's own reload hook, so a {@code language} switch applied by {@code /ul reload} reaches the comments
      * too (maintainer decision 2026-10-04, "the framework only refreshes comments on reload").
      * <p>
-     * <b>Why it cannot overwrite operator content.</b> It reads the file afresh and hands the config write gate
+     * <b>Why it cannot overwrite operator content.</b> If the bound comments need refreshing, it reads the file
+     * afresh and hands the config write gate
      * ({@link OperatorFileWriter}) a comment-only write that owns just the comment lines the framework identifies
      * as its own above token-commented keys (#604), checked against the bytes of that fresh read: no value, no key
      * and no other comment line can change, so an operator's invalid value, a key
