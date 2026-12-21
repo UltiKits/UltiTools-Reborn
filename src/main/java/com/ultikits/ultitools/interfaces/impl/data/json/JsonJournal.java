@@ -33,6 +33,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
@@ -120,12 +124,16 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  * {@link #writeRecord(long, Kind, List)} calls may run at once if their sequence numbers differ:
  * each touches only its own two record file names. A checkpoint may run alongside them, because it
  * deletes only records numbered at or below its own number, which its caller has captured; the
- * caller runs one checkpoint at a time. {@link #recover()} runs alone, before the identity is
- * used.
+ * caller runs one checkpoint at a time. Up to {@value #CHECKPOINT_WORKERS} workers per checkpoint
+ * write and force independent temporary files. The caller publishes them in record order and
+ * waits for the workers even on failure. {@link #recover()} runs alone, before the identity is used.
  *
  * @since 6.3.0
  */
 final class JsonJournal {
+
+    /** Bound both open files and queued work per checkpoint. */
+    private static final int CHECKPOINT_WORKERS = 8;
 
     /** Name of an identity's journal directory. */
     static final String DIRECTORY_NAME = ".ultitools-journal";
@@ -197,6 +205,9 @@ final class JsonJournal {
 
     /** Test seam for every file move the journal makes; the default is {@link Files#move}. */
     private static volatile Mover mover = DEFAULT_MOVER;
+
+    private static final EntityForcer FORCE_FILE = channel -> channel.force(true);
+    private static volatile EntityForcer entityForcer = FORCE_FILE;
 
     /** Test seam: whether a failed move is retried; the default follows the operating system. */
     private static volatile boolean moveRetry = DEFAULT_MOVE_RETRY;
@@ -296,11 +307,7 @@ final class JsonJournal {
             }
             move(temporary, committed);
         } catch (IOException failure) {
-            try {
-                deleteRegularFile(temporary);
-            } catch (IOException cleanupFailure) {
-                failure.addSuppressed(cleanupFailure);
-            }
+            discardTemporary(temporary, failure);
             throw failure;
         }
         fire(kind.label + RENAMED);
@@ -483,38 +490,37 @@ final class JsonJournal {
      */
     void writeEntityFiles(String phase, List<Entry> entries, Path recordFile) throws IOException {
         Set<Path> touched = new LinkedHashSet<>();
-        for (int i = 0; i < entries.size(); i++) {
-            Entry entry = entries.get(i);
-            Path target;
-            try {
-                target = entityFileOf(entry);
-            } catch (InvalidPathException invalid) {
-                throw new IOException("The JSON journal record " + recordFile.toAbsolutePath()
-                        + " holds the entry of " + unnameable(entry, invalid) + ".", invalid);
-            }
-            Path tableDirectory = target.getParent();
-            rejectLinkedDirectory(tableDirectory);
-            if (entry.isDelete()) {
-                deleteRegularFile(target);
-            } else {
-                Path temporary = writeTemporaryEntityFile(entry.afterImage());
-                try {
-                    fire(phase + ENTITY_TEMP_WRITTEN);
-                    createDirectories(tableDirectory);
-                    moveReplacing(temporary, target);
-                } catch (IOException failure) {
-                    try {
-                        deleteRegularFile(temporary);
-                    } catch (IOException cleanupFailure) {
-                        failure.addSuppressed(cleanupFailure);
+        // Only independent temporary files run concurrently. Publish the same prefix in record
+        // order on failure, including deletes. Recovery and single-entry writes stay synchronous.
+        boolean parallel = PHASE_CHECKPOINT.equals(phase) && entries.size() > 1;
+        List<Future<Path>> batch = new ArrayList<>(CHECKPOINT_WORKERS);
+        try (ExecutorService workers = parallel ? Executors.newFixedThreadPool(CHECKPOINT_WORKERS) : null) {
+            for (int i = 0; i < entries.size(); i++) {
+                int slot = i % CHECKPOINT_WORKERS;
+                if (workers != null && slot == 0) {
+                    batch.clear();
+                    for (int j = i; j < entries.size() && batch.size() < CHECKPOINT_WORKERS; j++) {
+                        Entry entry = entries.get(j);
+                        batch.add(entry.isDelete() ? null : workers.submit(() -> writeTemporaryEntityFile(entry.afterImage())));
                     }
-                    throw failure;
+                }
+                Future<Path> prepared = workers == null ? null : batch.get(slot);
+                touched.add(applyEntry(phase, entries.get(i), recordFile, prepared));
+                if (prepared != null) {
+                    batch.set(slot, null);
+                }
+                if (i < entries.size() - 1) {
+                    fire(phase + BETWEEN_ENTITY_FILES);
                 }
             }
-            touched.add(tableDirectory);
-            if (i < entries.size() - 1) {
-                fire(phase + BETWEEN_ENTITY_FILES);
+        } catch (IOException | RuntimeException | Error failure) {
+            // ExecutorService.close has joined the workers, including on interrupt or shutdown.
+            for (Future<Path> file : batch) {
+                if (file != null && file.state() == Future.State.SUCCESS) {
+                    discardTemporary(file.resultNow(), failure);
+                }
             }
+            throw failure;
         }
         String consequence = PHASE_RECOVERY.equals(phase)
                 ? "Recovery stops before deleting the applied journal records; this data stays closed and the next"
@@ -528,6 +534,58 @@ final class JsonJournal {
             }
         }
         fire(phase + TABLE_DIRS_FORCED);
+    }
+
+    private Path applyEntry(String phase, Entry entry, Path recordFile, Future<Path> prepared) throws IOException {
+        Path target;
+        try {
+            target = entityFileOf(entry);
+        } catch (InvalidPathException invalid) {
+            throw new IOException("The JSON journal record " + recordFile.toAbsolutePath()
+                    + " holds the entry of " + unnameable(entry, invalid) + ".", invalid);
+        }
+        Path tableDirectory = target.getParent();
+        rejectLinkedDirectory(tableDirectory);
+        if (entry.isDelete()) {
+            deleteRegularFile(target);
+        } else {
+            Path temporary = prepared == null ? writeTemporaryEntityFile(entry.afterImage()) : awaitFile(prepared);
+            try {
+                fire(phase + ENTITY_TEMP_WRITTEN);
+                createDirectories(tableDirectory);
+                moveReplacing(temporary, target);
+            } catch (IOException failure) {
+                if (prepared == null) {
+                    discardTemporary(temporary, failure);
+                }
+                throw failure;
+            }
+        }
+        return tableDirectory;
+    }
+
+    private static Path awaitFile(Future<Path> file) throws IOException {
+        try {
+            return file.get();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for a JSON checkpoint file", interrupted);
+        } catch (ExecutionException failure) {
+            switch (failure.getCause()) {
+                case IOException io -> throw io;
+                case RuntimeException runtime -> throw runtime;
+                case Error error -> throw error;
+                default -> throw new IOException(failure.getCause());
+            }
+        }
+    }
+
+    private static void discardTemporary(Path temporary, Throwable failure) {
+        try {
+            deleteRegularFile(temporary);
+        } catch (IOException cleanupFailure) {
+            failure.addSuppressed(cleanupFailure);
+        }
     }
 
     // ===== Internals =====
@@ -581,13 +639,9 @@ final class JsonJournal {
         FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         try (channel) {
             writeFully(channel, afterImage.getBytes(StandardCharsets.UTF_8));
-            channel.force(true);
+            entityForcer.force(channel);
         } catch (IOException failure) {
-            try {
-                deleteRegularFile(temporary);
-            } catch (IOException cleanupFailure) {
-                failure.addSuppressed(cleanupFailure);
-            }
+            discardTemporary(temporary, failure);
             throw failure;
         }
         return temporary;
@@ -1032,6 +1086,15 @@ final class JsonJournal {
     /** Forces a directory's entries to disk; replaceable in tests. */
     interface DirectoryForcer {
         void force(Path directory) throws IOException;
+    }
+
+    /** Forces an open temporary entity file; replaceable in tests. */
+    interface EntityForcer {
+        void force(FileChannel channel) throws IOException;
+    }
+
+    static void installEntityForcer(EntityForcer forcer) {
+        entityForcer = forcer == null ? FORCE_FILE : forcer;
     }
 
     /** Moves a file; replaceable in tests. */
