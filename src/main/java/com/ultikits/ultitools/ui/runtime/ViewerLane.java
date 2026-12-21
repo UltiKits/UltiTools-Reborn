@@ -3,6 +3,9 @@ package com.ultikits.ultitools.ui.runtime;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.TaskRetiredException;
+import com.ultikits.ultitools.ui.GridSession;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CompletionException;
@@ -39,6 +42,17 @@ public final class ViewerLane {
         schedule();
     }
 
+    /** Queues a declarative frame behind the current action, if this session has a runtime lane. */
+    public static boolean enqueueFrame(GridSession session, Runnable frame) {
+        if (!(session instanceof RuntimeGridSession grid)) { return false; }
+        grid.dispatch(new Frame(frame));
+        return true;
+    }
+
+    private record Frame(Runnable task) implements Runnable {
+        @Override public void run() { task.run(); }
+    }
+
     private void schedule() {
         if (tasks.isEmpty()) { return; }
         Object ticket = new Object();
@@ -73,20 +87,42 @@ public final class ViewerLane {
     private void drain(Object ticket, boolean global) {
         if (!ticket.equals(submitted.get())) { return; }
         boolean handedOff = false;
+        boolean ranFrame = false;
+        List<Frame> deferred = null;
         try {
             if (!global && isRetired()) { handedOff = true; handOff(ticket); return; }
             Runnable task;
             while ((task = tasks.poll()) != null) {
-                try {
-                    task.run();
-                } catch (Throwable failure) {
-                    logger.log(Level.WARNING, "UI viewer continuation failed for " + viewer.getUniqueId(), failure);
-                    UiRuntime.rethrowFatal(failure);
+                // Enforce the budget at execution, including frames already queued by another page.
+                // Ordinary continuations (in particular backend updates) still run in this drain.
+                if (task instanceof Frame frame) {
+                    if (ranFrame) {
+                        if (deferred == null) { deferred = new ArrayList<>(); }
+                        deferred.add(frame);
+                        continue;
+                    }
+                    ranFrame = true;
+                    frame.run(); // GuiScheduler reports failures and propagates Errors.
+                } else {
+                    runContinuation(task);
                 }
                 if (!global && isRetired()) { handedOff = true; handOff(ticket); return; }
             }
         } finally {
-            if (!handedOff) { retry(ticket); }
+            if (deferred != null) { tasks.addAll(deferred); }
+            if (!handedOff) {
+                if (deferred == null) { retry(ticket); }
+                else if (submitted.compareAndSet(ticket, null)) { schedule(); }
+            }
+        }
+    }
+
+    private void runContinuation(Runnable task) {
+        try {
+            task.run();
+        } catch (Throwable failure) {
+            logger.log(Level.WARNING, "UI viewer continuation failed for " + viewer.getUniqueId(), failure);
+            UiRuntime.rethrowFatal(failure);
         }
     }
 

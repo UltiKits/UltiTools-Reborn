@@ -4,6 +4,7 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.internal.FrameworkMessages;
 import com.ultikits.ultitools.interfaces.impl.data.DataKeys;
 
+import com.google.common.collect.MapMaker;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Table;
@@ -47,6 +48,8 @@ public class MysqlDataStore implements DataStore {
     // Shutdown excludes cache updates, never table creation or backfill.
     private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
     private volatile boolean closed;
+    // Weak identity keys disappear with the host. Even an equal replacement scope resolves afresh.
+    private final Map<DataScope, String> identities = new MapMaker().weakKeys().makeMap();
 
     /**
      * Operator cache, keyed by (requesting identity, entity class). Not static -- see class
@@ -95,6 +98,8 @@ public class MysqlDataStore implements DataStore {
         config.addDataSourceProperty("cachePrepStmts", String.valueOf(mysqlConfig.isCachePrepStmts()));
         config.addDataSourceProperty("prepStmtCacheSize", String.valueOf(mysqlConfig.getPrepStmtCacheSize()));
         config.addDataSourceProperty("prepStmtCacheSqlLimit", String.valueOf(mysqlConfig.getPrepStmtCacheSqlLimit()));
+        config.addDataSourceProperty("connectTimeout", String.valueOf(mysqlConfig.getConnectTimeout()));
+        config.addDataSourceProperty("socketTimeout", String.valueOf(mysqlConfig.getSocketTimeout()));
         config.setConnectionTimeout(mysqlConfig.getConnectionTimeout());
         // Hikari checks elapsed acquisition time only after validating a borrowed connection.
         // Reserve half the wait for validation, respecting Hikari's 250 ms minimum.
@@ -214,12 +219,17 @@ public class MysqlDataStore implements DataStore {
      * Resolves {@code scope}'s operator-cache identity: the internal (plugin
      * name) shape when {@code scope} is an internal plugin's own scope (its {@code dataFolder} is
      * exactly the core framework's own data folder, {@code DataScope.forPlugin}'s construction --
-     * the same disambiguation {@code JsonStore.identityOf(DataScope)} and {@code
+     * the same disambiguation {@code JsonStore.locationFor(DataScope)} and {@code
      * SQLiteDataStore.dbPathFor(DataScope)} use, 02-05), the external (canonical folder path)
      * shape otherwise. Shared by {@link #transactionManagerFor(DataScope)} and {@link
      * #getOperatorUnchecked(DataScope, Class)} (02-13) so the two never disagree on identity.
      */
-    private static String identityFor(DataScope scope) {
+    private String identityFor(DataScope scope) {
+        String cached = identities.get(scope);
+        return cached != null ? cached : whileOpen(() -> identities.computeIfAbsent(scope, MysqlDataStore::resolveIdentity));
+    }
+
+    private static String resolveIdentity(DataScope scope) {
         UltiTools ultiTools = UltiTools.getInstance();
         boolean internal = ultiTools != null && ultiTools.getDataFolder() != null
                 && ultiTools.getDataFolder().equals(scope.getDataFolder());
@@ -251,6 +261,7 @@ public class MysqlDataStore implements DataStore {
             closed = true;
             dataOperatorMap.clear();
             transactionManagerMap.clear();
+            identities.clear();
         } finally {
             lifecycle.writeLock().unlock();
         }

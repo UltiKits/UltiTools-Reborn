@@ -12,6 +12,7 @@ import com.ultikits.ultitools.ui.GridSlot;
 import com.ultikits.ultitools.ui.SlotBinding;
 import com.ultikits.ultitools.ui.UiBackend.BackendCallbacks;
 import com.ultikits.ultitools.ui.runtime.PlayerInventoryPreparation;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -19,6 +20,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.ItemStack;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
@@ -32,6 +34,8 @@ public final class ChestScreen implements InventoryHolder {
     private final Scheduler scheduler;
     private final Map<GridSlot, Long> leftClicks = new HashMap<>();
     private final Map<Object, TaskHandle> drags = new HashMap<>();
+    private final ItemStack[] icons;
+    private Object renderVersion;
     private Inventory inventory;
     private Grid grid;
     private TaskHandle syncTask;
@@ -47,7 +51,8 @@ public final class ChestScreen implements InventoryHolder {
         this.scheduler = scheduler;
         this.grid = grid;
         this.title = title;
-        inventory = Bukkit.createInventory(this, grid.rows() * Grid.COLUMNS, title);
+        icons = new ItemStack[grid.rows() * Grid.COLUMNS];
+        inventory = Bukkit.createInventory(this, icons.length, title);
     }
 
     @Override public @NotNull Inventory getInventory() { return inventory; }
@@ -55,6 +60,15 @@ public final class ChestScreen implements InventoryHolder {
     BackendCallbacks<?> callbacks() { return callbacks; }
     Grid grid() { return grid; }
     void grid(Grid next) { grid = next; }
+
+    /** Only this screen owns the rendered originals. The inventory receives independent copies. */
+    ItemStack[] icons(Object version) {
+        if (version == null || !version.equals(renderVersion)) {
+            Arrays.fill(icons, null);
+            renderVersion = version;
+        }
+        return icons;
+    }
 
     boolean showing(InventoryView view) { return inventory.equals(view.getTopInventory()); }
 
@@ -166,6 +180,7 @@ public final class ChestScreen implements InventoryHolder {
         drags.values().forEach(TaskHandle::cancel);
         drags.clear();
         leftClicks.clear();
+        Arrays.fill(icons, null);
         if (session.viewer().isOnline() && showing(session.viewer().getOpenInventory())) {
             session.viewer().closeInventory();
         }

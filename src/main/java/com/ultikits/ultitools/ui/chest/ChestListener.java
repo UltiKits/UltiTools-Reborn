@@ -49,17 +49,19 @@ public final class ChestListener implements Listener {
         boolean previouslyCancelled = event.isCancelled();
         event.setCancelled(true);
         if (previouslyCancelled || !accepts(screen, event.getView())) { screen.synchronizeClient(); return; }
-        ClickInput input = input(screen, event);
-        boolean storageBound = input.kind() == SlotKind.OUTSIDE && screen.grid().bindings().values().stream()
-                .anyMatch(binding -> binding.container().kind() == ContainerKind.STORAGE);
-        ClickDecision decision = ClickDecoder.decode(input, storageBound, clickGestures(screen.grid(), input));
-        if (decision instanceof ClickDecision.Allow) {
-            event.setCancelled(false);
-            screen.reopenLater();
-            return;
+        try {
+            ClickInput input = input(screen, event);
+            boolean storageBound = input.kind() == SlotKind.OUTSIDE && screen.grid().bindings().values().stream()
+                    .anyMatch(binding -> binding.container().kind() == ContainerKind.STORAGE);
+            ClickDecision decision = ClickDecoder.decode(input, storageBound, clickGestures(screen.grid(), input));
+            if (decision instanceof ClickDecision.Allow) {
+                event.setCancelled(false);
+            } else {
+                dispatch(screen, event.getView(), decision);
+            }
+        } finally {
+            if (event.isCancelled()) { screen.synchronizeClient(); }
         }
-        dispatch(screen, event.getView(), decision);
-        screen.synchronizeClient();
         screen.reopenLater();
     }
 
@@ -69,18 +71,20 @@ public final class ChestListener implements Listener {
         boolean previouslyCancelled = event.isCancelled();
         event.setCancelled(true);
         if (previouslyCancelled || !accepts(screen, event.getView())) { screen.synchronizeClient(); return; }
-        Map<Integer, SlotKind> targets = new LinkedHashMap<>();
-        event.getRawSlots().forEach(raw -> targets.put(raw, screen.kind(raw)));
-        InventoryView view = event.getView();
-        ClickDecision decision = DragDecoder.decode(event.getType(), targets, view::convertSlot,
-                raw -> storageGestures(screen.grid().bindings().get(GridSlot.ofIndex(raw))).contains(StorageGesture.CROSS_DRAG));
-        if (decision instanceof ClickDecision.Allow) {
-            event.setCancelled(false);
-            screen.reopenLater();
-            return;
+        try {
+            Map<Integer, SlotKind> targets = new LinkedHashMap<>();
+            event.getRawSlots().forEach(raw -> targets.put(raw, screen.kind(raw)));
+            InventoryView view = event.getView();
+            ClickDecision decision = DragDecoder.decode(event.getType(), targets, view::convertSlot,
+                    raw -> storageGestures(screen.grid().bindings().get(GridSlot.ofIndex(raw))).contains(StorageGesture.CROSS_DRAG));
+            if (decision instanceof ClickDecision.Allow) {
+                event.setCancelled(false);
+            } else if (decision instanceof ClickDecision.Apply apply) {
+                deferDrag(screen, event, apply.gesture());
+            }
+        } finally {
+            if (event.isCancelled()) { screen.synchronizeClient(); }
         }
-        if (decision instanceof ClickDecision.Apply apply) { deferDrag(screen, event, apply.gesture()); }
-        screen.synchronizeClient();
         screen.reopenLater();
     }
 

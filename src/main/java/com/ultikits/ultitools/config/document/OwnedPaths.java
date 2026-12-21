@@ -3,6 +3,8 @@ package com.ultikits.ultitools.config.document;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -124,8 +126,8 @@ public final class OwnedPaths {
     /** Collects owned paths; each path is copied, so later changes to the caller's list do not leak in. */
     public static final class Builder {
 
-        private final List<List<String>> values = new ArrayList<>();
-        private final List<List<String>> comments = new ArrayList<>();
+        private final Set<List<String>> values = new LinkedHashSet<>();
+        private final Set<List<String>> comments = new LinkedHashSet<>();
         private final Map<List<String>, Integer> commentRuns = new LinkedHashMap<>();
         private final Map<List<String>, CommentRanges> commentRanges = new LinkedHashMap<>();
 
@@ -212,14 +214,12 @@ public final class OwnedPaths {
                     Collections.unmodifiableMap(new LinkedHashMap<>(commentRuns)), Map.copyOf(commentRanges), false);
         }
 
-        private static void add(List<List<String>> target, List<String> path) {
+        private static void add(Set<List<String>> target, List<String> path) {
             if (path == null || path.isEmpty()) {
                 throw new IllegalArgumentException("An owned config key path needs at least one key");
             }
             List<String> copy = Collections.unmodifiableList(new ArrayList<>(path));
-            if (!target.contains(copy)) {
-                target.add(copy);
-            }
+            target.add(copy);
         }
     }
 }

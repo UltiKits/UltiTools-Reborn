@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.ui.chest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -27,6 +28,24 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class ChestReopenFailureTest {
+    @Test void closingReleasesTheOriginalStacksEvenIfTheScreenIsStillReferenced() {
+        var session = mock(GridSession.class);
+        var grid = mock(Grid.class);
+        when(grid.rows()).thenReturn(1);
+        when(session.viewer()).thenReturn(mock(Player.class));
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            Inventory inventory = mock(Inventory.class);
+            bukkit.when(() -> Bukkit.createInventory(any(InventoryHolder.class), eq(9), any(Component.class)))
+                    .thenReturn(inventory);
+            var screen = new ChestScreen(session, mock(BackendCallbacks.class), mock(Scheduler.class), grid, Component.empty());
+            ItemStack[] originals = screen.icons("v1");
+            originals[0] = mock(ItemStack.class);
+            originals[8] = mock(ItemStack.class);
+            screen.close();
+            assertThat(originals).containsOnlyNulls();
+        }
+    }
+
     @Test
     void throwingTitleReopenDeliversExactlyOneCloseCallback() {
         var callbacks = mock(BackendCallbacks.class);

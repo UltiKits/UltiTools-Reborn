@@ -186,8 +186,9 @@ public interface Query<T extends BaseDataEntity<String>> {
      * Delete matching results. At least one complete predicate is required.
      * Ordering, limits and offsets alone do not qualify.
      * <p>
-     * Without an active transaction, SQLite and MySQL select and validate all
-     * IDs once and commit batches of up to 100 IDs. A delete or hook failure
+     * With the built-in JDBC managers and no active transaction, SQLite and MySQL
+     * select and validate all IDs before starting batches of up to 100 IDs.
+     * Each batch locks before reading rows for {@code onDelete()}. A delete or hook failure
      * rolls back the current batch. Earlier commits remain in effect. Use an
      * explicit transaction for all-or-nothing deletion.
      *

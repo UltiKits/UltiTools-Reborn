@@ -5,6 +5,7 @@ import static com.ultikits.ultitools.config.document.ConfigDocument.writtenWithN
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,11 +88,13 @@ final class ConfigDocumentNodes {
         List<NodeTuple> tuples = old.getValue();
         removeTuples(old, tuple -> !Tag.MERGE.equals(tuple.getKeyNode().getTag())
                 && !value.containsKey(keyIdentity(keyConstructor, tuple.getKeyNode())));
+        keyConstructor.positions.invalidate(old);
         for (Map.Entry<?, ?> entry : value.entrySet()) {
             String key = (String) entry.getKey();
             int index = indexOf(keyConstructor, old, key);
             if (index < 0) {
                 tuples.add(new NodeTuple(representer().represent(key), newNode(entry.getValue())));
+                keyConstructor.positions.appended(old, key);
             } else if (!oldPlain.containsKey(key) || !PlainData.plainEquals(oldPlain.get(key), entry.getValue())) {
                 NodeTuple tuple = tuples.get(index);
                 Node updated = updateValue(tuple, oldPlain.get(key), entry.getValue());
@@ -265,14 +268,38 @@ final class ConfigDocumentNodes {
 
     /** Index of the last tuple whose key identity equals {@code key} (the last duplicate wins, as on read). */
     static int indexOf(ConfigDocument.NodeConstructor keyConstructor, MappingNode mapping, String key) {
-        List<NodeTuple> tuples = mapping.getValue();
-        for (int i = tuples.size() - 1; i >= 0; i--) {
-            Node keyNode = tuples.get(i).getKeyNode();
-            if (!Tag.MERGE.equals(keyNode.getTag()) && key.equals(keyIdentity(keyConstructor, keyNode))) {
-                return i;
-            }
+        return keyConstructor.positions.indexOf(mapping, key);
+    }
+
+    /** One document or verification tree. Last duplicate wins and YAML merge keys do not own a position. */
+    static final class KeyPositions {
+        private final Map<MappingNode, Map<String, Integer>> positions = new IdentityHashMap<>();
+        private final java.util.function.Function<Node, String> identity;
+
+        KeyPositions(java.util.function.Function<Node, String> identity) {
+            this.identity = identity;
         }
-        return -1;
+
+        int indexOf(MappingNode mapping, String key) {
+            return positions.computeIfAbsent(mapping, this::index).getOrDefault(key, -1);
+        }
+
+        private Map<String, Integer> index(MappingNode mapping) {
+            Map<String, Integer> keys = new HashMap<>();
+            List<NodeTuple> tuples = mapping.getValue();
+            for (int i = 0; i < tuples.size(); i++) {
+                Node key = tuples.get(i).getKeyNode();
+                if (!Tag.MERGE.equals(key.getTag())) { keys.put(identity.apply(key), i); }
+            }
+            return keys;
+        }
+
+        void appended(MappingNode mapping, String key) {
+            var keys = positions.get(mapping);
+            if (keys != null) { keys.put(key, mapping.getValue().size() - 1); }
+        }
+
+        void invalidate(MappingNode mapping) { positions.remove(mapping); }
     }
 
     static String keyIdentity(ConfigDocument.NodeConstructor keyConstructor, Node keyNode) {

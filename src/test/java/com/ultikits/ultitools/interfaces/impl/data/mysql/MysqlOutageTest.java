@@ -1,9 +1,12 @@
 package com.ultikits.ultitools.interfaces.impl.data.mysql;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.interfaces.impl.data.RelationalTestEngines;
 import com.zaxxer.hikari.HikariDataSource;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import javax.sql.DataSource;
 import java.io.File;
@@ -23,6 +26,60 @@ import static org.mockito.Mockito.*;
 class MysqlOutageTest {
     private final YamlConfiguration settings = YamlConfiguration.loadConfiguration(
             new File("src/main/resources/config.yml"));
+
+    @Test
+    void driverTimeoutsApplyToFreshAndUpgradedConfigs() {
+        assertThat(settings.getInt("mysql.connectTimeout")).isEqualTo(3000);
+        assertThat(settings.getInt("mysql.socketTimeout")).isEqualTo(30000);
+        for (Object missingOrInvalid : new Object[]{null, "bad"}) {
+            settings.set("mysql.socketTimeout", missingOrInvalid);
+            settings.set("mysql.connectTimeout", missingOrInvalid);
+            var properties = MysqlDataStore.buildConfig(new MysqlConfig(settings)).getDataSourceProperties();
+            assertThat(properties.getProperty("socketTimeout")).isEqualTo("30000");
+            assertThat(properties.getProperty("connectTimeout")).isEqualTo("3000");
+            assertThat(settings.get("mysql.socketTimeout")).isEqualTo(missingOrInvalid);
+        }
+    }
+
+    @Test
+    void configuredDriverTimeoutsAreIndependentOfPoolAcquisition() {
+        settings.set("mysql.connectionTimeout", 4500);
+        settings.set("mysql.socketTimeout", 0);
+        settings.set("mysql.connectTimeout", 1700);
+        var config = MysqlDataStore.buildConfig(new MysqlConfig(settings));
+        assertThat(config.getDataSourceProperties().getProperty("socketTimeout")).isEqualTo("0");
+        assertThat(config.getDataSourceProperties().getProperty("connectTimeout")).isEqualTo("1700");
+        assertThat(config.getConnectionTimeout()).isEqualTo(4500);
+        assertThat(settings.getInt("mysql.socketTimeout")).isZero();
+    }
+
+    @Nested
+    @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
+    class RealMysql {
+        @Test
+        void realMysqlStalledReadTimesOutAndPoolRecovers() throws SQLException {
+            settings.set("mysql.socketTimeout", 300);
+            var config = MysqlDataStore.buildConfig(new MysqlConfig(settings));
+            try (var fixture = RelationalTestEngines.realMysql()) {
+                config.setJdbcUrl(fixture.getJdbcUrl());
+                config.setUsername(fixture.getUsername());
+                config.setPassword(fixture.getPassword());
+            }
+            config.setMaximumPoolSize(1);
+            try (var pool = new HikariDataSource(config)) {
+                try (var connection = pool.getConnection(); var statement = connection.createStatement()) {
+                    assertThatThrownBy(() -> statement.executeQuery("SELECT SLEEP(2)"))
+                            .isInstanceOf(SQLException.class).hasRootCauseInstanceOf(java.net.SocketTimeoutException.class);
+                }
+                try (var connection = pool.getConnection(); var statement = connection.createStatement();
+                     var rows = statement.executeQuery("SELECT 1")) {
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getInt(1)).isOne();
+                    assertThat(connection.getNetworkTimeout()).isEqualTo(300);
+                }
+            }
+        }
+    }
 
     @Test
     void shorterDefaultRespectsExistingTimeouts() {

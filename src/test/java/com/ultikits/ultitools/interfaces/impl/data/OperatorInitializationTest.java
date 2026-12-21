@@ -76,6 +76,8 @@ class OperatorInitializationTest {
             if (backend.equals("sqlite")) {
                 var sqlite = new SQLiteDataStore();
                 sqlite.transactionManagerFor(scope);
+                assertTrue(pools.constructed().isEmpty());
+                sqlite.getDataSource(scope);
                 store = sqlite;
                 when(statement.executeQuery(startsWith("SELECT _rowid_"))).thenAnswer(call -> {
                     started.countDown();
@@ -166,17 +168,13 @@ class OperatorInitializationTest {
             var binding = new CountDownLatch(1);
             var resume = new CountDownLatch(1);
             var retry = workers.submit(() -> {
-                if (store instanceof SQLiteDataStore) {
-                    // SQLite's manager factory reads the backing data source before binding.
-                    when(pool.getDataSource()).thenAnswer(call -> {
-                        binding.countDown();
-                        assertTrue(resume.await(10, SECONDS));
-                        return null;
-                    });
-                    return store.getOperator(scope, Entity.class);
-                }
+                // Intercept manager construction for both backends. SQLite uses a subclass
+                // for suspension, so obtain its type from a separate, unopened store.
+                var managerType = store instanceof SQLiteDataStore
+                        ? new SQLiteDataStore().transactionManagerFor(scope).getClass()
+                        : DataSourceTransactionManager.class;
                 var manager = new DataSourceTransactionManager(pool);
-                try (var managers = mockConstruction(DataSourceTransactionManager.class,
+                try (var managers = mockConstruction(managerType,
                         withSettings().defaultAnswer(delegatesTo(manager)), (mock, context) -> {
                             binding.countDown();
                             assertTrue(resume.await(10, SECONDS));
