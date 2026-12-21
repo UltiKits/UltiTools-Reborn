@@ -7,6 +7,7 @@ import com.ultikits.ultitools.text.Text;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
@@ -28,6 +29,13 @@ public final class ModuleMessages implements Messages {
         this.resolver = resolver;
     }
 
+    /** Equality key for viewer-specific rendering across all published namespaces. */
+    public Object renderVersion(Audience viewer) {
+        return new RenderVersion(resolver.resolve(viewer), resolver.fallback(), engine.catalogueVersion());
+    }
+
+    private record RenderVersion(Locale locale, Locale fallback, Object catalogues) { }
+
     @Override public String namespace() { return namespace; }
 
     @Override public MessageKey key(String path) {
@@ -48,7 +56,11 @@ public final class ModuleMessages implements Messages {
         Objects.requireNonNull(audience, "audience");
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(action, "action");
-        audience.forEachAudience(recipient -> action.accept(recipient, render(text, recipient)));
+        var rendered = new ConcurrentHashMap<Locale, Component>();
+        audience.forEachAudience(recipient -> {
+            Locale locale = resolver.resolve(recipient);
+            action.accept(recipient, rendered.computeIfAbsent(locale, language -> render(text, language)));
+        });
     }
 
     @Override

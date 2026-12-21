@@ -29,6 +29,8 @@ import org.jetbrains.annotations.Nullable;
 @ApiStatus.Internal
 public final class TextEngine implements AutoCloseable {
     private final ConcurrentMap<String, Published> published = new ConcurrentHashMap<>();
+    // One opaque token covers nested message keys across namespaces without retaining old owners.
+    private volatile Object catalogueVersion = new Object();
     private final LocaleResolver resolver;
     private final MessageRenderer renderer;
     private final UltiToolsTranslator translator;
@@ -199,7 +201,7 @@ public final class TextEngine implements AutoCloseable {
         if (current != null && ownedBy(current, owner)) {
             return false;
         }
-        published.put(namespace, new Published(Objects.requireNonNull(owner, "owner"), prepared.pluginName(),
+        publishSnapshot(namespace, new Published(Objects.requireNonNull(owner, "owner"), prepared.pluginName(),
                 prepared.loaded().catalogue(), prepared, current));
         return true;
     }
@@ -235,7 +237,7 @@ public final class TextEngine implements AutoCloseable {
             throw externalConflict(namespace, pluginName, kind + " '" + current.pluginName() + "'");
         }
         var owner = new ExternalCatalogue(namespace);
-        published.put(namespace, new Published(owner, pluginName, prepared.loaded().catalogue(), prepared, null));
+        publishSnapshot(namespace, new Published(owner, pluginName, prepared.loaded().catalogue(), prepared, null));
         return owner;
     }
 
@@ -281,19 +283,35 @@ public final class TextEngine implements AutoCloseable {
     public synchronized void publish(Catalogue catalogue, Object owner) {
         Published current = published.get(catalogue.namespace());
         Published previous = current != null && ownedBy(current, owner) ? current.previous() : current;
-        published.put(catalogue.namespace(), new Published(Objects.requireNonNull(owner, "owner"),
+        publishSnapshot(catalogue.namespace(), new Published(Objects.requireNonNull(owner, "owner"),
                 catalogue.namespace(), catalogue, null, previous));
+    }
+
+    Object catalogueVersion() { return catalogueVersion; }
+
+    private void publishSnapshot(String namespace, @Nullable Published snapshot) {
+        if (snapshot == null) { published.remove(namespace); }
+        else { published.put(namespace, snapshot); }
+        catalogueVersion = new Object();
     }
 
     /** Withdraws an unloading owner, including any retained snapshot of a successfully superseded copy. */
     public synchronized void withdraw(String namespace, Object owner) {
-        published.computeIfPresent(namespace, (key, current) -> ownedBy(current, owner) ? null
-                : current.withPrevious(removePreviousOwner(current.previous(), owner)));
+        Published current = published.get(namespace);
+        if (current == null) { return; }
+        if (ownedBy(current, owner)) {
+            publishSnapshot(namespace, null);
+        } else {
+            published.put(namespace, current.withPrevious(removePreviousOwner(current.previous(), owner)));
+        }
     }
 
     /** Restores the prior catalogue only while the failed instance still owns the current publication. */
     public synchronized void rollback(String namespace, Object owner) {
-        published.computeIfPresent(namespace, (key, current) -> ownedBy(current, owner) ? current.previous() : current);
+        Published current = published.get(namespace);
+        if (current != null && ownedBy(current, owner)) {
+            publishSnapshot(namespace, current.previous());
+        }
     }
 
     private static boolean ownedBy(Published current, Object owner) {
@@ -325,7 +343,7 @@ public final class TextEngine implements AutoCloseable {
         CatalogueLoader.Loaded loaded = loader.withOverrides(
                 loader.load(namespace, current.catalogue().sourceLocale(), prepared.codeSource(), external),
                 prepared.overrideDirectory());
-        published.put(namespace, new Published(current.owner(), current.pluginName(), loaded.catalogue(), prepared,
+        publishSnapshot(namespace, new Published(current.owner(), current.pluginName(), loaded.catalogue(), prepared,
                 current.previous()));
         loaded.diagnostics().forEach(logger::warning);
     }
@@ -366,7 +384,10 @@ public final class TextEngine implements AutoCloseable {
     @PreDestroy
     public void close() {
         GlobalTranslator.translator().removeSource(translator);
-        published.clear();
+        synchronized (this) {
+            published.clear();
+            catalogueVersion = new Object();
+        }
     }
 
     private record FrameworkCatalogueSource(@Nullable URL codeSource, Path overrideDirectory) { }

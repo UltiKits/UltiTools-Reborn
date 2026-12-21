@@ -96,15 +96,18 @@ final class OperatorWriteVerification {
             EmptySections result = new EmptySections();
             Node tree = null;
             List<String> lines = null;
+            var positions = new ConfigDocumentNodes.KeyPositions(OperatorWriteVerification::identity);
+            Set<List<String>> changed = new java.util.HashSet<>(changes.values);
+            Set<List<String>> checked = new java.util.HashSet<>();
             for (List<String> path : changes.values) {
                 if (original.contains(path) || !candidate.contains(path)) {
                     continue;
                 }
                 List<String> section = nearestHeldAncestor(original, path);
-                if (section == null || result.expanded.contains(section) || ownedAbove(changes.values, section)) {
+                if (section == null || !checked.add(section) || ownedAbove(changed, section)) {
                     continue;
                 }
-                Object value = original.get(section);
+                Object value = original.valueAt(section);
                 boolean emptyMapping = value instanceof Map && ((Map<?, ?>) value).isEmpty();
                 if (value != null && !emptyMapping) {
                     continue;
@@ -113,7 +116,7 @@ final class OperatorWriteVerification {
                     tree = compose(text);
                     lines = lines(text);
                 }
-                NodeTuple tuple = tree == null ? null : find(tree, section);
+                NodeTuple tuple = tree == null ? null : find(tree, section, positions);
                 if (tuple == null || !onBlockKeyLine(tuple, lines, hasByteOrderMark(text))) {
                     continue;
                 }
@@ -147,9 +150,9 @@ final class OperatorWriteVerification {
         }
 
         /** Whether a value path the write changes is the section itself or a key above it (its line is owned anyway). */
-        private static boolean ownedAbove(List<List<String>> changed, List<String> section) {
-            for (List<String> path : changed) {
-                if (path.size() <= section.size() && section.subList(0, path.size()).equals(path)) {
+        private static boolean ownedAbove(Set<List<String>> changed, List<String> section) {
+            for (int depth = 1; depth <= section.size(); depth++) {
+                if (changed.contains(section.subList(0, depth))) {
                     return true;
                 }
             }
@@ -244,8 +247,8 @@ final class OperatorWriteVerification {
      * this exactly); a last line without a line break gains one, as check 3 allows.
      */
     private static String markExpandedSection(Side left, Side right, List<String> section, boolean leftBom, boolean rightBom) {
-        NodeTuple before = find(left.tree, section);
-        NodeTuple after = find(right.tree, section);
+        NodeTuple before = find(left.tree, section, left.positions);
+        NodeTuple after = find(right.tree, section, right.positions);
         if (before == null || after == null || !(after.getValueNode() instanceof MappingNode) || isFlow(after.getValueNode())) {
             return "a key this write owns cannot be located in the file";
         }
@@ -373,6 +376,8 @@ final class OperatorWriteVerification {
 
         private final ConfigDocument document;
         private final Node tree;
+        private final ConfigDocumentNodes.KeyPositions positions =
+                new ConfigDocumentNodes.KeyPositions(OperatorWriteVerification::identity);
         private final List<String> lines;
         private final boolean[] owned;
         private final Map<Integer, List<List<Object>>> nodes;
@@ -391,7 +396,7 @@ final class OperatorWriteVerification {
          * span also holds a node of a path the write does not own, or the comment is not where it belongs.
          */
         String markValue(List<String> path, int commentLines) {
-            NodeTuple tuple = find(tree, path);
+            NodeTuple tuple = find(tree, path, positions);
             if (tuple == null) {
                 return "a key this write owns cannot be located in the file";
             }
@@ -415,7 +420,7 @@ final class OperatorWriteVerification {
 
         /** Marks the {@code commentLines} owned comment lines directly above the key at {@code path}. */
         String markComment(List<String> path, int commentLines) {
-            NodeTuple tuple = find(tree, path);
+            NodeTuple tuple = find(tree, path, positions);
             if (tuple == null) {
                 return "a key this write owns cannot be located in the file";
             }
@@ -676,22 +681,17 @@ final class OperatorWriteVerification {
     }
 
     /** The tuple of the key at {@code path} (the last duplicate wins, as on read), or {@code null}. */
-    private static NodeTuple find(Node tree, List<String> path) {
+    private static NodeTuple find(Node tree, List<String> path, ConfigDocumentNodes.KeyPositions positions) {
         Node current = tree;
         NodeTuple found = null;
         for (String key : path) {
             if (!(current instanceof MappingNode)) {
                 return null;
             }
-            found = null;
-            for (NodeTuple tuple : ((MappingNode) current).getValue()) {
-                if (!Tag.MERGE.equals(tuple.getKeyNode().getTag()) && key.equals(identity(tuple.getKeyNode()))) {
-                    found = tuple;
-                }
-            }
-            if (found == null) {
-                return null;
-            }
+            MappingNode mapping = (MappingNode) current;
+            int index = positions.indexOf(mapping, key);
+            if (index < 0) { return null; }
+            found = mapping.getValue().get(index);
             current = found.getValueNode();
         }
         return found;

@@ -42,6 +42,15 @@ class ExternalPluginInProcessTest {
     }
 
     @Test
+    void dispatchesOfflinePlayersThroughTheFrameworkCachePolicy(ServerMock server) {
+        var player = server.addPlayer("Alex");
+        assertThat(server.dispatchCommand(player, "kitexternal profile Alex")).isTrue();
+        player.assertSaid("Matched Alex");
+        assertThat(server.dispatchCommand(player, "kitexternal profile Missing")).isTrue();
+        assertThat(player.nextComponentMessage()).isEqualTo(Component.text("Player not found: Missing", NamedTextColor.RED));
+    }
+
+    @Test
     void detectsDataMisplacedInAFrameworkModuleFolder(@TempDir Path frameworkFolder) throws Exception {
         Path misplaced = Files.createDirectories(frameworkFolder.resolve("plugins/developer/KitExternalFixture"));
         Files.createFile(misplaced.resolve("data.db"));

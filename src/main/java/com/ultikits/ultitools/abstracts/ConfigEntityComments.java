@@ -248,7 +248,10 @@ final class ConfigEntityComments {
                     || entity.commentWriteNotAppliedAtLoad || entity.fileNotRestored) {
                 return;
             }
-            ConfigLoadResult fresh = ConfigDocument.load(entity.configOwner.configFile(entity.configFilePath).toPath());
+            // Reuse the bound document for the common no-op. A real language change must still account for
+            // intervening edits, including edits to the comment lines themselves. Load maintenance already ran.
+            if (!tokenCommentsDiffer(entity.document)) { return; }
+            ConfigLoadResult fresh = ConfigDocument.loadForStartup(entity.configOwner.configFile(entity.configFilePath).toPath(), null);
             if (fresh.state() != ConfigLoadResult.State.LOADED || !tokenCommentsDiffer(fresh.document())) { return; }
             OperatorFileWriter.Result result = rewriteTokenComments(fresh, false);
             if (result != null && result.applied() && ConfigEntityLoading.entityFingerprint(fresh.fingerprint()).equals(entity.savedFileFingerprint)) {

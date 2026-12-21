@@ -6,10 +6,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.JsonWriter;
 import com.ultikits.ultitools.websocket.CloudRequest;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -100,6 +102,25 @@ final class Envelope {
     }
 
     String toJson() {
+        return GSON.toJson(frame());
+    }
+
+    /** Encode once, returning null if the module supplied a value such as NaN or infinity. */
+    String strictJson() {
+        var text = new StringWriter();
+        try (var writer = new JsonWriter(text)) {
+            // Gson.toJson temporarily enables leniency. Write the envelope via its adapter so
+            // primitive and null results are nested, with the same escaping as other frames.
+            writer.setLenient(false);
+            writer.setSerializeNulls(true);
+            GSON.getAdapter(JsonElement.class).write(writer, frame());
+            return text.toString();
+        } catch (IOException | RuntimeException invalid) {
+            return null;
+        }
+    }
+
+    private JsonObject frame() {
         JsonObject frame = new JsonObject();
         frame.addProperty("v", v);
         frame.addProperty("id", id);
@@ -109,6 +130,6 @@ final class Envelope {
             frame.addProperty("replyTo", replyTo);
         }
         frame.add("payload", payload);
-        return GSON.toJson(frame);
+        return frame;
     }
 }

@@ -228,7 +228,8 @@ public final class SensitiveCommandRegistry {
      * @return the redacted text, or the text itself when nothing needs redacting
      */
     public String redactText(String text) {
-        if (text == null || text.isEmpty() || names.isEmpty()) {
+        // findRedactionPoint requires a slash for every registered name, including custom commands.
+        if (text == null || names.isEmpty() || text.indexOf('/') < 0) {
             return text;
         }
         StringBuilder out = null;

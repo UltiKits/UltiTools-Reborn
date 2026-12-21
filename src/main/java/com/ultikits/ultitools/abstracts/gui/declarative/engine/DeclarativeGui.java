@@ -86,6 +86,7 @@ public abstract class DeclarativeGui {
             throw failure;
         }
         GridSession opened = session;
+        renderer.getScheduler().bindSession(opened);
         opened.result().thenAccept(this::finished);
         return opened;
     }
@@ -100,6 +101,7 @@ public abstract class DeclarativeGui {
 
     private void finished(UiResult<Ack> result) {
         initialized = false;
+        renderer.getScheduler().bindSession(null);
         session = null;
         firstGrid = null;
         try {

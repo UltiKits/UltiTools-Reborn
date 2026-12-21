@@ -8,7 +8,6 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.CopyOption;
-import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -88,6 +87,50 @@ public final class AtomicConfigWriter {
     };
     /** The real file operations, for {@link ConfigDocument#load(Path)}. */
     static final FileOperations FILES_FOR_LOAD = FILES;
+
+    // The directory index is discarded when this registration, commit or reload returns, including on failure.
+    private static final ScopedValue<Map<Path, Map<String, List<Path>>>> MAINTENANCE = ScopedValue.newInstance();
+
+    /** Shares one directory listing across the loads in a manager operation. File contents are never cached. */
+    @ApiStatus.Internal
+    public static void withDirectoryMaintenance(Runnable operation) {
+        if (MAINTENANCE.isBound()) { operation.run(); }
+        else { ScopedValue.where(MAINTENANCE, new HashMap<>()).run(operation); }
+    }
+
+    private static List<Path> candidates(Path destination, String infix) throws IOException {
+        Path directory = destination.getParent();
+        if (directory == null) { return List.of(); }
+        String name = destination.getFileName().toString();
+        if (!MAINTENANCE.isBound()) {
+            List<Path> matches = new ArrayList<>();
+            try (var entries = Files.newDirectoryStream(directory, entry ->
+                    infix.equals(TEMPORARY_INFIX) ? isTemporaryOf(name, entry.getFileName().toString())
+                            : isBackupOf(name, entry.getFileName().toString()))) {
+                entries.forEach(matches::add);
+            }
+            return matches;
+        }
+        var directories = MAINTENANCE.get();
+        var index = directories.get(directory);
+        if (index == null) {
+            index = new HashMap<>();
+            try (var entries = Files.newDirectoryStream(directory)) {
+                for (Path path : entries) {
+                    String text = path.getFileName().toString();
+                    int end = text.length() - 16;
+                    if (end <= 0) { continue; }
+                    String prefix = text.substring(0, end);
+                    if ((prefix.endsWith(TEMPORARY_INFIX) || prefix.endsWith(BACKUP_INFIX))
+                            && TEMPORARY_SUFFIX.matcher(text.substring(end)).matches()) {
+                        index.computeIfAbsent(prefix, unused -> new ArrayList<>()).add(path);
+                    }
+                }
+            }
+            directories.put(directory, index);
+        }
+        return index.getOrDefault(name + infix, List.of());
+    }
 
     private AtomicConfigWriter() {
     }
@@ -211,18 +254,10 @@ public final class AtomicConfigWriter {
     static void deleteStaleTemporaries(Path target) {
         try {
             Path destination = resolve(target);
-            Path directory = destination.getParent();
-            String name = destination.getFileName().toString();
-            if (directory == null || !Files.isDirectory(directory)) {
-                return;
-            }
-            try (DirectoryStream<Path> candidates = Files.newDirectoryStream(directory,
-                    entry -> isTemporaryOf(name, entry.getFileName().toString()))) {
-                for (Path stale : candidates) {
-                    synchronized (LIVE_TEMPORARIES) {
-                        if (!LIVE_TEMPORARIES.contains(temporaryIdentity(stale)) && Files.deleteIfExists(stale)) {
-                            LOGGER.fine("Removed " + stale + ", a temporary file an interrupted config write left behind");
-                        }
+            for (Path stale : candidates(destination, TEMPORARY_INFIX)) {
+                synchronized (LIVE_TEMPORARIES) {
+                    if (!LIVE_TEMPORARIES.contains(temporaryIdentity(stale)) && Files.deleteIfExists(stale)) {
+                        LOGGER.fine("Removed " + stale + ", a temporary file an interrupted config write left behind");
                     }
                 }
             }
@@ -313,33 +348,44 @@ public final class AtomicConfigWriter {
      * @param files       the file operations
      */
     static void deleteBackupAfterLoad(Path destination, FileOperations files) {
+        deleteBackupAfterLoad(destination, files, null);
+    }
+
+    private static void deleteBackupAfterLoad(Path destination, FileOperations files, String startupFingerprint) {
         try {
-            Path directory = destination.getParent();
-            String name = destination.getFileName().toString();
-            if (directory == null || !Files.isDirectory(directory)) {
-                return;
-            }
-            List<Path> candidates = new ArrayList<>();
-            try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory,
-                    entry -> isBackupOf(name, entry.getFileName().toString()))) {
-                for (Path candidate : entries) {
-                    candidates.add(candidate);
-                }
-            }
+            List<Path> candidates = candidates(destination, BACKUP_INFIX);
+            // Only a successful read of these exact bytes permits deferred backup cleanup.
+            if (startupFingerprint != null && !candidates.isEmpty()
+                    && !startupFingerprint.equals(ConfigDocument.sha256(files.read(destination)))) { return; }
             RecordedBackup recorded = BACKUPS.get(destination);
             for (Path candidate : candidates) {
                 if (recorded != null && candidate.equals(recorded.path) && recorded.matches(files)) {
                     deleteRecorded(destination, candidate, files);
-                } else if (NAMED_LEFTOVERS.add(candidate)) {
+                } else if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS) && NAMED_LEFTOVERS.add(candidate)) {
                     LOGGER.info("Kept " + candidate + ": a config backup this server run did not create, or whose bytes"
                             + " changed after it was written; delete it once it is no longer needed");
                 }
             }
-            if (recorded != null && !candidates.contains(recorded.path)) {
+            if (recorded != null && !candidates.contains(recorded.path)
+                    && (!MAINTENANCE.isBound() || Files.notExists(recorded.path, LinkOption.NOFOLLOW_LINKS))) {
                 BACKUPS.remove(destination);
             }
         } catch (IOException | RuntimeException failure) {
             LOGGER.log(Level.FINE, "Could not look for config backups beside " + destination, failure);
+        }
+    }
+
+    /** Performs the deferred cleanup of a startup read without parsing the target again. */
+    @ApiStatus.Internal
+    public static void finishStartupMaintenance(Path file, String fingerprint) {
+        synchronized (WRITE_LOAD_LOCK) {
+            deleteStaleTemporaries(file);
+            if (fingerprint == null) { return; }
+            try {
+                deleteBackupAfterLoad(resolve(file), FILES_FOR_LOAD, fingerprint);
+            } catch (IOException failure) {
+                LOGGER.log(Level.FINE, "Could not resolve " + file, failure);
+            }
         }
     }
 

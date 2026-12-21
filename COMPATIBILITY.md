@@ -316,7 +316,7 @@ for the same label it routed to the native handler, not the annotation handler.
 | `int` / `Integer`, `long` / `Long`, `double` / `Double`, `float` / `Float`, `boolean` / `Boolean` | Brigadier's corresponding typed argument |
 | `short` / `Short`, `byte` / `Byte` | Integer argument restricted to the Java type's range, then narrowed |
 | `Player` | Paper player selector resolved against the command source |
-| `OfflinePlayer` | Player-name token, resolved by Bukkit; online-player-name suggestions |
+| `OfflinePlayer` | Player-name token with online-name suggestions. As of 7.8.0, synchronous mappings require an online or cached name (see [Commands](#commands-78)). |
 | `World`, `GameMode`, `UUID` | Paper's native world, game-mode and UUID arguments |
 | `Enchantment` | Paper's enchantment registry-resource argument |
 | `Material` | Namespaced material key, checked with `Material.matchMaterial` |
@@ -445,11 +445,12 @@ console, command blocks and panel feedback use `fallback-language`. The wording 
 of the bundled replies are retained. Module help and custom parser exception details remain
 module-owned; the parser helpers' fixed English details are not translated.
 
-All thirteen framework keys use the `ultitools:` namespace:
+All sixteen framework keys use the `ultitools:` namespace:
 
 - `command.error.op_required`, `command.error.no_permission`, `command.error.player_only`,
   `command.error.console_only`, `command.error.sender_locked`, `command.error.server_locked`,
-  `command.error.cooldown`, `command.error.execution_failed`;
+  `command.error.player_lookup_busy`, `command.error.player_lookup_failed` (both 7.8.0+),
+  `command.error.cooldown`, `command.error.player_not_found` (7.8.0+), `command.error.execution_failed`;
 - `command.async.processing`, `command.async.timeout`;
 - `command.reply.unknown`, `command.reply.usage`, `command.reply.argument_error`.
 
@@ -909,6 +910,13 @@ restart. Reading alone does not rewrite old files. A transaction that saves a pe
 plain write still journals it. Use the update result instead of a file timestamp to
 detect matches, and stop the server before editing data files.
 
+As of 7.8.0, a transactional MySQL `insertAll` with two or more rows can use multi-row
+`INSERT` statements in strict mode. A duplicate key or other SQL failure can now surface
+the driver's `SQLException` directly as the cause of `DataAccessException`. Previously
+JDBC batching wrapped it in `BatchUpdateException`. Catch `DataAccessException` and inspect
+the SQL state and vendor error code on the `SQLException` cause. The whole batch still
+rolls back. Non-strict sessions retain JDBC batching to preserve constraint errors.
+
 As of 7.8.0, registering a module or connecting an external plugin no longer opens its
 SQLite pool or creates a database file. The first operator lookup, transaction or direct
 data source request opens the pool. Check for a successful read or write to verify storage
@@ -955,13 +963,138 @@ defaults in memory for missing settings and preserves existing values in `config
 
 ### Commands (7.8)
 
+As of 7.8.0, synchronous annotation mappings in modules and connected external plugins
+resolve `OfflinePlayer` and every element of `OfflinePlayer[]` by exact online name and then
+`Bukkit.getOfflinePlayerIfCached`. A miss stops the entire invocation and sends
+`command.error.player_not_found` with the missing name. Default Tab completion suggests
+online names without resolving profiles. Previously an uncached name could block the main
+thread before validation, even for an asynchronous mapping.
+
+For uncached names use `@RunAsync` or `@AsyncCommand` and schedule any thread-bound work
+on the appropriate scheduler. These mappings call `Bukkit.getOfflinePlayer(name)` on a
+worker. Processing feedback and timeouts apply to body dispatch, after lookup. If the
+sender leaves, the plugin disables or the registration is replaced during resolution,
+the pending result is discarded. The unload rules for already submitted bodies still apply.
+
+As of 7.8.0, one sender can have one async player lookup in flight across all commands.
+The console and panel count as separate senders. The server admits four at once, including
+arrays as one request each. Further attempts receive `command.error.sender_locked` for the
+same sender or `command.error.player_lookup_busy` at capacity. Retry once the lookup ends.
+The framework rechecks the player's cooldown before dispatch. Cooldowns still start when
+the body finishes. Use `@UsageLimit` to prevent overlapping bodies.
+
+For these parameters, the installed sender, permission, usage-lock and cooldown validators
+and their subclasses run before lookup with player arguments unset. Implement
+`CommandValidator` directly for checks that need resolved players. These checks now run
+after lookup on the dispatch thread, even at order 0, formerly ahead of the defaults.
+This may change the first refusal shown. Each group retains its own order.
+
+A cache miss, null result or thrown lookup exception releases any acquired lock, skips
+the body and starts no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
+**Even in online mode**, an unknown name or network failure can make Paper return an
+`OfflinePlayer` with an offline UUID. The async body then runs and the usual cooldown
+applies. Before transferring money or banning a player, check `hasPlayedBefore()` for a
+prior visit or verify the UUID against your own records.
+
+**Offline mode (`online-mode=false`, no proxy forwarding).** As in online mode, synchronous
+lookups match full names case-insensitively. Paper saves up to 1,000 profiles by default
+(`settings.user-cache-size` in `spigot.yml`), so previous visitors can miss after a restart.
+For a player who is offline, async resolution uses the exact input to derive the offline UUID.
+Synchronous `alex` can therefore match cached `Alex` while async `alex` has a different UUID.
+
 ### User interfaces and messages (7.8)
+
+As of 7.8.0, a group send or `forEachRecipient` call renders once per resolved locale.
+Previously each recipient triggered a separate render. The callback still runs once per recipient.
+Argument-free catalogue entries can also share an immutable component across calls until the
+catalogue changes. Module authors and external plugin developers should keep arguments stable
+during delivery and use separate calls when the text varies by recipient.
+
+As of 7.8.0, a declarative chest click that calls `setState` updates the displayed slots one server
+tick after the click, down from three. The handler returns before the rebuild starts. The viewer's
+queue can run the handler, one coalesced frame and the backend update in the same tick. Requests
+made during a build wait for a later tick. Closing the session discards pending frames. Module
+authors and connected plugin developers who need a tick between the handler and a change should
+schedule that change explicitly on the viewer's entity context.
+
+As of 7.8.0, a chest grid update reuses unchanged icons instead of rendering every icon again.
+Changing the action alone installs the new action without rendering the icon. A different
+`ItemSpec`, resolved locale, fallback language or message catalogue version invalidates the
+rendered icon. The backend still checks the live inventory and restores changed display copies.
+Use immutable message arguments and component values. Pass `counter.get()` to `Arg.number`
+instead of reusing a mutable counter. Mutating the same object could previously change the
+next render, but a reused icon can now keep its old value.
+Use `GridSession.update` to change the picture. Closing the screen releases its cached stacks.
+
+As of 7.8.0, container gestures read the player's stacks as needed and write only the slots and
+cursor they change. Previously a successful transfer rewrote all player storage slots and the
+cursor. Template gestures never write player items. Keep the inventory and cursor unchanged in
+transfer policies and refusal callbacks. An edit can affect a later read or be overwritten on commit.
 
 ### Configuration (7.8)
 
+As of 7.8.0, modules and connected plugins can save a nested key directly into
+`rules: {}`. Earlier versions refused `saveOperatorMapEntry("rules", "a", "k1")`
+when `a` was missing. The call now creates every missing parent under the empty
+map and saves only `k1`. Use this call to leave sibling edits in memory.
+The call still refuses a write if a parent map is explicitly `null` or if the line
+is shared with another entry. It replaces a `null` at the named key itself.
+
+As of 7.8.0, a configuration discovery failure identifies missing constructors,
+denied access or the exception type thrown by the selected constructor. Previously
+all three messages suggested a missing constructor. If the class declares a
+`(String)` constructor, make it accessible and fix any exception it throws.
+The framework tries the no-argument constructor only when `(String)` is absent.
+
 ### Events and panel (7.8)
 
+As of 7.8.0, the connection executor encodes and sends responder results. Previously this
+work ran on the thread completing the future. Module authors and external plugin developers should finish
+building the JSON result before completing the future and leave it unchanged afterwards. Replies
+run in submission order on that executor. Immediate refusals can overtake queued replies, so match
+concurrent requests by `replyTo`. A late reply still belongs only to its original connection.
+
+As of 7.8.0, periodic panel snapshots pause during disconnects and while monitoring is disabled.
+Once started, the TPS and CPU sampler keeps running, including for TPS readings in error reports.
+With monitoring enabled, the first status and snapshots after reconnect use a fresh sample.
+
+As of 7.8.0, the connection thread renders live log stack traces when it drains the queue.
+Keep exception methods such as `getMessage()` nonblocking so they do not delay heartbeats or
+replies. Leave exceptions unchanged after logging. Later changes, including suppressed exceptions,
+can appear in the panel log. An unreadable trace appears as `[stack trace unavailable]`.
+
+As of 7.8.0, a heartbeat timeout gives the peer three seconds to acknowledge a graceful close.
+Previously a silent peer could keep the old socket open indefinitely. The retry policy is unchanged.
+
+As of 7.8.0, startup and successful device login messages use the same localized label as
+`/ulticloud status` for a server without a name. Scripts matching `linked as null` should use
+the server ID instead. Login callbacks still receive a nullable name.
+
 ### Module loading (7.8)
+
+As of 7.8.0, entity discovery still covers the whole JAR of a module or connected external
+plugin. Previously it tried to load every class. It now skips classes whose constant pool
+rules out `@Table` and still tries to load classes it cannot inspect. Only candidates count
+toward the warning above 1,000 classes or contribute to `ULTI-6017` during entity discovery.
+Check optional integrations separately if you relied on this scan to report linkage errors.
+
+As of 7.8.0, two `@Bean` methods with the same primary name in one module or connected
+external plugin produce a warning naming the bean and both methods. The later registration
+still wins. Previously the replacement was silent. Give the methods distinct primary names
+and update named lookups before the next minor release, which will refuse to start the
+affected module or connect the affected plugin. Aliases do not trigger the warning.
+
+As of 7.8.0, `@EnableAutoRegister.scanPackage` is deprecated. Existing modules keep their
+scan scope. To scan the same packages for components, configuration entities and converters,
+list all required roots, including the main package if needed, in
+`@UltiToolsModule(scanBasePackages = {...})`. Keep the old declaration if only configuration
+entities and converters should use the extra package.
+
+As of 7.8.0, a type lookup in a module or connected external plugin considers newly published
+singletons even when their runtime types expose extra interfaces. Previously a cached result
+could hide a supplier's first product or a post-processed bean. A higher-priority candidate
+can now win and a tie can raise an ambiguity error. Use distinct priorities or look up the
+intended bean by name.
 
 ## 7.7
 
@@ -3913,7 +4046,8 @@ apply where described below. The scheduling, session and diagnostic guidance her
   entire pending queue synchronously without the per-frame budget, and a task failure can
   propagate to its caller. A task that keeps requeuing itself can keep that drain running.
   Use normal scheduled frames in production, not `flush()` to force an update.
-- **Later frames always run on a later tick in the viewer's entity context.** Ordinary task
+- **Frames run in the viewer's entity context.** Before 7.8.0, each scheduled frame waited for
+  a later tick. See the 7.8 section for the timing of a frame requested by a click. Ordinary task
   exceptions produce a WARNING and are isolated. A JVM `Error` produces one SEVERE record and is
   rethrown unchanged to the scheduling engine; remaining tasks in that frame's budget do not run.
   The last complete grid stays displayed after a failed build. Do not use `Error` for ordinary module
@@ -3922,8 +4056,8 @@ apply where described below. The scheduling, session and diagnostic guidance her
 - **Colliding slots and invalid nodes are author errors.** Out-of-grid nodes and duplicate container
   indexes on different slots are warned about and skipped. Multiple nodes claiming one grid slot
   produce a WARNING and the later node wins. Each diagnostic category is logged at most once per
-  location per page instance, including across reopenings. Keep actions stable when possible:
-  allocating a new action each frame makes otherwise identical `GridItem`s unequal to the backend.
+  location per page instance, including across reopenings. A new action makes otherwise identical
+  `GridItem`s unequal, but as of 7.8.0 the chest backend compares their icons separately.
 - **One `GridView` cell must produce one rendered leaf.** A wrapper may contain that leaf at
   any depth, but several leaves under the same cell all receive the same computed slot and
   collide. A leaf's explicit `.slot(...)` does not reserve a separate position: the grid's

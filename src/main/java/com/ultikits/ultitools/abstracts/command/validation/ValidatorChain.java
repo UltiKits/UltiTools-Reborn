@@ -119,10 +119,25 @@ public final class ValidatorChain {
      * @return the result of the validation
      */
     public ChainValidationResult validate(CommandContext context) {
+        return validateAfter(context, null);
+    }
+
+    /**
+     * Continues an admitted invocation without acquiring its locks a second time.
+     * @param context the resolved invocation
+     * @param prior successful checks already performed before resolution, or null
+     * @return the combined chain result
+     */
+    @ApiStatus.Internal
+    public ChainValidationResult validateAfter(CommandContext context, @Nullable ChainValidationResult prior) {
         ensureSorted();
 
         List<CommandValidator.ValidationResult> results = new ArrayList<>();
         List<CommandValidator> passedValidators = new ArrayList<>();
+        if (prior != null) {
+            results.addAll(prior.getAllResults());
+            passedValidators.addAll(prior.getPassedValidators());
+        }
 
         for (CommandValidator validator : validators) {
             CommandValidator.ValidationResult result;

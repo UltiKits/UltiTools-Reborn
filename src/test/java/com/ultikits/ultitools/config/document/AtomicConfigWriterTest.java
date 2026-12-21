@@ -365,6 +365,31 @@ class AtomicConfigWriterTest {
     }
 
     @Test
+    void startupCleanupRequiresTheSameSuccessfullyParsedBytes() throws IOException {
+        AtomicConfigWriter.write(target, NEW, new ObservedFallback("atomic"));
+        Path recorded = backup();
+        String fingerprint = ConfigDocument.loadForStartup(target, null).fingerprint();
+        Files.writeString(target, "broken: [");
+        AtomicConfigWriter.withDirectoryMaintenance(() -> AtomicConfigWriter.finishStartupMaintenance(target, fingerprint));
+        assertThat(content(recorded)).isEqualTo(OLD);
+        assertThat(content(target)).isEqualTo("broken: [");
+        Files.writeString(target, NEW);
+        AtomicConfigWriter.withDirectoryMaintenance(() -> AtomicConfigWriter.finishStartupMaintenance(target, fingerprint));
+        assertThat(recorded).doesNotExist();
+    }
+
+    @Test
+    void failedBatchDoesNotRetainItsListing() throws IOException {
+        assertThatThrownBy(() -> AtomicConfigWriter.withDirectoryMaintenance(() -> {
+            ConfigDocument.load(target);
+            throw new IllegalStateException("abort");
+        })).isInstanceOf(IllegalStateException.class);
+        Path stale = Files.createFile(tempDir.resolve("config.yml.tmp-1234567890abcdef"));
+        ConfigDocument.load(target);
+        assertThat(stale).doesNotExist();
+    }
+
+    @Test
     void successfulLoadDeletesBackupOnlyAfterParsingAndCleanupFailureKeepsLoaded() throws IOException {
         AtomicConfigWriter.write(target, NEW, new ObservedFallback("atomic"));
         assertThat(content(backup())).isEqualTo(OLD);
