@@ -58,6 +58,10 @@ public final class ConditionValues {
         if (value instanceof Enum<?>) {
             return gson.toJsonTree(value).getAsString();
         }
+        return numericText(value);
+    }
+
+    private static Object numericText(Object value) {
         if (isNonFinite(value)) {
             return value;
         }

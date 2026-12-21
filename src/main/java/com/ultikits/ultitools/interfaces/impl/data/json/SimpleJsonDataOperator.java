@@ -1084,7 +1084,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         requireId(key, "update");
         String id = key.toString();
         String path = resolveColumn(column);
-        if ("id".equalsIgnoreCase(path) || (path != null && path.startsWith("id."))) {
+        if (isIdPath(path)) {
             throw primaryKeyUpdate();
         }
         if (value != null && !Serializable.class.isAssignableFrom(value.getClass())) {
@@ -1117,6 +1117,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             store(id, updated);
             return null;
         });
+    }
+
+    private static boolean isIdPath(String path) {
+        return "id".equalsIgnoreCase(path) || (path != null && path.startsWith("id."));
     }
 
     private static DataAccessException primaryKeyUpdate() {
