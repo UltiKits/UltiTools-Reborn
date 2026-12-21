@@ -194,8 +194,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         }
 
         // Rebuild once per execution. A caller may edit the collection between terminals.
-        @Override
-        public void reset() {
+        private void reset() {
             converted.clear();
             prepared = false;
         }
@@ -276,7 +275,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
 
         // Step 2: ArrayList compacts the surviving rows once, in encounter order.
         if (!filters.isEmpty()) {
-            filters.forEach(Predicate::reset);
+            inConditions.forEach(Membership::reset);
             results.removeIf(entity -> {
                 for (Predicate<T> filter : filters) {
                     if (!filter.test(entity)) {
@@ -543,13 +542,10 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
     private Query<T> compare(Object value, BiPredicate<Object, Object> matches) {
         final String col = takeColumn(value);
         hasNonFiniteOperand |= ConditionValues.isNonFinite(value);
+        // JSON and custom operators expose the mapped type only through the row. Convert once
+        // on the first String field so an enum adapter never runs for a typed enum comparison.
         filters.add(new Predicate<>() {
             private Object text;
-
-            @Override
-            public void reset() {
-                text = null;
-            }
 
             @Override
             public boolean test(T entity) {
@@ -634,10 +630,6 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
      */
     @FunctionalInterface
     private interface Predicate<T> {
-        default void reset() {
-            // Stateless filters have nothing to prepare for the next execution.
-        }
-
         boolean test(T entity);
     }
 }

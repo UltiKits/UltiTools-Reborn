@@ -8,8 +8,9 @@ import lombok.Setter;
 
 /**
  * A comparison on a mapped column. As of 7.8.0, on Java {@code String} fields the
- * built-in operators use SQLite's text form for finite numbers and Gson's serialized
- * name for enums. Pass the stored text directly to match a spelling such as {@code "007"}.
+ * built-in operators use {@code Number.toString()} for finite numbers and Gson's
+ * serialized name for enums. Both signs of floating-point zero become {@code "0.0"}.
+ * Pass the stored text directly to match a spelling such as {@code "007"}.
  * Database collations still apply.
  *
  * @author wisdomme

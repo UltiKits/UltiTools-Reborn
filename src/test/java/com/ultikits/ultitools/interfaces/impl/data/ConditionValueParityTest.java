@@ -294,15 +294,17 @@ class ConditionValueParityTest {
         }
 
         @Test
-        void numberUpdatesAndFiltersUseSqliteText() {
+        void numberUpdatesAndFiltersUseJavaText() {
             String id = insert("before", 1.0, null).getId();
-            assertLabelUpdate(id, 0.1f, "0.100000001490116");
-            assertLabelUpdate(id, 0.1 + 0.2, "0.3");
+            assertLabelUpdate(id, 0.1f, "0.1");
+            assertLabelUpdate(id, 0.1 + 0.2, "0.30000000000000004");
             assertLabelUpdate(id, -0.0, "0.0");
-            assertLabelUpdate(id, 1e-5, "1.0e-05");
-            assertLabelUpdate(id, 1e15, "1.0e+15");
+            assertLabelUpdate(id, -0.0f, "0.0");
+            assertLabelUpdate(id, 1e-5, "1.0E-5");
+            assertLabelUpdate(id, 1e15, "1.0E15");
             assertLabelUpdate(id, 9007199254740993L, "9007199254740993");
             assertLabelUpdate(id, new BigDecimal("7.00"), "7.00");
+            assertLabelUpdate(id, new BigDecimal("1E+7"), "1E+7");
         }
 
         @Test
@@ -311,8 +313,8 @@ class ConditionValueParityTest {
             insert("0.1", 2.0, null);
             insert("7", 7.0, null);
             assertThat(operator().query().where("label").ne(0.1f).list())
-                    .extracting(ValueRow::getLabel).containsExactlyInAnyOrder("0.1", "7");
-            assertThat(operator().query().where("label").lt(0.1f).list())
+                    .extracting(ValueRow::getLabel).containsExactlyInAnyOrder("0.100000001490116", "7");
+            assertThat(operator().query().where("label").lte(0.1f).list())
                     .extracting(ValueRow::getLabel).containsExactly("0.1");
             assertThat(operator().query().where("score").in(List.of(0.1)).list())
                     .extracting(ValueRow::getLabel).containsExactly("0.100000001490116");
@@ -321,8 +323,8 @@ class ConditionValueParityTest {
             assertThat(selection.list()).extracting(ValueRow::getLabel).containsExactly("7");
             numbers.clear();
             assertThat(selection.delete()).isZero();
-            assertThat(operator().query().where("label").lte(0.1f).delete()).isEqualTo(2);
-            assertThat(labels()).containsExactly("7");
+            assertThat(operator().query().where("label").lte(0.1f).delete()).isOne();
+            assertThat(labels()).containsExactly("0.100000001490116", "7");
         }
 
         @Test
@@ -334,9 +336,9 @@ class ConditionValueParityTest {
                 operator().insert(row);
             }
             assertMatches(WhereCondition.eq("id", Mode.OPEN), "OPEN");
-            assertMatches(WhereCondition.eq("id", 0.1 + 0.2), "0.3");
+            assertMatches(WhereCondition.eq("id", 0.1 + 0.2), "0.30000000000000004");
             assertThat(operator().query().where("id").in(List.of(Mode.OPEN, 0.1 + 0.2)).delete()).isEqualTo(2);
-            assertThat(labels()).containsExactly("0.30000000000000004", "Mode OPEN");
+            assertThat(labels()).containsExactly("0.3", "Mode OPEN");
         }
 
         @Test
@@ -753,31 +755,6 @@ class ConditionValueParityTest {
         private SQLiteDataOperator<ValueRow> operator;
 
         @Test
-        void floatingPointTextMatchesTheBundledDriver() throws SQLException {
-            String id = insert("before", 1.0, null).getId();
-            List<Number> numbers = new ArrayList<>(List.of(-0.0, 0.1f, Float.MAX_VALUE, Float.MIN_VALUE,
-                    Double.MIN_VALUE, Double.MIN_NORMAL, Double.MAX_VALUE, 1e-4, 1e-5, 1e14, 1e15,
-                    Math.nextDown(1e15), 8.098973758039275e-234, -6.775158653896095e132));
-            Random random = new Random(1661);
-            for (int i = 0; i < 128; i++) {
-                double number = Double.longBitsToDouble(random.nextLong());
-                if (Double.isFinite(number)) {
-                    numbers.add(number);
-                }
-            }
-            try (var connection = pool.getConnection();
-                 var statement = connection.prepareStatement("SELECT CAST(? AS TEXT)")) {
-                for (Number number : numbers) {
-                    statement.setObject(1, number);
-                    try (var rows = statement.executeQuery()) {
-                        assertThat(rows.next()).isTrue();
-                        assertLabelUpdate(id, number, rows.getString(1));
-                    }
-                }
-            }
-        }
-
-        @Test
         void sqliteKeepsExistingStringBindings() {
             String id = insert("before", 1.0, null).getId();
             assertLabelUpdate(id, true, "1");
@@ -869,6 +846,47 @@ class ConditionValueParityTest {
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
     class RealMysql extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
+
+        private record NumberResult(String stored, List<String> equalIds, List<String> memberIds) {}
+
+        private NumberResult writeAndQuery(DataOperator<ValueRow> store, Number value) {
+            store.update("label", value, "current");
+            return new NumberResult(store.getById("current").getLabel(),
+                    store.getAll(WhereCondition.eq("label", value)).stream().map(ValueRow::getId).sorted().toList(),
+                    store.query().where("label").in(List.of(value)).list().stream()
+                            .map(ValueRow::getId).sorted().toList());
+        }
+
+        @Test
+        void randomNumericTextAndMatchesAgreeAcrossRealBackends(@TempDir Path directory) throws IOException {
+            Random random = new Random(1661);
+            List<Number> numbers = new ArrayList<>(List.of(0.1f, 0.1 + 0.2, 1e-5, 1e15, Double.MIN_VALUE,
+                    Double.MAX_VALUE, Float.MIN_VALUE, Float.MAX_VALUE));
+            for (int i = 0; i < 16; i++) {
+                numbers.add(random.nextFloat());
+                numbers.add(1 + random.nextDouble());
+                numbers.add(Math.scalb(1 + random.nextDouble(), i % 2 == 0 ? -120 : 120));
+            }
+            try (var sqlitePool = RelationalTestEngines.realSqlite(directory.toFile())) {
+                var sqlite = new SQLiteDataOperator<>(sqlitePool, ValueRow.class);
+                var json = new SimpleJsonDataOperator<>(Files.createDirectory(directory.resolve("json")).toString(),
+                        ValueRow.class);
+                for (DataOperator<ValueRow> store : List.of(operator, sqlite, json)) {
+                    for (String label : List.of("current", "0.100000001490116", "0.3", "1.0e-05", "1.0e+15")) {
+                        ValueRow row = new ValueRow();
+                        row.setId(label);
+                        row.setLabel(label);
+                        store.insert(row);
+                    }
+                }
+                for (Number number : numbers) {
+                    var expected = new NumberResult(number.toString(), List.of("current"), List.of("current"));
+                    assertThat(List.of(writeAndQuery(operator, number), writeAndQuery(sqlite, number),
+                            writeAndQuery(json, number))).as("MySQL, SQLite, JSON for %s", number)
+                            .containsExactly(expected, expected, expected);
+                }
+            }
+        }
 
         @Test
         void mysqlKeepsExistingStringBindings() {

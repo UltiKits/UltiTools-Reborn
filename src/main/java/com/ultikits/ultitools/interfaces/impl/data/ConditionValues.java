@@ -45,9 +45,13 @@ public final class ConditionValues {
         if (value instanceof Enum<?>) {
             return gson.toJsonTree(value).getAsString();
         }
-        if (value instanceof Float || value instanceof Double) {
-            return SqliteRealText.bind((Number) value);
+        if (isNonFinite(value)) {
+            return value;
         }
+        if ((value instanceof Double d && d == 0.0) || (value instanceof Float f && f == 0.0f)) {
+            return "0.0";
+        }
+        // BigDecimal.toString() keeps both the scale and any exponent of the supplied value.
         if (value instanceof Number || value instanceof UUID) {
             return value.toString();
         }

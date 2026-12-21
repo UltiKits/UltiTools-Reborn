@@ -903,12 +903,19 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 As of 7.8.0, modules and connected external plugins passing a finite number to
 `WhereCondition`, `Query` or `update(column, value, id)` on a Java `String` field
-use SQLite's text form on all three backends. For example, `7`, `7.0` and `0.1f`
-become `"7"`, `"7.0"` and `"0.100000001490116"`. MySQL and JSON could previously
-write `"0.1"` for that float. Existing rows stay unchanged. Pass the exact stored
-string to match a particular spelling. MySQL binds a text parameter and keeps
+use `Number.toString()` on SQLite, MySQL and JSON. The integer `7` still gives
+`"7"`, `7.0` gives `"7.0"` and either sign of floating-point zero gives `"0.0"`.
+`BigDecimal.toString()` preserves the scale of `7.00` and the exponent of `1E+7`.
+The rules for non-finite operands are unchanged. MySQL binds a text parameter and keeps
 the column's collation, so case and accent handling can still differ from JSON
 and Java's in-memory comparisons.
+
+SQLite previously widened `float` arguments to `double`, kept only 15 significant
+digits and used its own scientific notation. For example, `0.1f` changes from
+`"0.100000001490116"` to `"0.1"`, `0.1 + 0.2` from `"0.3"` to `"0.30000000000000004"`,
+`1e-5` from `"1.0e-05"` to `"1.0E-5"` and `1e15` from `"1.0e+15"` to `"1.0E15"`.
+Existing rows stay unchanged. Pass the old text directly to find them, for example
+`getAll(WhereCondition.eq("label", "0.100000001490116"))`.
 
 For labels `7`, `007`, `7.0`, `10`, `9`, `1`, `true` and `abc`, MySQL previously
 treated `gt("label", 9)` as numeric and selected `10`. It now selects `true` and
