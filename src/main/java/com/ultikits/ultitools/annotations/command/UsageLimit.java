@@ -45,7 +45,7 @@ import java.lang.annotation.Target;
  * locks every mapping of that class that carries no {@code @UsageLimit} of its own; a
  * method-level annotation governs its own mapping instead.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#execution-lock">@UsageLimit</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#cooldown-and-execution-lock">@UsageLimit</a>
  */
 @Target({ElementType.METHOD, ElementType.TYPE})
 @Retention(RetentionPolicy.RUNTIME)

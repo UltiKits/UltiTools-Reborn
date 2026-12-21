@@ -221,7 +221,7 @@ final class ConfigBindings {
 
         /**
          * Makes a panel write that sets this key outside {@code rule}'s range fail, in the shape of a
-         * {@code @Range} violation (module gate-1 review, UltiChat round 2 WR-06). Called once the
+         * {@code @Range} violation. Called once the
          * value has passed the same range check at load.
          *
          * @param rule    {@link ConfigBindings#TIMER_RULE} or {@link ConfigBindings#COOLDOWN_RULE}

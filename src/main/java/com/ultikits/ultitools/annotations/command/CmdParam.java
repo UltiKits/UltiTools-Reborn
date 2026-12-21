@@ -18,7 +18,7 @@ import java.lang.annotation.Target;
  * A terminal {@code <name...>} bound to {@code String[]} splits that text on whitespace without
  * treating quotes as delimiters.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/cmd-executor.html#quick-start">Command Excutor</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/cmd-executor#basic-usage">Command Executor</a>
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.PARAMETER)

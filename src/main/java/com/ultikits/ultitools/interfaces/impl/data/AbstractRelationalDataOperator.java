@@ -446,8 +446,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * that id in the {@code id} column reports it, so callers can still look it up by {@code getId()}. A row
      * no written id would make addressable is left as it is, and one WARNING per table counts them
      * by reason: a derived id that more than one row without an id reports (none of them is
-     * written, maintainer decision of 2026-09-29, the rule UltiEssentials' own repair applies), a
-     * derived id another row already holds, and a derived id that is {@code null} or a row that
+     * written), a derived id another row already holds, and a derived id that is {@code null} or a row that
      * cannot be read as the entity. Only the {@code id} column is written, guarded by {@code id IS NULL} and
      * keyed by the engine's row identifier, all rows in one transaction. A second start writes
      * nothing and logs no INFO line; rows that were left are counted again. A failure rolls the
@@ -502,7 +501,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
                     } else if (occurrences.get(id) > 1) {
                         // Maintainer decision 2026-09-29 ("touch none of those rows, only warn"): a reported id more
                         // than one row shares is written to none of them, or a write made through
-                        // one row would reach the other -- UltiEssentials' own repair does the same.
+                        // one row would reach the other.
                         shared++;
                     } else if (isHeld(conn, held, id) || !assignId(conn, update, id, rowIds.get(i))) {
                         alreadyHeld++;

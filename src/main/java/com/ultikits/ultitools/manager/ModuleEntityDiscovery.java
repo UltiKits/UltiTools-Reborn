@@ -150,7 +150,7 @@ final class ModuleEntityDiscovery {
      * @param className  the dotted class name to load
      * @param ownerLabel the name and kind of the scan owner
      * @param softDepend the scanning module's own declared {@code plugin.yml} {@code softdepend:}
-     *                   list (UltiEconomy#20); may be empty, never {@code null}
+     *                   list; may be empty, never {@code null}
      * @param owner the loader to use when resolving the class name
      * @param source the source being scanned
      * @return the loaded class if it is a {@code @Table} entity, otherwise empty
@@ -170,7 +170,7 @@ final class ModuleEntityDiscovery {
             }
         } catch (ClassNotFoundException | LinkageError e) {
             if (isAbsentSoftDependClasspathGap(e, softDepend)) {
-                // UltiEconomy#20: className exists only to integrate with an optional
+                // The class exists only to integrate with an optional
                 // plugin the module itself declared as softdepend: -- Bukkit's own softdepend:
                 // contract is "this plugin may be absent; the dependent must tolerate it", so this
                 // is not the "module was built against an older UltiTools-API version" signal
@@ -198,7 +198,7 @@ final class ModuleEntityDiscovery {
     }
 
     /**
-     * UltiEconomy#20: decides whether {@code failure}, caught while loading a class during
+     * Decides whether {@code failure}, caught while loading a class during
      * a module's entity scan, is fully explained by an optional integration the module itself
      * declared -- a class whose declared type hierarchy references a plugin API type, where that
      * plugin (a) is named in the module's own {@code plugin.yml} {@code softdepend:} list and (b)

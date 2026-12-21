@@ -266,11 +266,8 @@ public class TaskManager {
             // this already-live task (#410).
             recorder.accept(task);
 
-            // INFO, not FINE. Bukkit's default logger configuration does not print FINE, which
-            // made "registered but not firing" indistinguishable from "never registered" from
-            // outside the JVM -- diagnosing #384 and #382 both required attaching a bytecode
-            // probe to establish something this line already knew. There are 16 @Scheduled
-            // methods across the whole ecosystem, so this is a bounded amount of startup output.
+            // Log each registration at INFO so operators can distinguish a missing task
+            // from a registered task whose body has not run yet.
             Bukkit.getLogger().log(Level.INFO,
                     String.format("[UltiTools-API] Registered @Scheduled task: %s (owner: %s) "
                                     + "(delay=%d, period=%d, async=%s)",

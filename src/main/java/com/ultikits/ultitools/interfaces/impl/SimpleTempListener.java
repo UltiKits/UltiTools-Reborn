@@ -21,7 +21,7 @@ import java.util.function.Function;
  * Simple temp listener.
  *
  * @param <E> Event type
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/event-listener.html#temporary-listener">Temporary Listener</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/event-listener#temporary-listener">Temporary Listener</a>
  */
 @AllArgsConstructor
 @Setter

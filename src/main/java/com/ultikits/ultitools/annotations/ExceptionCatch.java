@@ -12,6 +12,13 @@ import java.lang.annotation.Target;
  * When a method annotated with @ExceptionCatch throws an exception of the specified type,
  * it will be caught and handled by the AOP framework instead of propagating up.
  * <p>
+ * Class-level advice also intercepts eligible getters and self-calls. Each call incurs
+ * interception overhead even when no exception is thrown. For frequent cached reads,
+ * annotate individual methods or move the reads to a separate bean.
+ * <p>
+ * In modules and connected plugins, select a custom handler by bean name on each
+ * annotation. The framework calls it without consulting {@code supports} or {@code getOrder}.
+ * <p>
  * Usage example:
  * <pre>{@code
  * @Service
@@ -74,8 +81,8 @@ public @interface ExceptionCatch {
      * A resolved {@link com.ultikits.ultitools.aop.ExceptionHandler} takes precedence:
      * its return value or thrown exception goes to the caller. A {@code null} result is valid for
      * reference returns, but a proxy for a primitive-returning method throws
-     * {@link NullPointerException} when unboxing {@code null}. Return a non-null value from named
-     * or global handlers for primitive-returning methods and do not use {@code defaultValue = "null"}.
+     * {@link NullPointerException} when unboxing {@code null}. Return a non-null value from the named
+     * handler for primitive-returning methods and do not use {@code defaultValue = "null"}.
      * If no handler is named or the named handler cannot be resolved, the advice uses this expression.
      * <p>
      * Supports simple expressions:

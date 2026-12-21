@@ -599,71 +599,12 @@ public class PluginInstallCommands extends BaseCommandExecutor {
     }
 
     /**
-     * Decides whether {@code installedPlugin} (a currently loaded module) and {@code
-     * catalogueEntry} (a directory entry from the UltiCloud catalogue) refer to the SAME module
-     * (#439). The prior check compared {@code installedPlugin.getPluginName()} (the module's
-     * Bukkit {@code plugin.yml} {@code name:}) against {@code catalogueEntry.getName()} (the
-     * catalogue's own display name) with plain string equality -- correct only when the two
-     * strings genuinely agree, which they do not for every module.
-     * <p>
-     * <b>Preferred key: {@code identifyString}.</b> This is the field {@link
-     * PluginInstallUtils} and {@link UpdateManager} already treat
-     * as this framework's stable module identity for install/update/version lookups, and the one
-     * field {@link PluginEntity} and {@link UltiToolsPlugin} both carry under the same name.
-     * Compared only when BOTH sides carry a non-blank value -- two identify-string-less entries
-     * are never treated as a match on that basis alone, or every such module would appear
-     * installed against every such catalogue entry, which is worse than the bug being fixed.
-     * <b>This branch is load-bearing (corrected for 6.4.0, UltiTools-Reborn#658):</b> all fifteen
-     * active modules now declare {@code identify-string:} in their {@code plugin.yml}, and the
-     * catalogue carries the same identifier, so for every first-party module the installed-state
-     * match ({@code /upm list}) is decided here. (When #439 was fixed, as of 6.3.0, none of them
-     * declared one and this branch was dormant; the earlier wording of this javadoc said so.)
-     * <p>
-     * <b>The fallback when either identifier is blank: exact name equality, plus one fixed,
-     * deterministic prefix strip.</b> It still decides third-party modules without an
-     * {@code identify-string:} and catalogue entries without one. Measured (WR-01): only 4 of the
-     * 15 active modules declare a Bukkit {@code name:} carrying the literal {@code "UltiTools-"} prefix -- {@code UltiTools-Chat}
-     * ({@code Modules/UltiChat/src/main/resources/plugin.yml:1}), {@code UltiTools-Economy}
-     * ({@code Modules/UltiEconomy/.../plugin.yml:1}), {@code UltiTools-Kits}
-     * ({@code Modules/UltiKits/.../plugin.yml:1}), and {@code UltiTools-Menu}
-     * ({@code Modules/UltiMenu/.../plugin.yml:1}) -- the last two ARE #439's own two named
-     * modules. The other 11 modules declare their bare folder name with no prefix at all (e.g.
-     * {@code UltiLogin}, {@code UltiWorlds}). This is NOT a declared or tool-enforced convention: {@code
-     * Tooling/ultikits-cli/src/lib/templates.ts:152} templates {@code name:} directly from the
-     * author-supplied module name with no prefix logic, and {@code
-     * Tooling/UltiTools-Maven-Archetype} ships no {@code plugin.yml} template at all -- it is
-     * simply each of these 4 authors' own historical choice. Stripping that one fixed prefix
-     * before comparing is a single deterministic transform, not a similarity/fuzzy heuristic: it
-     * accepts precisely the pairs that differ by nothing, or by exactly that one literal prefix,
-     * and rejects every other pair -- including one that merely shares a prefix or substring (a
-     * catalogue name that only resembles a loaded module's, such as one ending in {@code "Pro"},
-     * is rejected, not matched).
-     * <p>
-     * <b>Two present identifiers are authoritative, even on a mismatch (gate-2 Codex round 1).</b>
-     * When BOTH sides carry a non-blank {@code identifyString}, that comparison alone decides the
-     * outcome -- a match returns {@code true} immediately, and a MISMATCH returns {@code false}
-     * immediately, without ever falling through to the name/prefix heuristic below. Two present,
-     * different stable identifiers prove the modules are different; the name heuristic must not
-     * override that proof (a loaded {@code UltiTools-Foo} with id {@code author-a.foo} must not be
-     * reported as the catalogue's unrelated {@code Foo} with id {@code author-b.foo}, even though
-     * the name/prefix rule alone would match them). The comparison is normalised (trimmed,
-     * lower-cased) via the same convention {@code PluginInstallUtils}'s own (private) {@code
-     * normalizeIdentifyString} already applies before every install/update/lookup comparison
-     * elsewhere in this package, so a module and a catalogue entry that agree except for case are
-     * still recognised as the same.
-     * <p>
-     * <b>Residual collision risk (WR-01), disclosed rather than papered over:</b> the risk above
-     * is closed whenever BOTH sides carry an identifier. It remains open only when at least one
-     * side's {@code identifyString} is blank -- no longer the case for any first-party module, but
-     * possible for a third-party one -- in which case a THIRD-PARTY module that names itself {@code UltiTools-Foo} in its own {@code
-     * plugin.yml} would still be reported installed against a different, unrelated author's
-     * unaffiliated catalogue entry literally named {@code Foo}, since neither {@code
-     * UltiToolsPlugin} nor {@code PluginEntity} exposes anything else (a developer/author ID) this
-     * method could cross-check in that case. Still strictly better than the defect being fixed:
-     * before #439, EVERY module whose name doesn't already match its catalogue display name
-     * byte-for-byte is unconditionally reported not installed, a guaranteed false negative for
-     * real, correctly-loaded modules. Closing the remaining gap needs a stable identifier
-     * populated on both sides (#474), not a looser name heuristic.
+     * Matches a loaded module to a catalogue entry. When both have non-blank identifiers,
+     * only the normalized identifiers decide the match, even if the names agree.
+     * Otherwise the runtime name must equal the catalogue name, either as written or
+     * after removing the literal {@code UltiTools-} prefix from the runtime name.
+     * This fallback can conflate unrelated modules with matching names. Supply a stable
+     * identifier in both the module descriptor and the catalogue to avoid that ambiguity.
      *
      * @param installedPlugin a currently loaded module
      * @param catalogueEntry  a directory entry from the catalogue

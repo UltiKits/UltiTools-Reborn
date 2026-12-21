@@ -39,9 +39,10 @@ public enum ErrorCode {
             "Register the missing dependency in the host's container. For scanned components, use "
                     + "@Service/@Component and include the class in the scan. For @ConfigEntity in a module, put "
                     + "@UltiToolsModule or @EnableAutoRegister on the module main class with config enabled (the default) "
-                    + "and check scanBasePackages, "
-                    + "or return the entity from getAllConfigs(). For an external plugin, put the @ConfigEntity class in "
-                    + "the plugin's own JAR under its main class's package and call UltiToolsAPI.connect(this). "
+                    + "and check scanBasePackages or scanPackage respectively. Use getAllConfigs() for manual "
+                    + "registration only when config auto-registration is disabled. For an external plugin, put "
+                    + "the @ConfigEntity class in the plugin's own JAR under its main class's package and "
+                    + "call UltiToolsAPI.connect(this). "
                     + "Let the container assemble the owning object, and use @Autowired(required = false) only for optional fields."),
     DUPLICATE_BEAN(2004, "Duplicate bean definition",
             "Give the bean definitions distinct names or remove the duplicate registration, then update any "
@@ -77,7 +78,10 @@ public enum ErrorCode {
                     + "make sure the backend can supply a connection."),
     TRANSACTION_FAILED(3006, "Transaction failed",
             "Use a writable transaction for writes, and fix the reported database, lock, deadline, or JSON "
-                    + "journal failure before retrying the whole unit of work."),
+                    + "journal failure. If a SQLite or MySQL commit fails, the outcome is unknown. The database "
+                    + "may have applied the commit. To avoid duplicate writes, re-read the affected data or switch "
+                    + "to a conditional write before retrying. If a retry is safe and still needed, "
+                    + "retry the whole unit of work in a new transaction."),
     DATA_ENTITY_INVALID(3007, "Data entity invalid",
             "Correct the reported entity mapping, identifier, or condition; use mapped columns, valid IDs, "
                     + "and an explicit condition for deletes."),
@@ -128,8 +132,7 @@ public enum ErrorCode {
                     + "the configuration entity with the owning module or connected external plugin. Modules must "
                     + "also declare the required API level."),
     CONFIG_LOAD_FAILED(5001, "Configuration load failed",
-            "Restore the missing resource or file access, or fix the failing configuration constructor or "
-                    + "load step named in the message before retrying."),
+            "Restore the missing resource or file access, or fix the load step named in the message before retrying."),
     CONFIG_SAVE_FAILED(5002, "Configuration save failed",
             "Restore write access and available space for the named file's directory, then retry the save "
                     + "without discarding the existing configuration."),
@@ -138,7 +141,9 @@ public enum ErrorCode {
                     + "reload."),
     CONFIG_VALIDATION_FAILED(5004, "Configuration validation failed",
             "Correct the named value or invalid constraint declaration; if a key is written in two forms, "
-                    + "keep only one representation."),
+                    + "keep only one representation. If construction failed and the class declares a (String) constructor, "
+                    + "fix its accessibility or the exception it throws. If the class has no (String) constructor, provide an accessible "
+                    + "no-arg constructor that sets the path."),
 
     // ===== Plugin Errors (6000-6999) =====
     PLUGIN_ERROR(6000, "Plugin error",
@@ -228,7 +233,7 @@ public enum ErrorCode {
 
     // Configuration binding (5xxx)
     CONFIG_CONVERTER_DUPLICATE(5005, "More than one config converter is registered for a type",
-            "Keep only one class annotated with @ConfigConverterFor for the named type in the module scan "
+            "Keep only one class annotated with @ConfigConverterFor for the named type in the host's scan "
                     + "packages."),
     CONFIG_CONVERTER_DECLARATION_INVALID(5006, "Discovered config converter could not be constructed",
             "Make the annotated class implement ConfigConverter and supply a public no-argument "
@@ -244,7 +249,7 @@ public enum ErrorCode {
                     + "data for that field type."),
     CONFIG_MERGED_VALUE_CONVERSION_FAILED(5010, "Merged configuration value could not be bound",
             "Make the field's converter accept the combinations that a merge of valid values can produce, "
-                    + "or save or discard the module's in-memory changes before reloading the file."),
+                    + "or save or discard the host's in-memory changes before reloading the file."),
     CONFIG_UPDATE_VALUES_REFUSED(5011, "Proposed values could not be bound to configuration fields",
             "Correct the reported keys and values to match the entity's declared paths and types, "
                     + "then retry the edit."),
@@ -252,7 +257,7 @@ public enum ErrorCode {
             "Restore a readable and valid copy of the named file, reload it successfully, and only then "
                     + "retry the edit or save."),
     CONFIG_ENTITY_NOT_INITIALIZED(5013, "Configuration entity is not initialized",
-            "Obtain the registered configuration entity from the owning module after initialization "
+            "Obtain the registered configuration entity from the owning module or connected plugin after initialization "
                     + "instead of calling save or reload on an uninitialized instance."),
     CONFIG_OPERATION_WRONG_THREAD(5014, "Configuration operation requires the server thread",
             "Move the configuration operation to the server thread; keep unrelated background work "
@@ -311,7 +316,7 @@ public enum ErrorCode {
     MODULE_BOOTSTRAPPER_CLASS_FOREIGN(6015, "Bootstrapper class is not from its declaring module JAR",
             "Package the bootstrapper in its own module JAR under a unique class name and set "
                     + "bootstrapper to that class in plugin.yml."),
-    MODULE_JAR_ENTITY_SCAN_FAILED(6016, "Module archive could not be scanned for entities",
+    MODULE_JAR_ENTITY_SCAN_FAILED(6016, "Module or connected plugin archive could not be scanned for entities",
             "Check the named JAR and the first scan cause, then replace an unreadable archive or "
                     + "supply the dependency required by the entity classes."),
     MODULE_CLASSES_SKIPPED(6017, "Classes were skipped during startup scanning",
@@ -330,7 +335,7 @@ public enum ErrorCode {
             "Point @ContextEntry at a concrete class with an accessible no-argument constructor and correct "
                     + "any failure in its construction or bean initialization."),
     BEAN_PACKAGE_SCAN_FAILED(2014, "Component package could not be scanned",
-            "Check the named scan package and cause, and replace an unreadable module JAR with a correctly "
+            "Check the named scan package and cause, and replace an unreadable JAR with a correctly "
                     + "packaged copy before restarting."),
     COMMAND_LABEL_OCCUPIED_IN_PAPER(4019, "Paper did not register an occupied command label",
             "Choose a command label or alias that is not occupied on the server, then restart to register "
@@ -341,14 +346,14 @@ public enum ErrorCode {
                     + "To activate a late binding, run /minecraft:reload or restart the server."),
     COMMAND_PROCESSING_MESSAGE_KEY_INVALID(4021, "Command processing message key is invalid",
             "Set processingMessageKey to a valid namespace:path message key, or leave it empty to use the framework default."),
-    CONFIG_MODULE_CHANGE_CONFLICT(5021, "Module configuration change conflicts with the file",
+    CONFIG_MODULE_CHANGE_CONFLICT(5021, "Configuration change conflicts with the file",
             "Reload the named file, reconcile the reported keys with the operator changes, and retry only "
-                    + "the intended module edits."),
+                    + "the intended in-memory edits."),
     CONFIG_NULL_ELEMENTS_OMITTED(5022, "Null configuration elements were omitted",
             "Remove or replace the null elements before saving the named field; do not rely on null "
                     + "elements being preserved."),
     CONFIG_COMMENT_KEY_MISSING(5023, "Configuration comment translation is missing",
-            "Add the named comment key to the module message catalogue or correct the key in the "
+            "Add the named comment key to the host's message catalogue or correct the key in the "
                     + "@ConfigEntry comment."),
     CONFIG_STORED_VALUE_CONVERSION_FAILED(5024, "Stored configuration value was not bound",
             "Correct the stored value for the reported key, or fix the field converter if it rejects a "

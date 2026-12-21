@@ -55,6 +55,19 @@ class ErrorCodeDocumentationTest {
     }
 
     @Test
+    void failedCommitFixRequiresCheckingTheOutcomeBeforeRetry() {
+        assertThat(ErrorCode.TRANSACTION_FAILED.getFixText())
+                .contains("SQLite", "MySQL", "outcome is unknown", "re-read", "conditional write", "before retrying",
+                        "whole unit of work");
+    }
+
+    @Test
+    void configConstructionFixExplainsWhenTheNoArgConstructorIsUsed() {
+        assertThat(ErrorCode.CONFIG_VALIDATION_FAILED.getFixText())
+                .contains("declares a (String) constructor", "has no (String) constructor", "no-arg constructor");
+    }
+
+    @Test
     void deferredCommandFixExplainsBothStartupPaths() {
         assertThat(ErrorCode.COMMAND_REGISTRATION_DEFERRED.getFixText())
                 .contains("module startup", "external plugin", "UltiToolsAPI.connect(this)", "onEnable()");

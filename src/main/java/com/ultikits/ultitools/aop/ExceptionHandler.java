@@ -52,9 +52,9 @@ public interface ExceptionHandler {
     Object handleException(Throwable exception, Object target, Method method, Object[] args) throws Throwable;
 
     /**
-     * Determines if this handler supports handling the given exception type. This is consulted only
-     * for global handlers passed to {@link ExceptionInterceptor}; a handler named in
-     * {@code @ExceptionCatch(handler = ...)} is called without this check.
+     * Indicates whether the handler supports an exception type. Modules and connected
+     * plugins can select a handler only by name in {@code @ExceptionCatch(handler = ...)}.
+     * The framework invokes that handler without consulting this method.
      *
      * @param exceptionType the type of exception
      * @return true if this handler can handle the exception
@@ -64,8 +64,8 @@ public interface ExceptionHandler {
     }
 
     /**
-     * Gets the order of this handler. The framework does not use this value; global handlers are
-     * tried in list order.
+     * Reports the handler order. Modules and connected plugins select handlers by name only.
+     * The framework never consults this order for them.
      *
      * @return the handler order
      */

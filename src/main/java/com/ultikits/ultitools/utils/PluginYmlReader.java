@@ -238,7 +238,7 @@ public final class PluginYmlReader {
      * declared {@code version:} and {@code api-version:} as text (both nullable, like name and
      * main), which the load-failure refusal quotes to identify the module.
      * <p>
-     * {@code softDepend} was added for UltiEconomy#20's optional-dependency log-level decision: a class
+     * {@code softDepend} helps classify optional dependencies. A class
      * that fails to load only because it references a type belonging to a plugin the module's own
      * {@code plugin.yml} lists under {@code softdepend:}, and that plugin is not currently
      * installed/enabled, is not a defect in the module -- Bukkit's own {@code softdepend:}

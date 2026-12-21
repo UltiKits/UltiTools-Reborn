@@ -15,7 +15,9 @@ the full guide for this version on the
 | `index.schema.json` | JSON Schema for the index. |
 | `errors/` | Error-code explanations, one per code: `errors/ULTI-xxxx.md`. |
 | `migration/` | Upgrade pages, the machine-readable `migration/migrations.json`, and its schema. |
-| `testing/` | Test kit quick reference. |
+
+The test kit quick reference ships separately in the `ultitools-testkit` JAR.
+The Maven plugin extracts that bundle under `testkit/`.
 
 Only directories with files are present, and dotfiles are not bundled. The paths
 below are relative to the bundle root in either the JAR or the extracted

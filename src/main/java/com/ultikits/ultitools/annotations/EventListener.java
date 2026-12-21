@@ -5,7 +5,7 @@ import java.lang.annotation.*;
 /**
  * Event listener annotation.
  *
- * @see <a href="https://dev.ultikits.com/en/guide/essentials/event-listener.html">Event Listener</a>
+ * @see <a href="https://dev.ultikits.com/guide/essentials/event-listener">Event Listener</a>
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
