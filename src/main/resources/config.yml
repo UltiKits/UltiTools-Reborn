@@ -31,7 +31,8 @@ fallback-language: "auto"
 
 sqlite:
   # WAL only. NORMAL can lose recent commits on power loss or OS crash. Use FULL for a sync per commit.
-  # If WAL is unavailable, SQLite always uses FULL. Restart after changing this setting.
+  # Without WAL, SQLite uses FULL. Invalid values trigger one warning per database and use FULL.
+  # Restart after changing this setting.
   synchronous: NORMAL
 
 mysql:
@@ -41,11 +42,12 @@ mysql:
   username: root
   password: password
   database: ultitools
-  # Synchronous calls can block while acquiring a connection (milliseconds).
+  # Pool acquisition wait (ms). Hikari also derives a JDBC login timeout in whole seconds from it.
   connectionTimeout: 3000
-  # Driver socket connection timeout (ms). Zero disables this driver limit.
+  # TCP connect limit (ms). The remaining login timeout still applies, even at 0.
+  # Lower this for quicker attempts. To allow longer attempts, raise both connectionTimeout and connectTimeout.
   connectTimeout: 3000
-  # Driver socket read timeout (ms). Increase for long queries with no reply, or set 0 to disable.
+  # Per-read timeout (ms), including table creation and column additions. Use 0 for unlimited reads.
   # Restart after changing pool or driver timeouts.
   socketTimeout: 30000
   # After two connection failures, fail immediately for this many milliseconds.

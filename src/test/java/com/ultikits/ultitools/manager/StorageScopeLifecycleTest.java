@@ -6,19 +6,23 @@ import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.context.SimpleContainer;
 import com.ultikits.ultitools.exceptions.DataAccessException;
+import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.interfaces.DataStore;
+import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.interfaces.TransactionManager;
 import com.ultikits.ultitools.interfaces.impl.data.json.JsonStore;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataOperator;
 import com.ultikits.ultitools.interfaces.impl.data.mysql.MysqlDataStore;
 import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataStore;
 import com.zaxxer.hikari.HikariDataSource;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -28,6 +32,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -97,7 +105,7 @@ class StorageScopeLifecycleTest {
             var pool = (HikariDataSource) transaction.get(10, TimeUnit.SECONDS);
             assertThat(operator.get(10, TimeUnit.SECONDS)).isSameAs(pool);
             assertThat(pool.getMinimumIdle()).isOne();
-            assertThat(pool.getMaximumPoolSize()).isEqualTo(4);
+            assertThat(pool.getMaximumPoolSize()).isEqualTo(10);
             assertThat(root.resolve("external/data.db")).isRegularFile();
             manager.begin();
             try {
@@ -175,6 +183,30 @@ class StorageScopeLifecycleTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"transaction", "operator", "connection", "source"})
+    void failedPoolCreationIsTypedAndRetryable(String entry) throws Throwable {
+        var scope = external();
+        var manager = wire(scope);
+        var obstacle = Files.createDirectories(root.resolve("external/data.db"));
+        ThrowingCallable access = switch (entry) {
+            case "transaction" -> manager::begin;
+            case "operator" -> () -> sqlite.getOperator(scope, Row.class);
+            case "connection" -> () -> ((JdbcTransactionManager) manager).getConnection().close();
+            default -> () -> sqlite.getDataSource(scope);
+        };
+        assertThatThrownBy(access).isInstanceOfSatisfying(DataAccessException.class, failure -> {
+            assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.CONNECTION_FAILED);
+            assertThat(failure.getCause()).isInstanceOf(com.zaxxer.hikari.pool.HikariPool.PoolInitializationException.class);
+        });
+        Files.move(obstacle, root.resolve("obstacle"));
+        access.call();
+        if (manager.hasActiveTransaction()) {
+            manager.rollback();
+        }
+        assertThat(obstacle).isRegularFile();
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"FULL", "full", "OFF", "invalid"})
     void fullAndUnknownSettingsKeepTheStrongerSyncOnEveryConnection(String level) throws Exception {
         var settings = YamlConfiguration.loadConfiguration(new File("src/main/resources/config.yml"));
@@ -186,6 +218,9 @@ class StorageScopeLifecycleTest {
             singleton.when(UltiTools::getInstance).thenReturn(plugin);
             var configured = new SQLiteDataStore();
             settings.set("sqlite.synchronous", "NORMAL"); // Reload does not rebuild a store.
+            var logger = Logger.getLogger(SQLiteDataStore.class.getName());
+            var handler = mock(Handler.class);
+            logger.addHandler(handler);
             try {
                 var pool = configured.getDataSource(external());
                 try (var first = pool.getConnection(); var second = pool.getConnection()) {
@@ -197,7 +232,18 @@ class StorageScopeLifecycleTest {
                         }
                     }
                 }
+                assertThat(configured.getDataSource(external())).isSameAs(pool);
+                if ("FULL".equalsIgnoreCase(level)) {
+                    verify(handler, never()).publish(any());
+                } else {
+                    var warning = ArgumentCaptor.forClass(LogRecord.class);
+                    verify(handler).publish(warning.capture());
+                    assertThat(warning.getValue().getLevel()).isEqualTo(Level.WARNING);
+                    assertThat(warning.getValue().getMessage()).contains("sqlite.synchronous", level,
+                            "NORMAL", "FULL", "using FULL", "data.db");
+                }
             } finally {
+                logger.removeHandler(handler);
                 configured.destroyAllOperators();
             }
         }

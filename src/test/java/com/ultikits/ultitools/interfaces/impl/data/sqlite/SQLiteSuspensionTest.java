@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,7 +16,11 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Handler;
@@ -226,6 +231,38 @@ class SQLiteSuspensionTest {
              var rows = statement.executeQuery("PRAGMA journal_mode")) {
             assertThat(rows.next()).isTrue();
             assertThat(rows.getString(1)).isEqualToIgnoringCase("wal");
+        }
+    }
+
+    @Test
+    void fourSuspendedReadersCanEachCommitRequiresNew() throws Exception {
+        var readers = new CyclicBarrier(4);
+        Callable<Void> task = () -> {
+            manager.begin();
+            try {
+                assertEquals(0, count(manager.getConnection()));
+                readers.await(5, TimeUnit.SECONDS);
+                var inner = new ReflectiveMethodInvocation(this, Service.class.getMethod("requiresNew"), null,
+                        List.of(new TransactionInterceptor(manager)), () -> {
+                            try (var statement = manager.getConnection().createStatement()) {
+                                return statement.executeUpdate("INSERT INTO second_table VALUES (1)");
+                            }
+                        });
+                assertDoesNotThrow(inner::proceed);
+                assertEquals(0, count(manager.getConnection())); // Original snapshot restored.
+            } finally {
+                manager.rollback();
+            }
+            return null;
+        };
+        try (var workers = Executors.newFixedThreadPool(4)) {
+            var results = workers.invokeAll(Collections.nCopies(4, task), 5, TimeUnit.SECONDS);
+            for (var result : results) {
+                result.get();
+            }
+        }
+        try (var connection = source.getConnection()) {
+            assertEquals(4, count(connection));
         }
     }
 

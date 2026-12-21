@@ -26,6 +26,7 @@ import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.manager.DataScope;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.pool.HikariPool.PoolInitializationException;
 
 /**
  * SQLite-backed {@link DataStore}.
@@ -48,16 +49,16 @@ public class SQLiteDataStore implements DataStore {
     // Shutdown excludes cache updates, never table creation or backfill.
     private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
     private boolean closed;
-    private final boolean fullSync = configuredFullSync();
+    private final String synchronous = configuredSync();
     // Keys use object identity. A replacement gets a new scope even for an equal name and folder.
     // Values never reference the scope or its entity classes, so unload can release the key.
     private final Map<DataScope, String> paths = new MapMaker().weakKeys().makeMap();
 
-    private static boolean configuredFullSync() {
+    private static String configuredSync() {
         UltiTools plugin = UltiTools.getInstance();
         var config = plugin == null ? null : plugin.getConfig();
         String level = config == null ? null : config.getString("sqlite.synchronous");
-        return level != null && !"NORMAL".equalsIgnoreCase(level.trim());
+        return level == null ? "NORMAL" : level;
     }
 
     /**
@@ -253,11 +254,23 @@ public class SQLiteDataStore implements DataStore {
             ensureExists(new File(path).getParentFile());
             HikariConfig config = new HikariConfig();
             config.setMinimumIdle(1);
-            config.setMaximumPoolSize(4);
+            config.setMaximumPoolSize(10);
             // The data source alone names the database file and opens its connections; Hikari
             // ignores jdbcUrl and driverClassName once a data source is set, so neither is set.
+            String level = synchronous.trim();
+            boolean fullSync = !"NORMAL".equalsIgnoreCase(level);
             config.setDataSource(new SQLiteBusyDataSource(path, fullSync));
-            return new HikariDataSource(config);
+            HikariDataSource pool;
+            try {
+                pool = new HikariDataSource(config);
+            } catch (PoolInitializationException failure) {
+                throw DataAccessException.connectionFailed(failure);
+            }
+            if (fullSync && !"FULL".equalsIgnoreCase(level)) {
+                LOGGER.warning("Invalid sqlite.synchronous '" + synchronous + "' for " + path
+                        + ". Expected NORMAL or FULL, using FULL.");
+            }
+            return pool;
         }));
     }
 
