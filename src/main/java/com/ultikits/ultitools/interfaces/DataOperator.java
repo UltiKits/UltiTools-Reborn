@@ -160,7 +160,7 @@ public interface DataOperator<T extends BaseDataEntity<String>> {
      * insert the new row and confirm the insert succeeded before deleting the old one.
      * JSON silently ignores duplicate IDs, so a normal return alone does not confirm success.
      * <p>
-     * As of 7.8.0, on Java {@code String} fields, the built-in operators write finite numbers
+     * As of 7.8.0, on text columns mapped to {@code String}, the built-in operators write finite numbers
      * and enums in the same text form used by {@link WhereCondition}. Existing data is unchanged.
      *
      * @param column Column name

@@ -719,7 +719,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
 
     @Override
     public T getById(Object id) {
-        T visible = readVisible(transaction -> mergedGet(transaction, id));
+        String key = id.toString();
+        T visible = readVisible(transaction -> mergedGet(transaction, key));
         if (visible == null) {
             return null;
         }
@@ -1047,13 +1048,14 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
      * {@link #delById(Object)}, returning how many cache entries it removed (#521), so
      * {@code Query#delete()} can return rows removed instead of rows matched.
      *
-     * @param id the entry id
+     * @param key the entry id
      * @return {@code 1} if an entry with this id was removed, {@code 0} if there was none
      */
     @Override
-    public int deleteByIdCounted(Object id) {
+    public int deleteByIdCounted(Object key) {
         checkDeadlineBeforeValidation();
-        requireId(id, "delete");
+        requireId(key, "delete");
+        String id = key.toString();
         return write(transaction -> {
             T entity = readVisible(current -> mergedGet(current, id));
             if (entity != null) {
@@ -1077,9 +1079,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     }
 
     @Override
-    public void update(String column, Object value, Object id) {
+    public void update(String column, Object value, Object key) {
         checkDeadlineBeforeValidation();
-        requireId(id, "update");
+        requireId(key, "update");
+        String id = key.toString();
         String path = resolveColumn(column);
         if ("id".equalsIgnoreCase(path) || (path != null && path.startsWith("id."))) {
             throw primaryKeyUpdate();
@@ -1559,7 +1562,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     }
     
     private String conditionText(WhereCondition condition) {
-        return comparisonText(columnValue(resolveColumn(condition.getColumn()), condition.getValue()));
+        String path = resolveColumn(condition.getColumn());
+        return "id".equals(path) ? condition.getValue().toString()
+                : comparisonText(columnValue(path, condition.getValue()));
     }
 
     // Gson already writes enum names and UUIDs as strings. Only numeric arguments need
@@ -1569,8 +1574,8 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             return value;
         }
         Field field = ReflectionUtil.getField(type, path);
-        return "id".equals(path) || (field != null && field.getType() == String.class)
-                ? ConditionValues.forStringField(value, GSON) : value;
+        return field != null && field.getType() == String.class
+                ? ConditionValues.forStringField(field, value, GSON) : value;
     }
 
     private String comparisonText(Object value) {

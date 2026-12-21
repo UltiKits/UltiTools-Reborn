@@ -10,7 +10,9 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
  * Provides a readable DSL for filtering, ordering, and paginating results.
  * <p>
  * As of 7.8.0, the built-in operators compare finite numbers and enum constants
- * against String fields using {@code Number.toString()} and Gson's serialized names.
+ * against non-key text columns mapped to String using {@code Number.toString()}
+ * and Gson's serialized names. IDs use {@code toString()}. Columns declared as
+ * JSON retain their earlier bindings.
  * Both signs of floating-point zero become {@code "0.0"}.
  * This includes values in {@link #in(Collection)} and filters used by {@link #delete()}.
  * Equality uses the backend's comparison rules. In-memory filters compare strings in Java.

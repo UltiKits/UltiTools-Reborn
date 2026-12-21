@@ -340,10 +340,18 @@ class ConditionValueParityTest {
                 row.setLabel(id);
                 operator().insert(row);
             }
-            assertMatches(WhereCondition.eq("id", Mode.OPEN), "OPEN");
+            assertMatches(WhereCondition.eq("id", Mode.OPEN), "Mode OPEN");
+            assertThat(operator().getById(Mode.OPEN).getLabel()).isEqualTo("Mode OPEN");
+            assertThat(operator().query().where("id").ne(Mode.OPEN).list()).extracting(ValueRow::getId)
+                    .containsExactlyInAnyOrder("OPEN", "0.3", "0.30000000000000004");
+            operator().update("label", "updated", Mode.OPEN);
+            assertThat(operator().getById("Mode OPEN").getLabel()).isEqualTo("updated");
             assertMatches(WhereCondition.eq("id", 0.1 + 0.2), "0.30000000000000004");
-            assertThat(operator().query().where("id").in(List.of(Mode.OPEN, 0.1 + 0.2)).delete()).isEqualTo(2);
-            assertThat(labels()).containsExactly("0.3", "Mode OPEN");
+            assertThat(operator().query().where("id").in(List.of(Mode.OPEN, 0.1 + 0.2)).list())
+                    .extracting(ValueRow::getLabel).containsExactlyInAnyOrder("updated", "0.30000000000000004");
+            operator().delById(Mode.OPEN);
+            assertThat(operator().query().where("id").in(List.of(0.1 + 0.2)).delete()).isOne();
+            assertThat(labels()).containsExactly("0.3", "OPEN");
         }
 
         @Test
@@ -851,6 +859,47 @@ class ConditionValueParityTest {
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
     class RealMysql extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
+
+        @Table("json_payload")
+        static class JsonRow extends BaseDataEntity<String> {
+            @Column(value = "payload", type = "JSON") String text;
+        }
+
+        private MysqlDataOperator<JsonRow> jsonRows(String... values) throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "json_payload");
+            var rows = new MysqlDataOperator<>(pool, JsonRow.class);
+            for (String value : values) {
+                var row = new JsonRow();
+                row.setId(value);
+                row.text = value;
+                rows.insert(row);
+            }
+            return rows;
+        }
+
+        @Test
+        void jsonDeleteKeepsLargerNumbers() throws SQLException {
+            var rows = jsonRows("1", "5", "50", "500", "{\"a\":1}");
+            rows.del(WhereCondition.lt("payload", 10));
+            assertThat(rows.getAll()).extracting(JsonRow::getId).containsExactlyInAnyOrder("50", "500", "{\"a\":1}");
+        }
+
+        @Test
+        void jsonConditionsKeepNumericBindings() throws SQLException {
+            var rows = jsonRows("7", "\"7\"", "50");
+            var seven = WhereCondition.eq("payload", 7);
+            assertThat(rows.getAll(seven)).extracting(JsonRow::getId).containsExactly("7");
+            assertThat(rows.exist(seven, WhereCondition.eq("id", "7"))).isTrue();
+            assertThat(rows.query().where("payload").eq(7).count()).isOne();
+            assertThat(rows.query().where("payload").in(List.of(7)).list()).isEmpty();
+            assertThat(rows.query().where("payload").ne(7).count()).isEqualTo(3);
+            var row = rows.getById("7");
+            row.text = "9";
+            assertThat(rows.updateIf(row, seven)).isTrue();
+            assertThat(rows.getById("7").text).isEqualTo("9");
+            assertThatThrownBy(() -> rows.update("payload", 7, "7")).isInstanceOf(DataAccessException.class);
+            assertThat(rows.getById("7").text).isEqualTo("9");
+        }
 
         @Table("race_rows")
         static class RaceRow extends BaseDataEntity<String> {

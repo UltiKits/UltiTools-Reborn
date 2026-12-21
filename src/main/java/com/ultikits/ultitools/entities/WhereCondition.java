@@ -7,10 +7,11 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * A comparison on a mapped column. As of 7.8.0, on Java {@code String} fields the
+ * A comparison on a mapped column. As of 7.8.0, on non-key text columns mapped to {@code String},
  * built-in operators use {@code Number.toString()} for finite numbers and Gson's
  * serialized name for enums. Both signs of floating-point zero become {@code "0.0"}.
  * Pass the stored text directly to match a spelling such as {@code "007"}.
+ * IDs use {@code toString()}. Columns declared as JSON retain their earlier bindings.
  * Database collations still apply.
  *
  * @author wisdomme

@@ -174,11 +174,17 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
         return "id".equalsIgnoreCase(column) || resolveField(entity.getClass(), column, true).getType() == String.class;
     }
 
-    private Object stringOperand(Object value) {
+    private Object stringOperand(T entity, String column, Object value) {
+        if (value == null || value instanceof String) {
+            return value;
+        }
+        if ("id".equalsIgnoreCase(column)) {
+            return value.toString();
+        }
         if (value instanceof Enum<?> && enumWriter == null) {
             enumWriter = new Gson();
         }
-        return ConditionValues.forStringField(value, enumWriter);
+        return ConditionValues.forStringField(resolveField(entity.getClass(), column, true), value, enumWriter);
     }
 
     private final class Membership implements Predicate<T> {
@@ -199,10 +205,10 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             prepared = false;
         }
 
-        private void prepare() {
+        private void prepare(T entity) {
             onlyConverted = true;
             for (Object value : values.toArray()) {
-                Object operand = stringOperand(value);
+                Object operand = stringOperand(entity, column, value);
                 if (operand instanceof String text && !(value instanceof String)) {
                     converted.add(text);
                 } else if (value != null) {
@@ -220,7 +226,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
             }
             if (fieldValue instanceof String && stringField(entity, column)) {
                 if (!prepared) {
-                    prepare();
+                    prepare(entity);
                 }
                 // A sorted set of numbers, enums or UUIDs cannot be probed with a String.
                 return converted.contains(fieldValue) || (!onlyConverted && values.contains(fieldValue));
@@ -547,7 +553,7 @@ public class QueryImpl<T extends BaseDataEntity<String>> implements Query<T> {
                 Object field = getFieldValue(entity, col);
                 if (field instanceof String && !(value instanceof String) && stringField(entity, col)) {
                     if (text == null) {
-                        text = stringOperand(value);
+                        text = stringOperand(entity, col, value);
                     }
                     return matches.test(field, text);
                 }
