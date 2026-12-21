@@ -140,6 +140,7 @@ public class UltiTools extends JavaPlugin {
     // sat between two fields); that method was removed in 6.3.0 (GEN-04) along with the
     // VersionWrapper cluster it belonged to, so the block is contiguous again as of this change.
     private static volatile UltiTools ultiTools;
+    private Integer pluginVersion;
     @Getter
     private final ListenerManager listenerManager = new ListenerManager();
     @Getter
@@ -294,9 +295,15 @@ public class UltiTools extends JavaPlugin {
      * @return the version of the UltiTools
      * @throws IllegalStateException if UltiTools is not loaded
      */
-    public static int getPluginVersion() {
-        String versionString = getEnv().getString("version");
-        return parsePluginVersion(versionString);
+    public static synchronized int getPluginVersion() {
+        UltiTools instance = getInstance();
+        if (instance == null) {
+            throw new IllegalStateException("UltiTools is not loaded");
+        }
+        if (instance.pluginVersion == null) {
+            instance.pluginVersion = parsePluginVersion(loadEnv(instance).getString("version"));
+        }
+        return instance.pluginVersion;
     }
 
     static int parsePluginVersion(String versionString) {
@@ -325,11 +332,15 @@ public class UltiTools extends JavaPlugin {
      * @throws IllegalStateException if UltiTools is not loaded
      */
     public static YamlConfiguration getEnv() {
-        YamlConfiguration config = new YamlConfiguration();
         UltiTools instance = getInstance();
         if (instance == null) {
             throw new IllegalStateException("UltiTools is not loaded");
         }
+        return loadEnv(instance);
+    }
+
+    private static YamlConfiguration loadEnv(UltiTools instance) {
+        YamlConfiguration config = new YamlConfiguration();
         try {
             Reader envReader = instance.getTextResource("env.yml");
             if (envReader == null) {

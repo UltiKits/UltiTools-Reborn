@@ -17,6 +17,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ComponentScan;
 import com.ultikits.ultitools.annotations.EnableAutoRegister;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import com.ultikits.ultitools.manager.PluginManager;
 
 /**
  * DependencyUtils 测试类
@@ -25,6 +26,14 @@ import com.ultikits.ultitools.annotations.UltiToolsModule;
 @DisplayName("DependencyUtils 测试")
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class DependencyUtilsTest {
+
+    @Test
+    void scanPackageIsDeprecatedWithoutRemoval() throws NoSuchMethodException {
+        Deprecated annotation = EnableAutoRegister.class.getMethod("scanPackage").getAnnotation(Deprecated.class);
+        assertThat(annotation).isNotNull();
+        assertThat(annotation.since()).isEqualTo("7.8.0");
+        assertThat(annotation.forRemoval()).isFalse();
+    }
 
     @Nested
     @DisplayName("getPluginPackages 方法签名测试")
@@ -76,6 +85,8 @@ class DependencyUtilsTest {
 
             assertThat(packages).hasSize(1);
             assertThat(packages[0]).isEqualTo("com.custom.scan.package");
+            assertThat(new PluginManager().getPluginScanPackages(MockPluginWithEnableAutoRegister.class))
+                    .containsExactly(MockPluginWithEnableAutoRegister.class.getPackageName());
         }
 
         @Test

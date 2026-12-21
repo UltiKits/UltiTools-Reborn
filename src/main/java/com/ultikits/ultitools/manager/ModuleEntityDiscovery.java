@@ -5,6 +5,8 @@ import com.ultikits.ultitools.manager.PluginManager.EntityDiscovery;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.constantpool.Utf8Entry;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -45,6 +47,9 @@ import com.ultikits.ultitools.utils.PluginYmlReader;
 import com.ultikits.ultitools.utils.SecurityPolicy;
 
 final class ModuleEntityDiscovery {
+    private static final String TABLE_DESCRIPTOR = Table.class.descriptorString();
+    private static final int MAX_CLASS_BYTES_TO_INSPECT = 16 * 1024 * 1024;
+
     /**
      * A bare JVM internal (slash-separated) binary class name: one or more identifier segments
      * joined by {@code /}, each starting with a letter, {@code _} or {@code $}. Deliberately
@@ -75,23 +80,9 @@ final class ModuleEntityDiscovery {
         void record(String ownerLabel, String className, Throwable cause);
     }
     /**
-     * Scans a plugin's own JAR for classes carrying {@code @Table}. This pass visits every entry
-     * so a truncated result never makes a legitimate entity look unowned -- under D-15's
-     * fail-closed rule that would refuse a module that did nothing wrong. Its own 1,000-class cap
-     * (below) is reported, not enforced: crossing it produces one WARNING naming the jar and the
-     * count, and the scan continues to the end of the jar regardless.
-     * <p>
-     * <b>Independent of {@link PluginManager#loadPluginMainClass}</b> (plan 17-30): that method no longer scans
-     * the jar at all -- it loads exactly the one class {@code plugin.yml}'s {@code main:} key
-     * names. This method still must load every class in the jar to see whether it carries
-     * {@code @Table}, so a class that exists only for an optional soft-dependency plugin (a
-     * PlaceholderAPI expansion, say) still fails to link here, on a server where that optional
-     * plugin is absent, and is still recorded as one "skipped class" the same way it always was --
-     * plan 17-30 removes the main-class-discovery instance of that noise, not this one. A module
-     * whose only jar-wide scan is this one may still log a "skipped N class(es)...built against an
-     * older API" SEVERE line for a class that has nothing to do with age; narrowing that further
-     * needs a decision on whether an entity scan may also skip classes outside a declared scan
-     * root, which plan 17-30 does not make.
+     * Scans the entire JAR, including packages outside the component roots. Only candidate
+     * classes count towards the advisory 1,000-class threshold. Never truncate the scan:
+     * losing a legitimate entity would fail its owner's data-scope check.
      *
      * @param source the module's or external plugin's own JAR code source
      * @param owner the class loader of the owner of the jar
@@ -104,25 +95,26 @@ final class ModuleEntityDiscovery {
     Set<Class<?>> scanEntitiesInJar(PluginCodeSource source, ClassLoader owner, @Nullable String externalPluginName) {
         File jar = source.path().toFile();
         return scanEntities(source, List.of(""), owner, externalPluginName == null ? jar.getName() : externalPluginName,
-                PluginYmlReader.readFromJarFile(jar).getSoftDepend(), externalPluginName != null);
+                (externalPluginName == null ? PluginYmlReader.Startup.read(jar)
+                        : PluginYmlReader.readFromJarFile(jar)).getSoftDepend(), externalPluginName != null);
     }
 
     private Set<Class<?>> scanEntities(PluginCodeSource source, List<String> scanPackages,
             ClassLoader owner, String pluginName, List<String> softDepend, boolean externalPlugin) {
         String ownerLabel = (externalPlugin ? "Plugin '" : "Module '") + pluginName + "'";
         Set<Class<?>> entities = new HashSet<>();
-        try {
+        try (JarFile jar = source.isDirectory() ? null
+                : new JarFile(source.path().toFile(), true, JarFile.OPEN_READ, JarFile.runtimeVersion())) {
             Set<String> scanned = new HashSet<>();
             for (String basePackage : scanPackages) {
                 for (String className : source.classNames(basePackage)) {
-                    if (!scanned.add(className)) {
+                    if ((jar != null && !mayDeclareTable(jar, className)) || !scanned.add(className)) {
                         continue;
                     }
                     if (!source.isDirectory() && scanned.size() == 1001) {
                         logger.get().log(Level.WARNING,
                                 "[UltiTools-API] Entity scan of " + pluginName + " has passed 1000 "
-                                    + "classes -- the scan continues to completion (the cap is reported here, "
-                                    + "not enforced, so no entity is silently dropped).");
+                                    + "candidate classes. The scan continues to completion.");
                     }
                     resolveEntityClass(className, ownerLabel, softDepend, owner, source).ifPresent(entities::add);
                 }
@@ -141,6 +133,34 @@ final class ModuleEntityDiscovery {
             emitSummary.accept(ownerLabel);
         }
         return entities;
+    }
+
+    /**
+     * Table is not inherited. Its descriptor must be present in the defining class file.
+     * Use the runtime entry for multi-release archives. An unreadable or oversized entry
+     * stays on the normal loader path, including its diagnostics and ownership check.
+     */
+    private static boolean mayDeclareTable(JarFile jar, String className) {
+        try {
+            var entry = jar.getJarEntry(className.replace('.', '/') + ".class");
+            if (entry == null || entry.getSize() < 0 || entry.getSize() > MAX_CLASS_BYTES_TO_INSPECT) {
+                return true;
+            }
+            try (var input = jar.getInputStream(entry)) {
+                byte[] bytes = input.readNBytes((int) entry.getSize());
+                if (bytes.length != entry.getSize()) {
+                    return true;
+                }
+                for (var constant : ClassFile.of().parse(bytes).constantPool()) {
+                    if (constant instanceof Utf8Entry text && text.equalsString(TABLE_DESCRIPTOR)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        } catch (IOException | RuntimeException unreadable) {
+            return true;
+        }
     }
 
     /**

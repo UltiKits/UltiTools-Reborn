@@ -3,6 +3,7 @@ package com.ultikits.ultitools.context;
 import com.ultikits.ultitools.config.ConfigOwner;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -67,8 +68,8 @@ public class SimpleContainer implements BeanRegistry {
     final Map<String, Supplier<Object>> suppliers = new ConcurrentHashMap<>();
     final Map<Class<?>, Object> typeMappings = new ConcurrentHashMap<>();
     final Map<Class<?>, Supplier<Object>> typeSuppliers = new ConcurrentHashMap<>();
-    // By-type assignability resolution cache. Populated only by getBean(Class)'s ambiguity
-    // adjudication (D-11/D-12) -- distinct from typeMappings, which holds author-declared
+    // By-type assignability cache for resolved singletons and child-local misses.
+    // Distinct from typeMappings, which holds author-declared
     // bindings (registerType/registerTypeSupplier/registerSingleton's own concrete-class
     // binding). Kept separate so a newly registered implementation can invalidate this cache
     // without dropping an explicit binding. Instance-scoped, not static: a static Class-keyed
@@ -100,6 +101,8 @@ public class SimpleContainer implements BeanRegistry {
     // same class -- is reused rather than constructed again, and its @Bean methods run once.
     // Guarded by singletonLock.
     final Set<Object> assembledConfigurations = Collections.newSetFromMap(new IdentityHashMap<>());
+    // Only actual factory declarations participate, across all scans of this host.
+    final Map<String, Method> beanFactories = new ConcurrentHashMap<>();
     // Test-owned objects remain visible to dependency lookup, never to managed lifecycle work.
     final Set<Object> testStandIns = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     List<PluginCodeSource> testModuleScanSources = List.of();
@@ -508,6 +511,9 @@ public class SimpleContainer implements BeanRegistry {
             singletonReplacements.values().removeIf(replacement -> replacement == previous);
             typeMappings.values().removeIf(bound -> bound == previous);
         }
+        // Every publication, including a supplier's first product or a post-processed bean,
+        // can expose a type that was absent from the definition. Retire the entire generation.
+        invalidateResolvedTypeCache();
     }
 
     /** Checks the owner of an instance, releasing each lifecycle lock before moving to its parent. */
@@ -543,7 +549,6 @@ public class SimpleContainer implements BeanRegistry {
     final Object addSingletonAlias(String name, Object instance) {
         unresolvableBeans.remove(name);
         bindSingletonName(name, instance);
-        invalidateResolvedTypeCache();
         return instance;
     }
 

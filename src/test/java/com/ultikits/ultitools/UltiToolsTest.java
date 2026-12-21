@@ -149,6 +149,26 @@ class UltiToolsTest {
         }
 
         @Test
+        void versionIsParsedOncePerInstanceAndEnvRemainsIndependent() throws Exception {
+            var reads = new java.util.concurrent.atomic.AtomicInteger();
+            var instance = TestHelper.mockUltiToolsInstance();
+            when(invokeGetTextResource(instance, "env.yml")).thenAnswer(call -> {
+                reads.incrementAndGet();
+                return new java.io.StringReader("version: 7.8.0");
+            });
+            assertThat(UltiTools.getPluginVersion()).isEqualTo(780);
+            assertThat(UltiTools.getPluginVersion()).isEqualTo(780);
+            assertThat(reads.get()).isOne();
+            UltiTools.getEnv().set("version", "1.0.0");
+            assertThat(UltiTools.getEnv().getString("version")).isEqualTo("7.8.0");
+            assertThat(UltiTools.getPluginVersion()).isEqualTo(780);
+            assertThat(reads.get()).isEqualTo(3);
+            var replacement = TestHelper.mockUltiToolsInstance();
+            when(invokeGetTextResource(replacement, "env.yml")).thenReturn(new java.io.StringReader("version: 7.8.1"));
+            assertThat(UltiTools.getPluginVersion()).isEqualTo(781);
+        }
+
+        @Test
         @DisplayName("Should throw ConfigurationException when env.yml is absent from resources")
         void shouldThrowConfigurationExceptionWhenEnvYmlMissing() {
             TestHelper.mockUltiToolsInstance(ultiTools -> {

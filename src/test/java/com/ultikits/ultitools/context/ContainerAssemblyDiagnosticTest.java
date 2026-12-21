@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Handler;
@@ -71,6 +72,45 @@ class ContainerAssemblyDiagnosticTest {
     @AfterEach
     void detachCapture() {
         loggers.forEach(logger -> logger.removeHandler(capture));
+    }
+
+    @Configuration public static class FirstFactory {
+        @Bean(name = {"shared", "other", "other"}) public Object first() { return new Object(); }
+    }
+
+    @Configuration public static class SecondFactory {
+        @Bean("shared") public Object second() { return new Object(); }
+    }
+
+    @Test
+    void duplicatePrimaryNameWarnsOnceAcrossScansAndKeepsTheLaterProduct() throws Exception {
+        container.setDisplayName("Example");
+        assemble(FirstFactory.class);
+        Object first = container.getBean("shared");
+        assemble(SecondFactory.class);
+        assemble(SecondFactory.class);
+        assertThat(container.getBean("shared")).isNotNull().isNotSameAs(first);
+        assertThat(container.getBean("other")).isSameAs(first);
+        assertThat(records).filteredOn(r -> r.getLevel() == Level.WARNING).singleElement()
+                .satisfies(r -> assertThat(r.getMessage()).contains("Example", "@Bean", "'shared'",
+                        FirstFactory.class.getName() + "#first()", SecondFactory.class.getName() + "#second()"));
+        container.close();
+        records.clear();
+        assemble(SecondFactory.class);
+        assertThat(records).noneMatch(r -> r.getLevel() == Level.WARNING);
+    }
+
+    @Test
+    void replacedFactoriesAndTheirAliasesAreNotDeclarations() throws Exception {
+        var standIn = new Object();
+        var replacements = new TestBeanReplacements(container, "Probe", Map.of(Object.class, standIn));
+        replacements.install(List.of(FirstFactory.class), method -> method.getAnnotation(Bean.class).name());
+        assemble(new ComponentScanner(container, replacements), FirstFactory.class);
+        assertThat(container.getBean("shared")).isSameAs(standIn);
+        assemble(SecondFactory.class);
+        assertThat(container.getBean("shared")).isNotSameAs(standIn);
+        assertThat(container.getBean("other")).isSameAs(standIn);
+        assertThat(records).noneMatch(r -> r.getLevel() == Level.WARNING);
     }
 
     @Test
@@ -665,11 +705,15 @@ class ContainerAssemblyDiagnosticTest {
         method.invoke(new ComponentScanner(container), PlainBean.class);
     }
 
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     private void assemble(Class<?> configuration) throws Exception {
+        assemble(new ComponentScanner(container), configuration);
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private void assemble(ComponentScanner scanner, Class<?> configuration) throws Exception {
         var method = ComponentScanner.class.getDeclaredMethod("assembleConfiguration", Class.class, String.class);
         method.setAccessible(true);
-        method.invoke(new ComponentScanner(container), configuration, PACKAGE);
+        method.invoke(scanner, configuration, PACKAGE);
     }
 
     private void scan(URL resource) {

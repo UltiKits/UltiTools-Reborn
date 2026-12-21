@@ -48,7 +48,7 @@ final class ModuleRegistration {
     boolean register(PluginManager manager, Class<? extends UltiToolsPlugin> pluginClass) {
         // #483: before construction only the class is known; a module's name is its plugin.yml
         // name: (the no-argument constructor refuses a module without one, D-16).
-        PluginYmlReader.PluginYmlInfo pluginYml = PluginYmlReader.read(pluginClass);
+        PluginYmlReader.PluginYmlInfo pluginYml = PluginYmlReader.Startup.read(pluginClass);
         String name = pluginYml.getName();
         // #554: a module whose required plugin is not installed is refused before it is
         // initialized, constructed, extracted or scanned.
@@ -159,7 +159,7 @@ final class ModuleRegistration {
      */
     void logPluginInitializationFailure(Class<?> pluginClass, String moduleName, Throwable thrown) {
         if (isClassNotFoundKind(thrown)) {
-            PluginYmlReader.PluginYmlInfo pluginYml = PluginYmlReader.read(pluginClass);
+            PluginYmlReader.PluginYmlInfo pluginYml = PluginYmlReader.Startup.read(pluginClass);
             List<String> missing = new ArrayList<>();
             for (String required : pluginYml.getDepend()) {
                 if (entities.get().isPluginAbsentOrDisabled(required)) {

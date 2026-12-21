@@ -95,7 +95,7 @@ public class PluginDependencyResolver {
             // has nothing else. Both this and the plugin.yml-declared name: (used to build the
             // alias map in resolve()) are read from the class's own JAR, before any instance
             // exists.
-            PluginYmlReader.PluginYmlInfo ymlInfo = PluginYmlReader.read(pluginClass);
+            PluginYmlReader.PluginYmlInfo ymlInfo = PluginYmlReader.Startup.read(pluginClass);
             this.loadAfter = new HashSet<>(ymlInfo.getLoadAfter());
             this.pluginYmlName = ymlInfo.getName();
         }

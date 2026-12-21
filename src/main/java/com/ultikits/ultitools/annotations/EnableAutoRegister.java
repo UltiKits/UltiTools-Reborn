@@ -12,8 +12,12 @@ import java.lang.annotation.*;
 @Documented
 public @interface EnableAutoRegister {
     /**
-     * @return scan package
+     * @return an additional package for configuration entities and converters only
+     * @deprecated As of 7.8.0, use {@link UltiToolsModule#scanBasePackages()} to select
+     *             common roots for components, configuration entities and converters.
+     *             Existing declarations retain their original scope.
      */
+    @Deprecated(since = "7.8.0")
     String scanPackage() default "";
 
     /**

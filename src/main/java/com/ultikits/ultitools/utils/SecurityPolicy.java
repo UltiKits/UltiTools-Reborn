@@ -2,8 +2,6 @@ package com.ultikits.ultitools.utils;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.Enumeration;
-import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Logger;
 import java.util.logging.Level;
@@ -76,16 +74,7 @@ public class SecurityPolicy {
             // jar with no plugin.yml is refused elsewhere in the load path, not here; this method's
             // own job stays limited to the size/entry-count structural check below.
 
-            // Count the entries
-            Enumeration<JarEntry> entries = jar.entries();
-            int entryCount = 0;
-            while (entries.hasMoreElements()) {
-                entries.nextElement();
-                entryCount++;
-            }
-
-            // Use SecurityPolicy to validate the file structure
-            return isSafeFileStructure(jarFile.length(), entryCount);
+            return isSafeFileStructure(jarFile.length(), jar.size());
         } catch (IOException e) {
             logSecurityViolation("Failed to validate jar file", jarFile.getName());
             return false;

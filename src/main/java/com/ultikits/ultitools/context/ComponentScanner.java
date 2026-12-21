@@ -657,6 +657,13 @@ public class ComponentScanner {
             String[] beanNames = resolveBeanNames(method);
             String primaryName = beanNames[0];
             container.registerSingleton(primaryName, bean);
+            Method previous = container.beanFactories.put(primaryName, method);
+            if (previous != null && !previous.equals(method)) {
+                LOGGER.warning(() -> diagnosticPrefix() + "Duplicate @Bean name '" + primaryName + "'. "
+                        + previous.getDeclaringClass().getName() + "#" + previous.getName()
+                        + "() was replaced by " + method.getDeclaringClass().getName() + "#" + method.getName()
+                        + "(). Give these methods distinct bean names.");
+            }
             if (beanNames.length > 1) {
                 Object assembled = container.getBean(primaryName);
                 for (int i = 1; i < beanNames.length; i++) {
