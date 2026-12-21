@@ -326,11 +326,11 @@ final class ModuleRegistration {
      * Registrations (#562): every registration recorded against an old copy -- panel responders,
      * EventBus handlers, tab completers -- was already released before the new copy's container
      * refresh, by {@link #releaseSupersededRegistrations(PluginManager, UltiToolsPlugin)}, so the new copy could
-     * claim the types and keys the old copy held; had the new copy failed, they would have been
-     * given back to the old copy, which keeps running. The order is therefore: release the old
-     * copies' registrations, refresh the new copy's container and run its {@code registerSelf()},
-     * then either unload the old copies here or, on failure, release what the new copy registered
-     * and restore the old copies' registrations. At no point do two copies hold the same type or
+     * claim the types and keys the old copy held. If loading fails before the new copy's
+     * {@code registerSelf()} returns {@code true}, the framework releases the new copy's entries
+     * and restores the old copies' entries. Once the hook returns {@code true}, the framework
+     * discards the restore actions and unloads the old copies here. A later resource, command or
+     * listener registration failure can leave both versions unloaded. No two copies hold the same
      * key, and a copy never keeps a registration recorded against another copy: every release and
      * restore matches the recorded instance, not the shared name. Which copy a registration is
      * recorded against is decided when it is made: a registration made by name outside every load
@@ -400,7 +400,7 @@ final class ModuleRegistration {
      * responders, EventBus handlers, tab completers -- before {@code incoming}'s container refresh
      * and {@code registerSelf()} (#562). Called only after the compatibility gates accepted {@code
      * incoming}. From here until {@code incoming} activates or fails, the superseded copies hold no
-     * registration, so {@code incoming} can claim the panel message types and completer keys they
+     * entries in these three registries, so {@code incoming} can claim the panel message types and completer keys they
      * held, and nothing it publishes while it loads reaches their code. Each registry hands back the
      * action that restores what it released; they are kept until {@link
      * #discardSupersededRegistrations(PluginManager, UltiToolsPlugin)} or {@link

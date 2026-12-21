@@ -6,11 +6,14 @@ import static org.mockito.Mockito.*;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -246,6 +249,108 @@ class QueryImplTest {
     }
 
     // === Non-Equality Operators (in-memory filters) ===
+
+    @Test
+    void likeMatchesLegacyRegexOnSeededInputs() {
+        Random random = new Random(1710);
+        List<TestEntity> rows = new ArrayList<>();
+        when(operator.getAll()).thenReturn(rows);
+        for (int i = 0; i < 2_000; i++) {
+            String pattern = randomText(random);
+            Pattern reference = legacyLike(pattern);
+            rows.clear();
+            for (int j = 0; j < 10; j++) {
+                rows.add(TestEntity.of(randomText(random), "", 0, 0));
+            }
+            // Include a guaranteed match even for patterns with many literals.
+            rows.add(TestEntity.of(pattern.replace("%", "\nA").replace("_", "😀"), "", 0, 0));
+            List<TestEntity> expected = rows.stream()
+                    .filter(row -> reference.matcher(row.getId()).matches()).toList();
+            assertEquals(expected, new QueryImpl<>(operator).where("id").like(pattern).list(), pattern);
+        }
+    }
+
+    private static String randomText(Random random) {
+        String[] tokens = {"%", "%%", "_", "a", "A", "b", "ä", "Ä", "😀", "\n", "\r", "\\E", ".*", "[x]", "(+)?", "^$"};
+        StringBuilder text = new StringBuilder();
+        for (int n = random.nextInt(8); n > 0; n--) {
+            text.append(tokens[random.nextInt(tokens.length)]);
+        }
+        return text.toString();
+    }
+
+    // The 7.7.3 implementation, used only on short inputs as a compatibility oracle.
+    private static Pattern legacyLike(String pattern) {
+        StringBuilder regex = new StringBuilder();
+        int start = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '%' || c == '_') {
+                regex.append(Pattern.quote(pattern.substring(start, i)));
+                regex.append(c == '%' ? ".*" : ".");
+                start = i + 1;
+            }
+        }
+        regex.append(Pattern.quote(pattern.substring(start)));
+        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    }
+
+    @Test
+    void likeDoesNotBacktrackAcrossPercentWildcards() {
+        TestEntity nearMiss = TestEntity.of("a".repeat(128), "", 0, 0);
+        TestEntity match = TestEntity.of("aaaaab", "", 0, 0);
+        when(operator.getAll()).thenReturn(List.of(nearMiss, match));
+        query.where("id").like("%a%a%a%a%a%b%");
+        assertEquals(List.of(match), assertTimeoutPreemptively(Duration.ofSeconds(2), query::list));
+    }
+
+    @Test
+    void likeFindsOverlappingMatchesAfterSupplementaryCharacters() {
+        TestEntity match = TestEntity.of("😀aaaabaaa😀BZ", "", 0, 0);
+        TestEntity miss = TestEntity.of("😀aaaabaa😀😀BZ", "", 0, 0);
+        when(operator.getAll()).thenReturn(List.of(miss, match));
+        assertEquals(List.of(match), query.where("id").like("%aab%%aaa_b%z").list());
+    }
+
+    @Test
+    void likeRetriesLongNearMissAfterMostRecentPercent() {
+        for (int length : List.of(255, 4096)) {
+            String run = "a".repeat(length);
+            TestEntity miss = TestEntity.of("miss", run, 0, 0);
+            TestEntity match = TestEntity.of("match", run.substring(1) + "b", 0, 0);
+            when(operator.getAll()).thenReturn(List.of(miss, match));
+            String pattern = "%" + "a".repeat(length / 2) + "b%";
+            Query<TestEntity> filtered = new QueryImpl<>(operator).where("player_name").like(pattern);
+            assertEquals(List.of(match), assertTimeout(Duration.ofSeconds(2), filtered::list));
+        }
+    }
+
+    @Test
+    void likeKeepsMinimumGapsBetweenPartsAndAnchors() {
+        TestEntity match = TestEntity.of("x😀ab\n💡z", "", 0, 0);
+        TestEntity shortGap = TestEntity.of("x😀ab💡z", "", 0, 0);
+        TestEntity overlap = TestEntity.of("xab\n💡z", "", 0, 0);
+        when(operator.getAll()).thenReturn(List.of(shortGap, match, overlap));
+        assertEquals(List.of(match), query.where("id").like("X%_ab_%_%Z").list());
+    }
+
+    @Test
+    void filteringManyRejectionsKeepsEncounterOrderAndMutableCopy() {
+        TestEntity rejected = TestEntity.of("skip", "", 0, 0);
+        TestEntity first = TestEntity.of("z", "", 0, 0);
+        TestEntity last = TestEntity.of("a", "", 0, 0);
+        List<TestEntity> source = new ArrayList<>(Collections.nCopies(500_000, rejected));
+        source.set(10, first);
+        source.set(499_999, last);
+        when(operator.getAll()).thenReturn(source);
+        query.where("id").ne("skip");
+        List<TestEntity> result = assertTimeout(Duration.ofSeconds(3), query::list);
+        assertEquals(List.of(first, last), result);
+        result.add(rejected);
+        assertEquals(3, result.size());
+        assertEquals(500_000, source.size());
+        assertSame(first, source.get(10));
+    }
 
     @Nested
     @DisplayName("Non-Equality Operators")

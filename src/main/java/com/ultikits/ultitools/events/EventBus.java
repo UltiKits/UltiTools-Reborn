@@ -287,12 +287,14 @@ public class EventBus {
      * gives them back (#562). {@code PluginManager} calls this for a loaded copy of a module just
      * before a newer copy of the same module builds its container and runs {@code registerSelf()}:
      * from then on the older copy receives no event, so nothing the newer copy publishes while it
-     * loads reaches code of the copy it replaces. When the newer copy fails to load, the framework
-     * first releases what the failed copy registered and then runs the returned action, which puts
-     * each released handler back at its place in its event type's list, so it is dispatched as
-     * before and a {@link Subscription} the older copy holds still removes it; when the newer copy
-     * loads, the action is dropped and the older copy is unloaded. Running the action more than
-     * once restores nothing more. A handler recorded against another copy is never released or
+     * loads reaches code of the copy it replaces. If loading fails before the new copy's
+     * {@code registerSelf()} returns {@code true}, the framework releases the failed copy's
+     * registrations and runs the returned action. Each handler regains its place in its event
+     * type's list and its original {@link Subscription} still removes it. Once the hook returns
+     * {@code true}, the framework discards the action and unloads the old copy. A later resource,
+     * command or listener registration failure can leave both copies unloaded. Running the action
+     * more than once restores nothing more.
+     * A handler recorded against another copy is never released or
      * restored here: only entries recorded against {@code ownerInstance} are matched, whichever
      * copy's code registered them.
      * Intended for {@code PluginManager} only.

@@ -19,6 +19,7 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -711,9 +712,96 @@ class ConfigManagerTest {
         }
     }
 
+    @ConfigEntity("warps")
+    public static class Warp extends AbstractConfigEntity {
+        static final List<String> CONSTRUCTED = new ArrayList<>();
+        @ConfigEntry String world = "default";
+
+        public Warp(String path) {
+            super(path);
+            CONSTRUCTED.add(path);
+        }
+    }
+
+    @ConfigEntity("warps")
+    public static class OtherWarp extends Warp {
+        public OtherWarp(String path) { super(path); }
+    }
+
     @Nested
     @DisplayName("register 目录场景测试")
     class RegisterDirectoryTests {
+
+        @Test
+        void registeringWhileAbsentForgetsTheFileAndAllowsRecreation() throws IOException {
+            ConfigFileStubs.stubConfigFolder(mockPlugin, tempDir);
+            Path spawn = Files.createDirectory(tempDir.toPath().resolve("warps")).resolve("spawn.yml");
+            Files.writeString(spawn, "world: old\n");
+            Warp request = new Warp("warps");
+            configManager.register(mockPlugin, request);
+            Warp original = configManager.getConfigEntity(mockPlugin, "warps/spawn.yml", Warp.class);
+            assertThat(original.world).isEqualTo("old");
+            Files.delete(spawn);
+            configManager.register(mockPlugin, request);
+            assertThat(configManager.getConfigEntity(mockPlugin, "warps/spawn.yml", Warp.class)).isNull();
+            Files.writeString(spawn, "world: new\n");
+            configManager.register(mockPlugin, request);
+            Warp recreated = configManager.getConfigEntity(mockPlugin, "warps/spawn.yml", Warp.class);
+            assertThat(recreated).isNotSameAs(original);
+            assertThat(recreated.world).isEqualTo("new");
+        }
+
+        @Test
+        void anUnresolvableLinkDoesNotProveTheRegisteredPathIsGone() throws IOException {
+            ConfigFileStubs.stubConfigFolder(mockPlugin, tempDir);
+            Path spawn = Files.createDirectory(tempDir.toPath().resolve("warps")).resolve("spawn.yml");
+            Files.writeString(spawn, "world: old\n");
+            Warp request = new Warp("warps");
+            configManager.register(mockPlugin, request);
+            Warp original = configManager.getConfigEntity(mockPlugin, "warps/spawn.yml", Warp.class);
+            Files.delete(spawn);
+            Files.createSymbolicLink(spawn, Path.of("unavailable"));
+            configManager.register(mockPlugin, request);
+            assertThat(configManager.getConfigEntity(mockPlugin, "warps/spawn.yml", Warp.class)).isSameAs(original);
+        }
+
+        @Test
+        void registeringADifferentClassReplacesThePreviousType() throws IOException {
+            ConfigFileStubs.stubConfigFolder(mockPlugin, tempDir);
+            Path warps = Files.createDirectory(tempDir.toPath().resolve("warps"));
+            Files.writeString(warps.resolve("spawn.yml"), "world: lobby\n");
+            configManager.register(mockPlugin, new Warp("warps"));
+            configManager.register(mockPlugin, new OtherWarp("warps"));
+            assertThat(configManager.getConfigEntity(mockPlugin, "warps/spawn.yml", OtherWarp.class).world)
+                    .isEqualTo("lobby");
+        }
+
+        @Test
+        void registeringAgainConstructsOnlyNewFilesAndReloadsTheOriginalInstance() throws IOException {
+            ConfigFileStubs.stubConfigFolder(mockPlugin, tempDir);
+            Path warps = Files.createDirectory(tempDir.toPath().resolve("warps"));
+            Path spawn = Files.writeString(warps.resolve("spawn.yml"), "world: lobby\n");
+            configManager.register(mockPlugin, new Warp("warps"));
+            Warp original = configManager.getConfigEntity(mockPlugin, "warps/spawn.yml", Warp.class);
+            assertThat(original.world).isEqualTo("lobby");
+
+            Files.writeString(spawn, "world: changed\n");
+            Files.writeString(warps.resolve("shop.yml"), "world: market\n");
+            Warp request = new Warp("warps/shop.yml");
+            Warp.CONSTRUCTED.clear();
+            configManager.register(mockPlugin, request);
+            // Initialization also constructs a sibling to validate the constructor.
+            assertThat(Warp.CONSTRUCTED).containsOnly("warps/shop.yml");
+            Warp.CONSTRUCTED.clear();
+            configManager.register(mockPlugin, request);
+
+            assertThat(Warp.CONSTRUCTED).isEmpty();
+            assertThat(configManager.getConfigEntity(mockPlugin, "warps/shop.yml", Warp.class).world).isEqualTo("market");
+            assertThat(configManager.getConfigEntity(mockPlugin, "warps/spawn.yml", Warp.class)).isSameAs(original);
+            assertThat(original.world).isEqualTo("lobby");
+            configManager.reloadConfigs(mockPlugin);
+            assertThat(original.world).isEqualTo("changed");
+        }
 
         @Test
         @DisplayName("目录配置应该被正确处理")

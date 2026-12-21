@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +20,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
@@ -84,51 +87,67 @@ class SimpleTempListenerTest {
     @Test
     void testRegisterAndHandle() throws Exception {
         // Arrange
-        TempEventHandler<Event> mockHandler = mock(TempEventHandler.class);
+        TempEventHandler<PlayerJoinEvent> mockHandler = mock(TempEventHandler.class);
         when(mockHandler.handle(any())).thenReturn(true); // Return true to unregister
         
-        SimpleTempListener<Event> listener = new SimpleTempListener<>(Event.class, EventPriority.NORMAL, mockHandler, e -> true);
+        SimpleTempListener<PlayerJoinEvent> listener = new SimpleTempListener<>(PlayerJoinEvent.class, EventPriority.NORMAL, mockHandler, e -> true);
         
         // Act
         listener.register();
         
         // Assert registration
         ArgumentCaptor<EventExecutor> executorCaptor = ArgumentCaptor.forClass(EventExecutor.class);
-        verify(mockPluginManager).registerEvent(eq(Event.class), eq(listener), eq(EventPriority.NORMAL), executorCaptor.capture(), any(Plugin.class));
+        verify(mockPluginManager).registerEvent(eq(PlayerJoinEvent.class), eq(listener), eq(EventPriority.NORMAL), executorCaptor.capture(), any(Plugin.class));
         
         // Simulate event execution
-        Event mockEvent = mock(Event.class);
+        PlayerJoinEvent mockEvent = mock(PlayerJoinEvent.class);
         executorCaptor.getValue().execute(listener, mockEvent);
         
         // Verify handler called
         verify(mockHandler).handle(mockEvent);
         
-        // Verify unregister called (since handler returned true)
-        // Note: HandlerList.unregisterAll(listener) is static and hard to verify without static mocking.
-        // But we can verify that if handle returns true, the code proceeds to unregister logic.
-        // In SimpleTempListener, unregister() calls HandlerList.unregisterAll(this).
-        // Since we can't easily mock HandlerList, we assume it works if no exception is thrown.
+        reset(mockPluginManager);
+        listener.register();
+        verify(mockPluginManager).registerEvent(eq(PlayerJoinEvent.class), eq(listener), eq(EventPriority.NORMAL),
+                any(EventExecutor.class), any(Plugin.class));
+        listener.unregister();
     }
 
     @Test
     void testFilter() throws Exception {
         // Arrange
-        TempEventHandler<Event> mockHandler = mock(TempEventHandler.class);
-        Function<Event, Boolean> filter = event -> false; // Filter out everything
+        TempEventHandler<PlayerJoinEvent> mockHandler = mock(TempEventHandler.class);
+        Function<PlayerJoinEvent, Boolean> filter = event -> false; // Filter out everything
         
-        SimpleTempListener<Event> listener = new SimpleTempListener<>(Event.class, EventPriority.NORMAL, mockHandler, filter);
+        SimpleTempListener<PlayerJoinEvent> listener = new SimpleTempListener<>(PlayerJoinEvent.class, EventPriority.NORMAL, mockHandler, filter);
         
         // Act
         listener.register();
         
         ArgumentCaptor<EventExecutor> executorCaptor = ArgumentCaptor.forClass(EventExecutor.class);
-        verify(mockPluginManager).registerEvent(eq(Event.class), eq(listener), eq(EventPriority.NORMAL), executorCaptor.capture(), any(Plugin.class));
+        verify(mockPluginManager).registerEvent(eq(PlayerJoinEvent.class), eq(listener), eq(EventPriority.NORMAL), executorCaptor.capture(), any(Plugin.class));
         
-        Event mockEvent = mock(Event.class);
+        PlayerJoinEvent mockEvent = mock(PlayerJoinEvent.class);
         executorCaptor.getValue().execute(listener, mockEvent);
         
         // Assert
         verify(mockHandler, never()).handle(any());
+        listener.unregister();
+    }
+
+    @Test
+    void failedBukkitRegistrationCanBeRetried() {
+        var listener = TempListener.common(PlayerJoinEvent.class).eventHandler(event -> false).build();
+        var failure = new IllegalStateException("plugin disabled");
+        doThrow(failure).doNothing().when(mockPluginManager).registerEvent(eq(PlayerJoinEvent.class),
+                eq(listener), eq(EventPriority.NORMAL), any(EventExecutor.class), any(Plugin.class));
+
+        assertThatThrownBy(listener::register).isSameAs(failure);
+        listener.register();
+        listener.register();
+        verify(mockPluginManager, times(2)).registerEvent(eq(PlayerJoinEvent.class),
+                eq(listener), eq(EventPriority.NORMAL), any(EventExecutor.class), any(Plugin.class));
+        listener.unregister();
     }
     
     @Test
