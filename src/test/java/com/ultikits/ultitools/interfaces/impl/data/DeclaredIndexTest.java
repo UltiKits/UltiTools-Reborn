@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
@@ -230,13 +231,15 @@ public class DeclaredIndexTest {
 
         @Override
         public void publish(LogRecord record) {
-            if (record.getLevel() == java.util.logging.Level.WARNING) {
+            if (Level.WARNING.equals(record.getLevel())) {
                 messages.add(record.getMessage());
             }
         }
 
         @Override
-        public void flush() {}
+        public void flush() {
+            // publish() appends directly to the in-memory list.
+        }
 
         @Override
         public void close() {

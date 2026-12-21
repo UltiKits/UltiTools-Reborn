@@ -58,6 +58,7 @@ class MysqlOutageTest {
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
     class RealMysql {
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // verifyLateCompletion asserts warnings and DDL count.
         void indexCompletedAfterTimeoutIsNotRebuilt() throws SQLException {
             try (var pool = RelationalTestEngines.realMysql()) {
                 RelationalTestEngines.dropTableIfExists(pool, "homes");
@@ -66,6 +67,7 @@ class MysqlOutageTest {
         }
 
         @Test
+        @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // verifyMysqlLimits asserts warnings and index columns.
         void invalidIndexTypesAndOversizedKeysWarnWithoutBlockingStartup() throws SQLException {
             try (var pool = RelationalTestEngines.realMysql()) {
                 RelationalTestEngines.dropTableIfExists(pool, "wide_indexes");

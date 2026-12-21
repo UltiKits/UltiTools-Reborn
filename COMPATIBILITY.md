@@ -968,7 +968,9 @@ bounded scalar columns instead of TEXT or JSON.
 
 Index errors produce a warning with the table and columns and leave the operator usable.
 MySQL can finish a build after `mysql.socketTimeout` interrupts a read (default 30 seconds).
-Check `SHOW INDEX` before acting. On the next start the operator inspects the database
+Wait for the original statement to finish before checking `SHOW INDEX`. An index can be
+absent from the results while the build is still in progress. On the next start the
+operator inspects the database
 and skips an index with the same name and ordered columns. A name conflict warns and
 keeps the existing index. Removing a declaration never drops an index. Manage obsolete
 indexes separately after checking other users of the table.
