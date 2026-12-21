@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
+import java.util.stream.Stream;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -282,11 +284,11 @@ public final class JsonTransaction {
      */
     public void commit() {
         try {
-            if (!hasAnyStagedWrite()) {
+            List<JsonJournal.Entry> record = buildRecord();
+            if (record.isEmpty()) {
                 return;
             }
             JsonIdentity identity = manager.journalIdentity();
-            List<JsonJournal.Entry> record = buildRecord();
             ReentrantReadWriteLock.ReadLock gate = identity.commitGate().readLock();
             gate.lock();
             try {
@@ -300,15 +302,6 @@ public final class JsonTransaction {
             overlays.clear();
             releaseLocks();
         }
-    }
-
-    private boolean hasAnyStagedWrite() {
-        for (Overlay<?> overlay : overlays.values()) {
-            if (!overlay.isEmpty()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -425,6 +418,18 @@ public final class JsonTransaction {
     static final class Overlay<T> {
         private final Map<Object, Staged<T>> entries = new LinkedHashMap<>();
 
+        private long revision;
+
+        long revision() {
+            return revision;
+        }
+
+        Stream<Map.Entry<Object, T>> puts() {
+            return entries.entrySet().stream()
+                    .filter(entry -> entry.getValue().value != null)
+                    .map(entry -> Map.entry(entry.getKey(), entry.getValue().value));
+        }
+
         boolean isEmpty() {
             return entries.isEmpty();
         }
@@ -439,11 +444,20 @@ public final class JsonTransaction {
         }
 
         void put(Object key, T detachedValue) {
+            revision++;
             entries.put(key, new Staged<>(detachedValue));
         }
 
         void delete(Object key) {
+            revision++;
             entries.put(key, new Staged<>(null));
+        }
+
+        /** Drop unchanged puts at commit so publication and the journal cover the same keys. */
+        void removeIf(BiPredicate<Object, T> unchanged) {
+            if (entries.entrySet().removeIf(entry -> unchanged.test(entry.getKey(), entry.getValue().value))) {
+                revision++;
+            }
         }
 
         /** Visits every staged write in staging order; the value is {@code null} for a delete. */
