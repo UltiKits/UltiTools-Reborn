@@ -19,6 +19,8 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.junit.jupiter.api.Test;
 
 class MessageRenderingCostTest {
+    private static volatile Object sink;
+
     private final Logger logger = Logger.getAnonymousLogger();
     private final Audience chinese = new Audience() { };
     private final LocaleResolver resolver = new LocaleResolver() {
@@ -96,18 +98,17 @@ class MessageRenderingCostTest {
                 assertThat(engine.translator().canTranslate(key, Locale.US)).isFalse();
                 assertThat(engine.translator().translate(Component.translatable(key), Locale.US)).isNull();
             }
-            checkAllocation(() -> engine.translator().canTranslate("chat.type.text", Locale.US));
+            long bytes = checkAllocation(() -> engine.translator().canTranslate("chat.type.text", Locale.US));
+            assertThat(bytes).isLessThan(512);
         }
     }
 
     @Test
     void argumentNamesAvoidPatternCompilation() {
-        checkAllocation(() -> Arg.string("player_name-1", "Alex"));
+        assertThat(checkAllocation(() -> Arg.string("player_name-1", "Alex"))).isLessThan(512);
     }
 
-    private static volatile Object sink;
-
-    private static void checkAllocation(java.util.function.Supplier<?> operation) {
+    private static long checkAllocation(java.util.function.Supplier<?> operation) {
         var bean = ManagementFactory.getThreadMXBean();
         org.junit.jupiter.api.Assumptions.assumeTrue(bean instanceof com.sun.management.ThreadMXBean allocation
                 && allocation.isThreadAllocatedMemorySupported() && allocation.isThreadAllocatedMemoryEnabled());
@@ -116,6 +117,7 @@ class MessageRenderingCostTest {
         long start = counter.getCurrentThreadAllocatedBytes();
         for (int i = 0; i < 5000; i++) sink = operation.get();
         long bytes = counter.getCurrentThreadAllocatedBytes() - start;
-        assertThat(bytes / 5000).isLessThan(512);
+        assertThat(sink).isNotNull();
+        return bytes / 5000;
     }
 }
