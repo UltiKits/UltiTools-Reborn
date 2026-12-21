@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
@@ -46,7 +48,7 @@ import com.ultikits.ultitools.commands.UltiToolsCommands;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.ConfigOwnerStubs;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
-import com.ultikits.ultitools.config.document.ConfigDocument;
+import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
 import com.ultikits.ultitools.context.ConditionalRegistrationEvaluator;
 import com.ultikits.ultitools.context.PluginCodeSource;
@@ -529,8 +531,8 @@ class ExternalTypedConfigTest {
         Files.createDirectories(settings.getParent());
         Files.writeString(settings, "supplied: 2\r\n");
         byte[] operator = "# edited after validation\r\nsupplied: 4\r\n".getBytes(StandardCharsets.UTF_8);
-        try (var documents = mockStatic(ConfigDocument.class, CALLS_REAL_METHODS)) {
-            documents.when(() -> ConfigDocument.load(settings)).thenAnswer(call -> {
+        try (var writer = mockStatic(AtomicConfigWriter.class, CALLS_REAL_METHODS)) {
+            writer.when(() -> AtomicConfigWriter.finishStartupMaintenance(eq(settings), anyString())).thenAnswer(call -> {
                 if (Files.exists(moduleConfigFolder().resolve("config/unbound.yml"))) { Files.write(settings, operator); }
                 return call.callRealMethod();
             });
@@ -569,7 +571,7 @@ class ExternalTypedConfigTest {
             return previous == null || previous.isLoggable(record);
         });
         try (var sidecar = mockStatic(ResourceHashSidecar.class, CALLS_REAL_METHODS);
-             var documents = mockStatic(ConfigDocument.class, CALLS_REAL_METHODS)) {
+             var writer = mockStatic(AtomicConfigWriter.class, CALLS_REAL_METHODS)) {
             var refusal = new SecurityException("Commit maintenance denied");
             if (failSidecar) {
                 sidecar.when(() -> ResourceHashSidecar.recordAll(any(File.class), anyMap())).thenAnswer(call -> {
@@ -578,7 +580,7 @@ class ExternalTypedConfigTest {
                     return call.callRealMethod();
                 });
             } else {
-                documents.when(() -> ConfigDocument.load(settings)).thenThrow(refusal);
+                writer.when(() -> AtomicConfigWriter.finishStartupMaintenance(eq(settings), anyString())).thenThrow(refusal);
             }
 
             assertThat(manager.register(module)).isTrue();

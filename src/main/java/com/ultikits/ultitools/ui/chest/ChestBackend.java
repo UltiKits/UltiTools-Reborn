@@ -3,6 +3,7 @@ package com.ultikits.ultitools.ui.chest;
 import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.ModuleMessages;
 import com.ultikits.ultitools.ui.ContainerState;
 import com.ultikits.ultitools.ui.Grid;
 import com.ultikits.ultitools.ui.GridItem;
@@ -51,7 +52,7 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
         ChestScreen screen = new ChestScreen(gridSession, callbacks, scheduler, grid,
                 messages.render(grid.title(), session.viewer()));
         screens.put(session, screen);
-        render(screen, grid);
+        render(screen, grid, grid);
         screen.open();
     }
 
@@ -59,7 +60,7 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
         ChestScreen screen = screens.get(session);
         if (screen == null) { return; }
         screen.grid(next);
-        render(screen, next);
+        render(screen, previous, next);
         if (!previous.title().equals(next.title())) {
             screen.changeTitle(messages.render(next.title(), session.viewer()));
         }
@@ -78,16 +79,28 @@ public final class ChestBackend implements UiBackend, BoundSlotRenderer {
         if (screen != null) { screen.close(); }
     }
 
-    private void render(ChestScreen screen, Grid grid) {
-        for (int index = 0; index < grid.rows() * Grid.COLUMNS; index++) {
+    private void render(ChestScreen screen, Grid previous, Grid grid) {
+        Player viewer = screen.session().viewer();
+        // Unversioned text services cannot guarantee that a translation is still current.
+        ItemStack[] icons = screen.icons(messages instanceof ModuleMessages module ? module.renderVersion(viewer) : null);
+        for (int index = 0; index < icons.length; index++) {
             GridSlot slot = GridSlot.ofIndex(index);
-            put(screen.getInventory(), slot, item(grid, slot, screen.session().viewer()));
+            GridItem next = grid.items().get(slot);
+            if (next == null) {
+                icons[index] = null;
+                put(screen.getInventory(), slot, boundItem(grid, slot));
+                continue;
+            }
+            GridItem prior = previous.items().get(slot);
+            if (icons[index] == null || prior == null || !next.icon().equals(prior.icon())) {
+                icons[index] = items.render(next.icon(), viewer);
+            }
+            // Another plugin may have modified or removed a display copy since the last frame.
+            put(screen.getInventory(), slot, icons[index]);
         }
     }
 
-    private ItemStack item(Grid grid, GridSlot slot, Player viewer) {
-        GridItem icon = grid.items().get(slot);
-        if (icon != null) { return items.render(icon.icon(), viewer); }
+    private static ItemStack boundItem(Grid grid, GridSlot slot) {
         SlotBinding binding = grid.bindings().get(slot);
         if (binding == null || binding.container().state() == ContainerState.ENDED) { return ItemStack.empty(); }
         return binding.container().get(binding.index());

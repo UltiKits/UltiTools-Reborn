@@ -1148,6 +1148,22 @@ class CloudAuthManagerTest {
         }
 
         @Test
+        void grantedWithoutNameUsesTheStatusLabelButPreservesTheCallbackValue() {
+            new CloudReconnectStateMachineTest.AgentRuntime().install();
+            var unnamed = com.ultikits.ultitools.commands.CoreCommandKeys.ULTICLOUD_STATUS_UNNAMED;
+            try (var messages = mockStatic(com.ultikits.ultitools.text.internal.FrameworkMessages.class)) {
+                messages.when(() -> com.ultikits.ultitools.text.internal.FrameworkMessages.plain(unnamed))
+                        .thenReturn("an unnamed server");
+                loginWith(grantedClient(600, 5)
+                        .thenPoll(DeviceAuthorizationClient.PollResult.granted(DeviceLoginTestSupport.credential(null))));
+                scheduler.runNext();
+                assertThat(listener.events).contains("linked:null");
+                verify(mockLogger).log(Level.INFO, "UltiCloud: this server is now linked as an unnamed server "
+                        + "(server ID 01JTESTSERVERID0000000000).");
+            }
+        }
+
+        @Test
         @DisplayName("GRANTED commits the credential, stops polling and logs the linked line")
         void grantedCommitsAndStops() {
             new CloudReconnectStateMachineTest.AgentRuntime().install();

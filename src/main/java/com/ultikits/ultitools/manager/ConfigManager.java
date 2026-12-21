@@ -9,6 +9,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.config.ConfigOwner;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
+import com.ultikits.ultitools.config.document.AtomicConfigWriter;
 import com.ultikits.ultitools.config.document.ConfigDocument;
 import com.ultikits.ultitools.config.document.ConfigLoadResult;
 import com.ultikits.ultitools.config.document.OperatorFileWriter;
@@ -65,7 +66,7 @@ public class ConfigManager {
         private final Map<Path, byte[]> projected = new LinkedHashMap<>();
         private final Map<Path, BundledConfig> resources = new LinkedHashMap<>();
         private final Map<Path, BasicFileAttributes> extracted = new LinkedHashMap<>();
-        private final Set<Path> readPaths = new LinkedHashSet<>();
+        private final Map<Path, String> readPaths = new LinkedHashMap<>();
         private final List<PreparedWrite> writes = new ArrayList<>();
         private Object owner;
         private boolean committed;
@@ -93,8 +94,9 @@ public class ConfigManager {
             });
             hashes.forEach((root, entries) -> finishMaintenance("record resource hashes in " + root,
                     () -> ResourceHashSidecar.recordAll(root, entries)));
-            readPaths.forEach(path -> finishMaintenance("finish configuration file maintenance for " + path,
-                    () -> ConfigDocument.load(path)));
+            AtomicConfigWriter.withDirectoryMaintenance(() -> readPaths.forEach((path, fingerprint) ->
+                    finishMaintenance("finish configuration file maintenance for " + path,
+                            () -> AtomicConfigWriter.finishStartupMaintenance(path, fingerprint))));
             List<Runnable> undoAcknowledgements = new ArrayList<>();
             for (PreparedWrite write : writes) {
                 write.publish(abandoned, undoAcknowledgements);
@@ -261,8 +263,9 @@ public class ConfigManager {
         HostInitialization startup = startupFor(owner.key());
         if (startup == null) { return ConfigDocument.load(file); }
         byte[] projected = startup.projected.get(startupPath(file));
-        startup.readPaths.add(file);
-        return ConfigDocument.loadForStartup(file, projected);
+        var loaded = ConfigDocument.loadForStartup(file, projected);
+        startup.readPaths.putIfAbsent(file, loaded.fingerprint());
+        return loaded;
     }
 
     /** Runs the normal gate. A staged write captures its failure handler before advancing the prepared view. */
@@ -389,14 +392,20 @@ public class ConfigManager {
         ConfigEntity annotation = ReflectionUtil.getAnnotation(configEntity.getClass(), ConfigEntity.class);
         boolean directory = annotation != null && isConfigDirectory(owner, new File(owner.configFolder(), annotation.value()));
         if (!directory) { registerImmediate(owner, configEntity, converterRegistry); return; }
-        beginBatch(owner.key());
-        boolean accepted = false;
-        try { registerImmediate(owner, configEntity, converterRegistry); accepted = true; }
-        finally { endBatch(accepted); }
+        registerBatch(owner.key(), () -> registerImmediate(owner, configEntity, converterRegistry));
+    }
+
+    private void registerBatch(Object ownerKey, Runnable registration) {
+        AtomicConfigWriter.withDirectoryMaintenance(() -> {
+            beginBatch(ownerKey);
+            boolean accepted = false;
+            try { registration.run(); accepted = true; }
+            finally { endBatch(accepted); }
+        });
     }
 
     private void registerImmediate(ConfigOwner owner, AbstractConfigEntity configEntity,
-            Supplier<ConverterRegistry> converterRegistry) throws IOException {
+            Supplier<ConverterRegistry> converterRegistry) {
         ConfigEntity annotation = ReflectionUtil.getAnnotation(configEntity.getClass(), ConfigEntity.class);
         if (annotation == null) {
             return;
@@ -551,15 +560,11 @@ public class ConfigManager {
     }
 
     private void registerScannedConfigs(ConfigOwner owner, Supplier<Set<Class<?>>> select, ConfigRegistrar registrar) {
-        beginBatch(owner.key());
-        boolean accepted = false;
         try {
-            for (Class<?> candidate : select.get()) {
-                registerScannedConfig(owner, candidate, registrar);
-            }
-            accepted = true;
+            registerBatch(owner.key(), () -> {
+                for (Class<?> candidate : select.get()) { registerScannedConfig(owner, candidate, registrar); }
+            });
         } finally {
-            endBatch(accepted);
             ModuleScanDiagnostics.emitSummary(owner.diagnosticLabel());
         }
     }
@@ -624,10 +629,7 @@ public class ConfigManager {
      */
     public void registerAll(UltiToolsPlugin plugin, String[] packageNames, ClassLoader classLoader) {
         if (!permitsConfigThread(plugin, "registerAll")) { return; }
-        beginBatch(plugin);
-        boolean accepted = false;
-        try { registerAllPackages(plugin, packageNames, classLoader); accepted = true; }
-        finally { endBatch(accepted); }
+        registerBatch(plugin, () -> registerAllPackages(plugin, packageNames, classLoader));
     }
 
     private void registerAllPackages(UltiToolsPlugin plugin, String[] packageNames, ClassLoader classLoader) {
@@ -789,7 +791,11 @@ public class ConfigManager {
         if (configMap == null) {
             return;
         }
-        for (AbstractConfigEntity configEntity : configMap.values()) {
+        AtomicConfigWriter.withDirectoryMaintenance(() -> reloadEntities(configMap.values()));
+    }
+
+    private static void reloadEntities(Collection<AbstractConfigEntity> entities) {
+        for (AbstractConfigEntity configEntity : entities) {
             try {
                 configEntity.reload();
             } catch (IOException e) {
@@ -815,14 +821,18 @@ public class ConfigManager {
         refreshFrameworkCommentsForOwner(UltiToolsPlugin.configOwner(plugin));
     }
 
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // one entity's failure must not stop the others or the reload
     void refreshFrameworkCommentsForOwner(ConfigOwner owner) {
         if (!permitsConfigThreadForOwner(owner, "refreshFrameworkComments") || owner == null) { return; }
         Map<String, AbstractConfigEntity> configMap = pluginConfigMap.get(owner.key());
         if (configMap == null) {
             return;
         }
-        for (AbstractConfigEntity configEntity : configMap.values()) {
+        AtomicConfigWriter.withDirectoryMaintenance(() -> refreshComments(configMap.values()));
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // one entity's failure must not stop the others or the reload
+    private static void refreshComments(Collection<AbstractConfigEntity> entities) {
+        for (AbstractConfigEntity configEntity : entities) {
             try {
                 configEntity.refreshFrameworkComments();
             } catch (RuntimeException failure) {

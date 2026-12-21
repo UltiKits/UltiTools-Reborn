@@ -10,7 +10,9 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.logging.Filter;
 import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -42,7 +44,7 @@ import com.ultikits.ultitools.websocket.SensitiveCommandRegistry;
  * frame, so turning one off stops its frames without a new handshake.
  * <p>
  * <b>Threads.</b> {@link #established} and {@link #closed} run on the agent thread; {@link #mainThreadSecond()} on the
- * Bukkit main thread only; {@link #agentSecond()} on the agent thread; {@link #offerLine} on any logging thread.
+ * Bukkit main thread only; {@link #agentSecond()} on the agent thread; JUL capture on any logging thread.
  * <p>
  * <b>Resolved at first use (22-22 fix).</b> The plugin creates this object before {@code initWebSocketManagers()}
  * creates the {@link ServerMonitorManager}, so the monitor is never read at construction: {@link #telemetryAvailable()}
@@ -91,7 +93,7 @@ public final class AgentOutboundFeeds {
     private SystemLogHandler capture;
     /** Main thread only. */
     private int secondsSampled;
-    /** Whether the monitor's TPS clock was started by the first run. Main thread only. */
+    /** The public TPS reading and error reports outlive individual connections. Main thread only. */
     private boolean tpsClockPrimed;
 
     /**
@@ -119,10 +121,16 @@ public final class AgentOutboundFeeds {
         this.logsEnabled = logsEnabled;
         this.errorsEnabled = errorsEnabled;
         this.errors = errors;
-        this.transmitter = new UltiPanelLogTransmitter(new UltiPanelLogTransmitter.AgentLineSink() {
+        this.transmitter = new LiveTransmitter(new UltiPanelLogTransmitter.AgentLineSink() {
             @Override
             public void offer(long timestamp, Level level, String message) {
-                offerLine(timestamp, level, message);
+                offer(timestamp, level, message, null);
+            }
+            @Override
+            public void offer(long timestamp, Level level, String message, Supplier<String> stack) {
+                if (linesWanted() && logs.enqueue(timestamp, level, message, stack)) {
+                    requestFlush();
+                }
             }
 
             @Override
@@ -215,9 +223,10 @@ public final class AgentOutboundFeeds {
      */
     public void closed(CloudChannel channel) {
         LiveConnection connection = live;
-        if (connection != null && connection.channel() == channel) {
-            live = null;
+        if (connection == null || connection.channel() != channel) {
+            return;
         }
+        live = null;
         logs.reset();
         AgentTelemetry current = telemetry;
         if (current != null) {
@@ -227,32 +236,32 @@ public final class AgentOutboundFeeds {
 
     /**
      * The once-a-second main-thread run: one TPS and CPU sample (the first run only starts the TPS clock), a state
-     * sample every {@value #STATE_SAMPLE_PERIOD_SECONDS} seconds, then the telemetry cadence. Bukkit main thread only;
-     * scheduled every 20 ticks so the TPS sample measures ticks, not wall-clock hops.
+     * sample every {@value #STATE_SAMPLE_PERIOD_SECONDS} seconds while monitoring a live connection, then
+     * the telemetry cadence. Scheduled every 20 Bukkit ticks so TPS measures complete tick intervals.
      */
     public void mainThreadSecond() {
         AgentTelemetry current = telemetry();
-        ServerMonitorManager sampler = monitor;
-        if (current == null || sampler == null) {
+        if (current == null) {
             return;
         }
         if (tpsClockPrimed) {
-            sampler.sampleTpsAndCpu();
+            monitor.sampleTpsAndCpu();
         } else {
-            // The first run starts the clock: the time since the monitor was created is not a tick measurement.
-            tpsClockPrimed = sampler.primeTpsClock();
+            tpsClockPrimed = monitor.primeTpsClock();
         }
-        if (secondsSampled % STATE_SAMPLE_PERIOD_SECONDS == 0) {
-            sampler.sampleAndPublishState();
-        }
-        secondsSampled++;
         LiveConnection connection = live;
-        if (connection != null) {
-            current.tick(connection.channel());
+        if (connection == null || !connection.channel().isOpen() || !telemetryEnabled.getAsBoolean()) {
+            secondsSampled = 0;
+            return;
         }
+        if (++secondsSampled == STATE_SAMPLE_PERIOD_SECONDS) {
+            monitor.sampleAndPublishState();
+            secondsSampled = 0;
+        }
+        current.tick(connection.channel());
     }
 
-    /** The agent timer sends due status, buffered logs and pending error reports. Never throws. */
+    /** The agent timer sends due status, buffered logs and pending error reports. */
     public void agentSecond() {
         flush(live, true);
     }
@@ -264,6 +273,7 @@ public final class AgentOutboundFeeds {
         }
     }
 
+    @SuppressWarnings("PMD.AvoidCatchingThrowable") // A thrown task permanently cancels scheduleAtFixedRate.
     private void flush(LiveConnection connection, boolean periodic) {
         if (connection == null || connection != live) {
             return;
@@ -281,9 +291,15 @@ public final class AgentOutboundFeeds {
             if (periodic && connection.errorsAccepted()) {
                 sendErrorReports(connection);
             }
-        } catch (RuntimeException failure) {
-            PanelConnectionLog.log(Level.WARNING, "UltiCloud: the once-a-second send failed ("
-                    + failure.getClass().getSimpleName() + ").");
+        } catch (Throwable failure) {
+            UltiPanelLogTransmitter.rethrowIfFatal(failure);
+            try {
+                PanelConnectionLog.log(Level.WARNING, "UltiCloud: outbound send failed ("
+                        + failure.getClass().getName() + ").");
+            } catch (Throwable loggingFailure) {
+                // A third-party handler can fail too. Do not log recursively.
+                UltiPanelLogTransmitter.rethrowIfFatal(loggingFailure);
+            }
         }
     }
 
@@ -334,16 +350,24 @@ public final class AgentOutboundFeeds {
         return AgentEventEncoders.playerCommand(SensitiveCommandRegistry.commandName(commandLine));
     }
 
-    /**
-     * One redacted line from the transmitter; dropped while offline, with the logs switch off, or when the gateway did
-     * not accept {@code logs} on this connection.
-     */
-    void offerLine(long timestamp, Level level, String message) {
-        if (!linesWanted()) {
-            return;
+    /** Admission for live JUL records only. Startup replay uses the independent replay queue. */
+    private final class LiveTransmitter extends UltiPanelLogTransmitter implements Filter {
+        private LiveTransmitter(AgentLineSink sink) {
+            super(sink);
         }
-        if (logs.offer(timestamp, level, message)) {
-            requestFlush();
+
+        @Override
+        public boolean isLoggable(LogRecord record) {
+            if (!linesWanted()) {
+                return false;
+            }
+            if (logs.admit()) {
+                return true;
+            }
+            if (logs.full()) {
+                requestFlush();
+            }
+            return false;
         }
     }
 

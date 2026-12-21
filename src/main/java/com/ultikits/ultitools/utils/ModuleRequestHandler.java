@@ -1,11 +1,8 @@
 package com.ultikits.ultitools.utils;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
-import com.google.gson.stream.JsonWriter;
 import com.ultikits.ultitools.events.PanelMessageEvent;
 import com.ultikits.ultitools.exceptions.ErrorCode;
 import com.ultikits.ultitools.exceptions.UltiToolsException;
@@ -16,10 +13,10 @@ import com.ultikits.ultitools.websocket.PanelConnectionLog;
 import com.ultikits.ultitools.websocket.PanelResponderRegistry;
 import org.jetbrains.annotations.ApiStatus;
 
-import java.io.IOException;
-import java.io.StringWriter;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
 
@@ -52,8 +49,8 @@ import java.util.regex.Pattern;
  * responder's input and the request envelope as received. A request answered
  * {@code module_not_found} reached no module's responder and publishes nothing.</p>
  *
- * <p>Exactly one {@code module.response} is produced per request, on whichever thread settles the
- * registry's future, and the dispatching thread is never blocked:
+ * <p>The connection executor builds one {@code module.response} for each registry outcome.
+ * Completing a responder future on the server thread does not encode or send the reply.
  * <ul>
  *   <li>the responder's result becomes {@code status: ok} with that result as {@code data},
  *       whatever its shape: an object, an array, a primitive, or {@code null} when the responder's
@@ -86,19 +83,10 @@ final class ModuleRequestHandler implements CloudRequestHandler {
     private static final String RESPONSE_TYPE = "module.response";
     private static final String NO_RESPONDER_MESSAGE = "No module responder is registered for this request.";
     private static final String DEADLINE_MESSAGE = "The module responder did not complete in time.";
-    private static final String NON_JSON_MESSAGE = "The module's result is not valid JSON (NaN or Infinity).";
     private static final String INTERNAL_ERROR_MESSAGE =
             "The plugin could not build a reply for this request.";
 
-    /**
-     * Shared Gson used only to hand a result to a non-lenient {@link JsonWriter}, which is the one
-     * check that both walks the whole value and refuses a non-finite number: {@code
-     * Gson#toJson(JsonElement)} always writes leniently, and Gson's strict <em>reader</em> accepts
-     * a bare {@code NaN} as the string {@code "NaN"}, so serialising and reparsing would prove
-     * nothing.
-     */
-    private static final Gson RESULT_GSON = new Gson();
-
+    private final Executor replies;
     private final PanelResponderRegistry registry;
     private final ShutdownGate.Signal shutdown;
 
@@ -114,11 +102,16 @@ final class ModuleRequestHandler implements CloudRequestHandler {
     /**
      * @param registry the registry holding module responders; never null
      * @param shutdown the shutdown signal ({@link ShutdownGate}): a request is handed to its responder only with a
-     *                 permit, which is returned when the responder's work ends (22-23 second verification), so
+     *                 permit, which is returned after both responder work and reply handoff have ended, so
      *                 {@code UltiTools#onDisable} waits for a responder that started before it, bounded by
      *                 {@link PluginInitiationUtils#PANEL_CHANGE_DRAIN_MS}
      */
     ModuleRequestHandler(PanelResponderRegistry registry, ShutdownGate.Signal shutdown) {
+        this(registry, shutdown, ForkJoinPool.commonPool());
+    }
+
+    ModuleRequestHandler(PanelResponderRegistry registry, ShutdownGate.Signal shutdown, Executor replies) {
+        this.replies = Objects.requireNonNull(replies, "replies");
         this.registry = Objects.requireNonNull(registry, "registry");
         this.shutdown = Objects.requireNonNull(shutdown, "shutdown");
     }
@@ -155,20 +148,17 @@ final class ModuleRequestHandler implements CloudRequestHandler {
             channel.replyError(request.id(), RESPONSE_TYPE, "internal_error", ShutdownGate.MESSAGE, null);
             return;
         }
-        final AtomicBoolean returned = new AtomicBoolean();
-        Runnable exit = () -> {
-            if (returned.compareAndSet(false, true)) {
-                shutdown.exit();
-            }
-        };
+        // A timeout can reply before work ends. Normal completion can end work before the agent sends.
+        var workEnded = new CompletableFuture<Void>();
         boolean handedOff = false;
         try {
-            registry.dispatch(messageType, data, request.id(), exit)
-                    .whenComplete((result, failure) -> reply(channel, request.id(), result, failure));
+            var sent = registry.dispatch(messageType, data, request.id(), () -> workEnded.complete(null))
+                    .whenCompleteAsync((result, failure) -> reply(channel, request.id(), result, failure), replies);
+            CompletableFuture.allOf(workEnded, sent).whenComplete((ignored, failure) -> shutdown.exit());
             handedOff = true;
         } finally {
             if (!handedOff) {
-                exit.run();
+                shutdown.exit();
             }
         }
         publishPanelMessageEvent(request, messageType, data);
@@ -215,13 +205,8 @@ final class ModuleRequestHandler implements CloudRequestHandler {
         try {
             // The registry settles "no content" as JsonNull; a Java null is treated the same way.
             JsonElement data = result == null ? JsonNull.INSTANCE : result;
-            if (failure == null && isStrictJson(data)) {
+            if (failure == null) {
                 channel.replyOk(replyTo, RESPONSE_TYPE, data);
-            } else if (failure == null) {
-                // The registry settled successfully, but what the module returned cannot be put in
-                // a frame: Gson writes NaN and Infinity as bare tokens, no strict parser accepts
-                // them, and the gateway would silently drop the frame the panel is waiting for.
-                channel.replyError(replyTo, RESPONSE_TYPE, "module_error", NON_JSON_MESSAGE, null);
             } else if (isDeadline(failure)) {
                 channel.replyError(replyTo, RESPONSE_TYPE, "deadline_exceeded", DEADLINE_MESSAGE, null);
             } else {
@@ -245,30 +230,6 @@ final class ModuleRequestHandler implements CloudRequestHandler {
         } catch (RuntimeException channelRefused) {
             PanelConnectionLog.log(Level.FINE,
                     "UltiCloud: the connection refused the module.response for a module request.");
-        }
-    }
-
-    /**
-     * Whether {@code result} can be written as strict JSON. A non-lenient {@link JsonWriter}
-     * refuses a non-finite {@code double} or {@code float} with {@link IllegalArgumentException},
-     * which is exactly the value the gateway's parser rejects and Gson would otherwise write as the
-     * bare token {@code NaN} or {@code Infinity}.
-     */
-    // PMD.AvoidCatchingGenericException: the Gson adapter reports an unserialisable value through
-    // IllegalArgumentException; any runtime failure means "not strict JSON".
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    private static boolean isStrictJson(JsonElement result) {
-        try (JsonWriter writer = new JsonWriter(new StringWriter())) {
-            writer.setLenient(false);
-            writer.setSerializeNulls(true);
-            // Wrapped in an array: some Gson versions' strict writer refuses a top-level primitive
-            // or null, and the server's bundled Gson may differ from the one the framework is tested with.
-            JsonArray wrapped = new JsonArray();
-            wrapped.add(result);
-            RESULT_GSON.getAdapter(JsonElement.class).write(writer, wrapped);
-            return true;
-        } catch (IOException | RuntimeException notStrictJson) {
-            return false;
         }
     }
 

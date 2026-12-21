@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Exercises display copies with the real container engine, without changing its item-transfer rules. */
 class ChestGestureRedrawTest extends ChestTestFixture {
@@ -114,6 +115,56 @@ class ChestGestureRedrawTest extends ChestTestFixture {
         assertThat(box.get(0)).isEqualTo(stack(Material.STONE, 8));
         assertThat(displayed(top(), 0)).isEqualTo(box.get(0));
         assertThat(player.getItemOnCursor().isEmpty()).isTrue();
+        tick();
+        assertThat(player.syncScopes).hasSize(1);
+        assertThat(player.getInventory().isEmpty()).isTrue();
+        assertThat(box.get(0)).isEqualTo(stack(Material.STONE, 8));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RIGHT,DROP_ONE_CURSOR", "LEFT,DROP_ALL_CURSOR"})
+    void outsideDropWithStorageKeepsTheCursorAndCorrectsTheClient(ClickType click, InventoryAction action) {
+        SlotContainer box = container(1, List.of(stack(Material.STONE, 8)));
+        open(grid(box, BindingMode.EDITABLE));
+        player.setItemOnCursor(stack(Material.DIRT, 4));
+        InventoryClickEvent event = new InventoryClickEvent(player.getOpenInventory(), InventoryType.SlotType.OUTSIDE,
+                -999, click, action);
+        server.getPluginManager().callEvent(event);
+        assertThat(event.isCancelled()).isTrue();
+        tick();
+        assertThat(player.syncScopes).hasSize(1);
+        assertThat(player.getItemOnCursor()).isEqualTo(stack(Material.DIRT, 4));
+        assertThat(box.get(0)).isEqualTo(stack(Material.STONE, 8));
+        assertThat(player.getInventory().isEmpty()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"refuse", "exception", "error"})
+    void cancelledClickStillCorrectsTheClientWhenPolicyFails(String outcome) {
+        SlotContainer box = service.container(ContainerSpec.storage(1).disposition(Disposition.RETURN_TO_CONTRIBUTORS)
+                .undelivered((id, items) -> { }).baseline(List.of(stack(Material.STONE, 8)))
+                .policy(request -> switch (outcome) {
+                    case "error" -> throw new AssertionError("policy failed");
+                    case "exception" -> throw new IllegalStateException("policy failed");
+                    default -> TransferDecision.refuse();
+                }).build());
+        open(grid(box, BindingMode.EDITABLE));
+        InventoryClickEvent event = new InventoryClickEvent(player.getOpenInventory(), InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        ChestListener listener = new ChestListener(runtime);
+        if (outcome.equals("error")) {
+            assertThatThrownBy(() -> listener.onClick(event)).isInstanceOf(AssertionError.class)
+                    .hasMessage("policy failed");
+        } else {
+            listener.onClick(event);
+        }
+        assertThat(event.isCancelled()).isTrue();
+        tick();
+        assertThat(player.syncScopes).hasSize(1);
+        assertThat(displayed(top(), 0)).isEqualTo(stack(Material.STONE, 8));
+        assertThat(box.get(0)).isEqualTo(stack(Material.STONE, 8));
+        assertThat(player.getItemOnCursor().isEmpty()).isTrue();
+        assertThat(player.getInventory().isEmpty()).isTrue();
     }
 
     private void configure(String gesture) {

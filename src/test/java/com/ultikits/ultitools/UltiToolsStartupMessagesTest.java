@@ -54,6 +54,19 @@ public class UltiToolsStartupMessagesTest {
     private static final String OVERRIDE_MARKER = "OWNER-TEMPLATE-PROBE";
     @TempDir Path directory;
 
+    @ParameterizedTest
+    @CsvSource({"en,an unnamed server", "zh,未命名服务器"})
+    void startupUsesTheStatusLabelForAnUnnamedServer(String code, String label) throws Exception {
+        var plugin = mock(UltiTools.class);
+        when(plugin.getDataFolder()).thenReturn(directory.toFile());
+        try (var common = mockStatic(CommonUtils.class)) {
+            common.when(CommonUtils::getUltiToolsUUID).thenReturn(FIXTURE_UUID);
+            var output = runStartupWithFixtures(plugin, code, true, directory.resolve("messages"), null);
+            assertThat(output.records()).extracting(LogRecord::getMessage)
+                    .contains("UltiCloud: linked as " + label + " (server ID fixture-id); connecting.");
+        }
+    }
+
     @ParameterizedTest(name = "{0}, linked={1}, override={2}")
     @CsvSource({"en,true,false", "en,true,true", "en,false,false", "en,false,true",
                 "zh,true,false", "zh,true,true", "zh,false,false", "zh,false,true"})
@@ -128,13 +141,13 @@ public class UltiToolsStartupMessagesTest {
         when(plugin.getDataFolder()).thenReturn(fixture.toFile());
         CloudTestAccess.useTemporaryCredentials(fixture);
         try {
-            return runStartupWithFixtures(plugin, code, linked, fixture.resolve("messages"));
+            return runStartupWithFixtures(plugin, code, linked, fixture.resolve("messages"), "Test");
         } finally {
             CloudTestAccess.reset();
         }
     }
 
-    private static StartupOutput runStartupWithFixtures(UltiTools plugin, String code, boolean linked, Path messages)
+    private static StartupOutput runStartupWithFixtures(UltiTools plugin, String code, boolean linked, Path messages, String name)
             throws Exception {
         var scheduler = mock(Scheduler.class);
         var global = mock(TaskContext.class);
@@ -169,7 +182,7 @@ public class UltiToolsStartupMessagesTest {
             tools.when(UltiTools::getEnv).thenReturn(env);
             var status = mock(CloudAuthManager.CloudStatus.class);
             when(status.isLinked()).thenReturn(linked);
-            when(status.getServerName()).thenReturn("Test");
+            when(status.getServerName()).thenReturn(name);
             when(status.getServerId()).thenReturn("fixture-id");
             cloud.when(CloudAuthManager::status).thenReturn(status);
             bukkit.when(Bukkit::getPluginManager).thenReturn(mock(org.bukkit.plugin.PluginManager.class));

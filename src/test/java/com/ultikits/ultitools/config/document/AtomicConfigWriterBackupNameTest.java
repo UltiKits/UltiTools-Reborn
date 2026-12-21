@@ -191,6 +191,23 @@ class AtomicConfigWriterBackupNameTest {
         assertThat(names()).containsExactly("fixture.yml");
     }
 
+    @Test
+    void secondLoadDoesNotReportADeletedBackupFromTheSharedListing() throws IOException {
+        AtomicConfigWriter.write(target, "a: 2\n", crossDevice);
+        Path backup = frameworkBackups().getFirst();
+        AtomicConfigWriter.withDirectoryMaintenance(() -> {
+            assertThat(ConfigDocument.load(target).state()).isEqualTo(ConfigLoadResult.State.LOADED);
+            assertThat(backup).doesNotExist();
+            assertThat(ConfigDocument.load(target).state()).isEqualTo(ConfigLoadResult.State.LOADED);
+        });
+        assertThat(infoNaming(backup)).isEmpty();
+
+        write(backup, "a: 0\n");
+        ConfigDocument.load(target);
+        assertThat(infoNaming(backup)).hasSize(1);
+        assertThat(read(backup)).isEqualTo("a: 0\n");
+    }
+
     /** A recorded backup whose bytes changed since the writer recorded them is kept and named once at INFO. */
     @Test
     void recordedBackupWhoseBytesChangedIsKeptAndNamedOnceAtInfo() throws Exception {
