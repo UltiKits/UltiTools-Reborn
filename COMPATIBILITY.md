@@ -3251,7 +3251,7 @@ This section governs the third kind.
 
 ### Behavioral changes that need no migration period
 
-A patch may reject a previously accepted operation without a migration period when continued acceptance could compromise security, corrupt data, repeat a one-time action, silently lose or duplicate registrations, or block callers repeatedly during a database outage or while another caller initializes a table.
+A patch may reject a previously accepted operation or change a default without a migration period when keeping the old behavior could compromise security, corrupt data or act on the wrong rows, repeat a one-time action, silently lose or duplicate registrations, or stall the calling thread for a long time or indefinitely.
 For experimental APIs this also covers broken equality contracts and inconsistent ownership of tree nodes.
 Each such change must identify the affected version, explain the risk and tell callers how to adapt.
 
