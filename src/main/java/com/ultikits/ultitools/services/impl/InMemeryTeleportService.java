@@ -10,11 +10,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import com.ultikits.ultitools.scheduling.TaskHandle;
 import com.ultikits.ultitools.scheduling.Ticks;
 import com.ultikits.ultitools.scheduling.internal.FrameworkScheduling;
@@ -100,7 +105,7 @@ public class InMemeryTeleportService implements TeleportService {
      * This method is extracted from the scheduled task for testability.
      */
     static void checkAllPlayersMovement() {
-        for (UUID playerUUID : teleportingPlayers.keySet()) {
+        for (UUID playerUUID : locationMap.keySet()) {
             checkPlayerMovement(playerUUID);
         }
     }
@@ -194,7 +199,7 @@ public class InMemeryTeleportService implements TeleportService {
                                 finishTeleport(player, player.getLocation(), false);
                                 return;
                             }
-                            if (time == 0 && !position(player).equals(locationMap.get(playerUUID))) {
+                            if (delay != 0 && time == 0 && !position(player).equals(locationMap.get(playerUUID))) {
                                 teleportingPlayers.replace(playerUUID, false);
                             }
                             result = processDelayTeleportTick(player, target, time);
@@ -214,7 +219,11 @@ public class InMemeryTeleportService implements TeleportService {
         if (previous != null) {
             previous.cancel();
         }
-        locationMap.put(playerUUID, position(player));
+        if (delay == 0) {
+            locationMap.remove(playerUUID);
+        } else {
+            locationMap.put(playerUUID, position(player));
+        }
         teleportingPlayers.put(playerUUID, true);
         countdown.completion().whenComplete((ignored, failure) -> {
             if (activeCountdowns.remove(playerUUID, countdown)) {
@@ -255,13 +264,13 @@ public class InMemeryTeleportService implements TeleportService {
         }
         if (time == 0) {
             teleportingPlayers.put(player.getUniqueId(), false);
-            Location origin = player.getLocation();
+            var origin = new AtomicReference<>(player.getLocation());
             UltiTools owner = UltiTools.getInstance();
-            player.teleportAsync(location).whenCompleteAsync((success, failure) -> {
+            observeMove(player, location, owner, origin).whenCompleteAsync((success, failure) -> {
                 if (owner != UltiTools.getInstance() || (owner != null && !owner.isEnabled()) || !player.isOnline()) {
                     return;
                 }
-                if (finishTeleport(player, origin, failure == null && Boolean.TRUE.equals(success))) {
+                if (finishTeleport(player, origin.get(), failure == null && Boolean.TRUE.equals(success))) {
                     player.showTitle(Title.title(FrameworkMessages.messages().render(TELEPORT_SUCCESS_TITLE, player),
                             Component.empty(), times(10, 50, 20)));
                 }
@@ -281,6 +290,30 @@ public class InMemeryTeleportService implements TeleportService {
                     messages.render(TELEPORT_PENDING_SUBTITLE, player, Arg.number("seconds", (int) time)), times(10, 70, 20)));
         }
         return new DelayTeleportResult(false, time - 0.5f);
+    }
+
+    // Paper may spend several ticks loading chunks between submission and the actual move.
+    // Capture the event origin before other plugins can redirect the destination.
+    private static CompletableFuture<Boolean> observeMove(Player player, Location target, UltiTools owner,
+                                                           AtomicReference<Location> origin) {
+        if (owner == null) {
+            return player.teleportAsync(target);
+        }
+        Listener observer = new Listener() {};
+        Bukkit.getPluginManager().registerEvent(PlayerTeleportEvent.class, observer, EventPriority.LOWEST,
+                (listener, raw) -> {
+                    var event = (PlayerTeleportEvent) raw;
+                    if (player.equals(event.getPlayer()) && target.equals(event.getTo())) {
+                        origin.set(event.getFrom().clone());
+                    }
+                }, owner);
+        try {
+            return player.teleportAsync(target).whenComplete((ok, error) ->
+                    PlayerTeleportEvent.getHandlerList().unregister(observer));
+        } catch (RuntimeException | Error failure) {
+            PlayerTeleportEvent.getHandlerList().unregister(observer);
+            throw failure;
+        }
     }
 
     private static Title.Times times(long fadeIn, long stay, long fadeOut) {

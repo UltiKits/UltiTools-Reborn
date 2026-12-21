@@ -59,7 +59,18 @@ class EventBusBacklogTest {
     @Test
     void fourHandlersStartWithoutAQueueAndIdleThreadsCanRetire() throws Exception {
         occupyWorkers(4);
-        assertThat(pool().allowsCoreThreadTimeOut()).isTrue();
+        var pool = pool();
+        pool.setKeepAliveTime(20, TimeUnit.MILLISECONDS);
+        gate.countDown();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (pool.getPoolSize() > 0 && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertThat(pool.getPoolSize()).isZero();
+        var delivered = new CountDownLatch(1);
+        bus.subscribe(Delivery.class, e -> delivered.countDown());
+        bus.publishAsync(new Delivery());
+        assertThat(delivered.await(3, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test
@@ -152,11 +163,64 @@ class EventBusBacklogTest {
     }
 
     @Test
-    void shutdownDiscardsWaitingEventsAndRejectsFurtherPublishes() throws Exception {
+    void shutdownLetsARunningHandlerFinish() throws Exception {
+        var started = new CountDownLatch(1);
+        var saved = new AtomicInteger();
+        bus.subscribe(Delivery.class, event -> {
+            started.countDown();
+            try {
+                Thread.sleep(200);
+                saved.incrementAndGet();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        bus.publishAsync(new Delivery());
+        assertThat(started.await(3, TimeUnit.SECONDS)).isTrue();
+        bus.shutdown();
+        assertThat(saved).hasValue(1);
+    }
+
+    @Test
+    void shutdownDeliversQueuedEventsButRejectsMainThreadAndNestedPublishes() throws Exception {
+        MockBukkitHelper.ensureCleanState();
+        MockBukkit.mock();
+        occupyWorkers(4);
+        var calls = new AtomicInteger();
+        var lateCalls = new AtomicInteger();
+        bus.subscribe(Delivery.class, event -> {
+            calls.incrementAndGet();
+            bus.publishAsync(new Block());
+        });
+        bus.subscribe(Block.class, event -> lateCalls.incrementAndGet());
+        for (int i = 0; i < 20; i++) {
+            bus.publishAsync(new Delivery());
+        }
+        var pool = pool();
+        var shutdown = Thread.startVirtualThread(bus::shutdown);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!pool.isShutdown() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertThat(pool.isShutdown()).isTrue();
+        bus.publishAsync(new Block());
+        gate.countDown();
+        shutdown.join();
+        assertThat(calls).hasValue(20);
+        assertThat(lateCalls).hasValue(0);
+    }
+
+    @Test
+    @Timeout(10)
+    void shutdownInterruptsBlockedWorkersAfterGraceAndDiscardsRemainingBacklog() throws Exception {
         occupyWorkers(4);
         var calls = new AtomicInteger();
         bus.subscribe(Delivery.class, e -> calls.incrementAndGet());
-        bus.publishAsync(new Delivery());
+        MockBukkitHelper.ensureCleanState();
+        MockBukkit.mock();
+        for (int i = 0; i < 10_000; i++) {
+            bus.publishAsync(new Delivery());
+        }
         bus.shutdown();
         bus.publishAsync(new Delivery());
         assertThat(pool().getQueue()).isEmpty();

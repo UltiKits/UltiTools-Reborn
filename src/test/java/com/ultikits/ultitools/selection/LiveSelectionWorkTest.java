@@ -3,7 +3,9 @@ package com.ultikits.ultitools.selection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.Bukkit;
@@ -34,6 +36,66 @@ class LiveSelectionWorkTest {
             assertThat(online.limit(1).filter(p -> p != players.get(1)).exists()).isFalse();
             assertThat(online.filter(p -> p != players.get(1)).limit(1).first().get()).isSameAs(players.get(2));
             assertThat(online.limit(2).filter(p -> p == players.get(0)).count()).isZero();
+        }
+    }
+
+    @Test
+    void forEachChecksRemainingStockBetweenActionsWithOrWithoutLimit() {
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(mock(Server.class));
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            var players = List.of(player("C"), player("A"), player("B"));
+            bukkit.when(Bukkit::getOnlinePlayers).thenReturn(players);
+            var stock = new AtomicInteger(1);
+            var eligible = Players.online().filter(p -> stock.get() > 0);
+            for (var selection : List.of(eligible, eligible.limit(2))) {
+                stock.set(1);
+                var given = new ArrayList<Player>();
+                selection.forEach(p -> {
+                    stock.decrementAndGet();
+                    given.add(p);
+                });
+                assertThat(given).containsExactly(players.get(1));
+                assertThat(stock).hasValue(0);
+            }
+        }
+    }
+
+    @Test
+    void entityInvalidatedByEarlierActionIsSkipped() {
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(mock(Server.class));
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            var world = mock(World.class);
+            UUID id = UUID.randomUUID();
+            when(world.getUID()).thenReturn(id);
+            bukkit.when(() -> Bukkit.getWorld(id)).thenReturn(world);
+            var hit = new ArrayList<Entity>();
+            var entities = IntStream.range(0, 3).mapToObj(i -> {
+                var entity = mock(Entity.class);
+                when(entity.getUniqueId()).thenReturn(new UUID(0, i));
+                when(entity.isValid()).thenAnswer(call -> hit.isEmpty());
+                return entity;
+            }).toList();
+            when(world.getEntities()).thenReturn(entities);
+            Entities.inWorld(world).filter(Entity::isValid).forEach(hit::add);
+            assertThat(hit).containsExactly(entities.getFirst());
+        }
+    }
+
+    @Test
+    void firstAndLimitOnlyCheckOnePredicateWhenTheMinimumMatchesFirst() {
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(mock(Server.class));
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            var players = IntStream.range(100, 200).mapToObj(i -> player("P" + i)).toList();
+            bukkit.when(Bukkit::getOnlinePlayers).thenReturn(players);
+            var calls = new AtomicInteger();
+            var selection = Players.online().filter(p -> calls.incrementAndGet() > 0);
+            assertThat(selection.first().get()).isSameAs(players.getFirst());
+            assertThat(calls.getAndSet(0)).isEqualTo(1);
+            assertThat(selection.limit(1).toList()).containsExactly(players.getFirst());
+            assertThat(calls).hasValue(1);
         }
     }
 

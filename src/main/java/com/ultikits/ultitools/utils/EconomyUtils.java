@@ -10,6 +10,7 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.ConcurrentModificationException;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -341,30 +342,7 @@ public final class EconomyUtils {
             return;
         }
         Attribution index = currentAttribution(state);
-        Caller caller = WALKER.walk(frames -> {
-            String fallback = null;
-            boolean unknown = index.roots.isEmpty();
-            var stack = frames.iterator();
-            while (stack.hasNext()) {
-                String name = stack.next().getClassName();
-                if (fallback == null && !isFrameworkOrJdkClass(name)) {
-                    fallback = name;
-                }
-                // Cache each frame, never the whole stack: two hosts can call the same helper.
-                if (!unknown) {
-                    FrameMatch match = index.match(name);
-                    if (match.kind == MatchKind.RESOLVED) {
-                        return new Caller(match.module, null);
-                    }
-                    unknown = match.kind == MatchKind.AMBIGUOUS;
-                }
-                if (unknown && fallback != null) {
-                    break;
-                }
-            }
-            int dot = fallback == null ? -1 : fallback.lastIndexOf('.');
-            return new Caller(null, dot > 0 ? fallback.substring(0, dot) : null);
-        });
+        Caller caller = WALKER.walk(frames -> index.attribute(frames.map(StackWalker.StackFrame::getClassName).iterator()));
         if (caller.module != null) {
             reportEconomyStateIfUnavailable(caller.module);
         } else {
@@ -372,7 +350,7 @@ public final class EconomyUtils {
         }
     }
 
-    private record Caller(String module, String callerPackage) {}
+    record Caller(String module, String callerPackage) {}
 
     /**
      * The WARN/dedup logic, taking the calling module's name directly rather than resolving it
@@ -419,27 +397,6 @@ public final class EconomyUtils {
             return;
         }
         log(buildWarningMessage(UNKNOWN_MODULE, state), false);
-    }
-
-    /**
-     * The package of the closest frame in {@code stack} that belongs neither to the framework
-     * ({@code com.ultikits.ultitools.}) nor to the JDK -- the unattributed caller's own code.
-     *
-     * @return that package, or {@code null} when no such frame exists or it is in the default package
-     */
-    static String unattributedCallerPackage(StackTraceElement[] stack) {
-        if (stack == null) {
-            return null;
-        }
-        String callerClass = null;
-        for (StackTraceElement frame : stack) {
-            if (!isFrameworkOrJdkClass(frame.getClassName())) {
-                callerClass = frame.getClassName();
-                break;
-            }
-        }
-        int lastDot = callerClass == null ? -1 : callerClass.lastIndexOf('.');
-        return lastDot > 0 ? callerClass.substring(0, lastDot) : null;
     }
 
     private static boolean isFrameworkOrJdkClass(String className) {
@@ -491,7 +448,7 @@ public final class EconomyUtils {
     // to other hosts. A registration in progress is visible only on the registering thread.
     private record ModuleRoots(WeakReference<UltiToolsPlugin> module, Map<String, String> roots) {}
 
-    private record Attribution(List<ModuleRoots> modules, Map<String, String> external,
+    record Attribution(List<ModuleRoots> modules, Map<String, String> external,
                                EconomyProvider.State state, Map<String, String> roots,
                                Map<String, FrameMatch> frames) {
         static Attribution unavailable(EconomyProvider.State state) {
@@ -510,7 +467,32 @@ public final class EconomyUtils {
             return true;
         }
 
-        FrameMatch match(String name) {
+        // A shared root ends module attribution even when a more distant frame has a unique owner.
+        Caller attribute(Iterator<String> stack) {
+            String fallback = null;
+            boolean unknown = roots.isEmpty();
+            while (stack.hasNext()) {
+                String name = stack.next();
+                if (fallback == null && !isFrameworkOrJdkClass(name)) {
+                    fallback = name;
+                }
+                // Cache each frame, never the whole stack: two hosts can call the same helper.
+                if (!unknown) {
+                    FrameMatch match = match(name);
+                    if (match.kind == MatchKind.RESOLVED) {
+                        return new Caller(match.module, null);
+                    }
+                    unknown = match.kind == MatchKind.AMBIGUOUS;
+                }
+                if (unknown && fallback != null) {
+                    break;
+                }
+            }
+            int dot = fallback == null ? -1 : fallback.lastIndexOf('.');
+            return new Caller(null, dot > 0 ? fallback.substring(0, dot) : null);
+        }
+
+        private FrameMatch match(String name) {
             return frames.computeIfAbsent(name, key -> matchFrame(key, roots));
         }
     }
@@ -641,8 +623,7 @@ public final class EconomyUtils {
      * straight back to that conflation — a {@code NONE} frame must let the per-frame walk continue
      * outward (a real non-match, no evidence either way), while an {@code AMBIGUOUS} frame must
      * terminate the walk immediately (real evidence that a module frame exists here, but WHICH
-     * module cannot be determined) — see {@link #attributeModule(StackTraceElement[], Map)}'s own
-     * javadoc for why continuing past an ambiguous frame is itself the bug.
+     * module cannot be determined). See {@link Attribution#attribute(Iterator)}.
      */
     private enum MatchKind {
         /** No registered scan root matched this frame's class name at all. */
@@ -677,7 +658,7 @@ public final class EconomyUtils {
 
     /**
      * Matches a single frame's class name against every entry in {@code prefixToModule}, applying
-     * the same most-specific-(longest)-prefix-wins rule {@link #attributeModule} has always used,
+     * the longest matching prefix rule used by {@link Attribution#attribute(Iterator)},
      * and reports the outcome as a {@link FrameMatch} rather than a bare, ambiguity-erasing
      * {@code String}.
      *
@@ -729,57 +710,5 @@ public final class EconomyUtils {
                 mergeScanPackageOwner(prefixToModule, scanPackage, external.getKey());
             }
         }
-    }
-
-    /**
-     * Pure: given a stack trace and a map from package prefix to module name, returns the module
-     * name attributed to the CLOSEST (most-recent) frame that matches ANY mapped prefix, or
-     * {@code null} when no frame in the whole stack matches — including the empty-input cases (a
-     * null/empty stack, or an empty prefix map, as when no module is registered yet). Package-
-     * private so {@code EconomyUtilsReportingTest} can unit-test the attribution logic itself with
-     * synthetic input, independent of a live {@link UltiTools} instance or real registered modules.
-     * <p>
-     * When a single frame matches more than one mapped prefix — e.g. two registered modules declare
-     * nested scan roots {@code "com.example"} and {@code "com.example.shop"}, and the frame's class
-     * is under {@code com.example.shop} — the <b>most specific (longest) matching prefix wins</b>,
-     * independent of {@code prefixToModule}'s iteration/insertion order (Codex P2, PR #463, #482).
-     * Selecting by insertion order alone let module *load* order silently decide attribution for a
-     * frame that unambiguously belongs to the more specific package.
-     * <p>
-     * <b>The closest matching frame identifies the requester — full stop (Codex P2, PR #463, round
-     * 3).</b> If that frame's own closest-matching root is itself ambiguous (2+ distinct modules
-     * declared it identically — see {@link #mergeScanPackageOwner}), the requester cannot be
-     * determined and this method returns {@code null} <em>immediately</em>, WITHOUT examining any
-     * more distant frame. An earlier version of this method treated an ambiguous frame exactly like
-     * a non-match and kept walking outward — which let a more distant, entirely unrelated module's
-     * unambiguous frame win the attribution, reproducing the wrong-module-name defect this whole
-     * fix exists to remove, just by a longer route. A module deeper in the call stack is not the
-     * requester merely because the real (closest) requester was ambiguous.
-     *
-     * @param stack          the stack trace to search, most-recent frame first
-     * @param prefixToModule package prefix to module name; order does not affect the result
-     * @return the attributed module name, or {@code null} when the closest matching frame (if any)
-     *         is ambiguous, or when no frame matches at all
-     */
-    static String attributeModule(StackTraceElement[] stack, Map<String, String> prefixToModule) {
-        if (stack == null || prefixToModule == null || prefixToModule.isEmpty()) {
-            return null;
-        }
-        for (StackTraceElement frame : stack) {
-            FrameMatch match = matchFrame(frame.getClassName(), prefixToModule);
-            switch (match.kind) {
-                case RESOLVED:
-                    return match.module;
-                case AMBIGUOUS:
-                    // Terminate here -- do NOT fall through to a more distant frame. See this
-                    // method's own javadoc for why that would reintroduce the defect.
-                    return null;
-                case NONE:
-                default:
-                    // A genuine non-match for this frame only: no evidence either way, keep
-                    // walking outward to the next (less recent) frame.
-            }
-        }
-        return null;
     }
 }

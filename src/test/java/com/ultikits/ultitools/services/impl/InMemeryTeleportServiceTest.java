@@ -173,6 +173,33 @@ class InMemeryTeleportServiceTest {
     }
 
     @Test
+    void zeroDelayTeleportWhileMoving() {
+        var player = delayedPlayer();
+        var target = player.getLocation().add(100, 0, 0);
+        teleportService.delayTeleport(player, target, 0);
+        player.setLocation(player.getLocation().add(0.2, 0, 0));
+        server.getScheduler().performTicks(3);
+        assertThat(player.getLocation()).isEqualTo(target);
+    }
+
+    @Test
+    void historyUsesTheOriginAtTheMoveAfterAsyncLoading() {
+        var player = delayedPlayer();
+        var target = player.getLocation().add(100, 0, 0);
+        var pending = new CompletableFuture<Boolean>();
+        doReturn(pending).when(player).teleportAsync(any(Location.class));
+        teleportService.delayTeleport(player, target, 0);
+        server.getScheduler().performTicks(1);
+        verify(player).teleportAsync(target);
+        var moved = player.getLocation().add(2, 0, 0);
+        player.setLocation(moved);
+        assertThat(player.teleport(target)).isTrue();
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).isEmpty();
+        pending.complete(true);
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(moved);
+    }
+
+    @Test
     void requestsOneAsyncLoadThenWaitsForTheTeleportResultBeforeRecordingSuccess() {
         var player = delayedPlayer();
         var origin = player.getLocation();

@@ -480,7 +480,7 @@ public class EventBus {
         asyncPool.submit(() -> {
             for (var recipient : recipients) {
                 HandlerEntry entry = recipient.get();
-                if (entry != null && handlers.get(entry.getEventType()).contains(entry) && !asyncPool.isShutdown()) {
+                if (entry != null && handlers.get(entry.getEventType()).contains(entry)) {
                     invokeHandler(entry, event);
                 }
             }
@@ -488,14 +488,17 @@ public class EventBus {
     }
 
     /**
-     * Discard waiting deliveries, interrupt workers and wait up to five seconds for running
-     * handlers. A handler already executing may finish despite interruption.
+     * Stop accepting work and allow up to five seconds for accepted deliveries to finish.
+     * Then discard any remaining queue and interrupt workers.
      */
     public void shutdown() {
-        asyncPool.shutdownNow();
+        asyncPool.shutdown();
         try {
-            asyncPool.awaitTermination(5, TimeUnit.SECONDS);
+            if (!asyncPool.awaitTermination(5, TimeUnit.SECONDS)) {
+                asyncPool.shutdownNow();
+            }
         } catch (InterruptedException e) {
+            asyncPool.shutdownNow();
             Thread.currentThread().interrupt();
         }
     }

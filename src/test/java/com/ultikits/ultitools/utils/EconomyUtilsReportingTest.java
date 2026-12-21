@@ -46,7 +46,7 @@ import net.milkbowl.vault.economy.Economy;
  * <p>
  * The WARN/dedup logic and the pure module-attribution logic are tested separately (see class
  * javadoc on {@link EconomyUtils#reportEconomyStateIfUnavailable(String)} and
- * {@link EconomyUtils#attributeModule(StackTraceElement[], Map)} for why): behaviours 1-6 below
+ * {@link EconomyUtils.Attribution#attribute(java.util.Iterator)} for why): behaviours 1-6 below
  * drive {@code reportEconomyStateIfUnavailable(String)} directly with an explicit module name,
  * since the dedup/state/message logic under test does not semantically depend on how that name
  * was resolved — the {@code AttributeModuleTests} nested class separately pins the pure
@@ -354,6 +354,14 @@ class EconomyUtilsReportingTest {
                 .doesNotThrowAnyException();
     }
 
+    private static String attributeModule(StackTraceElement[] stack, Map<String, String> roots) {
+        var index = new EconomyUtils.Attribution(List.of(), Map.of(), EconomyProvider.State.VAULT_NOT_INSTALLED,
+                roots == null ? Map.of() : roots, new LinkedHashMap<>());
+        var frames = stack == null ? java.util.stream.Stream.<String>empty()
+                : java.util.Arrays.stream(stack).map(StackTraceElement::getClassName);
+        return index.attribute(frames.iterator()).module();
+    }
+
     @Nested
     @DisplayName("attributeModule — pure module-attribution logic")
     class AttributeModuleTests {
@@ -361,15 +369,15 @@ class EconomyUtilsReportingTest {
         @Test
         @DisplayName("an empty prefix map matches nothing")
         void emptyPrefixMap_returnsNull() {
-            assertThat(EconomyUtils.attributeModule(Thread.currentThread().getStackTrace(), new LinkedHashMap<>()))
+            assertThat(attributeModule(Thread.currentThread().getStackTrace(), new LinkedHashMap<>()))
                     .isNull();
         }
 
         @Test
         @DisplayName("a null stack or a null prefix map is safe and matches nothing")
         void nullInputs_returnNullRatherThanThrow() {
-            assertThat(EconomyUtils.attributeModule(null, new LinkedHashMap<>())).isNull();
-            assertThat(EconomyUtils.attributeModule(new StackTraceElement[0], null)).isNull();
+            assertThat(attributeModule(null, new LinkedHashMap<>())).isNull();
+            assertThat(attributeModule(new StackTraceElement[0], null)).isNull();
         }
 
         @Test
@@ -384,7 +392,7 @@ class EconomyUtilsReportingTest {
             prefixToModule.put("com.example.modulea", "ModuleA");
             prefixToModule.put("com.example.moduleb", "ModuleB");
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isEqualTo("ModuleB");
+            assertThat(attributeModule(stack, prefixToModule)).isEqualTo("ModuleB");
         }
 
         @Test
@@ -397,7 +405,7 @@ class EconomyUtilsReportingTest {
             Map<String, String> prefixToModule = new LinkedHashMap<>();
             prefixToModule.put("com.example.modulea", "ModuleA");
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isNull();
+            assertThat(attributeModule(stack, prefixToModule)).isNull();
         }
 
         @Test
@@ -413,7 +421,7 @@ class EconomyUtilsReportingTest {
             Map<String, String> prefixToModule = new LinkedHashMap<>();
             prefixToModule.put("com.example.foo", "ModuleFoo");
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isNull();
+            assertThat(attributeModule(stack, prefixToModule)).isNull();
         }
 
         @Test
@@ -425,7 +433,7 @@ class EconomyUtilsReportingTest {
             Map<String, String> prefixToModule = new LinkedHashMap<>();
             prefixToModule.put("com.example.foo", "ModuleFoo");
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isEqualTo("ModuleFoo");
+            assertThat(attributeModule(stack, prefixToModule)).isEqualTo("ModuleFoo");
         }
 
         @Test
@@ -444,7 +452,7 @@ class EconomyUtilsReportingTest {
             prefixToModule.put("com.example", "ModuleA");
             prefixToModule.put("com.example.shop", "ModuleB");
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isEqualTo("ModuleB");
+            assertThat(attributeModule(stack, prefixToModule)).isEqualTo("ModuleB");
         }
 
         @Test
@@ -460,7 +468,7 @@ class EconomyUtilsReportingTest {
             prefixToModule.put("com.example.shop", "ModuleB");
             prefixToModule.put("com.example", "ModuleA");
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isEqualTo("ModuleB");
+            assertThat(attributeModule(stack, prefixToModule)).isEqualTo("ModuleB");
         }
     }
 
@@ -486,7 +494,7 @@ class EconomyUtilsReportingTest {
                     new StackTraceElement("com.example.shared.SomeClass", "doThing", "SomeClass.java", 10),
             };
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isNull();
+            assertThat(attributeModule(stack, prefixToModule)).isNull();
         }
 
         @Test
@@ -505,7 +513,7 @@ class EconomyUtilsReportingTest {
                     new StackTraceElement("com.example.shared.modulea.SomeClass", "doThing", "SomeClass.java", 10),
             };
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isEqualTo("ModuleA");
+            assertThat(attributeModule(stack, prefixToModule)).isEqualTo("ModuleA");
         }
 
         @Test
@@ -523,7 +531,7 @@ class EconomyUtilsReportingTest {
                     new StackTraceElement("com.example.shared.SomeClass", "doThing", "SomeClass.java", 10),
             };
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isEqualTo("ModuleA");
+            assertThat(attributeModule(stack, prefixToModule)).isEqualTo("ModuleA");
         }
 
         @Test
@@ -548,7 +556,7 @@ class EconomyUtilsReportingTest {
                     new StackTraceElement("com.example.other.OtherClass", "doOtherThing", "OtherClass.java", 20),
             };
 
-            assertThat(EconomyUtils.attributeModule(stack, prefixToModule)).isNull();
+            assertThat(attributeModule(stack, prefixToModule)).isNull();
         }
     }
 

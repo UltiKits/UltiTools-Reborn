@@ -18,12 +18,12 @@ import com.ultikits.ultitools.selection.internal.LiveSelectionImpl;
 import com.ultikits.ultitools.selection.internal.SelectionSupport;
 import com.ultikits.ultitools.selection.internal.SelectionSupport.SpatialAnchor;
 
-/** Apply filters before computing order, until the first limit fixes membership. */
+/** Choose an ordered walk for actions and limits, or optimize a read-only terminal. */
 final class OrderedSelection<T> implements LiveSelection<T> {
     private final Query<T> query;
     private final Predicate<T> filter;
 
-    private enum Order { ANY, FIRST, ALL }
+    private enum Order { ANY, FIRST, ALL, WALK }
 
     @FunctionalInterface
     private interface Query<T> {
@@ -39,8 +39,12 @@ final class OrderedSelection<T> implements LiveSelection<T> {
     static <T, K> LiveSelection<T> ordered(Supplier<Stream<T>> source, Function<T, K> key,
                                             Comparator<K> order, Function<K, T> value) {
         return new OrderedSelection<>((filter, mode) -> {
-            Stream<T> matches = source.get().filter(filter);
-            return mode == Order.ANY ? matches : arrange(matches.map(key), order, mode).map(value);
+            Stream<T> items = source.get();
+            if (mode == Order.FIRST) {
+                return minimum(items.map(key), order, value, filter);
+            }
+            Stream<T> matches = items.filter(filter);
+            return mode == Order.ANY ? matches : matches.map(key).sorted(order).map(value);
         }, item -> true);
     }
 
@@ -56,7 +60,11 @@ final class OrderedSelection<T> implements LiveSelection<T> {
             if (world == null) {
                 return Stream.empty();
             }
-            var matches = candidates.apply(world).stream().<Distance<T>>mapMulti((entity, emit) -> {
+            var items = candidates.apply(world);
+            if (mode == Order.WALK) {
+                return anchor.<T>nearest(items, radius).stream();
+            }
+            var matches = items.stream().<Distance<T>>mapMulti((entity, emit) -> {
                 World current = entity.getWorld();
                 if (current == null || !anchor.worldId().equals(current.getUID())) {
                     return;
@@ -68,20 +76,34 @@ final class OrderedSelection<T> implements LiveSelection<T> {
                 double squared = x * x + y * y + z * z;
                 // Squaring a tiny non-zero difference can underflow to zero.
                 boolean inside = radius == 0 ? x == 0 && y == 0 && z == 0 : squared <= radius * radius;
-                if (inside && filter.test(entity)) {
+                if (inside && (mode == Order.FIRST || filter.test(entity))) {
                     emit.accept(new Distance<>(entity, squared));
                 }
             });
-            return arrange(matches, order, mode).map(Distance::entity);
+            if (mode == Order.FIRST) {
+                return minimum(matches, order, Distance::entity, filter);
+            }
+            return (mode == Order.ANY ? matches : matches.sorted(order)).map(Distance::entity);
         }, item -> true);
     }
 
-    private static <K> Stream<K> arrange(Stream<K> matches, Comparator<K> order, Order mode) {
-        return switch (mode) {
-            case FIRST -> matches.min(order).stream();
-            case ALL -> matches.sorted(order);
-            case ANY -> matches;
-        };
+    private static <T, K> Stream<T> minimum(Stream<K> items, Comparator<K> order,
+            Function<K, T> value, Predicate<T> filter) {
+        K best = null;
+        var iterator = items.iterator();
+        while (iterator.hasNext()) {
+            K candidate = iterator.next();
+            if ((best == null || order.compare(candidate, best) < 0) && filter.test(value.apply(candidate))) {
+                best = candidate;
+            }
+        }
+        return Stream.ofNullable(best).map(value);
+    }
+
+    // An action can invalidate the next candidate. The pipeline tests each item immediately
+    // before acting and stops as soon as any limit stage is exhausted.
+    private LiveSelection<T> orderedWalk() {
+        return new LiveSelectionImpl<>(() -> query.run(item -> true, Order.WALK).toList()).filter(filter);
     }
 
     @Override
@@ -92,7 +114,7 @@ final class OrderedSelection<T> implements LiveSelection<T> {
     @Override
     public LiveSelection<T> limit(int count) {
         // Later filters must see precisely the first count ordered matches.
-        return new LiveSelectionImpl<>(this::toList).limit(count);
+        return orderedWalk().limit(count);
     }
 
     @Override
@@ -107,9 +129,7 @@ final class OrderedSelection<T> implements LiveSelection<T> {
 
     @Override
     public void forEach(Consumer<? super T> action) {
-        SelectionSupport.requireServerThread();
-        Objects.requireNonNull(action, "action");
-        query.run(filter, Order.ALL).forEachOrdered(action);
+        orderedWalk().forEach(action);
     }
 
     @Override
