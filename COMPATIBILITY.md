@@ -913,7 +913,9 @@ workers handled the queue until it filled. With 256 events waiting, the server t
 now queues further events instead of running handlers inline. Other publishers still
 run handlers inline under saturation. A warning reports the backlog depth at most
 once every 30 seconds during overflow. Sustained overload can exhaust memory. Reduce
-the publication rate or shorten handlers when the queue keeps growing. A queued event
+the publication rate or shorten handlers when the queue keeps growing. If the queue
+reaches its physical capacity (Integer.MAX_VALUE entries), a server-thread publication
+throws `RejectedExecutionException`. Memory may run out much earlier. A queued event
 skips handlers removed before delivery, including those of unloaded modules and
 disconnected plugins. Later registrations never inherit that delivery. Shutdown drops
 waiting events and interrupts workers. An already running handler may still finish.

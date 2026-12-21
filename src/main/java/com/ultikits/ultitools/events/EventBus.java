@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -58,7 +59,7 @@ public class EventBus {
     public EventBus() {
         this.asyncPool = new ThreadPoolExecutor(
                 4, 4, 60L, TimeUnit.SECONDS,
-                new DispatchQueue(),
+                new DispatchQueue(Integer.MAX_VALUE),
                 r -> {
                     Thread t = new Thread(r, "UltiTools-EventBus-Async");
                     t.setDaemon(true);
@@ -70,10 +71,14 @@ public class EventBus {
     }
 
     /** Keep CallerRunsPolicy for saturated background producers, never for the server thread. */
-    private static final class DispatchQueue extends LinkedBlockingQueue<Runnable> {
+    static final class DispatchQueue extends LinkedBlockingQueue<Runnable> {
         private static final int SOFT_LIMIT = 256;
         private static final long WARNING_INTERVAL = TimeUnit.SECONDS.toNanos(30);
         private long lastWarning = System.nanoTime() - WARNING_INTERVAL;
+
+        DispatchQueue(int capacity) {
+            super(capacity);
+        }
 
         @Override
         public boolean offer(Runnable task) {
@@ -86,7 +91,10 @@ public class EventBus {
                 if (Bukkit.getServer() == null || !Bukkit.isPrimaryThread()) {
                     return false;
                 }
-                super.offer(task);
+                if (!super.offer(task)) {
+                    // Returning false here would invoke CallerRunsPolicy on the server thread.
+                    throw new RejectedExecutionException("Async event queue capacity exhausted");
+                }
                 long now = System.nanoTime();
                 if (now - lastWarning < WARNING_INTERVAL) {
                     return true;
@@ -455,6 +463,8 @@ public class EventBus {
      * publication queues and can increase memory use. Other publishers run the handlers inline.
      * A queued event skips handlers removed before dispatch and never targets later registrations.
      * Cancellable events are rejected — cancellation is only meaningful for sync dispatch.
+     *
+     * @throws RejectedExecutionException if the server thread reaches the queue's physical capacity
      */
     public void publishAsync(ModuleEvent event) {
         if (event instanceof Cancellable) {

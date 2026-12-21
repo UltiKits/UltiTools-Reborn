@@ -1,11 +1,13 @@
 package com.ultikits.ultitools.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -71,6 +73,19 @@ class EventBusBacklogTest {
         var field = EventBus.class.getDeclaredField("asyncPool");
         field.setAccessible(true);
         return (ThreadPoolExecutor) field.get(bus);
+    }
+
+    @Test
+    void exhaustedStorageCannotReportSuccessOrRequestInlineDeliveryOnTheServerThread() {
+        MockBukkitHelper.ensureCleanState();
+        MockBukkit.mock();
+        // Reach the physical limit without allocating Integer.MAX_VALUE entries.
+        var queue = new EventBus.DispatchQueue(256);
+        for (int i = 0; i < 256; i++) {
+            assertThat(queue.offer(gate::countDown)).isTrue();
+        }
+        assertThatThrownBy(() -> queue.offer(gate::countDown))
+                .isInstanceOf(RejectedExecutionException.class);
     }
 
     @Test
