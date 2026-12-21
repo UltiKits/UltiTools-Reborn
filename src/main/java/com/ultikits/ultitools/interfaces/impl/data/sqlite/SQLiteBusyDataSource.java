@@ -1,8 +1,13 @@
 package com.ultikits.ultitools.interfaces.impl.data.sqlite;
 
+import java.io.PrintWriter;
+import java.sql.Connection;
+import java.sql.ConnectionBuilder;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.sql.ShardingKeyBuilder;
 import java.sql.Statement;
 import java.util.Locale;
 import java.util.Properties;
@@ -16,7 +21,6 @@ import javax.sql.DataSource;
 import com.google.common.base.Suppliers;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariDataSource;
-import lombok.experimental.Delegate;
 
 import org.sqlite.BusyHandler;
 import org.sqlite.SQLiteConnection;
@@ -114,16 +118,66 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
 
     // Delegate the whole DataSource contract, including unwrap for failed-transaction eviction.
     // Only successful resolution is memoized. The store owns creation and shutdown of the pool.
-    private static final class LazyPool implements DataSource {
+    static final class LazyPool implements DataSource {
         private final Supplier<HikariDataSource> lookup;
 
         LazyPool(Supplier<HikariDataSource> factory) {
             lookup = Suppliers.memoize(factory::get);
         }
 
-        @Delegate
-        private DataSource pool() {
-            return lookup.get();
+        @Override
+        public Connection getConnection() throws SQLException {
+            return lookup.get().getConnection();
+        }
+
+        @Override
+        public Connection getConnection(String username, String password) throws SQLException {
+            return lookup.get().getConnection(username, password);
+        }
+
+        @Override
+        public PrintWriter getLogWriter() throws SQLException {
+            return lookup.get().getLogWriter();
+        }
+
+        @Override
+        public void setLogWriter(PrintWriter writer) throws SQLException {
+            lookup.get().setLogWriter(writer);
+        }
+
+        @Override
+        public int getLoginTimeout() throws SQLException {
+            return lookup.get().getLoginTimeout();
+        }
+
+        @Override
+        public void setLoginTimeout(int seconds) throws SQLException {
+            lookup.get().setLoginTimeout(seconds);
+        }
+
+        @Override
+        public Logger getParentLogger() throws SQLFeatureNotSupportedException {
+            return lookup.get().getParentLogger();
+        }
+
+        @Override
+        public ConnectionBuilder createConnectionBuilder() throws SQLException {
+            return lookup.get().createConnectionBuilder();
+        }
+
+        @Override
+        public ShardingKeyBuilder createShardingKeyBuilder() throws SQLException {
+            return lookup.get().createShardingKeyBuilder();
+        }
+
+        @Override
+        public <T> T unwrap(Class<T> type) throws SQLException {
+            return lookup.get().unwrap(type);
+        }
+
+        @Override
+        public boolean isWrapperFor(Class<?> type) throws SQLException {
+            return lookup.get().isWrapperFor(type);
         }
 
         private SQLiteBusyDataSource source() {

@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -41,6 +42,7 @@ import com.ultikits.ultitools.aop.ReflectiveMethodInvocation;
 import com.ultikits.ultitools.aop.TransactionInterceptor;
 import com.ultikits.ultitools.interfaces.JdbcTransactionManager;
 import com.ultikits.ultitools.manager.DataScope;
+import com.zaxxer.hikari.HikariDataSource;
 
 class SQLiteSuspensionTest {
     @TempDir Path directory;
@@ -64,6 +66,25 @@ class SQLiteSuspensionTest {
             statement.executeUpdate("CREATE TABLE first_table (id INTEGER PRIMARY KEY)");
             statement.executeUpdate("CREATE TABLE second_table (id INTEGER)");
         }
+    }
+
+    @Test
+    void lazyPoolRetriesFailedLookupAndExposesTheSamePoolForEviction() throws SQLException {
+        var attempts = new AtomicInteger();
+        var lazy = new SQLiteBusyDataSource.LazyPool(() -> {
+            if (attempts.incrementAndGet() == 1) {
+                throw new IllegalStateException("pool unavailable");
+            }
+            return (HikariDataSource) source;
+        });
+        assertEquals(0, attempts.get());
+        assertThrows(IllegalStateException.class, lazy::getConnection);
+        try (Connection connection = lazy.getConnection()) {
+            assertThat(connection.isClosed()).isFalse();
+            assertThat(lazy.isWrapperFor(HikariDataSource.class)).isTrue();
+            assertSame(source, lazy.unwrap(HikariDataSource.class));
+        }
+        assertEquals(2, attempts.get());
     }
 
     // A second connection holding a read lock prevents the pool from switching to WAL.
