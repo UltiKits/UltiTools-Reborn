@@ -316,7 +316,7 @@ for the same label it routed to the native handler, not the annotation handler.
 | `int` / `Integer`, `long` / `Long`, `double` / `Double`, `float` / `Float`, `boolean` / `Boolean` | Brigadier's corresponding typed argument |
 | `short` / `Short`, `byte` / `Byte` | Integer argument restricted to the Java type's range, then narrowed |
 | `Player` | Paper player selector resolved against the command source |
-| `OfflinePlayer` | Player-name token, resolved by Bukkit; online-player-name suggestions |
+| `OfflinePlayer` | Player-name token with online-name suggestions. As of 7.8.0, synchronous mappings require an online or cached name (see [Commands](#commands-78)). |
 | `World`, `GameMode`, `UUID` | Paper's native world, game-mode and UUID arguments |
 | `Enchantment` | Paper's enchantment registry-resource argument |
 | `Material` | Namespaced material key, checked with `Material.matchMaterial` |
@@ -445,11 +445,12 @@ console, command blocks and panel feedback use `fallback-language`. The wording 
 of the bundled replies are retained. Module help and custom parser exception details remain
 module-owned; the parser helpers' fixed English details are not translated.
 
-All thirteen framework keys use the `ultitools:` namespace:
+All sixteen framework keys use the `ultitools:` namespace:
 
 - `command.error.op_required`, `command.error.no_permission`, `command.error.player_only`,
   `command.error.console_only`, `command.error.sender_locked`, `command.error.server_locked`,
-  `command.error.cooldown`, `command.error.execution_failed`;
+  `command.error.player_lookup_busy`, `command.error.player_lookup_failed` (both 7.8.0+),
+  `command.error.cooldown`, `command.error.player_not_found` (7.8.0+), `command.error.execution_failed`;
 - `command.async.processing`, `command.async.timeout`;
 - `command.reply.unknown`, `command.reply.usage`, `command.reply.argument_error`.
 
@@ -910,6 +911,45 @@ plain write still journals it. Use the update result instead of a file timestamp
 detect matches, and stop the server before editing data files.
 
 ### Commands (7.8)
+
+As of 7.8.0, synchronous annotation mappings in modules and connected external plugins
+resolve `OfflinePlayer` and every element of `OfflinePlayer[]` by exact online name and then
+`Bukkit.getOfflinePlayerIfCached`. A miss stops the entire invocation and sends
+`command.error.player_not_found` with the missing name. Default Tab completion suggests
+online names without resolving profiles. Previously an uncached name could block the main
+thread before validation, even for an asynchronous mapping.
+
+For uncached names use `@RunAsync` or `@AsyncCommand` and schedule any thread-bound work
+on the appropriate scheduler. These mappings call `Bukkit.getOfflinePlayer(name)` on a
+worker. Processing feedback and timeouts apply to body dispatch, after lookup. If the
+sender leaves, the plugin disables or the registration is replaced during resolution,
+the pending result is discarded. The unload rules for already submitted bodies still apply.
+
+As of 7.8.0, one sender can have one async player lookup in flight across all commands.
+The console and panel count as separate senders. The server admits four at once, including
+arrays as one request each. Further attempts receive `command.error.sender_locked` for the
+same sender or `command.error.player_lookup_busy` at capacity. Retry once the lookup ends.
+The framework rechecks the player's cooldown before dispatch. Cooldowns still start when
+the body finishes. Use `@UsageLimit` to prevent overlapping bodies.
+
+For these parameters, the installed sender, permission, usage-lock and cooldown validators
+and their subclasses run before lookup with player arguments unset. Implement
+`CommandValidator` directly for checks that need resolved players. These checks now run
+after lookup on the dispatch thread, even at order 0, formerly ahead of the defaults.
+This may change the first refusal shown. Each group retains its own order.
+
+A cache miss, null result or thrown lookup exception releases any acquired lock, skips
+the body and starts no cooldown. Exceptions are logged and send `command.error.player_lookup_failed`.
+**Even in online mode**, an unknown name or network failure can make Paper return an
+`OfflinePlayer` with an offline UUID. The async body then runs and the usual cooldown
+applies. Before transferring money or banning a player, check `hasPlayedBefore()` for a
+prior visit or verify the UUID against your own records.
+
+**Offline mode (`online-mode=false`, no proxy forwarding).** As in online mode, synchronous
+lookups match full names case-insensitively. Paper saves up to 1,000 profiles by default
+(`settings.user-cache-size` in `spigot.yml`), so previous visitors can miss after a restart.
+For a player who is offline, async resolution uses the exact input to derive the offline UUID.
+Synchronous `alex` can therefore match cached `Alex` while async `alex` has a different UUID.
 
 ### User interfaces and messages (7.8)
 

@@ -55,7 +55,8 @@ public final class CommandEngine {
             }
             labels = Arrays.asList(annotation.alias());
         }
-        var invocation = new CommandInvocation(executor, labels.getFirst().toLowerCase(Locale.ROOT));
+        String label = labels.getFirst().toLowerCase(Locale.ROOT);
+        var invocation = new CommandInvocation(executor, label, bindings);
         var command = compiler.compile(executor, description, labels, permission, requireOp, invocation::run,
                 invocation::help, warning -> logger.warning(() -> "Command owner '" + ownerName + "': " + warning));
         var replies = new FrameworkReplies(executor, command.tree(),
