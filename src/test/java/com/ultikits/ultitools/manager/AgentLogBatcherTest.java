@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonArray;
@@ -34,6 +36,113 @@ class AgentLogBatcherTest {
 
     private static final long START = 1761274800000L;
     private static final String SUFFIX = "…[truncated]";
+
+    @Test
+    void offersAndResetsDoNotWaitForTheSocketOrLoseTheNextSession() {
+        var batcher = new AgentLogBatcher(() -> START);
+        var channel = mock(CloudChannel.class);
+        when(channel.isOpen()).thenReturn(true);
+        when(channel.limits()).thenReturn(CloudLimits.defaults());
+        when(channel.send(eq("log.lines"), any())).thenAnswer(call -> {
+            assertThat(Thread.holdsLock(batcher)).as("socket handoff under the offer lock").isFalse();
+            batcher.reset();
+            batcher.offer(START, Level.INFO, "next session");
+            return true;
+        });
+        batcher.offer(START, Level.INFO, "first session");
+        batcher.flush(channel);
+        var next = new RecordingChannel();
+        batcher.flush(next);
+        assertThat(onlyLines(next.frames().getFirst()).get(0).getAsJsonObject().get("message").getAsString())
+                .isEqualTo("next session");
+    }
+
+    @Test
+    void aResetWhileReadingLimitsKeepsTheNewSessionsLinesOffTheOldSocket() {
+        var batcher = new AgentLogBatcher(() -> START);
+        var old = mock(CloudChannel.class);
+        when(old.isOpen()).thenReturn(true);
+        when(old.limits()).thenAnswer(call -> {
+            assertThat(Thread.holdsLock(batcher)).isFalse();
+            batcher.reset();
+            batcher.offer(START, Level.INFO, "new session");
+            return CloudLimits.defaults();
+        });
+        batcher.flush(old);
+        verify(old, never()).send(any(), any());
+        var next = new RecordingChannel();
+        batcher.flush(next);
+        assertThat(onlyLines(next.frames().getFirst())).hasSize(1);
+    }
+
+    @Test
+    void aRefusedSendRestoresTheOriginalPrefixAheadOfConcurrentOffers() {
+        var batcher = new AgentLogBatcher(() -> START);
+        batcher.offer(START, Level.INFO, "live");
+        batcher.offerReplay(START, Level.INFO, "startup");
+        var refused = mock(CloudChannel.class);
+        when(refused.isOpen()).thenReturn(true);
+        when(refused.limits()).thenReturn(CloudLimits.defaults());
+        when(refused.send(eq("log.lines"), any())).thenAnswer(call -> {
+            batcher.offer(START, Level.INFO, "later");
+            assertThat(batcher.flush(refused)).isFalse();
+            return false;
+        });
+        batcher.flush(refused);
+        var next = new RecordingChannel();
+        batcher.flush(next);
+        assertThat(onlyLines(next.frames().getFirst()))
+                .extracting(line -> line.getAsJsonObject().get("message").getAsString())
+                .containsExactly("live", "later", "startup");
+    }
+
+    @Test
+    void randomLinesMatchPreviousGsonBinarySearchByteForByte() {
+        var random = new java.util.Random(1705);
+        var alphabet = new String[]{"a", "界", "é", "🌙", "\\", "\"", "\b", "\n", "\f", "\r", "\t",
+                "\u0001", "\u001f", "\u2028", "\u2029", "<>&='", "\ud800", "\udfff"};
+        var channel = mock(CloudChannel.class);
+        when(channel.isOpen()).thenReturn(true);
+        var got = new ArrayList<JsonObject>();
+        when(channel.send(eq("log.lines"), any())).thenAnswer(call -> {
+            JsonObject payload = call.getArgument(1);
+            got.add(payload.getAsJsonArray("lines").get(0).getAsJsonObject());
+            return true;
+        });
+        for (int n = 0; n < 300; n++) {
+            int max = random.nextInt(256, 8193);
+            var line = new JsonObject();
+            line.addProperty("ts", n % 2 == 0 ? START : 1);
+            line.addProperty("level", "INFO");
+            var input = new StringBuilder();
+            int length = random.nextInt(4000);
+            for (int i = 0; i < length; i++) {
+                input.append(alphabet[random.nextInt(alphabet.length)]);
+            }
+            String original = input.toString();
+            line.addProperty("message", original);
+            if (utf8(line.toString()) > max) {
+                int low = 0;
+                int high = original.codePointCount(0, original.length());
+                while (low <= high) {
+                    int middle = (low + high) >>> 1;
+                    line.addProperty("message", original.substring(0, original.offsetByCodePoints(0, middle)) + SUFFIX);
+                    if (utf8(line.toString()) <= max) {
+                        low = middle + 1;
+                    } else {
+                        high = middle - 1;
+                    }
+                }
+                line.addProperty("message", original.substring(0, original.offsetByCodePoints(0, high)) + SUFFIX);
+            }
+            when(channel.limits()).thenReturn(limits(50, 200, max, 100, 1048576));
+            var batcher = new AgentLogBatcher(() -> START);
+            batcher.offer(line.get("ts").getAsLong(), Level.INFO, original);
+            batcher.flush(channel);
+            assertThat(got.get(n).toString().getBytes(StandardCharsets.UTF_8))
+                    .as("sample %s, limit %s", n, max).isEqualTo(line.toString().getBytes(StandardCharsets.UTF_8));
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 100})

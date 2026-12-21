@@ -107,10 +107,10 @@ import com.ultikits.ultitools.utils.PluginInitiationUtils;
  *   <li><b>Shutdown.</b> {@link #shutdown()} settles every admitted request with a failure, runs no
  *       request that has not started when it begins (including one a worker takes from the queue
  *       while it is in progress) and interrupts no running call.</li>
- *   <li><b>Callbacks.</b> A callback attached to the future {@link #dispatch} returns (the
- *       framework's reply is one) runs on whichever thread settles that future — a worker, the
- *       deadline timer, a module's own thread or the thread calling {@link #shutdown()} — or at
- *       once on the attaching thread when the future is already settled.</li>
+ *   <li><b>Callbacks.</b> Synchronous callbacks can run on the thread settling the future or
+ *       attaching the callback. As of 7.8.0 the framework queues reply encoding and sending on the
+ *       connection executor. Finish building the result before completing the future and leave it
+ *       unchanged afterwards.</li>
  * </ul>
  *
  * @since 6.3.0

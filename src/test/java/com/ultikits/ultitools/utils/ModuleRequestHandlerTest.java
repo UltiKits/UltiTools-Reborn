@@ -42,6 +42,52 @@ class ModuleRequestHandlerTest {
     }
 
     @Test
+    void shutdownPermitCoversTheQueuedReply() throws Exception {
+        var pending = new java.util.concurrent.LinkedBlockingQueue<Runnable>();
+        var exits = new java.util.concurrent.atomic.AtomicInteger();
+        var gate = new ShutdownGate.Signal() {
+            @Override public boolean enter() { return true; }
+            @Override public void exit() { exits.incrementAndGet(); }
+        };
+        var channel = new BudgetChannel(Integer.MAX_VALUE);
+        var result = new CompletableFuture<JsonObject>();
+        registry.registerResponder(TYPE, data -> result, OWNER);
+        new ModuleRequestHandler(registry, gate, pending::add).handle(request(new JsonObject()), channel);
+        await(() -> result.getNumberOfDependents() > 0 ? Boolean.TRUE : null, "registry subscription");
+        result.complete(new JsonObject());
+        var send = pending.poll(5, TimeUnit.SECONDS);
+        assertThat(send).isNotNull();
+        assertThat(exits.get()).isZero();
+        send.run();
+        assertThat(channel.frames()).hasSize(1);
+        assertThat(exits.get()).isOne();
+    }
+
+    @Test
+    void completingThreadDoesNotEncodeAndTheWireVisitsEachNumberOnlyOnce() throws Exception {
+        var future = new CompletableFuture<JsonObject>();
+        registry.registerResponder(TYPE, data -> future, OWNER);
+        var writes = new java.util.concurrent.atomic.AtomicInteger();
+        var result = new JsonObject();
+        result.addProperty("count", new Number() {
+            @Override public int intValue() { return 7; }
+            @Override public long longValue() { return 7; }
+            @Override public float floatValue() { return 7; }
+            @Override public double doubleValue() { return 7; }
+            @Override public String toString() { writes.incrementAndGet(); return "7"; }
+        });
+        var sentBy = new CompletableFuture<Thread>();
+        var channel = new FramedChannel(text -> sentBy.complete(Thread.currentThread()),
+                () -> true, CloudLimits::defaults, Ulid::next, System::currentTimeMillis);
+        new ModuleRequestHandler(registry).handle(request(new JsonObject()), channel);
+        await(() -> future.getNumberOfDependents() > 0 ? Boolean.TRUE : null, "registry subscription");
+        future.complete(result);
+        Thread sender = sentBy.get(5, TimeUnit.SECONDS);
+        assertThat(writes.get()).isOne();
+        assertThat(sender).isNotSameAs(Thread.currentThread());
+    }
+
+    @Test
     void nestedParamsAndArraysPassThroughUnchanged() throws InterruptedException {
         JsonObject params = JsonParser.parseString("{\"nested\":{\"a\":[1,2,{\"b\":null}]},\"list\":[[1,2],[]]}")
                 .getAsJsonObject();

@@ -8,7 +8,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 /** Immutable, normalized catalogue snapshot for one namespace. */
 @ApiStatus.Internal
@@ -16,6 +20,31 @@ public final class Catalogue {
     private final String namespace;
     private final Locale sourceLocale;
     private final Map<Locale, Map<String, String>> entries;
+
+    // Only successful lookups enter these maps. Both are bounded by the published entries
+    // and disappear with this snapshot on reload, rollback or withdrawal.
+    private final ConcurrentHashMap<String, MessageKey> keys = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Match, Component> rendered = new ConcurrentHashMap<>();
+
+    record Match(Locale locale, String path, String template) { }
+
+    @Nullable Match match(String path, Locale requested) {
+        Locale exact = LocaleNames.normalize(requested);
+        String template = entries.getOrDefault(exact, Map.of()).get(path);
+        if (template == null && !exact.getCountry().isEmpty()) {
+            exact = Locale.of(exact.getLanguage());
+            template = entries.getOrDefault(exact, Map.of()).get(path);
+        }
+        return template == null ? null : new Match(exact, path, template);
+    }
+
+    Component argumentFree(Match match, Function<Match, Component> parse) {
+        return rendered.computeIfAbsent(match, parse);
+    }
+
+    @Nullable MessageKey knownKey(String path) {
+        return keys.computeIfAbsent(path, candidate -> contains(candidate) ? MessageKey.of(namespace, candidate) : null);
+    }
 
     private Catalogue(Builder builder) {
         namespace = builder.namespace;

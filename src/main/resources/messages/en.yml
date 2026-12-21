@@ -8,6 +8,9 @@ command:
     sender_locked: "<red>Please wait for last Command Processing!"
     server_locked: "<red>Please wait for last Command Processing which sent by other players!"
     cooldown: "<red>Frequent operations, please try again in <seconds:'0'> seconds"
+    player_lookup_busy: "<red>Too many player lookups. Try again shortly."
+    player_lookup_failed: "<red>Player lookup failed. Try again later."
+    player_not_found: "<red>Player not found: <name>"
     execution_failed: "<red>Command execution failed: <error>"
   async:
     processing: "<yellow>Processing..."
