@@ -961,7 +961,43 @@ external plugin registration. Previously each operator lookup resolved it again.
 the server before moving folders or changing symbolic links. An upgrade uses the above
 defaults in memory for missing settings and preserves existing values in `config.yml`.
 
+As of 7.8.0, SQLite and MySQL with a JDBC manager and no active transaction
+select and validate all IDs once, calling `onLoad()` before starting any automatic
+transaction. `Query.delete()` commits up to 100 IDs at a time. Previously each row
+committed separately. A batch takes the SQLite write lock or locks MySQL rows
+in ID order. It then reads current values in query order, skips `onDelete()` for
+missing rows and counts actual deletions. It does not recheck the filter.
+
+`onDelete()` runs inside the batch. On hook or statement failure the batch rolls back,
+including callback writes through the same manager. A failed nested operation such as
+`insertAll` can mark the batch rollback-only even if the callback catches the exception.
+Earlier commits and external effects can survive. To check partial progress, record
+candidate IDs before deletion and recheck each with `getById` after failure, especially
+if commit failed. With concurrent writers, a missing ID cannot identify who removed it.
+Use a caller transaction for all-or-nothing deletion.
+
+Get operators from the same store. Directly constructed operators with separate
+managers can time out waiting for connections or locks during callback writes,
+even on the same pool. Non-JDBC managers retain per-row deletion. JSON is unchanged.
+
+As of 7.8.0, unordered SQLite and MySQL queries with no filters or only `eq` filters
+use SQL for `count()` and `first()`. Both formerly loaded all candidate rows.
+Now `count()` calls no `onLoad()` hooks and `first()` calls the hook only on the
+returned entity. Offset and limit still apply. Use `list()` if you need to load all
+candidates, and specify an order if the identity of the first row matters.
+
+As of 7.8.0, `ne(uuid)` and `in(List.of(uuid))` on a String field compare a UUID
+argument as its text. Previously the former kept every non-null string and the
+latter matched none. The former now excludes the UUID text and the latter matches
+it. Check the selected rows with `list()` before using these filters for deletion.
+
 ### Commands (7.8)
+
+As of 7.8.0, when accessible mappings share an argument node and resolve to the same
+completion method, the framework calls that method once per completion request for the
+node. Previously it called the method once per accessible mapping. Return all candidates
+in one call. Named providers still run per accessible mapping and can inspect
+`TabCompletionContext.getMatchedMethod()`.
 
 As of 7.8.0, synchronous annotation mappings in modules and connected external plugins
 resolve `OfflinePlayer` and every element of `OfflinePlayer[]` by exact online name and then
@@ -1070,6 +1106,36 @@ As of 7.8.0, startup and successful device login messages use the same localized
 `/ulticloud status` for a server without a name. Scripts matching `linked as null` should use
 the server ID instead. Login callbacks still receive a nullable name.
 
+As of 7.8.0, `EventBus.publishAsync` can use four workers immediately. Previously two
+workers handled the queue until it filled. With 256 events waiting, the server thread
+now queues further events instead of running handlers inline. Other publishers still
+run handlers inline under saturation. A warning reports the backlog depth at most
+once every 30 seconds during overflow. Sustained overload can exhaust memory. Reduce
+the publication rate or shorten handlers when the queue keeps growing. If the queue
+reaches its physical capacity (Integer.MAX_VALUE entries), a server-thread publication
+throws `RejectedExecutionException`. Memory may run out much earlier. A queued event
+skips handlers removed before delivery, including those of unloaded modules and
+disconnected plugins. Later registrations never inherit that delivery. Shutdown stops
+new async submissions and allows up to five seconds for running and queued work.
+It then discards the remaining queue and interrupts workers. A running handler may still finish.
+
+As of 7.8.0, live player and entity selections can filter before sorting and stop
+early for `exists()`. Predicates previously ran in result order. Without a limit,
+`first()` scans once and only tests candidates ahead of the current best match.
+Predicate order can change and calls can increase or decrease. Keep predicates free
+of side effects. Result order is unchanged. With `limit`, evaluation stays ordered
+and stops when the limit is exhausted. `forEach` tests each item just before acting.
+
+As of 7.8.0, `TeleportService.delayTeleport` requests the destination chunk
+asynchronously at countdown start and uses Paper's `teleportAsync` at expiry.
+Previously both steps could load the chunk synchronously. Movement or changing
+worlds at identical coordinates cancels a positive countdown. A zero delay skips
+movement checks. Disconnect, destination world unload or framework disable
+cancels a pending countdown. Once submitted,
+Paper owns the move. Allow time for completion before reading history. A successful
+completion records the pre-move position and signals success only for a still-online player
+while the framework is enabled. Immediate teleports remain synchronous.
+
 ### Module loading (7.8)
 
 As of 7.8.0, entity discovery still covers the whole JAR of a module or connected external
@@ -1080,9 +1146,17 @@ Check optional integrations separately if you relied on this scan to report link
 
 As of 7.8.0, two `@Bean` methods with the same primary name in one module or connected
 external plugin produce a warning naming the bean and both methods. The later registration
-still wins. Previously the replacement was silent. Give the methods distinct primary names
-and update named lookups before the next minor release, which will refuse to start the
-affected module or connect the affected plugin. Aliases do not trigger the warning.
+still wins. Previously the replacement was silent. Aliases do not trigger the warning.
+Remove the replaced method if unused. If you need both, give them distinct primary names
+and update named lookups. For a shared type, give the preferred implementation a higher
+`@Service(priority = ...)` or look up beans by name. Otherwise injection by type can be
+ambiguous. The next minor release will refuse to start the affected module or connect the
+affected plugin if the primary names still collide.
+
+As of 7.8.0, a generic or covariant `@Bean` factory and its compiler-generated bridge in
+the same configuration class count as one declaration. Previously the factory ran twice.
+It now runs once in modules and connected external plugins. Remove any workaround that
+discards the first result. A bridge that alone exposes an inherited factory still runs.
 
 As of 7.8.0, `@EnableAutoRegister.scanPackage` is deprecated. Existing modules keep their
 scan scope. To scan the same packages for components, configuration entities and converters,

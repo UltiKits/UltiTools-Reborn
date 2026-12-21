@@ -22,7 +22,13 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.logging.Logger;
 
@@ -187,6 +193,59 @@ class ConditionValueParityTest {
                     .extracting(ValueRow::getLabel).containsExactly(value.toString());
             assertThat(operator().getAll(condition("label", Comparison.INCLUDE, value)))
                     .extracting(ValueRow::getLabel).containsExactlyInAnyOrder(value.toString(), "prefix-" + value);
+        }
+
+        @Test
+        void uuidFiltersRespectMappedTypesAndLiveCollections() {
+            UUID value = UUID.randomUUID();
+            ValueRow row = new ValueRow();
+            row.owner = value;
+            row.setLabel(value.toString());
+            operator().insert(row);
+            insert("other", 2.0, null);
+            List<Object> choices = new ArrayList<>(List.of("other"));
+            var query = operator().query().where("label").in(choices);
+            assertThat(query.list()).extracting(ValueRow::getLabel).containsExactly("other");
+            choices.add(value);
+            assertThat(query.list()).extracting(ValueRow::getLabel)
+                    .containsExactlyInAnyOrder("other", value.toString());
+            assertThat(operator().query().where("label").ne(value).list())
+                    .extracting(ValueRow::getLabel).containsExactly("other");
+            assertThat(operator().query().where("owner_id").in(List.of(value)).list()).hasSize(1);
+            assertThat(operator().query().where("owner_id").ne(value).list()).isEmpty();
+            assertThat(operator().query().where("label").in(new java.util.TreeSet<>(List.of(value))).list())
+                    .extracting(ValueRow::getLabel).containsExactly(value.toString());
+            choices.remove(value);
+            assertThat(query.delete()).isOne();
+            assertThat(operator().query().where("label").in(List.of(value)).delete()).isOne();
+            assertThat(operator().getAll()).isEmpty();
+        }
+
+        @Test
+        void equalityTerminalsMatchMaterializedSlices() {
+            Random random = new Random(1709);
+            UUID owner = new UUID(random.nextLong(), random.nextLong());
+            for (int i = 0; i < 56; i++) {
+                insert(i % 7 == 0 ? owner.toString() : "zone" + random.nextInt(4),
+                        (double) random.nextInt(3), null);
+            }
+            for (int i = 0; i < 48; i++) {
+                var query = operator().query();
+                if (i % 4 != 0) {
+                    query.where("label").eq(i % 4 == 1 ? owner : "zone" + random.nextInt(5));
+                }
+                if (i % 4 == 3) {
+                    query.and("score").eq((double) random.nextInt(3));
+                }
+                int offset = i == 0 ? Integer.MAX_VALUE : random.nextInt(10) - 3;
+                query.offset(offset).limit(random.nextInt(8) - 2);
+                List<ValueRow> expected = query.list();
+                assertThat(query.count()).isEqualTo(expected.size());
+                ValueRow first = query.first();
+                assertThat(first == null ? null : first.getId())
+                        .isEqualTo(expected.isEmpty() ? null : expected.getFirst().getId());
+                assertThat(query.count()).isEqualTo(Math.min(1, expected.size()));
+            }
         }
 
         void seedNumericLabels() {
@@ -407,6 +466,22 @@ class ConditionValueParityTest {
 
     abstract class RelationalContract extends Contract {
         HikariDataSource pool;
+
+        @Test
+        void batchedDeleteUsesOneOrderedSlice() {
+            List<ValueRow> rows = new ArrayList<>();
+            for (int i = 0; i < 110; i++) {
+                ValueRow row = new ValueRow();
+                row.setLabel("match");
+                row.score = (double) i;
+                rows.add(row);
+            }
+            operator().insertAll(rows);
+            assertThat(operator().query().where("label").eq("match")
+                    .orderBy("score").offset(2).limit(105).delete()).isEqualTo(105);
+            assertThat(operator().getAll()).extracting(row -> row.score)
+                    .containsExactlyInAnyOrder(0.0, 1.0, 107.0, 108.0, 109.0);
+        }
 
         @Test
         void uuidUpdateStoresTextInStringField() throws SQLException {
@@ -683,6 +758,69 @@ class ConditionValueParityTest {
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
     class RealMysql extends RelationalContract {
         private MysqlDataOperator<ValueRow> operator;
+
+        @Table("race_rows")
+        static class RaceRow extends BaseDataEntity<String> {
+            static final List<Integer> EVENTS = new CopyOnWriteArrayList<>();
+            @Column(value = "points", type = "INT") int points;
+
+            @Override public void onDelete() {
+                EVENTS.add(points);
+            }
+        }
+
+        private MysqlDataOperator<RaceRow> seedRace(int size) throws SQLException {
+            RelationalTestEngines.dropTableIfExists(pool, "race_rows");
+            var rows = new MysqlDataOperator<>(pool, RaceRow.class);
+            rows.setTransactionManager(new DataSourceTransactionManager(pool));
+            RaceRow.EVENTS.clear();
+            List<RaceRow> seed = new ArrayList<>();
+            for (int i = 1; i <= size; i++) {
+                RaceRow row = new RaceRow();
+                row.setId("r" + i);
+                row.points = i;
+                seed.add(row);
+            }
+            rows.insertAll(seed);
+            return rows;
+        }
+
+        @Test
+        void deleteObservesConcurrentChangesAfterSelection() throws SQLException {
+            var rows = seedRace(4);
+            var query = new QueryImpl<>(rows) {
+                @Override public List<RaceRow> list() {
+                    var selected = super.list();
+                    CompletableFuture.runAsync(() -> {
+                        rows.update("points", 0, "r2");
+                        rows.delById("r3");
+                    }).orTimeout(10, TimeUnit.SECONDS).join();
+                    return selected;
+                }
+            };
+            assertThat(query.where("points").gt(0).orderBy("points").delete()).isEqualTo(3);
+            assertThat(RaceRow.EVENTS).containsExactly(3, 1, 0, 4);
+            assertThat(rows.getAll()).isEmpty();
+        }
+
+        @Test
+        void oppositeOrderDeletesLockTheSameBatchOnce() throws Exception {
+            var rows = seedRace(100);
+            var start = new CyclicBarrier(2);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var ascending = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return rows.query().where("points").gt(0).orderBy("points").delete();
+                });
+                var descending = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return rows.query().where("points").gt(0).orderByDesc("points").delete();
+                });
+                assertThat(ascending.get(30, TimeUnit.SECONDS) + descending.get(30, TimeUnit.SECONDS)).isEqualTo(100);
+                assertThat(RaceRow.EVENTS).hasSize(100).doesNotHaveDuplicates();
+                assertThat(rows.getAll()).isEmpty();
+            }
+        }
 
         @Test
         void numericConditionsKeepMysqlNumericSemantics() {

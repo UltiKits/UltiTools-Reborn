@@ -33,6 +33,7 @@ import javax.sql.DataSource;
 
 import org.apache.commons.dbutils.QueryRunner;
 import org.apache.commons.dbutils.ResultSetHandler;
+import org.apache.commons.dbutils.handlers.ColumnListHandler;
 import org.apache.commons.dbutils.handlers.ScalarHandler;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -122,6 +123,9 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     protected final String tableName;
     protected final QueryRunner queryRunner;
     protected TransactionManager transactionManager;
+    // A directly constructed operator has no store manager. Its automatic delete batches
+    // still need a connection bound to the calling thread, including inside callbacks.
+    private final DataSourceTransactionManager standaloneDeletes;
     /**
      * The entity's own {@code @Column} names, reflected once at construction. The allow-list
      * {@link #validateColumn(String)} checks every WHERE-clause column identifier against
@@ -163,6 +167,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
     protected AbstractRelationalDataOperator(DataSource dataSource, Class<T> type, TransactionManager manager,
                                              Runnable ensureSchema) {
         this.transactionManager = manager;
+        this.standaloneDeletes = new DataSourceTransactionManager(dataSource);
         this.type = type;
         this.entityReader = new EntityJsonReader<>(type);
         // Wrap for transaction awareness — when TransactionManager has an active
@@ -172,7 +177,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
             if (ensureSchema != null) {
                 ensureSchema.run();
             }
-            return this.transactionManager;
+            return queryManager();
         });
         // D-10: TimeoutAwareQueryRunner reads the active transaction's remaining-time budget
         // fresh on every statement via currentTimeoutDeadlineNanos() -- this operator outlives
@@ -1295,13 +1300,32 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
 
     @Override
     public List<T> getAll(WhereCondition... whereConditions) {
-        StringBuilder sql = new StringBuilder(selectSql);
+        return select(selectSql, whereConditions, null, 0, getListHandler());
+    }
+
+    long countMatches(WhereCondition[] conditions) {
+        return select("SELECT COUNT(*) FROM " + tableName, conditions, null, 0,
+                new ScalarHandler<Number>()).longValue();
+    }
+
+    List<T> firstMatch(WhereCondition[] conditions, int offset, boolean empty) {
+        // Even LIMIT 0 must run the same condition validation as getAll.
+        return select(selectSql, conditions, empty ? 0 : 1, offset, getListHandler());
+    }
+
+    private <R> R select(String prefix, WhereCondition[] conditions, Integer limit, int offset,
+                         ResultSetHandler<R> handler) {
+        StringBuilder sql = new StringBuilder(prefix);
         List<Object> params = new ArrayList<>();
-        if (whereConditions != null && whereConditions.length > 0) {
-            appendConditions(sql, params, whereConditions, true);
+        if (conditions != null && conditions.length > 0) {
+            appendConditions(sql, params, conditions, true);
+        }
+        if (limit != null) {
+            sql.append(limit == 0 ? " LIMIT 0 OFFSET ?" : " LIMIT 1 OFFSET ?");
+            params.add(offset);
         }
         try {
-            return queryRunner.query(sql.toString(), getListHandler(), params.toArray());
+            return queryRunner.query(sql.toString(), handler, params.toArray());
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to get all entities", e);
@@ -1361,7 +1385,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         }
         RowKey key = new RowKey(id, false);
         RowKey previous = storedIds.put(entity, key);
-        if (transactionManager instanceof JdbcTransactionManager manager && manager.hasActiveTransaction()) {
+        if (queryManager() instanceof JdbcTransactionManager manager && manager.hasActiveTransaction()) {
             // Updates in this transaction already need the key. Restore any earlier binding
             // if the outermost transaction fails, including a rollback-only nested batch.
             DataSourceTransactionManager.onRollback(manager.getConnection(), () -> storedIds.computeIfPresent(entity,
@@ -1418,6 +1442,24 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         } catch (SQLException e) {
             throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED,
                     "Failed to delete entities", e);
+        }
+    }
+
+    // This must be the first statement of each automatic batch. Keep the per-ID reads:
+    // a preceding hook can change or delete another selected row on this same connection.
+    void lockDeleteBatch(List<String> ids) {
+        try {
+            if (this instanceof SQLiteDataOperator<?>) {
+                // Acquire the writer lock with normal busy handling before taking a read snapshot.
+                queryRunner.update("DELETE FROM " + tableName + " WHERE 1 = 0");
+            } else if (this instanceof MysqlDataOperator<?>) {
+                // Lock in key order regardless of callback order, before the first consistent read.
+                String slots = String.join(", ", Collections.nCopies(ids.size(), "?"));
+                queryRunner.query("SELECT id FROM " + tableName + " WHERE id IN (" + slots
+                        + ") ORDER BY id FOR UPDATE", new ColumnListHandler<>(), ids.toArray());
+            }
+        } catch (SQLException failure) {
+            throw new DataAccessException(ErrorCode.DATA_OPERATION_FAILED, "Failed to lock delete batch", failure);
         }
     }
 
@@ -1626,21 +1668,26 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
      * the transaction and is not followed by a rollback. A commit or rollback that fails never ends
      * in an implicit commit: see {@code DataSourceTransactionManager}.
      */
+    @Override
+    public <R> R transaction(Callable<R> action) throws Exception {
+        return transactionManager == null ? action.call() : inTransaction(transactionManager, action);
+    }
+
+    TransactionManager queryManager() {
+        return transactionManager == null ? standaloneDeletes : transactionManager;
+    }
+
     // PMD.AvoidCatchingThrowable: an Error must roll the transaction back too (#634); it is
     // rethrown unchanged, never swallowed.
     @SuppressWarnings({"PMD.AvoidCatchingThrowable", "PMD.AvoidCatchingGenericException"})
-    @Override
-    public <R> R transaction(Callable<R> action) throws Exception {
-        if (transactionManager == null) {
-            return action.call();
-        }
-        transactionManager.begin();
+    static <R> R inTransaction(TransactionManager manager, Callable<R> action) throws Exception {
+        manager.begin();
         R result;
         try {
             result = action.call();
         } catch (Throwable failure) {
             try {
-                transactionManager.rollback();
+                manager.rollback();
             } catch (Throwable rollbackFailure) {
                 failure.addSuppressed(rollbackFailure);
             }
@@ -1650,7 +1697,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         // the transaction (the manager discards it whether or not the commit succeeds), so there
         // is nothing left to roll back, and a second rollback() would only log that no
         // transaction is active.
-        transactionManager.commit();
+        manager.commit();
         return result;
     }
 

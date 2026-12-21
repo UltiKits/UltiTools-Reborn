@@ -1,11 +1,11 @@
 package com.ultikits.ultitools.selection;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Stream;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -15,7 +15,6 @@ import org.bukkit.entity.EntityType;
 import org.jetbrains.annotations.ApiStatus;
 
 import com.ultikits.ultitools.selection.internal.EntityHandleImpl;
-import com.ultikits.ultitools.selection.internal.LiveSelectionImpl;
 import com.ultikits.ultitools.selection.internal.SelectionSupport;
 
 /**
@@ -64,7 +63,7 @@ public final class Entities {
     public static LiveSelection<Entity> near(Location location, double radius) {
         SelectionSupport.requireRadius(radius);
         SelectionSupport.SpatialAnchor anchor = SelectionSupport.SpatialAnchor.of(location);
-        return new LiveSelectionImpl<>(() -> queryNear(anchor, radius));
+        return OrderedSelection.near(anchor, radius, world -> candidates(world, anchor, radius));
     }
 
     /**
@@ -76,7 +75,9 @@ public final class Entities {
      */
     public static LiveSelection<Entity> type(EntityType type) {
         Objects.requireNonNull(type, "type");
-        return new LiveSelectionImpl<>(() -> queryType(type));
+        return OrderedSelection.ordered(() -> Bukkit.getWorlds().stream()
+                        .flatMap(world -> world.getEntities().stream()).filter(entity -> entity.getType() == type),
+                Function.identity(), UUID_ORDER, Function.identity());
     }
 
     /**
@@ -92,7 +93,10 @@ public final class Entities {
     public static LiveSelection<Entity> inWorld(World world) {
         Objects.requireNonNull(world, "world");
         UUID worldId = world.getUID();
-        return new LiveSelectionImpl<>(() -> queryWorld(worldId));
+        return OrderedSelection.ordered(() -> {
+            World loaded = SelectionSupport.resolveWorld(worldId);
+            return loaded == null ? Stream.empty() : loaded.getEntities().stream();
+        }, Function.identity(), UUID_ORDER, Function.identity());
     }
 
     /**
@@ -108,38 +112,10 @@ public final class Entities {
         return new EntityHandleImpl(uuid);
     }
 
-    private static List<Entity> queryType(EntityType type) {
-        List<Entity> result = new ArrayList<>();
-        for (World world : Bukkit.getWorlds()) {
-            for (Entity entity : world.getEntities()) {
-                if (entity.getType() == type) {
-                    result.add(entity);
-                }
-            }
-        }
-        result.sort(UUID_ORDER);
-        return result;
-    }
-
-    private static List<Entity> queryWorld(UUID worldId) {
-        World world = SelectionSupport.resolveWorld(worldId);
-        if (world == null) {
-            return new ArrayList<>();
-        }
-        List<Entity> result = new ArrayList<>(world.getEntities());
-        result.sort(UUID_ORDER);
-        return result;
-    }
-
-    private static List<Entity> queryNear(SelectionSupport.SpatialAnchor anchor, double radius) {
-        World world = anchor.resolveWorld();
-        if (world == null) {
-            return List.of();
-        }
+    private static Collection<Entity> candidates(World world, SelectionSupport.SpatialAnchor anchor, double radius) {
         double extent = Math.nextUp(radius) + 1.0;
-        Collection<Entity> candidates = extent > MAX_SPATIAL_RADIUS
+        return extent > MAX_SPATIAL_RADIUS
                 ? world.getEntities()
                 : world.getNearbyEntities(anchor.toLocation(world), extent, extent, extent);
-        return anchor.nearest(candidates, radius);
     }
 }

@@ -1,18 +1,16 @@
 package com.ultikits.ultitools.selection;
 
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
 
-import com.ultikits.ultitools.selection.internal.LiveSelectionImpl;
 import com.ultikits.ultitools.selection.internal.PlayerHandleImpl;
 import com.ultikits.ultitools.selection.internal.SelectionSupport;
 
@@ -32,9 +30,14 @@ import com.ultikits.ultitools.selection.internal.SelectionSupport;
 @ApiStatus.Experimental
 public final class Players {
 
-    private static final Comparator<Player> NAME_ORDER =
-            Comparator.comparing((Player player) -> player.getName().toLowerCase(Locale.ROOT))
-                    .thenComparing(Player::getUniqueId);
+    private record NamedPlayer(Player player, String name) {
+        NamedPlayer(Player player) {
+            this(player, player.getName().toLowerCase(Locale.ROOT));
+        }
+    }
+
+    private static final Comparator<NamedPlayer> NAME_ORDER =
+            Comparator.comparing(NamedPlayer::name).thenComparing(match -> match.player().getUniqueId());
 
     private Players() {
     }
@@ -45,7 +48,7 @@ public final class Players {
      * @return a live selection of online players
      */
     public static LiveSelection<Player> online() {
-        return new LiveSelectionImpl<>(Players::queryOnline);
+        return byName(player -> true);
     }
 
     /**
@@ -67,7 +70,7 @@ public final class Players {
     public static LiveSelection<Player> near(Location location, double radius) {
         SelectionSupport.requireRadius(radius);
         SelectionSupport.SpatialAnchor anchor = SelectionSupport.SpatialAnchor.of(location);
-        return new LiveSelectionImpl<>(() -> queryNear(anchor, radius));
+        return OrderedSelection.near(anchor, radius, world -> Bukkit.getOnlinePlayers());
     }
 
     /**
@@ -80,7 +83,7 @@ public final class Players {
      */
     public static LiveSelection<Player> withPermission(String permission) {
         String node = SelectionSupport.requirePermission(permission);
-        return new LiveSelectionImpl<>(() -> queryPermission(node));
+        return byName(player -> player.hasPermission(node));
     }
 
     /**
@@ -96,27 +99,8 @@ public final class Players {
         return new PlayerHandleImpl(uuid);
     }
 
-    private static List<Player> queryOnline() {
-        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
-        players.sort(NAME_ORDER);
-        return players;
-    }
-
-    private static List<Player> queryNear(SelectionSupport.SpatialAnchor anchor, double radius) {
-        if (anchor.resolveWorld() == null) {
-            return List.of();
-        }
-        return anchor.nearest(Bukkit.getOnlinePlayers(), radius);
-    }
-
-    private static List<Player> queryPermission(String permission) {
-        List<Player> result = new ArrayList<>();
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.hasPermission(permission)) {
-                result.add(player);
-            }
-        }
-        result.sort(NAME_ORDER);
-        return result;
+    private static LiveSelection<Player> byName(Predicate<Player> include) {
+        return OrderedSelection.ordered(() -> Bukkit.getOnlinePlayers().stream().map(Player.class::cast).filter(include),
+                NamedPlayer::new, NAME_ORDER, NamedPlayer::player);
     }
 }

@@ -82,6 +82,53 @@ class ContainerAssemblyDiagnosticTest {
         @Bean("shared") public Object second() { return new Object(); }
     }
 
+    interface Factory<T> {
+        T create();
+    }
+
+    static final class Product {}
+
+    @Configuration public static class GenericFactory implements Factory<Product> {
+        private int calls;
+
+        @Override @Bean public Product create() {
+            calls++;
+            return new Product();
+        }
+    }
+
+    static class PackagePrivateBase {
+        @Bean public Product inheritedProduct() { return new Product(); }
+    }
+
+    @Configuration public static class PublicFactory extends PackagePrivateBase {}
+
+    @Test
+    void genericFactoryRunsOnceWithoutWarningAboutItsOwnBridge() throws Exception {
+        assemble(GenericFactory.class);
+        assertThat(container.getBean(GenericFactory.class).calls).isOne();
+        assertThat(container.getBean("create")).isInstanceOf(Product.class);
+        assertThat(records).noneMatch(r -> r.getLevel() == Level.WARNING);
+    }
+
+    @Test
+    void visibilityBridgeIsTheOnlyFactoryForAnInaccessibleBase() throws Exception {
+        assertThat(PublicFactory.class.getDeclaredMethod("inheritedProduct").isBridge()).isTrue();
+        assemble(PublicFactory.class);
+        assertThat(container.getBean("inheritedProduct")).isInstanceOf(Product.class);
+        assertThat(records).noneMatch(r -> r.getLevel() == Level.WARNING);
+    }
+
+    @Test
+    void replacementTargetsTheGenericFactoryWithoutClaimingItsBridge() throws Exception {
+        var standIn = new Product();
+        var replacements = new TestBeanReplacements(container, "Probe", Map.of(Product.class, standIn));
+        replacements.install(List.of(GenericFactory.class), method -> new String[]{method.getName()});
+        assemble(new ComponentScanner(container, replacements), GenericFactory.class);
+        assertThat(container.getBean(GenericFactory.class).calls).isZero();
+        assertThat(container.getBean("create")).isSameAs(standIn);
+    }
+
     @Test
     void duplicatePrimaryNameWarnsOnceAcrossScansAndKeepsTheLaterProduct() throws Exception {
         container.setDisplayName("Example");
@@ -93,10 +140,12 @@ class ContainerAssemblyDiagnosticTest {
         assertThat(container.getBean("other")).isSameAs(first);
         assertThat(records).filteredOn(r -> r.getLevel() == Level.WARNING).singleElement()
                 .satisfies(r -> assertThat(r.getMessage()).contains("Example", "@Bean", "'shared'",
-                        FirstFactory.class.getName() + "#first()", SecondFactory.class.getName() + "#second()"));
+                        FirstFactory.class.getName() + "#first()", SecondFactory.class.getName() + "#second()",
+                        "Remove", "distinct names", "priority", "by name", "ambiguous"));
         container.close();
+        assertThat(container.beanFactories).isEmpty();
         records.clear();
-        assemble(SecondFactory.class);
+        assemble(FirstFactory.class);
         assertThat(records).noneMatch(r -> r.getLevel() == Level.WARNING);
     }
 

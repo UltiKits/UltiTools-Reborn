@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
@@ -158,9 +159,145 @@ class InMemeryTeleportServiceTest {
         }
     }
 
+    // MockBukkit 4.123.0 throws UnimplementedOperationException for both async APIs.
+    private PlayerMock delayedPlayer() {
+        var world = spy(new org.mockbukkit.mockbukkit.world.WorldMock(new org.bukkit.WorldCreator("dest")));
+        server.addWorld(world);
+        doReturn(new CompletableFuture<org.bukkit.Chunk>()).when(world).getChunkAtAsync(any(Location.class));
+        var player = spy(new PlayerMock(server, "Traveler"));
+        server.addPlayer(player);
+        player.setLocation(new Location(world, 0, 64, 0));
+        doAnswer(call -> CompletableFuture.completedFuture(player.teleport(call.getArgument(0, Location.class))))
+                .when(player).teleportAsync(any(Location.class));
+        return player;
+    }
+
+    @Test
+    void zeroDelayTeleportWhileMoving() {
+        var player = delayedPlayer();
+        var target = player.getLocation().add(100, 0, 0);
+        teleportService.delayTeleport(player, target, 0);
+        player.setLocation(player.getLocation().add(0.2, 0, 0));
+        server.getScheduler().performTicks(3);
+        assertThat(player.getLocation()).isEqualTo(target);
+    }
+
+    @Test
+    void historyUsesTheOriginAtTheMoveAfterAsyncLoading() {
+        var player = delayedPlayer();
+        var target = player.getLocation().add(100, 0, 0);
+        var pending = new CompletableFuture<Boolean>();
+        doReturn(pending).when(player).teleportAsync(any(Location.class));
+        teleportService.delayTeleport(player, target, 0);
+        server.getScheduler().performTicks(1);
+        verify(player).teleportAsync(target);
+        var moved = player.getLocation().add(2, 0, 0);
+        player.setLocation(moved);
+        assertThat(player.teleport(target)).isTrue();
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).isEmpty();
+        pending.complete(true);
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(moved);
+    }
+
+    @Test
+    void requestsOneAsyncLoadThenWaitsForTheTeleportResultBeforeRecordingSuccess() {
+        var player = delayedPlayer();
+        var origin = player.getLocation();
+        var expected = origin.clone().add(1000, 0, 1000);
+        var target = spy(expected.clone());
+        var pending = new CompletableFuture<Boolean>();
+        doReturn(pending).when(player).teleportAsync(any(Location.class));
+        teleportService.delayTeleport(player, target, 1);
+        verify(target, never()).getChunk();
+        verify(origin.getWorld()).getChunkAtAsync(expected);
+        target.setX(2000);
+        server.getScheduler().performTicks(20);
+        verify(player, never()).teleportAsync(any(Location.class));
+        server.getScheduler().performTicks(31);
+        verify(player).teleportAsync(expected);
+        verify(player, never()).teleport(any(Location.class));
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).isEmpty();
+        verify(player, never()).playSound(any(Location.class), any(Sound.class), anyFloat(), anyFloat());
+        pending.complete(true);
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(origin);
+        verify(player).playSound(any(Location.class), any(Sound.class), anyFloat(), anyFloat());
+    }
+
+    @Test
+    void workerCompletionReturnsToThePlayerThreadBeforeTouchingBukkit() throws Exception {
+        var player = delayedPlayer();
+        var origin = player.getLocation();
+        var target = origin.clone().add(100, 0, 100);
+        var pending = new CompletableFuture<Boolean>();
+        doReturn(pending).when(player).teleportAsync(target);
+        teleportService.delayTeleport(player, target, 0);
+        server.getScheduler().performTicks(1);
+        verify(player).teleportAsync(target);
+        Thread.startVirtualThread(() -> pending.complete(true)).join();
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).isEmpty();
+        server.getScheduler().performTicks(2);
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).contains(origin);
+        verify(player).playSound(any(Location.class), any(Sound.class), anyFloat(), anyFloat());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"quit", "disable", "failure"})
+    void lateCompletionCannotReportSuccessToAnInvalidSession(String change) {
+        var player = delayedPlayer();
+        var target = player.getLocation().clone().add(100, 0, 100);
+        var pending = new CompletableFuture<Boolean>();
+        doReturn(pending).when(player).teleportAsync(target);
+        teleportService.delayTeleport(player, target, 0);
+        server.getScheduler().performTicks(1);
+        verify(player).teleportAsync(target);
+        switch (change) {
+            case "quit" -> player.disconnect();
+            case "disable" -> when(UltiTools.getInstance().isEnabled()).thenReturn(false);
+            case "failure" -> pending.completeExceptionally(new IllegalStateException("chunk load failed"));
+            default -> throw new AssertionError();
+        }
+        pending.complete(true);
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).isEmpty();
+        verify(player, never()).playSound(any(Location.class), any(Sound.class), anyFloat(), anyFloat());
+        if (change.equals("failure")) {
+            var title = ArgumentCaptor.forClass(Title.class);
+            verify(player).showTitle(title.capture());
+            assertThat(CommandMessageTestSupport.plain(title.getValue().title())).isEqualTo("Teleport Failed!");
+        } else {
+            verify(player, never()).showTitle(any(Title.class));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"move", "world", "unload", "disable"})
+    void invalidatedCountdownNeverSubmitsTeleport(String change) {
+        var player = delayedPlayer();
+        var target = player.getLocation().clone().add(100, 0, 100);
+        var other = spy(new org.mockbukkit.mockbukkit.world.WorldMock(new org.bukkit.WorldCreator("other")));
+        server.addWorld(other);
+        if (change.equals("unload")) {
+            target.setWorld(other);
+            doReturn(new CompletableFuture<org.bukkit.Chunk>()).when(other).getChunkAtAsync(any(Location.class));
+        }
+        var countdown = captureCountdown(player);
+        teleportService.delayTeleport(player, target, 1);
+        switch (change) {
+            case "move" -> player.setLocation(player.getLocation().clone().add(1, 0, 0));
+            case "world" -> player.setLocation(new Location(other, 0, 64, 0));
+            case "unload" -> server.removeWorld(other);
+            case "disable" -> engine.retire(scheduler);
+            default -> throw new AssertionError();
+        }
+        server.getScheduler().performTicks(50);
+        assertThat(countdown.get().completion().toCompletableFuture()).isDone();
+        verify(player, never()).teleportAsync(any(Location.class));
+        assertThat(teleportService.getLastTeleportLocation(player.getUniqueId())).isEmpty();
+        assertThat(InMemeryTeleportService.getTeleportingStatus(player.getUniqueId())).isNotEqualTo(true);
+    }
+
     @Test
     void countdownRetiresWhenPlayerDisconnects() {
-        PlayerMock player = server.addPlayer();
+        PlayerMock player = delayedPlayer();
         Location original = player.getLocation();
         Location target = original.clone().add(100, 0, 100);
         AtomicReference<TaskHandle> countdown = captureCountdown(player);
@@ -186,7 +323,7 @@ class InMemeryTeleportServiceTest {
 
     @Test
     void countdownCompletesOnTheEntityAndCancelsItsHandle() {
-        PlayerMock player = server.addPlayer();
+        PlayerMock player = delayedPlayer();
         Location original = player.getLocation();
         Location target = original.clone().add(100, 0, 100);
         AtomicReference<TaskHandle> countdown = captureCountdown(player);
@@ -203,7 +340,7 @@ class InMemeryTeleportServiceTest {
 
     @Test
     void secondDelayedTeleportSilentlyReplacesPendingCountdown() {
-        var player = spy(server.addPlayer());
+        var player = delayedPlayer();
         var original = player.getLocation();
         var firstTarget = original.clone().add(100, 0, 100);
         var secondTarget = original.clone().add(200, 0, 200);
@@ -222,8 +359,8 @@ class InMemeryTeleportServiceTest {
         assertThat(titles.getAllValues()).extracting(title ->
                 com.ultikits.ultitools.abstracts.command.CommandMessageTestSupport.plain(title.title()))
                 .containsExactly("Teleporting...", "Teleporting...", "Teleport Succeed!");
-        verify(player, times(0)).teleport(firstTarget);
-        verify(player).teleport(secondTarget);
+        verify(player, never()).teleportAsync(firstTarget);
+        verify(player).teleportAsync(secondTarget);
         assertThat(firstCountdown.state()).isEqualTo(TaskState.CANCELLED);
         assertThat(countdown.get().state()).isEqualTo(TaskState.CANCELLED);
         assertThat(player.getLocation()).isEqualTo(secondTarget);
@@ -232,7 +369,7 @@ class InMemeryTeleportServiceTest {
 
     @Test
     void movementCheckRunsOnTheGlobalContextAndCancelsTheTeleport() {
-        PlayerMock player = server.addPlayer();
+        PlayerMock player = delayedPlayer();
         Location original = player.getLocation();
         Location target = original.clone().add(100, 0, 100);
         AtomicReference<TaskHandle> countdown = captureCountdown(player);
@@ -258,7 +395,7 @@ class InMemeryTeleportServiceTest {
     @CsvSource({"0, true, 1", "1, true, 0", "1, false, 0"})
     void titleRenderFailureCancelsCountdownWithoutRepeatingTeleport(int delay, boolean active, int teleports)
             throws Exception {
-        var player = spy(server.addPlayer());
+        var player = delayedPlayer();
         var target = player.getLocation().clone().add(100, 0, 100);
         var countdown = captureCountdown(player);
         var failure = new IllegalStateException("test title renderer failed");
@@ -272,7 +409,7 @@ class InMemeryTeleportServiceTest {
 
         assertThat(countdown.get().state()).isEqualTo(TaskState.CANCELLED);
         assertThat(InMemeryTeleportService.getTeleportingStatus(player.getUniqueId())).isFalse();
-        verify(player, times(teleports)).teleport(target);
+        verify(player, times(teleports)).teleportAsync(target);
     }
 
     private AtomicReference<TaskHandle> captureCountdown(PlayerMock player) {
@@ -290,7 +427,7 @@ class InMemeryTeleportServiceTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void refusedTeleportPreservesHistoryAndShowsOnlyGenericFailure(boolean delayed) {
-        var player = spy(server.addPlayer());
+        var player = delayedPlayer();
         var original = player.getLocation();
         var current = original.clone().add(20, 0, 20);
         var refusedTarget = current.clone().add(40, 0, 40);
@@ -336,6 +473,8 @@ class InMemeryTeleportServiceTest {
         Location location = new Location(server.addSimpleWorld("native-sound"), 1, 64, 1);
         when(player.getLocation()).thenReturn(location);
         when(player.teleport(location)).thenReturn(true);
+        when(player.teleportAsync(location)).thenReturn(CompletableFuture.completedFuture(true));
+        when(player.isOnline()).thenReturn(true);
         teleportService.teleport(player, location);
         InMemeryTeleportService.setTeleportingStatus(player.getUniqueId(), true);
         InMemeryTeleportService.processDelayTeleportTick(player, location, 0);
@@ -572,7 +711,7 @@ class InMemeryTeleportServiceTest {
         @SuppressWarnings({"unchecked", "PMD.AvoidAccessibilityAlteration"})
         void shouldAddPlayerToTeleportingList() throws Exception {
             // Arrange
-            PlayerMock player = server.addPlayer();
+            PlayerMock player = delayedPlayer();
             World world = player.getWorld();
             Location targetLocation = new Location(world, 100, 64, 100);
             
@@ -592,7 +731,7 @@ class InMemeryTeleportServiceTest {
         @DisplayName("delay 为 0 时应该立即传送")
         void shouldTeleportImmediatelyWhenDelayIsZero() throws Exception {
             // Arrange
-            PlayerMock player = server.addPlayer();
+            PlayerMock player = delayedPlayer();
             World world = player.getWorld();
             Location targetLocation = new Location(world, 100, 64, 100);
 
@@ -868,7 +1007,7 @@ class InMemeryTeleportServiceTest {
         @DisplayName("倒计时到0时应完成传送并返回shouldCancel=true")
         void shouldCompleteTeleportWhenTimeReachesZero() {
             // Arrange
-            PlayerMock player = server.addPlayer();
+            PlayerMock player = delayedPlayer();
             World world = player.getWorld();
             Location targetLocation = new Location(world, 100, 64, 100);
             InMemeryTeleportService.setTeleportingStatus(player.getUniqueId(), true);
@@ -1002,7 +1141,7 @@ class InMemeryTeleportServiceTest {
         @Test
         @DisplayName("Each of the three per-player maps loses the quitting player's entry; another player's survives")
         void allThreeMapsLoseQuittingPlayerEntryOtherPlayerUntouched() {
-            PlayerMock quittingPlayer = server.addPlayer();
+            PlayerMock quittingPlayer = delayedPlayer();
             PlayerMock otherPlayer = server.addPlayer();
             World world = quittingPlayer.getWorld();
             Location target = new Location(world, 10, 64, 10);

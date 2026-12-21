@@ -6,15 +6,18 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.ConcurrentModificationException;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -58,6 +61,9 @@ public final class EconomyUtils {
     // gets a safe, real answer rather than a NullPointerException.
     private static volatile EconomyProvider provider = new VaultEconomyProvider();
 
+    private static final StackWalker WALKER = StackWalker.getInstance();
+    private static volatile Attribution attribution;
+
     private static final Set<String> warnedModules = Collections.synchronizedSet(new LinkedHashSet<>());
 
     /** Frames skipped when locating an unattributed caller's own package (#489). */
@@ -79,6 +85,7 @@ public final class EconomyUtils {
      */
     public static void setProvider(EconomyProvider provider) {
         EconomyUtils.provider = provider != null ? provider : new VaultEconomyProvider();
+        attribution = null;
     }
 
     /**
@@ -315,6 +322,7 @@ public final class EconomyUtils {
      */
     public static void reset() {
         warnedModules.clear();
+        attribution = null;
         provider = new VaultEconomyProvider();
     }
 
@@ -326,18 +334,23 @@ public final class EconomyUtils {
      * request made while it IS available is always silent and never touches {@link #warnedModules}.
      */
     private static void reportIfUnavailable() {
-        if (provider.getState() == EconomyProvider.State.AVAILABLE) {
+        EconomyProvider.State state = provider.getState();
+        if (state == EconomyProvider.State.AVAILABLE) {
+            if (attribution != null) {
+                attribution = null;
+            }
             return;
         }
-        String moduleName = attributeCallingModule();
-        if (moduleName != null) {
-            reportEconomyStateIfUnavailable(moduleName);
-            return;
+        Attribution index = currentAttribution(state);
+        Caller caller = WALKER.walk(frames -> index.attribute(frames.map(StackWalker.StackFrame::getClassName).iterator()));
+        if (caller.module != null) {
+            reportEconomyStateIfUnavailable(caller.module);
+        } else {
+            reportUnattributedIfUnavailable(caller.callerPackage);
         }
-        // #489: an unattributable request is deduplicated per calling package, not in one shared
-        // slot -- otherwise the first unattributable module's warning silenced every later one.
-        reportUnattributedIfUnavailable(unattributedCallerPackage(Thread.currentThread().getStackTrace()));
     }
+
+    record Caller(String module, String callerPackage) {}
 
     /**
      * The WARN/dedup logic, taking the calling module's name directly rather than resolving it
@@ -345,7 +358,7 @@ public final class EconomyUtils {
      * seven D-08 behaviours directly, without needing a fully-registered module fixture just to
      * exercise dedup/state-text logic that does not semantically depend on how the module's name
      * was obtained. {@link #reportIfUnavailable()} is the one real call site, which resolves the
-     * module name from the live stack via {@link #attributeCallingModule()}.
+     * module name from the live stack.
      *
      * @param moduleName the calling module's name, or {@code null} for an unattributed caller
      *                    (behavior: a request whose stack contains no registered module package
@@ -384,27 +397,6 @@ public final class EconomyUtils {
             return;
         }
         log(buildWarningMessage(UNKNOWN_MODULE, state), false);
-    }
-
-    /**
-     * The package of the closest frame in {@code stack} that belongs neither to the framework
-     * ({@code com.ultikits.ultitools.}) nor to the JDK -- the unattributed caller's own code.
-     *
-     * @return that package, or {@code null} when no such frame exists or it is in the default package
-     */
-    static String unattributedCallerPackage(StackTraceElement[] stack) {
-        if (stack == null) {
-            return null;
-        }
-        String callerClass = null;
-        for (StackTraceElement frame : stack) {
-            if (!isFrameworkOrJdkClass(frame.getClassName())) {
-                callerClass = frame.getClassName();
-                break;
-            }
-        }
-        int lastDot = callerClass == null ? -1 : callerClass.lastIndexOf('.');
-        return lastDot > 0 ? callerClass.substring(0, lastDot) : null;
     }
 
     private static boolean isFrameworkOrJdkClass(String className) {
@@ -452,64 +444,108 @@ public final class EconomyUtils {
         }
     }
 
-    /**
-     * The module-attribution helper (D-08): the first stack frame belonging to a registered
-     * module's own scan packages, using the same {@link Thread#getStackTrace()} idiom
-     * {@code SystemLogHandler} already relies on for trigger inference — no {@code StackWalker},
-     * since this project's bytecode target is Java 8.
-     * <p>
-     * [Rule 1 fix, Codex P2, PR #463]: {@code pluginManager.getPluginList()} is
-     * {@code PluginManager}'s live, unsynchronized {@code ArrayList} (returned directly by its
-     * {@code @Getter}) — {@code PluginManager#unregister} mutates that same list via
-     * {@code .remove(...)}, reachable from a normal {@code /upm uninstall} command. A module
-     * calling this facade from an async command or {@code @Scheduled(async = true)} task can race
-     * that mutation and see {@link ConcurrentModificationException} instead of a fallback value.
-     * Snapshotting into a fresh {@link ArrayList} narrows the window, but does not close it:
-     * {@code ArrayList}'s copy constructor reads via {@code toArray()}, which itself reads the
-     * live {@code elementData} array and {@code size} field with no synchronization and no
-     * fail-fast modCount check — under a genuine cross-thread race, a structural change mid-copy
-     * can leave a trailing {@code null} in the copied array instead of ever throwing
-     * {@link ConcurrentModificationException} at all (Codex P2, PR #463, follow-up finding), which
-     * would otherwise surface as an uncaught {@link NullPointerException} from
-     * {@code plugin.getClass()} below. Both are the same underlying condition — attribution raced
-     * a concurrent structural change — so both are caught together and treated exactly like an
-     * already-existing case this method documents: unattributable, return {@code null} — matching
-     * this class's "never throws" contract (see {@link #log(String, boolean)}).
-     *
-     * @return the attributed module's name, or {@code null} when nothing on the framework's own
-     *         plugin list is currently reachable (no live {@link UltiTools} instance, no plugin
-     *         manager, no registered module's scan package appears anywhere on the stack, the
-     *         calling frame's closest-matching scan package is declared by two or more DIFFERENT
-     *         modules — see {@link #mergeScanPackageOwner(Map, String, String)}, Codex P2, PR
-     *         #463 — or the plugin list raced a concurrent structural change during attribution)
-     */
-    private static String attributeCallingModule() {
-        UltiTools instance = UltiTools.getInstance();
-        if (instance == null) {
-            return null;
+    // Hold no module, loader or Class strongly. Reuse each live instance's roots across changes
+    // to other hosts. A registration in progress is visible only on the registering thread.
+    private record ModuleRoots(WeakReference<UltiToolsPlugin> module, Map<String, String> roots) {}
+
+    record Attribution(List<ModuleRoots> modules, Map<String, String> external,
+                               EconomyProvider.State state, Map<String, String> roots,
+                               Map<String, FrameMatch> frames) {
+        static Attribution unavailable(EconomyProvider.State state) {
+            return new Attribution(List.of(), Map.of(), state, Map.of(), Map.of());
         }
-        PluginManager pluginManager = instance.getPluginManager();
-        if (pluginManager == null) {
-            return null;
+
+        boolean matches(List<UltiToolsPlugin> loaded, Map<String, String> connected, EconomyProvider.State current) {
+            if (current != state || loaded.size() != modules.size() || !external.equals(connected)) {
+                return false;
+            }
+            for (int i = 0; i < loaded.size(); i++) {
+                if (!modules.get(i).module.refersTo(loaded.get(i))) {
+                    return false;
+                }
+            }
+            return true;
         }
-        Map<String, String> prefixToModule = new LinkedHashMap<>();
+
+        // A shared root ends module attribution even when a more distant frame has a unique owner.
+        Caller attribute(Iterator<String> stack) {
+            String fallback = null;
+            boolean unknown = roots.isEmpty();
+            while (stack.hasNext()) {
+                String name = stack.next();
+                if (fallback == null && !isFrameworkOrJdkClass(name)) {
+                    fallback = name;
+                }
+                // Cache each frame, never the whole stack: two hosts can call the same helper.
+                if (!unknown) {
+                    FrameMatch match = match(name);
+                    if (match.kind == MatchKind.RESOLVED) {
+                        return new Caller(match.module, null);
+                    }
+                    unknown = match.kind == MatchKind.AMBIGUOUS;
+                }
+                if (unknown && fallback != null) {
+                    break;
+                }
+            }
+            int dot = fallback == null ? -1 : fallback.lastIndexOf('.');
+            return new Caller(null, dot > 0 ? fallback.substring(0, dot) : null);
+        }
+
+        private FrameMatch match(String name) {
+            return frames.computeIfAbsent(name, key -> matchFrame(key, roots));
+        }
+    }
+
+    private static Attribution currentAttribution(EconomyProvider.State state) {
+        UltiTools framework = UltiTools.getInstance();
+        PluginManager manager = framework == null ? null : framework.getPluginManager();
+        if (manager == null) {
+            attribution = null;
+            return Attribution.unavailable(state);
+        }
+        Attribution previous = attribution;
+        List<UltiToolsPlugin> loaded = manager.getPluginList();
+        Map<String, String> external = manager.getConnectedExternalScanPackages();
+        var registering = manager.getModuleBeingRegistered();
+        if (registering == null && previous != null && previous.matches(loaded, external, state)) {
+            return previous;
+        }
+        var modules = new ArrayList<ModuleRoots>();
+        Map<String, String> roots = new LinkedHashMap<>();
         try {
-            // #483: a module requesting the economy from its constructor, a @PostConstruct method
-            // or registerSelf() is not in the loaded list yet; the registering thread sees it here.
-            Map.Entry<String, Class<? extends UltiToolsPlugin>> registering = pluginManager.getModuleBeingRegistered();
             if (registering != null) {
-                addModuleRoots(prefixToModule, pluginManager, registering.getValue(), registering.getKey());
+                addModuleRoots(roots, manager, registering.getValue(), registering.getKey());
             }
-            List<UltiToolsPlugin> pluginsSnapshot = new ArrayList<>(pluginManager.getPluginList());
-            for (UltiToolsPlugin plugin : pluginsSnapshot) {
-                addModuleRoots(prefixToModule, pluginManager, plugin.getClass(), plugin.getPluginName());
+            for (UltiToolsPlugin plugin : loaded) {
+                ModuleRoots entry = rootsFor(previous, manager, plugin);
+                modules.add(entry);
+                entry.roots.forEach((pkg, owner) -> mergeScanPackageOwner(roots, pkg, owner));
             }
-        } catch (ConcurrentModificationException | NullPointerException e) {
-            return null;
+            addExternalPluginRoots(roots, external);
+        } catch (ConcurrentModificationException | NullPointerException unavailable) {
+            // A custom manager can still supply a live or incomplete list. Never cache that view.
+            return Attribution.unavailable(state);
         }
-        // #462: connected External Plugin API consumers take part through their scan package.
-        addExternalPluginRoots(prefixToModule, pluginManager);
-        return attributeModule(Thread.currentThread().getStackTrace(), prefixToModule);
+        var result = new Attribution(modules, external, state, roots,
+                Collections.synchronizedMap(new WeakHashMap<>()));
+        if (registering == null) {
+            attribution = result;
+        }
+        return result;
+    }
+
+    private static ModuleRoots rootsFor(Attribution previous, PluginManager manager, UltiToolsPlugin plugin) {
+        if (previous != null) {
+            for (ModuleRoots entry : previous.modules) {
+                if (entry.module.refersTo(plugin)) {
+                    return entry;
+                }
+            }
+        }
+        Map<String, String> roots = new LinkedHashMap<>();
+        addModuleRoots(roots, manager, plugin.getClass(), plugin.getPluginName());
+        return new ModuleRoots(new WeakReference<>(plugin), roots);
     }
 
     /**
@@ -524,12 +560,8 @@ public final class EconomyUtils {
      * the wrongly-named module's dedup slot silently absorbed the true caller's one-per-session
      * warning, suppressing it entirely.
      * <p>
-     * {@link #attributeModule(StackTraceElement[], Map)} needs NO change to honour this: a
-     * {@code null}-valued winning (longest-matching) entry already falls through its existing
-     * {@code if (bestModule != null)} check exactly like "no match for this frame" — the loop
-     * moves on to the next (outer) frame, and if nothing else matches, attribution ends in the
-     * same {@code null} it already returns for an unattributable caller, which the D-08 reporting
-     * path already reports as {@link #UNKNOWN_MODULE} (never a second, per-module dedup slot).
+     * An ambiguous winning prefix stops the search, so the request cannot be attributed to
+     * an unrelated outer frame.
      * <p>
      * <b>Why not resolve ownership from the calling class's {@code ClassLoader}/code source
      * instead:</b> every module in this framework is loaded by the same shared
@@ -591,8 +623,7 @@ public final class EconomyUtils {
      * straight back to that conflation — a {@code NONE} frame must let the per-frame walk continue
      * outward (a real non-match, no evidence either way), while an {@code AMBIGUOUS} frame must
      * terminate the walk immediately (real evidence that a module frame exists here, but WHICH
-     * module cannot be determined) — see {@link #attributeModule(StackTraceElement[], Map)}'s own
-     * javadoc for why continuing past an ambiguous frame is itself the bug.
+     * module cannot be determined). See {@link Attribution#attribute(Iterator)}.
      */
     private enum MatchKind {
         /** No registered scan root matched this frame's class name at all. */
@@ -627,7 +658,7 @@ public final class EconomyUtils {
 
     /**
      * Matches a single frame's class name against every entry in {@code prefixToModule}, applying
-     * the same most-specific-(longest)-prefix-wins rule {@link #attributeModule} has always used,
+     * the longest matching prefix rule used by {@link Attribution#attribute(Iterator)},
      * and reports the outcome as a {@link FrameMatch} rather than a bare, ambiguity-erasing
      * {@code String}.
      *
@@ -670,66 +701,14 @@ public final class EconomyUtils {
      * empty scan package (a plugin main class in the default package) contributes nothing.
      *
      * @param prefixToModule the map being built, mutated in place
-     * @param pluginManager  source of the connected external plugins
+     * @param connected      connected external plugin names and their scan packages
      */
-    private static void addExternalPluginRoots(Map<String, String> prefixToModule, PluginManager pluginManager) {
-        for (Map.Entry<String, String> external : pluginManager.getConnectedExternalScanPackages().entrySet()) {
+    private static void addExternalPluginRoots(Map<String, String> prefixToModule, Map<String, String> connected) {
+        for (Map.Entry<String, String> external : connected.entrySet()) {
             String scanPackage = external.getValue();
             if (scanPackage != null && !scanPackage.isEmpty()) {
                 mergeScanPackageOwner(prefixToModule, scanPackage, external.getKey());
             }
         }
-    }
-
-    /**
-     * Pure: given a stack trace and a map from package prefix to module name, returns the module
-     * name attributed to the CLOSEST (most-recent) frame that matches ANY mapped prefix, or
-     * {@code null} when no frame in the whole stack matches — including the empty-input cases (a
-     * null/empty stack, or an empty prefix map, as when no module is registered yet). Package-
-     * private so {@code EconomyUtilsReportingTest} can unit-test the attribution logic itself with
-     * synthetic input, independent of a live {@link UltiTools} instance or real registered modules.
-     * <p>
-     * When a single frame matches more than one mapped prefix — e.g. two registered modules declare
-     * nested scan roots {@code "com.example"} and {@code "com.example.shop"}, and the frame's class
-     * is under {@code com.example.shop} — the <b>most specific (longest) matching prefix wins</b>,
-     * independent of {@code prefixToModule}'s iteration/insertion order (Codex P2, PR #463, #482).
-     * Selecting by insertion order alone let module *load* order silently decide attribution for a
-     * frame that unambiguously belongs to the more specific package.
-     * <p>
-     * <b>The closest matching frame identifies the requester — full stop (Codex P2, PR #463, round
-     * 3).</b> If that frame's own closest-matching root is itself ambiguous (2+ distinct modules
-     * declared it identically — see {@link #mergeScanPackageOwner}), the requester cannot be
-     * determined and this method returns {@code null} <em>immediately</em>, WITHOUT examining any
-     * more distant frame. An earlier version of this method treated an ambiguous frame exactly like
-     * a non-match and kept walking outward — which let a more distant, entirely unrelated module's
-     * unambiguous frame win the attribution, reproducing the wrong-module-name defect this whole
-     * fix exists to remove, just by a longer route. A module deeper in the call stack is not the
-     * requester merely because the real (closest) requester was ambiguous.
-     *
-     * @param stack          the stack trace to search, most-recent frame first
-     * @param prefixToModule package prefix to module name; order does not affect the result
-     * @return the attributed module name, or {@code null} when the closest matching frame (if any)
-     *         is ambiguous, or when no frame matches at all
-     */
-    static String attributeModule(StackTraceElement[] stack, Map<String, String> prefixToModule) {
-        if (stack == null || prefixToModule == null || prefixToModule.isEmpty()) {
-            return null;
-        }
-        for (StackTraceElement frame : stack) {
-            FrameMatch match = matchFrame(frame.getClassName(), prefixToModule);
-            switch (match.kind) {
-                case RESOLVED:
-                    return match.module;
-                case AMBIGUOUS:
-                    // Terminate here -- do NOT fall through to a more distant frame. See this
-                    // method's own javadoc for why that would reintroduce the defect.
-                    return null;
-                case NONE:
-                default:
-                    // A genuine non-match for this frame only: no evidence either way, keep
-                    // walking outward to the next (less recent) frame.
-            }
-        }
-        return null;
     }
 }
