@@ -100,7 +100,13 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     // Match the old Map<String, Object> reader, including numbers inside objects and arrays.
     // A tree reader's nextDouble() would widen 0.1f instead of parsing the JSON token "0.1".
     private static final Gson QUERY_VALUES = new GsonBuilder()
-            .setObjectToNumberStrategy(reader -> Double.valueOf(reader.nextString())).create();
+            .setObjectToNumberStrategy(reader -> {
+                try {
+                    return Double.valueOf(reader.nextString());
+                } catch (NumberFormatException invalid) {
+                    throw new IOException("Invalid JSON number in a query column", invalid);
+                }
+            }).create();
 
     private final EntityJsonReader<T> entityReader;
     private final String storeLocation;
@@ -108,6 +114,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private final Map<Object, T> cache = new ConcurrentHashMap<>();
     /** Populated by the parallel load before any plain or transactional write can run. */
     private final Set<File> unreadableFiles = ConcurrentHashMap.newKeySet();
+    // Binding can supply defaults or convert an old representation. Until an explicit write
+    // publishes the key, the cached entity cannot stand in for the file we read at open.
+    private final Set<Object> loadedFromDisk = ConcurrentHashMap.newKeySet();
     /**
      * SQL column name (lowercase) -&gt; Java field name.
      * <p>
@@ -222,6 +231,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
                             "JSON id '" + id + "' does not match " + dataFile.getAbsolutePath());
                 }
                 cache.put(key, entity);
+                loadedFromDisk.add(key);
             });
         }
         identity.register(this);
@@ -369,24 +379,25 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             entries = mergedEntries(transaction).iterator();
         }
 
+        private boolean readBatch(List<Map.Entry<Object, T>> batch, int count) {
+            if (revision != committedRevision
+                    || (transaction != null && transaction.overlay(SimpleJsonDataOperator.this) != overlay)
+                    || (overlay != null && overlay.revision() != stagedRevision)) {
+                return false;
+            }
+            while (batch.size() < count && entries.hasNext()) {
+                batch.add(entries.next());
+            }
+            return true;
+        }
+
         List<Map.Entry<Object, T>> collect(int limit, Predicate<Map.Entry<Object, T>> matches) {
             List<Map.Entry<Object, T>> result = new ArrayList<>();
             List<Map.Entry<Object, T>> batch = new ArrayList<>();
             while (result.size() < limit) {
                 batch.clear();
                 int count = Math.min(64, limit - result.size());
-                boolean current = transactionManager.readUnderVisibilityLock(() -> {
-                    if (revision != committedRevision
-                            || (transaction != null && transaction.overlay(SimpleJsonDataOperator.this) != overlay)
-                            || (overlay != null && overlay.revision() != stagedRevision)) {
-                        return false;
-                    }
-                    while (batch.size() < count && entries.hasNext()) {
-                        batch.add(entries.next());
-                    }
-                    return true;
-                });
-                if (!current) {
+                if (!transactionManager.readUnderVisibilityLock(() -> readBatch(batch, count))) {
                     var snapshot = transactionManager.readUnderVisibilityLock(() -> mergedEntries(transaction).toList());
                     return snapshot.stream().filter(matches).limit(limit).toList();
                 }
@@ -418,7 +429,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         }
         // The table lock excludes other writers. Compare outside the visibility lock: adapters
         // are user code. Preserve an existing dirty generation, even during a checkpoint.
-        T previous = cache.get(key);
+        T previous = comparableValue(key);
         if (previous != null && sameContent(previous, GSON.toJson(detachedValue)) && cache.get(key) == previous) {
             return;
         }
@@ -427,6 +438,10 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
             markDirty(key);
             return null;
         });
+    }
+
+    private T comparableValue(Object key) {
+        return loadedFromDisk.contains(key) ? null : cache.get(key);
     }
 
     private boolean sameContent(T previous, String afterImage) {
@@ -456,6 +471,9 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
     private void markDirty(Object key) {
         revision = transactionManager.journalIdentity().nextGeneration();
         dirty.put(key, revision);
+        // All published puts and deletes come here. A failed checkpoint keeps the dirty
+        // generation, and only a successful checkpoint can make this value clean again.
+        loadedFromDisk.remove(key);
     }
 
     /**
@@ -491,7 +509,7 @@ public class SimpleJsonDataOperator<T extends BaseDataEntity<String>>
         // identical transactional replacement needs a durable record and a new generation.
         overlay.removeIf((key, value) -> {
             JsonJournal.Entry entry = checkpointEntry(key, value);
-            if (value != null && !dirty.containsKey(key) && sameContent(cache.get(key), entry.afterImage())) {
+            if (value != null && !dirty.containsKey(key) && sameContent(comparableValue(key), entry.afterImage())) {
                 return true;
             }
             record.add(entry);

@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.google.gson.JsonParser;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.entities.WhereCondition;
@@ -179,6 +182,77 @@ class JsonCheckpointWorkTest {
         rows.flush();
         assertThat(writes).hasValue(1);
         assertThat(open().getById("r").amount).isEqualTo(2);
+    }
+
+    static class UpgradedRow extends BaseDataEntity<String> {
+        @Column("token") String token = UUID.randomUUID().toString();
+        @Column("amount") long amount;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void savingALegacyRowPersistsTheInitializedField(boolean transactional) throws Exception {
+        Path table = Files.createDirectories(root.resolve("rows"));
+        Path file = table.resolve("old.json");
+        Files.writeString(file, "{\"id\":\"old\",\"amount\":5}");
+        var rows = new SimpleJsonDataOperator<>(table.toString(), UpgradedRow.class);
+        var loaded = rows.getById("old");
+        assertThat(loaded.token).isNotBlank();
+        rows.flush();
+        assertThat(Files.readString(file)).doesNotContain("token");
+        Runnable save = () -> assertThat(rows.updateCounted(loaded)).isOne();
+        if (transactional) {
+            rows.transaction(save);
+            assertThat(root.resolve("rows.ultitools-journal")).isDirectoryContaining("glob:**.commit");
+        } else {
+            save.run();
+        }
+        rows.flush();
+        var restarted = new SimpleJsonDataOperator<>(table.toString(), UpgradedRow.class);
+        assertThat(restarted.getById("old").token).isEqualTo(loaded.token);
+        assertThat(Files.readString(file)).contains(loaded.token);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void recreatingALoadedRowKeepsItsInitializedField(boolean transactional) throws Exception {
+        Path table = Files.createDirectories(root.resolve("rows"));
+        Files.writeString(table.resolve("old.json"), "{\"id\":\"old\",\"amount\":5}");
+        var rows = new SimpleJsonDataOperator<>(table.toString(), UpgradedRow.class);
+        var loaded = rows.getById("old");
+        Runnable replace = () -> {
+            rows.delById("old");
+            rows.insert(loaded);
+        };
+        if (transactional) {
+            rows.transaction(replace);
+        } else {
+            replace.run();
+        }
+        rows.gc();
+        rows.flush();
+        var restarted = new SimpleJsonDataOperator<>(table.toString(), UpgradedRow.class);
+        assertThat(restarted.getById("old").token).isEqualTo(loaded.token);
+    }
+
+    @Test
+    void equalColumnUpdatePersistsConvertedNumbersAfterRollbackAndRetry() throws Exception {
+        Path file = Files.createDirectories(root.resolve("rows")).resolve("r.json");
+        Files.writeString(file, "{\"id\":\"r\",\"amount\":\"7\"}");
+        var rows = open();
+        assertThatThrownBy(() -> rows.transaction(() -> {
+            rows.update("amount", 7L, "r");
+            throw new IllegalStateException("rollback");
+        })).isInstanceOf(IllegalStateException.class);
+        rows.update("amount", 7L, "r");
+        JsonJournal.installEntityForcer(channel -> { throw new IOException("failed force"); });
+        assertThatThrownBy(rows::flush).isInstanceOf(DataAccessException.class);
+        JsonJournal.installEntityForcer(null);
+        rows.update("amount", 7L, "r");
+        rows.flush();
+        assertThat(JsonParser.parseString(Files.readString(file)).getAsJsonObject()
+                .getAsJsonPrimitive("amount").isNumber()).isTrue();
+        assertThat(open().getById("r").amount).isEqualTo(7);
     }
 
     @Test

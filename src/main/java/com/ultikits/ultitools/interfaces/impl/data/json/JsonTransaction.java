@@ -276,8 +276,9 @@ public final class JsonTransaction {
      * point), then applies every overlay to its operator's committed entries under the visibility
      * write lock held once across all operators and marks each changed key dirty. Releases the
      * gate, then the table locks. The overlays are discarded and the table locks released whether
-     * or not the commit succeeded. A transaction that staged nothing writes no record and takes
-     * neither the gate nor the visibility lock.
+     * or not the commit succeeded. With no staged writes, or only puts matching clean values
+     * already checkpointed by this operator, there is no record to write and neither the gate
+     * nor the visibility lock is taken. The first save of a loaded row can persist new defaults.
      *
      * @throws DataAccessException ({@code TRANSACTION_FAILED}) if the journal record could not be
      *         written; nothing was committed, and the transaction is rolled back

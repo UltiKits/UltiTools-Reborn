@@ -88,6 +88,7 @@ class JsonReadWorkTest {
             assertThat(rows.page(4, 3, WhereCondition.empty()))
                     .extracting(Row::getId).containsExactlyElementsOf(order.subList(9, 12));
         });
+        assertThat(Probe.loads).as("only the two returned pages").isEqualTo(6);
     }
 
     @ParameterizedTest

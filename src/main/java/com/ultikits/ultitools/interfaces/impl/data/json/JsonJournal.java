@@ -124,8 +124,9 @@ import com.ultikits.ultitools.exceptions.ErrorCode;
  * {@link #writeRecord(long, Kind, List)} calls may run at once if their sequence numbers differ:
  * each touches only its own two record file names. A checkpoint may run alongside them, because it
  * deletes only records numbered at or below its own number, which its caller has captured; the
- * caller runs one checkpoint at a time. {@link #recover()} runs alone, before the identity is
- * used.
+ * caller runs one checkpoint at a time. Up to {@value #CHECKPOINT_WORKERS} workers per checkpoint
+ * write and force independent temporary files. The caller publishes them in record order and
+ * waits for the workers even on failure. {@link #recover()} runs alone, before the identity is used.
  *
  * @since 6.3.0
  */

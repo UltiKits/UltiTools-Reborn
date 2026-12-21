@@ -28,23 +28,7 @@ class JsonCheckpointProcessTest {
             "checkpoint.truncated"
     })
     void processDeathAtCheckpointRecoversTheEntireSnapshot(String point) throws Exception {
-        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
-        // The test JVM runs only this helper, with a JUnit directory and a literal checkpoint step.
-        // nosemgrep: java_inject_rule-CommandInjection, java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
-        Process child = new ProcessBuilder(java, "-cp", classpath, Writer.class.getName(), root.toString(), point)
-                .inheritIO().start();
-        try {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-            while (!Files.exists(root.resolve("ready")) && System.nanoTime() < deadline) {
-                assertThat(child.waitFor(20, TimeUnit.MILLISECONDS)).as("exited before %s", point).isFalse();
-            }
-            assertThat(root.resolve("ready")).as(point).isRegularFile();
-            assertThat(child.isAlive()).isTrue();
-        } finally {
-            child.destroyForcibly();
-            assertThat(child.waitFor(10, TimeUnit.SECONDS)).as("writer stopped").isTrue();
-        }
+        killWriterAt(point);
         boolean committed = switch (point) {
             case "checkpoint.captured", "checkpoint.recordWritten", "checkpoint.recordForced" -> false;
             default -> true;
@@ -70,6 +54,26 @@ class JsonCheckpointProcessTest {
         assertThat(journal.resolve("tmp")).isEmptyDirectory();
         assertThat(journal).isDirectoryNotContaining("glob:**.commit").isDirectoryNotContaining("glob:**.tmp");
         assertThat(open(root).getAll()).hasSize(count);
+    }
+
+    private void killWriterAt(String point) throws Exception {
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        // The test JVM runs only this helper, with a JUnit directory and a literal checkpoint step.
+        // nosemgrep: java_inject_rule-CommandInjection, java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
+        Process child = new ProcessBuilder(java, "-cp", classpath, Writer.class.getName(), root.toString(), point)
+                .inheritIO().start();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!Files.exists(root.resolve("ready")) && System.nanoTime() < deadline) {
+                assertThat(child.waitFor(20, TimeUnit.MILLISECONDS)).as("exited before %s", point).isFalse();
+            }
+            assertThat(root.resolve("ready")).as(point).isRegularFile();
+            assertThat(child.isAlive()).isTrue();
+        } finally {
+            child.destroyForcibly();
+            assertThat(child.waitFor(10, TimeUnit.SECONDS)).as("writer stopped").isTrue();
+        }
     }
 
     private static SimpleJsonDataOperator<Row> open(Path root) {
