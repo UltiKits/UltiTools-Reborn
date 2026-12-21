@@ -14,7 +14,9 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -151,6 +153,49 @@ class SQLiteSuspensionTest {
             assertThat(warning.getValue().getMessage()).contains(path.toString(), "WAL", "journal mode " + expected);
         } finally {
             logger.removeHandler(handler);
+        }
+    }
+
+    @Test
+    void walDefaultAppliesToEveryPhysicalConnection() throws SQLException {
+        try (var first = source.getConnection(); var second = source.getConnection()) {
+            assertSynchronous(first, 1);
+            assertSynchronous(second, 1);
+        }
+    }
+
+    @Test
+    void rollbackJournalKeepsFullOnEveryPhysicalConnection() throws SQLException {
+        useRollbackJournal();
+        try (var first = source.getConnection(); var second = source.getConnection()) {
+            assertSynchronous(first, 2);
+            assertSynchronous(second, 2);
+        }
+    }
+
+    private static void assertSynchronous(Connection connection, int expected) throws SQLException {
+        try (var statement = connection.createStatement(); var result = statement.executeQuery("PRAGMA synchronous")) {
+            assertThat(result.next()).isTrue();
+            assertThat(result.getInt(1)).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void busyWaitStartsAtOneMillisecondAndCapsAtTen() throws SQLException {
+        List<Long> pauses = new ArrayList<>();
+        try (var holder = source.getConnection(); var lock = holder.createStatement()) {
+            var database = new SQLiteBusyDataSource(directory.resolve("data.db").toString(), false, nanos -> {
+                pauses.add(TimeUnit.NANOSECONDS.toMillis(nanos));
+                if (pauses.size() == 6) {
+                    holder.rollback();
+                }
+            });
+            try (var other = database.getConnection(); var writer = other.createStatement()) {
+                holder.setAutoCommit(false);
+                lock.executeUpdate("INSERT INTO first_table VALUES (1)");
+                assertThat(writer.executeUpdate("INSERT INTO first_table VALUES (2)")).isOne();
+                assertThat(pauses).containsExactly(1L, 2L, 4L, 8L, 10L, 10L);
+            }
         }
     }
 

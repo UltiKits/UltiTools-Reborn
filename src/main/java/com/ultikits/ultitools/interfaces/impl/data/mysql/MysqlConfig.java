@@ -1,5 +1,6 @@
 package com.ultikits.ultitools.interfaces.impl.data.mysql;
 
+import lombok.AccessLevel;
 import lombok.Getter;
 import org.bukkit.configuration.file.FileConfiguration;
 
@@ -12,6 +13,10 @@ public class MysqlConfig {
     private final String password;
     private final String database;
     private final int connectionTimeout;
+    @Getter(AccessLevel.PACKAGE)
+    private final int connectTimeout;
+    @Getter(AccessLevel.PACKAGE)
+    private final int socketTimeout;
     private final int keepaliveTime;
     private final int maxLifetime;
     private final String connectionTestQuery;
@@ -28,6 +33,8 @@ public class MysqlConfig {
         password = config.getString("mysql.password");
         database = config.getString("mysql.database");
         connectionTimeout = config.getInt("mysql.connectionTimeout", 3000);
+        connectTimeout = config.getInt("mysql.connectTimeout", 3000);
+        socketTimeout = config.getInt("mysql.socketTimeout", 30000);
         keepaliveTime = config.getInt("mysql.keepaliveTime");
         maxLifetime = config.getInt("mysql.maxLifetime");
         connectionTestQuery = config.getString("mysql.connectionTestQuery");

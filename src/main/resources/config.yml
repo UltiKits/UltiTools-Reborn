@@ -29,6 +29,11 @@ language: "auto"
 # 云主机和容器常用 UTC，自动模式下默认英文；想要中文请在这里写 zh。
 fallback-language: "auto"
 
+sqlite:
+  # WAL only. NORMAL can lose recent commits on power loss or OS crash. Use FULL for a sync per commit.
+  # If WAL is unavailable, SQLite always uses FULL. Restart after changing this setting.
+  synchronous: NORMAL
+
 mysql:
   enable: false
   host: localhost
@@ -38,6 +43,11 @@ mysql:
   database: ultitools
   # Synchronous calls can block while acquiring a connection (milliseconds).
   connectionTimeout: 3000
+  # Driver socket connection timeout (ms). Zero disables this driver limit.
+  connectTimeout: 3000
+  # Driver socket read timeout (ms). Increase for long queries with no reply, or set 0 to disable.
+  # Restart after changing pool or driver timeouts.
+  socketTimeout: 30000
   # After two connection failures, fail immediately for this many milliseconds.
   # Then allow one acquisition to test recovery. Set to 0 to disable.
   failFastMillis: 5000

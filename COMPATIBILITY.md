@@ -900,6 +900,36 @@ UltiTools release separately. Paper's `api-version` does not enforce this floor.
 
 ### Data and storage (7.8)
 
+As of 7.8.0, registering a module or connecting an external plugin no longer opens its
+SQLite pool or creates a database file. The first operator lookup, transaction or direct
+data source request opens the pool. Check for a successful read or write to verify storage
+access. A directory or file permission error may now surface at first use. Each database
+file has a minimum of one idle connection and a maximum of four, down from ten each.
+Keep transactions short and release borrowed connections promptly.
+
+As of 7.8.0, SQLite defaults to `sqlite.synchronous: NORMAL` in WAL mode. Previously
+each commit used `FULL`. Committed writes survive a process crash. Power loss or an
+operating system crash can lose the last few commits without corrupting the database.
+To restore per-commit synchronization, set `sqlite.synchronous` to `FULL` and restart.
+If WAL is unavailable or the configured value is unrecognized, the framework uses `FULL`.
+
+As of 7.8.0, retryable SQLite lock waits start at 1 ms, double to 2, 4 and 8 ms, then
+use the previous 10 ms interval. The elapsed-time budget remains 3 seconds. Writes
+blocked by a suspended transaction on the same thread still fail immediately. End
+the blocking transaction before attempting an independent write.
+
+As of 7.8.0, the MySQL driver applies `mysql.connectTimeout` (3000 ms) when establishing
+a network connection and `mysql.socketTimeout` (30000 ms) when waiting for a socket read.
+Previously neither wait had a driver limit. Even a valid query can be interrupted after
+30 seconds without a reply. Increase the relevant value or set it to `0` to disable that
+driver limit, then restart. The pool acquisition timeout remains `mysql.connectionTimeout`.
+Verify the outcome of a timed-out write before retrying it.
+
+As of 7.8.0, SQLite, MySQL and JSON reuse the data location resolved for a module or
+external plugin registration. Previously each operator lookup resolved it again. Stop
+the server before moving folders or changing symbolic links. An upgrade uses the above
+defaults in memory for missing settings and preserves existing values in `config.yml`.
+
 ### Commands (7.8)
 
 ### User interfaces and messages (7.8)

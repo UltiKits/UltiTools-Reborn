@@ -167,7 +167,7 @@ class ExternalPluginRefusalUnwindTest {
         doAnswer(call -> {
             operators.add(UltiToolsAPI.getDataOperator(plugin, ScanLifecyclePlugin.Visit.class));
             return call.callRealMethod();
-        }).when(store).getDataSource(any());
+        }).when(store).transactionManagerFor(any());
         plugin.duringScan = () -> {
             attempt.set(UltiToolsAPI.getAdapter(plugin));
             operators.add(UltiToolsAPI.getDataOperator(plugin, ScanLifecyclePlugin.Visit.class));

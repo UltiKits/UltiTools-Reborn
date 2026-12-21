@@ -7,11 +7,16 @@ import java.sql.Statement;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import javax.sql.DataSource;
+
+import com.google.common.base.Suppliers;
 import com.ultikits.ultitools.manager.DataSourceTransactionManager;
 import com.zaxxer.hikari.HikariDataSource;
+import lombok.experimental.Delegate;
 
 import org.sqlite.BusyHandler;
 import org.sqlite.SQLiteConnection;
@@ -30,7 +35,25 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
     private boolean initialized;
     private boolean wal;
 
+    @FunctionalInterface
+    interface Pause {
+        void sleep(long nanos) throws InterruptedException, SQLException;
+    }
+
+    private final Pause pause;
+    private final boolean fullSync;
+
     SQLiteBusyDataSource(String path) {
+        this(path, false);
+    }
+
+    SQLiteBusyDataSource(String path, boolean fullSync) {
+        this(path, fullSync, TimeUnit.NANOSECONDS::sleep);
+    }
+
+    SQLiteBusyDataSource(String path, boolean fullSync, Pause pause) {
+        this.fullSync = fullSync;
+        this.pause = pause;
         // Retain the existing pool's SQLite URL and address, including its double slash.
         address = "//" + path;
         setUrl("jdbc:sqlite:" + address);
@@ -89,12 +112,31 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
         }
     }
 
-    static DataSourceTransactionManager managerFor(HikariDataSource pool) {
-        SQLiteBusyDataSource source = (SQLiteBusyDataSource) pool.getDataSource();
+    // Delegate the whole DataSource contract, including unwrap for failed-transaction eviction.
+    // Only successful resolution is memoized. The store owns creation and shutdown of the pool.
+    private static final class LazyPool implements DataSource {
+        private final Supplier<HikariDataSource> lookup;
+
+        LazyPool(Supplier<HikariDataSource> factory) {
+            lookup = Suppliers.memoize(factory::get);
+        }
+
+        @Delegate
+        private DataSource pool() {
+            return lookup.get();
+        }
+
+        private SQLiteBusyDataSource source() {
+            return (SQLiteBusyDataSource) lookup.get().getDataSource();
+        }
+    }
+
+    static DataSourceTransactionManager managerFor(Supplier<HikariDataSource> lookup) {
+        var pool = new LazyPool(lookup);
         return new DataSourceTransactionManager(pool) {
             @Override
             public Object suspend() {
-                if (!hasActiveTransaction() || source.blocker.get() != null) {
+                if (!hasActiveTransaction() || pool.source().blocker.get() != null) {
                     return super.suspend();
                 }
                 boolean blocks;
@@ -106,7 +148,7 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
                 }
                 Object handle = super.suspend();
                 if (blocks) {
-                    source.blocker.set(handle);
+                    pool.source().blocker.set(handle);
                 }
                 return handle;
             }
@@ -114,8 +156,8 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             @Override
             public void resume(Object handle) {
                 super.resume(handle);
-                if (handle != null && handle.equals(source.blocker.get())) {
-                    source.blocker.remove();
+                if (handle != null && handle.equals(pool.source().blocker.get())) {
+                    pool.source().blocker.remove();
                 }
             }
         };
@@ -145,6 +187,10 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
             try {
                 installHandler(getBusyTimeout());
                 initializeJournal(this);
+                // Unlike journal_mode, synchronous belongs to each physical connection.
+                try (var statement = createStatement()) {
+                    statement.execute(wal && !fullSync ? "PRAGMA synchronous=NORMAL" : "PRAGMA synchronous=FULL");
+                }
             } catch (SQLException failure) {
                 try {
                     close();
@@ -310,7 +356,8 @@ final class SQLiteBusyDataSource extends SQLiteDataSource {
                 return 0;
             }
             try {
-                TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(10)));
+                int delayMillis = previousInvocations >= 4 ? 10 : 1 << previousInvocations;
+                pause.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(delayMillis)));
                 return 1;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();

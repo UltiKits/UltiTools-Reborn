@@ -351,12 +351,9 @@ class PluginManagerAopWiringTest {
             + "instance (T-02-TAM-11)")
     void shouldBindTransactionalAdvisorToSqliteStoreSharedManager() {
         SQLiteDataStore sqliteStore = mock(SQLiteDataStore.class);
-        DataSource fakeDataSource = mock(DataSource.class);
         JdbcTransactionManager sharedManager = mock(JdbcTransactionManager.class);
         DataScope sqliteScope = DataScope.forExternal("shouldBindTransactionalAdvisorToSqliteStoreSharedManager",
                 new File("target/test-wireaop-sqlite"), Collections.emptySet());
-        when(sqliteStore.getStoreType()).thenReturn("sqlite");
-        when(sqliteStore.getDataSource(sqliteScope)).thenReturn(fakeDataSource);
         when(sqliteStore.transactionManagerFor(sqliteScope)).thenReturn(sharedManager);
 
         UltiTools mockUltiTools = mock(UltiTools.class);
@@ -378,12 +375,9 @@ class PluginManagerAopWiringTest {
             + "instance (T-02-TAM-11)")
     void shouldBindTransactionalAdvisorToMysqlStoreSharedManager() {
         MysqlDataStore mysqlStore = mock(MysqlDataStore.class);
-        DataSource fakeDataSource = mock(DataSource.class);
         JdbcTransactionManager sharedManager = mock(JdbcTransactionManager.class);
         DataScope mysqlScope = DataScope.forExternal("shouldBindTransactionalAdvisorToMysqlStoreSharedManager",
                 new File("target/test-wireaop-mysql"), Collections.emptySet());
-        when(mysqlStore.getStoreType()).thenReturn("mysql");
-        when(mysqlStore.getDataSource(mysqlScope)).thenReturn(fakeDataSource);
         when(mysqlStore.transactionManagerFor(mysqlScope)).thenReturn(sharedManager);
 
         UltiTools mockUltiTools = mock(UltiTools.class);
