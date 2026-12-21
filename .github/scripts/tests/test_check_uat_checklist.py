@@ -106,3 +106,27 @@ class CheckUatChecklistTest(unittest.TestCase):
                     HEADER + f"| feature | Run test | {owner} |\n",
                     f"line 3: invalid 'Owned by' value {owner!r}",
                 )
+
+    def test_inventory_rejects_split_tables_wrong_headers_and_duplicate_ids(self):
+        header = ("| ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |\n"
+                  "|---|---|---|---|---|---|---|---|---|\n")
+        row = "| example | Test | gate | run | n/a | n/a | admin | none | Example#run |\n"
+        with tempfile.TemporaryDirectory() as directory:
+            checklist = Path(directory) / "checklist.md"
+            checklist.write_text(HEADER + "| example | Run test | codex |\n", encoding="utf-8")
+            features = checklist.with_name("FEATURES.md")
+            for text, error in (
+                (header + row, None),
+                (header + row + "\n" + row, "line 5: expected feature inventory header"),
+                (header.replace("How to reach", "Trigger") + row, "line 1: expected feature inventory header"),
+                (header + row + row, "line 4: missing or duplicate feature ID"),
+            ):
+                with self.subTest(text=text):
+                    features.write_text(text, encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, str(CHECKER), str(checklist), "--features", str(features)],
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, int(error is not None), result.stderr)
+                    if error:
+                        self.assertIn(error, result.stderr)

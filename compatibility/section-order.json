@@ -1,5 +1,6 @@
 {
   "7.7": [
+    "Additional changes in 7.7.2",
     "SQLite and MySQL string IDs (#1441)",
     "JSON conditions and row identity",
     "Relational existence checks",
@@ -14,6 +15,8 @@
     "Bean registry lifetime and instantiation extensions",
     "Render node ownership (experimental)",
     "Framework diagnostics",
+    "Module activation and listener ownership",
+    "Live module registration",
     "Command alias completion",
     "Embedded data packs",
     "Pending module changes",
@@ -32,6 +35,7 @@
     "Bean creation and lifecycle ownership"
   ],
   "7.5": [
+    "Shutdown errors",
     "Bean instantiation extensions",
     "Ancestor-owned singleton aliases"
   ],

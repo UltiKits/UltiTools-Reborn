@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the pipe-delimited tables in the framework UAT checklist."""
+"""Check the pipe-delimited tables in the framework UAT checklist and feature inventory."""
 
 import argparse
 from pathlib import Path
@@ -7,6 +7,7 @@ import re
 import sys
 
 DEFAULT_CHECKLIST = Path(__file__).resolve().parents[2] / "UAT-CHECKLIST.md"
+FEATURE_HEADER = ["ID", "Feature", "Kind", "How to reach", "Permission", "Target", "Tier", "Manual", "Source"]
 OWNER = re.compile(r"(?:[A-Za-z_][A-Za-z0-9_]*\.)+[A-Za-z_][A-Za-z0-9_$]*#[A-Za-z_][A-Za-z0-9_]*")
 RULE = re.compile(r":?-+:?")
 PIPE = re.compile(r"\\.|\|")
@@ -30,7 +31,8 @@ def has_pipe(line):
     return any(match[0] == "|" for match in PIPE.finditer(line))
 
 
-def check(path):
+def check(path, *, inventory=False):
+    ids = set()
     block = []
     fence = None
     tables = rows = codex = 0
@@ -54,20 +56,28 @@ def check(path):
         if not block:
             continue
         start, header = block[0]
-        if header.count("Owned by") != 1:
+        if inventory:
+            if header != FEATURE_HEADER:
+                raise ValueError(f"line {start}: expected feature inventory header")
+        elif header.count("Owned by") != 1:
             raise ValueError(f"line {start}: expected exactly one 'Owned by' column")
         if len(block) < 2 or not all(RULE.fullmatch(cell) for cell in block[1][1]):
             raise ValueError(f"line {start}: missing or invalid header separator")
-        owner_index = header.index("Owned by")
+        owner_index = None if inventory else header.index("Owned by")
         for row_number, row in block[1:]:
             if len(row) != len(header):
                 raise ValueError(f"line {row_number}: expected {len(header)} cells, got {len(row)}")
         for row_number, row in block[2:]:
+            rows += 1
+            if inventory:
+                if not row[0] or row[0] in ids:
+                    raise ValueError(f"line {row_number}: missing or duplicate feature ID {row[0]!r}")
+                ids.add(row[0])
+                continue
             owner = row[owner_index]
             if owner != "codex" and not OWNER.fullmatch(owner):
                 raise ValueError(f"line {row_number}: invalid 'Owned by' value {owner!r}")
             codex += owner == "codex"
-            rows += 1
         tables += 1
         block.clear()
     if not tables:
@@ -78,13 +88,22 @@ def check(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checklist", nargs="?", type=Path, default=DEFAULT_CHECKLIST)
-    path = parser.parse_args().checklist
+    parser.add_argument("--features", type=Path)
+    args = parser.parse_args()
+    features = args.features
+    if features is None and args.checklist == DEFAULT_CHECKLIST:
+        features = DEFAULT_CHECKLIST.with_name("FEATURES.md")
+    path = args.checklist
     try:
         tables, rows, codex = check(path)
+        if features:
+            path = features
+            count, total, _ = check(features, inventory=True)
+            print(f"{features.name}: {count} tables, {total} unique feature IDs.")
     except (OSError, ValueError) as error:
         print(f"{path.name}: {error}", file=sys.stderr)
         return 1
-    print(f"{path.name}: {tables} tables, {rows} rows; owners: {codex} codex, "
+    print(f"{args.checklist.name}: {tables} tables, {rows} rows; owners: {codex} codex, "
           f"{rows - codex} automated. All cell counts and owners valid.")
     return 0
 
