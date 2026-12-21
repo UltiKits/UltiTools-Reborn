@@ -34,6 +34,7 @@ As of `7.7.1-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.0` from Mave
 As of `7.7.2-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.1` from Maven Central.
 As of `7.7.3-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.2` from Maven Central.
 As of `7.7.4-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.3` from Maven Central.
+As of `7.7.5-SNAPSHOT`, `mvn -B clean verify` compares against `7.7.4` from Maven Central.
 Default build tests and the registry generator reject later versions with comparison disabled or a
 baseline older than 7.0.0. Subsequent releases compare against the previous released baseline.
 
@@ -916,6 +917,7 @@ If `mysql.failFastMillis` is absent, the framework uses 5000 ms.
 After two consecutive connection failures, acquisition fails immediately
 during that interval, then one caller probes for recovery. Set it to zero to disable
 the cooldown. Both settings apply to modules and connected external plugins.
+Changes to either setting require a server restart. `/ul reload` does not rebuild the connection pool.
 No migration period, because each synchronous call during an outage could stall its caller for another 30 seconds.
 
 The following 7.7.2 changes have detailed recovery instructions alongside the older contracts.
