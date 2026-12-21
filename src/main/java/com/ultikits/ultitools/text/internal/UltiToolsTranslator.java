@@ -58,10 +58,14 @@ public final class UltiToolsTranslator implements Translator {
     }
 
     private @Nullable MessageKey knownKey(String value) {
+        int colon = value.indexOf(':');
+        if (colon <= 0 || colon > 128 || colon == value.length() - 1
+                || value.length() - colon - 1 > 128 || colon != value.lastIndexOf(':')) {
+            return null;
+        }
+        Catalogue catalogue = engine.catalogue(value.substring(0, colon));
         try {
-            MessageKey key = MessageKey.parse(value);
-            Catalogue catalogue = engine.catalogue(key.namespace());
-            return catalogue != null && catalogue.contains(key.path()) ? key : null;
+            return catalogue == null ? null : catalogue.knownKey(value.substring(colon + 1));
         } catch (IllegalArgumentException invalid) {
             return null;
         }

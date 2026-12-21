@@ -16,7 +16,6 @@ import java.time.format.FormatStyle;
 import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -59,12 +58,23 @@ public final class MessageRenderer {
             return literal.component();
         }
         Text.Translated translated = (Text.Translated) text;
-        String template = lookup(translated.key(), locale);
-        if (template == null) {
+        Catalogue catalogue = catalogues.apply(translated.key().namespace());
+        Catalogue.Match match = catalogue == null ? null : lookup(catalogue, translated.key().path(), locale);
+        if (match == null) {
             if (reported.add(new Missing(translated.key(), locale))) {
                 log("Missing message {0} for {1}", translated.key(), locale, null, null);
             }
             return Component.text(translated.key().translationKey());
+        }
+        String template = match.template();
+        if (translated.args().isEmpty()) {
+            try {
+                return catalogue.argumentFree(match, entry -> MiniMessage.builder().tags(TagResolver.standard())
+                        .build().deserialize(entry.template()));
+            } catch (RuntimeException malformed) {
+                reportFormat(translated.key(), locale, "template", malformed);
+                return Component.text(template);
+            }
         }
         List<TagResolver> arguments = new ArrayList<>();
         for (Arg arg : translated.args()) {
@@ -190,21 +200,12 @@ public final class MessageRenderer {
                 ? ZonedDateTime.ofInstant(instant, ZoneId.systemDefault()) : moment.value();
     }
 
-    private @Nullable String lookup(MessageKey key, Locale locale) {
-        Catalogue catalogue = catalogues.apply(key.namespace());
-        if (catalogue == null) {
-            return null;
+    private @Nullable Catalogue.Match lookup(Catalogue catalogue, String path, Locale locale) {
+        Catalogue.Match match = catalogue.match(path, locale);
+        if (match == null) {
+            match = catalogue.match(path, resolver.fallback());
         }
-        Set<Locale> candidates = new LinkedHashSet<>();
-        addCandidate(candidates, locale);
-        addCandidate(candidates, resolver.fallback());
-        addCandidate(candidates, catalogue.sourceLocale());
-        return catalogue.lookup(key.path(), candidates).orElse(null);
-    }
-
-    private static void addCandidate(Set<Locale> candidates, Locale locale) {
-        candidates.add(LocaleNames.normalize(locale));
-        candidates.add(Locale.of(locale.getLanguage()));
+        return match == null ? catalogue.match(path, catalogue.sourceLocale()) : match;
     }
 
     private record Missing(MessageKey key, Locale locale) { }

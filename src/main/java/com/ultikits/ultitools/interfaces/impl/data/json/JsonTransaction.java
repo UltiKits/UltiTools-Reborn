@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
+import java.util.stream.Stream;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -274,19 +276,20 @@ public final class JsonTransaction {
      * point), then applies every overlay to its operator's committed entries under the visibility
      * write lock held once across all operators and marks each changed key dirty. Releases the
      * gate, then the table locks. The overlays are discarded and the table locks released whether
-     * or not the commit succeeded. A transaction that staged nothing writes no record and takes
-     * neither the gate nor the visibility lock.
+     * or not the commit succeeded. With no staged writes, or only puts matching clean values
+     * already checkpointed by this operator, there is no record to write and neither the gate
+     * nor the visibility lock is taken. The first save of a loaded row can persist new defaults.
      *
      * @throws DataAccessException ({@code TRANSACTION_FAILED}) if the journal record could not be
      *         written; nothing was committed, and the transaction is rolled back
      */
     public void commit() {
         try {
-            if (!hasAnyStagedWrite()) {
+            List<JsonJournal.Entry> record = buildRecord();
+            if (record.isEmpty()) {
                 return;
             }
             JsonIdentity identity = manager.journalIdentity();
-            List<JsonJournal.Entry> record = buildRecord();
             ReentrantReadWriteLock.ReadLock gate = identity.commitGate().readLock();
             gate.lock();
             try {
@@ -300,15 +303,6 @@ public final class JsonTransaction {
             overlays.clear();
             releaseLocks();
         }
-    }
-
-    private boolean hasAnyStagedWrite() {
-        for (Overlay<?> overlay : overlays.values()) {
-            if (!overlay.isEmpty()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -425,6 +419,18 @@ public final class JsonTransaction {
     static final class Overlay<T> {
         private final Map<Object, Staged<T>> entries = new LinkedHashMap<>();
 
+        private long revision;
+
+        long revision() {
+            return revision;
+        }
+
+        Stream<Map.Entry<Object, T>> puts() {
+            return entries.entrySet().stream()
+                    .filter(entry -> entry.getValue().value != null)
+                    .map(entry -> Map.entry(entry.getKey(), entry.getValue().value));
+        }
+
         boolean isEmpty() {
             return entries.isEmpty();
         }
@@ -439,11 +445,20 @@ public final class JsonTransaction {
         }
 
         void put(Object key, T detachedValue) {
+            revision++;
             entries.put(key, new Staged<>(detachedValue));
         }
 
         void delete(Object key) {
+            revision++;
             entries.put(key, new Staged<>(null));
+        }
+
+        /** Drop unchanged puts at commit so publication and the journal cover the same keys. */
+        void removeIf(BiPredicate<Object, T> unchanged) {
+            if (entries.entrySet().removeIf(entry -> unchanged.test(entry.getKey(), entry.getValue().value))) {
+                revision++;
+            }
         }
 
         /** Visits every staged write in staging order; the value is {@code null} for a delete. */

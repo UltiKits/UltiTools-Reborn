@@ -71,6 +71,7 @@ public interface Messages {
     /**
      * Expands a forwarding audience with {@link Audience#forEachAudience(java.util.function.Consumer)}
      * and invokes the action once per leaf recipient with text rendered in that recipient's locale.
+     * Within one call, recipients with the same resolved locale share the rendered component.
      * Never invokes the action for the forwarding audience itself.
      * Expanding the server audience is safe from any thread: Paper iterates a copy-on-write snapshot
      * of the online players, so a player who joins during the call may be skipped and one who quits
