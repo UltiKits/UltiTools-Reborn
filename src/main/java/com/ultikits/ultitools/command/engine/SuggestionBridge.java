@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import com.mojang.brigadier.arguments.ArgumentType;
@@ -23,17 +24,16 @@ final class SuggestionBridge {
     private final BaseCommandExecutor executor;
     SuggestionBridge(BaseCommandExecutor executor) { this.executor = executor; }
 
-    private record Provider(CommandAccess access, String key, MethodInvocationCompleter.Compiled invocation) {}
+    private record Provider(CommandAccess access, String key, MethodInvocationCompleter.Compiled invocation) {
+        boolean shouldInvoke(Set<Method> invoked) {
+            if (key == null || key.isEmpty()) return false;
+            return invocation == null || invocation.method() == null || invoked.add(invocation.method());
+        }
+    }
 
     SuggestionProvider<CommandSourceStack> provider(List<CommandAccess> methods, String parameter,
             ArgumentType<?> nativeType, ArgumentMapping mapping) {
-        List<Provider> providers = new ArrayList<>();
-        for (var access : methods) {
-            String key = TabCompletionManager.resolveSuggestValue(access.method(), parameter);
-            var invocation = key == null || key.isEmpty() || key.startsWith("@") ? null
-                    : new MethodInvocationCompleter.Compiled(executor, key);
-            providers.add(new Provider(access, key, invocation));
-        }
+        List<Provider> providers = compileProviders(methods, parameter);
         return (context, builder) -> {
             List<Provider> allowed = new ArrayList<>();
             for (var provider : providers) {
@@ -45,9 +45,7 @@ final class SuggestionBridge {
             Predicate<String> singleElement = value -> mapping.completionOffset(value, context.getSource()) == 0;
             List<CompletableFuture<Suggestions>> results = new ArrayList<>();
             for (var provider : allowed) {
-                if (provider.key() == null || provider.key().isEmpty()) continue;
-                var invocation = provider.invocation();
-                if (invocation != null && invocation.method() != null && !invoked.add(invocation.method())) continue;
+                if (!provider.shouldInvoke(invoked)) continue;
                 results.add(explicit(context, builder.createOffset(builder.getStart()), start,
                         singleElement, provider, parameter));
             }
@@ -59,6 +57,17 @@ final class SuggestionBridge {
             return CompletableFuture.allOf(results.toArray(CompletableFuture[]::new)).thenApply(ignored ->
                     Suggestions.merge(builder.getInput(), results.stream().map(CompletableFuture::join).toList()));
         };
+    }
+
+    private List<Provider> compileProviders(List<CommandAccess> methods, String parameter) {
+        List<Provider> providers = new ArrayList<>();
+        for (var access : methods) {
+            String key = TabCompletionManager.resolveSuggestValue(access.method(), parameter);
+            var invocation = key == null || key.isEmpty() || key.startsWith("@") ? null
+                    : new MethodInvocationCompleter.Compiled(executor, key);
+            providers.add(new Provider(access, key, invocation));
+        }
+        return providers;
     }
 
     private CompletableFuture<Suggestions> explicit(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder,

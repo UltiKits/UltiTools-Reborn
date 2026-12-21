@@ -150,6 +150,7 @@ class CompletionCostTest {
         public void open() { /* Fixture. */ }
         @CmdMapping(format = "other restricted deep", permission = "deep")
         public void restricted() { /* Fixture. */ }
+        @SuppressWarnings("PMD.UnusedPrivateMethod") // Resolved reflectively from @CmdParam.suggest.
         private List<String> choices() { calls++; return List.of("beta", "alpha"); }
         @Override protected void handleHelp(CommandSender sender) { /* Fixture. */ }
     }

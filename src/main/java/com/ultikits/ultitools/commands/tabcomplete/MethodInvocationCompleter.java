@@ -242,34 +242,36 @@ public class MethodInvocationCompleter implements TabCompleter {
                     return Collections.emptyList();
             }
             
-            // Convert result to list
-            if (result == null) {
-                return Collections.emptyList();
-            }
-            
-            List<String> suggestions = new ArrayList<>();
-            if (result instanceof Collection) {
-                for (Object item : (Collection<?>) result) {
-                    suggestions.add(item.toString());
-                }
-            } else if (result instanceof String[]) {
-                for (String item : (String[]) result) {
-                    suggestions.add(item);
-                }
-            }
-            
-            // Filter by current input
-            String input = context.getCurrentInput().toLowerCase();
-            if (!input.isEmpty()) {
-                suggestions.removeIf(s -> !s.toLowerCase().startsWith(input));
-            }
-            
-            return suggestions;
-            
+            return filterSuggestions(context, result);
         } catch (Exception e) {
             logger.log(Level.WARNING, "Failed to invoke suggest method: " + suggestMethod.getName(), e);
             return Collections.emptyList();
         }
+    }
+
+    private static List<String> filterSuggestions(TabCompletionContext context, Object result) {
+        if (result == null) {
+            return Collections.emptyList();
+        }
+
+        List<String> suggestions = new ArrayList<>();
+        if (result instanceof Collection) {
+            for (Object item : (Collection<?>) result) {
+                suggestions.add(item.toString());
+            }
+        } else if (result instanceof String[]) {
+            for (String item : (String[]) result) {
+                suggestions.add(item);
+            }
+        }
+
+        // Filter by current input
+        String input = context.getCurrentInput().toLowerCase();
+        if (!input.isEmpty()) {
+            suggestions.removeIf(s -> !s.toLowerCase().startsWith(input));
+        }
+
+        return suggestions;
     }
 
     private static Command resolveCommand(String label) {

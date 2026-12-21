@@ -55,8 +55,6 @@ final class MaterialArgumentType implements CustomArgumentType<Material, Key> {
             FULL = List.copyOf(full);
             SHORT = List.copyOf(paths);
         }
-
-        private Keys() { /* Lazy initialization on first completion. */ }
     }
 
     private static void suggest(List<KeyName> keys, String prefix, SuggestionsBuilder builder) {
