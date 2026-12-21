@@ -836,6 +836,8 @@ class AgentConnectionLoopbackTest {
         SSLContext tls = secure ? loopbackTls(dir) : null;
         var loopback = InetAddress.getByName("127.0.0.1");
         try (var server = secure ? tls.getServerSocketFactory().createServerSocket(0, 1, loopback)
+                // The ws case requires a plain socket on loopback. It carries only synthetic test bytes.
+                // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
                 : new ServerSocket(0, 1, loopback)) {
             server.setSoTimeout(5000);
             server.setReceiveBufferSize(8192);
@@ -894,7 +896,7 @@ class AgentConnectionLoopbackTest {
         km.init(keys, password.toCharArray());
         var tm = javax.net.ssl.TrustManagerFactory.getInstance("PKIX");
         tm.init(keys);
-        var tls = SSLContext.getInstance("TLS");
+        var tls = SSLContext.getInstance("TLSv1.3");
         tls.init(km.getKeyManagers(), tm.getTrustManagers(), null);
         return tls;
     }
