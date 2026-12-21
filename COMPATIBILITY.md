@@ -910,6 +910,13 @@ restart. Reading alone does not rewrite old files. A transaction that saves a pe
 plain write still journals it. Use the update result instead of a file timestamp to
 detect matches, and stop the server before editing data files.
 
+As of 7.8.0, a transactional MySQL `insertAll` with two or more rows can use multi-row
+`INSERT` statements in strict mode. A duplicate key or other SQL failure can now surface
+the driver's `SQLException` directly as the cause of `DataAccessException`. Previously
+JDBC batching wrapped it in `BatchUpdateException`. Catch `DataAccessException` and inspect
+the SQL state and vendor error code on the `SQLException` cause. The whole batch still
+rolls back. Non-strict sessions retain JDBC batching to preserve constraint errors.
+
 ### Commands (7.8)
 
 As of 7.8.0, synchronous annotation mappings in modules and connected external plugins
