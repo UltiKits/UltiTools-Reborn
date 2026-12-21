@@ -27,6 +27,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
+import com.ultikits.ultitools.annotations.Index;
 import com.ultikits.ultitools.annotations.Table;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
@@ -41,6 +42,7 @@ import com.zaxxer.hikari.HikariDataSource;
 class RelationalSchemaUpgradeTest {
 
     @Table("upgrade_row")
+    @Index(value = "world", name = "upgrade_world")
     public static class Row extends BaseDataEntity<String> {
         @Column("name") String name;
         @Column("world") String location;
@@ -255,7 +257,10 @@ class RelationalSchemaUpgradeTest {
             assertThat(anchor.getAll()).isEmpty();
             assertThatThrownBy(() -> sql.query("SELECT world FROM upgrade_row", new ScalarHandler<String>()))
                     .isInstanceOf(SQLException.class).hasMessageContaining("no such column");
+            String indexCount = "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'upgrade_world'";
+            assertThat(sql.query(indexCount, new ScalarHandler<Number>()).intValue()).isZero();
             assertThat(retained.get().getById("old").region).isEqualTo("spawn");
+            assertThat(sql.query(indexCount, new ScalarHandler<Number>()).intValue()).isOne();
             var reopened = store.getOperator(scope, Row.class);
             assertThat(reopened).isNotSameAs(retained.get());
             assertThat(reopened.getById("old").location).isNull();

@@ -1,6 +1,7 @@
 package com.ultikits.ultitools.interfaces.impl.data.mysql;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.interfaces.impl.data.DeclaredIndexTest;
 import com.ultikits.ultitools.interfaces.impl.data.RelationalTestEngines;
 import com.zaxxer.hikari.HikariDataSource;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -56,6 +57,22 @@ class MysqlOutageTest {
     @Nested
     @EnabledIfSystemProperty(named = RelationalTestEngines.MYSQL_URL_PROPERTY, matches = ".+")
     class RealMysql {
+        @Test
+        void indexCompletedAfterTimeoutIsNotRebuilt() throws SQLException {
+            try (var pool = RelationalTestEngines.realMysql()) {
+                RelationalTestEngines.dropTableIfExists(pool, "homes");
+                DeclaredIndexTest.verifyLateCompletion(pool);
+            }
+        }
+
+        @Test
+        void invalidIndexTypesAndOversizedKeysWarnWithoutBlockingStartup() throws SQLException {
+            try (var pool = RelationalTestEngines.realMysql()) {
+                RelationalTestEngines.dropTableIfExists(pool, "wide_indexes");
+                DeclaredIndexTest.verifyMysqlLimits(pool);
+            }
+        }
+
         @Test
         void realMysqlStalledReadTimesOutAndPoolRecovers() throws SQLException {
             settings.set("mysql.socketTimeout", 300);

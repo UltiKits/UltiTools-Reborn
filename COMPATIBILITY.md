@@ -956,6 +956,23 @@ retrying operator creation or restarting. Verify timed-out writes before retryin
 For longer waits, increase `mysql.socketTimeout` or set it to `0` for unlimited reads
 and restart.
 
+As of 7.8.0, module authors and connected plugins can request non-unique SQLite and
+MySQL indexes with the experimental `@Index("owner_id")` or
+`@Index(value = {"world", "owner_id"}, name = "home_lookup")` on an entity. Previously
+only keys and constraints supplied indexes automatically. Without declarations nothing
+changes. JSON ignores them. Use mapped column names and keep `UNIQUE` in the column
+definition for uniqueness. The first operator open builds missing indexes synchronously
+after adding columns. Plan for locks and a longer first open on large tables. MySQL
+must support the full key size (up to 1,020 bytes per default utf8mb4 column). Use
+bounded scalar columns instead of TEXT or JSON.
+
+Index errors produce a warning with the table and columns and leave the operator usable.
+MySQL can finish a build after `mysql.socketTimeout` interrupts a read (default 30 seconds).
+Check `SHOW INDEX` before acting. On the next start the operator inspects the database
+and skips an index with the same name and ordered columns. A name conflict warns and
+keeps the existing index. Removing a declaration never drops an index. Manage obsolete
+indexes separately after checking other users of the table.
+
 As of 7.8.0, SQLite, MySQL and JSON reuse the data location resolved for a module or
 external plugin registration. Previously each operator lookup resolved it again. Stop
 the server before moving folders or changing symbolic links. An upgrade uses the above

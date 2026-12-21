@@ -177,7 +177,8 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         // D-10: TimeoutAwareQueryRunner reads the active transaction's remaining-time budget
         // fresh on every statement via currentTimeoutDeadlineNanos() -- this operator outlives
         // any single transaction, and transactionManager itself can be swapped out.
-        this.queryRunner = new TimeoutAwareQueryRunner(this.dataSource, this::currentTimeoutDeadlineNanos);
+        var runner = new TimeoutAwareQueryRunner(this.dataSource, this::currentTimeoutDeadlineNanos);
+        this.queryRunner = runner;
         Table tableAnnotation = ReflectionUtil.getAnnotation(type, Table.class);
         if (tableAnnotation == null) {
             throw new DataAccessException(ErrorCode.DATA_ENTITY_INVALID,
@@ -211,6 +212,7 @@ public abstract class AbstractRelationalDataOperator<T extends BaseDataEntity<St
         this.rowReader = buildRowReader(reader);
         this.enumBinaryType = initializeTable();
         reconcileColumns();
+        new DeclaredIndexes(runner, tableName, knownColumns, this::columnKey).reconcile(type);
     }
 
     private Function<JsonObject, T> buildRowReader(GsonBuilder reader) {
