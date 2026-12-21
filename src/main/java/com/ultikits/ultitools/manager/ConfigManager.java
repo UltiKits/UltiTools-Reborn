@@ -292,8 +292,8 @@ public class ConfigManager {
         return startup.projected.keySet().stream().anyMatch(path -> !path.equals(folder) && path.startsWith(folder));
     }
 
-    private static List<File> configDirectoryEntries(ConfigOwner owner, File file) {
-        List<File> entries = new ArrayList<>();
+    private static Set<File> configDirectoryEntries(ConfigOwner owner, File file) {
+        Set<File> entries = new LinkedHashSet<>();
         if (file.isDirectory()) {
             Arrays.stream(file.listFiles()).filter(File::isFile).forEach(entries::add);
         }
@@ -366,8 +366,11 @@ public class ConfigManager {
     }
 
     /**
-     * Register config entity. For a directory, register only previously unregistered
-     * files. Existing instances keep their values and continue to receive reloads.
+     * Registers a configuration entity. Registering a directory again drops missing files,
+     * loads new files and replaces instances of a different class. Instances of the same
+     * class keep their values and receive future reloads. If a file is deleted and recreated
+     * between calls, it looks like an ordinary edit. Call {@link AbstractConfigEntity#reload()}
+     * on the retained instance to read the replacement.
      *
      * @param ultiToolsPlugin UltiTools module
      * @param configEntity    Config entity
@@ -412,7 +415,16 @@ public class ConfigManager {
             // call and roll back to exactly that snapshot on any refusal, so this directory's
             // registration is all-or-nothing rather than a half-populated map.
             Map<String, AbstractConfigEntity> registeredBeforeThisCall = snapshotRegisteredEntities(owner.key());
-            for (File listFile : configDirectoryEntries(owner, file)) {
+            Set<File> entries = configDirectoryEntries(owner, file);
+            for (String path : registeredBeforeThisCall.keySet()) {
+                File registered = new File(folder, path);
+                // Staged defaults can exist only in entries. An unreadable path is not proof of deletion.
+                if (path.endsWith(".yml") && file.equals(registered.getParentFile()) && !entries.contains(registered)
+                        && Files.notExists(registered.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    pluginConfigMap.get(owner.key()).remove(path);
+                }
+            }
+            for (File listFile : entries) {
                 if (!listFile.getName().endsWith(".yml")) {
                     continue;
                 }
@@ -424,7 +436,8 @@ public class ConfigManager {
                 // now inside the guarded region too.
                 try {
                     String path = listFile.getPath().replace(folder + File.separator, "").replace('\\', '/');
-                    if (registeredBeforeThisCall.containsKey(path)) {
+                    AbstractConfigEntity existing = registeredBeforeThisCall.get(path);
+                    if (existing != null && existing.getClass() == configEntity.getClass()) {
                         continue;
                     }
                     addConfigEntity(owner, ReflectionUtil.newInstance(configEntity.getClass(), path), registry);

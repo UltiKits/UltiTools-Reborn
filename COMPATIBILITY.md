@@ -987,10 +987,15 @@ When the write owns that map, the first entry goes on its own indented line.
 An older file such as `rules: {first: hello}` still blocks a single-entry write that
 would change the line holding another entry. Back up the file, put each entry on its
 own indented line under `rules:` with its original value, then run `/ul reload` and retry.
+If the operator requests a complete replacement, `saveOperatorChange("rules")` can
+write the whole map without a hand edit. It writes the in-memory contents, so it can
+overwrite hand edits made since the last read and may leave the map inline.
 
 As of 7.7.4, repeating `ConfigManager.register(module, entity)` for a directory
-loads only unregistered files. Modules holding a reference to a registered entity
-keep the same instance and values. Use `/ul reload` to apply disk edits to that instance.
+keeps instances of the same class, loads new files and rebuilds entries whose class
+changed. Registering while a file is absent drops its entry, so registering after
+recreation loads a fresh instance. Deleting and recreating a file between calls looks
+like an edit. Call `reload()` on the retained instance or run `/ul reload` to read it.
 
 ### Scanned components
 

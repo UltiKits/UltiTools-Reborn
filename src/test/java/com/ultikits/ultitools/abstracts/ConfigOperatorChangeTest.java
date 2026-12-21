@@ -261,6 +261,19 @@ class ConfigOperatorChangeTest {
     }
 
     @Test
+    void wholeMapWriteCanReplaceAnOlderInlineMap() throws Exception {
+        put(RULES, "autoreply:\n  enabled: true\n  rules: {first: {keyword: hi, response: hello}}\n");
+        AutoReply config = new AutoReply(RULES);
+        config.init(plugin);
+        config.rules.put("second", rule("two", "there"));
+        config.saveOperatorChange("autoreply.rules");
+        AutoReply fresh = new AutoReply(RULES);
+        fresh.init(plugin);
+        assertThat(fresh.rules).containsEntry("first", rule("hi", "hello"))
+                .containsEntry("second", rule("two", "there"));
+    }
+
+    @Test
     void removingTheLastRuleLeavesAnEmptyMapThatCanGrowAgain() throws Exception {
         AutoReply config = new AutoReply(RULES);
         config.init(plugin);
