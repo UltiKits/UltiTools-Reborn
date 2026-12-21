@@ -125,9 +125,17 @@ final class ConfigEntityWrites {
 
     /** Sets the module's value, or removes the map entry the module removed, at each change's path. */
     private static void apply(ConfigDocument target, List<ModuleChange> changes) {
+        Map<List<String>, Set<String>> removals = new LinkedHashMap<>();
         for (ModuleChange change : changes) {
-            if (change.present) { target.set(change.path, change.value); } else { target.remove(change.path); }
+            apply(target, change.path, change, removals);
         }
+        removals.forEach(target::removeEntries);
+    }
+
+    private static void apply(ConfigDocument target, List<String> path, ModuleChange change,
+            Map<List<String>, Set<String>> removals) {
+        if (change.present) { target.set(path, change.value); }
+        else { removals.computeIfAbsent(path.subList(0, path.size() - 1), ignored -> new LinkedHashSet<>()).add(path.getLast()); }
     }
 
     /**
@@ -137,30 +145,30 @@ final class ConfigEntityWrites {
      */
     @SuppressWarnings("PMD.NPathComplexity") // Map parents emptied by the changes are owned whole; every other change owns its key.
     private static OwnedPaths saveOwnership(List<ModuleChange> changes, ConfigDocument read) {
-        Map<List<String>, Map<String, Object>> after = new LinkedHashMap<>();
+        Map<List<String>, Set<Object>> remaining = new LinkedHashMap<>();
         Set<List<String>> emptied = new LinkedHashSet<>();
+        Map<ModuleChange, List<String>> parents = new LinkedHashMap<>();
+        var plain = read.toPlain();
         for (ModuleChange change : changes) {
             if (change.path.size() < 2) { continue; }
-            List<String> parent = change.path.subList(0, change.path.size() - 1);
-            Object now = read.get(parent);
-            if (!(now instanceof Map)) { continue; }
-            if (((Map<?, ?>) now).isEmpty()) { emptied.add(parent); }
-            Map<String, Object> state = after.get(parent);
-            if (state == null) {
-                state = new LinkedHashMap<>();
-                for (Map.Entry<?, ?> entry : ((Map<?, ?>) now).entrySet()) { state.put(String.valueOf(entry.getKey()), entry.getValue()); }
-                after.put(parent, state);
-            }
-            String last = change.path.get(change.path.size() - 1);
-            if (change.present) { state.put(last, change.value); } else { state.remove(last); }
+            int depth = change.path.size() - 1;
+            // An insertion builds the entire missing branch. Stop at the first existing key, and never
+            // extend ownership above the declared map to a surrounding operator section.
+            while (change.present && depth > change.path.size() - change.leaf.size()
+                    && !read.contains(change.path.subList(0, depth))) { depth--; }
+            List<String> parent = change.path.subList(0, depth);
+            if (!(ConfigEntitySettings.mapLeaf(plain, parent) instanceof Map<?, ?> now)) { continue; }
+            parents.put(change, parent);
+            if (now.isEmpty()) { emptied.add(parent); }
+            Set<Object> keys = remaining.computeIfAbsent(parent, ignored -> new LinkedHashSet<>(now.keySet()));
+            String key = change.path.get(depth);
+            if (change.present) { keys.add(key); } else { keys.remove(key); }
         }
-        for (Map.Entry<List<String>, Map<String, Object>> entry : after.entrySet()) {
-            if (entry.getValue().isEmpty()) { emptied.add(entry.getKey()); }
-        }
+        remaining.forEach((parent, keys) -> { if (keys.isEmpty()) { emptied.add(parent); } });
         OwnedPaths.Builder owned = OwnedPaths.builder();
         for (ModuleChange change : changes) {
-            List<String> parent = change.path.size() < 2 ? null : change.path.subList(0, change.path.size() - 1);
-            owned.value(parent != null && emptied.contains(parent) ? parent : change.path);
+            List<String> parent = parents.get(change);
+            owned.value(emptied.contains(parent) ? parent : change.path);
         }
         return owned.build();
     }
@@ -201,10 +209,14 @@ final class ConfigEntityWrites {
             // The setting is written where the file holds it (a flat dotted key stays flat); one now written twice is not
             // the value the module started from and is not written (#612).
             boolean twice = entity.configSettings().heldTwice(read, field);
+            List<String> setting = entity.configSettings().keysIn(read, field);
+            var raw = entity.acknowledgedRaw.get(field);
+            boolean shared = !twice && raw != null && raw.present && raw.value instanceof Map && base instanceof Map
+                    && !leaves.getFirst().isEmpty() && roundTrips(field, base, base);
             for (List<String> leaf : leaves) {
-                List<String> path = new ArrayList<>(entity.configSettings().keysIn(read, field)); path.addAll(leaf);
-                ModuleChange change = new ModuleChange(field, leaf, path, mine, entity.acknowledgedRaw.get(field));
-                if (!twice && startedFromFile(field, leaf, base)) { writable.add(change); }
+                List<String> path = new ArrayList<>(setting); path.addAll(leaf);
+                ModuleChange change = new ModuleChange(field, leaf, path, mine, raw);
+                if (!twice && startedFromFile(change, base, shared)) { writable.add(change); }
                 else { unwritten.add(entity.configValidation().describeKey(field, leaf)); }
             }
         }
@@ -216,11 +228,12 @@ final class ConfigEntityWrites {
         }
         List<ModuleChange> onDisk = new ArrayList<>();
         List<ModuleChange> toWrite = new ArrayList<>();
+        var plain = writable.isEmpty() ? Map.of() : read.toPlain();
         for (ModuleChange change : writable) {
             boolean present = read.contains(change.path);
-            Object now = read.get(change.path);
+            Object now = ConfigEntitySettings.mapLeaf(plain, change.path);
             boolean parentIsMapping = change.path.size() == 1
-                    || read.get(change.path.subList(0, change.path.size() - 1)) instanceof Map;
+                    || ConfigEntitySettings.mapLeaf(plain, change.path.subList(0, change.path.size() - 1)) instanceof Map;
             if (change.holds(present, now, change.present, change.value)) { onDisk.add(change); }
             else if (parentIsMapping && change.holds(present, now, change.readPresent, change.readValue)) { toWrite.add(change); }
             else { unwritten.add(entity.configValidation().describeKey(change.field, change.leaf)); }
@@ -258,31 +271,62 @@ final class ConfigEntityWrites {
      */
     void acknowledgeWritten(String readFingerprint, String fingerprint, ConfigDocument onDisk, List<ModuleChange> applied) {
         boolean bound = acknowledges(readFingerprint);
+        Set<Field> detached = new LinkedHashSet<>();
+        Map<List<String>, Set<String>> removals = new LinkedHashMap<>();
         for (ModuleChange change : applied) {
             Field field = change.field;
-            AbstractConfigEntity.RawEntry read = entity.acknowledgedRaw.get(field);
-            // The baseline takes the module's value; the last-read entry and the document take the bytes now on disk.
+            // Detach each baseline once. Startup rollback and panel checkpoints retain the prior objects.
             if (change.leaf.isEmpty()) {
                 entity.savedSnapshot.put(field, PlainData.copy(change.effective));
                 entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(true, change.value));
             } else {
+                if (detached.add(field)) {
+                    entity.savedSnapshot.put(field, PlainData.copy(entity.savedSnapshot.get(field)));
+                    var read = entity.acknowledgedRaw.get(field);
+                    entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(true, read == null ? null : read.value));
+                }
                 Object base = entity.savedSnapshot.get(field);
-                entity.savedSnapshot.put(field, change.present ? ConfigEntitySettings.patchedMap(base, change.leaf, change.effective) : ConfigEntitySettings.withoutLeaf(base, change.leaf));
-                Object raw = read == null ? null : read.value;
-                entity.acknowledgedRaw.put(field, new AbstractConfigEntity.RawEntry(true, change.present ? ConfigEntitySettings.patchedMap(raw, change.leaf, change.value)
-                        : ConfigEntitySettings.withoutLeaf(raw, change.leaf)));
+                Object raw = entity.acknowledgedRaw.get(field).value;
+                if (change.present && !(base instanceof Map)) {
+                    base = new LinkedHashMap<>();
+                    entity.savedSnapshot.put(field, base);
+                }
+                if (change.present && !(raw instanceof Map)) {
+                    var created = new AbstractConfigEntity.RawEntry(true, Map.of());
+                    entity.acknowledgedRaw.put(field, created);
+                    raw = created.value;
+                }
+                patch(base, change, change.effective);
+                patch(raw, change, change.value);
             }
             if (!bound && entity.document != null) {
                 // The entity's own document is addressed where it holds the setting: the file's form may have changed
                 // since it was read, and the written path follows the file (#612, PR #613 local Codex run 1).
                 List<String> mine = new ArrayList<>(entity.configSettings().keysIn(entity.document, field)); mine.addAll(change.leaf);
-                if (change.present) { entity.document.set(mine, change.value); } else { entity.document.remove(mine); }
+                apply(entity.document, mine, change, removals);
             }
         }
+        if (!removals.isEmpty()) { removals.forEach(entity.document::removeEntries); }
         if (bound) {
             entity.document = onDisk;
             entity.savedFileFingerprint = ConfigEntityLoading.entityFingerprint(fingerprint);
         }
+    }
+
+    @SuppressWarnings("unchecked") // A detached plain mapping has string keys and mutable LinkedHashMap children.
+    private static void patch(Object target, ModuleChange change, Object value) {
+        if (!(target instanceof Map)) { return; }
+        Map<String, Object> map = (Map<String, Object>) target;
+        for (int i = 0; i < change.leaf.size() - 1; i++) {
+            String key = change.leaf.get(i);
+            if (!(map.get(key) instanceof Map)) {
+                if (!change.present) { return; }
+                map.put(key, new LinkedHashMap<>());
+            }
+            map = (Map<String, Object>) map.get(key);
+        }
+        if (change.present) { map.put(change.leaf.getLast(), PlainData.copy(value)); }
+        else { map.remove(change.leaf.getLast()); }
     }
 
     private boolean acknowledges(String fingerprint) {
@@ -319,21 +363,41 @@ final class ConfigEntityWrites {
     }
 
     /**
-     * Whether the value the framework last read for {@code field} at {@code leaf} is the value the module started from
-     * there: it is present, and the setting's last loaded or saved value with that entry taken from the file converts,
-     * without a conversion failure, back to exactly that value. An unconvertible value or element, a key the operator
-     * deleted and a 6.2 split map entry are therefore never "started from".
+     * Replacing a canonical leaf with its last-read value gives exactly the same probe for every change.
+     * Noncanonical input (for example quoted numbers) needs only that branch under ordinary map converters.
+     * A custom map converter can depend on siblings, so preserve its complete input for distinct probes.
      */
-    private boolean startedFromFile(Field field, List<String> leaf, Object base) {
-        AbstractConfigEntity.RawEntry read = entity.acknowledgedRaw.get(field);
-        if (read == null || !read.present) { return false; }
-        Object probe;
-        if (leaf.isEmpty()) {
-            probe = read.value;
-        } else {
-            if (!(read.value instanceof Map) || !(base instanceof Map)) { return false; }
-            probe = ConfigEntitySettings.mapContains(read.value, leaf) ? ConfigEntitySettings.patchedMap(base, leaf, ConfigEntitySettings.mapLeaf(read.value, leaf)) : ConfigEntitySettings.withoutLeaf(base, leaf);
+    private boolean startedFromFile(ModuleChange change, Object base, boolean shared) {
+        Field field = change.field;
+        List<String> leaf = change.leaf;
+        var raw = entity.acknowledgedRaw.get(field);
+        if (raw == null || !raw.present) { return false; }
+        if (leaf.isEmpty()) { return roundTrips(field, raw.value, base); }
+        if (!(raw.value instanceof Map) || !(base instanceof Map)) { return false; }
+        boolean present = ConfigEntitySettings.mapContains(base, leaf);
+        Object previous = ConfigEntitySettings.mapLeaf(base, leaf);
+        if (change.readPresent == present && java.util.Objects.equals(previous, change.readValue)
+                && ConfigEntitySettings.orderedEquals(previous, change.readValue)) { return shared; }
+        if (shared && independentEntries(field, leaf)) {
+            if (!present || !change.readPresent) { return false; }
+            return roundTrips(field, ConfigEntitySettings.patchedMap(null, leaf, change.readValue),
+                    ConfigEntitySettings.patchedMap(null, leaf, previous));
         }
+        Object probe = change.readPresent ? ConfigEntitySettings.patchedMap(base, leaf, change.readValue)
+                : ConfigEntitySettings.withoutLeaf(base, leaf);
+        return roundTrips(field, probe, base);
+    }
+
+    private boolean independentEntries(Field field, List<String> leaf) {
+        Type type = entity.configSettings().declaredType(field);
+        for (int i = 0; i < leaf.size(); i++) {
+            if (!(entity.configSettings().registry().resolve(type) instanceof GenericConverters)) { return false; }
+            type = ConfigEntitySettings.mapValueType(type);
+        }
+        return true;
+    }
+
+    private boolean roundTrips(Field field, Object probe, Object base) {
         ConfigEntry entry = field.getAnnotation(ConfigEntry.class);
         try {
             ConversionResult<Object> converted = entity.configSettings().registry().fromPlainResult(PlainData.copy(probe), entity.configSettings().declaredType(field),
