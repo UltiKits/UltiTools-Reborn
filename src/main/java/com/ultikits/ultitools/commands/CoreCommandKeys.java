@@ -23,6 +23,8 @@ public final class CoreCommandKeys {
     public static final MessageKey ULTICLOUD_LOGOUT_STOPPED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.stopped");
     public static final MessageKey ULTICLOUD_LOGOUT_NOT_LINKED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.logout.not_linked");
     public static final MessageKey ULTICLOUD_LOGIN_INVALID_CODE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.login.invalid_code");
+    static final MessageKey ULTICLOUD_RECONNECT_CHECK_FILE = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.reconnect.check_file");
+    static final MessageKey ULTICLOUD_RECONNECT_RESTART = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.reconnect.restart");
     static final MessageKey ULTICLOUD_RECONNECT_REJECTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.reconnect.rejected");
     public static final MessageKey ULTICLOUD_RECONNECT_STARTED = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.reconnect.started");
     public static final MessageKey ULTICLOUD_RECONNECT_STATUS_HINT = MessageKey.of(MessageKey.FRAMEWORK_NAMESPACE, "ulticloud.reconnect.status_hint");

@@ -170,10 +170,13 @@ public class CloudLoginCommand extends BaseCommandExecutor {
                 CloudAuthManager.CloudStatus status = CloudAuthManager.status();
                 if (status == null || !status.isLinked()) {
                     say(sender, ULTICLOUD_RECONNECT_NOT_LINKED);
-                } else if (status.credentialRejected()) {
-                    say(sender, ULTICLOUD_RECONNECT_REJECTED);
-                } else {
+                } else if (status.serverIdMismatch()) {
                     say(sender, ULTICLOUD_RECONNECT_SERVER_ID_MISMATCH);
+                } else if (status.credentialRejected()) {
+                    say(sender, status.hasReplacementCredential()
+                            ? ULTICLOUD_RECONNECT_REJECTED : ULTICLOUD_RECONNECT_CHECK_FILE);
+                } else {
+                    say(sender, ULTICLOUD_RECONNECT_RESTART);
                 }
         }
     }

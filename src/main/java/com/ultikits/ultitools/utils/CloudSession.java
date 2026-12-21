@@ -851,18 +851,21 @@ final class CloudSession {
         return agentConnection == null ? AgentConnection.State.STOPPED : agentConnection.state();
     }
 
-    synchronized ConnectionSnapshot connectionSnapshot() {
+    synchronized ConnectionSnapshot connectionSnapshot(ServerCredential linked) {
         AgentConnection.State state = connectionState();
         long delay = switch (state) {
             case BACKOFF -> retryDelayUnits(1000L);
             case PLAN_LIMITED -> retryDelayUnits(60000L);
             default -> 0L;
         };
+        String attempted = agentListener == null ? null : agentListener.attemptCredentialId;
+        boolean replacement = credential == null && linked != null && attempted != null
+                && linked.getCredentialId() != null && !attempted.equals(linked.getCredentialId());
         return new ConnectionSnapshot(state, state == AgentConnection.State.OPEN && agentConnection.isEstablished(),
-                delay, state == AgentConnection.State.BACKOFF ? agentConnection.attempt() : 0);
+                delay, state == AgentConnection.State.BACKOFF ? agentConnection.attempt() : 0, replacement);
     }
 
-    record ConnectionSnapshot(AgentConnection.State state, boolean connected, long delay, int attempt) {
+    record ConnectionSnapshot(AgentConnection.State state, boolean connected, long delay, int attempt, boolean replacement) {
         // Preserve the English string accessor for callers without a message service.
         String description() {
             switch (state) {

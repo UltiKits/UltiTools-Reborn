@@ -451,7 +451,7 @@ public class CloudAuthManager {
             ServerCredential linked = linkedCredential(session);
             String serverName = linked == null ? null : linked.getServerName();
             String serverId = linked == null ? null : linked.getServerId();
-            return new CloudStatus(linked != null, serverName, serverId, session.connectionSnapshot());
+            return new CloudStatus(linked != null, serverName, serverId, session.connectionSnapshot(linked));
         }
     }
 
@@ -519,6 +519,16 @@ public class CloudAuthManager {
         @ApiStatus.Internal
         public boolean credentialRejected() {
             return connection.state() == AgentConnection.State.CREDENTIAL_REJECTED;
+        }
+
+        @ApiStatus.Internal
+        public boolean serverIdMismatch() {
+            return connection.state() == AgentConnection.State.SERVER_ID_MISMATCH;
+        }
+
+        @ApiStatus.Internal
+        public boolean hasReplacementCredential() {
+            return connection.replacement();
         }
 
         /** @return {@code true} only while the current agent connection is open */

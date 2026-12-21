@@ -193,6 +193,8 @@ ulticloud:
     already_connecting: "<yellow>正在连接 UltiCloud，请稍候。"
     upgrade_required: "<yellow>UltiCloud 不再接受此版本的 UltiTools。请升级 UltiTools 后重启服务器。"
     not_linked: "<yellow>此服务器尚未绑定 UltiCloud。请使用 /ulticloud login 绑定。"
+    check_file: "<yellow>UltiCloud 拒绝了当前连接所用的凭据。请检查 credentials.json 后再试。"
+    restart: "<yellow>如果在启动后恢复了 UltiCloud 凭据文件，请重启服务器。"
     rejected: "<yellow>UltiCloud 拒绝了当前连接所用的凭据。请重启服务器以加载已保存的凭据。"
     server_id_mismatch: "<yellow>重连保持停止：UltiCloud 应答的服务器 ID 与本服务器绑定的不同。请联系 UltiCloud 支持，或先执行 /ulticloud logout 再执行 /ulticloud login。"
   rate_limited: "<red>请等待 <seconds:'0'> 秒后再试。"

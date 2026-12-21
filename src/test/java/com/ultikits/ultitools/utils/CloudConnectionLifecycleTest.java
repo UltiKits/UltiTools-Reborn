@@ -143,6 +143,7 @@ class CloudConnectionLifecycleTest {
         advanceAgentTime(TimeUnit.HOURS.toMillis(1));
         assertThat(gateway.headers).hasSize(1);
         assertThat(warningCount(REJECTED)).isEqualTo(1);
+        assertThat(reconnectReply("en")).contains("not linked", "/ulticloud login");
         assertNoSecrets();
     }
 
@@ -160,16 +161,41 @@ class CloudConnectionLifecycleTest {
         await(() -> !CloudSession.current().hasCredential(), "old credential detached");
         assertThat(ServerCredentialStore.load().getCredentialId()).isEqualTo("cred-NEW");
         assertThat(CredentialStore.read().data()).containsEntry("uuid", UUID);
+        assertThat(reconnectReply(code)).doesNotContain("logout", " ID")
+                .contains("zh".equals(code) ? "拒绝" : "rejected", "zh".equals(code) ? "重启" : "Restart");
+        assertNoSecrets();
+    }
+
+    @Test
+    void rejectionWithFailedDeletionDoesNotRecommendRestart() throws Exception {
+        openGateway();
+        startSaved();
+        await(() -> CloudAuthManager.status().isConnected(), "startup connection");
+        CredentialStore.setSimulateWriteFailureForTesting(true);
+        try {
+            gateway.peer.close(4401, "revoked");
+            awaitLog(() -> records.stream().anyMatch(r -> r.getMessage().contains("could not be deleted")), "failed deletion");
+            assertThat(ServerCredentialStore.load()).isNotNull();
+            assertThat(reconnectReply("en")).contains("Check credentials.json").doesNotContain("Restart", "logout");
+        } finally {
+            CredentialStore.setSimulateWriteFailureForTesting(false);
+        }
+    }
+
+    @Test
+    void restoredCredentialWithoutSessionNeedsRestart() {
+        ServerCredentialStore.save(credential("NEW"));
+        assertThat(reconnectReply("en")).contains("Restart").doesNotContain("rejected", "logout", " ID");
+    }
+
+    private String reconnectReply(String code) {
         try (var messages = CoreCommandMessageTestSupport.bind(UltiTools.getInstance(), code)) {
             var sender = org.mockito.Mockito.mock(org.bukkit.command.ConsoleCommandSender.class);
             var reply = org.mockito.ArgumentCaptor.forClass(Component.class);
             new com.ultikits.ultitools.commands.CloudLoginCommand().reconnect(sender);
             org.mockito.Mockito.verify(sender).sendMessage(reply.capture());
-            assertThat(CommandMessageTestSupport.plain(reply.getValue()))
-                    .doesNotContain("logout", " ID")
-                    .contains("zh".equals(code) ? "拒绝" : "rejected", "zh".equals(code) ? "重启" : "Restart");
+            return CommandMessageTestSupport.plain(reply.getValue());
         }
-        assertNoSecrets();
     }
 
     @Test

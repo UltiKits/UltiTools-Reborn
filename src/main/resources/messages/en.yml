@@ -193,6 +193,8 @@ ulticloud:
     already_connecting: "<yellow>A connection attempt to UltiCloud is already in progress."
     upgrade_required: "<yellow>UltiCloud no longer accepts this UltiTools version. Upgrade UltiTools, then restart the server."
     not_linked: "<yellow>This server is not linked to UltiCloud. Use /ulticloud login to link it."
+    check_file: "<yellow>UltiCloud rejected the connection credential. Check credentials.json before trying again."
+    restart: "<yellow>Restart the server if you restored the UltiCloud credential file after startup."
     rejected: "<yellow>UltiCloud rejected the connection credential. Restart the server to load the saved credential."
     server_id_mismatch: "<yellow>Reconnecting stays stopped: UltiCloud answered with a different server ID than this server is linked to. Contact UltiCloud support, or run /ulticloud logout and then /ulticloud login."
   rate_limited: "<red>Please wait <seconds:'0'> seconds before trying again."
